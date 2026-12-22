@@ -364,6 +364,8 @@ export type ItemSubmission = { envelope: QueuedEnvelope; sender_refusal?: string
 export type JsonObject = { [key: string]: JsonValue };
 export type JsonValue =
   boolean | number | string | JsonValue[] | { [key: string]: JsonValue } | null;
+export type KeptWork = { count: number; items: KeptWorkItem[] };
+export type KeptWorkItem = { owner_id: string; path: string; reason: string };
 export type LeaseRefused = {
   error: JsonObject;
   refusal: ExecutorRefusal | null;
@@ -389,6 +391,7 @@ export type LeaseRequest = {
   driver_kinds?: ConversationBackendKey[];
   github?: boolean;
   going_to_sleep?: boolean;
+  holds_old_server?: boolean;
   identity: ExecutorIdentity;
   legacy_cleanup_notice?: string | null;
   mac_wall_clock_ms: number;
@@ -398,6 +401,7 @@ export type LeaseRequest = {
   process_id: number;
   queue_depth: number;
   recorded_usage?: boolean;
+  removes_itself?: boolean;
   simulator_public_key?: string;
   ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
@@ -659,7 +663,7 @@ export type WorkMoveSourceRequest = {
   files_only?: boolean;
   home?: HomeMoveQuestion;
   owner_id: string;
-  owner_kind: 'ticket' | 'manager' | 'chief';
+  owner_kind: 'ticket' | 'manager' | 'chief' | 'machine';
   repository?: WorkspaceRepository;
 };
 export type WorkMoveSourceResult = {
@@ -669,6 +673,7 @@ export type WorkMoveSourceResult = {
   files_refused_count?: number;
   files_sending?: boolean;
   home?: HomeMoveAnswer;
+  kept_work?: KeptWork;
   proof: WorkMoveProof | null;
 };
 export type WorkerCleanupUncertainty = {
@@ -771,6 +776,7 @@ export interface WireTypes {
   ItemBatchStop: ItemBatchStop;
   ItemSubmission: ItemSubmission;
   JsonObject: JsonObject;
+  KeptWork: KeptWork;
   LeaseRefused: LeaseRefused;
   LeaseReply: LeaseReply;
   LeaseRequest: LeaseRequest;

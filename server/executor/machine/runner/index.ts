@@ -5,9 +5,12 @@ import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_mo
 import { child_owner_start_key } from './logic/child_owner.ts';
 import type {
   HomeMoveQuestion,
+  KeptWork,
   WorkMoveSourceRequest,
   WorkMoveSourceResult,
 } from '../../wire.generated.ts';
+import { observe_promise } from '../../../core/promise_observer.ts';
+import { MOVE_FILES_SENT_LIMIT_SECONDS } from '../configuration.ts';
 import { supervisor_folder } from './localization.ts';
 import type { Supervisor } from './localization.ts';
 /** The local runner composes existing owners before any native admission can begin. */
@@ -190,8 +193,43 @@ export class MachineRunner implements MachineRunnerContract {
       stop_and_publish: (command) => this.stop_and_publish(command),
     });
   }
+  private kept_work: { id: string; answer: Promise<KeptWork> } | undefined;
+  /** A machine with many folders needs longer than one answer can take. The server asks again. */
+  private async answer_kept_work(id: string): Promise<WorkMoveSourceResult> {
+    const busy = this.native_children
+      .retained_children()
+      .find((child) => child.active_turn !== null || child.background_task_ids.size > 0);
+    if (busy)
+      return {
+        proof: null,
+        error: 'An agent still works on this machine. Stop it or wait for it, then remove again.',
+      };
+    if (this.kept_work?.id !== id) {
+      const answer =
+        this.options.kept_work?.() ??
+        Promise.reject(new Error('This machine code cannot look for work.'));
+      void answer.catch(() => {});
+      this.kept_work = { id, answer };
+    }
+    try {
+      const result = await observe_promise(
+        this.kept_work.answer,
+        MOVE_FILES_SENT_LIMIT_SECONDS * 1000,
+      );
+      return result.completed
+        ? {
+            proof: { published_branch: null, published_revision: null },
+            error: null,
+            kept_work: result.value,
+          }
+        : { proof: null, error: 'The machine still looks for work.', files_sending: true };
+    } catch (error) {
+      return { proof: null, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
   async inspect_work_move(request: WorkMoveSourceRequest): Promise<WorkMoveSourceResult> {
     this.assert_admission();
+    if (request.owner_kind === 'machine') return this.answer_kept_work(request.owner_id);
     if (request.home) return this.answer_home_question(request, request.home);
     const unsent =
       request.owner_kind === 'ticket'

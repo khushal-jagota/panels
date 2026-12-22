@@ -70,6 +70,7 @@ import { manager_packages_step } from './ts_20270113_manager_packages.ts';
 import { ticket_text_search_step } from './ts_20270114_ticket_text_search.ts';
 import { old_queued_messages_step } from './ts_20270131_old_queued_messages.ts';
 import { homes_await_machine_step } from './ts_20270202_homes_await_machine.ts';
+import { machine_removal_step } from './ts_20270207_machine_removal.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -211,6 +212,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   old_queued_messages_step,
   ticket_own_project_step,
   homes_await_machine_step,
+  machine_removal_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

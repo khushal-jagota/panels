@@ -10,12 +10,17 @@ import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** One explicit rule for an individual move and every member of a bulk move. */
 import { setTimeout as pause } from 'node:timers/promises';
 import type { Database } from '../core/database/contracts.ts';
-import { PlannerError, type Principal } from '../core/contracts.ts';
-import type { ConversationSystem } from '../conversation/contracts.ts';
+import { OWNER, PlannerError, type Principal } from '../core/contracts.ts';
+import type { ConversationSystem, WaitingMessage } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
+import {
+  MessageText,
+  message_content_text,
+  text_message_content,
+} from '../conversation/message_content.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
-import { read_machine } from '../machines/data.ts';
+import { machine_is_removed, read_machine, read_present_machine } from '../machines/data.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import {
@@ -31,6 +36,7 @@ import { read_manager } from '../managers/data.ts';
 import type { HomeMove } from './home_moves.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type {
+  WorkMoveOwner,
   WorkMoveRequest,
   WorkMoveResult,
   WorkMoveBatchResult,
@@ -38,6 +44,7 @@ import type {
   WorkMoveSource,
 } from './contracts.ts';
 import {
+  owner_key,
   read_work,
   work_agent_key,
   write_work_destination,
@@ -54,6 +61,11 @@ export interface WorkMoveServices {
   >;
   now: () => number;
   principal: Principal;
+  /**
+   * Set when "This machine is gone" already recorded the new machine of this work. Each work here
+   * starts new, with the messages that still waited at the server.
+   */
+  left_removed_machine?: ReadonlyMap<string, readonly WaitingMessage[]>;
 }
 function join_words(...words: (string | undefined)[]): string | undefined {
   return words.filter(Boolean).join(' ') || undefined;
@@ -129,6 +141,35 @@ async function stop_command_run(
     await pause(100);
   }
 }
+/** The old conversation shows each of them as discarded, so one that fails here is not silent. */
+async function pass_on_waiting_messages(
+  { database, system }: WorkMoveServices,
+  owner: WorkMoveOwner,
+  waiting: readonly WaitingMessage[],
+): Promise<void> {
+  const { conversation_id } = database.read((sql) => read_work(sql, owner));
+  for (const { content, sender_label } of waiting) {
+    const text =
+      message_content_text(content) +
+      (content.some((piece) => !(piece instanceof MessageText))
+        ? ' (It also carried attachments, which are not repeated here.)'
+        : '');
+    const fate =
+      conversation_id === null
+        ? null
+        : await system.send(conversation_id, text_message_content(text), {
+            sender_label,
+            sender: OWNER,
+            sender_message_id: `work-move:${conversations.new_conversation_id()}`,
+            mode: 'queue',
+          });
+    if (fate === null || fate instanceof PromptDeliveryRefused)
+      throw new PlannerError(
+        'validation',
+        'The work moved, but a message that waited did not go along. The old conversation shows it.',
+      );
+  }
+}
 export async function move_work(
   services: WorkMoveServices,
   request: WorkMoveRequest,
@@ -144,6 +185,8 @@ export async function move_work(
   let title = owner.kind === 'chief' ? 'Chief' : owner.id;
   let moved = false;
   let note: string | undefined;
+  let source_removed = false;
+  let waiting = services.left_removed_machine?.get(owner_key(owner));
   const read_movable_work = () =>
     database.read((sql) => {
       requireAbove(sql, services.principal, workTarget(owner));
@@ -151,12 +194,15 @@ export async function move_work(
       title = work.title;
       if (owner.kind === 'manager' && read_manager(sql, owner.id).item.archived_at !== null)
         throw new PlannerError('validation', 'Restore this archived Manager before a move.');
-      read_machine(sql, machine_id);
+      read_present_machine(sql, machine_id);
       if (work.machine_id === machine_id) return work;
-      for (const selected of [machine_id, work.machine_id])
+      // A removed machine gives no answer and no proof. The person said that it is gone.
+      source_removed = machine_is_removed(sql, work.machine_id);
+      const machines = source_removed ? [machine_id] : [machine_id, work.machine_id];
+      for (const selected of machines)
         if (!can_execute_machine(selected, sql) || !machine_is_present(sql, Date.now(), selected))
           throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
-      for (const selected of [machine_id, work.machine_id])
+      for (const selected of machines)
         if (read_presence(sql, selected)?.identity?.supports_work_moves !== true)
           throw new PlannerError(
             'validation',
@@ -171,7 +217,7 @@ export async function move_work(
           "Update the destination machine code before a move. It cannot bring the Ticket's files.",
         );
       if (owner.kind !== 'ticket')
-        for (const selected of [machine_id, work.machine_id])
+        for (const selected of machines)
           if (read_presence(sql, selected)?.lease?.brings_homes !== true)
             throw new PlannerError(
               'validation',
@@ -189,9 +235,11 @@ export async function move_work(
     // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
     // source check after the stop waits again, for the files that the Worker wrote last.
     const source = read_movable_work();
-    if (owner.kind === 'ticket' && source.machine_id !== machine_id)
+    if (source_removed) {
+      // Nothing there can answer, and a home that waits at the server needs no collection.
+    } else if (owner.kind === 'ticket' && source.machine_id !== machine_id)
       await registry.work_move_files_sent(source.machine_id, owner.id);
-    if (owner.kind !== 'ticket' && source.machine_id !== machine_id) {
+    else if (owner.kind !== 'ticket' && source.machine_id !== machine_id) {
       home_move = registry.begin_home_move(owner);
       await home_move.prepare(source.machine_id, machine_id);
     }
@@ -199,7 +247,18 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${work_agent_key(owner)}`,
       async () => {
         const previous = read_movable_work();
-        if (previous.machine_id !== machine_id) {
+        if (previous.machine_id !== machine_id && source_removed) {
+          progress('recording');
+          const { branches } = await pushed_branches(database, [owner]);
+          database.write((tx) => {
+            requireAbove(tx, services.principal, workTarget(owner));
+            leave_removed_machine(tx, owner, machine_id, branches, now());
+          });
+          waiting =
+            previous.conversation_id === null
+              ? []
+              : await system.leave_removed_machine(previous.conversation_id, { for_good: true });
+        } else if (previous.machine_id !== machine_id) {
           const lifecycle_target =
             owner.kind === 'chief' ? { kind: 'chief' as const, id: 'chief' } : owner;
           const generation = database.write((tx) =>
@@ -255,10 +314,11 @@ export async function move_work(
           stays_on = undefined;
           release_agent();
         } else if (
+          waiting === undefined &&
           // An earlier move recorded this machine, but the files did not arrive. Start again.
-          owner.kind === 'ticket'
+          (owner.kind === 'ticket'
             ? database.read((sql) => awaited_ticket_files(sql, owner.id)) === null
-            : previous.home_move_id === null
+            : previous.home_move_id === null)
         )
           return { owner, title, machine_id, moved: false, error: null };
         moved = true;
@@ -333,6 +393,7 @@ export async function move_work(
               `The work moved, but its new conversation refused the recovery prompt: ${refusal_words(database, created_conversation_id, delivered.fate)}`,
             );
         }
+        await pass_on_waiting_messages(services, owner, waiting ?? []);
         return {
           owner,
           title,

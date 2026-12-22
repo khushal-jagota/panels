@@ -1286,6 +1286,37 @@ export function replace_incarnation_in_transaction(
   close_setups_of_settled_starts(tx, settled, now);
   return settled;
 }
+/**
+ * Nothing of a removed machine gets an outcome any more. A command that no process took did not
+ * run. One that a process took possibly ran, so it is never sent again.
+ */
+export function settle_commands_of_removed_machine(
+  tx: TransactionSql,
+  machine_id: string,
+  now: number,
+): MailboxSettlements {
+  const settled = tx
+    .all<{ command_json: string; state: string }>(
+      "SELECT command_json,state FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
+      [machine_id],
+    )
+    .map(({ command_json, state }): MailboxSettlement => {
+      const command = decode_json(command_json, 'MailboxCommand');
+      const waited = state === 'waiting';
+      const outcome = settlement_result(
+        command,
+        waited ? 'refused' : 'uncertain',
+        'executor_process_replaced',
+      );
+      tx.run(
+        'UPDATE executor_commands SET state=?,outcome_json=?,finished_at_ms=? WHERE command_id=?',
+        [waited ? 'withdrawn' : 'expired', outcome_json(outcome), now, command.command_id],
+      );
+      return [command, outcome];
+    });
+  close_setups_of_settled_starts(tx, settled, now);
+  return settled;
+}
 export function high_sequence(sql: ReadSql, machine_id: string): number {
   return counter(
     sql.get<{ value: string }>(

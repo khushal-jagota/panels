@@ -9,6 +9,7 @@ import {
   PromptDeliveryRefused,
   PromptDeliveryStarted,
   PromptDeliverySuppressed,
+  type WaitingMessage,
 } from './contracts.ts';
 import type {
   ConversationStartRequest,
@@ -466,6 +467,13 @@ export class InMemoryConversationSystem implements ConversationSystem {
     const state = this._conversations.get(conversation_id);
     for (const held of state?.held_prompts.splice(0) ?? [])
       this._observe_message(state!, 'prompt_discarded', held);
+  }
+  async leave_removed_machine(conversation_id: string): Promise<readonly WaitingMessage[]> {
+    const waiting = [...(this._conversations.get(conversation_id)?.held_prompts ?? [])];
+    await this.kill(conversation_id);
+    return waiting.flatMap(({ content, sender, sender_label }) =>
+      sender?.kind === 'owner' ? [{ content, sender_label }] : [],
+    );
   }
   /** This system has no programs, so only a running turn shows one. */
   agent_program_runs(conversation_id: string): Promise<boolean> {

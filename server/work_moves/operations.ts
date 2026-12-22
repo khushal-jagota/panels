@@ -5,10 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { read_machine } from '../machines/data.ts';
+import { read_present_machine } from '../machines/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
-import { read_work, unfinished_work, work_move_status } from './data.ts';
+import { owner_key, read_work, unfinished_work, work_move_status } from './data.ts';
 import { move_work } from './service.ts';
 import type { WorkMoveServices } from './service.ts';
 
@@ -45,9 +45,6 @@ export function write_operation(tx: TransactionSql, operation: WorkMoveOperation
       JSON.stringify(operation),
     ],
   );
-}
-function owner_key(owner: WorkMoveOwner): string {
-  return owner.kind === 'chief' ? 'chief' : `${owner.kind}:${owner.id}`;
 }
 export function set_phase(
   operation: WorkMoveOperation,
@@ -103,7 +100,7 @@ export function create_operation(
 ): WorkMoveOperation {
   return services.database.write((tx) => {
     requireAbove(tx, services.principal, workTarget(owner));
-    read_machine(tx, machine_id);
+    read_present_machine(tx, machine_id);
     if (owner === undefined && work_move_status(tx).move_everything_machine_id !== machine_id)
       throw new PlannerError(
         'validation',
@@ -124,25 +121,33 @@ export function create_operation(
         'validation',
         'This work already has a move in progress. Follow its progress before another move.',
       );
-    const now = Date.now();
-    const operation: WorkMoveOperation = {
-      operation_id: randomUUID(),
-      machine_id,
-      everything: owner === undefined,
-      started_at_ms: now,
-      finished_at_ms: null,
-      items: owners.map((selected) => ({
-        conversation_id: null,
-        owner: selected,
-        title: read_work(tx, selected).title,
-        phase: 'queued',
-        phases: [{ phase: 'queued', started_at_ms: now, finished_at_ms: null }],
-        result: null,
-      })),
-    };
-    write_operation(tx, operation);
-    return operation;
+    return write_new_operation(tx, machine_id, owners, owner === undefined);
   });
+}
+export function write_new_operation(
+  tx: TransactionSql,
+  machine_id: string,
+  owners: readonly WorkMoveOwner[],
+  everything: boolean,
+): WorkMoveOperation {
+  const now = Date.now();
+  const operation: WorkMoveOperation = {
+    operation_id: randomUUID(),
+    machine_id,
+    everything,
+    started_at_ms: now,
+    finished_at_ms: null,
+    items: owners.map((selected) => ({
+      conversation_id: null,
+      owner: selected,
+      title: read_work(tx, selected).title,
+      phase: 'queued',
+      phases: [{ phase: 'queued', started_at_ms: now, finished_at_ms: null }],
+      result: null,
+    })),
+  };
+  write_operation(tx, operation);
+  return operation;
 }
 /** Setup reports carry the destination's actual recovery/start boundary. */
 export function report_move_setup(

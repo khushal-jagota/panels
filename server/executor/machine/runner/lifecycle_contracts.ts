@@ -1,6 +1,6 @@
 /** The complete local runner owns command, native and source work. Storage stays with its host. */
 import type { SimulatorClones } from '../simulators/clones.ts';
-import type { WorkerSetupReport } from '../../wire.generated.ts';
+import type { KeptWork, WorkerSetupReport } from '../../wire.generated.ts';
 import type {
   BackendEventSink,
   BackendEventValue,
@@ -91,6 +91,8 @@ export interface MachineRunnerOptions {
   readonly ticket_files_unsent?: (ticket_id: string) => Promise<MoveFilesAnswer>;
   /** Lists and sends a home whose agent moves away. */
   readonly home_departures?: Pick<HomeDepartures, 'answer'>;
+  /** What only this machine has. A removal would lose it. */
+  readonly kept_work?: () => Promise<KeptWork>;
   readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,

@@ -34,6 +34,7 @@ import {
 import { TICKET_ID_PATTERN, type WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
 import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import type { MachineHttpClient } from './http.ts';
+import { says_removed } from './errors.ts';
 import { failure_detail } from '../failure_detail.ts';
 import { ConnectionDiagnostics } from './diagnostics.ts';
 
@@ -171,6 +172,11 @@ export interface MachineLeaseOptions {
   /** After each accepted lease, so the host can follow a server address that changed. */
   readonly after_lease?: () => void;
   readonly replaced: () => void;
+  readonly holds_old_server?: boolean;
+  /** The server that this machine knew before the request. */
+  readonly known_server?: () => string | null;
+  /** That same server says that it removed this machine. */
+  readonly removed?: (server_id: string) => Promise<void>;
   readonly on_failure: (error: unknown) => void;
   readonly warn: (message: string) => void;
 }
@@ -237,6 +243,8 @@ export class MachineLeaseLoop {
       manager_workspace_handoff: true,
       brings_ticket_files: true,
       brings_homes: true,
+      removes_itself: true,
+      ...(this.options.holds_old_server ? { holds_old_server: true } : {}),
       ...(this.options.simulators
         ? { simulator_public_key: this.options.simulators.public_key }
         : {}),
@@ -267,10 +275,17 @@ export class MachineLeaseLoop {
     }
     this.cancellation.signal.throwIfAborted();
     let reply;
+    // A server that this machine never knew cannot remove it.
+    const known_server = this.options.known_server?.() ?? null;
     try {
       reply = await client.lease(this.request(), this.cancellation.signal);
     } catch (error) {
       this.cancellation.signal.throwIfAborted();
+      if (known_server !== null && this.options.removed && says_removed(error)) {
+        runner.seal();
+        await this.options.removed(known_server);
+        return false;
+      }
       presence.failed(failure_detail(error));
       this.diagnostics.report(error, 'lease');
       this.reconnect();

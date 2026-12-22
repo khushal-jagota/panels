@@ -8,17 +8,35 @@ import { MACHINE_ICONS, MACHINE_COLORS, type Machine } from './contracts.ts';
 
 export function read_machine(sql: ReadSql, machine_id: string): Machine {
   const row = sql.get<Omit<Machine, 'is_home'> & { is_home: number }>(
-    'SELECT * FROM machines WHERE machine_id=?',
+    'SELECT machine_id,name,icon,color,is_home FROM machines WHERE machine_id=?',
     [machine_id],
   );
   if (!row) throw new PlannerError('validation', 'Unknown machine destination', { machine_id });
   return { ...row, is_home: Boolean(row.is_home) };
 }
 
+export function machine_is_removed(sql: ReadSql, machine_id: string): boolean {
+  return Boolean(
+    sql.get('SELECT 1 FROM machines WHERE machine_id=? AND removed_at_ms IS NOT NULL', [
+      machine_id,
+    ]),
+  );
+}
+/** For new work and for a change. A removed machine keeps only its name, for the history. */
+export function read_present_machine(sql: ReadSql, machine_id: string): Machine {
+  const machine = read_machine(sql, machine_id);
+  if (machine_is_removed(sql, machine_id))
+    throw new PlannerError('validation', `${machine.name} was removed. Choose another machine.`, {
+      machine_id,
+    });
+  return machine;
+}
+
+/** Every machine that was not removed. */
 export function list_machines(sql: ReadSql): Machine[] {
   return sql
     .all<{ machine_id: string }>(
-      'SELECT machine_id FROM machines ORDER BY is_home DESC,name,machine_id',
+      'SELECT machine_id FROM machines WHERE removed_at_ms IS NULL ORDER BY is_home DESC,name,machine_id',
     )
     .map(({ machine_id }) => read_machine(sql, machine_id));
 }
@@ -34,7 +52,7 @@ export function resolve_destination(
   backend: BackendInstanceId,
 ): { machine_id: string; locale: TicketLocale } {
   const selected = machine_id ?? home_machine_id(sql);
-  const machine = read_machine(sql, selected);
+  const machine = read_present_machine(sql, selected);
   if (!machine_can_run(machine_driver_kinds(sql, selected), backend))
     throw new PlannerError(
       'validation',
@@ -52,7 +70,7 @@ export function edit_machine(
   machine_id: string,
   body: Record<string, unknown>,
 ): Machine {
-  const old = read_machine(tx, machine_id);
+  const old = read_present_machine(tx, machine_id);
   if (Object.keys(body).some((key) => !['name', 'icon', 'color'].includes(key)))
     throw new PlannerError('validation', 'Only machine name, icon, and color are editable');
   const name = Object.hasOwn(body, 'name') ? body.name : old.name;

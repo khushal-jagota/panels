@@ -189,7 +189,7 @@ export class ServerMoveCoordinator {
     }
     const facts = this.options.database.read((sql) => {
       const machine = sql.get<{ is_home: number }>(
-        'SELECT is_home FROM machines WHERE machine_id=?',
+        'SELECT is_home FROM machines WHERE machine_id=? AND removed_at_ms IS NULL',
         [target_machine_id],
       );
       const platform = sql.get<{ platform: string }>(

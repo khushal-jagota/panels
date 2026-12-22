@@ -2,7 +2,7 @@ import { parseUsageSelection } from "../usageAddress";
 
 /** Where a Settings page can be, and the address of each.
  *
- * Settings has twelve sections in three groups. Agents, Workers and Devices also have a detail
+ * Settings has twelve sections in three groups. Agents, Workers, Devices and Machines also have a detail
  * page for one row, and Usage one for each of its tabs. Every other place reads this one list,
  * so the section list and the router cannot disagree about which sections exist.
  */
@@ -66,7 +66,7 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
   if (section === "usage") {
     return parseUsageSelection([detail]) ? { section, detail, chosen: true } : null;
   }
-  if ((section === "workers" || section === "devices") && detail) {
+  if ((section === "workers" || section === "devices" || section === "machines") && detail) {
     let decoded = detail;
     try { decoded = decodeURIComponent(detail); } catch { /* Keep a malformed segment as it is. */ }
     return { section, detail: decoded, chosen: true };
@@ -77,7 +77,7 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
 export function settingsHref(section: SettingsSection | null, detail?: string | null): string {
   if (section === null) return "#/settings";
   if (!detail) return `#/settings/${section}`;
-  return `#/settings/${section}/${section === "workers" || section === "devices" ? encodeURIComponent(detail) : detail}`;
+  return `#/settings/${section}/${section === "workers" || section === "devices" || section === "machines" ? encodeURIComponent(detail) : detail}`;
 }
 
 /** The new address for a Settings or Config address from before the redesign, or null.

@@ -13,6 +13,7 @@ import { performance } from 'node:perf_hooks';
 import type { BackendEventSink, BackendEventValue, TurnToken } from './backends/contracts.ts';
 import type { BackendChild, ChildReference } from './backends/contracts.ts';
 import type { WireValue } from '../executor/contracts.ts';
+import type { WaitingMessage } from './contracts.ts';
 import { AnswerFate, HeldPrompt, MACHINE_UNAVAILABLE, PromptDeliveryQueued } from './contracts.ts';
 import type {
   ConversationStartRequest,
@@ -616,6 +617,15 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   async force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
     return state === null || own_settlement(state, controls.force_stop(this, state, origin));
+  }
+  async leave_removed_machine(
+    conversation_id: string,
+    { for_good }: { for_good: boolean },
+  ): Promise<readonly WaitingMessage[]> {
+    const state = this.conversation_state(conversation_id);
+    if (state === null) return [];
+    this.deferred_start_conversations.delete(conversation_id);
+    return own_settlement(state, controls.leave_removed_machine(this, state, for_good));
   }
   close_after_stop(conversation_id: string, { for_good }: { for_good: boolean }): void {
     const state = this.conversation_state(conversation_id);

@@ -1,0 +1,417 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApp } from '../app.ts';
+import { RealClock } from '../core/clock.ts';
+import { loadConfig } from '../core/config.ts';
+import { ChangeSignal } from '../core/changes/index.ts';
+import { OWNER, type Principal } from '../core/contracts.ts';
+import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
+import { PromptDeliveryQueued } from '../conversation/contracts.ts';
+import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import { issue_launch_token } from '../agent_identity/data.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { credential_path, write_credential } from '../executor/credential_file.ts';
+import type { WireValue } from '../executor/contracts.ts';
+import { ExecutorPaths } from '../executor/machine/configuration.ts';
+import { order_removal, removal_ordered } from '../executor/machine/removal/order.ts';
+import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
+import { MachineHttpClient } from '../executor/machine/transport/http.ts';
+import { MachineLeaseLoop, MachinePresence } from '../executor/machine/transport/presence.ts';
+import { HomeExecutorRegistry } from '../executor/registry.ts';
+import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
+import { MachineServerLink } from '../server_link/machine.ts';
+import {
+  configure_conversation_start,
+  start_ticket_conversation,
+  worker_resolve,
+} from '../runtime/conversation_start.ts';
+import {
+  create,
+  edit,
+  fixture,
+  fixture_path,
+  manager,
+  now,
+  read,
+} from '../tests/ticket_fixture.ts';
+import { agent_machine_id } from './conversation_machine.ts';
+import { list_machines } from './data.ts';
+import { register_machine } from './executor_credentials.ts';
+import { machine_lease_request, seed_machine_lease } from './fixture.ts';
+import { MachineRemovals, removed_machines_with_work } from './removal.ts';
+import { read_awaited_home, write_awaited_home } from '../work_moves/homes_data.ts';
+import { read_active_operations, run_operation } from '../work_moves/operations.ts';
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+function folder(): string {
+  const root = mkdtempSync(join(tmpdir(), 'rm-'));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+function git(cwd: string, ...args: string[]): void {
+  const identity = ['-c', 'user.name=Fern', '-c', 'user.email=fern@example.test'];
+  execFileSync('git', [...identity, ...args], { cwd, stdio: 'ignore' });
+}
+const identity = (executor_incarnation: string) => ({
+  ...machine_lease_request().identity,
+  executor_incarnation,
+  connection_generation: 0,
+});
+const LOST = '22222222-2222-4222-8222-222222222222';
+
+/** A server with its home machine and a second one, "Studio Mac". */
+function setup() {
+  const database = fixture();
+  const path = fixture_path(database);
+  configure_conversation_start(database, { db_path: path, workspace_root: dirname(path) });
+  const grant = database.write((tx) => {
+    seed_machine_lease(tx, HOME_MACHINE_ID);
+    return register_machine(tx, 'Studio Mac', 'darwin');
+  });
+  const { machine_id } = grant;
+  const system = new InMemoryConversationSystem();
+  const registry = new HomeExecutorRegistry(database, new RealClock(), {
+    db_path: path,
+    changes: new ChangeSignal(),
+    media_signal: new AbortController().signal,
+    original_enabled: false,
+  });
+  database.read((sql) => registry.load(sql));
+  const kept_work = vi.fn(async (): Promise<WireValue<'KeptWork'>> => ({ items: [], count: 0 }));
+  registry.kept_work = kept_work;
+  const removals = new MachineRemovals({ database, system, registry, now: () => now });
+  const lease = (at: number) =>
+    database.write((tx) => {
+      seed_machine_lease(tx, machine_id, at);
+      tx.run(
+        "UPDATE machine_presence SET last_lease_at_ms=?,executor_incarnation=?,lease_json=json_set(lease_json,'$.removes_itself',json('true')) WHERE machine_id=?",
+        [at, LOST, machine_id],
+      );
+    });
+  const listed = () => database.read((sql) => list_machines(sql).map(({ name }) => name));
+  return {
+    database,
+    path,
+    system,
+    registry,
+    removals,
+    grant,
+    machine_id,
+    kept_work,
+    lease,
+    listed,
+  };
+}
+
+// Risk: two machines work on one Ticket, or work that only the lost machine has is deleted.
+test('a lost machine that comes back starts nothing, changes nothing and keeps work that is not pushed', async () => {
+  const s = setup();
+  const { database, system, machine_id } = s;
+  s.lease(0);
+  const ticket = create(database);
+  const agents = { waits: manager(database, 'Billing'), lost: manager(database, 'Website') };
+  const list = { sha256: 'a'.repeat(64), byte_count: 1 };
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]);
+    for (const id of Object.values(agents))
+      tx.run('INSERT INTO agents(agent_key,machine_id) VALUES(?,?)', [`manager_${id}`, machine_id]);
+    write_awaited_home(tx, agents.waits, { move_id: 'move', list, note: 'It waits here.' });
+  });
+  const old = (
+    await start_ticket_conversation(
+      system,
+      database,
+      read(database, ticket.id),
+      worker_resolve(database, read(database, ticket.id)),
+      { conversation_id: 'conv_lost', now },
+    )
+  ).conversation_id;
+  const say = (text: string, sender: Principal | null) =>
+    system.send(old, text_message_content(text), { sender_label: 'x', sender, mode: 'queue' });
+  await say('The first task', null);
+  expect(await say('Use the blue one', OWNER)).toBeInstanceOf(PromptDeliveryQueued);
+  issue_launch_token(database, old);
+  database.write((tx) => {
+    tx.run('INSERT INTO executor_incarnations VALUES(?,1,NULL,?,NULL)', [LOST, machine_id]);
+    tx.run("INSERT INTO machine_runs VALUES(?,?,'child','ticket',?,1,0,'open',?)", [
+      old,
+      LOST,
+      ticket.id,
+      machine_id,
+    ]);
+    for (const state of ['waiting', 'delivered'])
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) VALUES(?,?,'read_model_list',?,?,1,?)",
+        [
+          state,
+          LOST,
+          JSON.stringify({
+            command_sequence: 1,
+            command_id: state,
+            created_at_vps_ms: 1,
+            child_command: null,
+            model_list_request: { backend_key: 'codex', refresh: false },
+          }),
+          state,
+          machine_id,
+        ],
+      );
+  });
+  expect(s.removals.view(machine_id)).toMatchObject({
+    available: false,
+    work: [
+      { id: ticket.id, home: null },
+      { title: 'Billing', home: 'server' },
+      { title: 'Website', home: 'machine' },
+    ],
+  });
+  await expect(s.removals.gone(machine_id, null)).rejects.toThrow('Choose a machine');
+  s.lease(Number.MAX_SAFE_INTEGER);
+  await expect(s.removals.gone(machine_id, HOME_MACHINE_ID)).rejects.toThrow('answers again');
+  s.lease(0);
+
+  const { operation, left_removed_machine } = await s.removals.gone(machine_id, HOME_MACHINE_ID);
+  expect(s.listed()).not.toContain('Studio Mac');
+  expect(read(database, ticket.id)).toMatchObject({
+    machine_id: HOME_MACHINE_ID,
+    conversation_id: null,
+  });
+  database.read((sql) => {
+    for (const id of Object.values(agents))
+      expect(agent_machine_id(sql, { kind: 'manager', id })).toBe(HOME_MACHINE_ID);
+    expect(read_awaited_home(sql, agents.waits)).toMatchObject({ list });
+    expect(read_awaited_home(sql, agents.lost)).toBeNull();
+    // A command that possibly arrived is not refused as if it never went out.
+    expect(
+      sql.all(
+        'SELECT command_id,state FROM executor_commands WHERE machine_id=? ORDER BY command_id',
+        [machine_id],
+      ),
+    ).toEqual([
+      { command_id: 'delivered', state: 'expired' },
+      { command_id: 'waiting', state: 'withdrawn' },
+    ]);
+    expect(sql.get('SELECT stop_state FROM machine_runs')).toEqual({ stop_state: 'closed' });
+    expect(sql.get('SELECT 1 FROM agent_launch_tokens')).toBeUndefined();
+  });
+  await run_operation({ ...s, now: () => now, principal: OWNER, left_removed_machine }, operation!);
+  const fresh = read(database, ticket.id).conversation_id!;
+  system.complete_running_turn(fresh);
+  const said = system.observations(fresh).map(({ text }) => text);
+  expect(said.join('\n')).toContain('This is a fresh conversation');
+  expect(said).toContain('Use the blue one');
+  expect(system.observations(old).map(({ kind }) => kind)).toContain('prompt_discarded');
+  expect(database.read(read_active_operations)).toEqual([]);
+
+  // The machine comes back, with one commit that it never pushed.
+  const { path } = s;
+  const config = loadConfig(undefined, { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' });
+  const app = await createApp(config, { database, executor: s.registry });
+  cleanups.push(() => app.close());
+  await app.ready();
+  const socket = executor_link_socket_path(path);
+  const server_link = await open_executor_link(app.server, socket);
+  cleanups.push(() => server_link?.close());
+  const home = folder();
+  const paths = new ExecutorPaths(join(home, 'data'));
+  mkdirSync(paths.spool, { recursive: true, mode: 0o700 });
+  await write_credential(credential_path(paths.root), s.grant.credential);
+  const link = new MachineServerLink(paths.root, socket);
+  const client = new MachineHttpClient(socket, machine_id, identity(LOST), { server_link: link });
+  cleanups.push(async () => {
+    await client.stop({ deadline: performance.now() / 1000 + 5 });
+    await client.settled();
+  });
+  await client.ensure_credential(credential_path(paths.root));
+  const { server_id } = await link.prepare(async () =>
+    (await app.inject('/api/server-link')).json(),
+  );
+  const row = () =>
+    database.read((sql) => sql.get('SELECT * FROM tickets WHERE id=?', [ticket.id]));
+  const before = row();
+  const seal = vi.fn();
+  const loop = new MachineLeaseLoop({
+    client,
+    workspace_root: paths.ticket_folders,
+    presence: new MachinePresence(identity(LOST)),
+    outbox: { pending_count: () => 0, pending_conversations: () => [], oldest_age_ms: () => null },
+    journal: { poll_cursor: async () => 0, lower_poll_cursor: async () => false },
+    runner: {
+      admission_stopped: false,
+      cleanup_uncertainties: [],
+      legacy_cleanup_notice: null,
+      working_turns: () => [],
+      refresh_worker_cleanup: async () => {},
+      cleanup_workspaces: async () => {},
+      seal,
+    },
+    deleted_manager_folders: { cleanup: async () => {} },
+    updates: { offer: () => {} },
+    driver_kinds: ['codex'],
+    replaced: () => {},
+    on_failure: () => {},
+    warn: () => {},
+    known_server: () => link.current().server_id,
+    removed: (id) => order_removal(paths, id),
+  });
+  expect(await loop.lease_once()).toBe(false);
+  expect(seal).toHaveBeenCalled();
+  expect(await removal_ordered(paths)).toBe(server_id);
+  await expect(client.poll_commands(0, 0, new AbortController().signal)).rejects.toMatchObject({
+    status: 410,
+    code: 'machine_removed',
+  });
+  for (const late of [
+    `conversations/${old}/items`,
+    'commands/outcomes',
+    'workspaces/setup',
+    'reads',
+  ])
+    expect(
+      await client.sessions.request(
+        {
+          loop: 'items',
+          method: 'POST',
+          path: `/api/executor/${late}`,
+          body: Buffer.from('{}'),
+          timeout: 10,
+        },
+        client.headers,
+        async (response) => {
+          response.resume();
+          return response.statusCode;
+        },
+      ),
+      late,
+    ).toBe(410);
+  expect(row()).toEqual(before);
+
+  const origin = join(home, 'origin.git');
+  const checkout = join(paths.ticket_folders, ticket.id, 'worktree');
+  git(home, 'init', '--bare', origin);
+  mkdirSync(dirname(checkout), { recursive: true });
+  git(home, 'clone', origin, checkout);
+  git(checkout, 'commit', '--allow-empty', '-m', 'base');
+  git(checkout, 'push', 'origin', 'HEAD');
+  git(checkout, 'commit', '--allow-empty', '-m', 'only here');
+  const skills = join(home, '.claude/skills');
+  mkdirSync(join(paths.skills, 'x'), { recursive: true });
+  mkdirSync(skills, { recursive: true });
+  symlinkSync(join(paths.skills, 'x'), join(skills, 'ours'));
+  writeFileSync(join(skills, 'mine'), 'the person made it');
+  const remove = () =>
+    remove_once(
+      {
+        paths,
+        executor_id: machine_id,
+        revision: 'b'.repeat(40),
+        panels_server_url: socket,
+        environment: { PATH: process.env.PATH, HOME: home },
+      },
+      new AbortController().signal,
+    );
+  expect(await remove()).toBe('kept');
+  expect(existsSync(checkout)).toBe(true);
+  expect(database.read(removed_machines_with_work)).toMatchObject([
+    {
+      name: 'Studio Mac',
+      count: 1,
+      kept: [{ title: ticket.title, reason: 'work that is not pushed' }],
+    },
+  ]);
+  git(checkout, 'push', 'origin', 'HEAD');
+  expect(await remove()).toBe('removed');
+  expect(existsSync(paths.root)).toBe(false);
+  expect(existsSync(join(skills, 'ours'))).toBe(false);
+  expect(existsSync(join(skills, 'mine'))).toBe(true);
+  expect(database.read(removed_machines_with_work)).toEqual([]);
+}, 60_000);
+
+// Risk: a wrong address erased an app before. A machine erases itself only for its own server.
+test('a machine erases itself only for its own server, not for a redirect, another server or an old one', async () => {
+  const root = folder();
+  const servers: Server[] = [];
+  cleanups.push(() => servers.forEach((server) => server.close()));
+  type Location = { server_id: string; move_number: number; state: string; server_url: unknown };
+  const own = { server_id: 'own', move_number: 2, state: 'active', server_url: null };
+  const removed = JSON.stringify({ error: { code: 'machine_removed', message: 'Removed.' } });
+  const rows: [string, number, Location | null, string, boolean][] = [
+    ['its own server', 410, own, removed, true],
+    ['another server', 410, { ...own, server_id: 'other' }, removed, false],
+    ['an old server', 410, { ...own, move_number: 1 }, removed, false],
+    ['a server that moved', 410, { ...own, state: 'moved', server_url: '/x' }, removed, false],
+    ['no server name', 410, null, removed, false],
+    ['a redirect', 302, own, removed, false],
+    ['another 410', 410, own, JSON.stringify({ error: { code: 'gone' } }), false],
+    ['a restored old server', 403, own, removed, false],
+  ];
+  for (const [index, [name, status, location, body, expected]] of rows.entries()) {
+    const socket = join(root, `${index}.sock`);
+    const server = createServer((_request, response) => {
+      const header = Buffer.from(JSON.stringify(location)).toString('base64url');
+      response.writeHead(status, {
+        ...(location && { [SERVER_LOCATION_HEADER]: header }),
+        location: join(root, '0.sock'),
+      });
+      response.end(body);
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(socket, resolve));
+    const machine = join(root, `machine-${index}`);
+    const link = new MachineServerLink(machine, socket);
+    await link.prepare(async () => own);
+    const client = new MachineHttpClient(socket, 'machine', identity(LOST), { server_link: link });
+    expect((await server_confirms_removal(client)) === true, name).toBe(expected);
+    await client.stop({ deadline: performance.now() / 1000 + 5 });
+  }
+});
+
+// Risk: Remove deletes the only copy of some work, or takes the home or a machine with open work.
+test('Remove names open work and work that only the machine has, and then takes the machine off the list', async () => {
+  const s = setup();
+  const { database, machine_id } = s;
+  const remove = async (id = machine_id) => (await s.removals.remove(id)).finished;
+  await expect(remove(HOME_MACHINE_ID)).rejects.toThrow('cannot be removed');
+  s.lease(Number.MAX_SAFE_INTEGER);
+  const ticket = create(database);
+  const move = (id: string) =>
+    database.write((tx) => tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [id, ticket.id]));
+  move(machine_id);
+  await expect(remove()).rejects.toThrow(`still has open work: ${ticket.title}`);
+  move(HOME_MACHINE_ID);
+  const path = `/data/tickets/${ticket.id}`;
+  s.kept_work.mockResolvedValueOnce({
+    items: [{ owner_id: ticket.id, path, reason: 'work that is not pushed' }],
+    count: 1,
+  });
+  await remove();
+  expect(s.removals.view(machine_id)!.check).toEqual({
+    state: 'kept',
+    kept: [{ title: ticket.title, path, reason: 'work that is not pushed' }],
+    count: 1,
+  });
+  // Work that comes while the machine looks stops the removal too.
+  s.kept_work.mockImplementationOnce(async () => {
+    move(machine_id);
+    return { items: [], count: 0 };
+  });
+  await remove();
+  expect(s.removals.view(machine_id)!.check).toMatchObject({ state: 'stopped' });
+  move(HOME_MACHINE_ID);
+  expect(s.listed()).toContain('Studio Mac');
+  await remove();
+  expect(s.listed()).not.toContain('Studio Mac');
+  expect(s.removals.view(machine_id)).toBeNull();
+  expect(() => edit(database, ticket, {})).not.toThrow();
+  const unfinished = database.write((tx) => register_machine(tx, 'New Mac'));
+  await remove(unfinished.machine_id);
+  expect(s.listed()).not.toContain('New Mac');
+});

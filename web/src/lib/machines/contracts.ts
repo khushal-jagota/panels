@@ -1,3 +1,4 @@
+import type { RemovedMachineWithWork } from "../../../../server/machines/contracts";
 export const MACHINE_ICONS = ["server", "laptop", "desktop", "cloud"] as const;
 export const MACHINE_COLORS = ["jade", "orchid", "sand", "cyan", "rose", "plum", "lime", "stone"] as const;
 export type MachineIcon = typeof MACHINE_ICONS[number];
@@ -8,11 +9,12 @@ export interface Machine {
   icon: MachineIcon;
   color: MachineColor;
   is_home: boolean;
+  joined: boolean;
   available: boolean;
   running_workers: number | null;
   waiting_tickets: number;
 }
-export interface MachinesResponse { machines: Machine[] }
+export interface MachinesResponse { machines: Machine[]; removed_with_work: RemovedMachineWithWork[] }
 
 /* Moving the server to another machine. These mirror `server/server_move/contracts.ts`. */
 export type ServerMovePhase = "preparing" | "copying" | "paused" | "committing" | "moved" | "failed";

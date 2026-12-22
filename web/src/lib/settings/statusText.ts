@@ -4,6 +4,7 @@ import { ageText } from "../age";
 
 /** A machine row's status, which search lists as the row's value too. */
 export function machineStatus(machine: Machine): { away: boolean; rest: string; text: string } {
+  if (!machine.joined) return { away: false, rest: "Did not join yet", text: "Did not join yet" };
   const running = machine.running_workers === null ? "Running unknown" : `${machine.running_workers} ${machine.running_workers === 1 ? "Worker" : "Workers"} running`;
   const waiting = machine.available ? "" : ` · ${machine.waiting_tickets} ${machine.waiting_tickets === 1 ? "Ticket waits" : "Tickets waiting"}`;
   const rest = `${running}${waiting}`;

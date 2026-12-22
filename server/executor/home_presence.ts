@@ -152,6 +152,16 @@ export class MachinePresenceService {
     }
     return result;
   }
+  /** The removal deleted the stored record. */
+  machine_removed(): void {
+    clearTimeout(this.presence_timer);
+    clearTimeout(this.contact_flush);
+    this.presence_timer = this.contact_flush = undefined;
+    this.loaded_record = null;
+    this.record_loaded = true;
+    this.working_turns.clear();
+    this.wake_drains();
+  }
   server_identity(): ExecutorIdentity {
     return {
       protocol_version: PROTOCOL_VERSION,
