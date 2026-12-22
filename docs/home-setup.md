@@ -6,7 +6,7 @@ A new home opens in its setup, on the web and in the Mac app. The iPhone app, th
 
 The installer creates the database and writes `unfinished_setup.json` beside it (`server/installation/database_main.ts`). The file names the step at which a person continues, on any device. A home without the file has no setup, so an update never opens one. The demo and the smoke test build their database in another way, and have no setup.
 
-`POST /api/home-setup/finish` with the body `{}` removes the file. The last Continue sends it, and so do the release checks and the browser tests (`server/environments/release/testing/finish_home_setup.ts`). It asks for no agent. A release from before the setup answers 404.
+`POST /api/home-setup/finish` with the body `{}` removes the file. The last Continue sends it, and so do the release checks (`server/environments/release/testing/finish_home_setup.ts`). The browser tests remove the file before their server starts. The request asks for no agent. A release from before the setup answers 404.
 
 ## Choose your agents
 
