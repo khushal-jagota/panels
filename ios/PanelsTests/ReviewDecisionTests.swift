@@ -129,6 +129,115 @@ import UniformTypeIdentifiers
         XCTAssertFalse(decision.ticketIsCurrent, "A read that failed leaves an older copy")
     }
 
+    /// The home `7f7ffcd08`, before review plans. `next` is the Stage after the one that waits.
+    private func setupOlderHome(next: String, field: String? = nil, last: Bool = false) async throws -> (ReviewDecision, APIClient, ReviewItem) {
+        let (loaded, api, item) = try await setupDecision()
+        let ticket = try XCTUnwrap(loaded.ticket)
+        let after: [String: Any] = ["id": next, "label": "Next", "gating_field": field as Any? ?? NSNull(), "is_terminal": last]
+        let stages: [[String: Any]] = [["id": ticket.stage, "label": "Current"], after] + (last ? [] : [["id": "done", "label": "Done", "is_terminal": true]])
+        let manifest: [String: Any] = ["worker_type": ticket.workerType ?? "", "stages": stages,
+            "advance": last ? [ticket.stage: next] : [ticket.stage: next, next: "done"],
+            "fields": [["id": item.field, "label": "Proposal"]], "ceiling_range": [ticket.stage, next]]
+        ReviewStub.state.useOlderHome(takesPlainApproval: last || field == "consequences",
+                                      manifest: try JSONSerialization.data(withJSONObject: ["worker_types": [manifest]]))
+        let decision = ReviewDecision(), exact = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
+            waitingSince: item.waitingSince, proposalID: loaded.proposal?.proposalID)
+        await decision.load(item: exact, api: api)
+        XCTAssertTrue(decision.ticketIsCurrent)
+        return (decision, api, exact)
+    }
+
+    /// Risk: the press on Approve sends what the older home refuses, or the note and Send back go off with it.
+    func testOlderHomeTurnsOffAnEarlyApprovalAndStillTakesTheNote() async throws {
+        let (decision, api, _) = try await setupOlderHome(next: "needs_implementation", field: "implementation")
+        XCTAssertEqual(decision.olderHome, "Update Regular Staff on your home first")
+        XCTAssertEqual(decision.ticket?.reviewerOff, "Update Regular Staff on your home first")
+        XCTAssertNil(decision.captureApproval(api: api))
+        XCTAssertTrue(ReviewStub.state.protectedRequests.isEmpty)
+        XCTAssertTrue(decision.ready, "Only the approval is off")
+        let saved = await decision.sendBack(api: api, message: "Please split the screens")
+        XCTAssertTrue(saved)
+        await settle(api)
+        XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
+        XCTAssertEqual(Outbox.shared.entries("https://review.invalid").filter { $0.state == .failed }.count, 0)
+    }
+
+    /// Risk: the sentence blocks an approval that the older home takes, or its note stays behind.
+    func testOlderHomeTakesTheLastApprovalAndTheOneBeforeConsequences() async throws {
+        for (next, field, last) in [("done", nil, true), ("needs_consequences", "consequences", false)] as [(String, String?, Bool)] {
+            let (decision, api, _) = try await setupOlderHome(next: next, field: field, last: last)
+            XCTAssertNil(decision.olderHome)
+            let ticket = try XCTUnwrap(decision.ticket)
+            XCTAssertTrue(try XCTUnwrap(decision.manifest).approvesInOneTap(ticket, isCurrent: false), "There is nothing to choose")
+            decision.reviewerPressed = true
+            XCTAssertEqual(decision.olderHome, "Update Regular Staff on your home first", "The Reviewer button gives the reason")
+            decision.revisionDraft = "Merge it today"
+            let captured = try XCTUnwrap(decision.captureApproval(api: api))
+            let saved = await decision.approve(captured, api: api)
+            XCTAssertTrue(saved)
+            await settle(api)
+            let body = try XCTUnwrap(ReviewStub.state.protectedWrites.first?.httpBody)
+            let command = try APIClient.decoder().decode(DecisionCommand.self, from: body)
+            XCTAssertEqual(command.message, "Merge it today")
+            XCTAssertNil(command.expectedStageReviewers, "The older home refuses a field that it does not know")
+            XCTAssertEqual(Outbox.shared.entries("https://review.invalid").filter { $0.state == .failed }.count, 0)
+        }
+    }
+
+    /// Risk: an approval that was saved before shows the server's words, or its line stays after
+    /// the update of the home while the card is open.
+    func testApprovalThatAnOlderHomeRefusedSaysSoUntilTheHomeIsUpdated() async throws {
+        for carriesPlan in [false, true] {
+            let (decision, api, item) = try await setupOlderHome(next: "needs_implementation", field: "implementation")
+            let ticket = try XCTUnwrap(decision.ticket), proposal = try XCTUnwrap(decision.proposal), server = LocalStore.server(api.baseURL)
+            decision.revisionDraft = "Keep the wide layout"
+            let draftID = try XCTUnwrap(decision.revisionDraftID)
+            // As build 35 saved it, or as this build saved it while the home was newer.
+            let work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval, ticketID: ticket.id, proposal: proposal,
+                approval: ReviewApproval(proposalID: proposal.proposalID, nextCeiling: nil, nextHolder: nil,
+                    expectedStageReviewers: carriesPlan ? [ticket.stage: ticket.ceilingHolder] : nil),
+                guidance: "Keep the wide layout", draftID: draftID, ticketTitle: ticket.title, proposalFieldLabel: "Proposal")
+            let frozen = try await Outbox.shared.prepareApproval(work, server: server, noteCapturedAt: .now, attachmentsCapturedAt: .now)
+            try await Outbox.shared.saveApproval(frozen, proposal: proposal, api: api) {}
+            await settle(api)
+            let saved = try XCTUnwrap(LocalStore.shared.outgoing.decisionSummaries(server: server, ticketID: ticket.id).last)
+            XCTAssertTrue(saved.refused)
+            let refusal = try XCTUnwrap(ReviewSavedWork.refusals([saved], live: [item], title: { _ in nil }).first?.decision)
+
+            let card = ReviewDecision()
+            card.restoreRefusedNote(api: api, item: item)
+            await card.load(item: item, api: api)
+            XCTAssertEqual(refusal.shown(on: card.ticket)?.title(ends: false), "Not approved")
+            XCTAssertEqual(refusal.shown(on: card.ticket)?.text, "Update Regular Staff on your home first")
+            XCTAssertNil(card.error)
+            XCTAssertEqual(card.revisionDraft, "Keep the wide layout")
+
+            ReviewStub.state.updateHome()
+            await card.load(item: item, api: api)
+            XCTAssertNil(refusal.shown(on: card.ticket))
+            XCTAssertNil(card.olderHome)
+            XCTAssertNil(card.error)
+            XCTAssertEqual(card.revisionDraft, "Keep the wide layout")
+            let again = await card.approve(try XCTUnwrap(card.captureApproval(api: api)), api: api)
+            XCTAssertTrue(again)
+            await settle(api)
+            XCTAssertEqual(try LocalStore.shared.outgoing.decisionSummaries(server: server, ticketID: ticket.id).last?.state, "sent")
+        }
+    }
+
+    /// Risk: a plan with no Reviewer in it reads as an older home, and Approve goes off on a home that takes it.
+    func testAnEmptyReviewPlanIsNotAnOlderHome() async throws {
+        let (decision, _, _) = try await setupDecision()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("ticket-full")) as? [String: Any])
+        object["stage_reviewers"] = [String: Any]()
+        let ticket = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(ticket.reviewerOff)
+        XCTAssertNil(try XCTUnwrap(decision.manifest).approvalOff(ticket))
+        object["stage_reviewers"] = nil
+        let older = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNotNil(try XCTUnwrap(decision.manifest).approvalOff(older))
+    }
+
     /// The view gives a Ticket's record only after its card asks, so the stamp comes after the read.
     func testAFirstStampAfterTheReadKeepsOneTapAndALaterOneDoesNot() async throws {
         let (_, api, item) = try await setupDecision()
@@ -1080,8 +1189,20 @@ private final class ReviewStubState: @unchecked Sendable {
         set { lock.withLock { failing = newValue } }
     }
     func reset(ticket: Data, manifest: Data) {
-        lock.withLock { self.ticket = ticket; self.manifest = manifest; recorded = []; failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; nextTicketReadFailure = nil; ticketReadRequests = [] }
+        lock.withLock { self.ticket = ticket; self.manifest = manifest; olderHome = nil; recorded = []; failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; nextTicketReadFailure = nil; ticketReadRequests = [] }
     }
+    /// Answers as the home before review plans, which gives and takes no plan.
+    private var olderHome: (ticket: Data, takesPlainApproval: Bool)?
+    func useOlderHome(takesPlainApproval: Bool, manifest: Data) {
+        lock.withLock {
+            olderHome = (ticket, takesPlainApproval)
+            var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
+            object["stage_reviewers"] = nil
+            ticket = try! JSONSerialization.data(withJSONObject: object)
+            self.manifest = manifest
+        }
+    }
+    func updateHome() { lock.withLock { if let olderHome { ticket = olderHome.ticket }; olderHome = nil } }
     func bumpProposalID() {
         lock.withLock {
             var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
@@ -1150,7 +1271,11 @@ private final class ReviewStubState: @unchecked Sendable {
                 let current = currentTicket["pending_proposal"] as! [String: Any]
                 let decision = command["decision"] as! String
                 let proposalID = command["proposal_id"] as! Int
-                let refused = failing || current["proposal_id"] as? Int != proposalID
+                if olderHome != nil, command["expected_stage_reviewers"] != nil {
+                    return (400, Data("{\"error\":{\"code\":\"validation\",\"message\":\"unknown decision command fields\"}}".utf8))
+                }
+                let needsHolder = olderHome?.takesPlainApproval == false && decision == "approve" && command["next_holder"] == nil
+                let refused = failing || needsHolder || current["proposal_id"] as? Int != proposalID
                 let action = decision == "approve" ? "accepting" : "sending it back"
                 let receipt: [String: Any] = [
                     "operation_id": id, "ticket_id": currentTicket["id"]!, "decision": decision,
@@ -1161,7 +1286,8 @@ private final class ReviewStubState: @unchecked Sendable {
                         "ceiling_holder": ["kind": "owner", "id": "owner"],
                         "ticket_status": "ready", "proposal_id": proposalID + 1,
                     ],
-                    "error": refused ? ["code": "validation",
+                    "error": needsHolder ? ["code": "scope_missing", "message": "approval requires next_holder",
+                        "detail": ["missing": ["next_holder"]]] : refused ? ["code": "validation",
                         "message": "the visible proposal changed; read it again before \(action)",
                         "detail": [:]] : NSNull(),
                 ]

@@ -97,6 +97,8 @@ struct ReturnedDecision: Equatable, Sendable {
     /// The reason as the outbox saved it.
     let note: String
     let text: String
+    /// The home was too old for the decision. The words leave with that home.
+    var homeTooOld: Bool { text == HomeNeed.message }
     /// One refusal of one decision.
     let attempt: String
     private let gaveUp: Bool
@@ -105,8 +107,14 @@ struct ReturnedDecision: Equatable, Sendable {
         id = saved.id; draftID = saved.draftID; note = saved.note; attempt = saved.refusalAttempt; gaveUp = saved.gaveUp
         approval = saved.kind == PendingWork.Kind.approval.rawValue
         let reason = saved.note.hasPrefix(Self.prefix) ? String(saved.note.dropFirst(Self.prefix.count)) : saved.note
-        self.text = text ?? (saved.gaveUp ? Self.notSaved + " Try again." : reason.prefix(1).uppercased() + reason.dropFirst())
+        self.text = text ?? (saved.gaveUp ? Self.notSaved + " Try again."
+            : Self.olderHomeRefusals.contains(reason) ? HomeNeed.message : reason.prefix(1).uppercased() + reason.dropFirst())
     }
+    /// What the homes before review plans answer to an approval without a Reviewer, and to one
+    /// that carries a plan. Those releases do not change, and older builds saved these words.
+    private static let olderHomeRefusals = ["approval requires next_holder", "unknown decision command fields"]
+    /// The line on this Ticket, or nil when an updated home sent it: Approve works again there.
+    func shown(on ticket: TicketDetail?) -> ReturnedDecision? { homeTooOld && ticket?.reviewerOff == nil && ticket != nil ? nil : self }
     /// The words for a card of its own. The saved reason stays when nothing better is known, when
     /// the Ticket was deleted, and when home failed: then the decision was not too late. This
     /// card has no proposal to decide again, so it does not say "Try again."

@@ -23,11 +23,25 @@ struct ReviewWorkerManifest: Decodable, Sendable {
         return stages.first { $0.id == next }?.isTerminal ?? (next == "done")
     }
 
+    /// The approvals that a home without review plans takes with no Reviewer named: the last one,
+    /// and the one before a last Consequences. The present Reviewer keeps the Ticket.
+    private func nobodyToChoose(at stage: String) -> Bool {
+        guard let next = advance[stage] else { return false }
+        return isFinalApproval(at: stage)
+            || (stages.first { $0.id == next }?.gatingField == "consequences" && isFinalApproval(at: next))
+    }
+    /// Why Approve is off for this Ticket on this home. An empty plan is a plan.
+    func approvalOff(_ ticket: TicketDetail) -> String? {
+        HomeNeed.approval(reviewPlanSent: ticket.stageReviewers != nil, nobodyToChoose: nobodyToChoose(at: ticket.stage)).reason(homeLevel: nil)
+    }
+
     /// Approve acts at once when no later stage has a Reviewer, so there is nothing to choose.
     /// The plan must name each unfinished stage and be the server's current answer. Any doubt
-    /// opens the sheet. The final approval has no later stage and needs no plan.
+    /// opens the sheet. The final approval has no later stage and needs no plan. A home without
+    /// review plans has nothing to choose either.
     func approvesInOneTap(_ ticket: TicketDetail, isCurrent: Bool) -> Bool {
         if isFinalApproval(at: ticket.stage) { return true }
+        if ticket.stageReviewers == nil { return approvalOff(ticket) == nil }
         guard isCurrent, let plan = ticket.stageReviewers else { return false }
         let unfinished = stages.drop { $0.id != ticket.stage }.filter { !($0.isTerminal ?? ($0.id == "done")) }
         return !unfinished.isEmpty && Set(plan.keys) == Set(unfinished.map(\.id))

@@ -38,7 +38,7 @@ struct ReviewReturnedCard: View {
                         locked: locked, onSkip: onSkip) {
             VStack(alignment: .leading, spacing: 14) {
                 if let returned {
-                    ReviewInlineNote(tone: .info, title: returned.title(ends: ends), text: reason(returned))
+                    ReviewInlineNote(tone: .info, title: returned.title(ends: ends), text: returned.shown(on: ticket).map(reason))
                 }
                 if let failureNote {
                     Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
