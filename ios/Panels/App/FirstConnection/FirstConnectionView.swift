@@ -56,37 +56,43 @@ private struct ScanCodeScreen: View {
             .padding(.horizontal, 24)
             .padding(.top, 32)
 
-            Color.black.aspectRatio(1, contentMode: .fit).overlay {
-                switch camera {
-                case .ready:
-                    CodeScanner(read: { text in
-                        if let home = ConnectLink.homeAddress(fromScanned: text) {
-                            notACode = false
-                            // Only a scan that opens the question plays the success haptic.
-                            if found(home) { Haptics.play(.success) }
-                        } else {
-                            notACode = true
-                        }
-                    }, failed: { camera = .unavailable })
-                case .unknown:
-                    Color.black.task { camera = await CameraAccess.request() }
-                case .denied:
+            // A square for the camera. A message with large text makes it taller.
+            ZStack {
+                Color.black.aspectRatio(1, contentMode: .fit).overlay {
+                    if camera == .ready {
+                        CodeScanner(read: { text in
+                            if let home = ConnectLink.homeAddress(fromScanned: text) {
+                                notACode = false
+                                // Only a scan that opens the question plays the success haptic.
+                                if found(home) { Haptics.play(.success) }
+                            } else {
+                                notACode = true
+                            }
+                        }, failed: { camera = .unavailable })
+                    } else if camera == .unknown {
+                        Color.black.task { camera = await CameraAccess.request() }
+                    }
+                }
+                if camera == .denied {
                     VStack(spacing: 12) {
-                        Text("Regular Staff needs the camera to scan the code.").multilineTextAlignment(.center)
+                        Text("Regular Staff needs the camera to scan the code.")
                         Button("Allow camera in Settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                         }
                         .buttonStyle(.bordered)
                     }
                     .padding(24)
-                case .unavailable:
+                } else if camera == .unavailable {
                     VStack(spacing: 12) {
-                        Text("The camera is not available here.").multilineTextAlignment(.center)
+                        Text("The camera is not available here.")
                         Button("Type an address", action: typeAddress).buttonStyle(.bordered)
                     }
                     .padding(24)
                 }
             }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(.black)
             .foregroundStyle(.white)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .padding(.horizontal, 24)
@@ -102,6 +108,7 @@ private struct ScanCodeScreen: View {
             Button("Type an address instead", action: typeAddress)
                 .buttonStyle(.plain)
                 .foregroundStyle(PanelsTheme.muted)
+                .multilineTextAlignment(.center)
                 .frame(minHeight: 44)
                 .padding(.bottom, 12)
                 .accessibilityIdentifier("first-connection.type-address")
