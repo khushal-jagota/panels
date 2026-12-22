@@ -126,8 +126,8 @@ function setup() {
 test('runtime, asks, background work, unread, and a failure share committed facts', () => {
   const f = setup();
   f.saved((tx) => {
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')");
-    set_preference(tx, 'chief_of_staff', 'awaiting_answer', true, 0);
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','c')");
+    set_preference(tx, 'chief', 'awaiting_answer', true, 0);
     tx.run(`INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask"}',5)`);
     tx.run(
       `INSERT INTO conversation_events VALUES('c',2,'user_input_requested','{"request_id":"question"}',6)`,

@@ -1,11 +1,7 @@
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import {
-  seed_the_boss,
-  seed_shared_skills,
-  seed_shipped_worker_types,
-} from '../worker_types/shipped.ts';
+import { seed_the_boss, seed_shared_skills } from '../worker_types/shipped.ts';
 import {
   initialize_notifications,
   seed_shipped_notification_preferences,
@@ -52,7 +48,6 @@ export function bootstrap_application(
   const navigation = createNavigationRegistry();
   navigation.rebuild(tx);
   seed_shared_skills(tx);
-  seed_shipped_worker_types(tx);
   seed_the_boss(tx);
   initialize_notifications(tx, 0);
   navigation.finalize(tx);

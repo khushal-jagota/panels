@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { AreaServices } from '../core/authority/register.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
+import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
 import { Deferred } from '../core/deferred.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { create_manager, read_launch_defaults } from '../managers/data.ts';
@@ -23,8 +24,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function home() {
-  const core = setup();
+function home(options: Parameters<typeof setup>[0] = {}) {
+  const core = setup(options);
   const root = mkdtempSync(join(tmpdir(), 'panels-first-task-'));
   roots.push(root);
   const db_path = join(root, 'planning.db');
@@ -96,6 +97,102 @@ test('a start that failed goes again once', async () => {
     ['first_task', 'refused'],
     ['first_task', 'delivered'],
   ]);
+});
+
+test('the third failed start is the last, and its message stays', async () => {
+  const h = home();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(ScriptedChild.prototype, 'start').mockRejectedValue(new Error('the agent broke'));
+  h.card('codex', true);
+  finish_home_setup(h.db_path, 'the task');
+  const sender = new FirstTaskSender(h.services);
+  await vi.waitFor(() => {
+    sender.begin();
+    expect(read_note(h.db_path)).toBeNull();
+  });
+  sender.begin();
+  expect(h.sent()).toEqual(Array(3).fill(['first_task', 'refused']));
+  const shown = h.database.read((sql) =>
+    sql.all(
+      "SELECT m.message_id FROM agents a JOIN messages m USING(conversation_id) WHERE a.agent_key='manager_chief'",
+    ),
+  );
+  expect(shown).toHaveLength(1);
+});
+
+test.each([
+  // Without a saved session, the conversation refuses each new message.
+  { session: 'lost', failed_starts: 0, after: Array(3).fill(['first_task', 'refused']) },
+  {
+    session: 'saved',
+    failed_starts: 1,
+    after: [
+      ['first_task', 'refused'],
+      ['first_task', 'delivered'],
+    ],
+  },
+])(
+  'a task for a conversation whose session is $session is refused three times, or arrives',
+  async ({ session, failed_starts, after }) => {
+    const h = home({ binds_session_cursor: session === 'saved' });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.card('codex', true);
+    finish_home_setup(h.db_path, 'the task');
+    await send_message(
+      h.core,
+      h.database,
+      h.services.clock,
+      { principal: OWNER, conversationId: null },
+      CHIEF,
+      'hello',
+      undefined,
+      { sender_message_id: 'hello_1' },
+    );
+    const child = await h.child;
+    await child.finish();
+    await child.flush_events();
+    await h.core.wait_until_quiescent();
+    const { conversation_id } = h.database.read((sql) =>
+      sql.get<{ conversation_id: string }>(
+        "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
+      )!,
+    );
+    const state = h.core.conversation_state(conversation_id)!;
+    await h.core.retire_child_for_rebind(state, state.child!);
+    const start = vi.spyOn(ScriptedChild.prototype, 'start');
+    for (let count = 0; count < failed_starts; count += 1)
+      start.mockRejectedValueOnce(new Error('the agent broke'));
+    const sender = new FirstTaskSender(h.services);
+    await vi.waitFor(() => {
+      sender.begin();
+      expect(read_note(h.db_path)).toBeNull();
+    });
+    sender.wake();
+    sender.begin();
+    await h.core.wait_until_quiescent();
+    expect(h.sent()).toEqual([['hello', 'delivered'], ...after]);
+  },
+);
+
+test('another agent gets three starts of its own', async () => {
+  const h = home();
+  const failure = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const start = vi
+    .spyOn(ScriptedChild.prototype, 'start')
+    .mockRejectedValue(new Error('the agent broke'));
+  h.card('codex', true);
+  h.card('claude', true);
+  finish_home_setup(h.db_path, 'the task');
+  const sender = new FirstTaskSender(h.services);
+  sender.begin();
+  await vi.waitFor(() => expect(failure).toHaveBeenCalledTimes(1));
+  choose_agent(h.services, 'claude', '');
+  sender.agent_changed();
+  await vi.waitFor(() => {
+    sender.begin();
+    expect(read_note(h.db_path)).toBeNull();
+  });
+  expect(start).toHaveBeenCalledTimes(4);
 });
 
 test('a Stop ends the task', async () => {

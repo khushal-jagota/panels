@@ -11,6 +11,7 @@ import { startServer } from '../../../core/start.ts';
 import type { ConversationCompositionContext } from '../../../core/start.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import { bootstrap_application } from '../../../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../../../worker_types/shipped.ts';
 import { create_test_environment_runtime } from '../../../environments/testing/composition.ts';
 import { HomeExecutorRegistry } from '../../registry.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
@@ -72,6 +73,7 @@ export async function start_native_server(
   if (reopen_credential === undefined) {
     const initial = createDatabaseFromSeed(path, seed, (tx) => {
       bootstrap_application(tx, Math.floor(Date.now() / 1000));
+      seed_shipped_worker_types(tx);
       seed_original_mac_rows(tx);
     });
     initial.close();
