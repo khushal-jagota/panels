@@ -36,7 +36,7 @@ const succeeds = (...command) => spawnSync('sudo', command, { stdio: 'ignore' })
 const jobState = () => root('systemctl', 'show', '--property=ActiveState', '--value', JOB);
 async function until(what, check, seconds = 60) {
   for (let waited = 0; !(await check()); waited += 1) {
-    assert.ok(waited < seconds, `Waited ${seconds} seconds until ${what}`);
+    assert.ok(waited < seconds, `Waited ${seconds} seconds until ${typeof what === 'function' ? what() : what}`);
     await delay(1000);
   }
 }
@@ -228,16 +228,60 @@ await jobEnds();
 await setUp('canceled', { signal: AbortSignal.abort() });
 assert.ok(!succeeds('test', '-e', HOME));
 
-say('A failed Tailscale download is a failure');
+say('An install that ends without its script still belongs to the setup: a terminal that drops');
+root('sh', '-c', 'cp /etc/hosts /etc/hosts.proof && echo "127.0.0.1 tailscale.com" >>/etc/hosts');
 let leastDisk = Infinity;
 const freeDisk = () => Number(execFileSync('df', ['--output=avail', '-B1M', '/home'], { encoding: 'utf8' }).split('\n')[1]);
 const diskBefore = freeDisk();
 const measure = setInterval(() => { leastDisk = Math.min(leastDisk, freeDisk()); }, 1000);
-root('sh', '-c', 'cp /etc/hosts /etc/hosts.proof && echo "127.0.0.1 tailscale.com" >>/etc/hosts');
-await setUp('tailscale-not-installed');
+const INSTALLER = '[p]ayload/server/installation/home_main.ts';
+const installerRuns = () => succeeds('pgrep', '-f', INSTALLER);
+/** The next try goes on with the home. It reaches the Tailscale download, which fails here. */
+const continues = async () => {
+  assert.match(root('cat', NOTE), /^home=\d+ \d{4}-.*\nsettings=[0-9a-f]{64}$/m);
+  const { events } = await setUp('tailscale-not-installed');
+  assert.ok(events.some((event) => event.line === 'Continue a setup that did not finish.'));
+  assert.ok(succeeds('test', '-e', `${HOME}/data/config.yaml`));
+};
+root('install', '-m', '644', join(desktop, '../scripts/panels_server_setup.sh'), '/srv/setup.sh');
+const dropped = spawn('ssh', ['-tt', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
+  '-o', 'IdentitiesOnly=yes', '-i', join(sshFolder, 'id_ed25519'), 'debian@127.0.0.1', "sudo -p 'sudo asks' sh /srv/setup.sh"]);
+let droppedOutput = '';
+dropped.stdout.on('data', (text) => {
+  if (!droppedOutput.includes('sudo asks') && String(text).includes('sudo asks')) dropped.stdin.write(`${PASSWORD}\n`);
+  droppedOutput += text;
+});
+const droppedEnded = new Promise((done) => dropped.on('close', done));
+await until(() => `the terminal's installer runs: ${droppedOutput}`, installerRuns, 300);
+root('pkill', '-KILL', '-u', 'debian', 'sshd');
+await droppedEnded;
+assert.ok(installerRuns(), 'the installer outlives the terminal');
+await until('the setup of the dropped terminal ended', () => !succeeds('pgrep', '-f', '[/]srv/setup.sh') && !installerRuns(), 300);
+await continues();
+
+say('An install that ends without its script still belongs to the setup: a stop just after the home is ready');
+const homeUser = root('id', '-u', 'panels');
+root('loginctl', 'disable-linger', 'panels');
+root('systemctl', 'stop', `user@${homeUser}.service`);
+root('userdel', '--remove', 'panels');
+root('rm', NOTE);
+const stopReady = new AbortController();
+await setUp('canceled', {
+  signal: stopReady.signal,
+  onEvent: installing(async () => {
+    await until('the installer runs', installerRuns, 300);
+    await delay(1000); // It got its request.
+    // The download's own program waits here, so that the stop always meets it after the install.
+    root('pkill', '-STOP', '-u', 'panels', '-f', '[p]anels_install.py home');
+    await until('the home is ready', () => !installerRuns(), 300);
+    stopReady.abort();
+  }),
+});
+await jobEnds();
+assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
+await continues();
 clearInterval(measure);
 root('mv', '/etc/hosts.proof', '/etc/hosts');
-assert.ok(succeeds('test', '-e', `${HOME}/data/config.yaml`));
 
 say('A home that this setup made, but that somebody changed since, is left alone');
 /** How the released home answers a caller on the server itself. */
