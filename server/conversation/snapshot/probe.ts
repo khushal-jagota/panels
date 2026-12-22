@@ -59,19 +59,13 @@ export async function probe_card(
     identity = { ...parts.read_identity(answer), login_command: recipe.login_command };
   }
   context.signal?.throwIfAborted();
-  // Beside the model list, so a slow list cannot use the time of the update lookup.
-  const [catalog, advisory] = await Promise.all([
-    parts.read_catalog({
-      environment,
-      executable_path,
-      version,
-      refresh: context.refresh,
-      signal: context.signal,
-    }),
-    context.discover_update_advisory
-      ? update_advisory(recipe, executable_path, version, environment, context.signal)
-      : null,
-  ]);
+  const catalog = await parts.read_catalog({
+    environment,
+    executable_path,
+    version,
+    refresh: context.refresh,
+    signal: context.signal,
+  });
   if (identity === null && catalog.identity !== null)
     identity = { ...catalog.identity, login_command: recipe.login_command };
   // One wording for every driver, whichever read found the identity.
@@ -86,6 +80,9 @@ export async function probe_card(
         `Regular Staff could not read who \`${recipe.executable_name}\` is signed in as.`,
     );
   diagnoses.push(...catalog.diagnoses);
+  const advisory = context.discover_update_advisory
+    ? await update_advisory(recipe, executable_path, version, environment)
+    : null;
   const models = catalog.models.map((model) => {
     const resolved = model.resolved_model_id || model.model_id;
     return {

@@ -24,7 +24,6 @@ export async function update_advisory(
   executable_path: string,
   version: string | null,
   environment: BackendProbeEnvironment,
-  signal?: AbortSignal,
 ): Promise<BackendUpdateAdvisory | null> {
   if (!has_update_recipe(recipe)) return null;
   const installation = classify_install_method(
@@ -67,15 +66,9 @@ export async function update_advisory(
       ? [environment.executable_path(runner) ?? runner, ...args]
       : command;
   const latest_version = registry_package
-    ? await environment
-        .latest_released_version(registry_package, {
-          timeout_seconds: REGISTRY_LOOKUP_TIMEOUT_SECONDS,
-        })
-        .catch((error: unknown) => {
-          // The read's time ended. The update itself is known without the newest version.
-          if (signal?.aborted) return null;
-          throw error;
-        })
+    ? await environment.latest_released_version(registry_package, {
+        timeout_seconds: REGISTRY_LOOKUP_TIMEOUT_SECONDS,
+      })
     : null;
   const update_available =
     latest_version !== null && version !== null && version_is_newer(latest_version, version);

@@ -99,8 +99,6 @@ export interface BackendProbeEnvironment {
 export interface SnapshotOptions {
   /** An earlier read can predate the change, even if it was a forced read. */
   readonly after_change?: boolean;
-  /** An app waits for this card: the whole read ends after this time. Omitted: no total limit. */
-  readonly time_limit_seconds?: number;
   readonly signal?: AbortSignal;
   readonly refresh?: boolean;
   readonly discover_update_advisory?: boolean;
@@ -187,6 +185,6 @@ export type CatalogReader = (options: {
   readonly executable_path: string;
   readonly version: string | null;
   readonly refresh: boolean;
-  /** Aborts when the card's time is over or its caller stops. */
+  /** Aborts when the card's reader stops, or when the time of an app read is over. */
   readonly signal?: AbortSignal;
 }) => Promise<CatalogAnswer>;

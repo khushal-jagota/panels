@@ -28,10 +28,10 @@ and catalog reader. A driver with a minimum protocol version can reuse the probe
 
 The apps wait 25 seconds for the model list, and each part below them ends earlier. One
 card's version, identity and models share 18 seconds on their machine. The home waits 19
-seconds for that card. The two `/backends` reads answer 20 seconds after the request arrived:
-a backend that is not ready answers with its last saved card. A card that this limit cut off
-keeps its saved update. An update and a sign-in read a card without the shared limit: each
-step has its own.
+seconds for that card. The two `/backends` reads answer 20 seconds after the request arrived.
+A read that a limit cut off never replaces a card and never counts as a read. The last good
+card stays, marked as failed, and the next read asks the agent again. An update and a sign-in
+read a card without the shared limit: each step has its own.
 
 Production uses the machine catalog on the home and each joined machine.
 The machine watches the executable and package manifest directly for writes.

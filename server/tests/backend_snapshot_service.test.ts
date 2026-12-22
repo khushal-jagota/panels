@@ -32,10 +32,15 @@ import {
   KNOWN_BACKEND_INSTANCE_IDS,
   built_in_driver_of,
 } from '../drivers/built_in_manifests.ts';
+import { text } from 'node:stream/consumers';
+import { create_machine_catalog } from '../executor/machine/catalog/production.ts';
+import { HomeCatalogRelay } from '../executor/catalog_relay.ts';
+import type { BackendRequest, ModelListRequest } from '../executor/wire.generated.ts';
+import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { Deferred } from '../core/deferred.ts';
 import { BackendStateStore } from '../conversation/backend_state.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { BackendUsageService } from '../conversation/backend_usage/service.ts';
@@ -1333,13 +1338,15 @@ test('a slow provider gets an answer within the server limit, and its work stops
   const limits = held_time_limits();
   const database = fixture();
   const kept = { ...card(), backend_key: parse_backend_instance_id('codex') };
+  const other = { ...kept, backend_key: parse_backend_instance_id('claude') };
   const provider = new Deferred<AbortSignal>();
   let entered = new Deferred<AbortSignal>();
   let hang: 'card' | 'capabilities' = 'card';
   let retained: typeof kept | null = kept;
   const source = {
     retained: () => retained,
-    snapshot: async (_key: unknown, options?: { signal?: AbortSignal }) => {
+    snapshot: async (key: unknown, options?: { signal?: AbortSignal }) => {
+      if (key === other.backend_key) return other;
       if (hang !== 'card') return kept;
       entered.resolve(options!.signal!);
       return never(options!.signal);
@@ -1369,7 +1376,7 @@ test('a slow provider gets an answer within the server limit, and its work stops
             }),
             backend_usage: new BackendUsageService(new Map()),
             backend_state: null,
-            backend_ids: [kept.backend_key],
+            backend_ids: [kept.backend_key, other.backend_key],
             sign_in: () => null,
             machine_catalog: () => source,
             machine_backends: () => ({
@@ -1420,13 +1427,14 @@ test('a slow provider gets an answer within the server limit, and its work stops
     expect((await read()).json().backends[0].available_models).toHaveLength(
       kept.available_models.length,
     );
-    // With no saved card, the answer says what happened.
+    // With no saved card, its empty one says what happened. The other agent still shows its models.
     retained = null;
-    const nothing = await read();
-    expect([nothing.statusCode, nothing.json().detail]).toEqual([
-      504,
-      'The machine did not answer in time.',
-    ]);
+    const [nothing, answered] = (await read()).json().backends;
+    expect(nothing).toMatchObject({
+      available_models: [],
+      diagnoses: ['The machine did not answer in time.'],
+    });
+    expect(answered.available_models).toHaveLength(other.available_models.length);
     // The card came, and the second question did not: the models still answer.
     hang = 'capabilities';
     expect((await read()).json().backends[0].available_models).toHaveLength(
@@ -1459,36 +1467,29 @@ test('a slow provider gets an answer within the server limit, and its work stops
   }
 });
 
-// Risk: a card's steps each had their own limit, so a machine worked on after the home gave up.
-// An app's read must stop without losing the steps before it or the saved update. An update has no
-// such limit: a slow read after the install must not turn a finished update into a failure.
-test('one time limit covers every step of an app read, and no step of an update', async () => {
+// Risk: a read that the limit cut off replaced a good card, or passed as a good read. The picker was
+// then empty, and a finished sign-in read the older card. This drives the machine's real catalog and
+// the home's real relay. Updates and sign-in have no such limit.
+test('a cut-off app read keeps the last good card with its mark, and stops no sign-in or update', async () => {
   const limits = held_time_limits();
+  const root = mkdtempSync(join(tmpdir(), 'cut-off-read-'));
+  const approved = join(root, 'approved');
+  // The agent's own login: it prints its link, and ends after the person approves.
+  const login = join(root, 'login');
+  writeFileSync(
+    login,
+    `#!/bin/sh\necho "Open https://example.test/device"\nwhile [ ! -e ${approved} ]; do sleep 0.05; done\n`,
+    { mode: 0o755 },
+  );
   const codex = parse_backend_instance_id('codex');
   const executable = '/synthetic/.local/bin/codex';
   const version = JSON.stringify([executable, '--version']);
-  const reports = (value: string) => ({
-    exit_code: 0,
-    standard_output: `codex-cli ${value}`,
-    standard_error: '',
-  });
-  let lookup: 'answers' | 'never' = 'answers';
-  const looked_up = new Deferred<void>();
+  const standing = JSON.stringify([executable, 'login', 'status']);
   class NpmMachine extends RecordingBackendProbeEnvironment {
     override async run(argv: readonly string[]): Promise<CommandOutcome> {
-      if (argv.includes('install')) {
-        this.outcomes.set(version, reports('9.9.10'));
-        return { exit_code: 0, standard_output: 'installed', standard_error: '' };
-      }
-      return super.run(argv);
-    }
-    override async latest_released_version(
-      _name: string,
-      options?: { signal?: AbortSignal },
-    ): Promise<string | null> {
-      if (lookup === 'answers') return '9.9.10';
-      looked_up.resolve();
-      return never(options?.signal);
+      if (!argv.includes('install')) return super.run(argv);
+      this.outcomes.set(version, recorded('codex-cli 9.9.11'));
+      return recorded('installed');
     }
   }
   const environment = new NpmMachine();
@@ -1498,70 +1499,142 @@ test('one time limit covers every step of an app read, and no step of an update'
     '/synthetic/.local/lib/node_modules/@openai/codex/bin/codex.js',
   );
   environment.writable_prefixes.add('/synthetic/.local');
-  environment.outcomes.set(version, reports('9.9.9'));
-  const models: CodexModelCatalog = {
-    models: [],
-    reasoning_effort_options: [],
-    default_model_id: null,
-    default_reasoning_effort: null,
-    complete: true,
-  };
-  let list: (signal?: AbortSignal) => Promise<CodexModelCatalog> = async () => models;
-  const service = new BackendSnapshotService({
+  environment.registry_versions.set('@openai/codex', '9.9.11');
+  environment.outcomes.set(version, recorded('codex-cli 9.9.9'));
+  environment.outcomes.set(standing, recorded('Not logged in', 1));
+  const answers = async () => recorded_codex_catalog(true);
+  let list: (signal?: AbortSignal) => Promise<CodexModelCatalog> = answers;
+  const child_processes = new ChildProcesses();
+  const failure = vi.fn();
+  const machine_catalog = create_machine_catalog({
+    child_processes,
+    one_shot_children: new OneShotChildren(child_processes),
     environment,
-    machine_catalog: true,
-    sources: [
-      {
-        instance_id: codex,
-        executable_name: 'codex',
-        status: create_codex_status({
-          read_login_standing: null,
-          catalog: (_executable, signal) => list(signal),
-        }),
-      },
-    ],
+    on_failure: failure,
+    host: {
+      drivers: [
+        {
+          driver_kind: codex,
+          instance_id: codex,
+          manifest: {
+            ...BUILT_IN_MANIFESTS.find(({ driver_kind }) => driver_kind === 'codex')!.manifest,
+            sign_in: { kind: 'command', arguments: [], link: /https:\/\/example\.test\/device/ },
+          },
+          host: { environment: process.env, home: root, executable: login },
+          executor: {
+            catalog: () => ({
+              status: create_codex_status({
+                read_login_standing: null,
+                catalog: (_executable, signal) => list(signal),
+              }),
+            }),
+          },
+        },
+      ],
+    } as unknown as Parameters<typeof create_machine_catalog>[0]['host'],
   });
-  try {
-    const saved = (await service.snapshot(codex, { refresh: true })).update_advisory;
-    expect(saved).toMatchObject({ latest_version: '9.9.10', update_available: true });
-    expect(limits).toEqual([]);
-
+  const body = async (reading: ReturnType<typeof machine_catalog.read_result>) => {
+    const result = await reading;
+    try {
+      return JSON.parse(await text(await result.open()));
+    } finally {
+      await result.close();
+    }
+  };
+  const control = async (operation: BackendRequest['operation']) =>
+    (await body(machine_catalog.backend_result('control', { backend_key: codex, operation })))
+      .backend_result;
+  const database = fixture();
+  let request!: ModelListRequest;
+  const relay = new HomeCatalogRelay(
+    database,
+    { owns_conversation: () => false },
+    { machine_id: HOME_MACHINE_ID, current_identity: () => null, is_present: () => true },
+    {
+      put_model_list_request: async (value) => {
+        request = value as ModelListRequest;
+        return { command_id: 'list' } as never;
+      },
+      wait_result: async () => body(machine_catalog.read_result('list', request)) as never,
+      withdraw_waiting: async () => false,
+    },
+  );
+  const marked = () =>
+    new BackendStateStore(database).read_card(codex, HOME_MACHINE_ID).refresh_failure !== null;
+  /** An app's read whose model list never comes. `during` runs while that read holds the card. */
+  const cut_off = async (during = async () => {}) => {
+    limits.length = 0;
     const asked = new Deferred<AbortSignal | undefined>();
     list = async (signal) => {
       asked.resolve(signal);
       return never(signal);
     };
-    lookup = 'never';
-    const reading = service.snapshot(codex, { refresh: true, time_limit_seconds: 18 });
+    const reading = relay.snapshot(codex, { refresh: true });
     const signal = await asked.promise;
-    await looked_up.promise;
     expect(limits.map(({ ms }) => ms)).toEqual([18_000]);
-    limits[0]!.end();
+    const [limit] = limits;
+    await during();
+    list = answers;
+    limit!.end();
     expect(signal!.aborted).toBe(true);
-    const read = await reading;
-    expect(read.version).toBe('9.9.9');
-    expect(read.diagnoses.join(' ')).toContain('Codex is installed but did not answer');
-    expect(read.update_advisory).toEqual(saved);
+    return reading;
+  };
+  try {
+    const good = await relay.snapshot(codex, { refresh: true });
+    expect(good.available_models.length).toBeGreaterThan(0);
+    expect(good.update_advisory).toMatchObject({ latest_version: '9.9.11' });
 
-    // The read before the install is quick. The one after it waits past every limit handed out.
+    // An update outside Panels gave the agent a new version, and its first list is slow.
+    environment.outcomes.set(version, recorded('codex-cli 9.9.10'));
+    expect(await cut_off()).toEqual(good);
+    expect(marked()).toBe(true);
+    // The next ordinary read asks the agent again, also when the version is the old one.
+    environment.outcomes.set(version, recorded('codex-cli 9.9.9'));
+    const again = vi.fn(answers);
+    list = again;
+    const plain = { backend_key: codex, refresh: false };
+    expect((await body(machine_catalog.read_result('plain', plain))).model_list.version).toBe(
+      '9.9.9',
+    );
+    expect(again).toHaveBeenCalledOnce();
+
+    // The person approves while a slow read holds the card, which still reads signed out.
+    await control('sign_in_start');
+    await cut_off(async () => {
+      environment.outcomes.set(standing, recorded('Logged in using ChatGPT'));
+      writeFileSync(approved, '');
+      // The sign-in's own 60 s starts when it asks for the card.
+      await vi.waitFor(() => expect(limits.map(({ ms }) => ms)).toContain(60_000), 10_000);
+    });
+    await vi.waitFor(
+      async () => expect((await control('sign_in_read')).sign_in.state).toBe('confirmed'),
+      10_000,
+    );
+
+    // The read after the install is slow, and no app limit waits to end it.
     limits.length = 0;
-    lookup = 'answers';
-    const after = new Deferred<void>();
     const entered = new Deferred<void>();
+    const release = new Deferred<void>();
     list = async (signal) => {
-      if (environment.outcomes.get(version)!.standard_output.endsWith('9.9.10')) {
+      if (environment.outcomes.get(version)!.standard_output.endsWith('9.9.11')) {
         entered.resolve();
-        await after.promise;
+        await release.promise;
         signal?.throwIfAborted();
       }
-      return models;
+      return answers();
     };
-    const update = service.update_backend(codex);
+    const update = control('update_backend');
     await entered.promise;
     expect(limits).toEqual([]);
-    after.resolve();
-    expect(await update).toMatchObject({ outcome: 'succeeded', detail: 'Updated to 9.9.10.' });
+    release.resolve();
+    expect(await update).toMatchObject({ outcome: 'succeeded', detail: 'Updated to 9.9.11.' });
+    expect(failure).not.toHaveBeenCalled();
   } finally {
+    for (const limit of limits) limit.end();
+    const options = { deadline: performance.now() / 1000 + 5 };
+    await relay.stop(options);
+    await machine_catalog.stop(options);
     vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
   }
 });

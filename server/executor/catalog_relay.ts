@@ -1,8 +1,5 @@
 /** Machine catalogs travel through the mailbox; SQLite owns their last complete copy. */
-import {
-  with_previous_catalog,
-  with_previous_update,
-} from '../conversation/snapshot/logic/catalog.ts';
+import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
@@ -193,7 +190,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   ): Promise<BackendSnapshot> {
     let command_id: string | null = null;
     let timed_out = false;
-    let failure = 'The machine gave no card.';
+    let failure = 'The agent did not answer in time, or its model list could not be read.';
     let cleanup: CatalogCleanup | null = null;
     const start_cleanup = () => (cleanup ??= this.begin_cleanup());
     signal.addEventListener('abort', start_cleanup, { once: true });
@@ -255,7 +252,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     this.database.write((tx) =>
       keep_backend_card_failure(tx, this.machine_id, backend_key, failure),
     );
-    return this.answer(backend_key, this.retained(backend_key));
+    return this.retained(backend_key) ?? empty_machine_snapshot(backend_key, failure);
   }
   private begin_cleanup(): CatalogCleanup {
     const cleanup = {
@@ -287,9 +284,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
   private keep(backend_key: BackendInstanceId, snapshot: BackendSnapshot): BackendSnapshot {
     this.admit();
-    // A machine that restarted has no earlier card of its own. The home's saved card has the update.
-    const previous = this.retained(backend_key);
-    snapshot = with_previous_update(with_previous_catalog(snapshot, previous), previous);
+    snapshot = with_previous_catalog(snapshot, this.retained(backend_key));
     this.database.write((tx) => save_machine_model_list(tx, this.machine_id, snapshot));
     return snapshot;
   }
@@ -331,7 +326,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
 }
 
-export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendSnapshot {
+export function empty_machine_snapshot(
+  backend_key: BackendInstanceId,
+  diagnosis = 'No model list has been read from the machine yet.',
+): BackendSnapshot {
   return {
     backend_key,
     installed: false,
@@ -343,7 +341,7 @@ export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendS
     default_model_id: null,
     default_reasoning_effort: null,
     update_advisory: null,
-    diagnoses: ['No model list has been read from the machine yet.'],
+    diagnoses: [diagnosis],
     models_complete: false,
   };
 }

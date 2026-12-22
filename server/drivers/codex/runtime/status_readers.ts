@@ -62,8 +62,7 @@ export function codex_catalog_reader(source: CodexModelCatalogSource | null): Ca
         default_reasoning_effort: catalog.default_reasoning_effort,
       });
     } catch (error) {
-      const time_ended = request.signal?.aborted && error === request.signal.reason;
-      if (!(error instanceof CodexModelCatalogUnavailable) && !time_ended) throw error;
+      if (!(error instanceof CodexModelCatalogUnavailable)) throw error;
       return answer({
         diagnoses: [
           'Codex is installed but did not answer when asked what it can run, so no models are listed. Check that `codex app-server` starts from a terminal.',

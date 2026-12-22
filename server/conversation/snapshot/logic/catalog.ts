@@ -25,20 +25,3 @@ export function with_previous_catalog(
     models_complete: true,
   };
 }
-
-/** Keep the last known update for the same installed tool when a read did not learn the newest
- * version. A lookup that a time limit cut off must not remove the Update option. */
-export function with_previous_update(
-  snapshot: BackendSnapshot,
-  previous?: BackendSnapshot | null,
-): BackendSnapshot {
-  if (
-    !previous?.update_advisory?.latest_version ||
-    snapshot.update_advisory?.latest_version ||
-    !snapshot.installed ||
-    snapshot.version !== previous.version ||
-    snapshot.executable_path !== previous.executable_path
-  )
-    return snapshot;
-  return { ...snapshot, update_advisory: previous.update_advisory };
-}

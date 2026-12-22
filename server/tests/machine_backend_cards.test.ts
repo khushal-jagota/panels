@@ -628,24 +628,6 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   answer = { model_list: moved };
   await relay.snapshot(key, { refresh: true });
   expect(card().refresh_failure).toBeNull();
-
-  // A restarted machine has no earlier card. Its cut-off lookup keeps the update the home saved.
-  const update = {
-    install_method: 'native' as const,
-    update_command: ['codex', 'update'],
-    latest_version: '2',
-    update_available: true,
-    detail: 'Update the machine CLI.',
-  };
-  const cut_off = { ...update, latest_version: null, update_available: false };
-  for (const [version, sent, shown] of [
-    ['1', update, update],
-    ['1', cut_off, update],
-    ['2', cut_off, cut_off],
-  ] as const) {
-    answer = { model_list: { ...moved, version, update_advisory: sent } };
-    expect((await relay.snapshot(key, { refresh: true })).update_advisory).toEqual(shown);
-  }
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 });
 

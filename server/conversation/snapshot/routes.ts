@@ -4,6 +4,7 @@ import { decode_machine_update } from './machine.ts';
 import { decode_machine_usage } from '../backend_usage/machine.ts';
 import { read_machine } from '../../machines/data.ts';
 import type { BackendRequest } from '../../executor/wire.generated.ts';
+import { empty_machine_snapshot } from '../../executor/catalog_relay.ts';
 /** Backend HTTP transport depends on Panels interfaces, never provider modules. */
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
@@ -26,7 +27,7 @@ import {
 } from '../../drivers/core/sign_in.ts';
 import { snapshot_json, sign_in_json } from './presentation.ts';
 import type { CardFacts } from './presentation.ts';
-import { APP_CARD_READ_LIMIT_SECONDS, BACKEND_READ_ANSWER_LIMIT_SECONDS } from './configuration.ts';
+import { BACKEND_READ_ANSWER_LIMIT_SECONDS } from './configuration.ts';
 /** Explicit in-process test adapters supply their own card hooks. */
 function card_facts(runtime: BackendHttpRuntime, key: string, home = true): CardFacts {
   return {
@@ -64,8 +65,8 @@ export function selected_machine(
   return machine_id;
 }
 /**
- * Every card for one app read. When the read's time ends, a backend answers with its last saved
- * card. The machine's own read keeps its shorter limit.
+ * Every card for one app read. When the read's time ends, a backend that is not ready answers with
+ * its last saved card, or with an empty one that says so. It never hides the other backends.
  */
 async function cards_in_time(
   runtime: BackendHttpRuntime,
@@ -79,13 +80,12 @@ async function cards_in_time(
         return await source.snapshot(key, {
           refresh,
           signal: time.signal,
-          time_limit_seconds: APP_CARD_READ_LIMIT_SECONDS,
         });
       } catch (error) {
-        const kept = time.ended.aborted ? source.retained(key) : null;
-        if (kept) return kept;
-        if (time.ended.aborted) throw new HttpError(504, 'The machine did not answer in time.');
-        throw error;
+        if (!time.ended.aborted) throw error;
+        return (
+          source.retained(key) ?? empty_machine_snapshot(key, 'The machine did not answer in time.')
+        );
       }
     }),
   );
