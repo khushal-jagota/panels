@@ -29,6 +29,7 @@ import {
   normalized_failure_summary,
 } from '../../conversation/backends/failure_summary.ts';
 import {
+  AnswerFate,
   PromptDeliveryRefusalReason,
   WorkspacePathPolicy,
   type ResolvedConversationStart,
@@ -56,6 +57,7 @@ import {
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
 } from '../acp/configuration.ts';
 import { is_record } from '../../core/records.ts';
+import { manual_permission } from '../core/manual_permission.ts';
 
 type Options = Parameters<BackendChildFactory>[0];
 type Host = Omit<ExecutorDriverHost, 'home'>;
@@ -75,7 +77,12 @@ export function letta_environment(
 }
 const unresolved =
   'Letta Code did not confirm the previous turn ended. Messages remain held. Check local work before you start a new conversation.';
-type Turn = { token: TurnToken; accepted: Deferred<void>; ended: boolean };
+type Turn = {
+  token: TurnToken;
+  accepted: Deferred<void>;
+  ended: boolean;
+  permissions: Map<string, { id: string; allow: boolean } | null>;
+};
 function cursor_for(start: ResolvedConversationStart, msg: Record<string, unknown>) {
   return JSON.stringify({
     panels: start.conversation_id,
@@ -141,7 +148,7 @@ export class LettaChild implements BackendChild {
       'local',
       ...(start.model ? ['--model', start.model] : []),
       '--permission-mode',
-      // Dangerous mode: Letta Code's own full access. Otherwise Panels declines its asks.
+      // Dangerous mode: Letta Code's own full access. Otherwise require explicit consent.
       start.dangerous_mode ? 'unrestricted' : 'standard',
       '-p',
       '--input-format',
@@ -298,17 +305,51 @@ export class LettaChild implements BackendChild {
       return;
     }
     if (msg.type === 'control_request') {
-      await this.send({
-        type: 'control_response',
-        response: {
-          subtype: 'success',
-          request_id: msg.request_id,
-          response: {
-            behavior: 'deny',
-            message: 'Regular Staff declines interactive Letta Code tools.',
-          },
-        },
-      });
+      const { request_id, request } = msg;
+      const identity = JSON.parse(this.identity);
+      if (
+        (msg.agent_id !== undefined && msg.agent_id !== identity.agent_id) ||
+        (msg.conversation_id !== undefined && msg.conversation_id !== identity.conversation_id)
+      )
+        return;
+      if (typeof request_id !== 'string' || !request_id.trim()) throw new Error(unresolved);
+      // A repeated wire ID cannot distinguish two tools. Retire the earlier choice too.
+      const duplicate = turn.permissions.has(request_id);
+      turn.permissions.set(request_id, null);
+      if (
+        duplicate ||
+        !is_record(request) ||
+        request.subtype !== 'can_use_tool' ||
+        !turn.accepted.settled ||
+        turn.ended ||
+        start.dangerous_mode ||
+        typeof request.tool_call_id !== 'string' ||
+        !request.tool_call_id.trim() ||
+        request_id !== 'perm-' + request.tool_call_id
+      ) {
+        await this.reply(request_id, false);
+        return;
+      }
+      const { tool_name, input } = request;
+      let detail = null;
+      if (is_record(input)) {
+        if (
+          (tool_name === 'Write' || tool_name === 'Edit' || tool_name === 'Read') &&
+          typeof input.file_path === 'string' &&
+          input.file_path.trim()
+        )
+          detail = `Access: ${tool_name}\nFile: ${input.file_path}`;
+        if (
+          tool_name === 'Bash' &&
+          typeof input.command === 'string' &&
+          input.command.trim() &&
+          !input.cmd
+        )
+          detail = `Command: ${input.command}`;
+      }
+      const event = manual_permission('Letta Code', detail);
+      turn.permissions.set(request_id, { id: event.ask.ask_id, allow: !!detail });
+      await sink.report(turn.token, event);
       return;
     }
     if (
@@ -420,7 +461,12 @@ export class LettaChild implements BackendChild {
     } catch (cause) {
       throw new PromptWriteRefused(unresolved, { cause });
     }
-    const turn = { token, accepted: new Deferred<void>(), ended: false };
+    const turn: Turn = {
+      token,
+      accepted: new Deferred<void>(),
+      ended: false,
+      permissions: new Map(),
+    };
     this.turn = turn;
     try {
       await this.send({ type: 'user', message: { role: 'user', content: text } });
@@ -440,6 +486,10 @@ export class LettaChild implements BackendChild {
   async cancel_running_turn(): Promise<CancellationResult> {
     // The CLI acknowledges interrupt before the provider stops. Leave the marker in place.
     this.interrupted = true;
+    for (const [request_id, pending] of this.turn?.permissions ?? []) {
+      if (pending) void this.reply(request_id, false).catch(() => {});
+    }
+    this.turn?.permissions.clear();
     if (this.owned)
       void this.send({
         type: 'control_request',
@@ -453,8 +503,38 @@ export class LettaChild implements BackendChild {
       refusal_reason: PromptDeliveryRefusalReason.backend_cannot_steer,
     });
   }
-  async answer_permission_ask(id: string): Promise<never> {
-    throw new PermissionAnswerWriteFailed(id);
+  private reply(request_id: string, allow: boolean) {
+    return this.send({
+      type: 'control_response',
+      response: {
+        subtype: 'success',
+        request_id,
+        response: allow
+          ? { behavior: 'allow' }
+          : { behavior: 'deny', message: 'Regular Staff declines interactive Letta Code tools.' },
+      },
+    });
+  }
+  async answer_permission_ask(id: string, option: string) {
+    const turn = this.turn;
+    const pending = turn && [...turn.permissions].find(([, ask]) => ask?.id === id);
+    if (
+      !turn ||
+      turn.ended ||
+      !pending ||
+      this.stopped ||
+      this.interrupted ||
+      (option !== 'deny' && !(option === 'allow' && pending[1]?.allow))
+    )
+      throw new PermissionAnswerWriteFailed(id);
+    const [request_id] = pending;
+    turn.permissions.set(request_id, null);
+    try {
+      await this.reply(request_id, option === 'allow');
+      return AnswerFate.applied;
+    } catch (cause) {
+      throw new PermissionAnswerWriteFailed(id, { cause });
+    }
   }
   async answer_user_input(id: string): Promise<never> {
     throw new UserInputAnswerWriteFailed(id);
