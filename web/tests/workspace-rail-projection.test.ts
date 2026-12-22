@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import type { BoardCard, BoardManager, ManagerWorkspaceTicket } from "../src/lib/types";
 import { buildLifecycle, type WorkerTypeManifest } from "../src/lib/lifecycle";
-import { buildWorkspaceRail, previewWorkLabel, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
+import { buildWorkspaceRail, firstRailRows, previewWorkLabel, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
 import { railDomMatches } from "./support/workspaceRailDom";
 import { createRailMotionController, type WorkspaceRailPresentation } from "../src/lib/workspaceRailMotion";
 import { TIMINGS } from "../src/lib/motion/timings";
@@ -45,6 +45,10 @@ describe("manager rail projection", () => {
     expect(rail.chiefGroups.flatMap((group) => group.cards.map((row) => row.id))).toEqual(["legacy-chief", "explicit-chief"]);
     expect(rail.items[0].groups.flatMap((group) => group.cards.map((row) => row.id))).toEqual(["complete-child", "agent-child", "historical"]);
     expect(rail.items[0].tickets).toHaveLength(3);
+    const drawn = (count: number) => { const first = firstRailRows(rail, count);
+      return [first.chiefGroups, ...first.items.map((row) => row.groups)].map((groups) => groups.flatMap((group) => group.cards.map((row) => row.id))); };
+    expect(drawn(3)).toEqual([["legacy-chief", "explicit-chief"], ["complete-child"]]);
+    expect(drawn(1)).toEqual([["legacy-chief"], []]);
     expect(rail.items[0].conversationSignal).toBeUndefined();
   });
 
@@ -174,8 +178,12 @@ describe("manager rail projection", () => {
     vi.stubGlobal("window", {matchMedia:()=>({matches:false,addEventListener() {},removeEventListener() {}})});
     const flush = async () => { for (let i=0;i<12;i++) await tick(); };
     const departing = new Surface("row:departing"), leaving = new Surface("row:leaving");
+    const newCard = new Surface("card:new"), rowInSight = new Surface("row:carried"), rowBelow = new Surface("row:below");
+    rowBelow.getBoundingClientRect = () => ({height:20, top:400, left:0});
     const railRoot = {querySelector:()=>null, querySelectorAll:()=>[departing,
-      ...(presented.rail.chiefGroups.some(group=>group.cards.some(row=>row.id==='leaving'))?[leaving]:[])],
+      ...(presented.rail.chiefGroups.some(group=>group.cards.some(row=>row.id==='leaving'))?[leaving]:[]),
+      ...(presented.rail.items.length?[newCard,rowInSight,rowBelow]:[])],
+      getBoundingClientRect:()=>({height:100,top:0,left:0}),
       setAttribute() {}, removeAttribute() {}} as unknown as HTMLElement;
     const published:string[]=[];
     const motion=createRailMotionController(()=>railRoot,()=>presented,next=>{
@@ -191,6 +199,17 @@ describe("manager rail projection", () => {
       expect(published).not.toContain('Stale');
       expect(presented.rail.chiefGroups[0].cards[0].title).toBe('Latest Agent');
       for(const play of plays.slice(1))play.finish();
+      await flush();
+      plays.length=0;
+      motion.update({rail:buildWorkspaceRail([card("departing",{title:"Latest Agent"})],[item("new",{tickets:[card("carried"),card("below")]})]),settledOpen:false});
+      await flush();
+      expect(plays.map(play=>play.node)).toEqual(["card:new","row:carried"]);
+      const measured=vi.spyOn(rowInSight,'getBoundingClientRect');
+      const again=(recap:string)=>motion.update({rail:buildWorkspaceRail([card("departing",{title:"Latest Agent",recap})],[item("new",{tickets:[card("carried"),card("below")]})]),settledOpen:false});
+      again("Fresh recap");await flush();
+      expect(presented.rail.chiefGroups[0].cards[0].recap).toBe("Fresh recap");
+      expect(measured).not.toHaveBeenCalled();
+      for(const play of plays)play.finish();
       await flush();
     } finally { motion.dispose(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });

@@ -53,7 +53,7 @@ The browser, iPhone and CLI use `decide` for approval and send-back. It rejects 
 
 The `api_operations` table keeps commands and outcomes for the Ticket's lifetime. A retry with the same operation ID and command returns the saved result, even after a later rename or Stage advance.
 
-The record can also hold a proposal in parts: the text that the Worker filed, its HTML, and which files it names. The Ticket keeps the plain text of the same proposal, so every reader finds it in one place. These rows leave with the Ticket. No stage uses them yet.
+A stage can ask for a proposal in parts, such as a text, a number, images or HTML. No stage does this yet. The Worker files one text with a heading line above each part, and one refusal names everything that is wrong. Regular Staff keeps that text, its HTML, and its own copies of the files that it names, so the proposal stays the same when the Ticket's folder is cleared. After Send back, the Worker files only the parts that change. The Ticket itself keeps the plain text of the proposal, so every other reader finds it in one place. All of this leaves with the Ticket. An HTML part opens in a sealed page.
 
 Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
@@ -146,7 +146,8 @@ The Workspace rail and each Manager page list Tickets by the attention they need
 
 - `server/tickets/core/apply.ts`: the door. `server/tickets/core/decide.ts`: the decide command.
 - `server/tickets/data/`: the writers behind the door, and the Ticket reads.
-- `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `review_plan.ts` holds the stage choices and `review.ts` checks the shortcut, `decisions.ts` holds the resolver, `blockers.ts` the blocker rules, `proposal_checks.ts` the sync checks, `workflow.ts` what makes a workflow valid, and `turns.ts` the turn rules.
+- `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `review_plan.ts` holds the stage choices and `review.ts` checks the shortcut, `decisions.ts` holds the resolver, `blockers.ts` the blocker rules, `proposal_checks.ts` the sync checks for free text, `workflow.ts` what makes a workflow valid, and `turns.ts` the turn rules.
+- `server/tickets/logic/proposal_parts/`: the text format, the checks and the plain text of a proposal in parts. `server/tickets/data/filed_texts.ts` keeps them, and `server/tickets/proposal_files.ts` keeps the files.
 - `web/src/routes/TicketRoute.svelte` and `web/src/components/WorkerProposalCard.svelte`: the Ticket page and its gate.
 
 A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.
