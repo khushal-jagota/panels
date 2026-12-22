@@ -1,7 +1,7 @@
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
-import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import type { AcpCatalog } from '../acp/catalog.ts';
 import { acp_runtime } from '../acp/runtime.ts';
+import { is_sign_in_error } from '../acp/sign_in_error.ts';
 import { qoder_driver } from './driver.ts';
 
 function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
@@ -9,8 +9,8 @@ function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, str
 }
 
 function sign_in_error(error: unknown): string | null {
-  return error instanceof RequestError &&
-    (error.code === -32000 || (error.code === 500 && /^Not logged in\b/i.test(error.message)))
+  return is_sign_in_error(error) ||
+    (error instanceof RequestError && error.code === 500 && /^Not logged in\b/i.test(error.message))
     ? 'Check the Qoder CLI login or run `qoder login` on this machine.'
     : null;
 }
@@ -22,19 +22,7 @@ const catalog: AcpCatalog = {
   async environment(env) {
     return configuration(env);
   },
-  async read_models(session) {
-    const option = session.configOptions?.find((o) => o.category === 'model');
-    if (option?.type !== 'select' || !option.options.length)
-      return answer({
-        diagnoses: ['Qoder CLI offered no models. Check the provider with `qoder --list-models`.'],
-      });
-    const entries = option.options.flatMap((o) => ('value' in o ? [o] : o.options));
-    return answer({
-      models: entries.map(({ value, name }) => model({ model_id: value, display_name: name })),
-      default_model_id: option.currentValue,
-      complete: true,
-    });
-  },
+  no_models: 'Qoder CLI offered no models. Check the provider with `qoder --list-models`.',
 };
 
 export const { executor, create_instance } = acp_runtime(

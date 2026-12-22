@@ -11,6 +11,7 @@
  * or a proposal named the note. An unread note travels with the next attempt.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { read_safe_backend_failure } from '../../conversation/backends/safe_failures.ts';
 import { read_machine } from '../../machines/data.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
 import { read_start_failure } from '../../ticket_workspaces/start_failures.ts';
@@ -76,11 +77,18 @@ export function read_open_attempt(sql: ReadSql, ticket_id: string): StepAttempt 
   if (row === undefined) return null;
   if (!['queued', 'active', 'waiting', 'errored'].includes(row.state))
     throw new Error('invalid stored Step Attempt state');
+  const error_detail =
+    row.state === 'errored' && row.error_reason === 'delivery uncertain'
+      ? (read_safe_backend_failure(
+          read_opener_failure_detail(sql, row, 'prompt_delivery_uncertain'),
+        )?.sentence ?? null)
+      : null;
   return {
     attempt_id: Number(row.attempt_id),
     stage: row.stage,
     state: row.state as StepAttempt['state'],
     error_reason: row.error_reason,
+    ...(error_detail !== null ? { error_detail } : {}),
   };
 }
 
@@ -533,31 +541,61 @@ export function settle_opener(
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
     return fail(tx, row, start_failure(tx, row, outcome.reason!), now);
   // Cut-off work that the conversation will not take back needs a person, not another opener.
-  if (outcome.kind === 'refused' && resume_count(tx, attempt_id) > 0)
-    return fail(
-      tx,
-      row,
-      `the resume opener was refused (${outcome.reason ?? 'no reason given'})`,
-      now,
+  if (outcome.kind === 'refused' && resume_count(tx, attempt_id) > 0) {
+    const base = `the resume opener was refused (${outcome.reason ?? 'no reason given'})`;
+    const known = read_safe_backend_failure(
+      read_opener_failure_detail(tx, row, 'prompt_delivery_refused'),
     );
+    return fail(tx, row, known === null ? base : `${base}: ${known.sentence}`, now);
+  }
   open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
 }
 
+function read_opener_failure_detail(
+  sql: ReadSql,
+  row: Pick<AttemptRow, 'ticket_id' | 'opener_message_id'>,
+  kind: 'prompt_delivery_refused' | 'prompt_delivery_uncertain',
+): string | null {
+  if (row.opener_message_id === null) return null;
+  const field = kind === 'prompt_delivery_refused' ? '$.refusal_detail' : '$.failure_detail';
+  const event = sql.get<{ detail: string | null }>(
+    `SELECT json_extract(e.payload,'${field}') AS detail ` +
+      'FROM tickets t JOIN conversation_events e ON e.conversation_id=t.conversation_id ' +
+      'WHERE t.id=? AND e.kind=? ' +
+      "AND json_extract(e.payload,'$.sender_message_id')=? ORDER BY e.sequence DESC LIMIT 1",
+    [row.ticket_id, kind, row.opener_message_id],
+  );
+  return event?.detail ?? null;
+}
+
+function read_known_failure(sql: ReadSql, ticket_id: string, detail: string) {
+  const { machine_id } = sql.get<{ machine_id: string }>(
+    'SELECT machine_id FROM tickets WHERE id=?',
+    [ticket_id],
+  )!;
+  return (
+    read_safe_backend_failure(detail) ??
+    read_start_failure(detail, read_machine(sql, machine_id).name)
+  );
+}
+/**
+ * Only a recognized sentence leaves the conversation. The Ticket and its alert reach more readers,
+ * and an agent's own text can hold private words.
+ */
+export function recognized_failure_sentence(
+  sql: ReadSql,
+  ticket_id: string,
+  detail: string | null | undefined,
+): string | null {
+  return detail ? (read_known_failure(sql, ticket_id, detail)?.sentence ?? null) : null;
+}
 function start_failure(sql: ReadSql, row: AttemptRow, reason: string): string {
   const code = `could not start (${reason})`;
   if (reason !== 'backend_did_not_start') return code;
-  const refused = sql.get<{ detail: string | null; machine_id: string }>(
-    "SELECT json_extract(e.payload,'$.refusal_detail') AS detail,t.machine_id " +
-      'FROM tickets t JOIN conversation_events e ON e.conversation_id=t.conversation_id ' +
-      "WHERE t.id=? AND e.kind='prompt_delivery_refused' " +
-      "AND json_extract(e.payload,'$.sender_message_id')=? ORDER BY e.sequence DESC LIMIT 1",
-    [row.ticket_id, row.opener_message_id],
-  );
-  if (!refused?.detail) return code;
-  const known = read_start_failure(refused.detail, read_machine(sql, refused.machine_id).name);
-  return known === null
-    ? `${code}: ${refused.detail}`
-    : `could not start (${known.cause}): ${known.sentence}`;
+  const detail = read_opener_failure_detail(sql, row, 'prompt_delivery_refused');
+  if (detail === null) return code;
+  const known = read_known_failure(sql, row.ticket_id, detail);
+  return known === null ? code : `could not start (${known.cause}): ${known.sentence}`;
 }
 
 /** The opener was never handed to the conversation. The step is due again. */

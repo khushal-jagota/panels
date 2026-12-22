@@ -33,7 +33,11 @@ export type ModelPickerView = Readonly<{
   models: readonly ModelPickerChoice[];
   backendLocked: boolean;
   emptyReason: string | null;
+  /** A finished model read that lacks a part. */
+  incompleteReason: string | null;
   efforts: readonly ModelPickerChoice[];
+  /** A model without levels in this list can still have some. */
+  levelsUnread: boolean;
   defaultModel: string | null;
   defaultReasoningEffort: string | null;
 }>;
@@ -100,9 +104,10 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   const models = unavailable != null ? [] : catalogModels.filter(modelIsEnabled);
   const backendEffortOptions =
     input.backendEffortOptions ?? snapshot?.reasoning_effort_options ?? [];
-  // An empty catalogue (unread, uninstalled or awaiting a fresh read) says nothing against
+  // An empty catalogue (unread, uninstalled or awaiting a fresh read), or one that lacks levels, says nothing against
   // reasoning, so the stored effort stays.
-  const catalogSaysNothing = catalogModels.length === 0 && backendEffortOptions.length === 0;
+  const levelsUnread = snapshot?.model_read !== undefined;
+  const catalogSaysNothing = levelsUnread || (catalogModels.length === 0 && backendEffortOptions.length === 0);
   const offersReasoning = catalogSaysNothing
     || backendEffortOptions.length > 0
     || catalogModels.some((model) => (reasoningDescriptor(model)?.options.length ?? 0) > 0);
@@ -145,11 +150,18 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     emptyReason: models.length ? null : input.backendKey === null
       ? (backends.length ? "Choose a backend." : "No backends available on this machine.")
       : unavailable ?? `${name} model list is unavailable.`,
+    incompleteReason: models.length > 0 ? incompleteModelsReason(snapshot, name) : null,
     efforts,
+    levelsUnread,
     defaultModel,
     defaultReasoningEffort,
 
   };
+}
+
+/** A finished model read that lacks a part. A read that still runs, and an older machine, say nothing. */
+export function incompleteModelsReason(card: Pick<BackendSnapshot, "model_read"> | null | undefined, name: string): string | null {
+  return card?.model_read === "levels_missing" || card?.model_read === "model_refused" ? `${name} could not read every model.` : null;
 }
 
 export function openComposerModelPicker(from: Element | null): void {

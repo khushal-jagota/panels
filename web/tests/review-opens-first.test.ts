@@ -11,7 +11,7 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
   })
 }));
 
-import ReviewChiefMessage from '../src/components/ReviewChiefMessage.svelte';
+import { cachedImport, importSettled } from '../src/lib/lazyViews';
 import { recallSentMessages, saveSentMessages } from '../src/lib/conversation/sentMessages/store';
 
 // Risk: a message waits, the page reloads, and Review is the first screen to open the list of
@@ -25,6 +25,15 @@ it('keeps and sends a waiting message when Review opens first after a reload', a
     senderLabel: 'owner', mode: 'queue', sentAtUnixMilliseconds: 1, fate: { kind: 'waiting' },
     request: { conversation_id: 'c', sender_label: 'owner', mode: 'queue', sender_message_id: 'waiting', sent_at_unix_milliseconds: 1 }
   }]);
+  const key = './ReviewChiefMessage.svelte';
+  const load = () => import('../src/components/ReviewChiefMessage.svelte');
+  await expect(cachedImport(key, async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+  expect(importSettled(key)).toBe(false);
+  const retry = cachedImport(key, load);
+  expect(cachedImport(key, load)).toBe(retry);
+  const { default: ReviewChiefMessage } = await retry;
+  expect(importSettled(key)).toBe(true);
+  expect(cachedImport(key, load)).toBe(retry);
   const review = mount(ReviewChiefMessage, { target: document.body });
   try {
     await vi.waitFor(() => expect(posted).toEqual(['waiting']));

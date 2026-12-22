@@ -41,6 +41,7 @@ export const antigravity_executor: ExecutorDriver = {
         child_processes: host.child_processes,
         one_shot_children: host.one_shot_children,
         stop_options: () => custody.stop_options(),
+        custody,
       },
     );
     const log_directory = join(
@@ -62,10 +63,7 @@ export const antigravity_executor: ExecutorDriver = {
         now: () => new Date(),
       }),
       status: create_antigravity_status({
-        catalog: (executable, card_signal) =>
-          custody.probe((signal) =>
-            catalog.read(executable, card_signal ? AbortSignal.any([signal, card_signal]) : signal),
-          ),
+        catalog: (executable, signal, deadline_ms) => catalog.read(executable, signal, deadline_ms),
         log_directory,
       }),
       shutdown: async () => {

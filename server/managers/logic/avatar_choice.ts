@@ -6,17 +6,13 @@ import {
   current_colour,
   isAvatarCharacter,
   isAvatarEyes,
-  NUMBERED_COLOURS,
   type Avatar,
   type AvatarColour,
-  type ManagerColour,
 } from './avatar.ts';
 
-export function parse_colour(raw: unknown, chief: true): AvatarColour | null;
-export function parse_colour(raw: unknown, chief?: false): ManagerColour | null;
-export function parse_colour(raw: unknown, chief = false): AvatarColour | null {
+export function parse_colour(raw: unknown): AvatarColour | null {
   if (raw === null) return null;
-  const colour = (chief ? AVATAR_COLOURS : NUMBERED_COLOURS).find((key) => key === raw);
+  const colour = AVATAR_COLOURS.find((key) => key === raw);
   if (!colour) throw new PlannerError('validation', 'Choose a colour from the avatar palette');
   return current_colour(colour);
 }
