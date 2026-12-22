@@ -80,11 +80,19 @@ test('a queued review that returns to the same holder names the latest mover', (
     create(db, { stage_review_questions: { needs_what_changes: [question] } }),
     'Review this.',
   );
-  edit(db, ticket, { ceiling_holder: chief }, OWNER, now);
+  const review_note = 'Do the totals add up?\n\nIs the date format right?';
+  expect(() => edit(db, ticket, { ceiling_holder: chief, review_note }, chief, now)).toThrow(
+    'Only the User',
+  );
+  expect(() => edit(db, ticket, { review_note }, OWNER, now)).toThrow('goes with a move');
+  edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
   const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
   expect(stale.message).toContain('The User moved the review of Test ticket to you.');
-  expect(stale.message).toContain('  Review questions\n  1. ' + question);
+  expect(stale.message).toContain(
+    `  Review questions\n  1. ${question}\n  2. Do the totals add up? (from the User)\n  3. Is the date format right? (from the User)`,
+  );
 
+  // The next move ends the note. The stage's own question stays.
   edit(db, ticket, { ceiling_holder: OWNER }, OWNER, now);
   edit(db, ticket, { ceiling_holder: chief }, chief, now);
 
@@ -98,10 +106,18 @@ test('a queued review that returns to the same holder names the latest mover', (
   );
   expect(current.message).not.toContain('The User moved the review');
   expect(current.message.split(question)).toHaveLength(2);
+  expect(current.message).not.toContain('from the User');
 
   // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
   edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
   expect(db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))).toBeNull();
+
+  // An approval ends the review, so the Ticket does not keep its note.
+  const noted = edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
+  expect(JSON.stringify(noted.workflow)).toContain('Do the totals add up?');
+  expect(JSON.stringify(accept(db, noted, 'what_changes').workflow)).not.toContain(
+    'Do the totals add up?',
+  );
 });
 
 test('automatic work for new Tickets only offers their notices', () => {

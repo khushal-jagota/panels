@@ -15,7 +15,6 @@
   let mounted = $state(false);
   let visible = $state(false);
   let announced = $state(false);
-  let fading = $state(false);
   // A placeholder that drew stays for --skeleton-hold, so content that lands just after it never
   // makes it flash.
   let holding = $state(false);
@@ -23,9 +22,8 @@
   let wait = $state(0);
   let timers: ReturnType<typeof setTimeout>[] = [];
   let height = $state(0);
-  // The frame shape reserves its box in CSS, so it has no reservation to read here.
-  const reserved = $derived(shape === "frame" ? null : reservation[shape]);
-  const regionHeight = $derived(height || reserved || 0);
+  const reserved = $derived(reservation[shape]);
+  const regionHeight = $derived(height || reserved);
   const rows = $derived(Math.ceil((regionHeight + rowHeight - 39) / rowHeight));
   const blocks = $derived(Math.max(1, Math.ceil((regionHeight + 60 - documentHeadHeight) / documentBlockStep)));
   const turns = $derived.by(() => {
@@ -58,7 +56,6 @@
       announced = false;
       if (pending) {
         if (holding) { holding = false; announced = true; return; }
-        fading = false;
         visible = false;
         const currentWait = ++wait;
         const delay = duration("--skeleton-delay");
@@ -66,7 +63,7 @@
           setTimeout(() => { if (wait === currentWait && loading) announced = true; }, delay * announcementDelayRatio),
           setTimeout(() => { if (wait === currentWait && loading) { visible = true; shownAt = performance.now(); } }, delay)
         ];
-      } else if (shape !== "frame" && visible && performance.now() - shownAt < duration("--skeleton-hold")) {
+      } else if (visible && performance.now() - shownAt < duration("--skeleton-hold")) {
         holding = true;
         const currentWait = wait;
         timers = [setTimeout(() => {
@@ -74,19 +71,8 @@
           holding = false;
           visible = false;
         }, duration("--skeleton-hold") - (performance.now() - shownAt))];
-      } else if (shape === "frame" && visible) {
-        // Both layers exist for one crossfade, so the drawn skeleton leaves over the
-        // revealed frame rather than at the instant it arrives.
-        fading = true;
-        const currentWait = wait;
-        timers = [setTimeout(() => {
-          if (wait !== currentWait || loading) return;
-          visible = false;
-          fading = false;
-        }, duration("--skeleton-fade"))];
       } else {
         visible = false;
-        fading = false;
         holding = false;
       }
     });
@@ -109,22 +95,7 @@
 <span class="skeleton-status" role="status">{(loading || holding) && announced ? loadingText : ""}</span>
 <svelte:element this={shape === "inline" ? "span" : "div"} bind:this={region} class="resource skeleton-region" class:skeleton-region--fill={layout === "fill"}
   class:skeleton-region--inline={shape === "inline"} data-active={loading || holding || undefined}
-  data-shape={shape} aria-busy={loading || holding} style:--skeleton-reservation={reserved === null ? undefined : `${reserved}px`}>
-  {#if shape === "frame"}
-  <!-- The frame layer stays mounted through the wait, so the artifact can draw behind the
-       skeleton and report that it painted. -->
-  <div class="skeleton-content resource-state">{@render children?.()}</div>
-  {#if visible}
-    <div class="resource-state skeleton skeleton--frame" class:skeleton--leaving={fading} aria-hidden="true">
-      <div class="skeleton-frame">
-        <div class="skeleton-document-eyebrow"><span class="skeleton-row skeleton-row--eyebrow"><span class="skeleton-line skeleton-line--xs" style="width:130px"></span></span></div>
-        <div class="skeleton-document-title"><span class="skeleton-row skeleton-row--title"><span class="skeleton-line skeleton-line--title" style="width:74%"></span></span></div>
-        <div class="skeleton-document-meta"><span class="skeleton-row skeleton-row--ui"><span class="skeleton-line" style="width:210px"></span></span></div>
-        <div class="skeleton-block skeleton-frame-block"></div>
-      </div>
-    </div>
-  {/if}
-  {:else}
+  data-shape={shape} aria-busy={loading || holding} style:--skeleton-reservation={`${reserved}px`}>
   {#key wait}
   {#if (loading || holding) && visible}
     <svelte:element this={shape === "inline" ? "span" : "div"} class="resource-state skeleton" class:skeleton--up={shape === "conversation"}
@@ -161,5 +132,4 @@
     </svelte:element>
   {/if}
   {/key}
-  {/if}
 </svelte:element>

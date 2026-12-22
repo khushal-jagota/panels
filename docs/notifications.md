@@ -112,7 +112,12 @@ subscription, from its client identity header. Remove on the Devices list delete
 app's tokens and subscriptions, with their queued pushes and Live Activities, so its
 notifications stop at once. A Mac app's open notification stream ends before its next
 notification or keep-alive. A token from before this record names no app until the
-phone registers again, which it does each time it opens.
+phone registers again, which it does each time it opens. Remove on an iPhone therefore
+also deletes the tokens that name no app.
+
+When an iPhone changes to another home, it asks the old home to revoke its token. If the
+old home is off, the iPhone says so once and asks again each time the app opens. Until the
+old home answers, or removes the iPhone from its Devices list, its notifications can arrive.
 
 For TestFlight, use an Apple developer membership, an App Store Connect app with the
 matching bundle ID, push capability, and the production APNs environment. Release builds for physical iPhones enable server registration by default.

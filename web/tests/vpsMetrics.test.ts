@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryPoint, ProcessRecord, Reading, Sample } from '../src/lib/vpsMetrics/contracts';
 import { cpuShare, instruments, processRows } from '../src/lib/vpsMetrics/presentation';
+import { byteSizeText } from '../src/lib/byteSize';
+import { MAX_ATTACHMENT_BYTES } from '../../server/conversation/attachment_policy';
 import { historyRanges, joinHistory, subtractHistory } from '../src/lib/vpsMetrics/logic/history';
 const reading = (value: number | null): Reading => ({ value, unit: '%', reason: value === null ? 'missing' : null });
 const record = (name: string, cpu: number | null, memory: number | null): ProcessRecord => ({ identity: { boot_id: 'boot', pid: 1, start_ticks: 1 }, parent_pid: 0, uid: 0, name, state: 'S', service: '', metrics: { cpu_percent: reading(cpu), rss_bytes: { ...reading(memory), unit: 'bytes' } } });
@@ -20,7 +22,7 @@ describe('retained VPS evidence presentation', () => {
     expect(rows[2].memory.value).toBeNull();
   });
 
-  it('uses pressure, free bytes and core capacity thresholds and never scores network or disk', () => {
+  it('uses pressure, free bytes and core capacity thresholds and never scores network or disk, with bytes in units of 1,000', () => {
     const sample: Sample = { timestamp: 0, monotonic: 0, boot_id: 'boot', expected_interval: 2, core_count: 12, services: [], processes: [], process_count: 0, process_availability: 'available', process_reason: null, disk_total_members: [], network_total_members: [], metrics: {
       cpu_percent: reading(81), 'pressure.cpu.some.avg10': reading(40), memory_total_bytes: reading(32e9), memory_available_bytes: reading(2e9), load_1: reading(18), 'pressure.io.some.avg10': reading(15), 'filesystem.total_bytes': reading(100), 'filesystem.available_bytes': reading(1), 'network.receive_bytes_per_second': reading(1e12)
     } };
@@ -32,6 +34,10 @@ describe('retained VPS evidence presentation', () => {
     sample.metrics.load_1.value = 18.1;
     sample.metrics['pressure.io.some.avg10'].value = 15.1;
     expect(instruments(sample).slice(0, 4).map(card => card.severity)).toEqual(['wrong', 'wrong', 'wrong', 'wrong']);
+    // Risk: a size rounds up, and the text of a limit names more than Panels accepts.
+    expect([0, 999, 1000, 1700, 99_990, 999_999, 3_100_000, 2.5e9].map(byteSizeText))
+      .toEqual(['0 B', '999 B', '1.0 KB', '1.7 KB', '99.9 KB', '999 KB', '3.1 MB', '2.5 GB']);
+    expect(byteSizeText(MAX_ATTACHMENT_BYTES)).toBe('262 MB');
   });
   it('uses adjacent bounded thirty-day ranges and joins immutable timestamps once', () => {
     const ranges = historyRanges('30d', 3000000);

@@ -11,6 +11,7 @@
  * The rules are plain functions, so every case is testable without a browser. The one
  * piece that touches a frame is `watchArtifactFrame`.
  */
+import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
@@ -64,7 +65,7 @@ export function layoutChangesJump(): boolean {
 
 function wide(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(min-width: 721px)").matches;
+    && !window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches;
 }
 
 /** Whether the viewer fades here: wider than a phone, without reduced motion, in a browser
@@ -81,20 +82,15 @@ export function fadeOpacity(from: number, to: number, progress: number | null | 
   return from + (to - from) * done;
 }
 
-/** Call `ready` once the file drawn in `content` can be seen: an HTML page once its frame
- *  has loaded, Markdown once it is drawn, and a file that cannot be read once it says so.
+/** Call `ready` once the file drawn in `content` can be seen: an HTML page once it is
+ *  ready or failed (ManagedHtmlDocument), Markdown once it is drawn, and a file that cannot be read once it says so.
  *  The browser draws anything else as it comes, so it is ready at once. Returns the way to
  *  stop. */
 export function watchFileReady(content: HTMLElement, kind: string, ready: () => void): () => void {
   let done = false;
-  let frame: HTMLIFrameElement | null = null;
-  function finish(): void {
-    if (done) return;
-    done = true;
-    stop();
-  }
   function loaded(): void {
-    finish();
+    done = true;
+    watcher.disconnect();
     ready();
   }
   function look(): void {
@@ -104,24 +100,15 @@ export function watchFileReady(content: HTMLElement, kind: string, ready: () => 
       if (content.querySelector("[data-file-preview-markdown]")) loaded();
       return;
     }
-    if (kind !== "html") return loaded();
-    const next = content.querySelector("iframe");
-    if (next === frame) return;
-    frame?.removeEventListener("load", loaded);
-    frame = next;
-    frame?.addEventListener("load", loaded);
+    if (kind !== "html" || content.querySelector("[data-file-ready]")) loaded();
   }
   const watcher = new MutationObserver(look);
-  function stop(): void {
-    watcher.disconnect();
-    frame?.removeEventListener("load", loaded);
-  }
-  watcher.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-visible-content-failed"] });
+  watcher.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-file-ready", "data-visible-content-failed"] });
   // Ready before anything watched it: told once the caller has finished starting.
   queueMicrotask(look);
   return () => {
     done = true;
-    stop();
+    watcher.disconnect();
   };
 }
 

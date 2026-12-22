@@ -117,6 +117,10 @@ A Ticket owns its documents, images, evidence, and scratch. Panels clears its fi
 
 Use the artifact folder named in the Worker prompt. It is on the machine that runs the Ticket. Panels transfers artifacts to the home. Link them as `[UI plan](/files/tickets/<ticket-id>/artifacts/ui-plan.html)`. Keep code and dependencies in `worktree/`. The checkout is private. It is not served, transferred or backed up. Do not infer paths from the current directory.
 
+To open a file that a Brief or a message names, run `panels file get <link>`. It saves a copy on your machine and prints the path. It works on each machine, for text, pictures, HTML and video. Do not use `curl`.
+
+When you name a file for a Worker, use its `/files/...` link. A Worker can open the `artifacts/` files of each Ticket and of its own Manager. It can also open `/files/chief/...` links, but not files in `tmp/`. It cannot open other folders of a Manager, or the files of another Manager. Copy such a file to your `artifacts/` first, or attach it with `panels send-message --file`. Do not give a `/home/...` path, because it exists on one machine only.
+
 Artifacts complement the ticket record. Brief, success condition, what changes, plan, implementation, consequences, and recaps remain concise canonical Markdown, with links to richer work when it helps.
 
 

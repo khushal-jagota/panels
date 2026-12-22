@@ -1,15 +1,79 @@
-import { expect, it } from "vitest";
-import { render } from "svelte/server";
+// @vitest-environment happy-dom
+import { expect, it, vi } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
 import FileUnavailable from "../src/components/FileUnavailable.svelte";
+import FileWait from "../src/components/FileWait.svelte";
+import { FILE_ANSWER_LIMIT_MS } from "../src/lib/fileWait";
+import { FileLoad } from "./fixtures/fileLoad.svelte";
 import { unavailableFrameFile } from "../src/lib/fileUnavailable";
+import { watchFramePage, type FramePage } from "../src/lib/framePage";
 
-it("replaces a Panels file error with the shared message and escaped file name", () => {
+/** What the viewer hears of a frame whose document is `page`, before and after its load event. */
+async function heard(page: Record<string, unknown> | null, navigation: Record<string, unknown> = {}): Promise<(FramePage | undefined)[]> {
+  let load = () => {};
+  const said: FramePage[] = [];
+  const frame = {
+    src: "https://panels.test/files/tickets/t_1/page.html",
+    contentDocument: page && { URL: "https://panels.test/files/tickets/t_1/page.html", readyState: "interactive",
+      contentType: "text/html", querySelector: () => null, querySelectorAll: () => [], ...page },
+    contentWindow: { performance: { getEntriesByType: () => [{ domContentLoadedEventEnd: 0, responseStatus: 200, ...navigation }] } },
+    addEventListener: (_name: string, listener: () => void) => { load = listener; },
+    removeEventListener: () => { load = () => {}; },
+  };
+  watchFramePage(frame as unknown as HTMLIFrameElement, (next) => said.push(next));
+  const before = said[0];
+  load();
+  await new Promise((done) => setTimeout(done));
+  expect(said.length).toBeLessThan(2);
+  return [before, said[0]];
+}
+
+it("shows a framed page once its text is in, and says so when the file is missing, late or never came", async () => {
   const href = "https://panels.test/files/tickets/t_1/missing%3Cfile%3E.html";
   const body = JSON.stringify({error:{code:"not_found",message:"ticket file not found",detail:{}}});
   const name = unavailableFrameFile(href, "https://panels.test", "application/json", body);
   expect(name).toBe("missing<file>.html");
-  const html = render(FileUnavailable, {props:{name:name!}}).body;
-  expect(html).toContain("missing&lt;file>.html");
+  const missing = mount(FileUnavailable, { target: document.body, props: { name: name! } });
+  expect(document.querySelector(".name")!.textContent).toBe("missing<file>.html");
+  await unmount(missing);
   expect(unavailableFrameFile(href, "https://other.test", "application/json", body)).toBeNull();
   expect(unavailableFrameFile(href, "https://panels.test", "application/json", '{"result":true}')).toBeNull();
+
+
+  // Each load gets its whole wait: a second of nothing, the ring, and after 30 s the message.
+  // Try again, and a new file in the same place, start it from the beginning.
+  vi.useFakeTimers();
+  document.documentElement.style.setProperty("--skeleton-delay", "1000ms");
+  const drawn = () => { flushSync(); return document.querySelector("[data-file-ring]") ? "ring" : document.querySelector("[data-file-wait] b")?.textContent ?? "nothing"; };
+  const file = new FileLoad();
+  const wait = mount(FileWait, { target: document.body, props: file.props });
+  for (const next of [() => {}, () => document.querySelector<HTMLButtonElement>("[data-file-wait] button")!.click(), () => { file.address = "other.html"; }]) {
+    next();
+    expect(drawn()).toBe("nothing");
+    vi.advanceTimersByTime(1000);
+    expect(drawn()).toBe("ring");
+    vi.advanceTimersByTime(FILE_ANSWER_LIMIT_MS - 1000);
+    expect(drawn()).toBe("No answer yet");
+  }
+  await unmount(wait);
+  vi.useRealTimers();
+
+  vi.stubGlobal("window", { location: { origin: "https://panels.test", href: "https://panels.test/" } });
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  // A page shows when its text is in: a picture still on its way does not hold it back.
+  expect(await heard({}, { domContentLoadedEventEnd: 40 })).toEqual([{ state: "ready" }, { state: "ready" }]);
+  expect((await heard({ readyState: "loading" }))[0]).toBeUndefined();
+  // A lost connection leaves the browser's own page, which is closed to Panels. A page of another
+  // site that a Panels address led to is closed too, and is no failure.
+  vi.stubGlobal("fetch", async () => ({ type: "opaqueredirect" }));
+  expect(await heard(null)).toEqual([undefined, { state: "ready" }]);
+  vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
+  expect(await heard(null)).toEqual([undefined, { state: "failed" }]);
+  // The blank page a frame starts with is no answer.
+  expect(await heard({ URL: "about:blank", readyState: "complete" })).toEqual([undefined, undefined]);
+  // A preview that stopped answers with a line of text that says why.
+  expect((await heard({ contentType: "text/plain", body: { textContent: "The preview machine stopped." } }, { domContentLoadedEventEnd: 40, responseStatus: 502 }))[0])
+    .toEqual({ state: "failed", reason: "The preview machine stopped." });
+  vi.unstubAllGlobals();
 });
