@@ -33,7 +33,6 @@ function sign_in_error(error: unknown) {
     !error.message.startsWith('Authentication required:')
   )
     return null;
-  // The ACP child retains the original error as its cause. Droid includes a device code.
   error.message = 'Authentication required: ' + sign_in_help;
   return sign_in_help;
 }

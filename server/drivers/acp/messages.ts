@@ -1,7 +1,3 @@
-/**
- * ACP message blocks retain authored order and use the core's managed file service. A file that
- * cannot be read refuses the prompt: nothing was sent.
- */
 import { pathToFileURL } from 'node:url';
 import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
 import { MessageFile, MessageImage, MessageText } from '../../conversation/message_content.ts';
@@ -64,7 +60,8 @@ export class AcpMessages {
   async piece_of(content: ContentBlock): Promise<MessagePiece | null> {
     if (content.type === 'text') return new MessageText({ text: content.text });
     if (content.type !== 'image') return null;
-    // Buffer's decoder silently accepts junk. Check the base64 alphabet and padding first.
+    // Node's Buffer base64 decoder silently accepts invalid characters, so the alphabet and
+    // padding are checked first.
     if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(content.data))
       return null;
     try {

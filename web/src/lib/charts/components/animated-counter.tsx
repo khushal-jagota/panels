@@ -7,9 +7,7 @@ import styles from "./animated-counter.module.css";
 
 export interface AnimatedCounterProps {
   value: number; label?: string; prefix?: string; suffix?: string; decimals?: number;
-  /** Roll every digit up from zero the first time the counter scrolls into view. */
   animateOnView?: boolean;
-  /** Formatting locale. Fixed by default so server and client render the same digits. */
   locale?: string;
 }
 
@@ -20,7 +18,6 @@ const rise: Variants = { hidden: { opacity: 0, y: "0.3em", filter: `blur(${motio
 const fade: Variants = { hidden: { opacity: 0, y: 0, filter: "blur(0px)" }, shown: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.instant } }, gone: { opacity: 0, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.instant } } };
 const reveal = { ...motionTokens.spring.smooth, visualDuration: motionTokens.duration.considered };
 
-/** Split a formatted number into columns keyed by place value, so 999 → 1,000 keeps the ones column the ones column. */
 function partsFor(value: number, decimals: number, locale: string): Part[] {
   const parts = new Intl.NumberFormat(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals, numberingSystem: "latn" }).formatToParts(value);
   let place = parts.reduce((count, part) => count + (part.type === "integer" ? part.value.length : 0), 0);
@@ -33,7 +30,6 @@ function partsFor(value: number, decimals: number, locale: string): Part[] {
   });
 }
 
-/** One digit on the wheel. Its offset from the wheel position decides where it sits and how visible it is. */
 function Glyph({ position, digit }: { position: MotionValue<number>; digit: number }) {
   const offset = useTransform(position, current => ((((digit - current) % 10) + 15) % 10) - 5);
   const y = useTransform(offset, current => `${current}em`);
@@ -45,7 +41,6 @@ function Glyph({ position, digit }: { position: MotionValue<number>; digit: numb
 
 const presence = { initial: { width: 0, opacity: 0 }, animate: { width: "auto", opacity: 1 }, exit: { width: 0, opacity: 0 } };
 
-/** A digit wheel. It always turns in the direction the whole number moved, wrapping 9 → 0 like an odometer. */
 function Column({ digit, direction, armed, delay, reduceMotion }: { digit: number; direction: number; armed: boolean; delay: number; reduceMotion: boolean }) {
   const position = useMotionValue(armed ? 0 : digit);
   const wheel = useRef({ digit: armed ? 0 : digit, target: armed ? 0 : digit, revealed: !armed });

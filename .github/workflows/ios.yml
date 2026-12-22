@@ -1,6 +1,4 @@
 name: Native iOS
-# The jobs need GitHub-hosted Mac machines, which are scarce. Run them once per
-# change, when it reaches main, and on manual runs.
 on:
   push:
     branches: [main]

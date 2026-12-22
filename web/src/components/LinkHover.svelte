@@ -17,9 +17,6 @@
     type LinkNames
   } from "../lib/linkHover.svelte";
 
-  /** The link pop-up for the whole window. It listens to the Panels page here, for written
-   *  links only; the artifact viewer reports the links inside an artifact. A screen without
-   *  hover has no pop-up. */
   const navigation = navigationApplication();
   const desktop = isDesktopWindow();
 
@@ -32,8 +29,6 @@
     return effective ? navigation!.presentationFor(effective) : null;
   }
 
-  /** How long after one pop-up closes the next link still shows at once, so a move along a
-   *  row of links does not wait again on each. */
   const SWITCH_GRACE_MS = 300;
 
   let shown = $state<{ link: HoveredLink; description: LinkDescription; title: string | null } | null>(null);
@@ -42,7 +37,6 @@
 
   $effect(() => {
     const link = linkHover.link;
-    // What is on screen now is read, not followed: only a new link starts this again.
     const wasShown = untrack(() => shown !== null);
     if (!link) {
       if (wasShown) lastShownAt = Date.now();
@@ -95,7 +89,6 @@
     return stop;
   });
 
-  // The Panels page itself. The artifact viewer watches the links inside an artifact.
   $effect(() => {
     if (linkHoverAvailable()) return watchLinkHover(window, "written");
   });

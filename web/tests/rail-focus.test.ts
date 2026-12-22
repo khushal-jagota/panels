@@ -2,7 +2,6 @@ import { expect, it, vi } from "vitest";
 import { focusVisibleGroups } from "../src/lib/railFocus.svelte";
 
 const card = (id: string, group: string, message: boolean) => ({ id, group, conversation_signal: { message_for_owner: message } });
-// The sidebar's groups are its mark groups. Focus reads each row's own server group.
 const groups = [
   { key: "dot", cards: [card("loud", "agent", true), card("answer", "awaiting_answer", false)] },
   { key: "paired", cards: [card("kept", "assigned", false)] },

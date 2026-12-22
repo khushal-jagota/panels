@@ -1,4 +1,3 @@
-/** Startup fallback when the detached installer died and the OS restarted the home first. */
 import { dirname } from 'node:path';
 import { restore_database_snapshot } from '../backup/restore.ts';
 import { resolved_path } from '../paths.ts';
@@ -24,7 +23,7 @@ function start_must_act(next: RecoveryAction): boolean {
     (next.action === 'keep_closed' && !next.app_may_start)
   );
 }
-/** Recovery never promotes a trial. A live installer retains its lock and decides. */
+/** Recovery never promotes a trial; a live installer retains its lock and decides. */
 export async function recover_interrupted_install(
   inputs: InterruptedInstallInputs,
 ): Promise<'none' | 'rolled_back'> {

@@ -1,4 +1,4 @@
-/** Private child entrypoint. No database or credential-key capability crosses this channel. */
+/** The private child entrypoint receives no database or credential-key capability. */
 import { Socket } from 'node:net';
 import { createInterface } from 'node:readline';
 import { registerHooks } from 'node:module';
@@ -7,8 +7,8 @@ import { failure } from '../contracts.ts';
 import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
 import type { RunFailure, RuntimeLimits } from '../contracts.ts';
 
-// Stored collector scripts survive release-directory changes. Resolve this one
-// built-in module against the active child runtime.
+// Stored collector scripts survive release-directory changes, so this built-in module resolves
+// against the active child runtime.
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'panels:attention') {
@@ -48,14 +48,13 @@ class ScriptFailure extends Error {
   }
 }
 type CredentialRef = string | { scheme: string; name: string };
-/** Every credential value and private header value of this run, to remove from a failed reply. */
 const secrets = new Set<string>();
 function failed_reply_excerpt(bytes: Buffer): string {
   let text = bytes.toString('utf8');
   const forms = [...secrets].flatMap((secret) =>
     secret ? [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)] : [],
   );
-  // Longest first, so a value that contains another leaves no remainder.
+  // Redact the longest forms first, so a value that contains another leaves no remainder.
   for (const form of forms.sort((a, b) => b.length - a.length))
     text = text.replaceAll(form, '[redacted]');
   return text.slice(0, FAILED_REPLY_EXCERPT_CHARACTERS);
@@ -96,14 +95,12 @@ async function execute(config: Record<string, unknown>): Promise<void> {
   let requests = 0;
   let activeRequests = 0;
   let responseBytes = 0;
-  // Set while the latest reply was not 2xx. A run that then fails keeps its text.
   let failedReply: FailedReply | undefined;
   const cpu = process.cpuUsage();
   const helpers = {
     context: freeze(config.context),
     agent_activity: (query: unknown) => call('agent_activity', { query }),
     latest: (measure_id: string) => call('latest', { measure_id }),
-    /** The named values of a fields credential, for a script that signs its own token. */
     async credential_fields(credential_ref: CredentialRef) {
       const secret = await credential(credential_ref);
       if (secret.kind !== 'fields') throw new ScriptFailure(failure('credential_unavailable'));
@@ -173,7 +170,6 @@ async function execute(config: Record<string, unknown>): Promise<void> {
               `Basic ${Buffer.from(`${secret.username}:${secret.password}`).toString('base64')}`,
             );
           else if (secret.kind === 'header') headers.set(secret.header_name!, secret.value!);
-          // A fields credential has no header form. The script reads it with credential_fields.
           else throw new ScriptFailure(failure('credential_unavailable'));
         }
         // A short value such as an API version is no secret, and would blank out the reply text.
@@ -302,7 +298,6 @@ async function execute(config: Record<string, unknown>): Promise<void> {
     )
       throw new TypeError();
     await module.default(helpers);
-    // A script must await helper calls; unresolved calls cannot become successful output.
     if (pending.size || activeRequests) throw new ScriptFailure(failure('malformed_protocol'));
   } catch (error) {
     result =

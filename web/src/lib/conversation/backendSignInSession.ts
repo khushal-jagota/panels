@@ -20,10 +20,8 @@
 import { signInIsPending } from "./backendSignIn";
 import type { BackendSignIn, ConversationBackendKey } from "./wire";
 
-/** How long between asks while a sign-in is pending. */
 export const SIGN_IN_POLL_MS = 2000;
 
-/** Everything this reaches outside itself, so a test can hand over all of it. */
 export type SignInPorts = {
   start(backendKey: ConversationBackendKey): Promise<{ sign_in: BackendSignIn }>;
   read(backendKey: ConversationBackendKey): Promise<{ sign_in: BackendSignIn | null }>;
@@ -76,7 +74,6 @@ export class BackendSignInSession {
   private readonly announce: (state: SignInPageState) => void;
   private state: SignInPageState = AT_REST;
   private timer: unknown = null;
-  /** Bumped by anything that establishes a newer truth than a continuation in flight. */
   private generation = 0;
   private left = false;
 
@@ -177,7 +174,6 @@ export class BackendSignInSession {
     this.stopWatching();
   }
 
-  /** Whether a continuation that began at this generation may still act. */
   private isCurrent(began: number): boolean {
     return !this.left && began === this.generation;
   }
@@ -199,7 +195,6 @@ export class BackendSignInSession {
     try {
       answer = await this.ports.read(backendKey);
     } catch {
-      // Keep watching rather than inventing an outcome from a failed read.
       if (this.isCurrent(began)) this.watch(backendKey);
       return;
     }

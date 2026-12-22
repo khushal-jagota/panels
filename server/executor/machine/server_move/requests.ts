@@ -1,4 +1,3 @@
-/** The move routes of the old server and of the held new server, over one session each. */
 import type { IncomingMessage } from 'node:http';
 import type {
   ServerMoveCommitReply,
@@ -52,7 +51,6 @@ export class ServerMoveRequests {
     this.headers = headers;
     this.signal = signal;
   }
-  /** One JSON exchange. A 404 answers null when `absent` allows it. */
   private async json(
     method: 'GET' | 'POST',
     path: string,
@@ -78,7 +76,6 @@ export class ServerMoveRequests {
       },
     );
   }
-  /** The run for this machine, or null when the server has none. */
   async instruction(): Promise<ServerMoveInstruction | null> {
     const value = await this.json('GET', ROUTE, { absent: true });
     return value === null ? null : parse_instruction(value);
@@ -128,7 +125,6 @@ export class ServerMoveRequests {
       await this.json('POST', `${ROUTE}/held/commit`, { body: { move_id, old_command } }),
     );
   }
-  /** The server identity that this session's address answers. */
   location(): Promise<unknown> {
     return this.session.request(
       {
@@ -142,7 +138,6 @@ export class ServerMoveRequests {
       read_server_location_probe,
     );
   }
-  /** Streams one download. `consume` receives a 200 answer without transport encoding. */
   download<T>(path: string, consume: (response: IncomingMessage) => Promise<T>): Promise<T> {
     return this.session.request(
       {

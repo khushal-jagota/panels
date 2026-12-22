@@ -1,4 +1,3 @@
-/** A failed initializer must never leave a format that a later opener admits. */
 import { expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

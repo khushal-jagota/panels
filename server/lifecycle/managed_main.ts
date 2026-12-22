@@ -1,4 +1,3 @@
-/** Fixed new-unit entry: managed Linux only, without a foreground fallback. */
 import {
   application_launch,
   lifecycle_launch_root,

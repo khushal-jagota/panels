@@ -1,4 +1,3 @@
-/** Adds content proof to the already-owned direct attention store, without another host. */
 import type { Database } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore } from '../../conversation/record/contracts.ts';
 import { MessageToOwnerEventPayload } from '../../conversation/events.ts';

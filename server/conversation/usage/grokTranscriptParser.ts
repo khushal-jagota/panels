@@ -1,21 +1,11 @@
 /** Adapted from T3 Code 75e4ceb96489a2fe92c710c79dbea59778cccfd1.
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: ./T3-LICENSE.
  */
-/**
- * The owner's own Grok Build CLI transcripts. Grok is a usage source, not a
- * driver: nothing launches it, and Panels only reads what it wrote.
- *
- * @module grokTranscriptParser
- */
 import type { LineTranscriptParser } from '../../drivers/core/usage.ts';
 import type { UsageTokenTotals } from './contracts.ts';
 import { is_record } from '../../core/records.ts';
 import { tokenCount, totalTokens, type UsageRecord } from './usageTranscripts.ts';
 
-/**
- * Grok reports cost in integer ticks where `1 USD = 10^10` ticks. See Grok
- * headless `total_cost_usd_ticks`. Convert to dollars for pricing.
- */
 export const GROK_COST_USD_TICKS_PER_DOLLAR = 10_000_000_000;
 
 function grokCostTicksToUsd(ticks: unknown): number | null {
@@ -51,7 +41,7 @@ function readGrokUsageTotals(value: unknown): GrokUsageTotals | null {
 function grokTotalsToUsage(totals: GrokUsageTotals): UsageTokenTotals {
   const cachedInputTokens = totals.cachedReadTokens;
   const cacheCreationTokens = totals.cacheCreationTokens;
-  // Grok reports `inputTokens` inclusive of the cached portion, matching Codex.
+  // Grok reports inputTokens inclusive of cached tokens, as Codex does.
   const uncachedInputTokens = Math.max(
     0,
     totals.inputTokens - cachedInputTokens - cacheCreationTokens,
@@ -66,15 +56,6 @@ function grokTotalsToUsage(totals: GrokUsageTotals): UsageTokenTotals {
   };
 }
 
-/**
- * Parses one line of a Grok Build `updates.jsonl` session log.
- *
- * Usage lands on `turn_completed` session updates. Per-model breakdowns live
- * under `usage.modelUsage`; when present each model becomes its own record.
- *
- * Returns every record for the line (0 or more). Callers stream line-by-line
- * and flatten.
- */
 export function parseGrokLine(line: string): readonly UsageRecord[] {
   let parsed: unknown;
   try {
@@ -101,7 +82,6 @@ export function parseGrokLine(line: string): readonly UsageRecord[] {
   const sessionId = typeof paramsRecord['sessionId'] === 'string' ? paramsRecord['sessionId'] : '';
   const promptId = typeof updateRecord['prompt_id'] === 'string' ? updateRecord['prompt_id'] : null;
 
-  // Prefer the high-resolution agent clock; fall back to the outer unix seconds.
   const meta = paramsRecord['_meta'];
   let timestampMs: number | null = null;
   if (is_record(meta)) {
@@ -148,14 +128,6 @@ export function parseGrokLine(line: string): readonly UsageRecord[] {
     ];
   }
 
-  // Cost allocation:
-  // 1. Emitted models with their own costUsdTicks keep those values.
-  // 2. Remaining aggregate cost (top-level minus those per-model ticks,
-  //    clamped at 0) is pro-rated across emitted models that lack ticks,
-  //    by token share among the unticked models only.
-  // 3. When no model has per-model ticks, remaining equals the full
-  //    aggregate and every emitted model gets a token-share slice.
-  // Zero-token rows are never emitted and never count toward used ticks.
   const topLevelCostUsd = grokCostTicksToUsd(topLevel.costUsdTicks);
   let usedTickedCostUsd = 0;
   let untickedTokenDenominator = 0;
@@ -194,7 +166,6 @@ export function parseGrokLine(line: string): readonly UsageRecord[] {
   return results;
 }
 
-/** Usage lands only on `turn_completed` updates, and Grok carries no state between lines. */
 const grokTranscriptParser: LineTranscriptParser<null> = {
   kind: 'lines',
   initial_state: () => null,

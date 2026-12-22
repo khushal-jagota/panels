@@ -96,8 +96,8 @@ async function acquire_response(
       await write(null);
     } catch (error) {
       input.signal?.throwIfAborted();
-      // A server can refuse a large upload before its request body finishes.
-      // HTTPX suppresses genuine write errors and reads that early HTTP answer.
+      // A server can refuse a large upload before its request body finishes, so its early answer
+      // must still be read after a write error.
       if (peer === undefined || !write_error(error)) throw error;
     }
     const incoming = await response;

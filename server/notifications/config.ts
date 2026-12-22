@@ -3,7 +3,6 @@ import type { APNsConfig } from './contracts.ts';
 export const APNS_BATCH_SIZE = 50;
 export const NOTIFICATION_FRESHNESS_SECONDS = 300;
 export const APNS_DELIVERY_TTL_SECONDS = NOTIFICATION_FRESHNESS_SECONDS;
-/** A Live Activity push waits this long for an offline phone. A newer push wins by its timestamp. */
 export const LIVE_ACTIVITY_EXPIRATION_SECONDS = 3600;
 export const LIVE_ACTIVITY_RETRY_SECONDS = 60;
 export const APNS_MAX_ATTEMPTS = 5;
@@ -34,7 +33,7 @@ export function load_apns_config(
     : null;
 }
 
-/** End before ActivityKit's eight-hour limit. Replacement needs a phone report. */
+/** End before ActivityKit's eight-hour limit; replacing an activity needs a phone report. */
 export const LIVE_ACTIVITY_LIFETIME_SECONDS = 7.5 * 3600;
 export const LIVE_ACTIVITY_ATTRIBUTES_TYPE = 'ReviewActivityAttributes';
 export const LIVE_ACTIVITY_HISTORY_SECONDS = 7 * 24 * 3600;

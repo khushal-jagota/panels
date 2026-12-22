@@ -1,4 +1,3 @@
-/** The SDK owns child metadata, not changes to the Panels server environment. */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -11,8 +10,8 @@ const package_file = join(
 export const CLAUDE_AGENT_SDK_VERSION = (
   JSON.parse(readFileSync(package_file, 'utf8')) as { version: string }
 ).version;
-// Claude Code meters `sdk-ts`, `sdk-cli` and `sdk-py` as SDK traffic, which drains the
-// 5-hour limit faster than the CLI. Panels reports its own name instead.
+// Claude Code meters sdk-ts, sdk-cli and sdk-py as SDK traffic, which drains the 5-hour limit
+// faster than the CLI.
 export const PANELS_CLAUDE_CODE_ENTRYPOINT = 'panels';
 let imported: Promise<ClaudeSdk> | null = null;
 

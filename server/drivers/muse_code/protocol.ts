@@ -9,7 +9,6 @@ export async function control<T>(operation: Promise<T>, signal?: AbortSignal) {
   return result.value;
 }
 
-// Panels owns the supervised process. Meta's SDK owns framing and command IDs.
 export async function connect(owned: OwnedProcess, signal?: AbortSignal) {
   const { stdin, stdout, stderr } = owned.child;
   stderr.resume();

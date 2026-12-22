@@ -32,7 +32,6 @@ export function principal(raw: unknown): Principal {
   return { kind, id } as Principal;
 }
 export interface AdmissionDependencies {
-  /** Supplied by the measure area when it registers its routes. */
   sourceResponsible?: (sql: AuthoritySql, sourceId: string) => Principal;
   outputOwner?: (sql: AuthoritySql, kind: 'measures' | 'datasets', id: string) => Principal | null;
   parseSourceResponsible?: (value: unknown) => Principal;
@@ -41,7 +40,6 @@ function required<T>(value: T | undefined, name: string): T {
   if (!value) throw new Error(`Authority dependency ${name} is not composed`);
   return value;
 }
-/** A message does not act on its recipient, so any identified caller may message anyone. */
 export function admitMessage(caller: Principal, recipient: Principal): void {
   if (
     recipient.kind === 'unidentified' ||
@@ -118,10 +116,6 @@ export function unidentifiedWriteRefusal(
   const json = !media || media === 'application/json' || /^application\/.+\+json$/.test(media);
   return unidentifiedCommandRefusal(route === '/api/messages/send' && json ? request.body : null);
 }
-/**
- * The one write that a caller without a Panels identity may make is a message to the Chief.
- * `message_body` is the body of a message send, and null for any other write.
- */
 export function unidentifiedCommandRefusal(message_body: unknown): PlannerError | null {
   if (object(object(message_body).target).kind === 'chief') return null;
   return new PlannerError(
@@ -136,7 +130,8 @@ export function requestAdmission(
 ): void {
   const route = request.routeOptions.url ?? request.url.split('?')[0]!,
     params = object(request.params) as Record<string, string>;
-  // Both admission and the handler use these same decoded route parameters.
+  // Admission and the handler must read the same decoded route parameters, or authorization is
+  // bypassed.
   if (params.item_id !== undefined && route.startsWith('/api/managers/'))
     params.item_id = current_manager_id(sql, params.item_id);
   else if (params.manager_id !== undefined && route.startsWith('/files/'))

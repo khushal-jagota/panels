@@ -1,4 +1,3 @@
-/** Direct parity owns parsing. These gates prove shared work and cache ownership. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { copyFileSync, mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,7 +45,6 @@ vi.mock('../conversation/usage/usageTranscriptReader.ts', async (importOriginal)
 });
 
 const roots: string[] = [];
-/** A directory read with the named driver's own transcript parser. */
 function directory(provider: 'claude' | 'codex', dir: string): TranscriptDirectory {
   const { kind, parser_module } = (
     provider === 'claude' ? claude_transcript_usage : codex_transcript_usage
@@ -84,7 +82,8 @@ const window: UsageSummaryInput = {
 const now = Date.parse('2026-08-01T12:00:00Z');
 const rates = { 'test-model': { input_cost_per_token: 0.01, output_cost_per_token: 0.02 } };
 
-// Gap: per-file parser proofs cannot prove global suppression before date filtering.
+// A covered parent outside the date window must still suppress its copied compaction, so
+// suppression happens before date filtering.
 test('a covered parent outside the window suppresses its copied compaction in either source order', async () => {
   const stamp = '2026-08-01T10:00:00Z';
   const usage = {
@@ -119,7 +118,6 @@ test('a covered parent outside the window suppresses its copied compaction in ei
       join(copy, 'session.jsonl'),
       (context + response + marker).replaceAll(stamp, '2026-08-02T10:00:00Z'),
     );
-    // Each source has one file, so the source order fixes both traversal orders.
     const directories = coveredFirst ? [parent, copy] : [copy, parent];
     const options = { now: () => now, ratesFetcher: () => rates };
     const isolated = new UsageService(
@@ -142,8 +140,6 @@ test('a covered parent outside the window suppresses its copied compaction in ei
   }
 });
 
-// Gap: line sources reuse a file on size and mtime. Nothing proves that a whole-file source
-// follows its fingerprint across a restart, or that a record's pricing name sets its price.
 test('a whole-file source is read again only when its fingerprint changes', async () => {
   const paths = fixture();
   const files = join(paths.root, 'files');
@@ -175,7 +171,6 @@ test('a whole-file source is read again only when its fingerprint changes', asyn
     kind: 'files',
     parser_module: new URL('../conversation/usage/testing/files_parser.ts', import.meta.url).href,
   };
-  // Each read is a fresh engine, so a skipped file can only come from the persisted cache.
   const read = async () => {
     const service = new UsageService(paths.state, [source], {
       now: () => now,
@@ -195,7 +190,6 @@ test('a whole-file source is read again only when its fingerprint changes', asyn
   expect(first).toMatchObject({ provider: 'scripted', model: 'Scripted Display Name' });
   expect(first.costSource).toBe('modelPriced');
   expect(first.costUsd).toBeCloseTo(10 * 0.01 + 5 * 0.02);
-  // The scripted fingerprint is the size: a same-length rewrite with a new mtime is stable.
   write(6, mtime + 10);
   const stable = await read();
   expect(stable.totals.outputTokens).toBe(5);
@@ -204,12 +198,10 @@ test('a whole-file source is read again only when its fingerprint changes', asyn
   expect((await read()).totals.outputTokens).toBe(50);
 });
 
-// Gap: ordinary IANA names cannot prove the accepted installed-but-ICU-unknown fallback.
 test('an installed custom zone uses the accepted UTC fallback without admitting missing keys', async () => {
   const paths = fixture();
   const zones = join(paths.root, 'zones');
   mkdirSync(zones);
-  // One small public fixed-offset file. Its +14 offset would move the fixture to August 2.
   copyFileSync('/usr/share/zoneinfo/Etc/GMT-14', join(zones, 'PanelsCustom'));
   vi.stubEnv('PYTHONTZPATH', zones);
   const service = new UsageService(paths.state, [directory('claude', paths.transcripts)], {
@@ -237,7 +229,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-// Gap: sequential HTTP reads cannot prove that a departed caller leaves the shared scan owned.
+// A caller that leaves must not take the shared scan with it.
 test('identical readers share one scan and shutdown drains it after a caller leaves', async () => {
   const paths = fixture();
   const entered = new Deferred<void>();
@@ -286,8 +278,6 @@ test('identical readers share one scan and shutdown drains it after a caller lea
   }
 });
 
-// Gap: separate scan keys can overlap initial cache load and persistence. A lost dirty
-// marker can then persist only one source. Recording file boundaries make the race exact.
 test('different scan keys share cache loading and serialize mutations with persistence', async () => {
   const paths = fixture();
   const firstPath = join(paths.root, 'alpha', 'session.jsonl');
@@ -394,7 +384,6 @@ test('different scan keys share cache loading and serialize mutations with persi
   }
 });
 
-// Gap: a recording/custom fetcher can hang independently of the production HTTP timeout.
 test('the service bounds an injected fetcher and releases retained work after timeout', async () => {
   const paths = fixture();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -428,7 +417,6 @@ test('the service bounds an injected fetcher and releases retained work after ti
   }
 });
 
-// Gap: engine-only concurrency checks do not prove that shutdown owns the actual worker.
 test('shutdown aborts the injected rate operation and joins the worker within the shared deadline', async () => {
   const paths = fixture();
   const entered = new Deferred<void>();
@@ -476,7 +464,6 @@ test('shutdown aborts the injected rate operation and joins the worker within th
   }
 });
 
-// Gap: abort cleanup can ignore cancellation. Shutdown must report retained ownership.
 test('an unsettled injected callback makes shutdown fail at its shared deadline', async () => {
   const paths = fixture();
   const entered = new Deferred<void>();
@@ -506,7 +493,6 @@ test('an unsettled injected callback makes shutdown fail at its shared deadline'
   }
 });
 
-// One controlled line exercises the production worker, without any native provider files.
 test('a multi-megabyte native line is parsed by the owned worker', async () => {
   const paths = fixture();
   const line = {

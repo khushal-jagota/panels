@@ -1,4 +1,3 @@
-/** Resolve the candidate's static ESM graph without evaluating application or package code. */
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import Module, { isBuiltin, stripTypeScriptTypes } from 'node:module';
 import { extname, join } from 'node:path';
@@ -29,7 +28,8 @@ export function verify_static_runtime_imports(root: string, entries: readonly st
     try {
       module = new SourceTextModule(source, { identifier: pathToFileURL(path).href });
     } catch (error) {
-      // A .js CommonJS file can use syntax such as top-level return. It has no static ESM imports.
+      // A .js CommonJS file can use syntax such as top-level return and has no static ESM
+      // imports.
       if (extension !== '.js' || !(error instanceof SyntaxError)) throw error;
       new Script(Module.wrap(source), { filename: path });
       return;

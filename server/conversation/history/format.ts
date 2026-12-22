@@ -1,4 +1,3 @@
-/** History labels use Node's bundled locale data through Intl. */
 export interface HistoryFormatter {
   format(created_at: number): string;
   close(): void;
@@ -32,9 +31,7 @@ export function history_formatter(locale: string, timezone: string): HistoryForm
   if (locale !== '') {
     try {
       if (Intl.DateTimeFormat.supportedLocalesOf(locale).length !== 0) selectedLocale = locale;
-    } catch {
-      /* PyICU falls back for an unknown locale rather than rejecting the read. */
-    }
+    } catch {}
   }
   let selectedZone = timezone;
   let shift = 0;

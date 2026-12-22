@@ -3,14 +3,13 @@ import { net } from 'electron';
 import { desktopIdentityHeaders } from '../client_identity';
 import { UpdateConnectionError, type DesktopUpdateServer, type DesktopServerStatus } from './contracts';
 
-// The native run uses the same owner endpoints and targets as the browser.
 export function desktopUpdateServer(address: string, probe = false): DesktopUpdateServer {
   async function request(path: string, signal: AbortSignal, method = 'GET', body?: object, sha?: string) {
     const report = reporter();
     let response: Response;
     try {
-      // Isolate the install POST from Chromium's connection retries. Other
-      // requests keep Electron's system proxy and certificate settings.
+      // Isolate the install POST from Chromium's connection retries; other requests keep
+      // Electron's proxy and certificate settings.
       const send = path === '/install' ? fetch : net.fetch.bind(net);
       response = await send(`${address}/api/updates${path}`, {
         method,

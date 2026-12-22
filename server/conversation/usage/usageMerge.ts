@@ -25,12 +25,8 @@ export interface MachineUsage {
 }
 
 /**
- * Two sources are the same physical transcript directory only when host,
- * provider, path and filesystem identity all agree.
- *
- * `volumeId` is what stops two machines that happen to share a hostname and a
- * home path, which is every Mac in a fleet, from collapsing into one source and
- * having one of them silently dropped.
+ * volumeId stops two machines that share a hostname and home path, as every Mac in a fleet does,
+ * from collapsing into one source.
  */
 function fingerprintKey(fingerprint: UsageSourceFingerprint): string {
   return [
@@ -60,13 +56,11 @@ function claimSources(machines: readonly MachineUsage[]): ReadonlyMap<string, st
   return ownerByFingerprint;
 }
 
-/** Sources this machine owns after fingerprint claims, plus their buckets. */
 function ownedContribution(
   machine: MachineUsage,
   ownerByFingerprint: ReadonlyMap<string, string>,
 ): { readonly buckets: readonly UsageBucket[]; readonly sources: readonly UsageSource[] } {
   const ownedProviders = new Set<UsageProviderKind>();
-  // A missing source counts nothing; it stays listed so its status still shows.
   const sources = machine.summary.sources.filter((source) => {
     if (source.status === 'missing') return true;
     if (ownerByFingerprint.get(fingerprintKey(source.fingerprint)) !== machine.machineId)
@@ -80,14 +74,6 @@ function ownedContribution(
   };
 }
 
-/**
- * Merges every answered machine's summary for one window into one summary.
- *
- * The window fields and model prices are the home machine's (the first machine when
- * the home did not answer). `readAt` is the oldest read, since the totals are no
- * fresher than it, and `scanDurationMs` is the longest scan, since the reads run in
- * parallel.
- */
 export function mergeUsageSummaries(machines: readonly MachineUsage[]): MergedUsageSummary | null {
   const ordered = [...machines].sort((a, b) => a.machineId.localeCompare(b.machineId));
   const home = ordered.find((machine) => machine.isHome) ?? ordered[0];

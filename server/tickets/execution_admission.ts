@@ -1,4 +1,3 @@
-/** Canonical presence admission for every execution machine. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Ticket } from './contracts.ts';

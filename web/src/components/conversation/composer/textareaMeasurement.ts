@@ -1,7 +1,5 @@
 import { calculateComposerTextareaHeight } from "./textareaSizing";
 
-// Preserve the textarea's text layout, including platform scrollbar geometry. The
-// same classes also retain any native scrollbar pseudo-element rules.
 const measurementProperties = [
   "width", "box-sizing", "font-family", "font-size", "font-weight", "font-style",
   "font-stretch", "font-variant", "font-size-adjust", "font-synthesis",
@@ -16,7 +14,6 @@ const measurementProperties = [
   "scrollbar-width", "scrollbar-gutter", "appearance"
 ] as const;
 
-/** Measure a draft without changing the real textarea or its scroll container. */
 export function createComposerTextareaMeasurement(input: HTMLTextAreaElement) {
   const mirror = input.ownerDocument.createElement("textarea");
   mirror.setAttribute("data-composer-measurement", "");
@@ -38,8 +35,8 @@ export function createComposerTextareaMeasurement(input: HTMLTextAreaElement) {
       for (const property of measurementProperties) {
         mirror.style.setProperty(property, style.getPropertyValue(property));
       }
-      // A native textarea counts trailing newlines itself. No sentinel character
-      // changes wrapping at the right edge of a full line.
+      // A native textarea counts trailing newlines itself, and a sentinel character would change
+      // wrapping at a full line's right edge.
       mirror.value = text;
       mirror.style.height = "0px";
       mirror.style.overflowY = "hidden";
@@ -56,8 +53,8 @@ export function createComposerTextareaMeasurement(input: HTMLTextAreaElement) {
       mirror.value = text;
       let size = calculate();
       if (size.overflowY === "auto") {
-        // A capped textarea can acquire a scrollbar and wrap more narrowly. Read
-        // that final width on the mirror, never by toggling the live control.
+        // A capped textarea gains a scrollbar that narrows its wrap, so its final width is read
+        // on the mirror, not the live control.
         mirror.style.height = `${size.height - (contentBox ? chrome : 0)}px`;
         mirror.style.overflowY = "auto";
         size = calculate();

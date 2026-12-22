@@ -1,11 +1,3 @@
-/**
- * A refusal from an owner send route is a refusal, not a send nobody answered.
- *
- * The Ticket, Manager and Chief composers send through `mutateJson`, which fails with
- * `PlannerFetchError` rather than the conversation wire's own error. The composer reads
- * both through `theServerRefusedTheSend`: a refusal returns the words with the server's
- * sentence, and anything else keeps the message as "no answer came / Send again".
- */
 import { describe, expect, it, vi } from "vitest";
 
 import { mutateJson } from "../src/lib/mutate";
@@ -32,7 +24,6 @@ describe("an owner send the server refused", () => {
   });
 
   it("names the offline Mac when the Ticket's machine cannot run it, and only then", async () => {
-    // The server's execution-admission envelope, as the rig's offline Mac Ticket answers it.
     const message = "Waiting for Build host";
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code: "validation", message,
       detail: { ticket_id: "t_1", away_machine_id: "build-host" } } }), { status: 400 }));

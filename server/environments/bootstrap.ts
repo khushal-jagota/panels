@@ -1,4 +1,3 @@
-/** Fresh application prerequisites, without runtime Signal installation or a copied database. */
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';

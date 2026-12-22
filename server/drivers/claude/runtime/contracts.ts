@@ -1,4 +1,3 @@
-/** Claude's card boundaries. */
 export interface ClaudeModel {
   readonly model_id: string;
   readonly display_name: string;

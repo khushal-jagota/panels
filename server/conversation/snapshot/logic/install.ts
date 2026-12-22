@@ -18,7 +18,6 @@ interface Installation {
   npm_prefix?: string;
 }
 
-/** Match the selected file, never just the name of a symlink on PATH. */
 export function classify_install_method(
   recipe: ProbeRecipe,
   executable: string,

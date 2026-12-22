@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import { AntigravityUsageAdapter, antigravity_usage_runner } from './runtime/allowance_usage.ts';
 import { AGY_APP_DATA_DIRECTORY_NAME, AGY_LOG_DIRECTORY_NAME } from './runtime/configuration.ts';
-/** Antigravity on an executor machine: its ACP child factory and throwaway model list probe. */
 import type { ExecutorDriver } from '../core/executor.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
 import { AntigravityModelCatalog } from './runtime/catalog.ts';

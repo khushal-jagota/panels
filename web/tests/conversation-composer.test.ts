@@ -43,7 +43,6 @@ describe("a question asked in the composer's place", () => {
 describe("a permission ask in the composer's place", () => {
   it("draws no Stop, no pen and no mode chip; the well keeps its round send and says Or write a reply", () => {
     const { body } = render(ComposerWithQueryClient, { props: { ...base, running: true, ask, onStop: () => {}, onCancelTurn: () => {} } });
-    // The ask's bottom row is the answer well only; the header's menu stops the agent.
     expect(body).not.toContain("data-conversation-stop");
     expect(body).not.toContain("cv-ask-stop");
     expect(body).not.toContain(">Stop turn<");

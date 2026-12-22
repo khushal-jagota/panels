@@ -1,7 +1,3 @@
-/**
- * The `apply()` observer that keeps a Ticket's entries in `conversation_history_catalog`: one for
- * each conversation the Ticket has had. A deleted Ticket's entries go.
- */
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type { TicketChange } from '../../tickets/core/apply.ts';
 
