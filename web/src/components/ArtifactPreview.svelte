@@ -52,7 +52,7 @@
     bar?: Snippet;
     /** Whether the viewer is on screen. Until then it loads its file unseen. */
     revealed?: boolean;
-    /** The file is ready, or the viewer does not wait for it any longer: bring it on screen. */
+    /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
     onReveal?: () => void;
   } = $props();
   let resolved = $derived(target.kind === "app-preview"
@@ -192,9 +192,8 @@
     if (!body.first && fades) element.style.opacity = "0";
     // From its arrival on, a file still on its way shows its own wait (FileWait).
     element.setAttribute("data-artifact-file-coming", "");
-    const stopWatching = watchFileReady(content, body.kind, arrive);
-    // An opening fades in while its HTML page loads.
-    if (!fades || (body.first && body.kind === "html")) arrive();
+    const stopWatching = watchFileReady(content, body.kind, body.first, arrive);
+    if (!fades) arrive();
     else if (!arrived) timer = setTimeout(arrive, body.first ? VIEWER_OPEN_WAIT_MS : VIEWER_SWITCH_WAIT_MS);
     return { destroy: () => { clearTimeout(timer); stopWatching(); } };
   }

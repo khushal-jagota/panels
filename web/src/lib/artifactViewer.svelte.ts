@@ -28,8 +28,8 @@ import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelt
  *
  * A phone and reduced motion have no fade: the viewer appears and goes at once. */
 
-/** How long an opening waits for its file before the viewer comes without it. An HTML page is
- *  not waited for: the fade runs while it loads, so it costs the page no time. */
+/** How long an opening waits for its file before the viewer comes without it. Of an HTML
+ *  page it waits only for the frame, so that the page is asked for before the fade starts. */
 export const VIEWER_OPEN_WAIT_MS = 240;
 /** How long Back, Forward, Refresh or a link keep the old file while the next one loads. */
 export const VIEWER_SWITCH_WAIT_MS = 1000;
@@ -86,10 +86,11 @@ export function fadeOpacity(from: number, to: number, progress: number | null | 
 }
 
 /** Call `ready` once the file drawn in `content` can be seen: an HTML page once it is
- *  ready or failed (ManagedHtmlDocument), Markdown once it is drawn, and a file that cannot be read once it says so.
+ *  ready or failed (ManagedHtmlDocument), or for an opening once its frame asks for it: the fade
+ *  runs while the page loads. Markdown once it is drawn, and a file that cannot be read once it says so.
  *  The browser draws anything else as it comes, so it is ready at once. Returns the way to
  *  stop. */
-export function watchFileReady(content: HTMLElement, kind: string, ready: () => void): () => void {
+export function watchFileReady(content: HTMLElement, kind: string, opening: boolean, ready: () => void): () => void {
   let done = false;
   function loaded(): void {
     done = true;
@@ -103,7 +104,7 @@ export function watchFileReady(content: HTMLElement, kind: string, ready: () => 
       if (content.querySelector("[data-file-preview-markdown]")) loaded();
       return;
     }
-    if (kind !== "html" || content.querySelector("[data-file-ready]")) loaded();
+    if (kind !== "html" || content.querySelector(opening ? "[data-file-preview-html]" : "[data-file-ready]")) loaded();
   }
   const watcher = new MutationObserver(look);
   watcher.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-file-ready", "data-visible-content-failed"] });
