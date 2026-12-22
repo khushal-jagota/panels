@@ -66,7 +66,7 @@
       endRun = markRunning(id);
       await new Promise((resolve) => setTimeout(resolve, MARK_MS));
       if (gone) return;
-      page = frameDocument(html, frameThemeCss(appearance.theme));
+      page = frameDocument(html, frameThemeCss(appearance.theme), part ? "part" : "design");
       // In Chrome, an endless loop stops only the frame. Without this it would run on.
       const wait = setTimeout(() => { if (!answered) { stop(); stopped = true; } }, ANSWER_MS);
       const end = endRun;
@@ -95,7 +95,7 @@
     if (message.kind === "start") {
       if (presses || !event.ports[0]) return;
       presses = event.ports[0];
-      presses.onmessage = ({ data }) => { if (typeof data === "string") follow(data); };
+      presses.onmessage = ({ data }) => { if (typeof data === "string" && navigator.userActivation?.isActive !== false) follow(data); };
     } else if (message.kind === "ready") {
       answered = true;
       void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });

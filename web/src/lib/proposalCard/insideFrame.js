@@ -1,8 +1,11 @@
 /* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Panels: it
  * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
- * its own, so this also speaks for the frames inside. */
+ * its own, so in a design this also speaks for the frames inside. */
 (() => {
-  const inner = () => document.querySelectorAll("iframe[data-panels-frame]");
+  // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
+  // must not speak for them.
+  const isDesign = document.documentElement.hasAttribute("data-panels-design");
+  const inner = () => (isDesign ? document.querySelectorAll("iframe[data-panels-frame]") : []);
   const send = (message) => parent.postMessage(message, "*");
   const style = document.getElementById("panels-theme");
   let font = null;
@@ -13,6 +16,11 @@
   const sayPressed = presses.port1.postMessage.bind(presses.port1);
   parent.postMessage({ panels: "start" }, "*", [presses.port2]);
   const started = new WeakSet();
+  // True only after a press in this document or in a frame in it, and not after one on the page.
+  const activation = navigator.userActivation;
+  const isPressed = activation
+    ? Object.getOwnPropertyDescriptor(UserActivation.prototype, "isActive").get.bind(activation)
+    : () => false;
 
   // The height, so that the card has no second scroll. HTML that measures its own window can grow
   // for ever, so the frame stops after 60 changes. A person who uses it starts the count again.
@@ -52,7 +60,7 @@
     if (data.panels === "close") send(data);
     if (data.panels === "start" && ports[0] && !started.has(source)) {
       started.add(source);
-      ports[0].onmessage = (press) => sayPressed(press.data);
+      ports[0].onmessage = (press) => { if (isPressed()) sayPressed(press.data); };
     }
   });
 

@@ -30,7 +30,7 @@ export async function designSource(card: ProposalCard, design: string): Promise<
     readAll(addresses(structure, values, "images"), pictureData),
     readAll(addresses(structure, values, "html"), filedHtml),
   ]);
-  const page = (address: string) => frameDocument(html(address), frameThemeCss(appearance.theme));
+  const page = (address: string) => frameDocument(html(address), frameThemeCss(appearance.theme), "part");
   const context = { links: new Set<string>(), edited: card.edited_at !== null, still: { picture, page } };
   const filled = fillDesign(template, card, {
     picture,

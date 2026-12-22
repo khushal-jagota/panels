@@ -22,8 +22,8 @@ export function frameThemeCss(theme: "light" | "dark", root: Element = document.
   return `@layer panels{:root{color-scheme:${theme}!important;--panels-knob:${knob};${colours.join("")}}}`;
 }
 
-export function frameDocument(html: string, themeCss: string): string {
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+export function frameDocument(html: string, themeCss: string, holds: "part" | "design"): string {
+  return `<!doctype html><html${holds === "design" ? " data-panels-design" : ""}><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
     `<style id="panels-theme">${themeCss}</style><style>@layer panels{${baseCss}}</style><script>${script}</script>${html}`;
 }
 
