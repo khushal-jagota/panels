@@ -6,7 +6,7 @@
  * ends. One guarded write makes the queued attempt active, as
  * for an agent stage. The run request then goes into the machine's mailbox, and the attempt is marked sent in
  * that same write, so a home restart never sends one attempt's run twice. A run that could not be
- * placed leaves the step due again.
+ * placed leaves the step due again, after the wait that a Worker step has.
  *
  * The receiver takes each result by its attempt and hands it to the core through `apply()`.
  */
@@ -17,6 +17,7 @@ import type {
   CommandRunRequest,
   CommandRunStopRequest,
 } from '../command_runs/contracts.ts';
+import * as needs from '../needs/data.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
@@ -136,7 +137,11 @@ export async function start_ready_command_step(
         return true;
       } catch (error) {
         console.error(`command run could not be sent (ticket=${ticket_id})`, error);
-        database.write((tx) => apply(tx, 'opener_not_sent', attempt_id, options.now()));
+        database.write((tx) =>
+          needs.settle_opener_or_wait(tx, ticket_id, options.now(), () =>
+            apply(tx, 'opener_not_sent', attempt_id, options.now()),
+          ),
+        );
         return false;
       }
     }, options.signal);
