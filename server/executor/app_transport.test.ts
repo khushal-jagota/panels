@@ -9,7 +9,14 @@ import {
 import { routes as files } from '../files/routes.ts';
 import { prove_file_copies } from './testing/file_copies.ts';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, mkdirSync, realpathSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  mkdirSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MachineServerLink } from '../server_link/machine.ts';
 import { request } from 'node:http';
@@ -30,8 +37,11 @@ import { loadConfig } from '../core/config.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, parse_identity } from '../execution_identity.ts';
-import { issue_original_credential } from '../machines/executor_credentials.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID, parse_identity } from '../execution_identity.ts';
+import {
+  issue_home_machine_credential,
+  issue_original_credential,
+} from '../machines/executor_credentials.ts';
 import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { EXECUTOR_HANDOVER_CLOSE_PATH } from './configuration.ts';
@@ -197,15 +207,16 @@ test('only an explicit credentialed close commits the original executor handover
 
 // The file sync has no child and no conversation. Inject proves its real route, executor
 // admission, and Ticket ownership check together with the served folder.
-test('a machine saves and removes files for its own Ticket only', async () => {
+test('a machine reports work and saves files for its own Tickets only', async () => {
   const database = fixture(),
     path = fixture_path(database);
   const grant = issue_original_credential(database, '11111111-1111-4111-8111-111111111111');
   const own = create(database),
     foreign = create(database);
-  database.write((tx) =>
-    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, own.id]),
-  );
+  database.write((tx) => {
+    issue_home_machine_credential(tx, 'linux');
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, own.id]);
+  });
   const registry = new HomeExecutorRegistry(database, new RealClock(), {
     db_path: path,
     changes: new ChangeSignal(),
@@ -216,7 +227,7 @@ test('a machine saves and removes files for its own Ticket only', async () => {
   const unexpected = async () => {
     throw new Error('No conversation work belongs to this proof');
   };
-  registry.get(ORIGINAL_MAC_MACHINE_ID)!.runs.conversations = {
+  const conversations = {
     emit_answer: unexpected,
     retire_replaced_remote_child: unexpected,
     resume_undelivered_prompt: unexpected,
@@ -226,6 +237,8 @@ test('a machine saves and removes files for its own Ticket only', async () => {
     reconcile_remote_command: unexpected,
     stop_interrupted_remote_child: unexpected,
   };
+  for (const machine_id of [ORIGINAL_MAC_MACHINE_ID, HOME_MACHINE_ID])
+    registry.get(machine_id)!.runs.conversations = conversations;
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: path,
     PLAN_TEST_MODE: '1',
@@ -378,6 +391,104 @@ test('a machine saves and removes files for its own Ticket only', async () => {
     expect((await request('DELETE', foreign.id, 'artifacts/report.txt')).statusCode).toBe(403);
     expect((await request('DELETE', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     expect(existsSync(served(own.id))).toBe(false);
+    // Risk: one machine uses another machine's status (e65ef0a9b). Its only test went with the
+    // Python suite in b97642730. The refusal must also leave the other machine as it was.
+    const home = registry.get(HOME_MACHINE_ID)!;
+    const home_child = {
+      executor_incarnation: '33333333-3333-4333-8333-333333333333',
+      child_id: 'home-child',
+      conversation_id: 'home-conversation',
+    };
+    const home_lease = (reported: object) =>
+      home.presence.accept_lease({
+        identity: { ...identity, executor_incarnation: home_child.executor_incarnation },
+        process_id: 2,
+        mac_wall_clock_ms: Date.now(),
+        queue_depth: 0,
+        oldest_item_age_ms: null,
+        waiting_conversations: [],
+        waiting_conversations_truncated: false,
+        working_turns: [],
+        admission_stopped: false,
+        cleanup_uncertainties: [],
+        ...reported,
+      });
+    await home_lease({});
+    home.runs.store.register_child(home_child, 'ticket', foreign.id, 1);
+    database.write((tx) =>
+      tx.run('UPDATE machine_runs SET turn_number=1 WHERE conversation_id=?', [
+        home_child.conversation_id,
+      ]),
+    );
+    const working_turns = [
+      {
+        child: home_child,
+        turn: { conversation_id: home_child.conversation_id, turn_number: 1 },
+        tool_running: false,
+      },
+    ];
+    await home_lease({ working_turns });
+    const status = () => ({
+      home: structuredClone(home.presence.record()),
+      waits: home.presence.tracked_waits(),
+      saved: database.read((sql) =>
+        sql.all('SELECT * FROM machine_presence WHERE machine_id=?', [HOME_MACHINE_ID]),
+      ),
+      runs: database.read((sql) => sql.all('SELECT * FROM machine_runs')),
+    });
+    const before = status();
+    expect(before.waits).toHaveLength(1);
+    for (const reported of [
+      { working_turns },
+      {
+        waiting_conversations: [
+          { conversation_id: home_child.conversation_id, oldest_sequence: 1 },
+        ],
+      },
+    ]) {
+      const answer = await lease(PROTOCOL_VERSION, reported);
+      expect(answer.statusCode).toBe(403);
+      expect(answer.json().error.message).toBe("lease references another machine's work");
+      expect(status()).toEqual(before);
+    }
+    // An old cleanup record names work that left this machine. The check-in still counts, the
+    // record stays with this machine, and an unchanged record is logged once.
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const record = {
+      ticket_id: foreign.id,
+      conversation_id: home_child.conversation_id,
+      reason: 'Recorded tool remains',
+    };
+    for (let count = 0; count < 2; count++)
+      expect((await lease(PROTOCOL_VERSION, { cleanup_uncertainties: [record] })).statusCode).toBe(
+        200,
+      );
+    expect(warnings.mock.calls.filter(([line]) => String(line).includes(foreign.id))).toHaveLength(
+      1,
+    );
+    warnings.mockRestore();
+    const machine = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
+    expect(machine.presence.is_present()).toBe(true);
+    expect(machine.health().cleanup_uncertainties).toEqual([record]);
+    expect(status()).toEqual(before);
+    // Risk: an old process writes over a Ticket that moved. An earlier assignment is no authority.
+    expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
+    database.write((tx) => {
+      tx.run("INSERT INTO executor_child_assignments VALUES (?,'old','old','ticket',?,1,2,NULL)", [
+        identity.executor_incarnation,
+        own.id,
+      ]);
+      tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [HOME_MACHINE_ID, own.id]);
+    });
+    writeFileSync(served(own.id), 'newer file');
+    for (const method of ['PUT', 'DELETE'] as const)
+      expect((await request(method, own.id, 'artifacts/report.txt')).statusCode).toBe(403);
+    // Back on this machine, a removal names the version that this machine sent. The newer stays.
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, own.id]),
+    );
+    expect((await request('DELETE', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
+    expect(readFileSync(served(own.id), 'utf8')).toBe('newer file');
     // Additive capability leaves compatible historical work admitted without granting moves.
     for (const protocol_version of [PROTOCOL_VERSION - 1, PROTOCOL_VERSION]) {
       expect(parse_identity({ ...identity, protocol_version }).supports_work_moves).toBe(false);
@@ -532,7 +643,7 @@ test('machine code on the home account reaches executor routes, and only those, 
       conversation_id: 'preview-conversation',
     };
     database.write((tx) =>
-      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL)', [
+      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL,NULL)', [
         identity.executor_incarnation,
         child_reference.child_id,
         child_reference.conversation_id,

@@ -237,10 +237,6 @@ export function save_worker_type_definition(
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
         HOME_MACHINE_ID,
-        stored?.worker_profile.default_backend === profile.default_backend &&
-          stored.worker_profile.default_model === profile.default_model
-          ? 'saved'
-          : 'pick',
       );
       const name = profile.specialist_skill;
       if (stored?.worker_profile.specialist_skill !== name) {

@@ -29,7 +29,7 @@ import type { MachineRemoteChild } from './home_remote_child.ts';
 import { HomeExecutor } from './home_transport.ts';
 import type { MachineBackendControls } from './backend_control_relay.ts';
 import type { HomeExecutorOptions } from './home_transport.ts';
-import type { PreviewRequest, ServerMoveNotice } from './wire.generated.ts';
+import type { PreviewRequest, ServerMoveNotice, WorkMoveSourceRequest } from './wire.generated.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
 import { PREVIEW_REGISTRATION_LIMIT_SECONDS } from './configuration.ts';
@@ -134,17 +134,31 @@ export class HomeExecutorRegistry {
     return creation;
   }
 
-  async work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveProof> {
+  /** Ends when the machine sent the Ticket's files. Its Worker can still run, so this is no proof. */
+  async work_move_files_sent(machine_id: string, ticket_id: string): Promise<void> {
+    await this.ask_work_move_source(machine_id, {
+      owner_kind: 'ticket',
+      owner_id: ticket_id,
+      files_only: true,
+    });
+  }
+  work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveProof> {
+    return this.ask_work_move_source(machine_id, {
+      owner_kind: owner.kind,
+      owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
+    });
+  }
+  private async ask_work_move_source(
+    machine_id: string,
+    request: WorkMoveSourceRequest,
+  ): Promise<WorkMoveProof> {
     this.admit();
     const endpoint = this.get(machine_id);
     if (!endpoint?.presence.is_present())
       throw new HttpError(503, 'The source machine is unavailable.');
     if (endpoint.presence.current_identity()?.supports_work_moves !== true)
       throw new HttpError(503, 'Update source machine code before a work move.');
-    const command = await endpoint.mailbox.put_work_move_request({
-      owner_kind: owner.kind,
-      owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
-    });
+    const command = await endpoint.mailbox.put_work_move_request(request);
     try {
       const result = await endpoint.mailbox.wait_result(command.command_id, 60);
       const answer = result?.work_move_result;

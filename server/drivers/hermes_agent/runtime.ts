@@ -100,7 +100,7 @@ export function session_models(response: unknown, session_id: string) {
         ]
       : [],
   );
-  return { current: models.currentModelId, ids: entries.map((entry) => entry.model_id), entries };
+  return { current: models.currentModelId, entries };
 }
 
 export const { executor, create_instance } = acp_runtime(

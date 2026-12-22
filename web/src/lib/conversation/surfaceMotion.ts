@@ -65,12 +65,14 @@ export function conversationHeight(windowElement: HTMLElement) {
   const content = windowElement.firstElementChild as HTMLElement | null;
   if (!content) return {};
   const motion = conversationMotion(windowElement);
-  let height = content.getBoundingClientRect().height;
+  // Empty status and queue wrappers have no padding or border. Avoid a forced
+  // layout between each historical message and the next one.
+  let height = content.childElementCount ? content.getBoundingClientRect().height : 0;
   windowElement.style.height = `${height}px`;
   const observer = new ResizeObserver(() => {
     const wanted = content.getBoundingClientRect().height;
-    const from = windowElement.getBoundingClientRect().height;
     if (Math.abs(wanted - height) < .1) return;
+    const from = windowElement.getBoundingClientRect().height;
     height = wanted;
     windowElement.style.overflow = 'clip';
     void motion.move(windowElement, fraction => {
