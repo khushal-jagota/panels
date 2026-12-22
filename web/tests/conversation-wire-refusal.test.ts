@@ -11,14 +11,12 @@ async function refusal(body: string, status: number): Promise<ConversationWireEr
 }
 
 describe("a refusal says the server's own sentence", () => {
-  it("reads a transport detail", async () => {
+  it("reads a transport detail and a planner error envelope's message", async () => {
     const error = await refusal(JSON.stringify({ detail: "This machine is not connected to Panels." }), 409);
     expect(error.message).toBe("This machine is not connected to Panels.");
     expect(error.status).toBe(409);
-  });
-  it("reads a planner error envelope's message", async () => {
-    const error = await refusal(JSON.stringify({ error: { code: "validation", message: "ticket_id is required", detail: {} } }), 400);
-    expect(error.message).toBe("ticket_id is required");
+    const envelope = await refusal(JSON.stringify({ error: { code: "validation", message: "ticket_id is required", detail: {} } }), 400);
+    expect(envelope.message).toBe("ticket_id is required");
   });
   it("falls back to the status only when the server said nothing readable", async () => {
     expect((await refusal("<html>bad gateway</html>", 502)).message).toBe("The server answered 502.");
