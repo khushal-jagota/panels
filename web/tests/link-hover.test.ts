@@ -4,7 +4,7 @@ import { describeLink, sentFileRow } from "../src/lib/linkPreview/describe";
 import { lineAt, placeAtLine, showsWhole } from "../src/lib/linkPreview/place";
 import { headingInMarkdown, titleInHtmlHead } from "../src/lib/linkPreview/reads";
 
-const page = { origin: "https://panels.test" };
+const page = new URL("https://panels.test");
 const files = "/files/tickets/t_abc12345/artifacts/";
 const describeAt = (href: string, desktop = false, reviewCount: number | null = 2) => describeLink(new URL(href, page.origin), {
   page, desktop, reviewCount, words: "the words", openPage: { path: files + "open.html", title: "The open page" },

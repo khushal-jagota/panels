@@ -113,14 +113,24 @@ function conversationFileOpening(fileName: string): FileOpening {
   return opens === "html" ? "text" : opens === "audio" ? "download" : opens;
 }
 
-export function boundedTextPreview(text: string): { text: string; cut: boolean } {
-  const encoded = new TextEncoder().encode(text);
-  if (encoded.byteLength <= MAX_TEXT_PREVIEW_BYTES) return { text, cut: false };
-  // The decoder holds back a character that the limit cuts in two.
-  return {
-    text: new TextDecoder().decode(encoded.subarray(0, MAX_TEXT_PREVIEW_BYTES), { stream: true }),
-    cut: true
-  };
+/** Reads no more than the limit, so a very large file never fills the memory of the tab. */
+export async function readTextPreview(response: Response): Promise<{ text: string; cut: boolean }> {
+  const reader = response.body?.getReader();
+  if (!reader) return { text: "", cut: false };
+  const kept = new Uint8Array(MAX_TEXT_PREVIEW_BYTES);
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return { text: new TextDecoder().decode(kept.subarray(0, size)), cut: false };
+    const room = kept.length - size;
+    kept.set(value.subarray(0, room), size);
+    if (value.length > room) {
+      void reader.cancel().catch(() => undefined);
+      // The decoder holds back a character that the limit cuts in two.
+      return { text: new TextDecoder().decode(kept, { stream: true }), cut: true };
+    }
+    size += value.length;
+  }
 }
 
 export function conversationFileTarget(

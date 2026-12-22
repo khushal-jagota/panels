@@ -12,8 +12,8 @@
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import type { FilePreviewTarget } from "../lib/filePreview";
   import {
-    boundedTextPreview,
     MAX_TEXT_PREVIEW_BYTES,
+    readTextPreview,
     resolvePreview
   } from "../lib/filePreview";
 
@@ -54,21 +54,20 @@
     error = "";
     if (!mounted || !readsText) return;
 
+    const limited = current.kind === "text" || current.target.kind === "conversation-file";
     const controller = new AbortController();
     clientFetch(current.href, {
       signal: controller.signal,
       cache: currentReloadSignal > 0 ? "no-store" : "default"
     }, FILE_READ_LIMIT_MS)
-      .then((response) => {
-        if (response.ok) return response.text();
+      .then(async (response) => {
+        if (response.ok) return limited ? readTextPreview(response) : { text: await response.text(), cut: false };
         if (!controller.signal.aborted) error = response.status < 500 ? "missing" : "failed";
         return null;
       })
-      .then((body) => {
-        if (body === null || controller.signal.aborted) return;
+      .then((preview) => {
+        if (preview === null || controller.signal.aborted) return;
         if (retained) holdVisibleContentHeight(host);
-        const limited = current.kind === "text" || current.target.kind === "conversation-file";
-        const preview = limited ? boundedTextPreview(body) : { text: body, cut: false };
         source = preview.text;
         cut = preview.cut;
         displayedIdentity = identity;

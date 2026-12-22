@@ -96,10 +96,6 @@ export function render_new_skill(name: string, description: string, markdown_bod
     markdown_body,
   });
 }
-/** The rule for the name of a new skill. A saved skill can have an older name that breaks it. */
-export function is_new_skill_name(name: string): boolean {
-  return /^[a-z0-9][a-z0-9_-]*$/.test(name);
-}
 export function require_skill_name(name: string): void {
   if (!name || name.startsWith('.') || /[/\\\0]/.test(name))
     fail('skill name must be a safe single directory component', { field: 'name' });

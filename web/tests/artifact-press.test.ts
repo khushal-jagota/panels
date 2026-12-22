@@ -9,28 +9,22 @@ const link = (href: string | null, extra: { target?: string; isDownload?: boolea
 });
 
 describe("the press that opens an artifact where it was named", () => {
-  it("takes a preview address, which exists to ask for the viewer", () => {
+  it("takes a preview address, which exists to ask for the viewer, even for a file it can only offer as a download", () => {
     expect(
       artifactForPressedLink(link("#/preview?source=ticket&ticket=t_00000001&path=notes%2Fplan.md"), press)
     ).toEqual({ kind: "ticket-file", ticketId: "t_00000001", path: "notes/plan.md" });
+    expect(
+      artifactForPressedLink(link("#/preview?source=ticket&ticket=t_00000001&path=receipt.zip"), press)
+    ).toEqual({ kind: "ticket-file", ticketId: "t_00000001", path: "receipt.zip" });
   });
 
-  it("takes a managed link whose format has something to show", () => {
+  it("takes a managed link whose format has something to show, and leaves any other as the download it is", () => {
     expect(artifactForPressedLink(link("/files/tickets/t_00000001/plan.html"), press)).toEqual({
       kind: "ticket-file",
       ticketId: "t_00000001",
       path: "plan.html"
     });
-  });
-
-  it("leaves a managed file with nothing to preview as the download it is", () => {
     expect(artifactForPressedLink(link("/files/managers/si_1/archive.zip"), press)).toBeNull();
-  });
-
-  it("takes a preview address even for a file the viewer can only offer as a download", () => {
-    expect(
-      artifactForPressedLink(link("#/preview?source=ticket&ticket=t_00000001&path=receipt.zip"), press)
-    ).toEqual({ kind: "ticket-file", ticketId: "t_00000001", path: "receipt.zip" });
   });
 
   it("leaves a link the writer marked as a download", () => {

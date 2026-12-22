@@ -1,3 +1,6 @@
 # Apple reads this file only as JSON. It has no file extension, so Cloudflare Pages needs the type.
 /.well-known/apple-app-site-association
   Content-Type: application/json
+# web/site/build.mjs writes this line. A hash permits each inline script of our own pages.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-qOhFsq0QMV2REqNwk5hGH5bZE9SkX6gt6yeyKdYPv+U=' 'sha256-2/KGuPbOSZ52omJDG4b6o/qIHSAm+ENK9hYD2as/5uw=' 'sha256-GrfIxE+FGkIVNSbjfexWxGklFLmWPMJAV/AO8DrLgPw=' 'sha256-u1zwM7fTPM35XjQCfCDWGPwt18QrKzBC+6l96MoZTto='; connect-src 'self' https://packages.regularstaff.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'
