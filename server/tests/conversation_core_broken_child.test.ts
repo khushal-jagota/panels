@@ -3,7 +3,7 @@
  */
 import { afterEach, expect, test, vi } from 'vitest';
 import { performance } from 'node:perf_hooks';
-import { conversation_attention } from '../notifications/attention.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { PromptDeliveryQueued, PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
@@ -200,7 +200,7 @@ test.each(['match', 'missing', 'mismatch', 'empty history'])(
       await f.core.wait_until_quiescent();
       expect(starts).toEqual(evidence === 'empty history' ? [null] : [null, 'original']);
       expect(
-        f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored),
+        f.database.read((sql) => current_attention(sql, ['core']).get('core')?.last_turn_failed),
       ).toBe(evidence === 'empty history');
       if (evidence === 'empty history')
         expect(f.store.read_events_after('core', 0).at(-1)?.payload).toMatchObject({
