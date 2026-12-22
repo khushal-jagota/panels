@@ -30,7 +30,7 @@ const STAYS: Record<string, RegExp> = {
   "toggles and switches": /\.focus-switch|\.segmented-option|\.snapshot-legend|\.settings-switch/,
   "links in text": /\.markdown a:not|\.machine-contact a/,
   "tables and scrollbars": /tbody tr|::-webkit-scrollbar-thumb/,
-  "images and media": /\.file-preview-card|\.file-preview-play/,
+  "images and media": /\.file-preview-play/,
   "a mark, not a control": /\.cv-ask-key|\.rail-grip/,
   "a bright color of its own": /\.stage-review|\.stage-place|\.stage-sidebar-button|\.stage-reviewer|\.c2-rest-control|\[data-accept\]|\.foot :global\(\.button|\.button--primary|\.cv-button--primary|\.cv-btn--primary|\.chat-send|\.chat-ask-send/,
   "a recap in its recessed box, in a preview": /\.popover-panel\) \.recap \.action/,
