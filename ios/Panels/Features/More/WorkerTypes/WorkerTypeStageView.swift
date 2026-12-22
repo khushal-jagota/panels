@@ -6,18 +6,25 @@ struct WorkerTypeStageView: View {
     let stageID: String?
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    /// The page keeps its words while it closes.
+    @State private var last: WorkerTypeRecord?
+    @State private var isClosing = false
+
+    private func holds(_ record: WorkerTypeRecord?) -> Bool { record.map { record in stageID.map { record.stage($0) != nil } ?? true } ?? false }
 
     var body: some View {
-        let editor = store.workerTypeEditor(workerType)
+        let editor = store.workerTypeEditor(workerType), shown = editor.shown
         Group {
-            if let record = editor.shown, stageID == nil || record.stage(stageID ?? "") != nil {
-                WorkerTypeStageForm(editor: editor, record: record, stage: stageID.flatMap(record.stage)) { dismiss() }
+            if let record = holds(shown) ? shown : last {
+                WorkerTypeStageForm(editor: editor, record: record, stage: stageID.flatMap(record.stage))
             } else { Color.clear }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).panelsScreen()
         .modifier(WorkerTypeReading(workerType: workerType))
         // The stage went away, here or at the home.
-        .onChange(of: stageID.map { editor.shown?.stage($0) != nil } ?? true) { _, isHere in if !isHere { dismiss() } }
+        .onChange(of: shown, initial: true) { _, record in
+            if holds(record) { last = record } else if last != nil, !isClosing { isClosing = true; dismiss() }
+        }
     }
 }
 
@@ -25,7 +32,6 @@ struct WorkerTypeStageForm: View {
     let editor: WorkerTypeEditor
     let record: WorkerTypeRecord
     let stage: WorkerTypeRecord.Stage?
-    let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var titleIsVisible = true
     @State private var isEditingGuidance = false
@@ -59,7 +65,7 @@ struct WorkerTypeStageForm: View {
             if let stage, stage.canMove, !isUnnamed {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Remove", systemImage: "trash", role: .destructive) { editor.remove(stage.id); close() }
+                        Button("Remove", systemImage: "trash", role: .destructive) { editor.remove(stage.id) }
                     } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
                 }
             }

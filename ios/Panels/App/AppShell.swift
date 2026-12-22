@@ -19,6 +19,8 @@ struct AppShell: View {
     @State private var sidebar = SidebarPresentation()
     /// The panel's width, from the shell's geometry, for the Sidebar button.
     @State private var sidebarWidth: CGFloat = 0
+    /// The time that iOS gives to a save after the app leaves the screen.
+    @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     /// Card closes still sliding over the page they opened.
     @State private var arrivals = 0
     /// The last card close. A later destination drops its page switch.
@@ -177,11 +179,18 @@ struct AppShell: View {
 
     /// A text of a Worker type saves when the person leaves it, and that includes the app.
     private func saveWorkerTypes() {
-        let time = UIApplication.shared.beginBackgroundTask()
+        endSavingTime()
+        savingTime = UIApplication.shared.beginBackgroundTask { endSavingTime() }
         Task {
             await store.saveWorkerTypes()
-            UIApplication.shared.endBackgroundTask(time)
+            endSavingTime()
         }
+    }
+
+    private func endSavingTime() {
+        guard savingTime != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(savingTime)
+        savingTime = .invalid
     }
 
     // MARK: Destinations
