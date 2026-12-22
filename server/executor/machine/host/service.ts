@@ -305,6 +305,7 @@ export class MachineHostService {
     this.sender = new MachineOutboxSender({
       store: outbox,
       client: this.client,
+      contact_ms: () => this.presence.contact_ms,
       notify_confirmed: (receipt) => this.gateway_outbox.notify_confirmed(receipt),
       warn: console.warn,
       on_failure: (error) => on_failure(error instanceof Error ? error : new Error(String(error))),
