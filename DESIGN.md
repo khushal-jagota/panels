@@ -211,6 +211,9 @@ starts at speed and slows to a stop on its target.
   past the new target.
 - **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a timing. Moves use
   transform and opacity where they can, so they run on the compositor at the display's rate.
+- **A swiped page follows the fingers.** In the Mac app, two fingers move the page itself, and the page
+  beneath moves by 30% of the width under a shade (`--page-swipe-*`). After the lift it ends on the move
+  timing, from where it is. With no copy of the other page, it moves 56 px and fades.
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
   size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
   fold only grows. What stands under a card that cannot know its size yet waits unseen.

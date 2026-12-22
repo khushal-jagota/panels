@@ -36,5 +36,7 @@ export function createPageBody(reads: PageReads, ready: () => boolean) {
     comesLate,
     get whole() { return arrived && !placeholder; },
     get placeholder() { return placeholder; },
+    /** Marks a page that has drawn its head and waits for its body. */
+    get waiting() { return arrived && !placeholder ? undefined : ""; },
   };
 }

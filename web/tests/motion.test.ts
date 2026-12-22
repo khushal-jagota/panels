@@ -34,45 +34,37 @@ describe("the motion module", () => {
   });
 
   // A move that turns around halfway starts from where the thing is, so it does not jump, and
-  // it does not keep its old speed, so it never swings past its new target.
-  it("turns a move around from its place, without passing its target", () => {
+  // it does not keep its old speed, so it never swings past its new target. The sidebar's header
+  // places every part again on each layout, most with the target they already move to: a repeated
+  // target must not start the curve again, or the move stutters.
+  it("turns a move around from its place without passing its target, and keeps a move whose target repeats", () => {
     let time = 0;
-    const plays: Keyframe[][] = [];
+    let plays: { frames: Keyframe[]; duration: number }[] = [];
     vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
-    const node = { animate: (frames: Keyframe[]) => {
-      plays.push(frames);
+    const element = () => ({ animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => {
+      plays.push({ frames, duration: Number(options.duration) });
       return { finished: new Promise(() => undefined), cancel() {} };
-    } } as unknown as Element;
+    } } as unknown as Element);
     const y = (frame: Keyframe) => Number(/translate\([^,]+, ([-\d.e]+)px\)/.exec(String(frame.transform))![1]);
 
-    move(node, { y: 100 }, "move", { from: { y: 0 } });
+    const turned = element();
+    move(turned, { y: 100 }, "move", { from: { y: 0 } });
     time = 100;
-    const stood = y(plays[0][Math.round((plays[0].length - 1) * 100 / 250)]);
-    move(node, { y: 0 }, "move");
-
-    const back = plays[1].map(y);
+    const stood = y(plays[0].frames[Math.round((plays[0].frames.length - 1) * 100 / 250)]);
+    move(turned, { y: 0 }, "move");
+    const back = plays[1].frames.map(y);
     expect(stood).toBeGreaterThan(50);
     expect(back[0]).toBeCloseTo(stood, 3);
     expect(back.at(-1)).toBe(0);
     for (let k = 1; k < back.length; k += 1) expect(back[k]).toBeLessThanOrEqual(back[k - 1]);
-  });
 
-  // The sidebar's header places every part again on each layout, most with the target they
-  // already move to. A repeated target must not start the curve again, or the move stutters.
-  it("keeps the move it is on when the same target comes again", () => {
-    let time = 0;
-    const plays: { frames: Keyframe[]; duration: number }[] = [];
-    vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
-    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
-    const node = { animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => {
-      plays.push({ frames, duration: Number(options.duration) });
-      return { finished: new Promise(() => undefined), cancel() {} };
-    } } as unknown as Element;
-
-    move(node, { y: 100 }, "move", { from: { y: 0 } });
+    time = 0;
+    plays = [];
+    const repeated = element();
+    move(repeated, { y: 100 }, "move", { from: { y: 0 } });
     time = 100;
-    move(node, { y: 100 }, "move");
+    move(repeated, { y: 100 }, "move");
     expect(plays[1].duration).toBeCloseTo(150, 6);
   });
 
