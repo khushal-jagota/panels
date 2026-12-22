@@ -70,7 +70,7 @@ extension APIClient: ConversationServing {
             let chunk: ConversationBodyChunk = try await get("/api/conversation/conversations/\(id)/view/body", query: [.init(name: "reference", value: encoded), .init(name: "offset", value: String(offset))])
             text += chunk.text
             guard let next = chunk.nextOffset else { break }
-            guard next > offset, text.utf8.count < 2_000_000 else { throw APIError(status: 0, message: "Message is too large. Open it on the web.") }
+            guard next > offset, text.utf8.count < ConversationRetention.oversizedBodyLimit else { throw APIError(status: 0, message: "Message is too large. Open it on the web.") }
             offset = next
         } while true
         return text
