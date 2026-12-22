@@ -3,12 +3,13 @@ import { rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles
 import { byteSizeText } from "../../byteSize";
 import { isSafeConversationFileName } from "../pendingFiles";
 import { SvelteMap } from "svelte/reactivity";
-import { recallDraftUploads, rememberDraftUploads } from "./localSends";
+import { recallDraftUploads, rememberDraftUploads, savedUploadKeys } from "./localSends";
 import { MAX_ATTACHMENT_BYTES } from "../../../../../server/conversation/attachment_policy";
 import { measureLocalMedia } from "../../mediaFrame";
 import type { PendingAttachment, UploadDestination, AttachmentUploadAdapter } from "./contracts";
 
 /** Every transfer this tab runs, by its attachment. They belong to the app, not to a page. */
+const validating = new WeakSet<PendingAttachment>();
 const running = new Map<PendingAttachment, AbortController>();
 /** Who hears a sent attachment's progress. A send hands its files to the sent-message ledger. */
 const handedOver = new WeakMap<PendingAttachment, () => void>();
@@ -29,12 +30,9 @@ export function attachmentIsTransferring(attachment: PendingAttachment): boolean
 
 /** Starts and stops transfers. Completion updates the attachment; it never submits a draft. */
 export class AttachmentTransfers {
-  /** The transfers this owner started, for its unsent draft. */
-  private started = new Map<PendingAttachment, AbortController>();
-  private validating = new Set<PendingAttachment>();
   private restored: PendingAttachment[] = [];
   private unwatch = watchRestoredAttachments(() => this.restore(this.restored));
-  constructor(private adapter: AttachmentUploadAdapter, private changed: () => void) {}
+  constructor(private adapter: AttachmentUploadAdapter, private changed: (attachment: PendingAttachment) => void) {}
   restore(attachments: PendingAttachment[]): void {
     this.restored = attachments;
     for (const attachment of attachments) {
@@ -61,17 +59,16 @@ export class AttachmentTransfers {
     if (!size) return;
     attachment.width = size.width;
     attachment.height = size.height;
-    this.changed();
+    this.changed(attachment);
   }
   async start(attachment: PendingAttachment, refusedReservation?: string): Promise<void> {
-    if (!attachment.file) { attachment.phase = "interrupted"; attachment.error = "Select the file again, then press Send."; this.changed(); return; }
+    if (!attachment.file) { attachment.phase = "interrupted"; attachment.error = "Select the file again, then press Send."; this.changed(attachment); return; }
     running.get(attachment)?.abort();
     const abort = new AbortController();
     running.set(attachment, abort);
-    this.started.set(attachment, abort);
     // Whoever starts a transfer hears it. A send hands it on again.
     handedOver.delete(attachment);
-    const changed = () => (handedOver.get(attachment) ?? this.changed)();
+    const changed = () => (handedOver.get(attachment) ?? this.changed)(attachment);
     rememberAttachmentFile(attachment);
     const previousId = attachment.uploadId;
     attachment.uploadId = refusedReservation;
@@ -99,7 +96,6 @@ export class AttachmentTransfers {
       attachment.error = error instanceof Error ? error.message : "File upload failed.";
     } finally {
       if (running.get(attachment) === abort) running.delete(attachment);
-      if (this.started.get(attachment) === abort) this.started.delete(attachment);
       checkpointAttachmentFiles();
       changed();
     }
@@ -107,12 +103,15 @@ export class AttachmentTransfers {
   async validate(attachment: PendingAttachment): Promise<void> {
     // A live PUT owns its validating phase. A GET during that phase can still report
     // transferring and must not overwrite the PUT's eventual ready result.
-    if (running.has(attachment) || this.validating.has(attachment)) return;
-    const changed = () => (handedOver.get(attachment) ?? this.changed)();
+    if (running.has(attachment) || validating.has(attachment)) return;
+    const changed = () => (handedOver.get(attachment) ?? this.changed)(attachment);
     if (!attachment.uploadId) { attachment.phase = "interrupted"; changed(); return; }
-    this.validating.add(attachment);
+    validating.add(attachment);
     try {
       const status = await this.adapter.status(attachment.uploadId);
+      if (status.state === "linked" || status.state === "admitted") {
+        removeDraftUploads([attachment]);
+      }
       if (status.state !== "ready" || status.destination.expected_conversation_id !== attachment.destination.expected_conversation_id
         || status.destination.kind !== attachment.destination.kind || status.destination.id !== attachment.destination.id)
         throw new Error(status.error || "This file is no longer ready. Select it again.");
@@ -124,31 +123,26 @@ export class AttachmentTransfers {
       attachment.error = undefined;
     } catch (error) {
       attachment.phase = "failed"; attachment.error = error instanceof Error ? error.message : "Select the file again.";
-    } finally { this.validating.delete(attachment); }
+    } finally { validating.delete(attachment); }
     changed();
   }
   remove(attachment: PendingAttachment): void {
     forgetAttachmentFile(attachment);
-    running.get(attachment)?.abort(); running.delete(attachment); this.started.delete(attachment);
+    running.get(attachment)?.abort(); running.delete(attachment);
     if (attachment.uploadId) void this.adapter.cancel(attachment.uploadId).catch(() => undefined);
     releaseLocalPreview(attachment);
   }
-  /** The page closes: the transfers of its unsent draft stop. A sent message's go on. */
-  dispose(): void {
-    this.unwatch();
-    for (const [attachment, abort] of this.started) if (!handedOver.has(attachment) && running.get(attachment) === abort) abort.abort();
-    this.started.clear();
-  }
+  dispose(): void { this.unwatch(); }
 }
 
 export { pendingUploadsAsPieces, restoredPendingUploads } from "./pieces";
 
 /** A composer can move under an artifact without creating a second transfer owner. */
 export const liveAttachmentDrafts = new SvelteMap<string, PendingAttachment[]>();
-export function publishAttachmentDraft(key: string, uploads: PendingAttachment[]): void {
+export function publishAttachmentDraft(key: string, uploads: PendingAttachment[]): boolean {
   liveAttachmentDrafts.set(key, uploads);
   for (const attachment of uploads) rememberAttachmentFile(attachment);
-  rememberDraftUploads(key, uploads);
+  return rememberDraftUploads(key, uploads);
 }
 export function openAttachmentDraft(key: string, initial: PendingAttachment[] = []): PendingAttachment[] {
   const existing = liveAttachmentDrafts.get(key);
@@ -169,13 +163,64 @@ export function clearAttachmentDraft(key: string): void {
   for (const attachment of liveAttachmentDrafts.get(key) ?? []) releaseLocalPreview(attachment);
   publishAttachmentDraft(key, []);
 }
+// A question can offer the same running upload as the message draft.
+function refreshDrafts(attachment: PendingAttachment): void {
+  for (const [name, files] of liveAttachmentDrafts)
+    if (files.includes(attachment)) publishAttachmentDraft(name, [...files]);
+}
+
+export function returnTransferToDraft(attachment: PendingAttachment): void {
+  handOverAttachment(attachment, () => refreshDrafts(attachment));
+}
+
 const draftTransfers = new Map<string, AttachmentTransfers>();
 export function attachmentTransfersFor(key: string, adapter: AttachmentUploadAdapter): AttachmentTransfers {
   let transfers = draftTransfers.get(key);
   if (!transfers) {
-    transfers = new AttachmentTransfers(adapter, () => publishAttachmentDraft(key, [...(liveAttachmentDrafts.get(key) ?? [])]));
+    transfers = new AttachmentTransfers(adapter, refreshDrafts);
     draftTransfers.set(key, transfers);
   }
   transfers.restore(liveAttachmentDrafts.get(key) ?? []);
   return transfers;
+}
+
+type UploadIdentity = Pick<PendingAttachment, "fileKey" | "uploadId">;
+export function sameUpload(a: UploadIdentity, b: UploadIdentity): boolean {
+  return a === b || Boolean(a.uploadId && a.uploadId === b.uploadId || a.fileKey && a.fileKey === b.fileKey);
+}
+
+/** The files and those of `more` that they lack, each once and with its own local number. */
+export function withMissingUploads(files: PendingAttachment[], more: readonly PendingAttachment[]): PendingAttachment[] {
+  const all = [...files];
+  for (const file of more) {
+    if (all.some((each) => sameUpload(each, file))) continue;
+    // A transfer in progress updates this object by identity.
+    if (all.some(each => each.id === file.id)) file.id = Math.max(...all.map(each => each.id), ...more.map(each => each.id)) + 1;
+    all.push(file);
+  }
+  return all.length === files.length ? files : all;
+}
+
+// A duplicated window starts with its own copy of session storage. Only withdraw
+// matching files there. A snapshot from another window must never replace a draft.
+function withdraw(files: UploadIdentity[]): void {
+  const keep = (file: PendingAttachment) => !files.some(sent => sameUpload(sent, file));
+  for (const [key, draft] of liveAttachmentDrafts) {
+    const left = draft.filter(keep);
+    if (left.length !== draft.length) publishAttachmentDraft(key, left);
+  }
+  for (const key of savedUploadKeys("")) {
+    if (liveAttachmentDrafts.has(key)) continue;
+    const draft = recallDraftUploads(key);
+    const left = draft.filter(keep);
+    if (left.length !== draft.length) rememberDraftUploads(key, left);
+  }
+}
+const withdrawals = typeof window !== "undefined" && window.BroadcastChannel
+  ? new window.BroadcastChannel("panels-draft-withdrawals") : null;
+if (withdrawals) withdrawals.onmessage = event => withdraw(event.data);
+export function removeDraftUploads(files: UploadIdentity[]): void {
+  if (!files.length) return;
+  withdraw(files);
+  withdrawals?.postMessage(files.map(({ fileKey, uploadId }) => ({ fileKey, uploadId })));
 }

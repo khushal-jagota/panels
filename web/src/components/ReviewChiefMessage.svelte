@@ -29,8 +29,8 @@
 
 <div data-review-chief-composer>
   <ReviewSentLine {composer} />
-  <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
-          bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
+  <ReviewReplyInput bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
+          bind:text={composer.text}
     bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.canAttach}
     sendDisabled={!composer.ready} preserveHeight sending={composer.sending} note={composer.returnedNote ?? composer.heldNote}
     placeholder="Message the Boss…" label="Message the Boss" sendLabel="Send message to the Boss"
