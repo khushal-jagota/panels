@@ -2596,7 +2596,9 @@ import os
         XCTAssertEqual(turn.draft, "Chat dictation")
         XCTAssertEqual(editor.draft, "")
         XCTAssertTrue(box.primaryDisabled)
+        XCTAssertTrue(box.answerIncomplete, "Send looks off until each question has an answer")
         speech.recording = true
+        XCTAssertFalse(box.answerIncomplete, "Stop recording keeps its look")
         XCTAssertFalse(box.primaryDisabled)
         editor.draft = "First answer"
         XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")

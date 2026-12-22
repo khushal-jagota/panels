@@ -217,8 +217,9 @@ struct ConversationComposer: View {
                             Image(systemName: speech.recording || stopsTurn ? "stop.fill" : card || !model.attachments.isEmpty ? "arrow.up" : "mic")
                                 .font(.system(size: min(iconSize, 28), weight: .medium))
                         }
-                    }.foregroundStyle(PanelsTheme.ink)
-                        .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
+                    }.foregroundStyle(answerIncomplete ? PanelsTheme.faint : PanelsTheme.ink)
+                        .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30)
+                        .background(answerIncomplete ? PanelsTheme.Item.control : PanelsTheme.strong, in: Circle())
                         .frame(width: 44, height: 44)
                 }
                     // A press cannot finish on a different editor or change from Send to Stop.
@@ -261,6 +262,11 @@ struct ConversationComposer: View {
         if answeringQuestion && chatTurn != nil { return .answer(ObjectIdentifier(model)) }
         if card || !model.attachments.isEmpty { return .send(ObjectIdentifier(model)) }
         return stopsTurn ? .stopTurn : .record
+    }
+
+    /// The web's quiet Send circle: a question in the chat still needs an answer.
+    var answerIncomplete: Bool {
+        answeringQuestion && chatTurn != nil && replySendDisabled && !replySending && !speech.recording
     }
 
     var primaryDisabled: Bool {
