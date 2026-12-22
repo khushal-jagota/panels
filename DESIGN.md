@@ -173,7 +173,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   It is background. It takes the Manager's color only when the card is pointed at, focused or selected.
   A letter beside the portrait is an unread message. Three quiet dots are the Manager's own work. The letter takes priority.
   At rest, one figure in the whole sidebar nods every six seconds, together with the dots. Nothing moves with reduced motion.
-  The iPhone cards have no crew. They keep a speech bubble with two lines for a message or three dots for work.
+  The iPhone cards show the same crew in full color by default, in dark and light, and keep the speech bubble with two lines for a message or three dots for work.
   The iPhone keeps the scene colors at all times.
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
 - **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
@@ -232,6 +232,8 @@ starts at speed and slows to a stop on its target.
 - **A swiped page follows the fingers.** In the Mac app, two fingers move the page itself, and the page
   beneath moves by 30% of the width under a shade (`--page-swipe-*`). After the lift it ends on the move
   timing, from where it is. With no copy of the other page, it moves 56 px and fades.
+- **Review's cards turn like pages.** The next card covers the last one with the same depth, on the move
+  timing from the press. The actions on the top line keep still.
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
   size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
   fold only grows. What stands under a card that cannot know its size yet waits unseen.

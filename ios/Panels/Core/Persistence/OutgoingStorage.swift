@@ -38,6 +38,14 @@ import SwiftData
     var proposalCreatedAt: Double?
     var videoDelivery: Data? = nil
     var askID: String?
+    var notificationReply: Bool = false
+    var replyOutcomeKnown: Bool = false
+    /// The row of the refused message that this one replaces, saved with the first attempt.
+    var refusedSequence: Int? = nil
+    /// How often the question for that row timed out while the phone had a connection.
+    var refusalQuestionTimeouts: Int = 0
+    /// The server refused it because the conversation lost its saved session.
+    var savedSessionMissing: Bool = false
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -50,6 +58,7 @@ import SwiftData
         let command = work.decisionIntent ?? work.protectedDecisionBody.flatMap { try? APIClient.decoder().decode(DecisionCommand.self, from: $0) }
         self.key = key; self.server = server
         identity = work.id
+        notificationReply = work.notificationName != nil
         ownerKey = owner
         conversationID = destination
         askID = work.askAnswer?.request.id
@@ -122,6 +131,7 @@ final class OutgoingStore {
         let created: Date
         let completed: Date?
         let expiresAt: Date?
+        let savedSessionMissing: Bool
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
             askID = value.askID
@@ -131,6 +141,7 @@ final class OutgoingStore {
             proposalField = value.proposalField; proposalID = value.proposalID
             proposalCreatedAt = value.proposalCreatedAt
             created = value.created; completed = value.completed; expiresAt = value.expiresAt
+            savedSessionMissing = value.savedSessionMissing
         }
         var refused: Bool { state == PendingWork.State.failed.rawValue }
         /// Failed without a settling answer from the server. Try Again sends it again with the same identity.
@@ -351,6 +362,22 @@ final class OutgoingStore {
         var seen: Set<String> = []
         return rows.filter { seen.insert($0.lane).inserted && $0.state == "waiting" }.map(Summary.init)
     }
+    func pendingReplyResults(server: String) throws -> [Summary] {
+        try sorted(#Predicate { $0.server == server && $0.notificationReply && $0.state == "sent" && !$0.replyOutcomeKnown })
+    }
+    func failedReplies(server: String) throws -> [Summary] {
+        let uncertain = ConversationDelivery.unconfirmedNote
+        return try sorted(#Predicate {
+            $0.server == server && $0.notificationReply && ($0.state == "failed" || $0.note == uncertain)
+        })
+    }
+    func finishReplyResult(server: String, id: String, uncertain: Bool) throws {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.state == "sent" else { return }
+            row.replyOutcomeKnown = true
+            if uncertain { row.note = ConversationDelivery.unconfirmedNote }
+        }
+    }
     func work(server: String, id: String) throws -> PendingWork? {
         let context = self.context
         guard let row = try raw(server, "outbox", id, in: context),
@@ -373,6 +400,7 @@ final class OutgoingStore {
                 senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
                 ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
         }
+        if let refused = metadata.refusedSequence { work.message?.reconcilesSequence = refused }
         return work
     }
     /// The message as it was saved, before it took the conversation a first message created.
@@ -560,6 +588,11 @@ final class OutgoingStore {
             if row.state != work.state.rawValue { row.state = work.state.rawValue }
             if row.note != work.note { row.note = work.note }
             if row.completed != work.completed { row.completed = work.completed }
+            if row.kind == "voice", work.audioDuration != nil, let payload = try raw(server, "outbox", work.id) {
+                let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+                payload.payload = try encoder.encode(work)
+                payload.updatedAt = .now
+            }
         }
     }
     /// The server only moves a read point forward, so one waiting read per conversation
@@ -596,16 +629,26 @@ final class OutgoingStore {
     }
 
     /// Saved before each send, so a relaunch knows the item may have reached the server.
-    func beginAttempt(server: String, id: String) throws {
+    /// The refused row joins the message only here: the server refuses the same ID with other content.
+    func beginAttempt(server: String, id: String, refusedSequence: Int? = nil) throws {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == "waiting" else { throw StoreError.invalidTransition }
-            if !row.attempted { row.attempted = true }
+            if !row.attempted { row.attempted = true; if let refusedSequence { row.refusedSequence = refusedSequence } }
+        }
+    }
+    /// Returns the new count.
+    func countRefusalQuestionTimeout(server: String, id: String) throws -> Int {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.state == "waiting" else { throw StoreError.invalidTransition }
+            row.refusalQuestionTimeouts += 1
+            return row.refusalQuestionTimeouts
         }
     }
     func settle(server: String, id: String, state: PendingWork.State, note: String = "", conversationID: String? = nil, now: Date = .now,
                 decisionDraft: (id: String, text: String, updated: Date)? = nil,
                 decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil,
-                attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedMessageDraft: Bool = false) throws {
+                attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedMessageDraft: Bool = false,
+                savedSessionMissing: Bool = false) throws {
         try transaction(server) {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
             if restoreRejectedMessageDraft, let work = try work(server: server, id: id) {
@@ -623,8 +666,10 @@ final class OutgoingStore {
                 saved.payload = Data("[]".utf8); saved.updatedAt = .now
             }
             if row.state != state.rawValue { row.state = state.rawValue }
+            if row.notificationReply && note == ConversationDelivery.unconfirmedNote { row.replyOutcomeKnown = true }
             if row.note != note { row.note = note }
             if row.unsettledAttempts != 0 { row.unsettledAttempts = 0 }
+            if savedSessionMissing { row.savedSessionMissing = true }
             if [.sent, .failed].contains(state), row.completed == nil { row.completed = now }
             let deadline = Self.expiry(row, state: state, completed: row.completed ?? now)
             if row.expiresAt != deadline { row.expiresAt = deadline }
@@ -672,6 +717,14 @@ final class OutgoingStore {
             if let work = try work(server: server, id: id) { try restoreMessageDraft(work, server: server, restoredAt: now) }
             row.state = PendingWork.State.failed.rawValue; row.note = note; row.completed = now
             row.expiresAt = Self.expiry(row, state: .failed, completed: now)
+            return true
+        }
+    }
+    /// Returns whether it changed. The note comes too, because a receipt can fail the message first, without a reason.
+    func markSavedSessionMissing(server: String, id: String, note: String) throws -> Bool {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.state == PendingWork.State.failed.rawValue, !row.savedSessionMissing else { return false }
+            row.savedSessionMissing = true; row.note = note
             return true
         }
     }
@@ -762,14 +815,28 @@ final class OutgoingStore {
         let emptied = [saved.completed ?? saved.created, box.text?.updated, box.attachments?.updated].compactMap { $0 }.max() ?? now
         if emptied.addingTimeInterval(Self.finishedLifetime) <= now { try delete(server: server, id: saved.id) }
     }
-    func finishVoice(server: String, id: String, transcript: String, now: Date = .now) throws {
+    /// Spoken words join a draft with one space. Empty words change nothing.
+    nonisolated static func joinVoiceTranscript(_ transcript: String, to draft: String) -> String {
+        let spoken = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spoken.isEmpty else { return draft }
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return spoken }
+        return draft.last?.isWhitespace == true ? draft + spoken : draft + " " + spoken
+    }
+    @discardableResult
+    func finishVoice(server: String, id: String, transcript: String, now: Date = .now) throws -> (draftID: String, text: String)? {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == "voice", let draftID = row.draftID else { throw StoreError.missingWork }
-            guard row.state != "sent" else { return }
-            let draft = try raw(server, "draft", draftID).flatMap { String(data: $0.payload, encoding: .utf8) } ?? ""
-            let text = draft.isEmpty ? transcript : draft + "\n\n" + transcript
-            try writeDraft(text, server: server, id: draftID)
+            guard row.state != "sent" else { return nil }
+            let spoken = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            var updated: (draftID: String, text: String)?
+            if !spoken.isEmpty {
+                let draft = try raw(server, "draft", draftID).flatMap { String(data: $0.payload, encoding: .utf8) } ?? ""
+                let text = Self.joinVoiceTranscript(spoken, to: draft)
+                try writeDraft(text, server: server, id: draftID)
+                updated = (draftID, text)
+            }
             row.state = "sent"; row.note = ""; row.completed = now; row.audioFile = nil; row.expiresAt = now.addingTimeInterval(Self.finishedLifetime)
+            return updated
         }
     }
     func retryVoice(server: String, id: String) throws {

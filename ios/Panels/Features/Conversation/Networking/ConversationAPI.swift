@@ -1,6 +1,26 @@
 import Foundation
 
+struct ReplyOutcome: Decodable, Sendable {
+    let outcome: String
+    let refusalReason: String?
+    let reason: String?
+}
+
 extension APIClient: ConversationServing {
+    func replyOutcome(owner: ConversationOwner, messageID: String) async throws -> ReplyOutcome? {
+        struct Response: Decodable, Sendable { let outcome: ReplyOutcome? }
+        let kind: String, id: String
+        switch owner {
+        case .chief: (kind, id) = ("chief", "chief")
+        case .manager(let value): (kind, id) = ("manager", value)
+        case .ticket(let value): (kind, id) = ("ticket", value)
+        }
+        let response: Response = try await get("/api/conversation/owner-sends/\(messageID)", query: [
+            .init(name: "owner_kind", value: kind), .init(name: "owner_id", value: id)
+        ])
+        return response.outcome
+    }
+
     func markConversationRead(_ id: String, through: Int) async throws -> Int {
         struct Body: Encodable { let throughSequence: Int }
         struct Response: Decodable { let ownerReadThroughSequence: Int }
@@ -8,12 +28,12 @@ extension APIClient: ConversationServing {
         return try Self.decoder().decode(Response.self, from: data).ownerReadThroughSequence
     }
 
-    func changeHeldPrompt(_ id: String, heldID: String, discard: Bool) async throws -> ConversationHeldChange {
-        let path = "/api/conversation/conversations/\(id)/held-prompts/\(heldID)" + (discard ? "" : "/promote")
+    func changeHeldPrompt(_ id: String, heldID: String, change: ConversationQueueChange) async throws -> ConversationHeldChange {
+        let path = "/api/conversation/conversations/\(id)/held-prompts/\(heldID)" + (change == .discard ? "" : "/promote")
         var request = try self.request(try url(path))
-        request.httpMethod = discard ? "DELETE" : "POST"
-        if !discard {
-            request.httpBody = Data(#"{"mode":"steer"}"#.utf8)
+        request.httpMethod = change == .discard ? "DELETE" : "POST"
+        if change != .discard {
+            request.httpBody = Data((change == .steer ? #"{"mode":"steer"}"# : #"{"mode":"send_now"}"#).utf8)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await self.data(for: request)
@@ -38,6 +58,18 @@ extension APIClient: ConversationServing {
         let encoded = String(decoding: try JSONEncoder().encode(messageIDs), as: UTF8.self)
         let result: Receipts = try await get("/api/conversation/conversations/\(id)/view/receipts", query: [.init(name: "message_ids", value: encoded)])
         return result.receipts
+    }
+    /// What later happened to a message of the User. Nil: the server does not know it.
+    func ownerSendOutcome(_ owner: ConversationOwner, messageID: String) async throws -> OwnerSendOutcome? {
+        struct Response: Decodable { let outcome: OwnerSendOutcome? }
+        let (kind, ownerID) = switch owner {
+        case .chief: ("chief", "chief")
+        case .manager(let id): ("manager", id)
+        case .ticket(let id): ("ticket", id)
+        }
+        let (data, _) = try await responseData("/api/conversation/owner-sends/\(messageID)",
+            query: [.init(name: "owner_kind", value: kind), .init(name: "owner_id", value: ownerID)])
+        return try Self.decoder().decode(Response.self, from: data).outcome
     }
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage {
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
@@ -104,7 +136,7 @@ extension APIClient {
 }
 
 extension APIClient {
-    /// Sends one ask answer under its operation ID. Returns the fate: applied, saved or refused.
+    /// Sends one ask answer or decline under its operation ID. Returns the fate: applied, saved or refused.
     func answerAsk(_ answer: AskAnswer, operationID: String) async throws -> String {
         let path: String
         var body: [String: Any] = ["operation_id": operationID]
@@ -135,6 +167,8 @@ extension APIClient {
                 answers[question.id] = entry
             }
             body["answers"] = answers
+        case .decline(let requestID):
+            path = "user-input-declines"; body["request_id"] = requestID
         }
         var request = try self.request(try url("/api/conversation/conversations/\(answer.conversationID)/\(path)"))
         request.httpMethod = "POST"

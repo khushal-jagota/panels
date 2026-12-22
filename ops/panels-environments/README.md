@@ -15,13 +15,12 @@ Install the unit files in `~/.config/systemd/user/`, then reload and enable them
 
 ```sh
 mkdir -p "$HOME/.config/systemd/user"
-cp panels-live.service panels-deployment-runner.service \
+cp panels-deployment-runner.service \
   panels-db-backup.service panels-db-backup.timer \
   panels-maintenance.service panels-maintenance.timer \
   "$HOME/.config/systemd/user/"
 
 systemctl --user daemon-reload
-systemctl --user enable --now panels-live.service
 systemctl --user enable --now panels-deployment-runner.service
 systemctl --user enable --now panels-db-backup.timer
 systemctl --user enable --now panels-maintenance.timer
@@ -30,6 +29,11 @@ systemctl --user enable --now panels-maintenance.timer
 Enable user lingering once during the host migration if these services must start
 before an interactive login. That host-level migration step is outside this repository
 change.
+
+This folder has no copy of `panels-live.service`. The one description of every home service is
+`server/installation/service_definition.ts`. Each update writes the installed unit again from it.
+The update keeps the `Environment` lines and `PrivateTmp=yes` of the unit and does not touch the files in
+`panels-live.service.d/`. Put any other local setting there, not in the unit itself.
 
 `panels-live.service` binds the app to loopback port 8767 through its explicit live
 configuration. The existing Tailscale Serve route remains unchanged.
@@ -112,7 +116,7 @@ backend execution. Stop kills that group and requires proof that it is empty. De
 do not make that daemon or its children supervised descendants. This is not a security sandbox.
 The durable record binds cleanup to that group across an application restart.
 
-The live unit and generated Linux executor unit set `Delegate=yes`. The supervisor
+The home unit and the machine units set `Delegate=yes`. The supervisor
 does not enable controllers in `cgroup.subtree_control`. The server stays in the parent
 group, and each supervised process occupies a child. The parent must keep an empty
 `cgroup.subtree_control`: cgroup v2 permits resident processes there because no domain
@@ -125,7 +129,6 @@ A process inventory alone cannot prove that unseen detached descendants ended.
 Old records retain their original evidence and do not acquire a new containment claim.
 
 For the existing live installation, add only delegation through a user-unit drop-in.
-Do not replace the installed unit with the repository unit for this update.
 At the planned update, run these commands as `vps`:
 
 ```sh
@@ -142,7 +145,7 @@ systemctl --user show panels-live.service -p ActiveState -p Delegate -p KillMode
 Expect `ActiveState=active`, `Delegate=yes`, and `KillMode=control-group`. If the normal
 update already supplies that exact restart, create the drop-in and reload before it.
 Do not restart twice. Do not migrate active Workers between groups. The existing
-service stop covers the entire subtree, including old Workers. After that restart,
+service stop covers the entire subtree. After that restart,
 new supervised processes use delegated groups. Generated executor units receive the same setting
 at installation. Restart them through their ordinary update route. This ticket does
 not apply either change to a live service.
@@ -170,22 +173,10 @@ and login probes retain their separate lifetime.
 ### Operator installation
 
 Install the home service through the ordinary release route. Workers must not reload
-or restart the live service. Existing unit-backed custody remains readable until
-exact retirement proves cleanup. Do not erase old process records to clear a fence.
-
-After old Worker units retire, the operator can remove the obsolete slice files from
-the user service directory. New Worker launches need neither slice. Keep the home's
-existing OOM protection and service properties. No root OOM or memory configuration
-change is part of Worker supervision.
-
-At release, stop installing `panels.slice` and `panels-workers.slice` from this folder
-into `~/.config/systemd/user/`. Remove their old copy, enable, and start steps from
-local installation instructions. Do not create per-Worker transient services or add
-Worker slice assignments. These services had no static Worker template to remove.
-Retain exact-unit evidence until old unit-backed custody retires. Then remove the
-obsolete slice files and perform any user-manager reload through the operator's
-release procedure. Keep `panels-live.service` and the backup, maintenance, watchdog,
-and deployment-runner units. This repository change performs no live unit operation.
+or restart the live service. Workers have no unit or slice of their own. If a home still
+has `panels.slice` or `panels-workers.slice` in `~/.config/systemd/user/`, the operator
+can remove the files and reload the user manager through the release procedure. Do not
+create per-Worker transient services or add Worker slice assignments.
 
 On a disposable Linux home, verify that the home retains its configured OOM score,
 that each Worker uses at least 0, and that its tools inherit the Worker score. Check

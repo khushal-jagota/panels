@@ -11,6 +11,11 @@ function belowTheView(page: Page): Promise<number> {
   });
 }
 
+/** The scripted agent refuses to finish a turn that the server did not start yet. */
+async function turnStarted(page: Page): Promise<void> {
+  await page.locator('[data-conversation-stop]').waitFor({ timeout: WAIT_MS });
+}
+
 async function settledHistory(page: Page, replies: number): Promise<void> {
   await expect(page.locator('[data-conversation-row="agent_message"]')).toHaveCount(replies, { timeout: WAIT_MS });
   await expect(page.locator('[data-conversation-stop]')).toHaveCount(0, { timeout: WAIT_MS });
@@ -38,6 +43,7 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
   const send = async (text: string) => { await field.click(); await field.fill(text); await page.keyboard.press('Enter'); };
   for (let turn = 1; turn <= 5; turn++) {
     await send(`History message number ${turn}`);
+    await turnStarted(page);
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion', text: `Reply number ${turn}. `.repeat(8) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
     await settledHistory(page, turn);
@@ -181,6 +187,7 @@ async function sendAndReadFrames(
   const send = async (text: string) => { await field.click(); await field.fill(text); await page.keyboard.press('Enter'); };
   for (let turn = 1; turn <= 4; turn++) {
     await send(`History message number ${turn}`);
+    await turnStarted(page);
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion docked', text: `Reply number ${turn}. `.repeat(8) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
     await settledHistory(page, turn);
@@ -465,6 +472,7 @@ test('a message taller than the thread settles once at its top (390 px)', async 
   await page.setViewportSize({ width: 390, height: 844 });
   for (let turn = 1; turn <= 3; turn++) {
     await field.click(); await field.fill(`History message number ${turn}`); await page.keyboard.press('Enter');
+    await turnStarted(page);
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Tall send', text: `Reply number ${turn}. `.repeat(30) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
     await settledHistory(page, turn);

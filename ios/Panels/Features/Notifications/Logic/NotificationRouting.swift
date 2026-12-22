@@ -8,7 +8,9 @@ enum NotificationRouting {
               let serverURL = origin(server),
               let route = userInfo["route"] as? String,
               let destination = destination(route) else { return nil }
-        return NotificationOpen(id: UUID(), serverURL: serverURL, destination: destination)
+        let conversation = userInfo["failed_reply_conversation"] as? String
+        return NotificationOpen(id: UUID(), serverURL: serverURL, destination: destination,
+                                conversationID: conversation.flatMap { identifier($0) ? $0 : nil })
     }
 
     static func origin(_ raw: String) -> URL? {
@@ -50,7 +52,11 @@ enum NotificationRouting {
         case "ticket": owner = .ticket(recipient)
         default: return nil
         }
-        return NotificationReply(serverURL: serverURL, conversationID: conversation, messageID: message, owner: owner)
+        let aps = userInfo["aps"] as? [String: Any]
+        let alert = aps?["alert"] as? [String: Any]
+        let name = (alert?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return NotificationReply(serverURL: serverURL, conversationID: conversation, messageID: message, owner: owner,
+                                 name: name.isEmpty ? "Regular Staff" : name)
     }
 
     private static func identifier(_ text: String) -> Bool {
@@ -59,7 +65,14 @@ enum NotificationRouting {
         }
     }
 
-    static func destination(_ route: String) -> NotificationDestination? {
+    /// A link in prose or a document. The web adds a query for an open file or a conversation,
+    /// and puts the Manager before a Ticket that opened from it. The app opens the page itself.
+    static func linkDestination(_ route: String) -> NotificationDestination? { destination(route, link: true) }
+
+    /// A notification takes no query, so it cannot carry a hidden redirect.
+    static func destination(_ route: String) -> NotificationDestination? { destination(route, link: false) }
+
+    private static func destination(_ route: String, link: Bool) -> NotificationDestination? {
         let path: String
         if route.hasPrefix("/#/") { path = String(route.dropFirst(2)) }
         else if route.hasPrefix("#/") { path = String(route.dropFirst()) }
@@ -82,13 +95,17 @@ enum NotificationRouting {
             }
             return .review(ticketID: nil)
         }
-        guard parts.query == nil else { return nil }
+        guard link || parts.query == nil else { return nil }
         if parts.path == "/agents/chief-of-staff" || parts.path == "/workspace/chief-of-staff" { return .chief }
         if components.count == 4, components[1] == "workspace",
            ["manager", "item"].contains(components[2]),
            let id = identifier(components[3]) { return .orchestrator(id) }
         if components.count == 3, components[1] == "workspace",
            let id = identifier(components[2]) { return .ticket(id) }
+        // An encoded slash inside a Manager's ID must not read as a Ticket.
+        let encoded = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+        if link, encoded.count == 5, encoded[1] == "workspace", ["manager", "item"].contains(encoded[2]),
+           identifier(encoded[3]) != nil, let id = identifier(encoded[4]) { return .ticket(id) }
         return nil
     }
 }

@@ -23,17 +23,17 @@ struct TicketStepRow: View {
         VStack(alignment: .leading, spacing: 0) {
             StageHeader(label: field.label, current: current, row: .init(id: field.id, expanded: expanded) {
                 withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { disclosure = !expanded }
-            }) { mark } reviewer: {
+            }) { mark } reviewer: { showsFace in
                 if let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
                    let reviewer = ticket.stageReviewers?[stage] {
-                    ReviewerKey(ticket: ticket, stage: stage, open: reviewerEdit != nil,
-                                name: reviewer.map(ticket.reviewerRole) ?? "None") {
+                    ReviewerKey(ticket: ticket, stage: stage, open: reviewerEdit != nil, showsFace: showsFace,
+                                person: reviewer, name: reviewer.map(ticket.reviewerRole) ?? "None") {
                         reviewerEdit = ReviewerEdit(ticket: ticket, stage: stage)
                     }
                         .disabled(decision.pending || decision.busyAction != nil)
-                        .sheet(item: $reviewerEdit) { edit in reviewerSheet(edit) }
                 }
             }
+            .sheet(item: $reviewerEdit) { edit in reviewerSheet(edit) }
             if expanded {
                 VStack(alignment: .leading, spacing: 12) {
                     if let approval = ticket.fieldApprovals[field.id] {

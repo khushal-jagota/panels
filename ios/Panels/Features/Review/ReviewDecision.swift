@@ -245,6 +245,8 @@ struct ReviewFailedRead: Equatable {
     private(set) var savingApproval = false
     /// The Reviewer sheet is open. Review keeps this card, so that a tap cannot land on a new proposal.
     var choosingReviewer = false
+    /// The owner's own move to another reviewer is being saved from this card.
+    var movingReviewer = false
 
     struct Approval {
         let server: String

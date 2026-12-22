@@ -35,9 +35,9 @@ export function principalName(
     if (title?.trim()) return title.trim();
     const fromLabel = nameFromSenderLabel(senderLabel());
     if (fromLabel) return fromLabel;
-    if (who?.kind === "ticket") return `Ticket ${who.id}`;
+    if (who?.kind === "ticket") return `Worker ${who.id}`;
     if (who?.kind === "manager") return `Manager ${who.id}`;
-    return who?.id ?? "another staff member";
+    return who?.id ?? "another Manager or Worker";
   });
   return { get current() { return current; } };
 }

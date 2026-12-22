@@ -37,6 +37,7 @@
     onError,
     attachmentUnavailable,
     attachmentDisabled = false,
+    attachmentsHidden = false,
     voice,
     send
   }: {
@@ -60,6 +61,7 @@
     onError?: (error: unknown) => void;
     attachmentUnavailable?: string;
     attachmentDisabled?: boolean;
+    attachmentsHidden?: boolean;
     voice?: {
       state: VoiceCaptureState;
       available: boolean;
@@ -84,6 +86,7 @@
   const localKey = $props.id();
   let registryKey = $derived(draftKey ?? localKey);
   $effect(() => {
+    if (attachmentsHidden) { uploads = []; return; }
     const key = registryKey;
     const shared = liveAttachmentDrafts.get(key);
     untrack(() => {
@@ -101,7 +104,7 @@
   ]);
 
   function intake(chosen: readonly File[]): void {
-    if (chosen.length === 0 || disabled || attachmentDisabled || attachmentUnavailable) return;
+    if (chosen.length === 0 || disabled || attachmentDisabled || attachmentsHidden || attachmentUnavailable) return;
     intakeError = "";
     onError?.(null);
     const key = registryKey;
@@ -159,8 +162,8 @@
   {held}
   {attachments}
   attachmentProgress={uploadProgress}
-  attachmentsDisabled={attachmentDisabled}
-  addHidden={Boolean(attachmentUnavailable)}
+  attachmentsDisabled={attachmentDisabled || attachmentsHidden}
+  addHidden={Boolean(attachmentUnavailable) || attachmentsHidden}
   onFiles={intake}
   onRemoveAttachment={remove}
   onRetryAttachment={(attachment) => void attachmentTransfersFor(registryKey, attachmentUploadAdapter).start(attachment)}

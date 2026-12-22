@@ -47,6 +47,8 @@ REPLACEMENT_SMOKE = os.environ.get("PANELS_REPLACEMENT_SMOKE") == "1"
 # Review's other card kinds beside the message fixture: a worker question, a permission
 # ask, a refused decision and a reviewer move, for the one-off Review screen walk.
 REVIEW_QUEUE = os.environ.get("PANELS_REVIEW_QUEUE") == "1"
+# The Review question offers Decline and takes words only.
+ASK_DECLINE = os.environ.get("PANELS_ASK_DECLINE") == "1"
 # A long queue, for the walk over many skipped cards:
 # 35 Tickets beside the message fixture, the history message later than 19 of them.
 REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
@@ -527,8 +529,8 @@ def main() -> int:
                         dict(label="Build 15", description="Has the paywall fix and the new icon."),
                         dict(label="Build 16", description="Adds the widget, still under test."),
                     ],
-                    multi_select=False, allow_other=True,
-                )]),
+                    multi_select=False, allow_other=True, text_only=ASK_DECLINE,
+                )], can_decline=ASK_DECLINE),
                 pending_permission_ask=None,
             ),
             "ask-permission": dict(
@@ -904,7 +906,6 @@ def main() -> int:
             "value": {
                 "first_unread_owner_message_at": unread_at,
                 "owner_read_through_sequence": read,
-                "error_acknowledged_through_sequence": 0,
                 "attention": {
                     "current": {
                         "signal": {"working": False, "message_for_owner": unread},
@@ -1771,6 +1772,8 @@ def main() -> int:
                     with lock:
                         ticket = tickets[name.split("/", 1)[1]]
                         ticket["ceiling_holder"] = {"kind": "chief", "id": "chief"}
+                        # Like the home, a move gives the proposal a new number.
+                        ticket["pending_proposal"]["proposal_id"] += 1
                         ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
                 elif REVIEW_LONG and name == "review-long-older":
                     # Fifteen proposals older than every card arrive, so the skipped cards no
@@ -2666,7 +2669,7 @@ def main() -> int:
                             "approve" if body["decision"] == "approve" else "sendBack"
                         )
                     value = {"receipt_contract": 1, "receipt": receipt}
-                elif path.endswith(("/permission-answers", "/user-input-answers")):
+                elif path.endswith(("/permission-answers", "/user-input-answers", "/user-input-declines")):
                     ask = state["asks"][path.split("/")[-2]]
                     ask.update(pending_user_input=None, pending_permission_ask=None)
                     state["ask_answers"].append(dict(path=path, body=body))

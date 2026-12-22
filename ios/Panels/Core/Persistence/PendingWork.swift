@@ -28,6 +28,7 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var usesProposalRevision: Bool?
     var protectedProposalCreatedAt: Double?
     var audioFile: String?
+    var audioDuration: TimeInterval? = nil
     var draftID: String?
     var decisionDraftUpdatedAt: Date?
     /// Present for new approvals, even when no saved attachment version matches.
@@ -38,6 +39,8 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var decisionAttachments: [ConversationSend.Piece]?
     var completed: Date?
     var priorMessageIDs: [String]?
+    /// The conversation that holds the refused message which this one replaces.
+    var refusedConversationID: String?
     /// The persisted key predates recovery for messages without photos.
     var rejectedPhotoDraft: RejectedMessageDraft?
     var ticketTitle: String?
@@ -49,6 +52,8 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var answerDraftUpdatedAt: Date?
     /// The Review queue can carry this ask's time without its question body.
     var reviewAskWaitingSince: Double?
+    /// Only a notification reply carries the original alert's sender name.
+    var notificationName: String?
     var displayText: String {
         message?.content.compactMap { $0.text ?? $0.fileName }.joined(separator: "\n") ?? (kind == .approval ? "Approve" : kind == .sendBack ? "Send back" : "Voice recording")
     }
@@ -72,16 +77,19 @@ struct AskAnswer: Codable, Sendable, Equatable {
     enum Request: Codable, Sendable, Equatable {
         case permission(askID: String, optionID: String)
         case userInput(requestID: String)
+        /// Its questions only name the drafts to clear.
+        case decline(requestID: String)
 
         var id: String {
             switch self {
-            case .permission(let id, _), .userInput(let id): id
+            case .permission(let id, _), .userInput(let id), .decline(let id): id
             }
         }
     }
     let conversationID: String
     let request: Request
     var questions: [Question]
+    var isDecline: Bool { if case .decline = request { true } else { false } }
     var hasAttachments: Bool { questions.contains { $0.attachments?.isEmpty == false } }
 
     /// The ordinary message that carries an answer the ask no longer waits for.

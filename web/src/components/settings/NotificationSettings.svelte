@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { base64UrlToBytes } from "../../lib/encoding";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
-  import ErrorLine from "../ErrorLine.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
@@ -32,16 +33,10 @@
     ready: "Off. Turn on to get notifications while Regular Staff is closed."
   };
 
-  function base64UrlBytes(value: string): Uint8Array<ArrayBuffer> {
-    const padding = "=".repeat((4 - (value.length % 4)) % 4);
-    const decoded = atob((value + padding).replace(/-/g, "+").replace(/_/g, "/"));
-    const bytes = new Uint8Array(decoded.length);
-    for (let index = 0; index < decoded.length; index += 1) bytes[index] = decoded.charCodeAt(index);
-    return bytes;
-  }
-
   function isIosBrowserOutsideStandalone(): boolean {
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    // Safari on an iPad calls itself a Mac, and no Mac has a touch screen.
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent)
+      || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     const standalone = Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     return ios && !standalone;
   }
@@ -101,7 +96,7 @@
         existing ??
         (await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: base64UrlBytes(settings.data?.vapid_public_key ?? "")
+          applicationServerKey: base64UrlToBytes(settings.data?.vapid_public_key ?? "")
         }));
       subscriptionId = await registerWithPanels(subscription);
       deviceState = "enabled";
@@ -141,7 +136,7 @@
 </script>
 
 <SettingsPage title="Notifications">
-  {#if settings.data}
+  <SettingsRead error={settings.error} hasData={settings.data !== undefined} onRetry={() => settings.refetch()} loadingText="Loading notifications…" rows={6} switches>
     <SettingsSection title="This device" first>
       {#if deviceState === "checking"}
         <SettingsRow label="Push notifications" rowId="notifications:device">
@@ -162,7 +157,7 @@
         </SettingsRow>
       {/if}
     </SettingsSection>
-    {#each settings.data.subjects as subject (subject.key)}
+    {#each settings.data?.subjects ?? [] as subject (subject.key)}
       <SettingsSection title={subject.label}>
         {#each subject.types as item (item.id)}
           <SettingsSwitchRow label={item.label} description={item.description} rowId={`notifications:${subject.key}:${item.id}`}
@@ -171,36 +166,10 @@
         {/each}
       </SettingsSection>
     {/each}
-  {:else if settings.error}
-    <ErrorLine error={settings.error} />
-  {:else}
-    <span class="skeleton-status" role="status">Loading notifications…</span>
-    <div class="notification-skeleton" aria-hidden="true">
-      <SettingsSection first>
-        {#each Array.from({ length: 6 }, (_, index) => index) as index}
-          <div class="notification-skeleton-row">
-            <div class="notification-skeleton-label">
-              <span class="notification-skeleton-line" style:width={`${30 + ((index * 17) % 35)}%`}></span>
-              <span class="notification-skeleton-line notification-skeleton-line--description" style:width={`${45 + ((index * 23) % 30)}%`}></span>
-            </div>
-            <span class="notification-skeleton-switch"></span>
-          </div>
-        {/each}
-      </SettingsSection>
-    </div>
-  {/if}
+  </SettingsRead>
 </SettingsPage>
 
 <style>
-  /* The skeleton waits the shared skeleton delay before it fades in, so a quick read never flashes it. */
-  .notification-skeleton { animation:notification-skeleton-in var(--skeleton-fade) var(--timing-ease) var(--skeleton-delay) both; }
-  .notification-skeleton-row { display:flex; align-items:center; gap:var(--space-4); min-height:52px; }
-  .notification-skeleton-label { flex:1; min-width:0; }
-  .notification-skeleton-line, .notification-checking-line { display:block; height:10px; border-radius:var(--radius-sm); background:var(--skeleton-line); }
-  .notification-skeleton-line--description { height:8px; margin-top:var(--space-2); }
-  .notification-skeleton-switch { flex:none; width:34px; height:20px; border-radius:var(--radius-pill); background:var(--skeleton-line); }
   /* While this browser is checked, the description is one quiet line the height of its ink. */
-  .notification-checking-line { width:60%; height:8px; margin:calc((1lh - 8px) / 2) 0; }
-  @keyframes notification-skeleton-in { from { opacity:0; } to { opacity:1; } }
-  @media (prefers-reduced-motion: reduce) { .notification-skeleton { animation:none; } }
+  .notification-checking-line { display:block; width:60%; height:8px; margin:calc((1lh - 8px) / 2) 0; border-radius:var(--radius-sm); background:var(--skeleton-line); }
 </style>

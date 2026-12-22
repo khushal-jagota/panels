@@ -1,3 +1,4 @@
+import { named_work } from '../../core/slow_tasks.ts';
 import type { AreaServices } from '../../core/authority/register.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type {
@@ -6,7 +7,7 @@ import type {
   ViewRequest,
 } from '../../../web/src/lib/navigation/contracts.ts';
 import type { NavigationAuthority } from '../contracts.ts';
-import { compact } from '../logic/json.ts';
+import { compact, rowText } from '../logic/json.ts';
 import { windowKey } from '../logic/view.ts';
 import { coverage } from '../data/registry.ts';
 import { DELIVERY } from './configuration.ts';
@@ -74,14 +75,14 @@ export function difference(
   const { event: _event, mode: _mode, content, ...common } = current;
   if (!rescope && current.content_version === previous.content_version)
     return { ...common, event: 'checkpoint', previous_coverage: previous.coverage };
-  const old = new Map(previous.content.records.map((row) => [key(row.kind, row.id), compact(row)]));
+  const old = new Map(previous.content.records.map((row) => [key(row.kind, row.id), rowText(row)]));
   const fresh = new Set(content.records.map((row) => key(row.kind, row.id)));
   return {
     ...common,
     event: rescope ? 'rescope' : 'patch',
     previous_coverage: previous.coverage,
     previous_content_version: previous.content_version,
-    upserts: content.records.filter((row) => old.get(key(row.kind, row.id)) !== compact(row)),
+    upserts: content.records.filter((row) => old.get(key(row.kind, row.id)) !== rowText(row)),
     evictions: previous.content.records
       .filter((row) => !fresh.has(key(row.kind, row.id)))
       .map(({ kind, id }) => ({ kind, id })),
@@ -116,6 +117,7 @@ class ScopedStream {
   private previous: CurrentViewSnapshot;
   private keys: Set<string>;
   private sections = new Set<string>();
+  private wholeSidebar = false;
   private nextScope: { request: ViewRequest; snapshot: () => CurrentViewSnapshot } | undefined;
   private closed = false;
   private sending = true;
@@ -169,6 +171,7 @@ class ScopedStream {
   }
   private scope(request: ViewRequest): void {
     this.sections = new Set(request.windows.map(windowKey));
+    this.wholeSidebar = request.windows.some((window) => window.section === 'active_tickets');
   }
   rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void {
     if (this.closed) return;
@@ -202,11 +205,16 @@ class ScopedStream {
     this.dirty ||=
       value.aggregate ||
       [...value.keys].some((item) => this.keys.has(item)) ||
-      [...value.sections].some((item) => this.sections.has(item));
+      [...value.sections].some(
+        (item) =>
+          this.sections.has(item) || (this.wholeSidebar && item.startsWith('["rail_tickets",')),
+      );
     void this.flush();
   }
   private flush(): Promise<void> {
-    return this.lifetime.track('Navigation stream', 'flush', () => this.flush_owned());
+    return this.lifetime.track('Navigation stream', 'flush', () =>
+      named_work('sidebar', () => this.flush_owned()),
+    );
   }
   private async flush_owned(): Promise<void> {
     if (this.closed || this.sending || (!this.pending && !this.nextScope)) return;
@@ -299,9 +307,15 @@ export class ScopedDelivery {
     // The periodic poll still covers silent writes and missed announcements.
     this.unsubscribe = changes?.subscribe(() => {
       if (!this.streams.size || this.pendingPoll) return;
-      this.pendingPoll = setTimeout(() => this.poll(), DELIVERY.commitBatchMilliseconds);
+      this.pendingPoll = setTimeout(
+        () => named_work('sidebar', () => this.poll()),
+        DELIVERY.commitBatchMilliseconds,
+      );
     });
-    this.timer = setInterval(() => this.poll(), DELIVERY.pollMilliseconds);
+    this.timer = setInterval(
+      () => named_work('sidebar', () => this.poll()),
+      DELIVERY.pollMilliseconds,
+    );
     this.retention = setInterval(() => {
       try {
         this.database.write(prune, { changeSignal: 'silent' });

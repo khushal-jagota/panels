@@ -36,8 +36,10 @@ final class ReviewQueueTests: XCTestCase {
     }
 
     private func reconcile(_ queue: inout ReviewQueue, _ live: [ReviewItem], refusals: [ReviewRefusal] = [],
-                           moved: [String: String] = [:], fresh: Int? = nil, holding: Bool = false) {
-        queue.reconcile(live, refusals: refusals, moved: { moved[$0.id] }, freshSession: fresh, holding: holding)
+                           moved: [String: MovedReviewer] = [:], fresh: Int? = nil, window: [ReviewItem]? = nil,
+                           unsettled: Bool = false, holding: Bool = false) {
+        queue.reconcile(live, refusals: refusals, moved: { moved[$0.id] }, freshSession: fresh, window: window,
+                        holding: holding, unsettled: { _ in unsettled })
     }
 
     /// Risk: a card read or handled elsewhere stays on screen, as the held-card rule let it.
@@ -257,16 +259,36 @@ final class ReviewQueueTests: XCTestCase {
     /// window, and Skip moves on.
     func testReviewerMoveKeepsTheProposalAsANotice() {
         var queue = ReviewQueue()
+        let chief = Principal(kind: "chief", id: "chief")
+        let wren = Principal(kind: "manager", id: "m_wren")
         queue.startPass(.new, in: [proposal, chiefMessage]); reconcile(&queue, [proposal, chiefMessage])
-        reconcile(&queue, [chiefMessage], moved: [proposal.id: "Chief of Staff"])
+        reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Chief of Staff", principal: chief)])
         XCTAssertEqual(queue.shown?.id, proposal.id)
-        XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, reviewer: "Chief of Staff"))
+        XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, reviewer: "Chief of Staff", principal: chief))
         XCTAssertEqual(queue.counts(queue.cards([chiefMessage], refusals: [])).newCount, 1, "The notice is not counted")
-        reconcile(&queue, [chiefMessage], moved: [proposal.id: "Wren"])
+        reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Wren", principal: wren)])
         XCTAssertEqual(queue.notice?.reviewer, "Wren")
-        queue.skip(proposal); reconcile(&queue, [chiefMessage], moved: [proposal.id: "Wren"])
+        XCTAssertEqual(queue.notice?.principal, wren)
+        queue.skip(proposal); reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Wren", principal: wren)])
         XCTAssertNil(queue.notice)
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
+        // The queue can drop the card before the live view says why. The card stays for that
+        // answer: a notice when it moved, the next card when it was decided or blocked.
+        for (moved, shown) in [([proposal.id: MovedReviewer(name: "Wren", principal: wren)], proposal.id), ([:], chiefMessage.id)] as [([String: MovedReviewer], String)] {
+            var early = ReviewQueue()
+            early.startPass(.new, in: [proposal, chiefMessage]); reconcile(&early, [proposal, chiefMessage])
+            reconcile(&early, [chiefMessage], unsettled: true)
+            XCTAssertEqual(early.shown?.id, proposal.id)
+            XCTAssertNil(early.notice)
+            reconcile(&early, [chiefMessage], moved: moved)
+            XCTAssertEqual(early.shown?.id, shown)
+            XCTAssertEqual(early.notice?.reviewer, moved[proposal.id]?.name)
+        }
+        // A decision saved on this phone hides the card at once. An offline view cannot hold it.
+        var saved = ReviewQueue()
+        saved.startPass(.new, in: [proposal, chiefMessage]); reconcile(&saved, [proposal, chiefMessage])
+        reconcile(&saved, [chiefMessage], window: [proposal, chiefMessage], unsettled: true)
+        XCTAssertEqual(saved.shown?.id, chiefMessage.id)
         // Decided elsewhere: nothing waits, so no notice.
         var decided = ReviewQueue()
         decided.startPass(.new, in: [proposal, chiefMessage]); reconcile(&decided, [proposal, chiefMessage])

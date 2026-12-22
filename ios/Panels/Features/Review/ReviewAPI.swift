@@ -50,10 +50,6 @@ struct ReviewWorkerManifest: Decodable, Sendable {
 
     var approvalBoundaries: [Stage] { stages.filter { ceilingRange.contains($0.id) } }
 
-    func reviewStages(from stage: String) -> [Stage] {
-        stages.drop { $0.id != stage }.filter { ceilingRange.contains($0.id) }
-    }
-
     /// The web keeps current and earlier choices as scope edits, not proposal approval.
     func selectionApprovesPending(ceiling: String, waitingStage: String) -> Bool {
         guard let selected = stages.firstIndex(where: { $0.id == ceiling }),

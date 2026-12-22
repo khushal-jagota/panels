@@ -1,3 +1,4 @@
+import { copyToClipboard } from "../clipboard";
 import { linkLabels } from "../markdownLinks";
 import { USER_REVIEW, USER_ANSWER } from "../../../../server/tickets/logic/status_presentation";
 import { unified } from 'unified';
@@ -89,6 +90,7 @@ export type ConversationStateFacts = {
   waitingOnPage?: 'approval' | null;
   /** The Ticket's Worker is being prepared: a Ticket fact, often before any conversation. */
   workerSetup: boolean;
+  firstCopy?: boolean;
   /** The Ticket's stage runs its command, and the Worker has no part in it. */
   runningCommand?: boolean;
   /** How long the running turn has taken, formatted, or null while that is not known. */
@@ -98,6 +100,8 @@ export type ConversationStateFacts = {
   /** The newest thing that happened is the turn being stopped. */
   interrupted?: boolean;
 };
+
+export const FIRST_COPY = 'Getting the code for the first time';
 
 /** Precedence: waiting > failed / not delivered > working > running command > setting up > interrupted > idle.
  * A machine Panels cannot read, and a past conversation, say only that: "Machine offline",
@@ -111,7 +115,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
   if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.runningCommand) return { state: 'running-command', text: 'Running command', mark: 'spinner' };
-  if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: 'Setting up', mark: 'spinner' };
+  if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: facts.firstCopy ? FIRST_COPY : 'Setting up', mark: 'spinner' };
   if (facts.interrupted) return { state: 'interrupted', text: 'Stopped', mark: 'stop' };
   return { state: 'idle', text: '', mark: null };
 }
@@ -143,17 +147,20 @@ export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | 
 export type DockStatus =
   | { kind: 'working'; clock: string | null; failure?: string }
   | { kind: 'waiting'; waitingFor: AskWaitingFor; clock: null }
+  | { kind: 'first-copy'; clock: string | null }
   | { kind: 'running-command' | 'setting-up' | 'idle' | 'offline'; clock: null };
 export function dockStatusFrom(facts: {
   conversation: ConversationStateFacts;
   offline: boolean;
   turnClock: string | null;
+  setupClock?: string | null;
 }): DockStatus {
   if (facts.offline) return { kind: 'offline', clock: null };
   const { state, text } = conversationState({ ...facts.conversation, waitingOnPage: null });
   if ((state === 'failed' || state === 'undelivered') && facts.conversation.activity === 'background')
     return { kind: 'working', clock: facts.turnClock, failure: text };
   if (state === 'waiting') return { kind: 'waiting', waitingFor: facts.conversation.waitingFor ?? null, clock: null };
+  if (text === FIRST_COPY) return { kind: 'first-copy', clock: facts.setupClock ?? null };
   if (state === 'setting-up' || state === 'running-command') return { kind: state, clock: null };
   if (state === 'working') return { kind: 'working', clock: facts.turnClock };
   return { kind: 'idle', clock: null };
@@ -161,10 +168,9 @@ export function dockStatusFrom(facts: {
 
 /** Copies a fact (the workspace path) for the person. Says whether it landed, so the control
  * only says "Copied" when it did. */
-export async function copyText(
+export function copyText(
   text: string,
   clipboard: Pick<Clipboard, 'writeText'> | undefined = globalThis.navigator?.clipboard
 ): Promise<boolean> {
-  if (!clipboard) return false;
-  try { await clipboard.writeText(text); return true; } catch { return false; }
+  return copyToClipboard(text, clipboard);
 }

@@ -2,7 +2,6 @@ import Foundation
 
 extension APIClient {
     func holderPage(_ holder: PageHolder) async throws -> HolderPage { try await get(holder.pagePath) }
-    func holderReadings(_ holder: PageHolder) async throws -> PageReadings { try await get(holder.pagePath + "/readings") }
     func saveHolderPage(_ holder: PageHolder, patch: PageJSON) async throws -> HolderPage {
         try await jsonRequest(holder.pagePath, method: "PATCH", body: patch)
     }

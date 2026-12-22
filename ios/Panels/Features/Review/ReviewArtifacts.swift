@@ -14,6 +14,8 @@ struct ReviewArtifactDock: ViewModifier {
     @Environment(\.closeArtifacts) private var closeArtifacts
     @Environment(\.scenePhase) private var scenePhase
     @State private var visible = false
+    /// Each viewer names its own demand, so one that closes does not end the next one's.
+    @State private var viewer = UUID()
     @State private var presentation: Int?
     @State private var sheet: DecisionSheet?
     @State private var busyAction: String?
@@ -33,6 +35,8 @@ struct ReviewArtifactDock: ViewModifier {
                     VStack(spacing: 0) { dock(item, session: session, savedWork: savedWork) }
                 }
             }
+            // The covered card stops asking for its Ticket, so the artifact on top asks for it.
+            .navigationDemand("review.artifact:\(viewer)", selected: isMessage ? nil : item.map { ViewOwner(kind: "ticket", id: $0.ticketId) })
             .onAppear { visible = true; presentation = session?.exits }
             .onDisappear {
                 visible = false
@@ -82,7 +86,7 @@ struct ReviewArtifactDock: ViewModifier {
                 notes {
                     if let notice { ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.") }
                     DecisionReason(returned: returned, ends: decision.finalApproval, olderHome: olderHome)
-                    if returned == nil, decision.changed, let error = decision.error {
+                    if notice == nil, returned == nil, decision.changed, let error = decision.error {
                         Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

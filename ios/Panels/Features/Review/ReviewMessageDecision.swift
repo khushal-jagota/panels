@@ -206,7 +206,7 @@ extension APIClient {
               onSave: @escaping (Int) -> Void = { _ in }) -> Task<Bool, Never>? {
         guard let api, let item, let owner = item.owner, let id = item.conversationId,
               loaded, !events.isEmpty, !historical, destinationIsCurrent(), !busy, !accepted,
-              !composer.preparingPhoto else { return nil }
+              !composer.preparingPhoto, !composer.hasPendingVoice else { return nil }
         let refused = attempt.flatMap { $0.state == .failed ? $0 : nil }
         let through = refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
         let server = LocalStore.server(api.baseURL)
@@ -231,17 +231,11 @@ extension APIClient {
             // already typed a different draft. The card must leave those edits alone.
             let current = (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + composer.attachments
             let revision = retryOriginal && refused?.message?.content != current ? nil : composer.composerRevision
-            // A resend names the refused row, so the view folds it away.
-            var refusedRow: Int?
-            if let refused, !retryOriginal {
-                refusedRow = (try? await api.conversationReceipts(id, messageIDs: [refused.id]))?
-                    .first { $0.senderMessageId == refused.id && $0.fate == "prompt_refused" }?.sourceSequence
-            }
             guard !Task.isCancelled, !historical, self.item?.conversationId == id, self.item?.owner == owner,
                   destinationIsCurrent() else { return false }
             if let refused {
                 // Replace a refusal with the current draft under a new ID, retaining its read boundary.
-                guard let replacement = await Outbox.shared.retry(refused.id, api: api, content: content, reconcilesSequence: refusedRow) else {
+                guard let replacement = await Outbox.shared.retry(refused.id, api: api, content: content) else {
                     sendError = Outbox.shared.store.saveError ?? "The reply could not be saved."
                     return false
                 }

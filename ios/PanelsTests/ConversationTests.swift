@@ -342,6 +342,16 @@ struct StubUploads {
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "true", with: "false")), neutral)
     }
 
+    func testADeclinedQuestionSaysDeclineNotAnswer() throws {
+        for (fate, words) in [("applied", nil), ("saved", "Decline saved at home; delivery to Mac 1 is pending."),
+                              ("unconfirmed", "Decline was saved; application on Mac 1 is unconfirmed.")] as [(String, String?)] {
+            let json = #"{"kind":"user_input","request_id":"q1","state":"declined","answers":null,"answer_fate":"\#(fate)"}"#
+            let body = try APIClient.decoder().decode(ConversationBody.self, from: Data(json.utf8))
+            XCTAssertEqual(ConversationItemPresentation.ask(body, current: false, activityUnknown: false, machine: "Mac 1").label, "Question declined")
+            XCTAssertEqual(ConversationItemPresentation.askRecord(body, machine: "Mac 1"), words)
+        }
+    }
+
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {
         let expectedEvidence = [
             ("saved", "Delivery to the worker machine is pending."),
@@ -445,41 +455,6 @@ struct StubUploads {
         policy.endGesture(distance: -20)
         XCTAssertTrue(policy.shouldFollowContent)
         XCTAssertFalse(policy.hasNewOutput)
-    }
-
-    func testSpeechOnlyReleasesFinishedCaptureAndRejectsLateCallbacks() {
-        var capture = ConversationSpeechDraft()
-        let cancelled = capture.begin()
-        capture.receive("Discard this", generation: cancelled)
-        capture.cancel()
-        let current = capture.begin()
-        capture.receive(" Keep this\n", generation: current)
-        capture.receive("Late old words", generation: cancelled)
-        XCTAssertNil(capture.finish(generation: cancelled))
-        XCTAssertEqual(capture.finish(generation: current), "Keep this")
-        XCTAssertNil(capture.finish(generation: current))
-    }
-
-    /// An archive takes the composer away while the person records. The recorder then finishes.
-    func testWordsHeardBeforeTheComposerLeavesReachTheDraft() throws {
-        let model = ConversationModel()
-        model.draft = "Water"
-        let prefix = model.draft
-        var capture = ConversationSpeechDraft()
-        let recording = capture.begin()
-        capture.receive("the beds tonight", generation: recording)
-        model.updateSpeechTranscript(try XCTUnwrap(capture.finish(generation: recording)), prefix: prefix)
-        XCTAssertEqual(model.draft, "Water the beds tonight")
-    }
-
-    func testSpeechTranscriptDoesNotLeaveAnEmptyLastLine() {
-        let model = ConversationModel()
-        model.updateSpeechTranscript("First line\nSecond line\n", prefix: "")
-        XCTAssertEqual(model.draft, "First line\nSecond line")
-        model.updateSpeechTranscript(" More words\r\n", prefix: "Existing draft\n")
-        XCTAssertEqual(model.draft, "Existing draft More words")
-        model.updateSpeechTranscript("\n", prefix: "Existing draft")
-        XCTAssertEqual(model.draft, "Existing draft")
     }
 
     // The gaps follow the server's turn, as on the web: a message from another agent, a refused
@@ -1392,6 +1367,9 @@ struct StubUploads {
         XCTAssertTrue(model.supportsSteer)
         XCTAssertEqual(model.deliveryMode, "steer")
         XCTAssertEqual(model.queueSteer, .disabled)
+        XCTAssertFalse(model.offersQueueChange(.steer, changing: false))
+        XCTAssertTrue(model.offersQueueChange(.sendNow, changing: false), "Send now needs no running turn")
+        XCTAssertFalse(model.offersQueueChange(.sendNow, changing: true), "One queue change runs at a time")
         let running = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}"#
         model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(running.utf8))
         XCTAssertEqual(model.queueSteer, .enabled)
@@ -1401,6 +1379,7 @@ struct StubUploads {
         model.applyConfiguration(refused)
         XCTAssertFalse(model.supportsSteer)
         XCTAssertEqual(model.queueSteer, .hidden)
+        XCTAssertTrue(model.offersQueueChange(.sendNow, changing: false), "Send now needs no Steer support")
         XCTAssertEqual(model.deliveryMode, "queue", "Steer is not offered, so it is not the kept choice")
     }
 
@@ -1500,19 +1479,35 @@ struct StubUploads {
     }
 
     // backend_did_not_start's copy is proved through the outbox and the model in OfflineTests.
-    // This is the only check that a steer refusal says what to do instead of its raw code.
+    // This is the only check that the other reasons never show a raw code.
     func testRefusalReasonUsesReadableCopy() {
-        XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "try Queue instead")
+        XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "this backend cannot take a message during a turn")
+        for code in ["backend_rejected_prompt", "command_cannot_join_running_turn", "remote_steer_not_delivered", "stopped_before_delivery"] {
+            XCTAssertNotEqual(ConversationDelivery.refusalText(code), ConversationDelivery.refusalText(nil), code)
+        }
+        XCTAssertEqual(ConversationDelivery.refusalText("a_later_reason"), "the backend could not receive the message")
+    }
+
+    func testAFailedMessageOffersAnotherModelInTheNewAndTheOldWords() {
+        for note in ["the backend did not start", "the selected model is unavailable", "The backend could not start", "model is unavailable"] {
+            XCTAssertTrue(ConversationItemPresentation.offersAnotherModel(reason: nil, note: "Not delivered · " + note, savedSessionMissing: false), note)
+        }
+        XCTAssertFalse(ConversationItemPresentation.offersAnotherModel(reason: nil, note: "Not delivered · it was stopped before the agent got it", savedSessionMissing: false))
     }
 
     func testQueueActionsUseExistingPromotionAndDiscardDoors() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
-        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", discard: false)
+        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", change: .sendNow)
         XCTAssertEqual(ConversationRequestStub.request?.url?.path, "/api/conversation/conversations/conv_1/held-prompts/held-1/promote")
         XCTAssertEqual(ConversationRequestStub.request?.httpMethod, "POST")
-        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", discard: true)
+        let stream = try XCTUnwrap(ConversationRequestStub.request?.httpBodyStream)
+        stream.open(); defer { stream.close() }
+        var bytes = [UInt8](repeating: 0, count: 256)
+        let count = stream.read(&bytes, maxLength: bytes.count)
+        XCTAssertEqual(String(decoding: bytes.prefix(count), as: UTF8.self), #"{"mode":"send_now"}"#)
+        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", change: .discard)
         XCTAssertEqual(ConversationRequestStub.request?.url?.path, "/api/conversation/conversations/conv_1/held-prompts/held-1")
         XCTAssertEqual(ConversationRequestStub.request?.httpMethod, "DELETE")
     }
@@ -2373,26 +2368,27 @@ import os
 /// The message box is a view, so the host tests do not build it.
 @MainActor final class ConversationComposerTests: XCTestCase {
     func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
+        let api = APIClient(baseURL: URL(string: "https://stop-\(UUID().uuidString.lowercased()).invalid")!)
         let turn = ConversationModel()
         turn.draft = "Chat"
-        let insert = ConversationComposer(model: turn, owner: .chief).speechInsertion()
         turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
             #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
-        let speech = ConversationSpeech()
+        let speech = VoiceRecorder()
         defer { speech.cancel() }
         let editor = ConversationModel()
         let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
             replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
-        insert("dictation")
-        XCTAssertEqual(turn.draft, "Chat dictation")
-        XCTAssertEqual(editor.draft, "")
         XCTAssertTrue(box.primaryDisabled)
-        speech.recording = true
+        XCTAssertTrue(box.answerIncomplete, "Send looks off until each question has an answer")
+        let live = PendingWork(id: "stop-test-\(UUID().uuidString)", created: .now, kind: .voice, state: .recording, audioFile: "stop.m4a", draftID: "stop-draft")
+        speech.simulateRecording(work: live, api: api)
+        XCTAssertFalse(box.answerIncomplete, "Stop recording keeps its look")
         XCTAssertFalse(box.primaryDisabled)
         editor.draft = "First answer"
         XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
         box.primaryAction(box.primary)
-        XCTAssertTrue(speech.transcribing)
+        XCTAssertEqual(speech.phase, .saved)
+        XCTAssertTrue(speech.showingRing)
     }
 
     func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {

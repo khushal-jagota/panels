@@ -100,7 +100,7 @@ struct AgentActionsSheet: View {
     private func askForRecap() async throws {
         let result = try await store.client.requestRecap(target: target)
         await refresh()
-        if let note = result.note { throw APIError(status: 0, message: note) }
+        if let note = result.recapNote { throw APIError(status: 0, message: note) }
     }
 
     private func setSettled() async throws {

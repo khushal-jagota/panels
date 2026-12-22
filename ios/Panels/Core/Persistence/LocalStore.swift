@@ -23,6 +23,14 @@ import SwiftData
     func showFiles(_ files: [ConversationSend.Piece])
 }
 
+/// A box that shows a draft's text. When spoken words arrive, the saved draft and
+/// every open box of that draft update in one step on the main thread.
+@MainActor protocol DraftTextPage: AnyObject {
+    var textDraft: LocalStore.FilesDraft { get }
+    func showDraft(_ text: String)
+    func refreshPendingVoice()
+}
+
 /// Cached reads are evictable by count and size. Finished outgoing work is cleared by
 /// `Outbox.clearFinished`. Drafts, recordings and unfinished work have no age limit.
 @MainActor @Observable final class LocalStore {
@@ -186,6 +194,9 @@ import SwiftData
         if !failedSaves.isEmpty { settled(taken.flatMap { [Self.key(server, "draft", $0), Self.key(server, "attachments", $0)] }) }
         outgoingRevisions[server, default: 0] += 1
         workRevision += 1
+        for case let page as any DraftTextPage in draftPages.allObjects where page.textDraft.server == server {
+            page.refreshPendingVoice()
+        }
         if saveError == outgoingError { saveError = failedSaves.values.first }
         outgoingError = nil
     }
@@ -251,38 +262,23 @@ import SwiftData
     func cachedResponse(server: String, id: String) async -> Data? { try? await cacheWriter?.read(server: server, id: id) }
     func flushCache() async { await cacheWriter?.flush() }
 
-    func put(server: String, kind: String, id: String, data: Data, draft: (String, String)? = nil) throws {
+    func put(server: String, kind: String, id: String, data: Data) throws {
         precondition(kind != "outbox", "Outgoing work is saved through LocalStore.outgoing.")
-        guard kind != "cache" || data.count <= Self.cacheByteLimit else { return }
         try admitWrite()
         do {
-            try withDraftWrites(kind, alsoWritesDraft: draft != nil) {
+            try withDraftWrites(kind) {
                 let context = try readContext()
                 let key = Self.key(server, kind, id)
                 let existing = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
                 if let record = existing { record.payload = data; record.updatedAt = .now }
                 else { context.insert(LocalRecord(key: Self.key(server, kind, id), server: server, kind: kind, payload: data, updated: .now)) }
-                if let (id, text) = draft {
-                    let draftKey = Self.key(server, "draft", id)
-                    let query = FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == draftKey })
-                    if let row = try context.fetch(query).first { row.payload = Data(text.utf8); row.updatedAt = .now }
-                    else { context.insert(LocalRecord(key: draftKey, server: server, kind: "draft", payload: Data(text.utf8), updated: .now)) }
-                }
-                if kind == "cache" {
-                    let rows = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == "cache" }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))
-                    var bytes = 0
-                    for (index, row) in rows.enumerated() {
-                        bytes += row.payload.count
-                        if index >= Self.cacheLimit || bytes > Self.cacheByteLimit { context.delete(row) }
-                    }
-                }
                 try beforeSave?()
                 try context.save()
             }
             // A plain draft save is read back only by its own composer. Waking every
             // saved-work observer on each key press made typing lag.
-            if (kind != "cache" && kind != "draft") || draft != nil { workRevision += 1 }
-            settled([Self.key(server, kind, id)] + (draft.map { [Self.key(server, "draft", $0.0)] } ?? []))
+            if kind != "draft" { workRevision += 1 }
+            settled([Self.key(server, kind, id)])
         } catch {
             let reason = "Couldn’t save on this phone: \(error.localizedDescription)"
             failedSaves[Self.key(server, kind, id)] = reason
@@ -333,8 +329,8 @@ import SwiftData
         for server in outgoingRevisions.keys { outgoingRevisions[server, default: 0] += 1 }
         workRevision += 1
     }
-    private func withDraftWrites(_ kind: String, alsoWritesDraft: Bool = false, save: () throws -> Void) throws {
-        if kind == "draft" || kind == "attachments" || alsoWritesDraft {
+    private func withDraftWrites(_ kind: String, save: () throws -> Void) throws {
+        if kind == "draft" || kind == "attachments" {
             try durableWrites.withLock(save)
         } else {
             try save()
@@ -406,6 +402,15 @@ import SwiftData
     }
     @ObservationIgnored private let filesPages = NSHashTable<AnyObject>.weakObjects()
     func openFilesPage(_ page: any DraftFilesPage) { filesPages.add(page) }
+    @ObservationIgnored private let draftPages = NSHashTable<AnyObject>.weakObjects()
+    func openDraftPage(_ page: any DraftTextPage) { draftPages.add(page) }
+    /// Updates every open box of a draft on the main thread, right after the saved draft changes.
+    func notifyDraftChanged(server: String, id: String, text: String) {
+        let target = FilesDraft(server: server, id: id)
+        for case let page as any DraftTextPage in draftPages.allObjects where page.textDraft == target {
+            page.showDraft(text)
+        }
+    }
     /// The list of a page of this draft whose last save failed. It holds files that no saved list has.
     func unsavedFiles(of draft: FilesDraft) -> [ConversationSend.Piece]? {
         for case let page as any DraftFilesPage in filesPages.allObjects where page.filesDraft == draft {

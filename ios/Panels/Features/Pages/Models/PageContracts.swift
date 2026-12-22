@@ -49,22 +49,6 @@ struct PageHeadline: Equatable, Sendable {
         blockId = id; deadline = page?["headline"]["deadline"].string
     }
 }
-/// One holder's headline from `GET /api/headlines`, with the status the server computed from its block.
-struct HolderHeadline: Decodable, Sendable {
-    let holderKind: PageHolder.Kind
-    let holderId: String?
-    let block: PageJSON
-    let deadline: String?
-    let status: String
-    let completed: Bool
-    let pageRevision: Int
-    var holder: PageHolder? { PageHolder(kind: holderKind, id: holderId) }
-}
-struct HeadlinesResponse: Decodable, Sendable {
-    let headlines: [HolderHeadline]
-    let statusDate: String
-    let nextRefreshAt: Double
-}
 struct PageReadings: Decodable, Sendable {
     let pageId: String
     let revision: Int

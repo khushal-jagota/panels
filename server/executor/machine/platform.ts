@@ -15,6 +15,7 @@ import type { FileVersion } from './file_metadata.ts';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS } from '../configuration.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
+import { joined_machine_job } from '../../installation/service_definition.ts';
 import { flock } from '../../core/locks/flock.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
 import { has_worker_job_marker } from '../../platform_runtime/darwin/launchd/logic/process_arguments.ts';
@@ -250,22 +251,6 @@ export function unlink_relative_async(parent: number, name: string): Promise<voi
     0,
   );
 }
-export function link_relative(parent: number, source: string, target: string): Promise<void> {
-  require_relative_component(source);
-  require_relative_component(target);
-  const linkat = native(
-    'int linkat(int source_dirfd, const char *source, int target_dirfd, const char *target, int flags)',
-  );
-  return checked_async(
-    'linkat',
-    linkat,
-    parent,
-    native_path_argument(source),
-    parent,
-    native_path_argument(target),
-    0,
-  );
-}
 /** Enumeration opens only dot relative to the held inode and retains the stream until close succeeds. */
 const directory_readers = new Set<() => void>();
 export function cleanup_directory_readers(): void {
@@ -416,6 +401,21 @@ export function sync_file_descriptor(descriptor: number): void {
     const fcntl = native('int fcntl(int fd, int command, ...)');
     checked('fcntl(F_FULLFSYNC)', () => fcntl(descriptor, 51, 'int', 0));
   }
+}
+/**
+ * Force all that was written to the volume of this descriptor to the disk itself, and wait for
+ * it. One call covers a whole copied release, which a flush for each file cannot do in good time.
+ */
+export function sync_volume(descriptor: number): void {
+  if (native_platform() === 'linux') {
+    checked('syncfs', () => native('int syncfs(int fd)')(descriptor));
+    return;
+  }
+  // SYNC_VOLUME_FULLSYNC and SYNC_VOLUME_WAIT of <unistd.h>.
+  const error = checked('fsync_volume_np', () =>
+    native('int fsync_volume_np(int fd, int flags)')(descriptor, 0x01 | 0x02),
+  );
+  if (error !== 0) throw native_error('fsync_volume_np', error);
 }
 export function flock_descriptor(
   descriptor: number,
@@ -722,84 +722,29 @@ export function mac_agent_process_platform(children: OwnedOneShotChildren): Agen
   };
 }
 
-async function read_legacy_process_birth(
-  commands: BackendCommands,
-  identity: AgentProcessIdentity,
-  deadline: number,
-  clock: () => number,
-  format: 'aggregate' | 'custody',
-) {
-  if (native_platform() !== 'darwin' || backend_io_is_test())
-    throw new Error('Native legacy Mac process probes require a production Darwin host.');
-  if (
-    !Number.isSafeInteger(identity.process_id) ||
-    identity.process_id <= 0 ||
-    typeof identity.started !== 'string'
-  )
-    throw new Error('Legacy process identity is unreadable');
-  const remaining = deadline - clock();
-  if (remaining <= 0) throw new Error('Legacy process inspection deadline expired');
-  return commands.run(
-    [
-      '/bin/ps',
-      '-o',
-      format === 'custody' ? 'lstart=' : 'stat=,lstart=',
-      '-p',
-      String(identity.process_id),
-    ],
-    {
-      timeout_seconds: remaining,
-      environment_overrides: format === 'custody' ? { LC_ALL: 'C', TZ: 'UTC' } : { LC_ALL: 'C' },
-    },
-  );
-}
-
 /** The retired aggregate receipt keeps its original local-time and zombie rules. */
 export function legacy_process_inspector(children: OwnedOneShotChildren): InspectLegacyProcess {
   const commands = new BackendCommands(children);
   return async (identity, deadline) => {
-    const result = await read_legacy_process_birth(
-      commands,
-      identity,
-      deadline,
-      monotonic_seconds,
-      'aggregate',
+    if (native_platform() !== 'darwin' || backend_io_is_test())
+      throw new Error('Native legacy Mac process probes require a production Darwin host.');
+    if (
+      !Number.isSafeInteger(identity.process_id) ||
+      identity.process_id <= 0 ||
+      typeof identity.started !== 'string'
+    )
+      throw new Error('Legacy process identity is unreadable');
+    const remaining = deadline - monotonic_seconds();
+    if (remaining <= 0) throw new Error('Legacy process inspection deadline expired');
+    const result = await commands.run(
+      ['/bin/ps', '-o', 'stat=,lstart=', '-p', String(identity.process_id)],
+      { timeout_seconds: remaining, environment_overrides: { LC_ALL: 'C' } },
     );
     if (result.exit_code === 0) {
       const fields = /^(\S+)\s+(.+)$/.exec(result.standard_output.trim());
       if (fields === null || !fields[2]!.trim())
         throw new Error(`Legacy process ${identity.process_id} has unreadable birth evidence`);
       return !fields[1]!.startsWith('Z') && fields[2]!.trim() === identity.started;
-    }
-    try {
-      process.kill(identity.process_id, 0);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-      throw error;
-    }
-    throw new Error(`Legacy process ${identity.process_id} cannot be inspected`);
-  };
-}
-
-/** Historical conversation custody uses UTC birth text. Modern custody never calls this. */
-export function legacy_custody_process_inspector(
-  children: OwnedOneShotChildren,
-  clock: () => number = monotonic_seconds,
-): InspectLegacyProcess {
-  const commands = new BackendCommands(children);
-  return async (identity, deadline) => {
-    try {
-      const result = await read_legacy_process_birth(
-        commands,
-        identity,
-        deadline,
-        clock,
-        'custody',
-      );
-      const birth = result.standard_output.trim();
-      if (result.exit_code === 0 && birth) return birth === identity.started;
-    } catch {
-      // An unreadable birth proves nothing while the numeric PID still exists.
     }
     try {
       process.kill(identity.process_id, 0);
@@ -1013,33 +958,30 @@ export function mac_installation_assets(options: {
   const paths = mac_installation_paths(options.home);
   if (!options.backend_path.split(':').every((part) => isAbsolute(part)))
     throw new Error('Backend PATH must contain absolute directories.');
-  const launch_agent = plist({
-    Label: paths.job,
-    AssociatedBundleIdentifiers: [paths.bundle_id],
-    ProgramArguments: [
-      paths.app_executable,
-      'executor',
-      'run',
-      '--application-revision',
-      options.revision,
-      '--executor-id',
-      options.executor_id,
-      '--panels-server-url',
-      options.server_url,
-    ],
-    LimitLoadToSessionType: 'Aqua',
-    RunAtLoad: true,
-    KeepAlive: { SuccessfulExit: false },
-    ProcessType: 'Interactive',
-    ThrottleInterval: 10,
-    EnvironmentVariables: {
-      HOME: paths.home,
-      PLAN_EXECUTOR_ROOT: paths.state,
-      PATH: join(paths.supervisor, 'node/bin') + ':' + options.backend_path,
-    },
-    StandardOutPath: paths.stdout,
-    StandardErrorPath: paths.stderr,
-  });
+  const launch_agent = plist(
+    joined_machine_job({
+      label: paths.job,
+      bundle_id: paths.bundle_id,
+      command: [
+        paths.app_executable,
+        'executor',
+        'run',
+        '--application-revision',
+        options.revision,
+        '--executor-id',
+        options.executor_id,
+        '--panels-server-url',
+        options.server_url,
+      ],
+      environment: {
+        HOME: paths.home,
+        PLAN_EXECUTOR_ROOT: paths.state,
+        PATH: join(paths.supervisor, 'node/bin') + ':' + options.backend_path,
+      },
+      stdout: paths.stdout,
+      stderr: paths.stderr,
+    }),
+  );
   const console =
     '#!/bin/sh\nset -eu\nunset NODE_OPTIONS NODE_PATH\n' +
     `if [ "\${PLAN_EXECUTOR_ROOT+x}" != x ]; then export PLAN_EXECUTOR_ROOT=${shell_quote(paths.state)}; fi\nif [ "\${PLAN_SERVER_URL+x}" != x ]; then export PLAN_SERVER_URL=${shell_quote(options.server_url)}; fi\nexec ${shell_quote(paths.app_executable)} "$@"\n`;

@@ -5,9 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { desktopRelease, newestDesktopRelease } from './logic';
 import type { DesktopRelease } from './contracts';
+import { REPOSITORY, REPOSITORY_API } from '../this_mac/release';
 
-const REPOSITORY_API = 'https://api.github.com/repositories/1308911820';
-const REPOSITORIES = ['khushal-jagota/panels', 'khushal-jagota/headroom'];
 
 export async function updateFeed(): Promise<string> {
   const report = reporter();
@@ -43,12 +42,10 @@ export async function updateFeed(): Promise<string> {
       const release = desktopRelease(entry.tag_name, entry.draft, entry.prerelease);
       if (!release) continue;
       const tag = encodeURIComponent(release.tag);
-      const repository = REPOSITORIES.find(
-        name => entry.html_url === `https://github.com/${name}/releases/tag/${tag}`,
-      );
-      if (!repository) throw new UpdateFault('metadata', 'Desktop release URL differs from the official repository');
+      if (entry.html_url !== `https://github.com/${REPOSITORY}/releases/tag/${tag}`)
+        throw new UpdateFault('metadata', 'Desktop release URL differs from the official repository');
       releases.push(release);
-      feeds.set(release.tag, `https://github.com/${repository}/releases/download/${tag}/`);
+      feeds.set(release.tag, `https://github.com/${REPOSITORY}/releases/download/${tag}/`);
     }
     if (entries.length < 100) break;
   }

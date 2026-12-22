@@ -252,7 +252,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
   constructor(context: MachineUpdateCompositionContext) {
     this.context = context;
     this.root = context.root;
-    this.machine_id = context.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = context.machine_id;
     this.archive_root = context.archive_root ?? context.root;
     this.platform = context.platform ?? 'darwin';
     this.attempts = context.attempts;
@@ -308,7 +308,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     return (this.linux_archive_owner ??= new MachineUpdateService({
       ...this.context,
       root: join(this.root, 'linux'),
-      machine_id: ORIGINAL_MAC_MACHINE_ID,
       archive_root: join(this.root, 'linux'),
       platform: 'linux',
     }));
@@ -325,6 +324,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     } catch (error) {
       if (!missing(error)) throw error;
     }
+    // The previous version numbers the request of Mac 1 without its ID, and an update can start there.
     const request_id =
       is_object(retry) &&
       retry.attempt_id === attempt.attempt_id &&

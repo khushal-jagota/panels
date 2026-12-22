@@ -16,7 +16,9 @@ import os
     static let shared = Outbox(store: .shared)
     let store: LocalStore
     private var draining: Set<String> = []
-    private enum DrainWake { case changed, finished(String) }
+    private enum DrainWake { case changed, finished(String), readFinished }
+    /// A notification callback can join a drain that the foreground already started.
+    private var backgroundReplies: [String: [String: AsyncStream<Void>.Continuation]] = [:]
     private var drainWakes: [String: AsyncStream<DrainWake>.Continuation] = [:]
     private var foregroundRunID = UUID()
     private var foregroundWakes: [String: (id: UUID, continuation: AsyncStream<Void>.Continuation)] = [:]
@@ -25,6 +27,9 @@ import os
     /// Recordings whose transcription request is in flight now. A saved recording outside
     /// it waits for its turn, offline included. Memory only.
     private(set) var transcriptionsInFlight: Set<String> = []
+    /// Voice IDs whose transcription returned no speech. Memory only, consumed by the recorder.
+    @ObservationIgnored private var emptyVoiceIDs: Set<String> = []
+    func takeEmptyVoice(_ id: String) -> Bool { emptyVoiceIDs.remove(id) != nil }
     @ObservationIgnored private let now: () -> Date
     private struct Backoff { let deadline: Date; let delay: TimeInterval }
     nonisolated static let initialRetryDelay: TimeInterval = 5
@@ -32,6 +37,7 @@ import os
     /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds):
     /// enough to ride out a server restart, short enough that the lane soon moves on.
     nonisolated static let unsettledAttemptBound = 5
+    nonisolated static let refusalQuestionTimeoutBound = 2
     nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
     nonisolated static let missingFileNote = "Not sent · the file is gone."
     /// Foreground memory only: a relaunch or a regained network path tries again at once.
@@ -167,9 +173,10 @@ import os
     func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
                           reviewAskWaitingSince: Double? = nil) throws -> String {
         // The question and the chosen labels are what a late answer says.
-        guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.labels.isEmpty || $0.attachments?.isEmpty == false }) else {
-            throw OutgoingStore.StoreError.invalidTransition
-        }
+        let complete = answer.isDecline
+            ? answer.questions.allSatisfy { $0.answers.isEmpty && $0.labels.isEmpty && $0.attachments == nil }
+            : !answer.questions.isEmpty && answer.questions.allSatisfy { !$0.labels.isEmpty || $0.attachments?.isEmpty == false }
+        guard complete else { throw OutgoingStore.StoreError.invalidTransition }
         let server = LocalStore.server(api.baseURL)
         var answer = answer
         for index in answer.questions.indices {
@@ -201,6 +208,9 @@ import os
         let server = LocalStore.server(api.baseURL)
         let (wakes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         foregroundWakes[server] = (runID, continuation)
+        for row in (try? store.outgoing.pendingReplyResults(server: server)) ?? [] {
+            backoff[server]?[row.id] = nil
+        }
         var wake = wakes.makeAsyncIterator()
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
@@ -233,9 +243,73 @@ import os
     }
     /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits.
     func retryDelay(server: String) -> TimeInterval? {
-        guard let rows = try? store.outgoing.runnable(server: server), !rows.isEmpty else { return nil }
+        let rows = drainRows(server)
         return rows.map { max(1, backoff[server]?[$0.id]?.deadline.timeIntervalSince(now()) ?? 0) }.min()
     }
+    // A read follows acceptance, even in the same drain. It never submits the message again.
+    private func drainRows(_ server: String) -> [OutgoingStore.Summary] {
+        let writes = (try? store.outgoing.runnable(server: server)) ?? []
+        let reads = (try? store.outgoing.pendingReplyResults(server: server)) ?? []
+        return writes + reads.filter { ($0.expiresAt ?? .distantPast) > now() }
+    }
+
+    /// The notification delegate cancels this task at the end of its 15 seconds.
+    func deliverNotificationReply(_ id: String, api: APIClient) async {
+        let (finished, signal) = AsyncStream<Void>.makeStream()
+        let server = LocalStore.server(api.baseURL)
+        backgroundReplies[server, default: [:]][id] = signal
+        defer { backgroundReplies[server]?[id] = nil; signal.finish() }
+        if let active = drainWakes[server] {
+            active.yield(.changed)
+            for await _ in finished { break }
+        } else {
+            await drain(api: api)
+        }
+    }
+
+    private func checkReply(_ row: OutgoingStore.Summary, api: APIClient, server: String) async {
+        // Only this reply gets another read. Never spend another send attempt here.
+        repeat {
+            let delay = backoff[server]?[row.id]?.deadline.timeIntervalSince(now()) ?? 0
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard backgroundReplies[server]?[row.id] != nil else { return }
+            }
+            guard !Task.isCancelled,
+                  !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate,
+                  let pending = try? store.outgoing.pendingReplyResults(server: server).first(where: { $0.id == row.id }),
+                  (pending.expiresAt ?? .distantPast) > now() else { return }
+            await readReplyResult(pending, api: api, server: server)
+        } while backgroundReplies[server]?[row.id] != nil && backoff[server]?[row.id] != nil
+    }
+
+    private func readReplyResult(_ row: OutgoingStore.Summary, api: APIClient, server: String) async {
+        guard let owner = work(server, id: row.id)?.owner else { deferAttempt(server: server, id: row.id); return }
+        do {
+            let result: ReplyOutcome?
+            do { result = try await api.replyOutcome(owner: owner, messageID: row.id) }
+            catch let error as APIError where error.status == 404 {
+                try await store.writeOutgoing(server: server) {
+                    try $0.finishReplyResult(server: server, id: row.id, uncertain: false)
+                }
+                backoff[server]?[row.id] = nil
+                return
+            }
+            switch (result?.outcome, result?.reason) {
+            case ("refused", _), ("discarded", .some):
+                let note = result?.outcome == "discarded" ? ConversationDelivery.suppressedNote(result?.reason)
+                    : "Not delivered · " + (result?.reason ?? ConversationDelivery.refusalText(result?.refusalReason))
+                _ = try await store.writeOutgoing(server: server) { try $0.reopenRefused(server: server, id: row.id, note: note) }
+            case ("delivered", _), ("uncertain", _), ("discarded", nil):
+                try await store.writeOutgoing(server: server) {
+                    try $0.finishReplyResult(server: server, id: row.id, uncertain: result?.outcome == "uncertain")
+                }
+            default: deferAttempt(server: server, id: row.id); return
+            }
+            backoff[server]?[row.id] = nil
+        } catch { deferAttempt(server: server, id: row.id) }
+    }
+
     private func deferAttempt(server: String, id: String) {
         let delay = backoff[server]?[id].map { min(Self.maximumRetryDelay, $0.delay * 2) } ?? Self.initialRetryDelay
         backoff[server, default: [:]][id] = Backoff(deadline: now().addingTimeInterval(delay), delay: delay)
@@ -264,7 +338,7 @@ import os
 
     /// A refused message gets a new identity in its old place. A failed recording is transcribed again.
     @discardableResult
-    func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil, reconcilesSequence: Int? = nil,
+    func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil,
                imageWorkStarted: @escaping @Sendable () -> Void = {}) async -> String? {
         let server = LocalStore.server(api.baseURL)
         guard let work = work(server, id: id) else { return nil }
@@ -296,10 +370,11 @@ import os
             let nextID = UUID().uuidString
             let next = ConversationSend(conversationId: message.conversationId, content: replacementContent, mode: message.mode,
                 backendKey: message.backendKey, model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
-                senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence,
-                reconcilesSequence: reconcilesSequence)
+                senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence)
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
-                priorMessageIDs: (work.priorMessageIDs ?? []) + [id])
+                priorMessageIDs: (work.priorMessageIDs ?? []) + [id],
+                refusedConversationID: original?.conversationID ?? work.refusedConversationID,
+                notificationName: work.notificationName)
             var capturedDraft: OutgoingStore.DraftCapture?
             if let recovery = work.rejectedPhotoDraft {
                 let capture = try store.outgoing.captureDraft(server: server, id: recovery.id)
@@ -334,7 +409,10 @@ import os
         draining.insert(server)
         let (wakes, continuation) = AsyncStream<DrainWake>.makeStream()
         drainWakes[server] = continuation
-        defer { continuation.finish(); drainWakes[server] = nil; draining.remove(server) }
+        defer {
+            continuation.finish(); drainWakes[server] = nil; draining.remove(server)
+            backgroundReplies[server]?.values.forEach { $0.yield(()) }
+        }
         do {
             let files = try await store.writeOutgoing(server: server) { try $0.expire(server: server) }
             try removeExpiredAudio(files)
@@ -343,24 +421,36 @@ import os
         guard !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate, networkAvailable || foregroundWakes.isEmpty else { return }
         var visited: Set<String> = []
         var activeLanes: Set<String> = []
+        var reading = false
         await withTaskGroup(of: Void.self) { group in
             var wake = wakes.makeAsyncIterator()
             while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate {
-                let rows = (try? store.outgoing.runnable(server: server)) ?? []
+                let rows = drainRows(server)
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }
                 let ready = rows.filter {
-                    !visited.contains($0.id) && !activeLanes.contains($0.lane)
-                        && (backoff[server]?[$0.id]?.deadline ?? .distantPast) <= now()
+                    !visited.contains($0.state + $0.id)
+                        && (($0.state == "sent" && backgroundReplies[server]?[$0.id] != nil)
+                            || (backoff[server]?[$0.id]?.deadline ?? .distantPast) <= now())
                 }
-                for row in ready where activeLanes.count < 2 && !activeLanes.contains(row.lane) {
-                    visited.insert(row.id); activeLanes.insert(row.lane)
+                // Result reads share one slot independent of both send lanes.
+                if !reading, let row = ready.first(where: { $0.state == "sent" }) {
+                    visited.insert(row.state + row.id)
+                    reading = true
+                    group.addTask {
+                        await self.checkReply(row, api: api, server: server)
+                        continuation.yield(.readFinished)
+                    }
+                }
+                for row in ready where row.state == "waiting" && activeLanes.count < 2 && !activeLanes.contains(row.lane) {
+                    visited.insert(row.state + row.id); activeLanes.insert(row.lane)
                     group.addTask {
                         await self.process(row, api: api, server: server)
                         continuation.yield(.finished(row.lane))
                     }
                 }
-                guard !activeLanes.isEmpty, let event = await wake.next() else { break }
+                guard reading || !activeLanes.isEmpty, let event = await wake.next() else { break }
+                if case .readFinished = event { reading = false }
                 if case .finished(let lane) = event { activeLanes.remove(lane) }
             }
             group.cancelAll()
@@ -447,7 +537,7 @@ import os
             return
         }
         switch work.kind {
-        case .message: await processMessage(work, api: api, server: server)
+        case .message: await processMessage(row, work: work, api: api, server: server)
         case .approval, .sendBack: await processDecision(row, work: work, api: api, server: server)
         case .voice: await processVoice(work, api: api, server: server)
         case .markRead: await processMarkRead(work, api: api, server: server)
@@ -466,8 +556,60 @@ import os
         }
     }
 
-    private func processMessage(_ work: PendingWork, api: APIClient, server: String) async {
+    /// What the server says about the refused message that a resend replaces: the newest one that
+    /// has a row, because a replacement can fail before it reaches the server. Nil: the resend
+    /// goes to another conversation, or the server does not know.
+    private func refusal(replacedBy work: PendingWork, owner: ConversationOwner, api: APIClient) async throws -> (sequence: Int?, outcome: OwnerSendOutcome?)? {
+        guard let ids = work.priorMessageIDs, let newest = ids.last,
+              let conversationID = work.refusedConversationID ?? work.message?.conversationId else { return nil }
+        func known<T: Sendable>(_ read: () async throws -> T?) async throws -> T? {
+            do { return try await read() }
+            catch let error as APIError where !error.homeDidNotAnswer && !error.isUpdateRequired { return nil }
+            catch where error is APIError || ServerReadFailure.isPassing(error) { throw error }
+            catch { return nil }
+        }
+        var destination = work.message?.conversationId
+        if destination == nil { destination = try await known { try await api.currentConversation(owner) } }
+        guard destination == conversationID else { return nil }
+        let receipt = try await known {
+            try await api.conversationReceipts(conversationID, messageIDs: ids)
+                .filter { ids.contains($0.senderMessageId) && $0.fate == "prompt_refused" }
+                .max { ($0.sourceSequence ?? 0) < ($1.sourceSequence ?? 0) }
+        }
+        let outcome = try await known { try await api.ownerSendOutcome(owner, messageID: receipt?.senderMessageId ?? newest) }
+        return (receipt?.sourceSequence, outcome)
+    }
+
+    /// Whether the message goes out without the place of the refused one.
+    private func givesUpOnRefusal(_ error: any Error, id: String, server: String) async -> Bool {
+        guard (error as? URLError)?.code == .timedOut, networkAvailable else { return false }
+        let timeouts = try? await store.writeOutgoing(server: server) { try $0.countRefusalQuestionTimeout(server: server, id: id) }
+        return (timeouts ?? 0) >= Self.refusalQuestionTimeoutBound
+    }
+
+    private func processMessage(_ row: OutgoingStore.Summary, work: PendingWork, api: APIClient, server: String) async {
         guard var message = work.message, let owner = work.owner else { return }
+        var refusedSequence: Int?
+        if !row.attempted, message.reconcilesSequence == nil {
+            do {
+                let refusal = try await refusal(replacedBy: work, owner: owner, api: api)
+                if let outcome = refusal?.outcome, outcome.savedSessionMissing == true {
+                    // Every copy is refused too, so this one does not go out.
+                    try await store.writeOutgoing(server: server) {
+                        try $0.settle(server: server, id: work.id, state: .failed,
+                            note: "Not delivered · " + (outcome.reason ?? ConversationDelivery.refusalText(outcome.refusalReason)), restoreRejectedMessageDraft: true, savedSessionMissing: true)
+                    }
+                    return
+                }
+                refusedSequence = refusal?.sequence
+                message.reconcilesSequence = refusedSequence
+            } catch {
+                guard await givesUpOnRefusal(error, id: work.id, server: server) else {
+                    await settleFailure(.later, id: work.id, server: server)
+                    return
+                }
+            }
+        }
         do {
             if message.content.contains(where: { $0.savedFile != nil }) {
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
@@ -489,7 +631,7 @@ import os
                     senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
                     ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
             }
-            try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
+            try await store.writeOutgoing(server: server) { [refusedSequence] in try $0.beginAttempt(server: server, id: work.id, refusedSequence: refusedSequence) }
             let result = try await api.sendConversation(owner, message: message)
             // A refused first message leaves no conversation behind, so later messages keep
             // their own start.
@@ -502,7 +644,8 @@ import os
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
                     note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: conversationID, restoreRejectedMessageDraft: true) }
             case _ where result.accepted:
-                // Home holds the message. A later refusal arrives with its transcript row and receipt.
+                // A first result read is due immediately, even after a long send backoff.
+                backoff[server]?[work.id] = nil
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
             default:
                 // Uncertain, or a fate this build does not know: settled, never resent, never shown as delivered.
@@ -553,6 +696,7 @@ import os
 
     private func processVoice(_ work: PendingWork, api: APIClient, server: String) async {
         guard let file = work.audioFile else { return }
+        let attempt = api.serverConnection?.attempt(server: api.baseURL)
         do {
             let audio = try Data(contentsOf: LocalStore.directory.appendingPathComponent(file))
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
@@ -561,11 +705,27 @@ import os
             let transcript = try await api.transcribeReviewAudio(audio)
             // The local transaction prevents a late duplicate response from appending twice.
             guard self.work(server, id: work.id) != nil else { return }
-            try await store.writeOutgoing(server: server) { try $0.finishVoice(server: server, id: work.id, transcript: transcript) }
+            // Save the draft and update every open box in one main-thread step, before the next key press.
+            let updated = try store.outgoing.finishVoice(server: server, id: work.id, transcript: transcript)
+            if let updated {
+                store.notifyDraftChanged(server: server, id: updated.draftID, text: updated.text)
+            } else if transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                emptyVoiceIDs.insert(work.id)
+            }
             if (try? store.outgoing.audioIsUnowned(file)) == true { try? FileManager.default.removeItem(at: LocalStore.directory.appendingPathComponent(file)) }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileReadCorruptFile {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed, note: "The recording could not be read.") }
-        } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
+        } catch {
+            let failure: Failure
+            if let apiError = error as? APIError, apiError.homeDidNotAnswer {
+                failure = .later
+            } else if (error as? URLError)?.code == .timedOut, api.serverConnection?.answeredSince(attempt) == true {
+                failure = .unsettled("The transcription took too long. Try again.")
+            } else {
+                failure = Self.classify(error)
+            }
+            await settleFailure(failure, id: work.id, server: server)
+        }
     }
 
     private func processMarkRead(_ work: PendingWork, api: APIClient, server: String) async {
@@ -613,7 +773,7 @@ import os
             }
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
-            var refusalReason = "The staff member did not take the answer. The question still waits."
+            var refusalReason = "The staff member did not take the \(answer.isDecline ? "decline" : "answer"). The question still waits."
             do { fate = try await api.answerAsk(submission, operationID: work.id) }
             catch let error as APIError where Self.isRefusal(error) {
                 fate = "refused"
@@ -639,7 +799,7 @@ import os
                 await settleFailure(.refused("Not sent · " + refusalReason), id: work.id, server: server)
                 return
             }
-            // Never turn a grant or an attached file into a separate prompt.
+            // Never turn a grant, a decline or an attached file into a separate prompt.
             guard case .userInput = answer.request, !answer.hasAttachments else {
                 await settleFailure(.refused("Not sent · This request is no longer open."), id: work.id, server: server)
                 return
@@ -662,7 +822,7 @@ import os
         guard status.authority == "current" else { return true }
         switch answer.request {
         case .permission: return status.pendingPermission != nil
-        case .userInput: return status.pendingUserInput != nil
+        case .userInput, .decline: return status.pendingUserInput != nil
         }
     }
 

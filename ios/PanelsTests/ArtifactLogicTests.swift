@@ -36,12 +36,28 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
     func testProseRoutesTicketChiefAndReviewLinks() throws {
+        func plan(_ owner: ArtifactOwner) -> AppRoute {
+            .artifact(owner: owner, path: "artifacts/plan.md", title: "plan.md", dock: .conversation(.chief))
+        }
         let links: [(String, AppRoute)] = [
             ("/#/workspace/t_linked", .ticket("t_linked")),
             ("\(base)/#/workspace/chief-of-staff", .chief),
             ("#/agents/chief-of-staff", .chief),
             ("/#/review", .review),
             ("\(base)/#/review?ticket=t_linked", .ticket("t_linked")),
+            // The web's own forms: a Ticket opened from a Manager, an open file, a conversation.
+            ("/#/workspace/manager/m_9/t_linked", .ticket("t_linked")),
+            ("#/workspace/item/m_9/t_linked", .ticket("t_linked")),
+            ("\(base)/#/workspace/t_linked?source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", plan(.init(kind: .ticket, id: "t_linked"))),
+            ("/#/workspace/manager/m_9/t_linked?conversation=c_1&source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", plan(.init(kind: .ticket, id: "t_linked"))),
+            ("/#/workspace/chief-of-staff?source=chief&path=artifacts%2Fplan.md", plan(.chief)),
+            // A file of another owner, or a path that is not safe, leaves the page itself.
+            ("/#/workspace/t_linked?source=ticket&ticket=t_other&path=artifacts%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/t_linked?source=ticket&ticket=t_linked&path=..%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/t_linked?path=artifacts%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/manager/m_9/t_linked?conversation=c_1&view=tickets", .ticket("t_linked")),
+            ("/#/workspace/manager/m_9?conversation=c_1", .orchestrator("m_9")),
+            ("/#/workspace/chief-of-staff?conversation=c_1", .chief),
         ]
         for (address, expected) in links {
             let url = try XCTUnwrap(URL(string: address))
@@ -58,7 +74,8 @@ final class ArtifactLogicTests: XCTestCase {
 
         for address in ["https://other.example/#/workspace/item/si_saved",
                         "https://other.example/files/tickets/t_other/artifacts/proof.html",
-                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings"] {
+                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings",
+                        "/#/workspace/manager/a%2Fb", "/#/workspace/manager/m_9/t_a/extra"] {
             let external = try XCTUnwrap(URL(string: address))
             XCTAssertNil(AppRoute.proseLink(external, baseURL: base, dock: .conversation(owner)), address)
         }
@@ -78,6 +95,9 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(previewTarget.owner.id, "t_linked")
         XCTAssertEqual(previewTarget.path, "artifacts/Plan #1.md")
         XCTAssertNil(ArtifactTarget.from(URL(string: "https://elsewhere.example/files/tickets/t_a/file.md")!, baseURL: base))
+        XCTAssertEqual(ArtifactTarget.from(URL(string: "https://PANELS.example:443/files/tickets/t_a/file.md")!, baseURL: base)?.path, "file.md")
+        XCTAssertNil(ArtifactTarget.from(URL(string: "https://panels.example:8443/files/tickets/t_a/file.md")!, baseURL: base))
+        XCTAssertEqual(ConversationFileLink(URL(string: "https://panels.example:443/api/conversation/conversations/c_1/files/f_1")!, baseURL: base, label: "")?.file, "f_1")
     }
 
     /// The viewer keeps Panels pages and hands every other link on, and a Markdown link to a
@@ -132,6 +152,8 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(ArtifactLink.route(outside, baseURL: base, inPage: false, tapped: false), .stay, "A frame keeps its outside content")
         XCTAssertEqual(ArtifactLink.route(URL(string: "about:blank")!, baseURL: base, inPage: true, tapped: false), .stay)
         XCTAssertEqual(ArtifactLink.screen(URL(string: "#/workspace/t_42", relativeTo: document)!.absoluteURL, baseURL: base), .ticket("t_42"))
+        let linkedFile = URL(string: "#/workspace/t_42?source=ticket&ticket=t_42&path=a.md", relativeTo: document)!.absoluteURL
+        XCTAssertEqual(ArtifactLink.pageFile(linkedFile, baseURL: base)?.id, "ticket:t_42:a.md")
         XCTAssertEqual(ArtifactLink.screen(URL(string: "/#/workspace/item/m_9", relativeTo: document)!.absoluteURL, baseURL: base), .orchestrator("m_9"))
         XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/review")!, baseURL: base), .review(ticketID: nil))
         XCTAssertNil(ArtifactLink.screen(URL(string: "https://elsewhere.example/#/workspace/t_42")!, baseURL: base))
@@ -169,6 +191,51 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(blocks.last?.text, "unfinished")
         XCTAssertEqual(ArtifactMarkdownBlock.parse("```npm test``` runs it\n\nAfter").map(\.kind), [.paragraph, .paragraph])
     }
+
+    func testQuoteLinesStayOneQuoteAndAnEscapedBarStaysInItsCell() {
+        let blocks = ArtifactMarkdownBlock.parse("Before\n> One\n> two\n>\n> three\nAfter\n\n>\n\n> Next")
+        XCTAssertEqual(blocks.map(\.kind), [.paragraph, .quote, .paragraph, .quote])
+        XCTAssertEqual(blocks.map(\.text), ["Before", "One\ntwo\n\nthree", "After", "Next"])
+        XCTAssertEqual(CardMarkdownHTML.blocks("> One\n>\n> two"), "<blockquote><p>One</p><p>two</p></blockquote>")
+        let table = ArtifactMarkdownBlock.parse(#"""
+        | Form | Meaning |
+        | --- | --- |
+        | `a \| b` | one \| two |
+        """#)
+        XCTAssertEqual(table.first?.tableRows, [["Form", "Meaning"], ["`a | b`", "one | two"]])
+    }
+
+    func testCodeInAQuoteKeepsItsLines() throws {
+        let source = "> Run:\n> ```sh\n> git fetch\n>\n>   git *merge*\n> ```\n> Then `stop`."
+        let document = ArtifactMarkdownDocument(source: source, baseURL: base)
+        XCTAssertEqual(document.blocks.map(\.kind), [.quote])
+        let text = try XCTUnwrap(document.inline[0])
+        XCTAssertEqual(String(text.characters), "Run:\n\ngit fetch\n\n  git *merge*\n\nThen stop.")
+        XCTAssertEqual(text.runs.filter { $0.inlinePresentationIntent == .code }.map { String(text[$0.range].characters) },
+                       ["git fetch\n\n  git *merge*", "stop"])
+        XCTAssertEqual(CardMarkdownHTML.blocks(source),
+                       "<blockquote><p>Run:</p><pre><code>git fetch\n\n  git *merge*</code></pre><p>Then <code>stop</code>.</p></blockquote>")
+    }
+
+#if canImport(UIKit)
+    // Risk: chat reserves a height for a quote or a table that differs from the height it draws.
+    @MainActor func testChatMeasuresAQuoteAndATableAtTheirDrawnHeight() async throws {
+        let source = "> One line that is long enough to wrap in a narrow bubble\n>\n> two\n\n| A | B |\n| --- | --- |\n| a \\| b | c |"
+        let request = FocusReplyLayouts.Request(sources: [source], baseURL: base, conversationID: "c", width: 390, scale: 1)
+        let prepared = await FocusReplyLayouts().prepare(request, layout: ConversationThreadLayout(rows: [], lens: .focus))
+        let document = try XCTUnwrap(prepared?.documents[source])
+        let table = try XCTUnwrap(document.measuredTables[1])
+        XCTAssertEqual(table.map(\.count), [2, 2])
+        for slice in [try XCTUnwrap(document.measured[0])] + table.joined() {
+            // The view that draws it, set up as `PanelsSelectableText` sets it up.
+            let view = UITextView()
+            view.isScrollEnabled = false; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0
+            view.attributedText = slice.text
+            let drawn = view.sizeThatFits(CGSize(width: slice.size.width, height: .greatestFiniteMagnitude))
+            XCTAssertEqual(drawn.height, slice.size.height, accuracy: 1)
+        }
+    }
+#endif
 
     // Risk: a chart the web would leave as code (or the reverse) draws differently on the phone.
     // Gap: no earlier test reads a fence's language or a chart spec. Layer: host logic, no view.

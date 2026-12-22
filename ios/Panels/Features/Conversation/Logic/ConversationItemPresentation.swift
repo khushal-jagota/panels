@@ -208,7 +208,7 @@ enum ConversationItemPresentation {
             let answered = permissionAnswerLabel(body.answeredOptionLabel)
             label = body.state == "dead" ? "Permission expired" : body.answeredByDangerousMode == true ? "\(answered) by Dangerous mode" : answered
         }
-        else { label = body.state == "dead" ? "Question expired" : body.state == "failed" ? "Question failed" : "Question answered" }
+        else { label = body.state == "dead" ? "Question expired" : body.state == "failed" ? "Question failed" : body.state == "declined" ? "Question declined" : "Question answered" }
         let ended: String? = if waiting { activityUnknown ? "Availability on \(machine ?? "the machine") unknown" : nil }
             else if body.answerFate == "saved" { "Not delivered yet" }
             else if body.answerFate == "unconfirmed" { "Not confirmed" }
@@ -239,8 +239,9 @@ enum ConversationItemPresentation {
             if body.state == "failed" { lines.append(body.failureDetail ?? "The answer could not be delivered.") }
         }
         if body.state == "dead", body.deadReason == "no_ending_recorded" { lines.append("Expired — its turn stopped without an ending.") }
-        if body.answerFate == "saved" { lines.append("Answer saved at home; delivery to \(machine) is pending.") }
-        if body.answerFate == "unconfirmed" { lines.append("Answer was saved; application on \(machine) is unconfirmed.") }
+        let given = body.state == "declined" ? "Decline" : "Answer"
+        if body.answerFate == "saved" { lines.append("\(given) saved at home; delivery to \(machine) is pending.") }
+        if body.answerFate == "unconfirmed" { lines.append("\(given) was saved; application on \(machine) is unconfirmed.") }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
@@ -273,8 +274,12 @@ enum ConversationItemPresentation {
         var detail: String?
         var offersAnotherModel: Bool
     }
-    static func turnFailure(_ errorSummary: String?, focus: Bool = false) -> TurnFailure {
+    static let savedSessionMissing = "The saved session is missing. Start a new conversation to go on."
+    static func turnFailure(_ errorSummary: String?, focus: Bool = false, savedSessionMissing: Bool = false) -> TurnFailure {
         let said = errorSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if savedSessionMissing {
+            return TurnFailure(reason: Self.savedSessionMissing, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
+        }
         let causes: [(String, String, Bool)] = [
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
             (#"(?i)unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in"#, "The provider would not accept the sign-in", false),
@@ -323,9 +328,12 @@ enum ConversationItemPresentation {
         let head = note.hasPrefix("Not sent") ? "Not sent" : "Not delivered"
         return (true, reason.isEmpty ? head : "\(head) · " + reason.prefix(1).uppercased() + reason.dropFirst())
     }
-    static func offersAnotherModel(reason: String?, note: String) -> Bool {
+    static func offersAnotherModel(reason: String?, note: String, savedSessionMissing: Bool) -> Bool {
+        if savedSessionMissing { return false }
         if let reason { return reason == "model_resolution_failed" || reason == "backend_did_not_start" }
         let lowered = note.lowercased()
-        return ["model_resolution_failed", "backend_did_not_start"].contains { lowered.contains(ConversationDelivery.refusalText($0).lowercased()) }
+        // Messages that failed before the app took the web's words keep the old words.
+        let words = ["model_resolution_failed", "backend_did_not_start"].map { ConversationDelivery.refusalText($0) }
+        return (words + ["backend could not start", "model is unavailable"]).contains { lowered.contains($0) }
     }
 }

@@ -57,11 +57,6 @@ test('offline event publication preserves every delta and its order with complet
       sources,
       native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
       publication: create_machine_output_publication(store),
-      live: {
-        send: () => {
-          throw new Error('Events must not use lossy delivery');
-        },
-      },
     });
     const sink = events.event_sink(reference);
     for (let index = 0; index < 70; index++)
@@ -162,7 +157,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       sources,
       native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
       publication: create_machine_output_publication(store),
-      live: null,
       supports_agent_turns: () => presence.agent_started_turns,
       supports_native_timers: () => presence.native_timers,
       confirm_agent_turn: confirm,
@@ -446,7 +440,7 @@ test('regenerated synthetic prompt failure keeps its identity across outbox rest
       deliveries++;
       return { applied: true };
     };
-    const receipt = inbox.accept(original, write, 1, { identity, check_files: false });
+    const receipt = inbox.accept(original, write, 1, { identity });
     await store.acknowledge(
       first.submission_id,
       store.sender_id,
@@ -463,7 +457,7 @@ test('regenerated synthetic prompt failure keeps its identity across outbox rest
     expect(envelope.submission_id).toBe(first.submission_id);
     expect(envelope.sequence).toBeGreaterThan(original.sequence);
     expect(envelope.payload.arguments).toMatchObject({ synthetic_prompt_failure: 'refused' });
-    expect(inbox.accept(envelope, write, 2, { identity, check_files: false })).toEqual(receipt);
+    expect(inbox.accept(envelope, write, 2, { identity })).toEqual(receipt);
     expect(deliveries).toBe(1);
     const legacy = owed_outputs(command, {
       ...outcome,

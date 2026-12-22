@@ -316,13 +316,15 @@ enum ReviewQueueEntry: Decodable, Equatable, Sendable {
 struct ReviewQueueResponse: Decodable, Equatable, Sendable {
     let available: Bool
     let installationId: String?
+    /// The server's name that stays the same after a restart. An older home sends none.
+    let scope: String?
     let counts: ReviewQueueCounts?
     let entries: [ReviewQueueEntry]
 
     private enum CodingKeys: String, CodingKey {
         case available
         case installationId = "installation_id"
-        case counts, entries
+        case scope, counts, entries
     }
 
     /// Plain `JSONDecoder()` keeps conversation ID dictionary keys inside `skip_mark` intact.
@@ -357,7 +359,7 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
         }
         return ReviewResponse(items: items,
                               ticketsWithMessagesOrAsk: ticketsWithOtherParts,
-                              installationId: installationId, current: current,
+                              installationId: installationId, scope: scope, current: current,
                               entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0))
     }
 
@@ -398,8 +400,10 @@ struct ReviewResponse: Equatable, Sendable {
     /// Ticket IDs that also hold an unread message or an ask, so deciding their proposal alone
     /// does not clear the Ticket entry from the Review badge.
     var ticketsWithMessagesOrAsk: Set<String> = []
-    /// The server installation the queue came from; offline skips are stored under it.
+    /// The start of the server that the queue came from.
     var installationId: String? = nil
+    /// The server's lasting name. Offline skips are stored under it, or under `installationId` without it.
+    var scope: String? = nil
     /// The queue is not stale: a read or a version check confirmed it, and nothing marked it old since.
     var current = false
     /// Total server Review entries (`new_entries + skipped_entries`).
@@ -530,10 +534,15 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let options: [Option]
         let multiSelect: Bool
         let allowOther: Bool
+        var textOnly: Bool? = nil
         /// The owner may answer in words.
         var takesWords: Bool { allowOther }
     }
-    struct UserInput: Codable, Equatable, Sendable { let requestId: String; let questions: [Question] }
+    struct UserInput: Codable, Equatable, Sendable {
+        let requestId: String
+        let questions: [Question]
+        var canDecline: Bool? = nil
+    }
     let isRunning: Bool
     let pendingPermissionAsk: Permission?
     let pendingUserInput: UserInput?

@@ -582,7 +582,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(load(2), "", "The note waits for its recording")
         XCTAssertEqual(try files(2), [])
         try outgoing.finishVoice(server: server, id: "waiting", transcript: "More words")
-        XCTAssertEqual(load(2), "Dictated words\n\nMore words", "A later load tries again")
+        XCTAssertEqual(load(2), "Dictated words More words", "A later load tries again")
         XCTAssertEqual(try files(2), ["map.txt"])
 
         // A note that was written while the earlier one waited is the newest, so it is the one that follows.
@@ -1276,8 +1276,8 @@ import UniformTypeIdentifiers
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: String])
         XCTAssertEqual(body, ["audio": "AQID", "media_type": "audio/mp4"])
 #if os(iOS)
-        XCTAssertEqual(ReviewVoiceCapture.append(transcript, to: "Typed guidance."), "Typed guidance.\n\nAdd the opened state.")
-        XCTAssertEqual(ReviewVoiceCapture.append("", to: " Keep this "), " Keep this ")
+        XCTAssertEqual(OutgoingStore.joinVoiceTranscript(transcript, to: "Typed guidance."), "Typed guidance. Add the opened state.")
+        XCTAssertEqual(OutgoingStore.joinVoiceTranscript("", to: " Keep this "), " Keep this ")
 #endif
     }
 

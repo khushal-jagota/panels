@@ -279,9 +279,14 @@ conversation, so later messages start their own. Its start can also be refused a
 home accepted it, so Try Again of a message saved without a conversation sends it
 without one: it joins or starts the current conversation.
 
+Before its first try, a resend asks the server for the row of the refused message and for
+a lost saved session. It uses the answer only if the conversation of the refused message is
+still the current one. If the home does not answer, the resend waits. After two timeouts with a
+connection, it goes out without the row.
+
 The server can hold a message, for example one that names a model, until the turn
 ends. The conversation shows held messages above the composer with the server's
-reason, Steer in and removal.
+reason, Steer, Send now and removal.
 
 ## Photo, video and file attachments
 
@@ -343,15 +348,17 @@ again. A refused answer to an open request waits for the owner.
 
 When the request has closed, the phone can send a late text answer as one ordinary
 message quoting the question and answer. Its ID comes from the original operation
-to prevent duplicates. Permission decisions and attached files never take this path.
+to prevent duplicates. Permission decisions, declines and attached files never take this path.
+A decline uses the same outbox. The entered answer stays until the server takes the decline.
 
-## Review recordings
+## Voice recordings
 
-A Review recording is saved to a file with its outbox item before recording
-starts. Stopping or leaving the composer keeps the audio. The outbox transcribes it;
-the words and the finished item commit together before the file is deleted.
-Explicit discard removes the audio. Conversation dictation uses the separate Speech
-path.
+Chat composers and Review notes share one voice recorder. A recording is saved to a
+file with its outbox item before recording starts. Stopping, leaving the composer, or
+switching homes keeps the audio. The outbox transcribes it on the server; the words
+join the draft with one space and commit with the finished item before the file is
+deleted. An offline timeout waits without limit; five timeouts while the server answers
+other requests stop the recording with Retry. Explicit discard removes the audio.
 
 ## Chief and Manager pages
 

@@ -6,6 +6,9 @@ export function colourStep(colour: string, step: ColourStep): string {
 
 export const SEAM_PULSE_STEP: ColourStep = "rest";
 
+/** The pulse starts this long after its card starts to arrive. */
+export const PULSE_DELAY_MS = 60;
+
 export type PulseTiming = { in: number; hold: number; out: number; total: number };
 
 function milliseconds(value: string): number {

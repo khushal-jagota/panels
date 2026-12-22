@@ -4,7 +4,11 @@ import { OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
-import { ConversationRoleMaterials, ConversationStartRequest } from '../contracts.ts';
+import {
+  ConversationRoleMaterials,
+  ConversationStartRequest,
+  PromptDeliveryMode,
+} from '../contracts.ts';
 import { text_message_content } from '../message_content.ts';
 import type { ScriptedBackendRegistry } from './scripted_registry.ts';
 import { ticketModelCatalogControl } from '../snapshot/testing/ticket_models.ts';
@@ -68,6 +72,7 @@ export function browserConversationControls(
             await core.send(identity(request), text_message_content(`queued message ${number}`), {
               sender_label: 'owner',
               sender_message_id: `sender-${number}`,
+              mode: PromptDeliveryMode.queue,
             });
           }
           return { ok: true };

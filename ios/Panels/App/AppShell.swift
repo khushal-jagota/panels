@@ -108,6 +108,11 @@ struct AppShell: View {
         } message: { Text(notifications.routingError ?? "") }
         .onChange(of: ReviewSavedWork.Key(server: LocalStore.server(store.baseURL), revision: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))), initial: true) { _, key in
             savedReviewWork.refresh(key.server)
+            let url = store.baseURL
+            Task { await notifications.syncReplyAlerts(for: url) }
+        }
+        .onChange(of: visibleConversationID, initial: true) { _, id in
+            notifications.visibleConversationID = id
         }
         .onChange(of: waitingInputs, initial: true) { _, inputs in
             if !inputs.lingers { savedReviewWork.refreshWaiting(inputs.saved.server) }
@@ -127,8 +132,10 @@ struct AppShell: View {
             }
         }
         // Owner override: a destination change selects; pushes and back navigation give a light impact.
-        .onChange(of: destination) { _, _ in Haptics.play(.selection) }
-        .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.play(.tap) } }
+        // One observer, because Settings and a notification change both at once.
+        .onChange(of: ShownPage(destination: destination, path: currentPath)) { old, new in
+            Haptics.play(old.destination != new.destination ? .selection : .tap)
+        }
         .onChange(of: store.baseURL) { _, _ in
             cardClose?.dropSwitch()
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
@@ -303,6 +310,11 @@ struct AppShell: View {
          store.connection, String(store.connectionSession)]
     }
 
+    private struct ShownPage: Equatable {
+        let destination: AppDestination
+        let path: [AppRoute]
+    }
+
     private struct WaitingInputs: Equatable {
         let saved: ReviewSavedWork.Key
         let lingers: Bool
@@ -346,8 +358,16 @@ struct AppShell: View {
 
     // MARK: Notifications
 
+    private var visibleConversationID: String? {
+        guard scenePhase != .background, !sidebar.shown, !store.contentCovered,
+              case .conversation(let owner, let id, let linked) = currentPath.last else { return nil }
+        if !linked, let current = store.currentConversationID(owner) { return current }
+        return id
+    }
+
     /// A Ticket opens on top of Review; Chief and a Manager open their own destination.
     private func openNotification() {
+        let conversation = notifications.pendingOpen?.conversationID
         guard let destination = notifications.consumeOpen(for: store.baseURL) else { return }
         cardClose?.dropSwitch()
         sidebar.reset()
@@ -356,9 +376,17 @@ struct AppShell: View {
             if ticketID == nil { reviewSession.showSummary() }
             paths[.review] = ticketID.map { [.ticket($0)] } ?? []
             showDestination(.review)
-        case .ticket(let id): paths[.review] = [.ticket(id)]; showDestination(.review)
-        case .orchestrator(let id): paths[.manager(id)] = []; showDestination(.manager(id))
-        case .chief: paths[.chief] = []; showDestination(.chief)
+        case .ticket(let id):
+            var path: [AppRoute] = [.ticket(id)]
+            if let conversation { path.append(.conversation(owner: .ticket(id), id: conversation)) }
+            paths[.review] = path
+            showDestination(.review)
+        case .orchestrator(let id):
+            paths[.manager(id)] = conversation.map { [.conversation(owner: .manager(id), id: $0)] } ?? []
+            showDestination(.manager(id))
+        case .chief:
+            paths[.chief] = conversation.map { [.conversation(owner: .chief, id: $0)] } ?? []
+            showDestination(.chief)
         }
     }
 }

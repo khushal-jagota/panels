@@ -68,7 +68,7 @@ afterEach(async () => {
   running = undefined;
 });
 function home() {
-  const f = setup();
+  const f = setup({ binds_session_cursor: true });
   running = f;
   const db = f.database;
   configure_conversation_start(db, { db_path: f.database_path, workspace_root: '/synthetic' });
@@ -154,6 +154,11 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     ),
   );
 
+  // This Manager moved, and its home still waits here for the new machine.
+  const moving_home = join(dirname(f.database_path), 'moving-homes', garden);
+  mkdirSync(moving_home, { recursive: true });
+  writeFileSync(join(moving_home, 'a'.repeat(64)), 'KEY=fictional');
+
   // The agreement holds while its facts hold. A recap and a turn that ends are not its facts.
   const agreed = preview();
   expect(agreed).toMatchObject({ title: 'Garden', open: 5, done: 0 });
@@ -180,7 +185,7 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
   expect(refused.json().error).toMatchObject({
     code: 'revision_conflict',
     message:
-      "The Manager's Tickets changed, so nothing was deleted. Check the new numbers and try again.",
+      "The Manager's Workers changed, so nothing was deleted. Check the new numbers and try again.",
   });
   expect(await f.core.is_running(workers[0]!)).toBe(true);
   await delete_ticket(
@@ -218,8 +223,7 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
   // Change things during the stops. The first Worker hangs, so its stop has no answer.
   const stop = f.core.force_stop.bind(f.core);
   const hangs = f.core.conversations.get(workers[0]!)!;
-  await f.core.take_local_backend_event(
-    hangs,
+  await f.core.take_backend_event(
     hangs.running_turn!.token,
     new BackgroundTaskStarted({ task_id: 'dig', task_description: 'Dig' }),
   );
@@ -281,6 +285,7 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     pending_proposal: { body: 'Plan.' },
   });
   expect(ids(db, 'managers')).toEqual([orchard]);
+  expect(existsSync(moving_home)).toBe(false);
   expect(existsSync(folder)).toBe(false);
   expect(answers).toEqual({
     restore: 'manager not found',
@@ -306,13 +311,15 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     }
   };
   const { token } = hangs.running_turn!;
-  await f.core.take_local_backend_event(hangs, token, new TurnEnded({ ending: 'completed' }));
+  await f.core.take_backend_event(token, new TurnEnded({ ending: 'completed' }));
   const task_ended = new BackgroundTaskEnded({ task_id: 'dig', task_status: 'completed' });
-  await f.core.take_local_backend_event(hangs, null, task_ended);
+  await f.core.take_backend_event(null, task_ended, {
+    conversation_id: hangs.record.conversation_id,
+  });
   answer_late_stop();
   machine_is_back();
   await restart;
-  await vi.waitFor(async () => expect(hangs.child).toBeNull());
+  await vi.waitFor(async () => expect(hangs.child === null).toBe(true));
   await f.core.wait_until_quiescent();
   await nothing_is_back(f.core);
   // The machine removes the folder of a deleted Ticket only when nothing of it runs.
@@ -380,7 +387,7 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
     builds.record.backend_key,
   ).capabilities.turns.wakesOnBackgroundCompletion = false;
   const event = (turn: TurnToken | null, value: BackendEventValue) =>
-    f.core.take_local_backend_event(builds, turn, value);
+    f.core.take_backend_event(turn, value, { conversation_id: builds.record.conversation_id });
   await event(builds.running_turn!.token, new TurnEnded({ ending: 'completed' }));
   await event(null, new BackgroundTaskStarted({ task_id: 'build', task_description: 'Build' }));
   await say(worker(beds), 'And then this.', 'queue');
@@ -492,7 +499,7 @@ test('a delete goes through whatever its Worker is doing', async () => {
   const end_turn = async (conversation_id: string) => {
     const state = agent(conversation_id);
     const ended = new TurnEnded({ ending: 'completed' });
-    await f.core.take_local_backend_event(state, state.running_turn!.token, ended);
+    await f.core.take_backend_event(state.running_turn!.token, ended);
   };
   const remove_ticket = (id: string) =>
     delete_ticket({ database: db, conversations: f.core, principal: OWNER, id }, null, time);
@@ -509,7 +516,7 @@ test('a delete goes through whatever its Worker is doing', async () => {
     state.record.backend_key,
   ).capabilities.turns.wakesOnBackgroundCompletion = false;
   const task = new BackgroundTaskStarted({ task_id: 'build', task_description: 'Build' });
-  await f.core.take_local_backend_event(state, state.running_turn!.token, task);
+  await f.core.take_backend_event(state.running_turn!.token, task);
   await end_turn(builds.conversation_id);
   await end_turn(steps.conversation_id);
   db.write((tx) =>
@@ -547,7 +554,7 @@ test('a delete goes through whatever its Worker is doing', async () => {
   });
   expect(await f.core.is_running(other.conversation_id)).toBe(true);
   await remove_ticket(steps.id);
-  await vi.waitFor(() => expect(agent(other.conversation_id).child).toBeNull());
+  await vi.waitFor(() => expect(agent(other.conversation_id).child === null).toBe(true));
   expect(ids(db, 'tickets')).toEqual([other.id]);
 
   // A step after the save fails. The Manager is gone, so its folder does not come back.

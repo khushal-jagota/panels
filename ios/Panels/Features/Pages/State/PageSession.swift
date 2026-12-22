@@ -82,7 +82,7 @@ import Observation
         let key = block["measure_id"].text
         if let editor = manualEditors[key] { return editor }
         let editor = PageManualEditor(measureID: key, cumulative: block["manual"]["model"].text == "cumulative_target", api: api, onWrite: { [resources] in
-            resources.invalidate { $0.contains("/page/readings") || $0.hasPrefix("/api/measures/") || $0 == PageResources.headlines.key }
+            resources.invalidate { $0.contains("/page/readings") || $0.hasPrefix("/api/measures/") }
         })
         manualEditors[key] = editor; return editor
     }
@@ -149,7 +149,7 @@ import Observation
     private func showSaved(_ next: HolderPage) async {
         if next.pageRevision >= revision { holderHandle.accept(next) }
         pendingPatch = nil; saveError = nil
-        resources.invalidate([PageResources.headlines.key, holderHandle.key, readingsHandle.key] + partHandles.map(\.key))
+        resources.invalidate([holderHandle.key, readingsHandle.key] + partHandles.map(\.key))
         // Read failure after acceptance must never become Retry save.
         await refresh()
     }

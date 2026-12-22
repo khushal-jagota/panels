@@ -16,7 +16,8 @@ import {
 import * as skills from '../skills/service.ts';
 import { stale_references } from '../skills/staleness.ts';
 import * as service from './service.ts';
-import { parse_avatar_choice, parse_colour, set_chief_avatar } from '../managers/avatars.ts';
+import { set_chief_avatar } from '../managers/avatars.ts';
+import { parse_avatar_choice, parse_colour } from '../managers/logic/avatar_choice.ts';
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const options = () => ({
@@ -67,10 +68,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       !('avatar' in request.body) ||
       Object.keys(request.body).some((key) => !['avatar', 'colour'].includes(key))
     )
-      throw new PlannerError(
-        'validation',
-        'Chief avatar requires an avatar and accepts an optional colour',
-      );
+      throw new PlannerError('validation', 'Set an avatar for The Boss. A color is optional.');
     const colour = 'colour' in request.body ? parse_colour(request.body.colour, true) : undefined;
     const avatar = parse_avatar_choice(request.body.avatar);
     return database.write((tx) => set_chief_avatar(tx, avatar, colour));

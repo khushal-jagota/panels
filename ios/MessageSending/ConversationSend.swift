@@ -92,24 +92,32 @@ struct ConversationDelivery: Decodable, Sendable {
     static let unconfirmedNote = "Delivery unconfirmed"
     /// The server dropped a message that was out of date. It writes no row for it.
     static func suppressedNote(_ reason: String?) -> String { "Not delivered · \(reason ?? "no longer applicable")" }
+    /// The words of `REFUSAL_SENTENCES` in web/src/lib/conversation/transcript.ts, for every refused
+    /// message: the chat, the share sheet, a Worker step and a recap request.
     static func refusalText(_ reason: String?) -> String {
         switch reason {
-        case "backend_did_not_start": "backend could not start"
-        case "model_resolution_failed": "model is unavailable"
-        case "session_did_not_load": "conversation could not load"
-        case "write_to_backend_failed": "backend could not receive the message"
-        case "no_such_conversation": "conversation is unavailable"
-        case "no_running_turn_to_steer_into": "no turn is running"
-        case "backend_cannot_steer", "running_turn_cannot_accept_steer", "message_cannot_be_steered": "try Queue instead"
-        case "running_turn_changed_before_steer": "the running turn changed"
-        case "backend_rejected_steer": "backend could not accept steering"
+        case "no_such_conversation": "there is no such conversation to send to"
+        case "model_resolution_failed": "the selected model is unavailable"
+        case "backend_rejected_prompt": "the provider rejected this prompt"
+        case "backend_did_not_start": "the backend did not start"
+        case "session_did_not_load": "the backend could not open the conversation"
+        case "write_to_backend_failed": "the backend did not receive it"
+        case "no_running_turn_to_steer_into": "there was no running turn to steer into"
+        case "backend_cannot_steer": "this backend cannot take a message during a turn"
+        case "running_turn_changed_before_steer": "the running turn changed before delivery"
+        case "running_turn_cannot_accept_steer": "the running turn cannot accept steering"
+        case "message_cannot_be_steered": "this message content cannot be steered"
+        case "backend_rejected_steer": "the backend did not accept the message during this turn"
+        case "command_cannot_join_running_turn": "a command cannot join a turn that is already running"
+        case "remote_steer_not_delivered": "the machine did not take this steer in time"
+        case "stopped_before_delivery": "it was stopped before the agent got it"
         case "refused_before_acceptance": "Regular Staff refused this message"
         case "recipient_unavailable": "the recipient no longer exists"
         case "machine_unavailable": "its machine can no longer join"
         case "conversation_save_failed": "the conversation could not save"
         case "home_restarted_before_acceptance": "Regular Staff restarted before it accepted this message"
         case "recipient_conversation_replaced": "the recipient's conversation was replaced"
-        default: reason?.replacingOccurrences(of: "_", with: " ") ?? "backend could not receive the message"
+        default: "the backend could not receive the message"
         }
     }
 }

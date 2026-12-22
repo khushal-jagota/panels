@@ -196,31 +196,12 @@ struct APIClient: MessageTransport {
         return (data, request.url!)
     }
 
-    func managers(offset: Int = 0, settled: Bool? = false) async throws -> ManagersResponse {
-        var query = [URLQueryItem(name: "detail", value: "summary"), .init(name: "limit", value: "30"), .init(name: "offset", value: String(offset))]
-        if let settled { query.append(.init(name: "settled", value: String(settled))) }
-        return try await get("/api/managers", query: query)
-    }
-    func tickets(offset: Int = 0, manager: Principal? = nil, filter: TicketFilter = .active) async throws -> TicketsResponse {
-        var query = [URLQueryItem(name: "detail", value: "summary"), .init(name: "limit", value: "30"), .init(name: "offset", value: String(offset))]
-        switch filter {
-        case .active: query.append(.init(name: "is_backlogged", value: "false"))
-        case .backlogged: query.append(.init(name: "is_backlogged", value: "true"))
-        case .done: query += [.init(name: "include_terminal", value: "true"), .init(name: "stage", value: "done")]
-        }
-        if let manager {
-            query.append(.init(name: "manager_kind", value: manager.kind))
-            if manager.kind == "manager" { query.append(.init(name: "manager_id", value: manager.id)) }
-        }
-        return try await get("/api/tickets", query: query)
-    }
     func ticket(_ id: String) async throws -> TicketDetail {
         let result: TicketRead = try await get("/api/tickets", query: [.init(name: "detail", value: "full"), .init(name: "id", value: id)])
         return result.detail
     }
     func ticketField(_ id: String, field: String) async throws -> TicketFieldBody { try await get("/api/tickets/\(id)/workspace/fields/\(field)") }
     func manager(_ id: String) async throws -> ManagerDetail { try await get("/api/managers/\(id)/workspace") }
-    func chief() async throws -> ChiefDetail { try await get("/api/workers/chief-of-staff/settings") }
     func chiefConversation() async throws -> ConversationReference { try await get("/api/chief/conversation") }
     func artifacts(owner: ArtifactOwner, directory: String = "", offset: Int = 0) async throws -> ArtifactPage {
         try await get("/api/artifact-catalog/\(owner.kind.rawValue)/\(owner.id)", query: [.init(name: "directory", value: directory), .init(name: "offset", value: String(offset))])

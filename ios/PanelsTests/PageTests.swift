@@ -54,6 +54,17 @@ import UIKit
         let block = try json(#"{"format":{"prefix":"Q4 ","suffix":" hours2"}}"#)
         XCTAssertEqual(PageChartPresentation.format(PageChartPresentation.manualDisplayBlock(block, value: 1000.25), 1000.25), "Q4 1,000.25 hours2")
     }
+    func testAChartWithoutNamedDecimalsShowsTheValueAsWritten() throws {
+        let block = try json(#"{"kind":"line","format":{"prefix":"$"},"unit":"h"}"#)
+        XCTAssertEqual([0.4, 2, 1234.5, 9_007_199_254_740_991, 0.1 + 0.2].map { PageChartPresentation.format(block, $0) },
+                       ["$0.4 h", "$2 h", "$1,234.5 h", "$9,007,199,254,740,991 h", "$0.3 h"])
+        XCTAssertEqual(PageChartPresentation.axisTick(block, 0.4), "$0.4 h")
+        XCTAssertEqual(PageChartPresentation.format(block, 10.0 / 3), "$3.33 h", "A computed value")
+        XCTAssertEqual([40, 0.4].map { PageChartPresentation.format(block, 18.3726491824517, precisionOf: $0) }, ["$18 h", "$18.4 h"], "A step of a count")
+        let named = try json(#"{"kind":"line","format":{"decimals":1}}"#)
+        XCTAssertEqual([0.44, 2].map { PageChartPresentation.format(named, $0) }, ["0.4", "2.0"])
+        XCTAssertEqual(PageChartPresentation.format(try json(#"{"format":{"decimals":0}}"#), 0.4), "0")
+    }
     func testServerCalendarAndRecursiveChecklistProjectionKeepTheSavedDocument() throws {
         let original = try page()
         let headline = try XCTUnwrap(PageHeadline(original))
@@ -268,19 +279,6 @@ import UIKit
         editor.accept(old)
         XCTAssertEqual(editor.state?.writeRevision, 2)
     }
-    func testHeadlinesDecodeOneTagPerHolder() throws {
-        let wire = #"{"headlines":[{"holder_kind":"chief","holder_id":null,"block":{"type":"checklist","id":"chosen","items":[]},"deadline":"2026-11-04","status":"attention","completed":false,"page_revision":4},{"holder_kind":"manager","holder_id":"m","block":{"type":"chart","id":"words","kind":"line","placement":"primary"},"deadline":null,"status":"neutral","completed":false,"page_revision":2}],"status_date":"2026-11-04","next_refresh_at":1793836800}"#
-        let response = try APIClient.decoder().decode(HeadlinesResponse.self, from: Data(wire.utf8))
-        XCTAssertEqual(response.statusDate, "2026-11-04")
-        XCTAssertEqual(response.headlines.map(\.holder), [PageHolder.chief, .manager("m")])
-        XCTAssertEqual(response.headlines[0].block.id, "chosen")
-        XCTAssertEqual(response.headlines[0].block["items"], .array([]))
-        XCTAssertEqual(response.headlines[1].block["placement"].text, "primary")
-        XCTAssertEqual(response.headlines[1].pageRevision, 2)
-        XCTAssertEqual(PageHolder.manager("m").conversationOwner, .manager("m"))
-        XCTAssertEqual(PageHolder.chief.conversationOwner, .chief)
-    }
-
     func testHolderPageEditsUseHolderRevisionAndPreserveTheDocument() async throws {
         PageProtocol.state.reset(try page())
         let session = PageSession.holder(.manager("holder-test"), api: client())

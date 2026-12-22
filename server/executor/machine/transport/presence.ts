@@ -90,7 +90,6 @@ export class MachinePresence {
   lease_accepted_at_mac_ms: number | null = null;
   last_lease_failure: string | null = null;
   refusal: ExecutorRefusal | null = null;
-  going_to_sleep = false;
   private accepted_lease = false;
   /**
    * Time in contact with the home. Two accepted leases close together prove the time between
@@ -141,7 +140,8 @@ export class MachinePresence {
       last_lease_failure: this.last_lease_failure,
       refusal: this.refusal,
       admission_stopped,
-      going_to_sleep: this.going_to_sleep,
+      // Installed readers of this status require the field.
+      going_to_sleep: false,
       ...(this.outbox_delivery ? { outbox_delivery: this.outbox_delivery() } : {}),
     };
   }
@@ -160,10 +160,11 @@ export interface MachineLeaseOptions {
     readonly cleanup_uncertainties: readonly WorkerCleanupUncertainty[];
     readonly legacy_cleanup_notice: string | null;
     working_turns(): readonly WorkingTurn[];
-    refresh_worker_cleanup(): Promise<void>;
+    refresh_worker_cleanup(): Promise<unknown>;
     cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
     seal(): void;
   };
+  readonly deleted_manager_folders: { cleanup(signal: AbortSignal): Promise<void> };
   readonly updates: { offer(update: MacUpdateCheck): void };
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
@@ -222,17 +223,19 @@ export class MachineLeaseLoop {
       waiting_conversations_truncated: waiting.length > MAX_LEASE_WAITING_CONVERSATIONS,
       working_turns: [...runner.working_turns()],
       admission_stopped: runner.admission_stopped,
-      going_to_sleep: presence.going_to_sleep,
       cleanup_uncertainties: [...runner.cleanup_uncertainties],
       legacy_cleanup_notice: runner.legacy_cleanup_notice,
       driver_kinds: [...this.options.driver_kinds],
       backend_controls: true,
       backend_installs: true,
       recorded_usage: true,
+      github: true,
       ticket_previews: true,
       command_runs: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
+      brings_ticket_files: true,
+      brings_homes: true,
       ...(this.options.simulators
         ? { simulator_public_key: this.options.simulators.public_key }
         : {}),
@@ -317,9 +320,18 @@ export class MachineLeaseLoop {
       },
     );
     try {
-      resolve(this.cleanup_workspaces());
+      resolve(this.cleanup_manager_folders().then(() => this.cleanup_workspaces()));
     } catch (error) {
       reject(error);
+    }
+  }
+  private async cleanup_manager_folders(): Promise<void> {
+    const signal = this.cancellation.signal;
+    try {
+      await this.options.deleted_manager_folders.cleanup(signal);
+    } catch (error) {
+      if (!(signal.aborted && is_shutdown_business_cancellation(error)))
+        this.options.warn(`Manager folder cleanup failed: ${failure_detail(error)}`);
     }
   }
   private async cleanup_workspaces(): Promise<void> {

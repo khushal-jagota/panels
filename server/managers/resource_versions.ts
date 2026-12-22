@@ -1,3 +1,4 @@
+import { manager_agent_key } from './supervisors.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import type { FastifyRequest } from 'fastify';
@@ -35,7 +36,7 @@ export class ManagerDocumentResources implements ResourceProvider {
       const row = sql.get<{ page_revision: number }>(
         'SELECT page_revision FROM chief_page WHERE singleton=1',
       );
-      if (!row) throw new Error('Chief page singleton is missing');
+      if (!row) throw new Error('The Boss page singleton is missing');
       return { revision: String(row.page_revision), read: () => read_page(sql, null) };
     }
     const readings = /^\/api\/(?:chief|managers\/([^/?]+))\/page\/readings(?:\?(.*))?$/.exec(key),
@@ -63,7 +64,7 @@ export class ManagerDocumentResources implements ResourceProvider {
       revision:
         revision(sql, 'workspace-manager', id) +
         ':' +
-        chosen_agent_machine_id(sql, `manager_${id}`),
+        chosen_agent_machine_id(sql, manager_agent_key(id)),
       read: () => manager_workspace_document(sql, id),
     };
   }

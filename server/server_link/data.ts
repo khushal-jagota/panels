@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import type { ServerLocation } from './contracts.ts';
-import { parse_server_location, validate_server_address } from './logic.ts';
+import { parse_server_location } from './logic.ts';
 
 export function read_server_location(sql: ReadSql): ServerLocation | null {
   const row = sql.get<ServerLocation>(
@@ -34,25 +34,4 @@ export function read_persisted_server_location(path: string): ServerLocation | n
   } finally {
     reader.close();
   }
-}
-export async function set_server_address(
-  database: Database,
-  value: string,
-  probe: (origin: string) => Promise<unknown>,
-): Promise<ServerLocation> {
-  const address = validate_server_address(value);
-  const answer = parse_server_location(await probe(address));
-  return database.write((tx) => {
-    const current = read_server_location(tx);
-    if (!current) throw new Error('The server identity is not initialized.');
-    if (
-      answer.server_id !== current.server_id ||
-      answer.move_number !== current.move_number ||
-      answer.state !== 'active' ||
-      current.state !== 'active'
-    )
-      throw new Error('The address does not answer for the current active server.');
-    tx.run('UPDATE server_link SET server_url=? WHERE singleton=1', [address]);
-    return { ...current, server_url: address };
-  });
 }

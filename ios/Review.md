@@ -31,7 +31,10 @@ no longer holds:
   its skip ends with the app;
 - a proposal that moved to another reviewer while on screen. It stays as a notice
   that says who reviews it now, its actions are off, and Skip or the swipe moves on.
-  A move the owner makes from the card's own Reviewer sheet takes the card away.
+  A move gives the proposal a new number, so the phone knows it by Ticket, field and filing time.
+  A move the owner makes from the card's own Reviewer sheet takes the card away;
+- a proposal that the queue dropped while the live view still shows it with the owner. The card
+  waits for that view, which says if it moved, was decided, or is blocked or in the backlog.
 
 A card handled here stays hidden until its saved work or the server queue hides it, so it
 never shows again before then; a refusal brings it back. A saved mark read or reply hides a
@@ -53,12 +56,20 @@ cards that were skipped when the pass began.
   switching between Review new and Review skipped is synchronous with no tail-window reads or hold
   timers.
 - **Offline buffer.** The phone persists only skips that have not reached `POST /api/review-skips`
-  yet, keyed per server installation. An offline skip hides its exact card mark across relaunches
-  and flushes when the connection recovers; a 4xx-refused skip is dropped. Once accepted, the
-  unsent entry clears and `/api/review/queue` refreshes. Unsent skips untouched for 30 days are
-  removed.
-- **Installations.** When the server's installation changes during a run, Review returns
-  to its summary and starts over with that installation's pending skips.
+  yet, under the server address and the queue's `scope`, the server's lasting name. An offline skip
+  hides its exact card mark across relaunches and server restarts, and flushes when the connection
+  recovers. Once accepted, the unsent entry clears and `/api/review/queue` refreshes. Only a 400
+  from the server that names one skip by its place in the batch ends that skip, and the others go
+  again. An ended sign-in, the answer of a proxy or a server error keeps every skip. Unsent skips
+  untouched for 30 days are removed.
+- **Older names.** A home without `scope` keeps its skips under `installation_id`, which is new at
+  each start. When `scope` arrives, every skip under an old name of that address moves to it. An
+  old record goes only after the skips are saved under `scope`. If a home steps back to a release
+  without `scope`, the skips under `scope` wait on the phone until it sends `scope` again.
+- **Another server.** When another `scope` or another address answers during a run, Review returns
+  to its summary and starts over with that server's pending skips. A restart with the same `scope`
+  keeps the pass open, and so does the first `scope` of a home. Without `scope`, a new
+  `installation_id` counts as another server.
 - **Counts.** Each card counts as skipped when the server marked it `skipped` or an unsent local
   skip still covers its mark. A card skipped in this pass that gains a newer part counts as new,
   though the active pass still hides it.
@@ -144,6 +155,7 @@ longer than that waits for the connection, as does a card whose ask is larger th
 ### Proposal card
 
 The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
+The Reviewer button and Reviewer sheets show a face beside User, Manager and The Boss when the line fits, and omit faces at accessibility text sizes.
 The Reviewer opens a sheet that moves this review: a choice between User and The Boss or the Manager,
 and an optional note for them. The keyboard stays closed until a press on the note. Save sends the move
 and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
@@ -214,11 +226,11 @@ the phone read. A saved revision command without a receipt fails after Update. T
 phone keeps its note and requires a new review.
 
 The microphone records AAC locally after permission, then calls the existing
-conversation voice-transcription endpoint. Words append to the note. The recording
-is saved on disk first, and the outbox transcribes it, including after reconnect or
-relaunch. Meanwhile the note reads `saved`; it reads `transcribing`, with a spinner,
-only while the request is in flight. A failed transcription keeps the audio and
-offers Retry. Explicit discard removes it.
+conversation voice-transcription endpoint. Words join the note with one space. The
+recording is saved on disk first, and the outbox transcribes it, including after
+reconnect or relaunch. Meanwhile the note reads `saved`; it reads `transcribing`,
+with a spinner, only while the request is in flight. A failed transcription keeps
+the audio and offers Retry. Explicit discard removes it.
 
 ### Message card
 
@@ -260,6 +272,8 @@ shows what the agent wants to do and offers only its own choices. A question can
 take one choice or several. Each question that accepts other answers has a composer
 for words and files. In a single-choice question, typing replaces the selection.
 Send answer submits all questions together.
+If the server marks the question with `can_decline`, Decline refuses it and the agent goes on.
+It asks first when the answer has words, a choice or a file.
 
 The outbox saves the answer before the Review card leaves. The matching request
 stays hidden while the answer waits, even after a relaunch. A refusal brings the
@@ -302,9 +316,10 @@ Simulator.
   reviewer-move notice; and refusal cards built from each proposal's latest saved decision.
 - `ReviewSkipsTests` checks the unsent offline skip buffer and session: a pending skip ends
   when its card gains a newer part, wire round-tripping with underscore conversation IDs,
-  offline persistence across relaunch, flushing when online, dropping on 4xx refusal,
+  offline persistence across relaunch, the take-over by `scope`, flushing when online,
+  ending only a skip that the server names,
   fail-closed behavior when `available` is false, new-before-skipped entry, and state reset
-  on installation change.
+  when another server answers but not on a restart.
 - `NavigationViewTests` checks navigation frame application, Ticket/Manager workspace
   presentation, `/api/review/queue` decoding (preserving underscore conversation keys in
   `skip_mark`, decoding `user_input` and `credential_request` `pending_ask`, fail-closed

@@ -47,11 +47,18 @@ def event_checks():
     return selection(event["pull_request"]["body"])
 
 
+def jobs(checks):
+    """The workflow jobs behind the selected checks. Older machines need one job for each system."""
+    return {job for check in checks
+            for job in (COMPATIBILITY if check == "machine-compatibility" else [check])}
+
+
 def gate(checks, results):
     outcomes = {job: item["result"] for job, item in results.items()}
     outcomes["mac-signature"] = results["mac"]["outputs"].get("signature_result")
-    expected = {job: "success" if job in REQUIRED or job in checks else "skipped"
-                for job in REQUIRED | OPTIONAL}
+    selected = REQUIRED | jobs(checks)
+    expected = {job: "success" if job in selected else "skipped"
+                for job in REQUIRED | jobs(OPTIONAL)}
     if outcomes != expected:
         raise ValueError(f"Release checks differ: expected {expected}, got {outcomes}")
 

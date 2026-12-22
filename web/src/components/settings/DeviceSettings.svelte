@@ -5,23 +5,23 @@
 
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { shownReadError } from "../../lib/connectionSign";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJsonAndWaitForScreen } from "../../lib/mutate";
   import { settingsHref } from "../../lib/settings/address";
   import { deviceText } from "../../lib/settings/statusText";
+  import { errorMessage } from "../../lib/ui";
   import { onDeviceClock } from "../../lib/serverClock";
   import type { DeviceView } from "../../../../server/devices/contracts";
   import MachineSymbol from "../machines/MachineSymbol.svelte";
   import Button from "../Button.svelte";
-  import ErrorLine from "../ErrorLine.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
 
   /* Devices: the home, which is not removable, then each app that reached it. A row shows the
-     name, kind and last use, and opens the device page: Added, Last used, then Remove and its
-     confirm. The removed app erases itself when it next reaches the home. */
+     name, kind and last use, and opens the device page: its facts, then the Remove row, which
+     always says what Remove does and asks once more in its buttons. The removed app erases itself when it next reaches the home. */
   let { detail = null }: { detail?: string | null } = $props();
   const devices = createQuery(() => queries.devices());
   let confirming = $state(false);
@@ -65,70 +65,62 @@
 
 {#if detail === null}
   <SettingsPage title="Devices">
-    {#if devices.isPending}
-      <span class="skeleton-status" role="status">Loading devices…</span>
-    {:else if devices.isError && shownReadError(devices.error, devices.data !== undefined)}
-      <div class="device-load-error"><ErrorLine error={devices.error} /><Button onclick={() => devices.refetch()}>Retry</Button></div>
-    {:else if devices.data}
-      <SettingsSection title="Your Regular Staff" first>
-        <SettingsRow label={devices.data.home.name} description="Your Regular Staff lives here" rowId="devices:home">
-          {#snippet lead()}<span class="device-mark"><MachineSymbol icon={devices.data.home.icon} /></span>{/snippet}
-        </SettingsRow>
-      </SettingsSection>
-      <SettingsSection title="Devices">
-        {#if removedName}<p class="device-removed" role="status">{removedName} removed</p>{/if}
-        {#each devices.data.devices as device (key(device))}
-          {@const row = text(device)}
-          <SettingsRow label={row.title} description={row.description} href={settingsHref("devices", key(device))} rowId={`devices:${key(device)}`}>
-            {#snippet lead()}<span class="device-mark">{@render glyph(device.kind)}</span>{/snippet}
+    <SettingsRead error={devices.error} hasData={devices.data !== undefined} onRetry={() => devices.refetch()} loadingText="Loading devices…">
+      {#if devices.data}
+        <SettingsSection title="Your Regular Staff" first>
+          <SettingsRow label={devices.data.home.name} description="Your Regular Staff lives here" rowId="devices:home">
+            {#snippet lead()}<MachineSymbol icon={devices.data.home.icon} />{/snippet}
           </SettingsRow>
-        {/each}
-      </SettingsSection>
-    {/if}
+        </SettingsSection>
+        {#if devices.data.devices.length > 0 || removedName}
+        <SettingsSection title="Devices">
+          {#snippet aside()}<span role="status">{removedName ? `${removedName} removed` : ""}</span>{/snippet}
+          {#each devices.data.devices as device (key(device))}
+            {@const row = text(device)}
+            <SettingsRow label={row.title} description={row.description} href={settingsHref("devices", key(device))} rowId={`devices:${key(device)}`}>
+              {#snippet lead()}{@render glyph(device.kind)}{/snippet}
+            </SettingsRow>
+          {/each}
+        </SettingsSection>
+        {/if}
+      {/if}
+    </SettingsRead>
   </SettingsPage>
 {:else}
   {@const page = shown ? text(shown) : null}
   <SettingsPage title={page?.title ?? "Device"} parent={{ label: "Devices", href: settingsHref("devices") }}>
-    {#if devices.isPending}
-      <span class="skeleton-status" role="status">Loading device…</span>
-    {:else if devices.isError && shownReadError(devices.error, devices.data !== undefined)}
-      <div class="device-load-error"><ErrorLine error={devices.error} /><Button onclick={() => devices.refetch()}>Retry</Button></div>
-    {:else if shown && page}
-      <SettingsSection title={page.kind} first>
-        <SettingsRow label="Added" description={page.added} rowId="device:added" />
-        <SettingsRow label="Last used" description={page.lastUsed} rowId="device:last-used" />
-      </SettingsSection>
-      <SettingsSection title="Remove">
-        {#if shown.this_device}
-          <p class="device-note">This is the device you are using. To remove it, open Settings, Devices on another device.</p>
-        {:else if !confirming}
-          <div class="device-actions"><Button variant="secondary" class="device-remove" onclick={() => { confirming = true; error = null; }}>Remove…</Button></div>
-        {:else}
-          <div class="device-confirm" role="group" aria-label={`Remove ${page.title}`}>
-            <p>{page.title} will no longer reach your Regular Staff. When it next connects, it erases what it kept and returns to its start. If you find it, you can add it again.</p>
-            {#if error}<ErrorLine {error} />{/if}
-            <div class="device-actions">
-              <Button variant="secondary" class="device-remove" disabled={removing} onclick={() => void remove(shown, page.title)}>{removing ? "Removing…" : "Remove from Regular Staff"}</Button>
-              <Button variant="ghost" disabled={removing} onclick={() => confirming = false}>Cancel</Button>
-            </div>
-          </div>
-        {/if}
-      </SettingsSection>
-    {:else}
-      <p class="device-note">This device is not on the Devices list. It may have been removed.</p>
-    {/if}
+    <SettingsRead error={devices.error} hasData={devices.data !== undefined} onRetry={() => devices.refetch()} loadingText="Loading device…">
+      {#if shown && page}
+        <SettingsSection first>
+          <SettingsRow label="Kind" value={{ text: page.kind }} rowId="device:kind" />
+          <SettingsRow label="Added" value={{ text: page.added }} rowId="device:added" />
+          <SettingsRow label="Last used" value={{ text: page.lastUsed }} rowId="device:last-used" />
+        </SettingsSection>
+        <SettingsSection>
+          {#if shown.this_device}
+            <SettingsRow label="Remove" description="This is the device you are using. To remove it, open Settings, Devices on another device." rowId="device:remove" />
+          {:else}
+            <SettingsRow label="Remove" rowId="device:remove" stack={confirming} error={error ? errorMessage(error) : null}
+              description={`${page.title} will no longer reach your Regular Staff. When it next connects, it erases what it kept and returns to its start. If you find it, you can add it again.`}>
+              {#snippet control()}
+                {#if confirming}
+                  <!-- This button comes up under the pointer, so the second click of a double click on "Remove…" does nothing. -->
+                  <Button variant="ghost" disabled={removing} onclick={() => { confirming = false; error = null; }}>Cancel</Button>
+                  <Button class="device-remove" disabled={removing} onclick={event => { if (event.detail <= 1) void remove(shown, page.title); }}>{removing ? "Removing…" : "Remove from Regular Staff"}</Button>
+                {:else}
+                  <Button class="device-remove" onclick={() => { confirming = true; error = null; }}>Remove…</Button>
+                {/if}
+              {/snippet}
+            </SettingsRow>
+          {/if}
+        </SettingsSection>
+      {:else}
+        <SettingsSection first><p class="settings-none">This device is not on the Devices list. It may have been removed.</p></SettingsSection>
+      {/if}
+    </SettingsRead>
   </SettingsPage>
 {/if}
 
 <style>
-  .device-mark { flex:none; display:grid; place-items:center; width:var(--space-5); color:var(--tone-secondary); }
-  .device-mark :global(svg) { width:18px; height:18px; }
-  .device-load-error { display:flex; align-items:center; gap:var(--space-3); }
-  .device-removed { margin:var(--space-3) 0 0; color:var(--tone-secondary); font-size:var(--type-small); }
-  .device-confirm { display:grid; gap:var(--space-3); max-width:460px; padding:var(--space-3) 0 var(--space-4); }
-  .device-confirm p { margin:0; color:var(--tone-secondary); }
-  .device-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); padding-top:var(--space-3); }
-  .device-confirm .device-actions { padding-top:0; }
-  .device-note { margin:var(--space-3) 0 0; max-width:460px; color:var(--tone-secondary); }
-  .device-actions :global(.device-remove) { color:var(--accent-error); }
+  :global(.button.device-remove:not(:disabled)) { color:var(--accent-error); }
 </style>

@@ -84,8 +84,12 @@ struct AgentAskForm: View {
     var refusal: String? = nil
     var review = false
     var textLimit: CGFloat = 180
+    /// The chat box records, or turns speech into text.
+    var recording = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var textHeight: CGFloat = 48
+    @State private var recordingQuestions: Set<String> = []
+    @State private var declining: ReviewAskState.UserInput?
     let current: () -> Bool
     let reload: () async -> Void
     let resolved: () -> Void
@@ -112,7 +116,7 @@ struct AgentAskForm: View {
                 }
 
                 if decision.deliveryUncertain {
-                    Text("Delivery is uncertain. Retry checks the receipt before sending the same answer.")
+                    Text("Delivery is uncertain. Retry checks the receipt before sending the same \(decision.savedDecline ? "decline" : "answer").")
                     Button(decision.retryTitle) {
                         guard current() else { return }
                         Task { await decision.retry(api: store.client) }
@@ -124,6 +128,7 @@ struct AgentAskForm: View {
                 } else if let input = decision.userInput {
                     if review {
                         ForEach(input.questions, id: \.questionId) { question in questionView(question) }
+                        if decision.canDecline { declineButton(input) }
                     } else if input.questions.indices.contains(decision.chatQuestionIndex) {
                         if input.questions.count > 1 {
                             Picker("Question", selection: $decision.chatQuestionIndex) {
@@ -135,12 +140,18 @@ struct AgentAskForm: View {
                         }
                         let question = input.questions[decision.chatQuestionIndex]
                         requestText { questionView(question) }.id(question.questionId)
+                        filesNote(question)
                         // A listed choice can complete the answer without a draft in the box.
-                        if !question.takesWords {
-                            Button("Send answer", action: sendAnswer)
-                                .buttonStyle(ReviewButtonStyle(primary: true))
-                                .disabled(!decision.complete)
-                                .accessibilityIdentifier("chat.ask.send")
+                        if decision.canDecline || !question.takesWords {
+                            ReviewButtonRow {
+                                if decision.canDecline { declineButton(input) }
+                                if !question.takesWords {
+                                    Button("Send answer", action: sendAnswer)
+                                        .buttonStyle(ReviewButtonStyle(primary: true))
+                                        .disabled(!decision.complete)
+                                        .accessibilityIdentifier("chat.ask.send")
+                                }
+                            }
                         }
                     }
                 }
@@ -168,6 +179,41 @@ struct AgentAskForm: View {
         .padding(.bottom, review ? 0 : 6)
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
             decision.refreshOperation()
+        }
+        .onChange(of: decision.userInput) { _, _ in declining = nil }
+        .onChange(of: decision.available) { _, available in if !available { declining = nil } }
+    }
+
+    private func declineButton(_ input: ReviewAskState.UserInput) -> some View {
+        Button("Decline") {
+            guard decision.declineLosesAnswer else { decline(input); return }
+            Haptics.play(.tap)
+            declining = input
+        }
+        .buttonStyle(ReviewButtonStyle())
+        .disabled(!decision.declineReady || recording || !recordingQuestions.isEmpty)
+        .accessibilityIdentifier(review ? "review.ask.decline" : "chat.ask.decline")
+        .alert("Decline this question?", isPresented: Binding(get: { declining == input }, set: { if !$0 { declining = nil } })) {
+            Button("Decline", role: .destructive) { decline(input) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The staff member goes on without your answer. What you entered is deleted.")
+        }
+    }
+
+    private func decline(_ input: ReviewAskState.UserInput) {
+        guard current() else { return }
+        let shown = decision.error
+        if decision.decline(input, api: store.client) { resolved() }
+        else { Haptics.playError(shown: shown, now: decision.error) }
+    }
+
+    @ViewBuilder private func filesNote(_ question: ReviewAskState.Question) -> some View {
+        if decision.filesRefused(for: question) {
+            Text("This question takes words only. Remove the attached files to answer it.")
+                .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("ask.files.refused")
         }
     }
 
@@ -275,9 +321,15 @@ struct AgentAskForm: View {
             if review, let editor = decision.editors[question.questionId], let owner = decision.owner {
                 ConversationComposer(model: editor, owner: owner, reviewReply: true,
                                      placeholder: question.options.isEmpty ? "Type your answer…" : "Or answer in your own words…",
-                                     sendReply: sendAnswer, replySendDisabled: !decision.complete, answeringQuestion: true)
+                                     sendReply: sendAnswer, replySendDisabled: !decision.complete,
+                                     onCaptureChanged: { capturing in
+                                         if capturing { recordingQuestions.insert(question.questionId) }
+                                         else { recordingQuestions.remove(question.questionId) }
+                                     }, answeringQuestion: true)
+                    .onDisappear { recordingQuestions.remove(question.questionId) }
                     .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
                     .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
+                filesNote(question)
             } else if review {
                 Text(question.multiSelect ? "Choose one or more listed answers." : "Choose one listed answer.")
                     .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)

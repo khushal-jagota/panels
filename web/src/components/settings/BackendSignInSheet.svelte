@@ -14,7 +14,7 @@
   import { onDestroy } from "svelte";
   import Button from "../Button.svelte";
   import BackendSignInBlock from "../conversation/BackendSignInBlock.svelte";
-  import { openDialog, closeDialog, POP_AWAY } from "../../lib/motion/presence";
+  import SettingsSheet from "./SettingsSheet.svelte";
   import { replacingScreens } from "../../lib/updates/handoff";
   import { signInIsPending } from "../../lib/conversation/backendSignIn";
   import {
@@ -28,8 +28,7 @@
   import type { ConversationBackendKey } from "../../lib/conversation/wire";
 
   let { ports }: { ports: SheetPorts } = $props();
-  const heading = $props.id();
-  let dialog: HTMLDialogElement;
+  let frame: SettingsSheet;
   let backend = $state<{ key: ConversationBackendKey; label: string } | null>(null);
   let action = $state<SheetAction>("sign_in");
   let choices = $state<SheetChoice[]>([]);
@@ -43,14 +42,14 @@
   /** `tick` names the machines ticked at first. Without it, every available machine is. */
   export function open(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction, nextChoices: SheetChoice[],
     tick?: ReadonlySet<string>): void {
-    if (dialog.open) return;
+    if (frame.isOpen()) return;
     show(next, nextAction);
     offer(nextChoices, tick);
   }
 
   /** Opens at once for a sign-in whose machine is not read yet, and says what the read finds. */
   export function openAfterReading(next: { key: ConversationBackendKey; label: string }, read: (again: boolean) => Promise<SheetReading>): void {
-    if (dialog.open) return;
+    if (frame.isOpen()) return;
     show(next, "sign_in");
     void readFirst(read, false);
   }
@@ -70,7 +69,7 @@
     backend = next;
     action = nextAction;
     progress = null;
-    openDialog(dialog, { away: POP_AWAY });
+    frame.open();
   }
 
   function offer(nextChoices: SheetChoice[], tick?: ReadonlySet<string>): void {
@@ -80,7 +79,7 @@
       [choice.machineId, choice.available && (tick === undefined || tick.has(choice.machineId))]));
   }
 
-  function start(): void {
+  export function start(): void {
     run(choices.filter(choice => ticked[choice.machineId])
       .map(({ machineId, name, snapshot }) => ({ machineId, name, install: !snapshot.installed })));
   }
@@ -116,7 +115,7 @@
 
   function close(): void {
     stop();
-    void closeDialog(dialog, { away: POP_AWAY });
+    void frame.close();
   }
 
   const title = $derived(backend === null ? "" : action === "sign_in" ? `Sign in to ${backend.label}`
@@ -137,19 +136,17 @@
 <svelte:window onpagehide={pageHides} onfocus={cameBack} />
 <svelte:document onvisibilitychange={() => { if (document.visibilityState === "visible") cameBack(); }} />
 
-<dialog bind:this={dialog} aria-labelledby={heading} oncancel={event => { event.preventDefault(); close(); }}
-  onclose={event => { if (!event.currentTarget.open) stop(); }} data-backend-sign-in-sheet>
-  <h2 id={heading}>{title}</h2>
+<SettingsSheet bind:this={frame} {title} onCancel={close} onClosed={stop} data-backend-sign-in-sheet>
   {#if reading !== null}
     {#if reading.problem === null}
       <p role="status">Checking the machine…</p>
     {:else}
       <p role="alert" data-backend-sign-in-problem>{reading.problem}</p>
     {/if}
-    <footer>
-      <Button onclick={close}>{reading.problem === null ? "Cancel" : "Close"}</Button>
+    <div class="settings-actions">
+      <Button variant="ghost" onclick={close}>{reading.problem === null ? "Cancel" : "Close"}</Button>
       {#if reading.tryAgain}<Button variant="primary" onclick={reading.tryAgain} data-backend-sign-in-try-again>Try again</Button>{/if}
-    </footer>
+    </div>
   {:else if progress === null}
     <p>
       {action === "sign_out" ? "Signs out on each ticked machine."
@@ -160,20 +157,20 @@
     <ul class="machines">
       {#each choices as choice (choice.machineId)}
         <li>
-          <label>
+          <label class="sign-in-machine" class:dim={!choice.available}>
             <input type="checkbox" bind:checked={ticked[choice.machineId]} disabled={!choice.available}
               data-backend-sign-in-machine={choice.machineId} />
             <span>{choice.name}</span>
-            {#if !choice.available}<span class="note">away</span>
-            {:else if !choice.snapshot.installed}<span class="note">not installed</span>{/if}
+            {#if !choice.available}<small>away</small>
+            {:else if !choice.snapshot.installed}<small>not installed</small>{/if}
           </label>
         </li>
       {/each}
     </ul>
-    <footer>
-      <Button onclick={close}>Cancel</Button>
+    <div class="settings-actions">
+      <Button variant="ghost" onclick={close}>Cancel</Button>
       <Button variant="primary" disabled={!anyTicked} onclick={start} data-backend-sign-in-sheet-start>Start</Button>
-    </footer>
+    </div>
   {:else}
     <ol class="steps">
       {#each progress.steps as step, index (step.machineId)}
@@ -192,7 +189,7 @@
         </li>
       {/each}
     </ol>
-    <footer>
+    <div class="settings-actions">
       <Button variant={progress.finished && notInstalled.length === 0 ? "primary" : "secondary"} onclick={close} data-backend-sign-in-sheet-close>
         {progress.finished && notInstalled.length === 0 ? "Done" : "Close"}
       </Button>
@@ -200,23 +197,24 @@
         <Button variant="primary" onclick={() => run(notInstalled.map(({ machineId, name }) => ({ machineId, name, install: true })))}
           data-backend-install-again>Try again</Button>
       {/if}
-    </footer>
+    </div>
   {/if}
-</dialog>
+</SettingsSheet>
 
 <style>
-  dialog { width:min(var(--desktop-dialog-width), calc(100% - var(--space-5))); max-height:calc(100% - var(--space-5)); margin:auto; overflow:auto; overflow-wrap:anywhere; padding:var(--space-5); border:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-lg); background:var(--surface-2); color:var(--tone-primary); box-shadow:var(--shadow-float); font-size:var(--type-row); }
-  dialog::backdrop { background:var(--scrim); }
-  h2 { font-size:var(--type-row); font-weight:var(--weight-title); color:var(--tone-strong); margin:0; }
-  p { color:var(--tone-secondary); margin:var(--space-3) 0 0; }
-  .machines, .steps { list-style:none; margin:var(--space-3) 0 0; padding:0; display:grid; gap:var(--space-2); }
-  .machines label { display:flex; align-items:center; gap:var(--space-2); cursor:pointer; }
-  .machines input { accent-color:var(--tone-strong); width:16px; height:16px; margin:0; }
-  .note { font-size:var(--type-small); color:var(--tone-tertiary); }
-  .step { display:grid; gap:var(--space-1); padding:var(--space-2) 0; border-top:var(--border-hairline) solid var(--border-color); }
-  .step:first-child { border-top:none; }
-  .step-name { font-weight:var(--weight-title); color:var(--tone-strong); }
-  .step-line { font-size:var(--type-small); color:var(--tone-tertiary); }
+  .machines, .steps { list-style:none; margin:0; padding:0; display:grid; }
+  .machines { margin:0 -10px; }
+  .machines label { display:flex; align-items:center; gap:var(--space-3); min-height:36px; padding:var(--space-1) 10px; border-radius:var(--radius-md); font-size:var(--type-body); cursor:pointer; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .machines label:not(.dim):hover { background:var(--state-step); } }
+  .machines label.dim { color:var(--tone-faint); cursor:default; }
+  .machines small { margin-left:auto; font-size:var(--type-small); color:var(--tone-tertiary); }
+  .machines input { appearance:none; flex:none; width:16px; height:16px; margin:0; border:1.5px solid var(--tone-tertiary); border-radius:var(--radius-sm); cursor:inherit; }
+  .machines input:checked { border-color:transparent; background:var(--button-primary-fill); }
+  .machines input:checked::after { content:""; display:block; width:8px; height:4px; margin:4px auto; border:solid var(--button-primary-ink); border-width:0 0 1.75px 1.75px; transform:rotate(-45deg); }
+  .machines input:disabled { border-color:var(--tone-faint); }
+  .steps { gap:var(--space-4); }
+  .step { display:grid; gap:var(--space-1); }
+  .step-name { font-size:var(--type-row); font-weight:500; color:var(--tone-strong); }
+  .step-line { font-size:var(--type-row); line-height:1.5; color:var(--tone-secondary); }
   .step-line.failed { color:var(--accent-error); }
-  footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-5); }
 </style>

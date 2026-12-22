@@ -981,6 +981,12 @@ def main() -> int:
                 self.respond({})
                 return
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            if path == "/api/conversation/voice-transcriptions":
+                if stub.offline:
+                    self.respond({"error": {"message": "Connection unavailable"}}, 503)
+                    return
+                self.respond({"transcript": "Keep the newest message in view."})
+                return
             if path == "/api/conversation/attachment-uploads":
                 if stub.offline:
                     self.respond({"error": {"message": "Connection unavailable"}}, 503)

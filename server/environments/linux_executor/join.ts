@@ -7,12 +7,12 @@ import { copy_environment } from '../../core/environment.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import { is_record } from '../../core/records.ts';
 import { valid_uuid } from '../../execution_identity.ts';
-import { validate_server_url } from '../../executor/machine/configuration.ts';
+import { validate_server_address } from '../../server_link/logic.ts';
 import { write_credential } from '../../executor/credential_file.ts';
 import type { ReleaseExecution } from '../release/contracts.ts';
 import { validate_app_sha } from '../release/logic/manifest.ts';
 import { assert_release_execution, run_release_command } from '../release/process.ts';
-import { unit_value } from '../release/units.ts';
+import { environment_lines } from '../../installation/service_definition.ts';
 import type { LinuxExecutorInstallation, LinuxExecutorJoinRequest } from './contracts.ts';
 import { install } from './install.ts';
 import { absolute_executor_path, linux_executor_path } from './logic/paths.ts';
@@ -141,7 +141,7 @@ export async function install_linux_executor(
   ambient: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<void> {
   assert_release_execution(execution);
-  const home_url = validate_server_url(request.home_url);
+  const home_url = validate_server_address(request.home_url);
   if (!valid_uuid(request.machine_id)) throw new Error('Join needs a valid machine UUID');
   if (request.credential.length !== 43 || !/^[A-Za-z0-9_-]{43}$/.test(request.credential))
     throw new Error('The private machine credential is invalid');
@@ -218,9 +218,7 @@ export async function install_linux_executor(
       const marker = '\n[Install]\n',
         index = text.indexOf(marker);
       if (index < 0) throw new Error('The new executor unit has no Install section');
-      const additions = Object.entries(private_environment)
-        .map(([name, value]) => 'Environment=' + unit_value(`${name}=${value}`))
-        .join('\n');
+      const additions = environment_lines(private_environment).join('\n');
       text = text.slice(0, index) + '\n' + additions + text.slice(index);
       await writeFile(staged_unit, text);
     }

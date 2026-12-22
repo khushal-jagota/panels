@@ -34,17 +34,6 @@ const monotonic = () => {
   const [seconds, nanoseconds] = process.hrtime();
   return seconds + nanoseconds / 1_000_000_000;
 };
-/** Writes that an older home cannot accept must be refused by the executor before saving. */
-const HOME_SUPPORT: ReadonlyMap<
-  string,
-  { readonly capability: string; readonly name: string; readonly label: string }
-> = new Map([
-  ['ticket.send_back', { capability: 'ticket_send_back', name: 'send-back', label: 'Send-back' }],
-  [
-    'cli.request',
-    { capability: 'cli_request', name: 'command', label: 'This command through machine code' },
-  ],
-]);
 class GatewayConnectionError extends Error {}
 const permission = (message: string) => new MachinePermissionDenied(message);
 const connection = (message: string) => new GatewayConnectionError(message);
@@ -265,30 +254,6 @@ export class AgentGateway {
               : failure_detail(error);
           throw new ExecutorValidationError(`Could not attach ${filename}. ${reason}`);
         }
-      }
-      const support = HOME_SUPPORT.get(incoming.operation);
-      if (support !== undefined) {
-        if (this.options.client === null)
-          throw connection(`Home unavailable; ${support.name} support is unconfirmed`);
-        const update = `${support.label} is not supported by Home yet; update Home before retrying`;
-        let capabilities: JsonObject;
-        try {
-          capabilities = await this.read_through_restart(
-            { child: child.reference, path: '/api/executor/capabilities', params: {} },
-            deadline,
-          );
-        } catch (error) {
-          if (error instanceof ExecutorHttpError) {
-            if (error.status === 400 && error.message === 'unsupported executor read')
-              throw new ExecutorValidationError(update);
-            if (error.status === 403) throw permission(error.message || 'support read forbidden');
-            throw connection(`Home support read failed: HTTP ${error.status} ${error.code}`);
-          }
-          throw connection(
-            `Home support read failed: ${error instanceof Error ? error.name : 'Error'}`,
-          );
-        }
-        if (capabilities[support.capability] !== true) throw new ExecutorValidationError(update);
       }
       const write = {
         operation: incoming.operation,

@@ -21,7 +21,9 @@ import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 import { order_manager } from './order.ts';
-import { parse_avatar_choice, parse_colour, read_avatars } from './avatars.ts';
+import { read_avatars, read_manager_avatar } from './avatars.ts';
+import { renew_draft_for_look } from '../packages/data.ts';
+import { parse_avatar_choice, parse_colour } from './logic/avatar_choice.ts';
 import {
   parse_launch_configuration,
   launch_configuration_json,
@@ -44,6 +46,8 @@ import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
 import { current_manager_id } from './id_replacements.ts';
+import { declared_client } from '../client_versions/identity.ts';
+import { readable_managers } from '../ios_compatibility/manager_projects.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -85,6 +89,9 @@ function ticket_fate(query: {
     : { kind: 'move', to: ticket_holder(query.tickets_to) };
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  app.addHook('preSerialization', async (request, _reply, payload) =>
+    readable_managers(declared_client(request.headers['x-panels-client']), payload),
+  );
   const { database, clock } = services;
   const files = new ConversationMessageFiles(services.config.db_path);
   app.get('/managers/launch-defaults', async (request) => {
@@ -191,11 +198,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
     const item = database.write((tx) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);
-      const resolved = resolveProject(tx, project_id, project, true)!;
+      const resolved = resolveProject(tx, project_id, project);
       const created = data.create_manager(tx, {
         title,
         goal,
-        project_id: resolved.id,
+        project_id: resolved?.id ?? null,
         clock,
       });
       return configuration === null
@@ -370,7 +377,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         identity.principal,
         target,
         parsed,
-        async (body, remember_destination, recording_receipt) => {
+        async (body, recording_receipt) => {
           const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
           const admission = attachment_send_admission(
             database,
@@ -388,14 +395,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             clock,
             identity,
             target,
-            remember_destination(
-              admission !== null
-                ? (id) => admission.content(id)
-                : (id) =>
-                    conversation_message_content(files, id, body.content, {
-                      sender_message_id: body.sender_message_id,
-                    }),
-            ),
+            admission !== null
+              ? (id) => admission.content(id)
+              : (id) =>
+                  conversation_message_content(files, id, body.content, {
+                    sender_message_id: body.sender_message_id,
+                  }),
             body.mode,
             {
               admission,
@@ -509,13 +514,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const avatar = 'avatar' in body ? parse_avatar_choice(body.avatar) : undefined;
     return database.write((tx) => {
       if ('project' in body || 'project_id' in body)
-        edits.project_id = resolveProject(
-          tx,
-          body_opt_str(body, 'project_id'),
-          body_opt_str(body, 'project'),
-          true,
-        )!.id;
-      data.update_manager(tx, request.params.item_id, { edits, clock, avatar, colour });
+        edits.project_id =
+          resolveProject(tx, body_opt_str(body, 'project_id'), body_opt_str(body, 'project'))?.id ??
+          null;
+      const { item_id } = request.params;
+      const look = () => JSON.stringify(read_manager_avatar(tx, item_id));
+      const look_before = avatar === undefined && colour === undefined ? null : look();
+      data.update_manager(tx, item_id, { edits, clock, avatar, colour });
+      if (look_before !== null && look() !== look_before) renew_draft_for_look(tx, item_id);
       return views.manager_detail(tx, request.params.item_id);
     });
   });

@@ -91,7 +91,7 @@ struct PageGauge: View {
     private var fraction: Double { min(1, max(0, (value - limits.0) / (limits.1 - limits.0))) }
     private var suffix: String { PageChartPresentation.suffix(block) }
     private func digits(_ number: Double) -> String {
-        let text = PageChartPresentation.format(block, number, trim: true)
+        let text = PageChartPresentation.format(block, number, trim: true, precisionOf: value)
         return !suffix.isEmpty && text.hasSuffix(suffix) ? String(text.dropLast(suffix.count)) : text
     }
     private var bands: [GaugeBand] {
