@@ -55,7 +55,7 @@ Message your supervisor only with a question you cannot answer yourself or a dec
 
 File proposals canonically and stop at the gate. Let Panels route review and continuation. Do not duplicate a proposal or its status in chat.
 
-After the last decision is approved, perform only the authorized Consequences work and verify the result. Submit the Consequences report with `panels ticket propose`. If the ceiling is Done, the report settles automatically. Otherwise the ceiling holder reviews it. If the work fails or needs new authority, request help instead of reporting completion. The report does not grant permission for human-owned work.
+If a stage carries out approved work, perform only that work and verify the result. Then submit the report with `panels ticket propose`. If the work fails or needs new authority, request help instead of reporting completion. The report does not grant permission for human-owned work.
 
 Explicit owner requests still apply.
 

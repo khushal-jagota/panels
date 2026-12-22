@@ -18,7 +18,6 @@ export interface CommandStageDeclaration {
 /** The longest time limit of a command: one day. A Node timer can hold it. */
 export const MAX_COMMAND_TIME_LIMIT_SECONDS = 86400;
 export const BRIEF_FIELD_ID = 'brief';
-export const CONSEQUENCES_FIELD_ID = 'consequences';
 export const NEEDS_BRIEF_STAGE_ID = 'needs_brief';
 export const RETIRED_PLANNING_WORKER_TYPES: ReadonlySet<string> = new Set([
   'planning-day',

@@ -283,6 +283,12 @@ test('an approval that completes the Ticket stops the turn that its Worker still
     await world.settle();
     if (by === 'command')
       expect((await world.owner.edit(ticket, { ceiling: 'done' })).status, by).toBe(200);
+    // The last stage before Done fails and reruns as any other stage does.
+    world.end_command(ticket, { exit_status: 1 });
+    await world.settle();
+    expect(await world.ticket(ticket), by).toMatchObject({ ticket_status: 'errored' });
+    expect((await world.worker(ticket).rerun(ticket)).status, by).toBe(200);
+    await world.settle();
     world.end_command(ticket);
     await world.settle();
     expect(await world.turn_running(ticket), by).toBe(true);
@@ -455,9 +461,10 @@ test('an approval note before a command reaches the command and then the next ag
   await world.work(ticket, 'The work.');
   await world.settle();
   world.take();
+  // The approval names no Reviewer for the command stage, so the present one stays.
   const approved = await world.manager(manager).approve(ticket, {
     ceiling: 'needs_checks',
-    holder: { manager },
+    holder: null,
     note: 'Skip the flaky suite.',
   });
   expect(approved.status).toBe(200);
