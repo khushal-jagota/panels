@@ -192,7 +192,8 @@ extension MessageTransport {
     func upload(_ file: URL, uploadID: String) async throws -> UploadStatus {
         var request = try self.request(try url("/api/conversation/attachment-uploads/\(uploadID)/bytes"))
         request.httpMethod = "PUT"
-        request.timeoutInterval = 300
+        // It counts only the time in which nothing moves.
+        request.timeoutInterval = 60
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let (data, response) = try await self.upload(for: request, fromFile: file)
         try Self.validate(response, data: data)

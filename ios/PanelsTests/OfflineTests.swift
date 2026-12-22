@@ -1029,6 +1029,8 @@ import XCTest
         try store.outgoing.enqueue(PendingWork(id: "answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: answer), server: server)
         try store.outgoing.beginAttempt(server: server, id: "tried")
         try store.put(server: server, kind: "attachments", id: "note", data: JSONEncoder().encode([tinyPhoto, oldNote]))
+        let questions = ["1", "2"].map { LocalStore.questionDraftPrefix + $0 }
+        for id in questions { try store.put(server: server, kind: "attachments", id: id, data: JSONEncoder().encode([oldNote])) }
         let before = try XCTUnwrap(store.record(server: server, kind: "outbox", id: "tried")?.payload)
         let draftDate = try store.record(server: server, kind: "attachments", id: "note")?.updated
 
@@ -1039,7 +1041,12 @@ import XCTest
             from: XCTUnwrap(store.record(server: server, kind: "attachments", id: "note")?.payload))
         let sent = try XCTUnwrap(outbox.work(server, id: "untried")?.message?.content)
         let answered = try XCTUnwrap(outbox.work(server, id: "answer")?.askAnswer?.questions[0].attachments)
-        defer { for file in (draft + sent + answered).compactMap(\.savedFile) { try? FileManager.default.removeItem(at: file.fileURL) } }
+        let asked = try questions.flatMap {
+            try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(store.record(server: server, kind: "attachments", id: $0)?.payload))
+        }
+        XCTAssertEqual(asked.map(\.savedBytes), [Data("abc".utf8), Data("abc".utf8)])
+        XCTAssertEqual(Set(asked.compactMap { $0.savedFile?.id }).count, 2, "One answer sends the files of both questions")
+        defer { for file in (draft + sent + answered + asked).compactMap(\.savedFile) { try? FileManager.default.removeItem(at: file.fileURL) } }
         XCTAssertEqual(sent.map(\.fileName), [nil, "photo.png", "note.txt", "note.txt"])
         XCTAssertTrue((draft + sent + answered).allSatisfy { $0.data == nil })
         XCTAssertEqual(sent.map(\.savedBytes), [nil, Data(base64Encoded: tinyPhoto.data!), Data("abc".utf8), Data("abc".utf8)])
@@ -1499,6 +1506,7 @@ import XCTest
             XCTAssertFalse(accepted)
             XCTAssertEqual(model.draft, change == "draft" ? "New words" : "Original")
             if change == "draft" { XCTAssertEqual(model.attachments, original) }
+            XCTAssertEqual(model.composerError, change == "draft" ? ConversationModel.changedBeforeSend : nil)
             XCTAssertFalse(model.preparingPhoto)
             XCTAssertTrue(try store.outgoing.allSummaries(server: server).isEmpty, "Nothing was saved to send")
         }

@@ -219,7 +219,8 @@ final class OutgoingStore {
             }))
             guard !waiting.contains(where: { $0.draftID.map { LocalStore.key(server, "attachments", $0) } == key }) else { return nil }
             let pieces = try JSONDecoder().decode([ConversationSend.Piece].self, from: record.payload)
-            return try encoder.encode(FileAttachments.moveInlineBytes(pieces, in: root))
+            let isQuestion = key.hasPrefix(LocalStore.key(server, "attachments", LocalStore.questionDraftPrefix))
+            return try encoder.encode(FileAttachments.moveInlineBytes(pieces, question: isQuestion ? key : "", in: root))
         }
         guard let row = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.key == key })).first else { return nil }
         var work = try JSONDecoder().decode(PendingWork.self, from: record.payload)
@@ -234,7 +235,7 @@ final class OutgoingStore {
             guard !row.attempted else { return nil }
             for index in answer.questions.indices {
                 work.askAnswer?.questions[index].attachments = try answer.questions[index].attachments.map {
-                    try FileAttachments.moveInlineBytes($0, question: index, in: root)
+                    try FileAttachments.moveInlineBytes($0, question: String(index), in: root)
                 }
             }
         } else { return nil }

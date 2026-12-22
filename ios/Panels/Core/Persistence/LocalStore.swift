@@ -212,6 +212,8 @@ import SwiftData
         let context = try readContext()
         return try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
     }
+    /// Each question of an ask has its own draft, and one answer sends the files of all of them.
+    nonisolated static let questionDraftPrefix = "answer:"
     nonisolated static func key(_ server: String, _ kind: String, _ id: String) -> String { [server, kind, id].joined(separator: "\u{1f}") }
     private func readContext() throws -> ModelContext {
         guard let container else { throw startupError ?? CocoaError(.fileReadUnknown) }

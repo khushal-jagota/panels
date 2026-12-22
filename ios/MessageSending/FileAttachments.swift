@@ -100,8 +100,9 @@ enum FileAttachments {
 
     /// Moves the bytes that an older build saved inside the pieces to files. The ID of a file
     /// comes from its place and its content, so a draft and the message that it became still
-    /// have equal pieces, and two equal photos in one message stay two uploads.
-    static func moveInlineBytes(_ pieces: [ConversationSend.Piece], question: Int = 0, in root: URL) throws -> [ConversationSend.Piece] {
+    /// have equal pieces, and two equal photos in one message stay two uploads. `question` tells
+    /// the questions of one answer apart.
+    static func moveInlineBytes(_ pieces: [ConversationSend.Piece], question: String = "", in root: URL) throws -> [ConversationSend.Piece] {
         var place = 0
         return try pieces.map { piece in
             guard piece.piece != "text" else { return piece }

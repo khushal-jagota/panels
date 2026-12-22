@@ -952,6 +952,7 @@ import UniformTypeIdentifiers
         attachments = files
         restoring = false
     }
+    static let changedBeforeSend = "The text or files changed before the send. Try again."
     func preparedContent(updateDraft: Bool = true) async throws -> [ConversationSend.Piece] {
         if let failedAttachment { throw NSError(domain: "AttachmentPreparation", code: 1, userInfo: [NSLocalizedDescriptionKey: failedAttachment]) }
         guard !preparingPhoto else { throw CancellationError() }
@@ -961,16 +962,20 @@ import UniformTypeIdentifiers
         let identity = UUID()
         draftPreparationID = identity
         defer { if draftPreparationID == identity { draftPreparationID = nil } }
+        func checkUnchanged() throws {
+            guard generation == composerConfigurationGeneration else { throw CancellationError() }
+            guard revision == composerRevision else { throw APIError(status: 0, message: Self.changedBeforeSend) }
+        }
         let prepared: [ConversationSend.Piece]
         do {
-            await store.waitForVideoStartupSweep()
+            if !captured.isEmpty { await store.waitForVideoStartupSweep() }
             prepared = try await ConversationImagePreparation.prepare(captured,
                 alreadyPrepared: preparedAttachments, in: LocalStore.directory, imageWorkStarted: imageWorkStarted)
         } catch {
-            guard revision == composerRevision, generation == composerConfigurationGeneration else { throw CancellationError() }
+            try checkUnchanged()
             throw error
         }
-        guard revision == composerRevision, generation == composerConfigurationGeneration else { throw CancellationError() }
+        try checkUnchanged()
         // The User can pick a file after the tap on Send.
         guard importsInFlight == 0, filesInPreparation.isEmpty else { throw CancellationError() }
         if updateDraft {

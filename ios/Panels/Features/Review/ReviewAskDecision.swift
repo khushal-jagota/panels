@@ -59,7 +59,7 @@ extension APIClient {
 
     private func draftKey(_ questionID: String) -> String {
         let parts = [conversationID ?? "", userInput?.requestId ?? "", questionID]
-        return "answer:" + parts.map { "\($0.utf8.count):\($0)" }.joined()
+        return LocalStore.questionDraftPrefix + parts.map { "\($0.utf8.count):\($0)" }.joined()
     }
 
     private var choicesKey: String { draftKey("") + ":choices" }
