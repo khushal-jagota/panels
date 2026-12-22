@@ -3,13 +3,11 @@ import {
   type FailureSource,
   type FailureRecord,
 } from '../../failure_records/contracts.ts';
-/** `panels connection records` reads the stream closes and client events that the server stored. */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, send } from '../../cli/http.ts';
 import { numeric_value } from '../../core/http/numeric_json.ts';
 
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
-/** An age ("30m") counts back from now. An ISO time must carry its offset, so that 01:50 is exact. */
 export function parse_time(inv: Invocation, label: string, raw: string, now: number): number {
   const age = /^(\d+)([mhd])$/.exec(raw);
   if (age) return now - Number(age[1]) * UNIT_MS[age[2] as keyof typeof UNIT_MS];

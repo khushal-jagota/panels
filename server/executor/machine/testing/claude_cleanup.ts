@@ -1,4 +1,3 @@
-/** Hosted peer for the real Claude adapter's exact disconnect and rebind boundary. */
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import type { ClaudeSdkClientFactory } from '../../../drivers/claude/runtime/query_contracts.ts';
@@ -56,7 +55,6 @@ export function create_claude_cleanup_fixture() {
       watch_user_message: () => {},
       forget_user_message: () => {},
       wait_for_user_message_admission: async () => true,
-      // Each result names the prompts it answers, as Claude does.
       user_message_uuids_for_result: (uuid) => results.get(uuid ?? '') ?? new Set<string>(),
       user_message_is_settled: () => true,
       wait_for_user_message_settlement: async () => {},

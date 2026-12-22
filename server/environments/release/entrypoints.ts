@@ -1,4 +1,3 @@
-/** Relocated entry wrappers and the installed application's explicit environment boundary. */
 import { access, chmod, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, join } from 'node:path';

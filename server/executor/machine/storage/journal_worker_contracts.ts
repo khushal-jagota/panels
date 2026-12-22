@@ -1,4 +1,3 @@
-/** Private control and bounded chunk transport. No executor message shapes are cloned. */
 import type { JournalReportFeedback } from './journal_contracts.ts';
 export interface JournalWorkerData {
   root: string;

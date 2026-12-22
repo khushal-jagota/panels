@@ -1,4 +1,3 @@
-/** The executor protocol predates done_at. Only the name differs on the wire. */
 import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import type { WorkspaceState as WireState } from './wire.generated.ts';
 

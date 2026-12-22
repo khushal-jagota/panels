@@ -1,4 +1,3 @@
-/** Read the last public Mac launcher for the release's Developer ID swap proof. */
 import { createWriteStream } from 'node:fs';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';

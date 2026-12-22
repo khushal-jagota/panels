@@ -1,6 +1,3 @@
-/** Gap: the hosted supervisor uses a private parent and does not prove refusal
- * before unlink/bind when the configured parent grants wider access.
- */
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -28,7 +28,6 @@ export function text(value: unknown, maximum?: number, allow_empty = false): str
     throw invalid();
   return value;
 }
-/** Field names are a fixed, ordered list. A fields request and its save both use this rule. */
 export function validate_field_names(names: readonly unknown[]): string[] {
   if (names.length < 1 || names.length > MAX_FIELDS) throw invalid('invalid credential fields');
   const valid = names.map((name) => {
@@ -46,7 +45,7 @@ export function validate_secret(secret: CredentialSecret, kind: CredentialAuthKi
       throw invalid();
     validate_field_names(Object.keys(secret.fields));
     for (const value of Object.values(secret.fields)) {
-      // Values can span lines, as a PEM private key does. Other control characters are refused.
+      // Values can span lines, as a PEM private key does; other control characters are refused.
       if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text(value, MAX_FIELD_VALUE_LENGTH)))
         throw invalid();
     }
@@ -67,9 +66,6 @@ export function validate_secret(secret: CredentialSecret, kind: CredentialAuthKi
     }
   }
 }
-/** A single-value key keeps what was meant, not the spaces a paste brings with it. Spaces at
- *  either end are never part of a key, and the measure source sends `Bearer <token>`, so a
- *  bearer token also loses a pasted `Bearer ` prefix. Fields keep their own rule at the request. */
 export function pasted_secret(secret: CredentialSecret): CredentialSecret {
   if (secret.kind === 'bearer' && typeof secret.token === 'string')
     return { ...secret, token: secret.token.trim().replace(/^bearer\s+/i, '') };
@@ -83,7 +79,6 @@ export function validate_write(write: CredentialWrite): CredentialWrite {
   validate_secret(write.secret, write.auth_kind);
   return write;
 }
-/** Python json.dumps(sort_keys=True, separators=(',', ':')) uses ensure_ascii=True. */
 function canonical(value: Record<string, unknown>): Buffer {
   const sorted = Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
   return Buffer.from(

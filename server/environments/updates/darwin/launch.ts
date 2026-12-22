@@ -1,6 +1,5 @@
 import { supervised_installer } from '../installation_command.ts';
 import { InstallationRecord } from '../installer/record.ts';
-/** The launchd installer job runs from the retained release. */
 import { fstatSync, lstatSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { is_record } from '../../../core/records.ts';

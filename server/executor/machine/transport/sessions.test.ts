@@ -12,7 +12,6 @@ afterEach(() => {
 });
 
 test('a preview channel stays open past the reads pool idle timeout', async () => {
-  // Only the pool's JavaScript idle timer is faked; sockets and promises stay real.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const server = createServer((_request, response) => response.end('ok'));
   const channels = new WebSocketServer({ server });
@@ -21,7 +20,6 @@ test('a preview channel stays open past the reads pool idle timeout', async () =
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const sessions = new HttpSessions(origin, CONNECTORS);
   try {
-    // A completed read leaves a free socket in the reads pool with its idle timer armed.
     await sessions.request({ loop: 'reads', method: 'GET', path: '/read' }, {}, (reply) =>
       read_bounded(reply, 16),
     );
@@ -48,7 +46,7 @@ test('a gzip JSON read decodes, bounds the decoded bytes, and refuses other enco
     '/plain': { body: Buffer.from(text) },
     '/gzip': { encoding: 'gzip', body: gzipSync(text) },
     '/broken': { encoding: 'gzip', body: Buffer.from('not gzip') },
-    // A gzip body cut mid-stream: the answer ends cleanly, but the stream has no end.
+    // A gzip body cut mid-stream ends cleanly with no error.
     '/truncated': { encoding: 'gzip', body: gzipSync(text).subarray(0, 40) },
     '/brotli': { encoding: 'br', body: Buffer.from(text) },
   };
@@ -72,7 +70,6 @@ test('a gzip JSON read decodes, bounds the decoded bytes, and refuses other enco
     );
   try {
     expect(String(await read('/plain', text.length))).toBe(text);
-    // The bound counts decoded JSON, not the smaller compressed body.
     expect(String(await read('/gzip', text.length))).toBe(text);
     expect(gzipSync(text).length).toBeLessThan(text.length - 1);
     await expect(read('/gzip', text.length - 1)).rejects.toThrow('exceeds its size bound');

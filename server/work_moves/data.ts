@@ -1,4 +1,3 @@
-/** Destination writes preserve the canonical work record and its review gates. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
