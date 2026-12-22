@@ -70,6 +70,26 @@ test('inline managed files retain byte validators and their owner boundary', asy
     expect(changed.statusCode).toBe(200);
     expect(changed.body).toBe('<h1>Two</h1>');
     expect(changed.headers.etag).not.toBe(first.headers.etag);
+    // Above 2 MB the server does not hash the content. The size and the modified time stay the
+    // same here, and an older date must not count as proof either.
+    const large = join(site, 'large.html');
+    const page = (letter: string) => Buffer.alloc(2 * 1024 * 1024 + 1, letter);
+    const ask = (headers = {}) => app.inject({ url: url.replace('index', 'large'), headers });
+    writeFileSync(large, page('a'));
+    utimesSync(large, 2000, 2000);
+    const kept = { 'if-none-match': String((await ask()).headers.etag) };
+    const unchanged = await ask(kept);
+    expect(unchanged.statusCode).toBe(304);
+    expect(unchanged.rawPayload.length).toBe(0);
+    writeFileSync(large, page('b'));
+    utimesSync(large, 2000, 2000);
+    for (const headers of [kept, { 'if-modified-since': new Date().toUTCString() }]) {
+      const fresh = await ask(headers);
+      expect(fresh.statusCode).toBe(200);
+      expect(fresh.rawPayload.equals(page('b'))).toBe(true);
+    }
+    unlinkSync(large);
+    expect((await ask(kept)).statusCode).toBe(404);
     const escaped = await app.inject({
       url: `/files/tickets/${ticket.id}/site/escape.html`,
       headers: { 'x-panels-artifact-root': url },

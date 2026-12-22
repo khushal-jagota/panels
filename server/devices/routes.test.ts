@@ -116,6 +116,8 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
     apns: [{ device_token: 'willow-token' }],
     web: [{ endpoint: 'https://push.example/ash' }],
   });
+  // Only a browser keeps copies of files that its page cannot clear.
+  expect((await call(identity('browser', 'birch-tab'))).headers['clear-site-data']).toBe('"cache"');
   const refused = await call(phone);
   expect(refused.statusCode).toBe(410);
   expect(refused.json().error.code).toBe('device_removed');
