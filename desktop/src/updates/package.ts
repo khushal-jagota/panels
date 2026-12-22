@@ -15,6 +15,7 @@ import type { VerifiedDesktopUpdate } from './contracts';
 import { reporter } from '../failures/report';
 import { UpdateFault, refused } from './failures';
 import { updateFeed } from './feed';
+import { DOWNLOAD_FOLDER_PREFIX } from './old_downloads';
 
 const run = promisify(execFile);
 
@@ -50,7 +51,7 @@ export class DesktopReleaseSource extends AppUpdater {
     const { info, provider } = options.updateInfoAndProvider;
     const archive = provider.resolveFiles(info).find(file => file.url.pathname.endsWith('-arm64.zip'));
     if (!archive?.info.sha512) throw new UpdateFault('metadata', 'The Mac release has no ZIP checksum.');
-    const folder = await mkdtemp(join(app.getPath('userData'), 'desktop-update-'));
+    const folder = await mkdtemp(join(app.getPath('userData'), DOWNLOAD_FOLDER_PREFIX));
     try {
       const file = join(folder, 'update.zip');
       const response = await net.fetch(archive.url.href, {

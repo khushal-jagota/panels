@@ -8,6 +8,7 @@ import { fetchDesktopCompatibility } from '../server_meta';
 import { BLOCKED_RETRY_MS, CHECK_INTERVAL_MS, NO_WINDOW_DELAY_MS, WAITING_CHECK_INTERVAL_MS } from './configuration';
 import type { ShellUpdates, VerifiedDesktopUpdate } from './contracts';
 import { windowlessInstall } from './lifecycle';
+import { removeOldDownloads } from './old_downloads';
 import { DesktopReleaseSource, prepareNativeInstall } from './package';
 
 export const SETUP_RUNNING = 'Setup is still running on this Mac. Try the update again when it ends.';
@@ -25,12 +26,16 @@ export function startShellUpdates(
   let checking: Promise<void> | undefined;
   let installing = false;
   let quittingForInstall = false;
+  let quitRequested = false;
+  let quitWithoutInstall = false;
   let stopped = false;
   let lastCheckStarted = -Infinity;
   let floor = 0;
   let remindAt = 0;
   let dialogOpen = false;
   const logError = (error: unknown): void => console.warn('Desktop update:', error);
+  // The first check waits, so its own download folder is never an old one.
+  const oldDownloadsRemoved = removeOldDownloads(app.getPath('userData')).catch(logError);
 
   const lifecycle = windowlessInstall({
     now: Date.now,
@@ -54,6 +59,7 @@ export function startShellUpdates(
     const report = reporter();
     checking = (async () => {
       try {
+        await oldDownloadsRemoved;
         const release = await source.latest();
         if (stopped) return;
         offered = release !== null;
@@ -126,6 +132,10 @@ export function startShellUpdates(
       }
     } finally {
       installing = false;
+      if (quitRequested && !quittingForInstall) {
+        quitWithoutInstall = true;
+        app.quit();
+      }
     }
   }
 
@@ -202,9 +212,10 @@ export function startShellUpdates(
     },
     installForUpdate: (requiredBridge, beforeInstall, requireMachineResume) => install(true, true, requiredBridge, beforeInstall, requireMachineResume),
     interceptQuit: () => {
-      if (quittingForInstall) return false;
+      if (quittingForInstall || quitWithoutInstall) return false;
+      if (!installing && !ready()) return false;
+      quitRequested = true;
       if (installing) return true;
-      if (!ready()) return false;
       void install(false, false).catch(logError);
       return true;
     },

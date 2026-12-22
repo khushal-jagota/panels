@@ -21,6 +21,7 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import {
   ADDRESS_PAGE_HOST,
   ADDRESS_PAGE_URL,
@@ -35,7 +36,7 @@ import {
   registerAppScheme,
 } from './app_scheme';
 import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, SCROLL_END_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type HomeSharingPurpose, type HomeSharingResult, type ServerAddressResult, type ThisMacSetupView } from './bridge';
-import { ThisMacSetup } from './this_mac/setup';
+import { SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { ownerAnswer, sharedAddress } from './home_api';
 import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
@@ -861,11 +862,16 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
+let setupStopped = false;
 app.on('before-quit', (event) => {
-  // The installer removes what it made before it exits. Quit after that.
-  if (thisMac.busy) {
+  // The installer removes what it made before it exits. If it hangs, quit anyway: it can finish
+  // alone, and its mark tells the next setup what is left.
+  if (thisMac.busy && !setupStopped) {
     event.preventDefault();
-    void thisMac.stop().finally(() => app.quit());
+    void Promise.race([thisMac.stop(), pause(SETUP_STOP_LIMIT_MS)]).finally(() => {
+      setupStopped = true;
+      app.quit();
+    });
     return;
   }
   if (shellUpdates?.interceptQuit()) {

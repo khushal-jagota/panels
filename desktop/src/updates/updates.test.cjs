@@ -79,6 +79,8 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   const candidates = [];
   const requests = [];
   const prompts = [];
+  /** What each app.quit() met: false lets the app close. */
+  const quits = [];
   let restartCount = 0;
   let active = false;
   let confirming = false;
@@ -90,7 +92,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === indexPath) {
       if (request === 'electron') return {
-        app: { quit: () => {} },
+        app: { quit: () => { quits.push(updater.interceptQuit()); }, getPath: () => '' },
         BrowserWindow: { getAllWindows: () => [{}] },
         autoUpdater: { quitAndInstall: () => restartCount++ },
         dialog: { showMessageBox: () => new Promise(resolve => prompts.push(resolve)) },
@@ -101,6 +103,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
       if (request === '../server_meta') return {
         fetchDesktopCompatibility: async () => ({ minimum_bridge_version: floor }),
       };
+      if (request === './old_downloads') return { removeOldDownloads: async () => {} };
       if (request === './package') return {
         DesktopReleaseSource: class {
           async latest() {
@@ -127,12 +130,13 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
     Module._load = originalLoad;
   }
   return {
-    updater, candidates, requests, prompts,
+    updater, candidates, requests, prompts, quits,
     releases(version, bridgeVersion, fails = false) {
       release = { version, bridgeVersion };
       failVerification = fails;
     },
     feedFails: (fails) => { failFeed = fails; },
+    withdraw: () => { release = null; },
     openConfirmation: () => { confirming = true; },
     setUp: (running) => { settingUp = running; },
     activate: () => { active = true; },
@@ -162,6 +166,44 @@ test('a confirmed Mac install checks again and hands macOS only the verified rep
     assert.equal(harness.restarts(), 1);
   } finally {
     harness.updater.stop();
+  }
+});
+
+test('a quit whose last check fails or finds no release closes the app and installs nothing', async () => {
+  for (const change of [
+    (harness) => harness.feedFails(true),
+    (harness) => harness.releases('0.0.3', 1, true),
+    (harness) => harness.withdraw(),
+  ]) {
+    const harness = nativeHarness();
+    try {
+      await settle();
+      change(harness);
+      assert.equal(harness.updater.interceptQuit(), true, 'a ready update is checked again first');
+      assert.equal(harness.updater.interceptQuit(), true, 'a second press waits for the same check');
+      await settle();
+      assert.deepEqual(harness.quits, [false]);
+      assert.deepEqual(harness.requests, []);
+    } finally {
+      harness.updater.stop();
+    }
+  }
+});
+
+test('the start deletes only the download folders that an earlier run left', async () => {
+  const { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
+  const { removeOldDownloads } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/old_downloads.js'));
+  const folder = mkdtempSync(join(require('node:os').tmpdir(), 'panels-old-downloads-'));
+  try {
+    for (const name of ['desktop-update-a1B2c3', 'screens']) {
+      mkdirSync(join(folder, name));
+      writeFileSync(join(folder, name, 'update.zip'), 'fictional');
+    }
+    writeFileSync(join(folder, 'desktop-update-notes.json'), '{}');
+    await removeOldDownloads(folder);
+    assert.deepEqual(readdirSync(folder).sort(), ['desktop-update-notes.json', 'screens']);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 

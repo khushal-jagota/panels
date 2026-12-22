@@ -27,6 +27,8 @@ const MAX_REDIRECTS = 5;
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
 const LOGIN_SHELL_SECONDS = 10;
+/** How long a quit waits for the installer to stop. */
+export const SETUP_STOP_LIMIT_MS = 15_000;
 /** macOS holds a Unix socket path in 104 bytes, its end byte included. */
 const SOCKET_PATH_BYTES = 104;
 
