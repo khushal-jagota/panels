@@ -10,8 +10,9 @@ import {
   finish_recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
+import { supervisor_id, supervisor_with_id } from '../managers/supervisors.ts';
 import { read_work, unfinished_work, write_work_destination } from './data.ts';
-import { CHIEF_HOME, read_awaited_home } from './homes_data.ts';
+import { read_awaited_home } from './homes_data.ts';
 import type { WorkMoveOwner, WorkMoveProof } from './contracts.ts';
 
 const ORIGIN_LIMIT_MS = 20_000;
@@ -120,7 +121,8 @@ export function leave_removed_machine(
   pushed: ReadonlyMap<string, PushedWork>,
   now: number,
 ): void {
-  const target: Principal = owner.kind === 'chief' ? { kind: 'chief', id: 'chief' } : owner;
+  const target: Principal =
+    owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
   const work = read_work(tx, owner);
   const from = read_machine(tx, work.machine_id).name;
   const { start = null, branches = [] } =
@@ -151,9 +153,7 @@ export function leave_removed_machine(
     now,
     words.join(' '),
     // A home that never reached the lost machine is still complete at the server.
-    owner.kind === 'ticket'
-      ? null
-      : read_awaited_home(tx, owner.kind === 'chief' ? CHIEF_HOME : owner.id),
+    owner.kind === 'ticket' ? null : read_awaited_home(tx, supervisor_id(owner)),
   );
   // A stop that the lost machine never proved must not hold the messages back.
   finish_recipient_lifecycle(tx, target, begin_recipient_lifecycle(tx, target));

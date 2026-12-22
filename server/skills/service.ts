@@ -4,7 +4,7 @@ import { is_record } from '../core/records.ts';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { check_edited_from } from '../core/stale_save.ts';
+import { check_edited_fields } from '../core/stale_save.ts';
 import type { ManagedSkill, SkillOptions, SkillSaveIncompleteDetail } from './contracts.ts';
 import {
   delete_skill_source,
@@ -90,6 +90,12 @@ export function publish_skill(
     );
   }
 }
+/** A save adds outer blank lines to the instructions, and that is not an edit. */
+function as_saved<T>(skill: T): T {
+  return is_record(skill) && typeof skill.markdown_body === 'string'
+    ? { ...skill, markdown_body: saved_body(skill.markdown_body) }
+    : skill;
+}
 export function save_skill(
   database: Database,
   name: string,
@@ -98,22 +104,17 @@ export function save_skill(
 ): ManagedSkill {
   const { edited_from, ...raw } = payload;
   const patch = normalize_skill_patch(name, raw);
-  if (edited_from !== undefined && !is_record(edited_from))
-    throw new PlannerError('validation', 'edited_from must be a skill record');
   return with_skill_publication_lock(options.database_parent, (root) => {
     const result = database.write((tx) => {
-      // Description and instructions are separate edits, so each is checked only when it is saved.
-      if (edited_from) {
-        const stored = read_skill(tx, name);
-        for (const field of Object.keys(patch) as (keyof typeof patch)[]) {
-          const as_saved = (text: unknown) =>
-            field === 'markdown_body' && typeof text === 'string' ? saved_body(text) : text;
-          const [opened, current, next] = [edited_from, stored, patch].map((from) =>
-            as_saved(from[field] ?? null),
-          );
-          check_edited_from(opened, current, next, 'skill', { skill_name: name, field });
-        }
-      }
+      if (edited_from !== undefined)
+        check_edited_fields(
+          as_saved(edited_from),
+          as_saved(read_skill(tx, name)),
+          as_saved(patch),
+          Object.keys(patch),
+          'skill',
+          { skill_name: name },
+        );
       const source = render_skill_patch(tx, name, raw, options.allow_create);
       const skill = parse_skill(source, name);
       write_skill_source(tx, name, source, options);

@@ -1,4 +1,15 @@
-import { conversation_has_open_messages } from '../message_delivery/data/messages.ts';
+import {
+  moved_messages,
+  place_moved_messages,
+  take_waiting_messages,
+  type MovedMessage,
+} from '../message_delivery/data/moved_messages.ts';
+import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+import {
+  conversation_has_open_messages,
+  end_messages_without_conversation,
+} from '../message_delivery/data/messages.ts';
+import { CHIEF_AGENT_KEY, supervisor_of_agent_key } from '../managers/supervisors.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -183,7 +194,7 @@ export function replace_saved_model(
       'SELECT agent_key FROM agents WHERE conversation_id=?',
       [conversation_id],
     );
-    if (agent?.agent_key === CHIEF_SETTINGS_KEY)
+    if (agent?.agent_key === CHIEF_AGENT_KEY)
       tx.run(
         'UPDATE chief_settings SET employee_launch_model=?,employee_launch_reasoning_effort=? ' +
           'WHERE employee_id=? AND employee_launch_model=?',
@@ -342,6 +353,22 @@ export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
 }
+/** Their files go first, so the new conversation never holds a message without its files. */
+async function bring_moved_messages(
+  database: Database,
+  recipient: Principal,
+  conversation_id: string,
+): Promise<readonly MovedMessage[]> {
+  const messages = database.read((sql) => moved_messages(sql, recipient));
+  for (const { moved_from, stored_file_ids } of messages)
+    if (stored_file_ids.length > 0)
+      await new ConversationMessageFiles(context(database).db_path).copy(
+        moved_from,
+        conversation_id,
+        stored_file_ids,
+      );
+  return messages;
+}
 function start_request(
   database: Database,
   id: string,
@@ -365,6 +392,8 @@ export async function start_ticket_conversation(
   },
 ): Promise<LinkedConversation> {
   const request = start_request(database, options.conversation_id, values);
+  const recipient = { kind: 'ticket' as const, id: ticket.id };
+  const moved = await bring_moved_messages(database, recipient, options.conversation_id);
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   let linked: Ticket;
   try {
@@ -385,6 +414,8 @@ export async function start_ticket_conversation(
         told: tickets.stages_for_worker(ticket.workflow),
         now: options.now,
       });
+      if (linked.conversation_id === request.conversation_id)
+        place_moved_messages(tx, request.conversation_id, recipient, moved);
       return linked;
     });
   } catch (error) {
@@ -526,7 +557,10 @@ async function let_go_ticket(
     reason: 'conversation_start_cleanup',
     subsystem: 'conversation_runtime',
   });
-  database.write((tx) => apply(tx, 'conversation_start_removed', id, { conversation_id, now }));
+  database.write((tx) => {
+    take_waiting_messages(tx, conversation_id, { kind: 'ticket', id }, { only_moved: true });
+    apply(tx, 'conversation_start_removed', id, { conversation_id, now });
+  });
 }
 export async function send_to_ticket_conversation(
   system: ConversationSystem,
@@ -621,6 +655,11 @@ export async function start_agent_conversation(
   },
 ): Promise<LinkedConversation> {
   const request = start_request(database, options.conversation_id, values);
+  const recipient = supervisor_of_agent_key(agent_key);
+  const moved =
+    recipient === null
+      ? []
+      : await bring_moved_messages(database, recipient, options.conversation_id);
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const now_in = database.write((tx) => {
     if (options.required_manager_id == null)
@@ -642,12 +681,14 @@ export async function start_agent_conversation(
       )
         return null;
     }
-    return (
+    const current =
       tx.get<{
         conversation_id: string | null;
       }>('SELECT conversation_id FROM agents WHERE agent_key=?', [agent_key])?.conversation_id ??
-      options.conversation_id
-    );
+      options.conversation_id;
+    if (recipient !== null && current === options.conversation_id)
+      place_moved_messages(tx, current, recipient, moved);
+    return current;
   });
   if (now_in === null) {
     await system.kill(options.conversation_id, {
@@ -668,14 +709,11 @@ function unlink_agent(
 ): void {
   revoke_launch_tokens(database, conversation_id);
   database.write((tx) => {
-    if (retirement_generation !== undefined)
-      finish_recipient_lifecycle(
-        tx,
-        agent_key === CHIEF_SETTINGS_KEY
-          ? { kind: 'chief', id: 'chief' }
-          : { kind: 'manager', id: agent_key.slice('manager_'.length) },
-        retirement_generation,
-      );
+    const recipient = supervisor_of_agent_key(agent_key);
+    if (recipient !== null && retirement_generation !== undefined)
+      finish_recipient_lifecycle(tx, recipient, retirement_generation);
+    else if (recipient !== null)
+      take_waiting_messages(tx, conversation_id, recipient, { only_moved: true });
     return tx.run(
       'UPDATE agents SET conversation_id=NULL WHERE agent_key=? AND conversation_id=?',
       [agent_key, conversation_id],
@@ -776,10 +814,7 @@ export async function reset_agent_conversation(
   principal?: Principal,
 ): Promise<string | null> {
   return await run_recipient_lifecycle(`agent:${agent_key}`, async () => {
-    const target: Principal =
-      agent_key === CHIEF_SETTINGS_KEY
-        ? { kind: 'chief', id: 'chief' }
-        : { kind: 'manager', id: agent_key.slice('manager_'.length) };
+    const target = supervisor_of_agent_key(agent_key)!;
     const id = read_agent_conversation(database, agent_key);
     const { generation, retry } = database.write((tx) => {
       const current = recipient_lifecycle(tx, target);
@@ -802,6 +837,7 @@ export async function reset_agent_conversation(
     });
     if (id === null) {
       database.write((tx) => {
+        end_messages_without_conversation(tx, target, 'discarded');
         finish_recipient_lifecycle(tx, target, generation);
         tx.run('DELETE FROM agent_reset_ownership WHERE agent_key=? AND generation=?', [
           agent_key,
@@ -852,7 +888,10 @@ export async function reset_ticket_conversation(
     });
     const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));
     if (id === null) {
-      database.write((tx) => finish_recipient_lifecycle(tx, target, generation));
+      database.write((tx) => {
+        end_messages_without_conversation(tx, target, 'discarded');
+        finish_recipient_lifecycle(tx, target, generation);
+      });
       return;
     }
     release_admission_leases();

@@ -1,3 +1,4 @@
+import { moves_with_its_recipient } from '../../message_delivery/data/moved_messages.ts';
 import { observe_promise } from '../../core/promise_observer.ts';
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from './configuration.ts';
 import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
@@ -32,7 +33,7 @@ import type {
   TurnToken,
 } from '../backends/contracts.ts';
 import { recorded_failure_detail } from '../logic/backend_events.ts';
-import { finish_sends, record_send_refusal, start_sends } from './send.ts';
+import { finish_sends, queue_that_goes_out, record_send_refusal, start_sends } from './send.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import {
   backend_supports_active_steering,
@@ -263,6 +264,7 @@ export async function discard_held_prompt(
     return true;
   });
 }
+/** The messages that go to a next conversation stay, until the write that ends the link. */
 export async function discard_all(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -270,6 +272,8 @@ export async function discard_all(
   state.unread_answers.clear();
   for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
   for (const message of state.held_prompts) {
+    if (state.moving && moves_with_its_recipient(message)) continue;
+    if (state.keeps_moved_messages && message.moved_from !== undefined) continue;
     host.note_written(
       state,
       await host.persist(state, () =>
@@ -289,6 +293,8 @@ export async function kill(
   restart?: Parameters<SqliteProcessConversationSystem['confirm_killed_source']>[1],
 ): Promise<void> {
   state.being_killed = true;
+  if (origin.reason === 'work_moved') state.moving = true;
+  state.keeps_moved_messages = origin.reason === 'conversation_start_cleanup';
   let succeeded = false;
   let background_settled = false;
   try {
@@ -783,7 +789,7 @@ export async function steer(
     if (
       state.dispatch_blocked ||
       state.phase !== 'idle' ||
-      state.held_prompts.length > 0 ||
+      queue_that_goes_out(host, state).length > 0 ||
       state.waits_for_steer
     ) {
       const queue_reason = active_steer_hold_reason(host, state, message);
@@ -891,6 +897,9 @@ async function steer_into_turn(
   }
 }
 
+function released({ moved_from, stop_unconfirmed, ...message }: Message): Message {
+  return stop_unconfirmed ? { ...message, queue_reason: PromptQueueReason.requested } : message;
+}
 export async function promote_held_prompt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -906,10 +915,12 @@ export async function promote_held_prompt(
     const queue = state.held_prompts;
     const index = queue.findIndex((entry) => entry.sender_message_id === identity);
     if (index < 0 || is_task_notice(queue[index])) return null;
-    message = queue[index];
+    message = released(queue[index]);
     const still_queued = () =>
       new PromptDeliveryQueued({ queue_position: user_queue_position(queue, index) });
     if (state.dispatch_blocked) return still_queued();
+    // The choice of the person ends the wait of this one message, also when it must queue again.
+    if (queue[index].moved_from !== undefined) host.hold_prompt(state, message);
     if (mode === 'steer') {
       if (
         message.selection_change !== null ||

@@ -1,3 +1,4 @@
+import { supervisor_agent_key, type SupervisorOwner } from '../managers/supervisors.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { canonical_principal } from '../agent_identity/data.ts';
@@ -34,11 +35,8 @@ export function chosen_agent_machine_id(sql: ReadSql, agent_key: string): string
   );
 }
 
-export function agent_machine_id(
-  sql: ReadSql,
-  agent: { kind: 'chief' } | { kind: 'manager'; id: string },
-): string {
-  const agent_key = agent.kind === 'chief' ? 'chief_of_staff' : `manager_${agent.id}`;
+export function agent_machine_id(sql: ReadSql, agent: SupervisorOwner): string {
+  const agent_key = supervisor_agent_key(agent);
   const chosen = chosen_agent_machine_id(sql, agent_key);
   if (chosen !== null) return chosen;
   const current = sql.get<{ conversation_id: string | null }>(

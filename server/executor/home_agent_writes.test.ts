@@ -34,7 +34,7 @@ import {
 } from '../execution_identity.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { InboxStore } from './data/inbox.ts';
 import { revoke_agents } from './data/agent_revocation.ts';
 import { MAX_PENDING_AGENT_MESSAGES } from '../message_delivery/configuration.ts';
@@ -552,10 +552,7 @@ async function chief_inbox(behavior?: NonNullable<Parameters<typeof core_setup>[
       w.child.conversation_id,
       w.owner.id,
     ]);
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-      CHIEF_SETTINGS_KEY,
-      'core',
-    ]);
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [CHIEF_AGENT_KEY, 'core']);
   });
   const inbox = new MachineInbox(w.writes.store, w.writes.clock, w.writes.runs);
   inbox.agent_writes.conversations = f.core;
@@ -651,7 +648,7 @@ test('an expired Chief link wait refuses the send and records the next owner rep
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(expiry.signal);
   const held = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();
-  const lock = conversation_link_lock(`agent:${CHIEF_SETTINGS_KEY}`);
+  const lock = conversation_link_lock(`agent:${CHIEF_AGENT_KEY}`);
   const holder = lock.run_lifecycle(() => {
     entered.resolve();
     return held.promise;

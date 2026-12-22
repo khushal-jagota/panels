@@ -9,6 +9,7 @@ const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync
 const os = require('node:os');
 const { join } = require('node:path');
 
+const { ThisMacQuestion } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/question.js'));
 const { ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/setup.js'));
 const MARK = 'installation-unfinished.json';
 
@@ -33,6 +34,8 @@ function fixture(t) {
   chmodSync(join(payload, 'node/bin/node'), 0o755);
   writeFileSync(join(payload, 'server/package.json'), '{"type":"module"}');
   writeFileSync(join(payload, 'server/installation/home_main.ts'), INSTALLER);
+  mkdirSync(join(payload, 'server/environments/mac_executor'), { recursive: true });
+  writeFileSync(join(payload, 'server/environments/mac_executor/join_main.ts'), INSTALLER.replace('Home setup refused', 'Join refused'));
   const archive = join(folder, 'home.tar.gz');
   execFileSync('/usr/bin/tar', ['-czf', archive, '-C', payload, '.']);
   const zip = join(folder, 'mac-home.zip');
@@ -58,7 +61,7 @@ function fixture(t) {
   const release = {
     tag_name: `server-${sha}-123-1`, target_commitish: sha, draft: false, prerelease: false,
     published_at: '2026-01-01T00:00:00Z',
-    assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }, { id: 43, name: 'app.zip' }],
+    assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }, { id: 43, name: 'app.zip' }, { id: 44, name: 'mac.zip' }],
   };
   const publication = {
     source_run: {
@@ -73,10 +76,12 @@ function fixture(t) {
       manifest: { app_sha: sha, runtime_contract: { system: 'darwin', architecture: 'arm64', version: 2, role: 'home' } },
     },
   };
+  publication.mac = { artifact_source: 'github-release', artifact_id: 44, archive_sha256: publication.mac_home.archive_sha256 };
   const requested = [];
   const fixed = 'https://github.com/khushal-jagota/panels/releases/download/';
   const fixedAnswers = {};
   let answer = null;
+  const views = [];
   let store = 'https://store.example/mac-home.zip';
   const setup = new ThisMacSetup({
     localAddress: () => 'http://127.0.0.1:45678',
@@ -87,14 +92,14 @@ function fixture(t) {
       if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)]?.() ?? new Response('', { status: 404 });
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
-      if (url.endsWith('assets/42')) return new Response(null, { status: 302, headers: { location: store } });
+      if (url.endsWith('assets/42') || url.endsWith('assets/44')) return new Response(null, { status: 302, headers: { location: store } });
       assert.equal(url, 'https://store.example/mac-home.zip');
       return new Response(readFileSync(zip));
     },
-    changed: () => {},
+    changed: (view) => views.push(view),
   });
   return {
-    root, setup, sha,
+    root, setup, sha, views,
     requests: () => requested.length,
     requested,
     /** What GitHub gives at the fixed addresses, by the path after `releases/download/`. */
@@ -192,6 +197,80 @@ test('a panels command that is already there stays, and setup says so', async (t
     assert.equal(mac.installed().skip_command_link, true);
     assert.equal(readFileSync(command, 'utf8'), "the person's own command");
   }
+});
+
+test('a Yes joins this Mac to the home with its own version, and a No or a finished join is not asked again', async (t) => {
+  const mac = fixture(t);
+  for (const [name, value] of [['platform', 'darwin'], ['arch', 'arm64']]) {
+    const real = Object.getOwnPropertyDescriptor(process, name);
+    Object.defineProperty(process, name, { ...real, value });
+    t.after(() => Object.defineProperty(process, name, real));
+  }
+  const home = 'https://server.fictional.ts.net';
+  const credential = 'c'.repeat(43);
+  let kept = {};
+  let canJoin = true;
+  let away = false;
+  let machines = [];
+  const asked = [];
+  const question = new ThisMacQuestion({
+    canJoin: () => canJoin,
+    read: () => kept,
+    write: (next) => { kept = next; },
+    identity: async () => 'home-1',
+    request: async (url, init) => {
+      if (away) throw new TypeError('fetch failed');
+      const path = url.slice(home.length);
+      asked.push(path);
+      if (path === '/api/meta') return Response.json({ app_sha: mac.sha });
+      if (path === '/api/machines/join-command') {
+        assert.deepEqual(JSON.parse(init.body), { name: 'Pat’s Mac' });
+        machines.push(`machine-${asked.length}`);
+        return Response.json({ home_url: home, machine_id: machines.at(-1), credential, command: 'unused' });
+      }
+      const again = machines.find((id) => path === `/api/machines/${id}/credential`);
+      return again ? Response.json({ machine_id: again, credential }) : Response.json({ error: { message: 'Machine not found' } }, { status: 404 });
+    },
+    macName: () => 'Pat’s Mac',
+  });
+  assert.equal(await question.ask(home, true), true);
+  // The question outlives the app, and belongs to this home alone.
+  const open = question.open(home);
+  assert.equal(open.newHome, true);
+  assert.equal(question.open('https://other.fictional.ts.net'), null);
+
+  // A join that stops keeps its machine, so the home does not collect one for each try.
+  mac.refuse('Log in to the graphical session of this machine before you join it');
+  const stopped = await mac.setup.join(question.homeToJoin(open));
+  assert.deepEqual([stopped.phase, stopped.problem], ['failed', 'Log in to the graphical session of this machine before you join it']);
+  mac.refuse('');
+  const { grant } = question.homeToJoin(open);
+  away = true;
+  await assert.rejects(grant(), /did not answer/);
+  away = false;
+  const joined = await mac.setup.join(question.homeToJoin(open));
+  assert.deepEqual([joined.phase, joined.address], ['done', home]);
+  assert.equal(machines.length, 1);
+  assert.equal(question.machine(open), machines[0]);
+  const { archive, archive_size, archive_sha256, ...request } = mac.installed();
+  assert.deepEqual(request, { home_url: home, machine_id: machines[0], credential, revision: mac.sha, home: os.homedir() });
+  assert.ok(archive && archive_size > 0 && archive_sha256);
+  assert.ok(!JSON.stringify([kept, mac.views]).includes(credential));
+
+  // The person removed that machine in the home, so a new join makes a new one.
+  machines = [];
+  assert.equal((await mac.setup.join(question.homeToJoin(open))).phase, 'done');
+  assert.equal(machines.length, 1);
+
+  // A join makes its folders early, and a page that opens again must still find the question.
+  canJoin = false;
+  assert.deepEqual(question.open(home), open);
+  assert.equal(await question.ask(home, true), false);
+  canJoin = true;
+  question.no(open);
+  assert.equal(question.open(home), null);
+  assert.equal(await question.ask(home, true), false);
+  assert.equal(question.machine(open), machines[0], 'a No keeps the machine that the home already has');
 });
 
 // GitHub refuses its list to a busy network. Setup must not need it, and must not use it to get

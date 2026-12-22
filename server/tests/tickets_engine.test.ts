@@ -61,7 +61,7 @@ test('Ticket titles allow at most six space-separated words without blocking leg
   const db = fixture();
   const six = 'One  two three four five six';
   const seven = 'One two three four five six seven';
-  const error = 'A Ticket title must have at most 6 words.';
+  const error = 'A Worker title must have at most 6 words.';
   expect(() => create(db, { title: seven })).toThrow(error);
   let ticket = create(db, { title: six });
   expect(() => edit(db, ticket, { title: seven })).toThrow(error);

@@ -11,8 +11,9 @@ import { read_presence } from '../executor/home_presence_store.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
 import { conversations_with_queues } from '../message_delivery/data/messages.ts';
+import { supervisor_id } from '../managers/supervisors.ts';
 import { read_work } from '../work_moves/data.ts';
-import { CHIEF_HOME, read_awaited_home } from '../work_moves/homes_data.ts';
+import { read_awaited_home } from '../work_moves/homes_data.ts';
 import { write_new_operation } from '../work_moves/operations.ts';
 import {
   leave_removed_machine,
@@ -46,7 +47,7 @@ export function machine_joined(sql: ReadSql, machine_id: string): boolean {
 function named_kept_work(sql: ReadSql, { items, count }: KeptWork) {
   const kept = items.map(({ owner_id, path, reason }): KeptWorkView => {
     const title =
-      owner_id === CHIEF_HOME
+      owner_id === supervisor_id({ kind: 'chief' })
         ? read_work(sql, { kind: 'chief' }).title
         : (sql.get<{ title: string }>(
             'SELECT title FROM tickets WHERE id=? UNION ALL SELECT title FROM managers WHERE id=?',
@@ -60,7 +61,7 @@ function named_kept_work(sql: ReadSql, { items, count }: KeptWork) {
 function machine_work(sql: ReadSql, owner: WorkMoveOwner): MachineWork {
   const work = read_work(sql, owner);
   const record = work.record as { is_backlogged?: boolean; archived_at?: number | null };
-  const id = owner.kind === 'chief' ? CHIEF_HOME : owner.id;
+  const id = owner.kind === 'ticket' ? owner.id : supervisor_id(owner);
   return {
     kind: owner.kind,
     id,

@@ -1,69 +1,41 @@
 <script lang="ts">
   /** The agents of one machine: install them, sign in, and go on when one can answer. */
-  import { onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
-  import { desktopBridge } from "../../desktop/bridge";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
-  import { ConversationWireError, queuedBackendUpdate, readBackends, type BackendSnapshot } from "../../lib/conversation/wire";
+  import type { BackendSnapshot } from "../../lib/conversation/wire";
   import type { DriverPresentation } from "../../lib/drivers/contracts";
-  import { agentRow } from "../../lib/homeSetup/agentRow";
+  import { AgentWatch, homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
   import { fold } from "../../lib/motion/fold";
+  import { onTheirWay } from "../../lib/homeSetup/startedAgent";
   import { queries } from "../../lib/queryCatalogue";
+  import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import StageMark from "../StageMark.svelte";
+  import AgentMark from "./AgentMark.svelte";
   import OfficeStep from "../office/OfficeStep.svelte";
   import BackendSignInSheet from "../settings/BackendSignInSheet.svelte";
 
-  let { onchosen }: { onchosen: (backendKey: string) => Promise<void> } = $props();
+  let { machineId, home, onback, onchosen }: {
+    /** A machine that joined the home. Null: the machine of the home. */
+    machineId: string | null;
+    /** Where the home is, when the Mac app knows it. */
+    home: "this-mac" | "server" | null;
+    onback?: () => void;
+    onchosen: () => Promise<void>;
+  } = $props();
 
-  const INSTALL_POLL_MS = 5_000;
+  const watch = untrack(() => machineId === null ? homeAgents : new AgentWatch(machineId));
+  onDestroy(() => { if (watch !== homeAgents) watch.stop(); });
   const drivers = createQuery(() => queries.drivers());
   const machines = createQuery(() => queries.machines());
-  const machine = $derived(machines.data?.machines.find(item => item.is_home));
-
-  let cards = $state.raw<BackendSnapshot[] | null>(null);
-  let reads = 0;
-  let readProblem = $state<string | null>(null);
-  /** `ask` makes the machine look again. Without it, the home answers with what it knows. */
-  async function read(ask: boolean): Promise<void> {
-    const mine = ++reads;
-    try {
-      const found = await readBackends(ask);
-      if (mine !== reads) return;
-      cards = found;
-      readProblem = null;
-    } catch (cause) {
-      if (mine === reads) readProblem = sentence(cause);
-    }
-  }
-  const sentence = (cause: unknown) => cause instanceof Error ? cause.message : "The request did not succeed.";
-
-  const rows = $derived((drivers.data?.drivers ?? []).flatMap(driver => {
-    const card = cards?.find(item => item.backend_key === driver.driver_kind);
-    return card ? [{ driver, card, label: card.machine_agent_name ?? driver.label, ...agentRow(card, driver) }] : [];
-  }));
+  const machine = $derived(machines.data?.machines.find(item => machineId ? item.machine_id === machineId : item.is_home));
+  const rows = $derived(watch.agents(drivers.data?.drivers ?? []));
   const ready = $derived(rows.filter(row => row.state === "ready"));
   const more = $derived(rows.filter(row => row.state !== "ready"));
 
-  // Only a read that asks says that an install runs, and it asks for every agent. So a running
-  // install is asked for alone, and its end asks for all of them once.
-  const installs = $derived(rows.filter(row => row.state === "installing")
-    .map(row => `${row.driver.driver_kind} ${row.card.pending_update!.update_id}`).join("\n"));
-  $effect(() => {
-    const machineId = machine?.machine_id;
-    if (installs === "" || !machineId) return;
-    const running = installs.split("\n").map(install => install.split(" ") as [string, string]);
-    const timer = setInterval(async () => {
-      const ended = await Promise.all(running.map(([key, id]) => queuedBackendUpdate(key, machineId, id)
-        // 409: the machine restarted and does not know this install any more.
-        .then(answer => answer.outcome !== "queued", cause => cause instanceof ConversationWireError && cause.status === 409)));
-      if (ended.includes(true)) void read(true);
-    }, INSTALL_POLL_MS);
-    return () => clearInterval(timer);
-  });
-
-  function look(): void { if (document.visibilityState === "visible") void read(true); }
-  onMount(() => { void read(false).then(() => read(true)); });
+  function look(): void { if (document.visibilityState === "visible") void watch.read(true); }
+  onMount(() => { void watch.read(false).then(() => watch.read(true)); });
 
   let opened = $state<string | null>(null);
   let looking = $state<string | null>(null);
@@ -71,32 +43,32 @@
   async function checkAgain(key: string): Promise<void> {
     looking = key;
     notFound = null;
-    await read(true);
+    await watch.read(true);
     looking = null;
-    if (!ready.some(row => row.driver.driver_kind === key)) notFound = key;
+    if (!ready.some(row => row.key === key)) notFound = key;
   }
 
   let sheet: BackendSignInSheet;
-  const ports = createSheetPorts(() => read(true));
+  const ports = createSheetPorts(() => watch.read(true));
   function signIn(driver: DriverPresentation, snapshot: BackendSnapshot): void {
     if (!machine) return;
+    watch.start(driver.driver_kind);
     sheet.open({ key: driver.driver_kind, label: driver.label }, "sign_in",
       [{ machineId: machine.machine_id, name: machine.name, available: machine.available, snapshot }]);
     sheet.start();
   }
 
-  let machineWords = $state("your server");
-  void Promise.resolve(desktopBridge()?.storedServerAddress?.() ?? null).then(address => {
-    if (address && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(address).hostname)) machineWords = "this Mac";
-  }).catch(() => {});
+  const machineWords = $derived(machineId || home === "this-mac" ? "this Mac" : "your server");
+  const lead = $derived(machineId ? "These work on this Mac."
+    : home === "server" ? "These are the AIs that work on your server. You need one." : "These are the AIs that do the work. You need one.");
 
   let continuing = $state(false);
   let problem = $state<string | null>(null);
   async function next(): Promise<void> {
     continuing = true;
     problem = null;
-    try { await onchosen(ready[0]!.driver.driver_kind); }
-    catch (cause) { problem = sentence(cause); continuing = false; }
+    try { await onchosen(); }
+    catch (cause) { problem = errorMessage(cause); continuing = false; }
   }
 </script>
 
@@ -110,13 +82,13 @@
   {#if looking === key}{@render runs("Looking")}{:else if notFound === key}<span class="runs" role="status">Not found yet</span>{/if}
 {/snippet}
 
-<OfficeStep name="agents" title="Choose your agents." lead="These are the AIs that do the work. You need one." wide>
+<OfficeStep name="agents" title="Choose your agents." {lead} wide {onback}>
   <div class="agents">
     {#if rows.length === 0}
       <div class="agent">
-        {#if readProblem ?? drivers.error}
-          <span class="reason">{readProblem ?? sentence(drivers.error)}</span>
-          <span class="action"><Button onclick={() => { void drivers.refetch(); void read(true); }}>Try again</Button></span>
+        {#if watch.problem ?? drivers.error}
+          <span class="reason">{watch.problem ?? errorMessage(drivers.error)}</span>
+          <span class="action"><Button onclick={() => { void drivers.refetch(); void watch.read(true); }}>Try again</Button></span>
         {:else}{@render runs("Looking")}{/if}
       </div>
     {/if}
@@ -126,7 +98,7 @@
         {@const key = driver.driver_kind}
         {@const own = state === "installed_by_person" ? driver.installed_by_person : undefined}
         <div class="agent" data-agent={key} data-agent-state={state}>
-          <span class="mark"><img src={driver.icon.url} alt="" /></span>
+          <AgentMark icon={driver.icon} />
           <b>{label}</b>
           <span class="account">
             {#if own}{driver.machine_named ? "An administrator sets it up" : "You install it"}
@@ -163,7 +135,7 @@
     {/each}
   </div>
   {#snippet buttons()}
-    <Button variant="primary" disabled={ready.length === 0 || continuing} onclick={() => void next()}>Continue</Button>
+    <Button variant="primary" disabled={continuing || ready.length === 0 && onTheirWay(rows, watch.started).length === 0 && !machineId} onclick={() => void next()}>Continue</Button>
     {#if problem}<p class="office-problem" role="alert">{problem}</p>{/if}
   {/snippet}
 </OfficeStep>
@@ -174,8 +146,6 @@
   h2 { margin: 0; padding: 12px 16px 4px; color: var(--tone-tertiary); font: 500 12.5px/18px var(--font-ui); }
   h2:first-child { padding-top: 8px; }
   .agent { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; font: 14px/20px var(--font-ui); }
-  .mark { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #111; overflow: hidden; }
-  .mark img { width: 17px; height: 17px; }
   b { flex: none; font-weight: 500; }
   .account { min-width: 0; overflow: hidden; color: var(--tone-tertiary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
   .action { flex: none; margin-left: auto; }

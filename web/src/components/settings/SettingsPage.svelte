@@ -7,10 +7,12 @@
   /* The frame of every Settings page: the top line ("Settings", or "Settings · Staff" on a
      detail page), the title row with the page's own actions, the line under the title, then
      the page. A phone shows a back button instead of the place. */
-  let { title, parent, actions, meta, sub, children }: {
+  let { title, parent, head, actions, meta, sub, children }: {
     title: string;
     /** The list page a detail page belongs to. */
     parent?: { label: string; href: string };
+    /** Stands in place of the title row, and the page then has its own title. */
+    head?: Snippet;
     actions?: Snippet;
     meta?: Snippet;
     /** The line under the title, such as Usage's tabs. */
@@ -24,7 +26,8 @@
   <a class="button button--ghost settings-page-back" href={back.href}>
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>{linkLabels(back.label)}
   </a>
-  <div class="settings-page-line"><PageLine facts={parent ? ["Settings", parent.label] : ["Settings"]} /></div>
+  <div class="settings-page-line"><PageLine facts={parent ? ["Settings", head ? parent : parent.label] : ["Settings"]} /></div>
+  {#if head}{@render head()}{:else}
   <div class="settings-page-head">
     <div class="settings-page-title-row">
       <h1 data-page-title>{linkLabels(title)}</h1>
@@ -33,6 +36,7 @@
     {#if meta}<div class="settings-page-meta">{@render meta()}</div>{/if}
     {#if sub}<div class="settings-page-sub">{@render sub()}</div>{/if}
   </div>
+  {/if}
   {@render children()}
 </div>
 

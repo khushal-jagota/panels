@@ -24,11 +24,12 @@ export interface HomeRename {
 
 /**
  * `canContinueSharing`: a home on this Mac whose sharing through Tailscale did not finish.
+ * `asksThisMac`: setup asks if agents work on this Mac too, before the app opens the home.
  * `movedTo`: the server left this address, and it answers at this one.
  * `rename`: it must take this Mac's new name first. Setup asks the person.
  */
 export type ServerAddressResult =
-  | { ok: true; address: string }
+  | { ok: true; address: string; asksThisMac?: true }
   | { ok: false; problem: string; canContinueSharing?: true; movedTo?: string; rename?: HomeRename };
 
 /** A Regular Staff home on this Mac's Tailscale account: its Tailscale device name and HTTPS address. */
@@ -197,9 +198,27 @@ export interface PanelsBridge {
   /**
    * Check that a Panels server answers at the address, store it, and open the screens. Address page
    * only. With `continueSharing`, a home whose sharing did not finish, or that needs this Mac's new
-   * name, opens the sharing steps.
+   * name, opens the sharing steps. With `askThisMac`, setup first asks if agents work on this Mac too.
    */
-  useServerAddress(address: string, continueSharing?: boolean): Promise<ServerAddressResult>;
+  useServerAddress(address: string, continueSharing?: boolean, askThisMac?: boolean): Promise<ServerAddressResult>;
+  /**
+   * App only: ask in setup if agents work on this Mac too. False when there is nothing to ask:
+   * this Mac has a home or works for one, or the person already answered for this home. Also false
+   * without a click just before. An open question comes back by itself when the app starts. The
+   * page goes on by itself. True: the app shows the question, and later opens the home at
+   * `#/setup/agents?machine=<machine_id>` after a Yes, or at `#/setup/model` after a No. The call
+   * only shows the question and never starts the join. Bridge version 8.
+   */
+  offerThisMac?(): Promise<boolean>;
+  /** Setup only: whether the app waits for the answer to that question. Bridge version 8. */
+  thisMacQuestion?(): Promise<boolean>;
+  /** Setup only: the answer is No. The app keeps it and opens the home. Bridge version 8. */
+  leaveThisMac?(): Promise<void>;
+  /**
+   * Setup only: the answer is Yes. Make this Mac a machine of the home, or follow the join that
+   * runs. The feed of `onThisMacSetup` shows it. Then the app opens the home. Bridge version 8.
+   */
+  joinThisMac?(): Promise<ThisMacSetupView>;
   /**
    * Open the Mac share menu (AirDrop, Messages) with this home's iPhone connect link, after a
    * click. The app builds the link itself. Shells before this call lack it, so the page checks for it.

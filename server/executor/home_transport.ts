@@ -1,3 +1,4 @@
+import { supervisor_agent_key, supervisor_with_id } from '../managers/supervisors.ts';
 import { conversations_with_queues } from '../message_delivery/data/messages.ts';
 import type { WorkspaceStates } from './contracts.ts';
 import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
@@ -20,7 +21,7 @@ import { observe_shutdown, is_shutdown_business_cancellation } from '../conversa
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
 import { agent_machine_id, conversation_machine_id } from '../machines/conversation_machine.ts';
 import { read_manager } from '../managers/data.ts';
-import { CHIEF_HOME, read_awaited_home, write_awaited_home } from '../work_moves/homes_data.ts';
+import { read_awaited_home, write_awaited_home } from '../work_moves/homes_data.ts';
 import { MovingHomes } from './moving_homes.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -426,7 +427,7 @@ export class HomeExecutor {
                   report.child.conversation_id,
                 ])
               : tx.get('SELECT 1 FROM agents WHERE agent_key=? AND conversation_id=?', [
-                  assignment[0] === 'chief' ? 'chief_of_staff' : `manager_${assignment[1]}`,
+                  supervisor_agent_key(supervisor_with_id(assignment[1])),
                   report.child.conversation_id,
                 ])) ||
             !tx.get(
@@ -611,10 +612,8 @@ export class HomeExecutor {
       });
   }
   private require_home_here(sql: ReadSql, owner_id: string): void {
-    const owner =
-      owner_id === CHIEF_HOME
-        ? { kind: 'chief' as const }
-        : { kind: 'manager' as const, id: read_manager(sql, owner_id).item.id };
+    const owner = supervisor_with_id(owner_id);
+    if (owner.kind === 'manager') read_manager(sql, owner_id);
     if (agent_machine_id(sql, owner) !== this.machine_id)
       throw new PlannerError('agent_forbidden', 'The agent of this home runs on another machine');
   }

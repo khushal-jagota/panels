@@ -3,21 +3,17 @@ import { PlannerError } from '../core/contracts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_manager } from '../managers/data.ts';
-import { read_chief_settings, CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { supervisor_agent_key, supervisor_id } from '../managers/supervisors.ts';
+import { read_chief_settings } from '../worker_settings/service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { read_present_machine, ticket_locale } from '../machines/data.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
-import { CHIEF_HOME, read_awaited_home, write_awaited_home } from './homes_data.ts';
+import { read_awaited_home, write_awaited_home } from './homes_data.ts';
 import type { AwaitedHome } from './homes_data.ts';
 import type { WorkMoveOwner, WorkMoveProof, WorkMoveStatus } from './contracts.ts';
 
-export function work_agent_key(owner: WorkMoveOwner): string {
-  return owner.kind === 'chief'
-    ? CHIEF_SETTINGS_KEY
-    : `manager_${owner.kind === 'manager' ? owner.id : ''}`;
-}
 export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
   if (owner.kind === 'ticket') {
     const ticket = read_ticket(sql, owner.id);
@@ -35,10 +31,9 @@ export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
       record: ticket,
     };
   }
-  const agent_key = work_agent_key(owner);
+  const agent_key = supervisor_agent_key(owner);
   /** Set until the home of an earlier move arrived. */
-  const home_move_id =
-    read_awaited_home(sql, owner.kind === 'chief' ? CHIEF_HOME : owner.id)?.move_id ?? null;
+  const home_move_id = read_awaited_home(sql, supervisor_id(owner))?.move_id ?? null;
   const conversation_id =
     sql.get<{ conversation_id: string | null }>(
       'SELECT conversation_id FROM agents WHERE agent_key=?',
@@ -97,9 +92,9 @@ export function write_work_destination(
   } else {
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES (?,NULL,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=NULL,machine_id=excluded.machine_id',
-      [work_agent_key(owner), machine_id],
+      [supervisor_agent_key(owner), machine_id],
     );
-    write_awaited_home(tx, owner.kind === 'chief' ? CHIEF_HOME : owner.id, home);
+    write_awaited_home(tx, supervisor_id(owner), home);
   }
 }
 export function work_move_status(sql: ReadSql): WorkMoveStatus {

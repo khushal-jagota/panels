@@ -57,6 +57,9 @@
   const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
   import DestinationIcon from "./components/DestinationIcon.svelte";
   import { desktopBridge } from "./desktop/bridge";
+  import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
+  import { officeLater } from "./lib/homeSetup/officeLater.svelte";
+  import { joinedMachine } from "./lib/homeSetup/address";
   import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
   import { browserRemoved } from "./lib/deviceRemoval";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
@@ -103,8 +106,12 @@
   // A cover that the page starts with is already on screen: its frame does not fade in again.
   let coverBoot = $state(startedCovered);
   const pausedForPolling = $derived($updatePause.blocked || !!updateSession.progress);
+  // The address of a step gives way to the page under the setup, so its machine is read first.
+  let setupMachine = $state(joinedMachine(window.location.hash));
   const homeSetup = createQuery(() => queries.homeSetup());
-  const setupOpen = $derived(!!homeSetup.data?.unfinished_step);
+  const setupStep = $derived(homeSetup.data?.unfinished_step ?? null);
+  const setupOpen = $derived(setupStep !== null || homeSetup.data !== undefined && setupMachine !== null);
+  const officeOpen = $derived(setupOpen || officeLater.step !== null);
   let HomeSetup = $state.raw<typeof import("./components/homeSetup/HomeSetup.svelte").default>();
   $effect(() => {
     if (setupOpen) void import("./components/homeSetup/HomeSetup.svelte").then(module => { HomeSetup = module.default; });
@@ -352,7 +359,7 @@
 
   // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
   function toggleOverlay(name: "commands" | "sheet"): void {
-    if (setupOpen) return;
+    if (officeOpen) return;
     keyboardOverlay.open = keyboardOverlay.open === name ? null : name;
   }
   onMount(() => {
@@ -407,6 +414,7 @@
     syncCompact();
     media.addEventListener("change", syncCompact);
     const onHash = () => {
+      setupMachine = joinedMachine(window.location.hash) ?? setupMachine;
       route = parseRoute();
       // "Open it" is for one visit. The next one opens on the summary.
       if (route.name !== "review") reviewRequest = null;
@@ -429,7 +437,7 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
-<div class="shell" inert={shellBlocked || setupOpen} aria-busy={shellBlocked}>
+<div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
   <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
@@ -457,7 +465,9 @@
   </nav>
 </div>
 
-{#if setupOpen && HomeSetup}<HomeSetup />{/if}
+{#if setupOpen && HomeSetup}<HomeSetup unfinishedStep={setupStep} joinedMachine={setupMachine} onjoined={() => { setupMachine = null; }} />{/if}
+{#if officeLater.step !== null}{#await import("./components/homeSetup/OfficeLater.svelte") then later}<later.default />{/await}{/if}
+<AgentInstallCard />
 <UpdatePause covered={!!cover || coverOnScreen} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}

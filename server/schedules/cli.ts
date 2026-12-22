@@ -44,7 +44,7 @@ function detail(row: ScheduleDetails, show: boolean) {
         '  ' +
           stage.label +
           ' · ' +
-          (stage.ownership_mode === 'worker' ? 'Staff owned' : 'Paired') +
+          (stage.ownership_mode === 'worker' ? 'Worker owned' : 'Paired') +
           ' · Reviewer ' +
           label,
       );

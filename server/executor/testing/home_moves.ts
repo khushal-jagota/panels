@@ -1,4 +1,5 @@
 /** The whole home of a Manager and of The Boss goes to another machine and comes back. */
+import { supervisor_agent_key, supervisor_with_id } from '../../managers/supervisors.ts';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
@@ -146,7 +147,7 @@ export async function check_home_moves(options: Options): Promise<void> {
         ? { kind: 'chief' as const }
         : { kind: 'manager' as const, id: owner_id };
     const kind = owner.kind;
-    const key = kind === 'chief' ? 'chief_of_staff' : `manager_${owner_id}`;
+    const key = supervisor_agent_key(supervisor_with_id(owner_id));
     database.write((tx) =>
       tx.run(
         'INSERT INTO agents(agent_key,machine_id) VALUES(?,?) ON CONFLICT(agent_key) DO UPDATE SET machine_id=excluded.machine_id',

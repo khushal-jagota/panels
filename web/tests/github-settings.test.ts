@@ -5,7 +5,7 @@ it("says each machine's connection with its one action, and never asks a machine
   const status = { git_installed: true, gh_installed: true, state: "not_connected" as const, account: null };
   const facts = { available: true, status, reading: false, error: null, othersConnected: false };
   expect(machineConnection(facts)).toEqual({ text: "Not connected", action: "connect" });
-  expect(machineConnection({ ...facts, othersConnected: true }).text).toBe("Not connected. Staff there cannot open private code.");
+  expect(machineConnection({ ...facts, othersConnected: true }).text).toBe("Not connected. Work there cannot open private code.");
   expect(machineConnection({ ...facts, status: { ...status, git_installed: false } }).action).toBe("check_again");
   expect(machineConnection({ ...facts, status: { ...status, state: "connected", account: "mira" } }))
     .toEqual({ text: "Connected as mira", action: "sign_out" });
