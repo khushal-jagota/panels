@@ -853,6 +853,8 @@ test('the app reopens with the last session, marks it until the server replaces 
     expect(await pageUrl(page)).toBe('panels://setup/#removed');
     expect(await keptByScreens(third)).toEqual(NOTHING_KEPT);
     await third.app.evaluate(() => (globalThis as unknown as { serverChange: ServerChange }).serverChange.release());
+    // The app shows its own page last. A load by this test before that would cut it off.
+    await page.waitForURL('panels://setup/#removed');
     await expect.poll(() => failureLogs(third), { timeout: WAIT_MS }).toEqual([]);
     for (const name of ['server.json', 'last_session.json', 'connection-events.json'])
       expect(appFile(third, name), name).toBeNull();
