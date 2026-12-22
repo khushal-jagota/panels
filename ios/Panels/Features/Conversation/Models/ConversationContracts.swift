@@ -422,6 +422,11 @@ struct ConversationConfiguration: Decodable, Sendable {
         let heldPromptId: String
         let senderMessageId: String?
         let content: [ConversationBody.Piece]
+        let senderLabel: String?
+        var queueSender: String? {
+            guard let senderLabel, !["You", "owner"].contains(senderLabel) else { return nil }
+            return senderLabel
+        }
         var queueLabel: String {
             content.compactMap { part in
                 if part.piece == "text" { return part.text }
@@ -444,10 +449,11 @@ struct ConversationConfiguration: Decodable, Sendable {
     }
 }
 extension ConversationConfiguration.HeldPrompt {
-    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, content, text }
+    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, senderLabel, content, text }
     /// The server writes a message of plain text as `text`, and any other message as `content` pieces.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
+        senderLabel = try values.decodeIfPresent(String.self, forKey: .senderLabel)
         heldPromptId = try values.decode(String.self, forKey: .heldPromptId)
         senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
         if let pieces = try values.decodeIfPresent([ConversationBody.Piece].self, forKey: .content) { content = pieces }

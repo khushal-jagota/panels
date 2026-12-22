@@ -443,7 +443,8 @@ private struct ConversationSurface: View {
                     .foregroundStyle(PanelsTheme.faint).padding()
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
-                                     speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard)
+                                     speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
+                                     keyboardUp: keyboardUp)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -529,34 +530,18 @@ private struct ConversationControls: View {
     let retry: (() async -> Void)?
     let passesKeyboard: Bool
     @Environment(AppStore.self) private var store
-    @State private var changingQueue = false
+    let keyboardUp: Bool
+    @State private var changingQueue: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 8) {
+        let hasRequest = model.status?.requests.isEmpty == false && model.conversationID != nil
+        VStack(spacing: hasRequest ? 8 : -8) {
             if isPage, !model.heldPrompts.isEmpty {
-                ScrollView(.vertical) {
-                    VStack(spacing: 4) {
-                        ForEach(model.heldPrompts, id: \.heldPromptId) { held in
-                            HStack(spacing: 8) {
-                                Text(InlineMarkdown.label(held.queueLabel)).textSelection(.enabled).lineLimit(2)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                if model.supportsSteer {
-                                    Button("Steer in") { changeQueue(held, discard: false) }
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .disabled(model.status?.turnRunning != true)
-                                }
-                                Button { changeQueue(held, discard: true) } label: {
-                                    Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
-                                }.accessibilityLabel("Remove queued message")
-                            }.font(ConversationTypography.body).padding(.horizontal, 12)
-                                .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 12))
-                        }
-                    }
-                    .disabled(changingQueue)
-                    .padding(.horizontal, 12)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: 168)
+                ConversationQueueTray(model: model, keyboardUp: keyboardUp,
+                                      card: ConversationLayout.usesCard(model, speech),
+                                      changingID: changingQueue, change: changeQueue)
+                    .transition(.queueFold)
             }
             if !isPage, let request = model.status?.requests.first {
                 Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
@@ -581,16 +566,17 @@ private struct ConversationControls: View {
                                      passesKeyboard: passesKeyboard)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.heldPrompts.map(\.heldPromptId))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
     }
 
     private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {
-        guard let id = model.conversationID, !changingQueue else { return }
-        changingQueue = true
+        guard let id = model.conversationID, changingQueue == nil, discard || model.queueSteer == .enabled else { return }
+        changingQueue = held.heldPromptId
         let generation = model.readerGeneration
         Task {
-            defer { changingQueue = false }
+            defer { changingQueue = nil }
             do {
                 let result = try await store.client.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard)
                 guard generation == model.readerGeneration, id == model.conversationID else { return }

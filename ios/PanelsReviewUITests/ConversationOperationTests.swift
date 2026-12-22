@@ -172,13 +172,16 @@ final class ConversationOperationTests: XCTestCase {
         app.launch()
         XCTAssertTrue(line.waitForExistence(timeout: 8))
         line.tap()
-        let steer = app.buttons["Steer in"]
+        let photo = app.buttons["Garden.png"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        photo.tap()
+        let steer = app.buttons["Steer"]
         XCTAssertTrue(steer.waitForExistence(timeout: 8))
         XCTAssertTrue(app.readableText("Skip the appendix").waitForExistence(timeout: 8))
         capture(app, "queue")
         continueAfterFailure = true
         XCTAssertFalse(steer.isEnabled)
-        XCTAssertTrue(app.readableText("Garden.png").exists)
+        XCTAssertTrue(photo.exists)
         XCTAssertTrue(app.readableText("discarded without being delivered").exists)
         let code = app.readableText("Run this check:")
         XCTAssertTrue(app.buttons.matching(identifier: "Copy").allElementsBoundByIndex.contains {
