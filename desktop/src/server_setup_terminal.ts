@@ -10,8 +10,9 @@ export const SETUP_SCRIPT_URL = 'https://raw.githubusercontent.com/khushal-jagot
 
 export function terminalCommand(mac: MacTailscale, timeZone: string): string {
   const options = ['--owner-login', mac.login, '--tailnet', mac.tailnet, '--time-zone', timeZone].map(quote).join(' ');
-  // A new Debian has no sudo, and its root needs none. The shell then runs `sh` itself.
-  return `curl --proto '=https' -fsSL ${SETUP_SCRIPT_URL} | $(command -v sudo) sh -s -- ${options}`;
+  // A new Debian has no sudo, and its root needs none. The shell then runs `sh` itself. The full
+  // path passes an alias by, which `command -v sudo` prints as text.
+  return `curl --proto '=https' -fsSL ${SETUP_SCRIPT_URL} | $(command -v /usr/bin/sudo) sh -s -- ${options}`;
 }
 
 function quote(value: string): string {
@@ -27,28 +28,35 @@ export interface NewServerHost {
   owns(address: string): Promise<boolean>;
 }
 
-/** Finds the homes that came after `begin`. */
+/** Finds the homes that came after the first `begin`. */
 export class NewServerWatch {
-  private homes = new Set<string>();
-  private asleep = new Set<string>();
+  private before: { readonly homes: ReadonlySet<string>; readonly devices: ReadonlySet<string> } | null = null;
 
   constructor(private readonly host: NewServerHost) {}
 
-  /** Remember what is there now. `devices` are the names of the person's other devices. */
+  /**
+   * Remember what is there now. `devices` are the names of the person's other devices. Only the
+   * first call counts: the server can finish while the person is on another page.
+   */
   async begin(devices: readonly string[]): Promise<void> {
-    const status = await this.host.status();
-    const search = await findTailscaleHomes(status, this.host.answers);
-    this.homes = new Set(search.kind === 'searched' ? search.homes.map((home) => home.address) : []);
-    const online = await findTailscaleHomes(status, async () => true);
-    const awake = new Set(online.kind === 'searched' ? online.homes.map((home) => home.address) : []);
-    this.asleep = new Set(devices.map((name) => `https://${name}`).filter((address) => !awake.has(address)));
+    if (this.before) return;
+    const search = await findTailscaleHomes(await this.host.status(), this.host.answers);
+    this.before ??= {
+      homes: new Set(search.kind === 'searched' ? search.homes.map((home) => home.address) : []),
+      devices: new Set(devices.map((name) => `https://${name}`)),
+    };
   }
 
-  /** `certain`: exactly one, and no older device that only woke up. Otherwise the person chooses. */
+  /**
+   * `certain`: exactly one, on a device that is new too. An older device can be a home that was
+   * asleep or restarted, so then the person chooses.
+   */
   async look(): Promise<NewServerSearch> {
+    const { before } = this;
+    if (!before) return { homes: [], certain: false };
     const search = await findTailscaleHomes(await this.host.status(), async (address) =>
-      !this.homes.has(address) && await this.host.answers(address) && await this.host.owns(address));
+      !before.homes.has(address) && await this.host.answers(address) && await this.host.owns(address));
     const homes = search.kind === 'searched' ? search.homes : [];
-    return { homes, certain: homes.length === 1 && !this.asleep.has(homes[0]!.address) };
+    return { homes, certain: homes.length === 1 && !before.devices.has(homes[0]!.address.toLowerCase()) };
   }
 }

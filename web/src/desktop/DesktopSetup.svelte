@@ -59,7 +59,7 @@
     else if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
     else if (view.phase === "running") { settingUp = true; showProgress(view); void run(); }
-    else if (server.phase === "running" || server.phase === "canceling") step = "server";
+    else if (server.phase === "running" || server.phase === "canceling" || server.unseen) step = "server";
     starting = false;
   });
   onDestroy(() => { clearTimeout(quietTimer); stopWatching?.(); });

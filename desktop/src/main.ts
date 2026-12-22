@@ -131,11 +131,13 @@ const updateRun = desktopUpdateRun({
   },
 });
 
-/** Only the setup page hears about a setup. */
-function showSetup(channel: string, view: ThisMacSetupView | ServerSetupView): void {
+/** Only the setup page hears about a setup. Whether it was open. */
+function showSetup(channel: string, view: ThisMacSetupView | ServerSetupView): boolean {
   const contents = mainWindow?.webContents;
-  if (!contents || contents.isDestroyed()) return;
-  if (new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST) contents.send(channel, view);
+  if (!contents || contents.isDestroyed()) return false;
+  if (new URL(contents.getURL() || ADDRESS_PAGE_URL).host !== ADDRESS_PAGE_HOST) return false;
+  contents.send(channel, view);
+  return true;
 }
 
 // Setting up Regular Staff on this Mac. Setup shows each change of its state.
@@ -144,7 +146,7 @@ const thisMac = new ThisMacSetup({
   answers: async (address) => (await checkServerAddress(address)).ok,
   // Node's fetch hands back each redirect, so setup can keep every hop on HTTPS. Electron's refuses them.
   fetch: (url, init) => fetch(url, init),
-  changed: (view) => showSetup(THIS_MAC_SETUP_CHANNEL, view),
+  changed: (view) => { showSetup(THIS_MAC_SETUP_CHANNEL, view); },
 });
 let thisMacRun: Promise<ThisMacSetupView> | null = null;
 
@@ -180,6 +182,7 @@ const serverSetup = new ServerSetupRun({
     // Tailscale gets the certificate at the first request, which can take longer than one check.
     for (let tries = 0; tries < HOME_ANSWER_TRIES && !signal.aborted && !(await checkServer(origin)).ok; tries++)
       await delay(HOME_ANSWER_PAUSE_MS, undefined, { signal }).catch(() => undefined);
+    if (signal.aborted) return 'The setup was canceled before the app opened it.';
     const result = await switchServer(origin, serverChangeHost);
     if (!result.ok) return result.problem;
     await openScreensWindow(lastScreenUrl, true);
@@ -761,7 +764,7 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('serverSetupCommand'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can read the setup command.');
     const [mac, script] = await Promise.all([
-      readMacTailscale(undefined),
+      readMacTailscale(),
       net.fetch(SETUP_SCRIPT_URL, { method: 'HEAD', signal: AbortSignal.timeout(5_000) }).then((answer) => answer.ok, () => false),
     ]);
     if (!mac || !script) return null;
@@ -938,7 +941,8 @@ void app.whenReady().then(async () => {
   holdNotificationStream(openRoute);
   // Dock activation and a direct second launch share the closed-window route.
   handleWindowActivation(app, () => mainWindow, () => {
-    void openScreensWindow(lastScreenUrl);
+    if (serverSetup.busy || serverSetup.view().unseen) openWindow(ADDRESS_PAGE_URL);
+    else void openScreensWindow(lastScreenUrl);
   });
 });
 

@@ -34,7 +34,7 @@
   let address = $state("");
   let password = $state("");
   /** What the running or last setup got, for "Try again". Null when this page did not start it. */
-  let given: ServerSetupStart | null = null;
+  let given = $state.raw<ServerSetupStart | null>(null);
   let view = $state<ServerSetupView | null>(null);
   /** How the last setup ended. A new try keeps it on the screen until there is news. */
   let result = $state<ServerSetupView["result"]>(null);
@@ -53,6 +53,8 @@
   let lookTimer: ReturnType<typeof setTimeout> | undefined;
   let stopWatching: (() => void) | undefined;
   let gone = false;
+  /** Counts the searches, so that one from before Back ends. */
+  let search = 0;
   let addressInput = $state<HTMLInputElement>();
   let passwordInput = $state<HTMLInputElement>();
 
@@ -67,7 +69,11 @@
     if (gone) return;
     // This page opened again while the setup went on.
     if (now.phase === "running" || now.phase === "canceling") { address = now.address; view = now; page = "progress"; }
-    else addressInput?.focus();
+    else if (now.unseen) {
+      address = now.address;
+      ended(now);
+      void desktopBridge().cancelServerSetup!();
+    } else addressInput?.focus();
     command = await desktopBridge().serverSetupCommand!().catch(() => null);
   });
   onDestroy(() => { gone = true; clearTimeout(quietTimer); clearTimeout(lookTimer); stopWatching?.(); });
@@ -98,6 +104,8 @@
 
   async function setUp(start: ServerSetupStart): Promise<void> {
     if (busy) return;
+    clearTimeout(lookTimer);
+    copied = false;
     problem = "";
     given = start;
     try { await desktopBridge().setUpServer!(start); }
@@ -140,20 +148,20 @@
     if (!await copyToClipboard(command)) { problem = "The command could not be copied. Select it and copy it."; return; }
     problem = "";
     copied = true;
-    lookTimer = setTimeout(() => { copied = false; forgetPassword(); page = "waiting"; void look(); }, COPIED_MS);
+    lookTimer = setTimeout(() => { copied = false; forgetPassword(); page = "waiting"; void look(++search); }, COPIED_MS);
   }
   /** Connect by itself only to the one home that is certainly new. */
-  async function look(): Promise<void> {
-    const search = await desktopBridge().findNewServer!().catch(() => null);
-    if (gone || page !== "waiting") return;
-    if (search?.homes.length) {
-      if (search.certain && await connect(search.homes[0]!.address)) return;
+  async function look(own: number): Promise<void> {
+    const answer = await desktopBridge().findNewServer!().catch(() => null);
+    if (gone || own !== search) return;
+    if (answer?.homes.length) {
+      if (answer.certain && await connect(answer.homes[0]!.address)) return;
       problem = "";
-      found = search.homes;
+      found = answer.homes;
       page = "choose";
-    } else lookTimer = setTimeout(() => void look(), LOOK_AGAIN_MS);
+    } else lookTimer = setTimeout(() => void look(own), LOOK_AGAIN_MS);
   }
-  function stopWaiting(): void { clearTimeout(lookTimer); problem = ""; page = "form"; terminal = true; }
+  function stopWaiting(): void { search += 1; clearTimeout(lookTimer); problem = ""; page = "form"; terminal = true; }
 
   const step = $derived(view?.step ?? null);
   const rows = $derived.by(() => {
@@ -183,7 +191,7 @@
     {#snippet buttons()}{@render cancelSetup()}{/snippet}
   </OfficeStep>
 {:else if page === "result" && result}
-  {@const shown = resultPage(result, command !== null)}
+  {@const shown = resultPage(result, command !== null, given?.password === "")}
   {@const hidden = result.name === "home-exists" && !result.origin}
   {@const details = result.key ? `${result.key.address} ${result.key.fingerprint}` : result.detail}
   {#key result}<OfficeStep name="server-result" title={shown.title} onback={busy ? undefined : () => void toForm()}>

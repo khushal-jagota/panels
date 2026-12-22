@@ -712,11 +712,12 @@ test('the setup page sees each step and the end, opens each Tailscale page, and 
   const { port } = await server(t, { authenticate: takesPassword, setup: (...given) => next(...given) });
   const request = { port, script: 'echo never run', tailscaleCommand: [tailscale], serversFile: freshFile(), knownHostsFile: join(folder, 'absent') };
   let problem = null;
+  let shows = true;
   const run = new ServerSetupRun({
     request: async () => request,
     openPage: (address) => opened.push(address),
     openHome: async (origin) => { opened.push(origin); return problem; },
-    changed: (view) => views.push(view),
+    changed: (view) => { views.push(view); return shows; },
   });
   const start = () => run.start({ address: '127.0.0.1', password: PASSWORD });
   const page = 'https://login.tailscale.com/a/1';
@@ -753,12 +754,18 @@ test('the setup page sees each step and the end, opens each Tailscale page, and 
   assert.match(canceled.result.sentence, /stays on your server/);
   assert.ok(views.some((view) => view.phase === 'canceling'));
   assert.equal(run.busy, false);
+  // The window was closed at the end. The result waits, once.
+  shows = false;
+  assert.ok((await start()).result.name === 'canceled' && run.view().unseen);
+  run.cancel();
+  assert.equal(run.view().phase, 'idle');
+  shows = true;
   next = succeeds;
   assert.equal((await start()).result.name, 'done');
   assert.ok(!JSON.stringify(views).includes(PASSWORD));
 });
 
-test('the terminal way names this account, and connects by itself only to a home that is certainly new', async () => {
+test('the terminal way names this account, and connects by itself only to a home on a new device', async () => {
   const account = { login: "o'neil@example.com", tailnet: 'fictional.ts.net', devices: ['old', 'asleep', 'empty'].map((name) => `${name}.fictional.ts.net`) };
   const command = terminalCommand(account, 'Europe/Berlin');
   // The shell must give the script exactly these words.
@@ -785,11 +792,14 @@ test('the terminal way names this account, and connects by itself only to a home
   online = [...online, 'foreign'];
   homes = [...homes, 'foreign'];
   assert.deepEqual(await sees(), [[], false]);
+  // A device that was there before can be an old home that restarted.
   homes = [...homes, 'empty'];
-  assert.deepEqual(await sees(), [['empty'], true]);
-  online = ['old', 'asleep'];
-  homes = ['old', 'asleep'];
-  assert.deepEqual(await sees(), [['asleep'], false]);
+  assert.deepEqual(await sees(), [['empty'], false]);
+  online = ['old', 'new'];
+  homes = ['old', 'new'];
+  // A later visit to the page does not make the new home an old one.
+  await watch.begin([...account.devices, 'new.fictional.ts.net']);
+  assert.deepEqual(await sees(), [['new'], true]);
   online = ['asleep', 'new'];
   homes = ['asleep', 'new'];
   assert.deepEqual(await sees(), [['asleep', 'new'], false]);

@@ -106,6 +106,8 @@ export interface ServerSetupView {
   joinsTailscale: boolean;
   /** With `ended`. */
   result: ServerSetupResult | null;
+  /** The setup ended while the window was closed. */
+  unseen: boolean;
 }
 
 /** The homes that came after setup showed its command. `certain`: one, and it is the new one. */
@@ -221,7 +223,7 @@ export interface PanelsBridge {
   setUpServer?(start: ServerSetupStart): Promise<ServerSetupView>;
   /** Setup only: the current state of the server setup. Bridge version 8. */
   serverSetup?(): Promise<ServerSetupView>;
-  /** Setup only: stop the setup, also on the server. Bridge version 8. */
+  /** Setup only: stop the setup, also on the server, or put its result away. Bridge version 8. */
   cancelServerSetup?(): Promise<void>;
   /** Setup only: open the page of Tailscale that the server waits for once more. Bridge version 8. */
   openServerSetupPage?(): Promise<void>;

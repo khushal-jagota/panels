@@ -11,15 +11,15 @@ export interface ServerSetupHost {
   openPage(address: string): void;
   /** Open the ready home in the app. Why it did not open, or null. */
   openHome(origin: string, signal: AbortSignal): Promise<string | null>;
-  /** Each change of the view. */
-  changed(view: ServerSetupView): void;
+  /** Each change of the view. Whether the setup page was there to show it. */
+  changed(view: ServerSetupView): boolean;
 }
 
 const idle = (): ServerSetupView =>
-  ({ phase: 'idle', address: '', step: null, page: null, joinsTailscale: false, result: null });
+  ({ phase: 'idle', address: '', step: null, page: null, joinsTailscale: false, result: null, unseen: false });
 
 export class ServerSetupRun {
-  private state = idle();
+  private state: ServerSetupView = idle();
   private running: Promise<ServerSetupView> | null = null;
   private abort = new AbortController();
   private pageAddress = '';
@@ -40,7 +40,9 @@ export class ServerSetupRun {
     return this.running;
   }
 
+  /** Stop the setup. After its end, put the result away. */
   cancel(): void {
+    if (this.state.phase === 'ended') this.state = idle();
     if (this.state.phase !== 'running') return;
     this.set({ phase: 'canceling', page: null });
     this.abort.abort();
@@ -51,9 +53,9 @@ export class ServerSetupRun {
     if (this.state.page) this.host.openPage(this.pageAddress);
   }
 
-  private set(change: Partial<ServerSetupView>): void {
+  private set(change: Partial<ServerSetupView>): boolean {
     this.state = { ...this.state, ...change };
-    this.host.changed(this.view());
+    return this.host.changed(this.view());
   }
 
   private async run({ address, password, acceptedKey }: ServerSetupStart): Promise<ServerSetupView> {
@@ -61,26 +63,20 @@ export class ServerSetupRun {
     this.abort = new AbortController();
     this.state = { ...idle(), phase: 'running', address };
     this.set({});
-    let reachedServer = false;
     const result = await setUpServer(
       { ...given, host: address, password: password || undefined, acceptedKey },
-      (event) => {
-        if (event.kind === 'step' && event.step !== 'signing-in') reachedServer = true;
-        this.show(event);
-      },
+      (event) => this.show(event),
       this.abort.signal,
     );
-    this.set({ phase: 'ended', page: null, result: await this.shown(result, reachedServer) });
+    const shown = await this.shown(result);
+    // A window that was closed at the end shows the result when it opens again.
+    if (!this.set({ phase: 'ended', page: null, result: shown })) this.state.unseen = shown.name !== 'done';
     return this.view();
   }
 
-  private async shown(result: ServerSetupResult, reachedServer: boolean): Promise<ServerSetupResult> {
-    if (result.name === 'canceled') {
-      const left = reachedServer
-        ? 'What is already installed stays on your server. A new try continues from there.'
-        : 'Nothing was changed on your server.';
-      return { ...result, sentence: `${result.sentence} ${left}` };
-    }
+  private async shown(result: ServerSetupResult): Promise<ServerSetupResult> {
+    if (result.name === 'canceled')
+      return { ...result, sentence: `${result.sentence} Anything already installed stays on your server, and a new try continues from there.` };
     if (result.name !== 'done') return result;
     const problem = await this.host.openHome(result.origin!, this.abort.signal).catch(String);
     // A new try finds the ready home, changes nothing and opens it.
