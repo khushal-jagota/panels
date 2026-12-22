@@ -349,17 +349,18 @@ import UserNotifications
         }
         let api = client.flatMap { LocalStore.server($0.baseURL) == LocalStore.server(selected) ? $0 : nil }
             ?? APIClient(baseURL: selected)
+        let replyID: String
         do {
-            try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID, api: api)
+            replyID = try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID, api: api)
         } catch {
             let target = NotificationRouting.origin(selected.absoluteString) == reply.serverURL ? reply : nil
-            await reportUnsentReply(error.localizedDescription, notificationID: notificationID, reply: target)
+            await reportUnsentReply("Reply not saved: \(error.localizedDescription)", notificationID: notificationID, reply: target)
             return
         }
         // Persist first. iOS grants a short action-handling window, not a
         // repeating background worker. The foreground drainer resumes leftovers.
         await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.replyOutbox.drain(api: api) }
+            group.addTask { await self.replyOutbox.deliverNotificationReply(replyID, api: api) }
             group.addTask { try? await Task.sleep(for: .seconds(NotificationActions.backgroundAttemptSeconds)) }
             _ = await group.next()
             group.cancelAll()
@@ -414,10 +415,11 @@ import UserNotifications
             if !turnedOff && !showingConversation(conversation) {
                 let reply = NotificationReply(serverURL: url, conversationID: conversation, messageID: row.id, owner: owner, name: name)
                 let request = Self.replyAlert(failure, id: row.id, server: url, reply: reply)
+                let identifier = request.identifier
                 do { try await postLocalNotification(request) } catch { continue }
                 guard let current = try? replyOutbox.store.outgoing.summary(server: server, id: row.id),
                       current.state == row.state, current.refusalAttempt == row.refusalAttempt else {
-                    removeLocalNotifications([request.identifier])
+                    removeLocalNotifications([identifier])
                     continue
                 }
             }

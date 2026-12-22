@@ -522,7 +522,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(try store.outgoing.allSummaries(server: server).isEmpty)
         XCTAssertEqual(store.draft(server: server, id: "composer"), "Unfinished draft")
         XCTAssertNotNil(store.outgoingError)
-        XCTAssertNotNil(controller.routingError)
+        XCTAssertTrue(try XCTUnwrap(controller.routingError).hasPrefix("Reply not saved: "))
     }
 
     @MainActor private func assertUnsentNotice(_ requests: [UNNotificationRequest], selectedServer: URL,

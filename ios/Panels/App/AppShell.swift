@@ -352,7 +352,7 @@ struct AppShell: View {
     // MARK: Notifications
 
     private var visibleConversationID: String? {
-        guard scenePhase == .active, !sidebar.shown, !store.contentCovered,
+        guard scenePhase != .background, !sidebar.shown, !store.contentCovered,
               case .conversation(let owner, let id, let linked) = currentPath.last else { return nil }
         if !linked, let current = store.currentConversationID(owner) { return current }
         return id

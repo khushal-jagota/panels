@@ -1859,6 +1859,73 @@ import UserNotifications
         XCTAssertEqual(removed, notices.map(\.identifier))
     }
 
+    func testPendingReplyRefusedWithinBackgroundWindow() async throws {
+        let outbox = Outbox(store: store)
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var notices = [String]()
+        let selected = api.baseURL
+        let controller = NotificationController(registrationEnabled: false, replyOutbox: outbox,
+            defaults: UserDefaults(suiteName: suite)!, notificationAuthorization: { .denied },
+            selectedServer: { selected }, postLocalNotification: { notices.append($0.content.title) })
+        await controller.refresh(using: api)
+        OfflineProtocol.state.pendingReads = 1
+        OfflineProtocol.state.replyOutcome = "refused"
+        try store.outgoing.enqueue(message("ordinary"), server: server)
+        await controller.receivedReply(notificationReply, text: "Private reply", notificationID: "push")
+        let id = try XCTUnwrap(outbox.entries(server).first { $0.id != "ordinary" }?.id)
+        XCTAssertEqual(OfflineProtocol.state.replyReads, [id, id])
+        XCTAssertEqual(OfflineProtocol.state.writes.sorted(), [id, "ordinary"].sorted())
+        XCTAssertEqual(notices, ["Reply not delivered"])
+    }
+
+    func testOnlyDiscardWithReasonOffersRetryAndAlerts() async throws {
+        let outbox = Outbox(store: store)
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var alerts = [String]()
+        let controller = NotificationController(replyOutbox: outbox, defaults: UserDefaults(suiteName: suite)!,
+            postLocalNotification: { alerts.append($0.identifier) })
+        OfflineProtocol.state.replyOutcome = "discarded"
+        let withdrawn = try outbox.enqueueNotificationReply(notificationReply, text: "Withdraw", notificationID: "a", api: api)
+        await outbox.drain(api: api)
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(outbox.work(server, id: withdrawn)?.state, .sent)
+        XCTAssertNil(outbox.retryDelay(server: server))
+        XCTAssertTrue(alerts.isEmpty)
+        let retry = await outbox.retry(withdrawn, api: api)
+        XCTAssertNil(retry)
+
+        OfflineProtocol.state.discardReason = "The request expired"
+        let refused = try outbox.enqueueNotificationReply(notificationReply, text: "Expired", notificationID: "b", api: api)
+        await outbox.drain(api: api)
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(outbox.work(server, id: refused)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: refused)?.note, "Not delivered · The request expired")
+        XCTAssertEqual(alerts, ["reply-failed-" + refused])
+    }
+
+    func testSlowReplyReadLeavesTheSameRecipientFreeToSend() async throws {
+        let outbox = Outbox(store: store)
+        let gate = DispatchSemaphore(value: 0)
+        OfflineProtocol.state.replyGate = gate
+        OfflineProtocol.state.replyStatus = 404
+        let id = try outbox.enqueueNotificationReply(notificationReply, text: "Reply", notificationID: "push", api: api)
+        let drain = Task { await outbox.drain(api: api) }
+        for _ in 0..<500 where OfflineProtocol.state.replyReads.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(OfflineProtocol.state.replyReads, [id])
+        var next = message("ordinary")
+        next.owner = notificationReply.owner
+        try store.outgoing.enqueue(next, server: server)
+        await outbox.drain(api: api)
+        for _ in 0..<500 where !OfflineProtocol.state.writes.contains(next.id) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(OfflineProtocol.state.writes, [id, next.id])
+        gate.signal()
+        await drain.value
+        XCTAssertNil(outbox.retryDelay(server: server), "An older home has no result endpoint")
+        XCTAssertEqual(OfflineProtocol.state.replyReads, [id])
+    }
+
     func testLateReplyRefusalSurvivesRelaunchWithoutRepeating() async throws {
         let suite = UUID().uuidString
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
@@ -2385,6 +2452,10 @@ private final class OfflineState: @unchecked Sendable {
         var messageFates: [String: String] = [:]
         /// An answer other than acceptance for every message.
         var replyOutcome = "delivered"
+        var pendingReads = 0
+        var discardReason: String?
+        var replyGate: DispatchSemaphore?
+        var replyStatus = 200
         var messageAnswer: [String: String]?
         /// The conversation view's rows.
         var viewItems: [[String: Any]] = []
@@ -2432,6 +2503,13 @@ private final class OfflineState: @unchecked Sendable {
     var refuseMessageIDs: Set<String> { get { value(\.refuseMessageIDs) } set { store(\.refuseMessageIDs, newValue) } }
     var loseResponseIDs: Set<String> { get { value(\.loseResponseIDs) } set { store(\.loseResponseIDs, newValue) } }
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
+    var pendingReads: Int { get { value(\.pendingReads) } set { store(\.pendingReads, newValue) } }
+    var discardReason: String? { get { value(\.discardReason) } set { store(\.discardReason, newValue) } }
+    var replyGate: DispatchSemaphore? { get { value(\.replyGate) } set { store(\.replyGate, newValue) } }
+    var replyStatus: Int { get { value(\.replyStatus) } set { store(\.replyStatus, newValue) } }
+    var replyReads: [String] {
+        requests.filter { $0.hasPrefix("GET /api/conversation/owner-sends/") }.map { String($0.split(separator: "/").last!) }
+    }
     var replyOutcome: String { get { value(\.replyOutcome) } set { store(\.replyOutcome, newValue) } }
     var messageAnswer: [String: String]? { get { value(\.messageAnswer) } set { store(\.messageAnswer, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
@@ -2491,6 +2569,7 @@ private final class OfflineState: @unchecked Sendable {
     func status(_ request: URLRequest) -> Int {
         lock.withLock {
             let path = request.url!.path
+            if path.contains("/owner-sends/") { return values.replyStatus }
             return path.hasSuffix("/send") ? values.messageStatus : path.hasSuffix("-answers") ? values.answerStatus : 200
         }
     }
@@ -2570,9 +2649,13 @@ private final class OfflineState: @unchecked Sendable {
                 return try JSONSerialization.data(withJSONObject: ["receipt": receipt])
             }
             if path.contains("/owner-sends/") {
-                return try JSONSerialization.data(withJSONObject: ["outcome": [
-                    "outcome": values.replyOutcome, "refusal_reason": "model_resolution_failed"
-                ]])
+                if values.pendingReads > 0 {
+                    values.pendingReads -= 1
+                    return Data(#"{"outcome":{"outcome":"pending"}}"#.utf8)
+                }
+                var outcome = ["outcome": values.replyOutcome, "refusal_reason": "model_resolution_failed"]
+                outcome["reason"] = values.discardReason
+                return try JSONSerialization.data(withJSONObject: ["outcome": outcome])
             }
             if path.hasSuffix("/view/receipts") {
                 return try JSONSerialization.data(withJSONObject: ["receipts": values.viewReceipts.map { id, fate in
@@ -2641,9 +2724,18 @@ private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
         if request.url?.path.hasSuffix("voice-transcriptions") == true { _ = Self.state.voiceGate?.wait(timeout: .now() + 10) }
         do {
             let data = try Self.state.response(request)
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.state.status(request), httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
+            if request.url?.path.contains("/owner-sends/") == true, let gate = Self.state.replyGate {
+                // Release the protocol queue so a send can arrive before this answer.
+                DispatchQueue.global().async {
+                    _ = gate.wait(timeout: .now() + 10)
+                    self.finish(data)
+                }
+            } else { finish(data) }
         } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    private func finish(_ data: Data) {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.state.status(request), httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
 }

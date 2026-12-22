@@ -82,7 +82,10 @@ work expires after a day. A refused reply stays until the User acts on it.
 
 Only for notification replies, the outbox reads the final result from
 `/api/conversation/owner-sends/<message>` after acceptance, on return to the app
-and on its retry timer. Reads stop at a final result or after one day. If the app
+and on its retry timer. During the 15-second action, only the pending reply gets
+repeat reads. A read has its own slot so both send slots stay available.
+Reads stop at a final result, HTTP 404 or one day. A withdrawal without a reason
+ends quietly. A discard with a reason offers retry. If the app
 is suspended, a late refusal waits until the next run.
 A refusal shows “Reply not delivered” with the original sender name or “Regular Staff”.
 The alert contains no reply text or reason. Its identifier is `reply-failed-<message>`.
