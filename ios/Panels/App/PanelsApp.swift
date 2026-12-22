@@ -46,11 +46,9 @@ import SwiftUI
 
     /// A connect link from the Camera or a code from the scanner. A new home asks first, with
     /// the home it would replace. Before any home is saved, Connect starts the first connection.
-    private func opened(_ home: URL) {
-        guard case .ask(let current) = ConnectLink.decide(home, saved: store?.baseURL, pending: firstConnection.pendingHome) else { return }
-        ConnectQuestion.ask(home: home, replacing: current) {
-            if let store { store.configure(baseURL: home) } else { firstConnection.connect(to: home) }
-        }
+    @discardableResult private func opened(_ home: URL) -> Bool {
+        ConnectRoute(saved: store?.baseURL, firstConnection: firstConnection, ask: ConnectQuestion.ask,
+                     switchHome: { store?.configure(baseURL: $0) }).open(home)
     }
 
     @ViewBuilder private var home: some View {

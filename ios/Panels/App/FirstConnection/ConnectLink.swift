@@ -36,3 +36,24 @@ enum ConnectLink {
         return same ? .alreadyThere : .ask(replacing: current)
     }
 }
+
+/// Where a scanned code and an opened link go: one door, so both ask the same question.
+@MainActor struct ConnectRoute {
+    /// The saved home, or nil before the first connection.
+    let saved: URL?
+    let firstConnection: FirstConnection
+    /// Shows "Connect to <host>?" and calls the closure on Connect. False when it could not ask.
+    let ask: (_ home: URL, _ replacing: URL?, _ connect: @escaping () -> Void) -> Bool
+    /// Switches the saved home.
+    let switchHome: (URL) -> Void
+
+    /// True when the person is asked about this home. A link for the current home, or one that
+    /// arrives while a question is open, does nothing.
+    @discardableResult func open(_ home: URL) -> Bool {
+        guard case .ask(let current) = ConnectLink.decide(home, saved: saved, pending: firstConnection.pendingHome) else { return false }
+        let hasSaved = saved != nil
+        return ask(home, current) { [firstConnection, switchHome] in
+            if hasSaved { switchHome(home) } else { firstConnection.connect(to: home) }
+        }
+    }
+}

@@ -82,6 +82,36 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertGreaterThan(ConnectionWindowLevel.question.rawValue, ConnectionWindowLevel.cover.rawValue)
     }
 
+    @MainActor func testAScannedCodeAsksBeforeItConnects() {
+        let connection = FirstConnection(resume: false, answers: { _ in false }, retryInterval: .seconds(60), defaults: defaults)
+        var asked: [(home: URL, replacing: URL?, connect: () -> Void)] = []
+        let route = ConnectRoute(saved: nil, firstConnection: connection,
+                                 ask: { home, replacing, connect in asked.append((home, replacing, connect)); return true },
+                                 switchHome: { _ in XCTFail("No saved home to switch") })
+        let home = ConnectLink.homeAddress(fromScanned: "https://regularstaff.com/connect#home.example.ts.net")!
+        XCTAssertTrue(route.open(home))
+        XCTAssertEqual(asked.map(\.home), [home])
+        XCTAssertNil(asked.first?.replacing ?? nil)
+        XCTAssertEqual(connection.phase, .scanning, "Nothing connects before Connect")
+        asked[0].connect()
+        XCTAssertEqual(connection.phase, .connecting(home))
+        XCTAssertFalse(route.open(home), "The same code during the wait does not ask again")
+        XCTAssertEqual(asked.count, 1)
+        connection.scanAgain()
+
+        var switched: URL?
+        let saved = URL(string: "https://old.example.ts.net")!
+        let pairedRoute = ConnectRoute(saved: saved, firstConnection: connection,
+                                       ask: { home, replacing, connect in asked.append((home, replacing, connect)); return true },
+                                       switchHome: { switched = $0 })
+        XCTAssertFalse(pairedRoute.open(saved), "The current home does not ask")
+        XCTAssertTrue(pairedRoute.open(home))
+        XCTAssertEqual(asked.last?.replacing, saved)
+        asked.last?.connect()
+        XCTAssertEqual(switched, home)
+        XCTAssertEqual(connection.phase, .scanning)
+    }
+
     @MainActor func testRelaunchCarriesOnWithThePendingHome() async throws {
         let home = URL(string: "https://home.example.ts.net")!
         let waiting = FirstConnection(resume: false, answers: { _ in false }, retryInterval: .seconds(60), defaults: defaults)

@@ -8,7 +8,8 @@ import VisionKit
 /// `scanned`, which asks before it connects. A typed address connects at once.
 struct FirstConnectionView: View {
     let connection: FirstConnection
-    let scanned: (URL) -> Void
+    /// True when the person is asked about the home.
+    let scanned: (URL) -> Bool
     /// The address form, empty from the scanner or holding the address being tried.
     @State private var typing: TypedAddress?
 
@@ -39,7 +40,7 @@ struct FirstConnectionView: View {
 }
 
 private struct ScanCodeScreen: View {
-    let found: (URL) -> Void
+    let found: (URL) -> Bool
     let typeAddress: () -> Void
     @State private var camera = CameraAccess.current
     @State private var notACode = false
@@ -60,9 +61,9 @@ private struct ScanCodeScreen: View {
                 case .ready:
                     CodeScanner(read: { text in
                         if let home = ConnectLink.homeAddress(fromScanned: text) {
-                            Haptics.play(.success)
                             notACode = false
-                            found(home)
+                            // Only a scan that opens the question plays the success haptic.
+                            if found(home) { Haptics.play(.success) }
                         } else {
                             notACode = true
                         }
@@ -211,11 +212,21 @@ private struct CodeScanner: UIViewControllerRepresentable {
         return scanner
     }
 
-    /// The scanner starts once it is in the view tree.
+    /// The scanner starts once it is in the view tree. A start before the view is on screen
+    /// can fail, so it tries once more on the next pass before it offers typing.
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
         context.coordinator.read = read
+        Self.start(scanner, retry: true, failed: failed)
+    }
+
+    private static func start(_ scanner: DataScannerViewController, retry: Bool, failed: @escaping () -> Void) {
         guard !scanner.isScanning else { return }
-        do { try scanner.startScanning() } catch { DispatchQueue.main.async(execute: failed) }
+        do { try scanner.startScanning() } catch {
+            DispatchQueue.main.async { [weak scanner] in
+                guard let scanner else { return }
+                if retry { start(scanner, retry: false, failed: failed) } else { failed() }
+            }
+        }
     }
 
     static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
@@ -226,13 +237,23 @@ private struct CodeScanner: UIViewControllerRepresentable {
 
     @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         var read: (String) -> Void
+        /// Codes in view now. A code reports once while it stays in view, and again after it
+        /// leaves and comes back, so Cancel does not block a second try.
+        private var inView: Set<String> = []
 
         init(read: @escaping (String) -> Void) { self.read = read }
 
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
             for case .barcode(let code) in addedItems {
-                if let text = code.payloadStringValue { read(text) }
+                if let text = code.payloadStringValue, inView.insert(text).inserted { read(text) }
             }
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didRemove removedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            let still = Set(allItems.compactMap { item -> String? in
+                if case .barcode(let code) = item { code.payloadStringValue } else { nil }
+            })
+            inView.formIntersection(still)
         }
     }
 }

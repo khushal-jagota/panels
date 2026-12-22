@@ -14,31 +14,46 @@ enum ConnectionWindowLevel {
 /// scan or open it again.
 @MainActor enum ConnectQuestion {
     private static var window: UIWindow?
-    private static weak var previousKey: UIWindow?
 
-    static func ask(home: URL, replacing current: URL?, connect: @escaping () -> Void) {
+    /// False when no question could be shown: one is already open, or no scene exists.
+    static func ask(home: URL, replacing current: URL?, connect: @escaping () -> Void) -> Bool {
+        // A question that left without a button tap no longer holds the slot.
+        if let window, window.rootViewController?.presentedViewController == nil { close() }
         guard window == nil,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive })
-                ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+                ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return false }
         let host = home.host() ?? home.absoluteString
         let message = current.map { "This iPhone will use the Regular Staff at \(host) instead of \($0.host() ?? $0.absoluteString)." }
             ?? "This iPhone will use the Regular Staff at \(host)."
-        let alert = UIAlertController(title: "Connect to \(host)?", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in close() })
-        alert.addAction(UIAlertAction(title: "Connect", style: .default) { _ in close(); connect() })
-        previousKey = scene.windows.first(where: \.isKeyWindow)
+        let alert = QuestionAlert(title: "Connect to \(host)?", message: message, preferredStyle: .alert)
+        alert.gone = close
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Connect", style: .default) { _ in connect() })
         let shown = UIWindow(windowScene: scene)
         shown.windowLevel = ConnectionWindowLevel.question
         shown.rootViewController = UIViewController()
         shown.makeKeyAndVisible()
         window = shown
         shown.rootViewController?.present(alert, animated: true)
+        return true
     }
 
+    /// Every way the alert leaves comes here. The key window goes to the highest window that is
+    /// still shown, which is the cover when it is up.
     private static func close() {
-        window?.isHidden = true
+        guard let shown = window else { return }
         window = nil
-        previousKey?.makeKey()
+        shown.isHidden = true
+        shown.windowScene?.windows.filter { !$0.isHidden }.max { $0.windowLevel < $1.windowLevel }?.makeKey()
+    }
+}
+
+/// Reports that it left, with or without a button tap.
+private final class QuestionAlert: UIAlertController {
+    var gone: (() -> Void)?
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        gone?(); gone = nil
     }
 }
