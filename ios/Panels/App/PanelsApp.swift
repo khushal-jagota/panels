@@ -46,7 +46,7 @@ import SwiftUI
                 .task(id: notifications.leftHomeStillNotifies) {
                     guard let left = notifications.leftHomeStillNotifies else { return }
                     await ConnectQuestion.tell("Notifications from \(HomeCheck.name(left)) can still arrive",
-                        "\(HomeCheck.name(left)) did not answer, so this iPhone could not stop its notifications. It tries again each time you open the app. To stop them now, remove this iPhone on a device that still uses \(HomeCheck.name(left)), in Settings, Devices.")
+                        "\(HomeCheck.name(left)) did not answer, so this iPhone could not stop its notifications. It tries again each time you open the app. If \(HomeCheck.name(left)) is an old address of the Regular Staff that you use now, there is nothing to do.")
                     if !Task.isCancelled { notifications.toldAboutLeftHome() }
                 }
                 // The home refused this iPhone. Any request or the live socket can learn it.

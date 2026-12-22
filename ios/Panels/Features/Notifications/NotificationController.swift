@@ -137,6 +137,10 @@ import UserNotifications
                     await registerTokenIfPossible()
                 } else if stopped {
                     registrations.removeAll { $0.home == registration.home }
+                    // Both addresses can be the same home, which then forgot this iPhone's only
+                    // token. Register again after the stop.
+                    registeredServer = nil
+                    await registerTokenIfPossible()
                 } else if !registration.told, permissionAllowsDelivery, registrations.contains(registration) {
                     var next = registration
                     next.told = true
@@ -354,7 +358,10 @@ import UserNotifications
     /// A registration that was under way during a change of home can land after the stop.
     private func stopIfLeft(_ registration: HomePushRegistration) async {
         guard let client, !Self.same(registration.home, client.baseURL) else { return }
-        remember(registration)
+        var next = registration
+        // The person hears once about a home that is off, also when this registration lands late.
+        next.told = registrations.first { Self.same($0.home, registration.home) }?.told ?? registration.told
+        remember(next)
         await stopLeftHomes()
     }
 }
