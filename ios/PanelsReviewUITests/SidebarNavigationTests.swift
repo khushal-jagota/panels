@@ -184,9 +184,7 @@ final class SidebarNavigationTests: XCTestCase {
 
         // Settings holds the old More places; a pushed place keeps native Back.
         app.openDestination("sidebar-settings")
-        for place in ["Usage", "Diagnostics"] {
-            XCTAssertTrue(app.buttons[place].waitForExistence(timeout: 8), "Settings has no \(place)")
-        }
+        XCTAssertTrue(app.buttons["Usage"].waitForExistence(timeout: 8), "Settings has no Usage")
         XCTAssertFalse(app.buttons["Feedback"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["settings.deployment"].exists)
         capture(app, "sidebar-08-settings")
@@ -194,6 +192,9 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(app.backButton.waitForExistence(timeout: 8))
         app.backButton.tap()
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 5))
+        // The list makes its last rows only when they come on screen.
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["Diagnostics"].waitForExistence(timeout: 8), "Settings has no Diagnostics")
 
         // The Chief draft survives the trip through other destinations.
         app.openDestination("sidebar-chief")
