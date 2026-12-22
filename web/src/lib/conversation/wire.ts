@@ -920,6 +920,7 @@ export function readBackendSignIn(
   );
 }
 
+/** `keepalive` lets the cancel go out while its page closes. */
 export function cancelBackendSignIn(
   backendKey: ConversationBackendKey,
   sessionId: string,
@@ -927,7 +928,7 @@ export function cancelBackendSignIn(
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`, machineId),
-    { method: "DELETE" }
+    { method: "DELETE", keepalive: true }
   );
 }
 

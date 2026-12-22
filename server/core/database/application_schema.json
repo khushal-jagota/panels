@@ -189,6 +189,7 @@
     "CREATE INDEX idx_notification_deliveries_due ON notification_deliveries(status, next_attempt_at)",
     "CREATE INDEX idx_ticket_blocks_blocked_ticket_id ON ticket_blocks(blocked_ticket_id)",
     "CREATE INDEX idx_ticket_conversations_ticket_id ON ticket_conversations(ticket_id)\n",
+    "CREATE INDEX idx_tickets_list ON tickets (manager_id,done_at,stage,is_backlogged,manager_kind,created_at,id,integrity_error_reason)",
     "CREATE INDEX idx_tickets_project_id ON tickets (project_id)",
     "CREATE INDEX idx_tickets_stage ON tickets (stage)",
     "CREATE INDEX idx_tickets_worker_type_stage ON tickets (worker_type, stage)",

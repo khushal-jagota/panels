@@ -11,6 +11,17 @@ struct NativePushRegistration: Codable, Sendable, Equatable {
     }
 }
 
+/// A home that this iPhone registered with. It stays on disk until that home stops its
+/// notifications, or until the erase after Remove.
+struct HomePushRegistration: Codable, Equatable {
+    let home: URL
+    let device: NativePushRegistration
+    /// The id that the home knows, so the request does not add a second iPhone to its Devices list.
+    let deviceID: String
+    /// The person already heard that this home can still notify them.
+    var told = false
+}
+
 protocol NativePushRegistering: Sendable {
     func register(_ device: NativePushRegistration) async throws
     func unregister(_ device: NativePushRegistration) async throws

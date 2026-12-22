@@ -1,47 +1,43 @@
 <script lang="ts">
   import FileUnavailable from "./FileUnavailable.svelte";
-  import { unavailableFrameFile } from "../lib/fileUnavailable";
+  import FileWait from "./FileWait.svelte";
+  import { watchFramePage, type FramePage } from "../lib/framePage";
   import type { RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
-  import SkeletonRegion from "./SkeletonRegion.svelte";
 
-  let { href, label, active = true, reloadSignal = 0, full = false, registerArtifactFrame }: {
-    href: string; label: string; active?: boolean; reloadSignal?: number; full?: boolean; registerArtifactFrame?: RegisterManagedArtifactFrame;
+  let { href, label, active = true, reloadSignal = 0, watchPage = watchFramePage, registerArtifactFrame }: {
+    href: string; label: string; active?: boolean; reloadSignal?: number;
+    /** How the page in a frame reports, where this window cannot read it (the desktop app's
+     *  previews). */
+    watchPage?: typeof watchFramePage;
+    registerArtifactFrame?: RegisterManagedArtifactFrame;
   } = $props();
-  let loaded = $state(false);
-  let unavailable = $state<string | null>(null);
-  function frameLoaded(event: Event): void {
-    loaded = true;
-    unavailable = null;
-    const frame = event.currentTarget as HTMLIFrameElement;
-    try {
-      const page = frame.contentDocument;
-      if (page) unavailable = unavailableFrameFile(page.URL, window.location.origin, page.contentType,
-        page.querySelector("pre")?.textContent ?? page.body?.textContent ?? "");
-    } catch { /* Outside pages do not expose their document. */ }
-  }
-  $effect(() => { href; active; reloadSignal; loaded = false; unavailable = null; });
+  let page = $state.raw<FramePage | null>(null);
+  let attempt = $state(0);
+  const load = $derived(`${href}\n${reloadSignal}\n${attempt}`);
+
   function artifactFrame(element: HTMLIFrameElement) {
-    return { destroy: registerArtifactFrame?.(element) };
+    page = null;
+    const stopWatching = watchPage(element, (next) => { page = next; });
+    const stopRegistered = registerArtifactFrame?.(element);
+    return { destroy: () => { stopWatching(); stopRegistered?.(); } };
   }
 </script>
 
-<div class:full class="managed-html-document">
-  <SkeletonRegion shape={full ? "document" : "frame"} layout={full ? "fill" : "flow"}
-    loading={active && !full && !loaded} loadingText="Loading preview...">
-    {#if active}
-      <!-- Refresh draws a new frame at the artifact's own address. A reload of the frame
-           would reload whatever page the artifact moved to, such as a linked image. -->
-      {#key `${href}\n${reloadSignal}`}
-        <iframe use:artifactFrame class={full ? "file-preview-document-frame" : "file-preview-frame"}
-          data-file-preview-html class:unavailable={unavailable !== null} src={href} title={label} onload={frameLoaded}></iframe>
-      {/key}
-    {/if}
-  </SkeletonRegion>
-  {#if unavailable}<div class="unavailable-message"><FileUnavailable name={unavailable} /></div>{/if}
+<div class="managed-html-document" data-file-ready={page ? "" : undefined}>
+  {#if active}
+    <!-- Refresh draws a new frame at the artifact's own address. A reload of the frame
+         would reload whatever page the artifact moved to, such as a linked image. -->
+    {#key load}
+      <iframe use:artifactFrame class="file-preview-document-frame"
+        data-file-preview-html class:unavailable={page !== null && page.state !== "ready"} src={href} title={label}></iframe>
+      <FileWait name={label} {load} waiting={page === null} failed={page?.state === "failed"}
+        reason={page?.state === "failed" ? page.reason : undefined} onAgain={() => { attempt += 1; }} />
+    {/key}
+  {/if}
+  {#if page?.state === "unavailable"}<div class="unavailable-message"><FileUnavailable name={page.name} /></div>{/if}
 </div>
 <style>
-  .managed-html-document { position: relative; min-height: 0; width: 100%; }
-  .managed-html-document.full { height: 100%; display: flex; flex-direction: column; }
+  .managed-html-document { position: relative; min-height: 0; width: 100%; height: 100%; display: flex; flex-direction: column; }
   iframe.unavailable { visibility: hidden; }
   .unavailable-message { position: absolute; inset: 0; background: var(--surface-1); }
 </style>

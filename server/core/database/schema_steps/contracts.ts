@@ -61,6 +61,7 @@ import { ticket_finish_step } from './ts_20261231_ticket_finish.ts';
 import { stage_reviewers_step } from './ts_20270102_stage_reviewers.ts';
 import { device_records_step } from './ts_20270103_device_records.ts';
 import { manager_schedules_step } from './ts_20270108_manager_schedules.ts';
+import { ticket_list_index_step } from './ts_20270109_ticket_list_index.ts';
 import { old_queued_messages_step } from './ts_20270110_old_queued_messages.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
@@ -192,6 +193,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   manager_archive_step,
   one_attention_step,
   manager_schedules_step,
+  ticket_list_index_step,
   old_queued_messages_step,
 ]);
 

@@ -51,6 +51,8 @@ The work on the server is a system job, so a lost connection does not stop it, a
 
 The app checks the address before it stores it. HTTP works only on loopback. Remote addresses require HTTPS. An address cannot contain credentials, a path, a query, or a fragment. "Change Server…" opens the same flow, with Cancel to return to the current server.
 
+Settings → Add iPhone shows one code for the iPhone's Camera. The code is a link to `https://regularstaff.com/connect` with the home's Tailscale Serve address after `#`, so the site never receives it. The address comes from the server, which reads its own `trusted_ingress_canonical_origin`, because the app's saved address can be a loopback address that a phone cannot use. A home without one gets a short message instead of a code. "Send link instead" opens the Mac share menu, AirDrop or Messages, through the bridge call `shareLink`. That call accepts only a connect link. A browser uses its own share or copies the link.
+
 Setup uses the same Svelte build at `panels://setup`, a separate origin with no forwarding of `/api` or `/files`. Its entry does not start the workspace or server queries. Only this origin can change the server through the bridge. When the workspace cannot reach the server, the sidebar shows a compact warning. Its information dialog offers the saved address, retry, and a link to setup. A red dot on the sidebar button signals the warning when the sidebar is hidden. The last session stays visible. The existing change stream restores fresh data after recovery.
 
 ## The connection log

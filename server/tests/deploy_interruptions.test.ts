@@ -360,8 +360,8 @@ test('an uncertain Worker delivery errors the exact attempt once, even if the Ti
     PromptDeliveryUncertain,
   );
   f.database.read((sql) => {
-    expect(ticket_detail(sql, f.ticket_id, now).worker_error_reason).toMatch(reason);
-    expect(workspace_ticket(sql, f.ticket_id)).toMatchObject({
+    expect(ticket_detail(sql, f.ticket_id, now, OWNER).worker_error_reason).toMatch(reason);
+    expect(workspace_ticket(sql, f.ticket_id, OWNER)).toMatchObject({
       worker_error_reason: expect.stringMatching(reason),
     });
     expect(
