@@ -23,6 +23,8 @@ export interface FolderListing {
  * relays.
  */
 export const FILE_PART_BYTES = 704 * 1024;
+/** The query that asks for one part. Its name must not match a query that a page uses. */
+export const FILE_PART_QUERY = 'panels_file_part';
 export interface FilePart {
   base64: string;
   size: number;

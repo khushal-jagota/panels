@@ -10,10 +10,10 @@ export class MissingResponseValue extends Error {
 export class CliFailure extends Error {
   readonly result: CommandResult;
   /** The server's error, when the server refused the request. */
-  readonly refusal: { code: string; detail?: unknown } | undefined;
+  readonly refusal: { code: string; message?: string; detail?: unknown } | undefined;
   constructor(
     result: CommandResult,
-    options?: { cause?: unknown; refusal?: { code: string; detail?: unknown } },
+    options?: { cause?: unknown; refusal?: { code: string; message?: string; detail?: unknown } },
   ) {
     super(result.stderr, options);
     this.result = result;

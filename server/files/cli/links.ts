@@ -33,12 +33,10 @@ function owner_prefix(address: string): string {
     .concat('')
     .join('/');
 }
-export interface PageReference {
-  /** The link as the page writes it. */
-  readonly link: string;
-  /** Its address, or null when it is outside the folder of the page's owner. */
-  readonly address: string | null;
-}
+/** A link as the page writes it, with its address or the reason why it has none. */
+export type PageReference =
+  | { readonly link: string; readonly address: string }
+  | { readonly link: string; readonly address: null; readonly reason: string };
 /** The files that a page or a style sheet needs from its own server. Other sites are left out. */
 export function page_references(address: string, source: string): PageReference[] {
   const links = /\.css$/i.test(address)
@@ -57,8 +55,24 @@ export function page_references(address: string, source: string): PageReference[
     } catch {
       continue;
     }
-    const file = target.origin === HOME ? managed_href(target.pathname, HOME) : null;
-    found.set(link, { link, address: file?.startsWith(owner_prefix(address)) ? file : null });
+    // `new URL` resolves "..", so the prefix decides the owner.
+    if (target.origin !== HOME || !target.pathname.startsWith(owner_prefix(address))) {
+      found.set(link, { link, address: null, reason: "outside the folder of the page's owner" });
+      continue;
+    }
+    const file = managed_href(target.pathname, HOME);
+    found.set(
+      link,
+      file !== null
+        ? { link, address: file }
+        : {
+            link,
+            address: null,
+            reason: target.pathname.endsWith('/')
+              ? 'it names a folder, not a file'
+              : 'Regular Staff does not serve this file',
+          },
+    );
   }
   return [...found.values()];
 }

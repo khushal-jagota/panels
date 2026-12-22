@@ -5,21 +5,27 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
 import { issue_launch_token } from '../../agent_identity/data.ts';
+import { create_commands } from '../../cli/commands.ts';
 import { run as run_cli } from '../../cli/main.ts';
+import { parse } from '../../cli/parser.ts';
 import type { Database } from '../../core/database/contracts.ts';
+import { run_file_command } from '../../files/cli/index.ts';
+import { FILE_PART_BYTES, FILE_PART_QUERY } from '../../files/contracts.ts';
 import { create } from '../../tests/ticket_fixture.ts';
 import { RETENTION_SECONDS } from '../../ticket_workspaces/contracts.ts';
 import { AgentGateway } from '../machine/ipc/gateway.ts';
 import type { GatewayOptions } from '../machine/ipc/contracts.ts';
 import type { MachineRunningChild } from '../machine/runner/contracts.ts';
 import type { MachineHttpClient } from '../machine/transport/http.ts';
-import type { ChildReference } from '../wire.generated.ts';
+import type { ChildReference, LiveReadRequest } from '../wire.generated.ts';
 
+/** The HTTP status of `agent_forbidden`. */
+const FORBIDDEN = 400;
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 export async function prove_file_copies(
@@ -52,6 +58,8 @@ export async function prove_file_copies(
     await mkdir(dirname(join(files, path)), { recursive: true });
     await writeFile(join(files, path), bytes);
   };
+  /** Acts between two parts of one file. */
+  let before_read: ((request: LiveReadRequest) => Promise<void>) | undefined;
   const gateway = new AgentGateway({
     runner: {
       authenticate: () =>
@@ -59,7 +67,12 @@ export async function prove_file_copies(
     } as unknown as GatewayOptions['runner'],
     outbox: {} as GatewayOptions['outbox'],
     presence: {} as GatewayOptions['presence'],
-    client,
+    client: {
+      async read(request, signal) {
+        await before_read?.(request);
+        return client.read(request, signal);
+      },
+    },
     request_exit() {},
     async settle_catalogs() {},
     on_failure(error) {
@@ -67,14 +80,22 @@ export async function prove_file_copies(
     },
   });
   let copies = 0;
-  const get = async (link: string, environment: NodeJS.ProcessEnv) => {
+  const get = async (
+    link: string,
+    environment: NodeJS.ProcessEnv,
+    limits?: Parameters<typeof run_file_command>[1],
+  ) => {
     const TMPDIR = join(machine, `scratch-${++copies}`);
     await mkdir(TMPDIR, { recursive: true });
-    const result = await run_cli(
-      ['file', 'get', link, '--json'],
-      { ...environment, TMPDIR, PLAN_TICKET_ID: worker.ticket_id },
-      async () => Buffer.alloc(0),
-    );
+    const env = { ...environment, TMPDIR, PLAN_TICKET_ID: worker.ticket_id };
+    const args = ['file', 'get', link, '--json'];
+    const stdin = async () => Buffer.alloc(0);
+    const result = limits
+      ? await run_file_command(
+          { ...parse(args, create_commands, env), environment: env, stdin },
+          limits,
+        )
+      : await run_cli(args, env, stdin);
     const written = (await readdir(TMPDIR, { recursive: true, withFileTypes: true }))
       .filter((entry) => !entry.isDirectory())
       .map((entry) => relative(TMPDIR, join(entry.parentPath, entry.name)))
@@ -135,6 +156,7 @@ export async function prove_file_copies(
        <img src="..%2f..%2f..%2foutside.txt"><img src="../../../${worker.ticket_id}/artifacts/x.png">
        <img src="http://${elsewhere}/a.png"><img src="//${elsewhere}/b.png">
        <img src="\\\\${elsewhere}\\c.png"><img src="file:///etc/passwd"><iframe src="/api/tickets"></iframe>
+       <img src="more/"><img src="a\nNot copied: b.png"><img src="${'long/'.repeat(60)}x.png">
        <p>${'x'.repeat(3 * 1024 * 1024)}</p>`,
     );
     const served = new Map<string, Buffer>([
@@ -145,7 +167,7 @@ export async function prove_file_copies(
       [`${site}/more/a.png`, randomBytes(4096)],
       [`${site}/more/b.png`, Buffer.alloc(0)],
       [`${site}/café.png`, randomBytes(64)],
-      [`${site}/clip.webm`, randomBytes(5 * 1024 * 1024 + 3)],
+      [`${site}/clip.webm`, randomBytes(2 * FILE_PART_BYTES + 3)],
     ]);
     for (const [path, bytes] of served) await serve(path, bytes);
     await serve(`${site}/next.html`, 'next');
@@ -169,10 +191,68 @@ export async function prove_file_copies(
           '..%2f..%2f..%2foutside.txt',
           `../../../${worker.ticket_id}/artifacts/x.png`,
           '/api/tickets',
+          'more/',
+          // Text of the page stays on one line and stays short.
+          'a\\u{a}Not copied: b.png',
+          'long/'.repeat(32) + '…',
         ].sort(),
       );
+      const reason = (link: string) =>
+        answer.not_copied.find((file: { link: string }) => file.link === link).reason;
+      expect(reason('more/')).toBe('it names a folder, not a file');
+      expect(reason('/etc/passwd')).toBe("outside the folder of the page's owner");
     }
     expect(strangers).toBe(0);
+
+    // A folder that holds links to itself offers files without end. The limits stop the copy.
+    const loop = `tickets/${other.id}/artifacts/loop`;
+    await serve(
+      `${loop}/index.html`,
+      '<iframe src="a/index.html"></iframe><iframe src="b/index.html"></iframe><img src="big.png">',
+    );
+    await serve(`${loop}/big.png`, Buffer.alloc(2000));
+    for (const name of ['a', 'b']) await symlink('.', join(files, loop, name));
+    const limited = async (limits: { files: number; bytes: number; page_bytes: number }) => {
+      const result = await get(`/files/${loop}/index.html`, through_machine, limits);
+      return { written: result.written, ...JSON.parse(result.stdout) };
+    };
+    const few = await limited({ files: 6, bytes: 1e6, page_bytes: 1e6 });
+    expect(few.written).toHaveLength(6);
+    expect(few.not_copied_count).toBeGreaterThan(0);
+    expect(few.not_copied[0].reason).toBe('one copy holds at most 6 files');
+    const small = await limited({ files: 6, bytes: 1000, page_bytes: 1e6 });
+    expect(small.written.filter((path: string) => path.endsWith('.png'))).toEqual([]);
+    expect(small.not_copied[0]).toEqual({
+      link: 'big.png',
+      reason: 'it does not fit in the size limit of one copy',
+    });
+    expect(await limited({ files: 6, bytes: 1e6, page_bytes: 10 })).toMatchObject({
+      written: [`${loop}/index.html`],
+      not_copied: [
+        { link: 'files that index.html names', reason: 'the page is too large to search' },
+      ],
+    });
+
+    // One file changes between its parts, with its old size and time. A copy of it is never good.
+    const changing = `${site}/changing.bin`;
+    await serve(changing, Buffer.alloc(FILE_PART_BYTES + 1, 1));
+    await serve(`${site}/three.html`, '<img src="changing.bin"><img src="a.png">');
+    const { atime, mtime } = await stat(join(files, changing));
+    before_read = async ({ path, params }) => {
+      if (!path.endsWith('changing.bin') || params[FILE_PART_QUERY] === '0') return;
+      await serve(changing, Buffer.alloc(FILE_PART_BYTES + 1, 2));
+      await utimes(join(files, changing), atime, mtime);
+    };
+    const partial = await get(`/files/${site}/three.html`, through_machine);
+    expect(partial.written).toEqual([`${site}/a.png`, `${site}/three.html`].sort());
+    expect(JSON.parse(partial.stdout).not_copied).toEqual([
+      { link: 'changing.bin', reason: 'it changed during the copy' },
+    ]);
+    const changed = await get(`/files/${changing}`, through_machine);
+    expect(changed).toMatchObject({ exit_code: 1, written: [] });
+    expect(changed.stderr).toContain('it changed during the copy');
+    expect(await readdir(changed.TMPDIR)).toEqual([]);
+    before_read = undefined;
 
     // A Worker opens the artifacts of its current Manager, by the link or by the server's path.
     const report = 'managers/m_current/artifacts/deep/report.md';
@@ -210,7 +290,7 @@ export async function prove_file_copies(
       'artifacts/shortcut.md',
       'artifacts%2f..%2frules%2fa.md',
     ])
-      for (const suffix of ['', '?part=0'])
+      for (const suffix of ['', `?${FILE_PART_QUERY}=0`])
         await expect(
           client.read({
             child: worker.child,
@@ -219,6 +299,53 @@ export async function prove_file_copies(
           }),
           path,
         ).resolves.toMatchObject({ error: expect.anything() });
+    // Each other door to the same files gives the same answers, also under a replaced Manager ID.
+    database.write((sql) =>
+      sql.run(
+        "INSERT INTO manager_id_replacements(legacy_id,manager_id) VALUES ('si_old','m_current')",
+      ),
+    );
+    const call = (method: string, path: string, headers: Record<string, string> = {}) =>
+      fetch(worker.server_url + path, {
+        method,
+        headers: { authorization: `Bearer ${direct.PLAN_LAUNCH_TOKEN}`, ...headers },
+        ...(method === 'PUT' ? { body: '{"content":"changed"}' } : {}),
+      });
+    for (const id of ['m_current', 'si_old'])
+      for (const family of ['managers', 'sprint-items', 'chat-previews/managers']) {
+        const folder = `/files/${family}/${id}`;
+        for (const [method, headers] of [
+          ['GET', {}],
+          ['HEAD', {}],
+          ['GET', { range: 'bytes=0-3' }],
+        ] as const) {
+          const status = async (path: string) =>
+            (await call(method, `${folder}/${path}`, headers)).status;
+          expect(await status('rules/a.md'), `${method} ${folder}`).toBe(FORBIDDEN);
+          expect(await status('artifacts/shortcut.md'), `${method} ${folder}`).toBe(404);
+        }
+      }
+    expect(
+      await (await call('GET', '/files/managers/si_old/artifacts/deep/report.md')).text(),
+    ).toBe('report');
+    const refusal = await call('GET', '/files/managers/si_old/rules/a.md');
+    expect(await refusal.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
+    const range = await call('GET', `/files/${report}`, { range: 'bytes=0-2' });
+    expect([range.status, await range.text()]).toEqual([206, 'rep']);
+    // An ordinary query of a page still opens the page.
+    expect(await (await call('GET', `/files/${report}?part=2`)).text()).toBe('report');
+    // A Worker reads these artifacts and changes nothing in them.
+    for (const id of ['m_current', 'si_old'])
+      for (const path of ['deep/report.md', 'new.md']) {
+        const url = `/files/managers/${id}/artifacts/${path}`;
+        const write = await call('PUT', url, { 'content-type': 'application/json' });
+        expect(await write.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
+        const removal = await call('DELETE', url);
+        expect(await removal.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
+      }
+    expect(await readFile(join(files, report), 'utf8')).toBe('report');
+    expect(await readdir(artifacts)).not.toContain('new.md');
+
     database.write((sql) =>
       sql.run("UPDATE tickets SET manager_id='m_next' WHERE id=?", [worker.ticket_id]),
     );
