@@ -25,9 +25,10 @@ function reply(job: ReadJob | 'ready'): ReadReply {
     );
     return { body };
   } catch (error) {
-    return error instanceof PlannerError
-      ? { refusal: { code: error.code, message: error.message, detail: error.detail } }
-      : { fault: error };
+    if (error instanceof PlannerError)
+      return { refusal: { code: error.code, message: error.message, detail: error.detail } };
+    const { code } = error as { code?: string };
+    return { fault: { error: error as Error, code } };
   }
 }
 answer_requests(reply, (result) =>

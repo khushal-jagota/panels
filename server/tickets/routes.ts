@@ -406,9 +406,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     };
     // A search and a list in full read the text of every Ticket.
     const lane = search || (level === 'full' && id === null) ? 'long' : 'short';
+    const gone = new AbortController();
+    reply.raw.once('close', () => gone.abort());
     return reply
       .type('application/json; charset=utf-8')
-      .send(await read_answer(services, 'ticket_list', list, lane));
+      .send(await read_answer(services, 'ticket_list', list, lane, gone.signal));
   });
   app.get<{ Params: { ticket_id: string } }>('/tickets/:ticket_id/worker-self', async (request) => {
     const body = services.database.read((sql) => {

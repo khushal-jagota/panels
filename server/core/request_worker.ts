@@ -30,6 +30,7 @@ export class RequestWorker<Request, Result> {
         worker.ref();
       } catch (error) {
         this.waiting.delete(id);
+        if (this.waiting.size === 0) this.worker?.unref();
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     });

@@ -17,6 +17,8 @@ import { answer, type ReadInput, type ReadName } from './reads.ts';
 
 interface Waiting {
   job: ReadJob;
+  /** Aborted when the caller left. Nobody needs the answer then. */
+  gone: AbortSignal | undefined;
   resolve(body: Buffer): void;
   reject(error: Error): void;
 }
@@ -27,7 +29,7 @@ class Reader {
   readonly #waiting: Waiting[] = [];
   #current: Promise<void> | undefined;
   #paused = false;
-  #closing = false;
+  #sealed = false;
 
   constructor(path: string, heap_mb: number) {
     this.#thread = new RequestWorker(new URL('./reader_thread.ts', import.meta.url), {
@@ -39,21 +41,26 @@ class Reader {
   async start(): Promise<void> {
     await this.#thread.ask('ready');
   }
-  run(job: ReadJob): Promise<Buffer> {
-    if (this.#closing) return Promise.reject(new Error('The database readers are closed'));
+  run(job: ReadJob, gone?: AbortSignal): Promise<Buffer> {
+    if (this.#sealed) return Promise.reject(stopping());
     return new Promise((resolve, reject) => {
-      this.#waiting.push({ job, resolve, reject });
+      this.#waiting.push({ job, gone, resolve, reject });
       this.#next();
     });
   }
   #next(): void {
     if (this.#current || this.#paused) return;
-    const next = this.#waiting.shift();
+    let next = this.#waiting.shift();
+    while (next?.gone?.aborted) {
+      next.reject(new PlannerError('caller_left', 'The caller left before this read began'));
+      next = this.#waiting.shift();
+    }
     if (!next) return;
+    const { job, resolve, reject } = next;
     this.#current = this.#thread
-      .ask(next.job)
-      .then((reply) => next.resolve(body_of(reply)))
-      .catch(next.reject)
+      .ask(job)
+      .then((reply) => resolve(body_of(reply)))
+      .catch(reject)
       .finally(() => {
         this.#current = undefined;
         this.#next();
@@ -69,20 +76,32 @@ class Reader {
     this.#paused = false;
     this.#next();
   }
-  /** The requests ended before this. A read that still runs ends first. */
+  /** Refuse the reads that wait and each new one. The one that runs still answers. */
+  seal(): void {
+    this.#sealed = true;
+    for (const { reject } of this.#waiting.splice(0)) reject(stopping());
+  }
   async close(): Promise<void> {
-    this.#closing = true;
-    for (const { reject } of this.#waiting.splice(0))
-      reject(new Error('The database readers are closed'));
+    this.seal();
     await this.#current;
     await this.#thread.stop();
   }
+}
+/** The command line shows these words to an agent, so they say what to do. */
+function stopping(): PlannerError {
+  return new PlannerError(
+    'server_stopping',
+    'The server is stopping, so it did not run this read. Try again when the server is back.',
+  );
 }
 /** The finished answer, or the error of the read as the main line would throw it. */
 function body_of(reply: ReadReply): Buffer {
   if (reply === 'ready') throw new Error('A reader answered a read with its start');
   if ('body' in reply) return Buffer.from(reply.body.buffer);
-  if ('fault' in reply) throw reply.fault;
+  if ('fault' in reply) {
+    const { error, code } = reply.fault;
+    throw code === undefined ? error : Object.assign(error, { code });
+  }
   const { code, message, detail } = reply.refusal;
   throw new PlannerError(code, message, detail);
 }
@@ -115,8 +134,13 @@ export class DatabaseReaders {
     }, LOG_CHECK_INTERVAL_MS);
     this.#log_check.unref();
   }
-  run<Name extends ReadName>(name: Name, input: ReadInput<Name>, lane: ReadLane): Promise<Buffer> {
-    return this.#lanes[lane].run({ name, input });
+  run<Name extends ReadName>(
+    name: Name,
+    input: ReadInput<Name>,
+    lane: ReadLane,
+    gone?: AbortSignal,
+  ): Promise<Buffer> {
+    return this.#lanes[lane].run({ name, input }, gone);
   }
   /**
    * SQLite starts its log again only at a moment when no read uses it. Reads that always overlap
@@ -147,6 +171,11 @@ export class DatabaseReaders {
       reads_waited_ms: Math.round(performance.now() - began),
     });
   }
+  /** A stop calls this first. If the line kept its reads, the stop would wait for all of them. */
+  seal(): void {
+    this.#lanes.short.seal();
+    this.#lanes.long.seal();
+  }
   async close(): Promise<void> {
     this.#closing = true;
     clearTimeout(this.#log_check);
@@ -161,7 +190,9 @@ export async function read_answer<Name extends ReadName>(
   name: Name,
   input: ReadInput<Name>,
   lane: ReadLane,
+  /** Aborted when the caller left. A read that still waits for its turn then never runs. */
+  gone?: AbortSignal,
 ): Promise<Buffer> {
-  if (services.readers) return services.readers.run(name, input, lane);
+  if (services.readers) return services.readers.run(name, input, lane, gone);
   return Buffer.from(services.database.read((sql) => answer(sql, name, input)).buffer);
 }

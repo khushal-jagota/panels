@@ -6,9 +6,9 @@ export interface ReadJob<Name extends ReadName = ReadName> {
   name: Name;
   input: ReadInput<Name>;
 }
-/** An error object loses its class between threads, so a known refusal crosses as its parts. */
+/** An error object loses its class and its `code` between threads, so they cross beside it. */
 export type ReadReply =
   | 'ready'
   | { body: Uint8Array<ArrayBuffer> }
   | { refusal: { code: string; message: string; detail: Record<string, unknown> } }
-  | { fault: unknown };
+  | { fault: { error: Error; code?: string } };

@@ -19,6 +19,7 @@ import { TicketListResources } from '../tickets/resource_versions.ts';
 import type { FastifyRequest } from 'fastify';
 import type { ReadSql, SqlValue } from '../core/database/contracts.ts';
 import { list_ticket_summaries } from '../tickets/views.ts';
+import type { TicketListRequest } from '../tickets/list_read.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
 async function setup(on_readers = false) {
@@ -312,6 +313,30 @@ test('the live list orders by need, pages after need filtering, and counts what 
         });
       }
     }
+
+    // The line drops a read whose caller left. A stop refuses each read that waits, so it takes as
+    // long as the one that runs. A read of one Ticket without detail=full ends at once: it ran.
+    const wait = (gone?: AbortSignal) =>
+      f
+        .readers!.run(
+          'ticket_list',
+          { level: 'summary', id: 'none' } as TicketListRequest,
+          'long',
+          gone,
+        )
+        .catch((error: { code: string }) => error.code);
+    const line = [wait(), wait(AbortSignal.abort()), wait()];
+    expect(await Promise.all(line)).toEqual(['validation', 'caller_left', 'validation']);
+    const stopped = [wait(), wait(), wait()];
+    f.readers!.seal();
+    expect(await Promise.all(stopped)).toEqual([
+      'validation',
+      'server_stopping',
+      'server_stopping',
+    ]);
+    const late = await f.app.inject('/api/tickets?detail=summary&scope=all&search=brief');
+    expect(late.statusCode).toBe(503);
+    expect(late.json().error.message).toContain('Try again when the server is back');
   } finally {
     await f.app.close();
   }
