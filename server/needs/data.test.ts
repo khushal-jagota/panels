@@ -106,6 +106,13 @@ test('a queued review that returns to the same holder names the latest mover', (
   // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
   edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
   expect(db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))).toBeNull();
+
+  // An approval ends the review, so the Ticket does not keep its note.
+  const noted = edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
+  expect(JSON.stringify(noted.workflow)).toContain('Do the totals add up?');
+  expect(JSON.stringify(accept(db, noted, 'what_changes').workflow)).not.toContain(
+    'Do the totals add up?',
+  );
 });
 
 test('automatic work for new Tickets only offers their notices', () => {

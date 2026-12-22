@@ -420,6 +420,7 @@ test('ticket show and approve respect the review assignment, and send-back sends
     manager_id: supervisor.kind === 'manager' ? supervisor.id : null,
     ceiling_holder: assigned,
     pending_proposal: { field, proposal_id: 2 },
+    review_note: 'Is the total right?',
     workflow: {
       fields: [],
       stages: [
@@ -430,7 +431,6 @@ test('ticket show and approve respect the review assignment, and send-back sends
           gating_field: 'implementation',
           instructions: 'Export the report.',
           review_questions: [question],
-          review_note: 'Is the total right?',
         },
         { id: 'needs_consequences', gating_field: 'consequences' },
         { id: 'done', is_terminal: true },

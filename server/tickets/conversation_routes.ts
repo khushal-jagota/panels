@@ -4,6 +4,7 @@ import { discover_model, require_usable_model } from '../conversation/backend_st
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { CHIEF, PlannerError } from '../core/contracts.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
@@ -102,7 +103,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     const ticket = services.database.write((tx) =>
       apply(tx, 'employee_configuration', request.params.ticket_id, { ...resolved, now }),
     );
-    return services.database.read((sql) => ticket_detail(sql, ticket.id, now));
+    return services.database.read((sql) =>
+      ticket_detail(sql, ticket.id, now, requestContext(request, sql).principal),
+    );
   });
   app.post<{
     Params: {

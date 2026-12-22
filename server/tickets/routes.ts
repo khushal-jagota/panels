@@ -5,6 +5,7 @@ import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
 import { is_record as record } from '../core/records.ts';
 import type { AreaServices } from '../core/authority/register.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -442,7 +443,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (id !== null) {
         requireFullForOne(level);
         rejectParameters('id', given);
-        const one = ticket_detail(sql, id, services.clock.nowUnix());
+        const one = ticket_detail(
+          sql,
+          id,
+          services.clock.nowUnix(),
+          requestContext(request, sql).principal,
+        );
         return { rows: [one], body: one };
       }
       const resolved = resolveProject(sql, project_id, project);
@@ -592,7 +598,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             { ticket_id: t.id, conversation_id: t.conversation_id, owner_ticket_id: owner.id },
           );
       }
-      return ticket_detail(sql, t.id, services.clock.nowUnix());
+      return ticket_detail(
+        sql,
+        t.id,
+        services.clock.nowUnix(),
+        requestContext(request, sql).principal,
+      );
     });
     await add_work_attention(services.database, [body]);
     return body;
@@ -654,14 +665,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         if (!dictionaryBody(request.body, reply)) return;
         const id = request.params.ticket_id,
           now = services.clock.nowUnix();
+        const { principal } = services.identity(request);
         services.database.write((tx) =>
-          apply(tx, 'backlog', id, {
-            is_backlogged,
-            principal: services.identity(request).principal,
-            now,
-          }),
+          apply(tx, 'backlog', id, { is_backlogged, principal, now }),
         );
-        return services.database.read((sql) => ticket_detail(sql, id, now));
+        return services.database.read((sql) => ticket_detail(sql, id, now, principal));
       },
     );
   app.get<{ Params: { ticket_id: string } }>(
@@ -675,7 +683,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/review/queue', async () => services.database.read(read_review_queue));
   app.get<{ Params: { ticket_id: string } }>('/tickets/:ticket_id/workspace', async (request) => {
     const response = services.database.read((sql) =>
-      workspace_ticket(sql, request.params.ticket_id),
+      workspace_ticket(sql, request.params.ticket_id, requestContext(request, sql).principal),
     ) as unknown as Json;
     // Valid HTTP responses omit these fields. Resource bodies retain them.
     if (!('integrity_error' in response)) {
