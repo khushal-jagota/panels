@@ -1,3 +1,4 @@
+import { ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { PAGE_MAX_BYTES, PAGE_SIZE } from '../../files/catalog/config.ts';
@@ -39,7 +40,7 @@ export function read_history_page(sql: ReadSql, input: HistoryPageInput): Conver
           [owner_id],
         )
       : sql.get<{ conversation_id: string | null }>(
-          "SELECT agents.conversation_id FROM managers LEFT JOIN agents ON agent_key='manager_' || managers.id WHERE managers.id=?",
+          `SELECT agents.conversation_id FROM ${ORDINARY_MANAGERS} m LEFT JOIN agents ON agent_key='manager_' || m.id WHERE m.id=?`,
           [owner_id],
         );
   if (!current) throw new PlannerError('not_found', `${kind} not found`);

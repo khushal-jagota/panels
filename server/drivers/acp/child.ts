@@ -1,4 +1,3 @@
-/** One ACP agent child and session behind the conversation core's fixed backend contract. */
 import { check_session_continuity } from '../../conversation/backends/session.ts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -85,7 +84,6 @@ interface PromptReceipt {
   publication: Promise<CancellationResult>;
 }
 type PromptOptions = Parameters<BackendChild['write_prompt']>[2];
-/** The core's canonical automatic compaction request, sent as the agent's own command. */
 const COMPACT_COMMAND = 'compact';
 /**
  * The refusal text for an image or a file that the agent cannot read. It is fixed and names no
@@ -315,7 +313,6 @@ export class AcpBackendChild implements BackendChild {
       throw error;
     }
   }
-  /** The signed-out text, or the agent's own with its standard error tail. */
   private start_failure_text(error: unknown): string {
     const signed_out = signed_out_text(this.flavor, error);
     if (signed_out) return signed_out;
@@ -533,7 +530,6 @@ export class AcpBackendChild implements BackendChild {
           options.selection_change.reasoning_effort,
         );
     } catch (error) {
-      // The prompt was not sent: the agent refused the selection first.
       if (!(error instanceof ConfigurationNotApplied)) throw error;
       this.require_live_child();
       // A model set before its effort was refused is put back, so the record stays true. One

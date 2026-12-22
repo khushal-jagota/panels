@@ -99,7 +99,6 @@ export function observe_executor_wait<T>(
       else resolve(outcome.value);
     };
     const abort = () => finish({ error: abort_reason(signal!) });
-    // Both handlers settle the observed promise even when cleanup itself fails.
     void promise.then(
       (value) => finish({ value }),
       (error) => finish({ error }),
@@ -121,7 +120,6 @@ export function observe_executor_wait<T>(
 
 /**
  * Callers authenticate the executor and check its current identity before poll or record_results.
- * This mailbox checks persisted incarnation fences. Its caller owns the shared database lifetime.
  */
 export class SqliteCommandMailbox {
   start_admission: AutomaticStartAdmission | null = null;
@@ -498,6 +496,8 @@ export class SqliteCommandMailbox {
     });
   }
   /** Publish only committed rows, including work admitted by another owner before stop. */
+  // A crash after commit but before publication keeps the row but loses the in-memory settlement
+  // notice.
   async publish_settlements(settlements: MailboxSettlements): Promise<void> {
     const pending: Promise<void>[] = [];
     // A listener can await another receipt in this committed batch.
@@ -551,8 +551,7 @@ export class SqliteCommandMailbox {
     return this.observe(operation, options.signal);
   }
   /**
-   * The caller owns this active transaction and publishes returned settlements after commit.
-   * This stateless participant remains usable after mailbox stop.
+   * The caller owns this active transaction and publishes the returned settlements after commit.
    */
   replace_incarnation_in_transaction(
     tx: TransactionSql,
@@ -622,7 +621,6 @@ export class SqliteCommandMailbox {
   command_for_input(command_id: string): WireValue<'ChildCommand'> | null {
     return this.read((sql) => data.command_for_input(sql, command_id, this.machine_id));
   }
-  /** Stateless after stop too: the caller supplies a live SQL capability for each read. */
   stall_source(): StallSource {
     return new data.MailboxStallSource(this.machine_id);
   }

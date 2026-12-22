@@ -8,6 +8,7 @@ import {
 import { read_dangerous_mode } from '../../../../dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
+import { read_resume_attempt } from '../../../../tickets/data/step_attempts.ts';
 import { agent_request_digest } from '../../../../message_delivery/data/agent_receipts.ts';
 
 // Every new step supplies a starting state and a result to compare after the installer runs.
@@ -170,12 +171,12 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => ({
         managers: sql.all(
-          'SELECT title,project_id,colour_default,colour FROM managers ORDER BY title',
+          "SELECT title,project_id,colour_default,colour FROM managers WHERE id<>'chief' ORDER BY title",
         ),
         override: sql.get(
           "SELECT 1 FROM pragma_table_info('projects') WHERE name='colour_override'",
         ),
-        chief: sql.get('SELECT 1 FROM chief_settings WHERE colour IS NOT NULL'),
+        chief: sql.get("SELECT 1 FROM managers WHERE id='chief' AND colour IS NOT NULL"),
       }),
       expected: {
         managers: defaults.map((row) => ({
@@ -218,10 +219,10 @@ const assertions: Record<string, UpgradeAssertion> = {
       read: (sql) => ({
         managers: sql.all(
           `SELECT id,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes
-          FROM managers ORDER BY created_at,id`,
+          FROM managers WHERE id<>'chief' ORDER BY created_at,id`,
         ),
         chief_choices: sql.get(
-          'SELECT count(*) AS n FROM chief_settings WHERE avatar_character IS NOT NULL OR avatar_eyes IS NOT NULL',
+          "SELECT count(*) AS n FROM managers WHERE id='chief' AND (avatar_character IS NOT NULL OR avatar_eyes IS NOT NULL)",
         ),
       }),
       // The Chief's centurion and deadpan count as used, so no Manager starts with them.
@@ -352,16 +353,12 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270101_chief_label(tx) {
-    // Only the old default label changes. Any other label stays as stored.
     tx.run(`INSERT INTO chief_settings(employee_id,label,employee_backend,employee_launch_model)
-      VALUES('chief_of_staff','Chief of Staff','codex','m'),('gardener','Head Gardener','codex','m')
+      VALUES('chief_of_staff','Chief of Staff','codex','m')
       ON CONFLICT(employee_id) DO UPDATE SET label=excluded.label`);
     return {
-      read: (sql) => sql.all('SELECT employee_id,label FROM chief_settings ORDER BY employee_id'),
-      expected: [
-        { employee_id: 'chief_of_staff', label: 'The Boss' },
-        { employee_id: 'gardener', label: 'Head Gardener' },
-      ],
+      read: (sql) => sql.get("SELECT title FROM managers WHERE id='chief'"),
+      expected: { title: 'The Boss' },
     };
   },
   ts_20270103_device_records(tx) {
@@ -425,7 +422,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       );
     return {
       read: (sql) => ({
-        managers: sql.all('SELECT title FROM managers ORDER BY title'),
+        managers: sql.all("SELECT title FROM managers WHERE id<>'chief' ORDER BY title"),
         packages: sql.all('SELECT manager_id FROM manager_packages'),
         notices: sql.all(
           "SELECT summary,state,submission_id,not_before FROM needs WHERE need_key='moss-pending'",
@@ -453,7 +450,7 @@ const assertions: Record<string, UpgradeAssertion> = {
         ),
         plan: sql
           .all<{ detail: string }>(
-            'EXPLAIN QUERY PLAN SELECT id,stage,is_backlogged,manager_kind,integrity_error_reason FROM tickets WHERE manager_id=? ORDER BY done_at,created_at',
+            'EXPLAIN QUERY PLAN SELECT id,stage,is_backlogged,integrity_error_reason FROM tickets WHERE manager_id=? ORDER BY done_at,created_at',
             ['fern'],
           )
           .map((row) => row.detail)[0],
@@ -601,7 +598,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: {
         manager: { title: 'Garden' },
         optional: { required: 0 },
-        triggers: { count: 6 },
+        triggers: { count: 8 },
         schedules: has('manager_schedules') ? [{ name: 'Water', next_at: 90 }] : [],
         packages: has('manager_packages') ? [{ added_package_id: 'seeds' }] : [],
         tickets: [
@@ -794,6 +791,112 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: [],
     };
   },
+  ts_20270208_retire_paired(tx) {
+    const workflow = (mode: string, type = false) =>
+      JSON.stringify({
+        ...(type && { profile: { specialist_skill: 'garden-post' } }),
+        stages: [
+          {
+            id: 'needs_idea',
+            gating_field: 'idea',
+            ownership_mode: mode,
+            instructions: 'Keep paired in this text.',
+          },
+          { id: 'needs_discussion', ownership_mode: 'user' },
+          { id: 'needs_making', gating_field: 'making', ownership_mode: mode },
+        ],
+      });
+    const old = workflow('paired');
+    const updated = workflow('worker');
+    const proposal = '{"field":"making","body":"First draft"}';
+    tx.run(
+      "INSERT INTO worker_types(worker_type,position,definition_json,updated_at) VALUES('garden_post',99,?,1)",
+      [workflow('paired', true)],
+    );
+    const skill = (idea: string, making: string) =>
+      `Stage: \`needs_idea\`. Owner: ${idea}. Result: \`idea\`.\nKeep these notes paired.\nStage: \`needs_making\`. Owner: ${making}. Result: \`making\`.\n`;
+    tx.run(
+      "INSERT INTO managed_skills(skill_name,source_text,updated_at) VALUES('garden-post',?,1)",
+      [skill('paired (saved mode)', 'paired')],
+    );
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('garden_post','codex','garden','full',0,'[]',1)`);
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,conversation_id,pending_proposal)
+      VALUES ('draft','Draft','codex','needs_idea','needs_making','{}',1,2,?,'garden_post',NULL),
+      ('review_post','Review','codex','needs_making','needs_making','{}',1,2,?,NULL,?)`,
+      [old, old, proposal],
+    );
+    // Earlier releases create the first attempt during the upgrade.
+    const attempt = tx.get("SELECT 1 FROM sqlite_schema WHERE name='ticket_step_attempts'")
+      ? Number(
+          tx.run(`INSERT INTO ticket_step_attempts(ticket_id,stage,state,opened_at,updated_at)
+        VALUES('draft','needs_idea','active',1,2)`).lastInsertRowid,
+        )
+      : null;
+    return {
+      read: (sql) => {
+        const attempts = sql.all<{ attempt_id: number }>(
+          "SELECT attempt_id FROM ticket_step_attempts WHERE ticket_id='draft'",
+        );
+        return {
+          type: sql.get("SELECT definition_json FROM worker_types WHERE worker_type='garden_post'"),
+          skill: sql.get("SELECT source_text FROM managed_skills WHERE skill_name='garden-post'"),
+          tickets: sql.all(
+            "SELECT stage,ceiling,pending_proposal,workflow_json FROM tickets WHERE id IN ('draft','review_post') ORDER BY id",
+          ),
+          starts: attempts.length,
+          resumes: read_resume_attempt(sql, attempt ?? attempts[0].attempt_id, 'garden_post')
+            ?.stage,
+        };
+      },
+      expected: {
+        type: { definition_json: workflow('worker', true) },
+        skill: {
+          source_text: skill(
+            'worker (display name Worker owned)',
+            'worker (display name Worker owned)',
+          ),
+        },
+        tickets: [
+          {
+            stage: 'needs_idea',
+            ceiling: 'needs_making',
+            pending_proposal: null,
+            workflow_json: updated,
+          },
+          {
+            stage: 'needs_making',
+            ceiling: 'needs_making',
+            pending_proposal: proposal,
+            workflow_json: updated,
+          },
+        ],
+        starts: 1,
+        resumes: 'needs_idea',
+      },
+    };
+  },
+  ts_20270207_machine_removal(tx) {
+    // Each machine from before the update stays on the list.
+    tx.run(
+      "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('fern-machine','Fern','laptop','sand',0)",
+    );
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT name,icon,color,is_home,removed_at_ms,kept_work_json FROM machines WHERE machine_id='fern-machine'",
+        ),
+      expected: {
+        name: 'Fern',
+        icon: 'laptop',
+        color: 'sand',
+        is_home: 0,
+        removed_at_ms: null,
+        kept_work_json: null,
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
@@ -838,7 +941,8 @@ const assertions: Record<string, UpgradeAssertion> = {
     );
     assert.equal(before[0].settled, 1);
     return {
-      read: (sql) => sql.all('SELECT title,settled,archived_at FROM managers ORDER BY title'),
+      read: (sql) =>
+        sql.all("SELECT title,settled,archived_at FROM managers WHERE id<>'chief' ORDER BY title"),
       expected: before.map((row) => ({ ...row, archived_at: null })),
     };
   },
@@ -1283,6 +1387,111 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270206_chief_manager(tx) {
+    // The Boss keeps its chat, page, recap, look, model, Tickets, alerts and switches.
+    const looks = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('chief_settings') WHERE name='avatar_character'",
+    );
+    tx.run(`INSERT INTO chief_settings(employee_id,label,employee_backend,employee_launch_model,employee_launch_reasoning_effort,recap)
+      VALUES('chief_of_staff','The Boss','codex','pine','high','Two beds wait.')
+      ON CONFLICT(employee_id) DO UPDATE SET label=excluded.label,employee_backend=excluded.employee_backend,
+        employee_launch_model=excluded.employee_launch_model,employee_launch_reasoning_effort=excluded.employee_launch_reasoning_effort,
+        recap=excluded.recap`);
+    const dated = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('chief_settings') WHERE name='recap_updated_at'",
+    );
+    if (dated) tx.run('UPDATE chief_settings SET recap_updated_at=70');
+    if (looks)
+      tx.run(
+        "UPDATE chief_settings SET avatar_character='wizard',avatar_eyes='round',colour='colour-4'",
+      );
+    tx.run(`INSERT INTO chief_page(singleton,page,page_revision) VALUES(1,'{"blocks":[]}',6)
+      ON CONFLICT(singleton) DO UPDATE SET page=excluded.page,page_revision=excluded.page_revision`);
+    tx.run(`INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','pond')
+      ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id`);
+    const garden = tx.get<{ id: string }>("SELECT id FROM managers WHERE title='Garden'")!.id;
+    for (const [id, manager_id] of [
+      ['boss_ticket', null],
+      ['garden_ticket', garden],
+    ])
+      tx.run(
+        `INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,manager_id,manager_kind,project_id)
+        VALUES (?,?,'codex','needs_brief','none','{}',1,30,
+        '{"stages":[{"id":"needs_brief","gating_field":"brief"},{"id":"done"}]}',?,?,'p')`,
+        [id, id, manager_id, manager_id ? 'manager' : 'chief'],
+      );
+    tx.run(
+      "INSERT INTO notification_attention_edges(subject_kind,subject_id,notification_type,generation,occurred_at,decided) VALUES('agent','chief_of_staff','awaiting_reply',7,40,1)",
+    );
+    tx.run(
+      "INSERT INTO notification_attention_state(subject_kind,subject_id,notification_type,active,generation) VALUES('agent','chief_of_staff','awaiting_reply',1,7)",
+    );
+    tx.run(
+      "INSERT OR REPLACE INTO notification_preferences VALUES('chief_of_staff','errored',0,5),('tickets','errored',1,5)",
+    );
+    return {
+      read: (sql) => ({
+        boss: sql.get(
+          'SELECT title,goal,project_id,manager_backend,manager_model,manager_reasoning_effort,settled,archived_at,recap,recap_updated_at,page,page_revision,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes,colour_default,colour FROM managers WHERE id=?',
+          ['chief'],
+        ),
+        chat: sql.all(
+          "SELECT agent_key FROM agents WHERE conversation_id='pond' OR agent_key='chief_of_staff'",
+        ),
+        tickets: sql.all(
+          "SELECT id,manager_id='chief' AS boss,updated_at FROM tickets WHERE id IN ('boss_ticket','garden_ticket') ORDER BY id",
+        ),
+        alerts: sql.all(
+          'SELECT e.subject_kind,e.subject_id,e.generation,e.decided,s.active FROM notification_attention_edges e JOIN notification_attention_state s USING(subject_kind,subject_id,notification_type,generation) WHERE e.occurred_at=40',
+        ),
+        switches: sql.all(
+          'SELECT subject_key,enabled FROM notification_preferences WHERE updated_at=5 ORDER BY subject_key',
+        ),
+        old: sql.all(
+          "SELECT name FROM sqlite_schema WHERE name LIKE 'chief_settings%' OR name='chief_page' OR (type='trigger' AND sql LIKE '%chief_of_staff%') UNION ALL SELECT name FROM pragma_table_info('tickets') WHERE name='manager_kind'",
+        ),
+        protections: sql.all(
+          "SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'chief_manager_%' ORDER BY name",
+        ),
+      }),
+      expected: {
+        boss: {
+          title: 'The Boss',
+          goal: '',
+          project_id: null,
+          manager_backend: 'codex',
+          manager_model: 'pine',
+          manager_reasoning_effort: 'high',
+          settled: 0,
+          archived_at: null,
+          recap: 'Two beds wait.',
+          recap_updated_at: dated ? 70 : null,
+          page: '{"blocks":[]}',
+          page_revision: 6,
+          avatar_default_character: 'centurion',
+          avatar_default_eyes: 'deadpan',
+          avatar_character: looks ? 'wizard' : null,
+          avatar_eyes: looks ? 'round' : null,
+          colour_default: 'colour-steel',
+          colour: looks ? 'colour-4' : null,
+        },
+        chat: [{ agent_key: 'manager_chief' }],
+        tickets: [
+          { id: 'boss_ticket', boss: 1, updated_at: 30 },
+          { id: 'garden_ticket', boss: 0, updated_at: 30 },
+        ],
+        alerts: [
+          { subject_kind: 'manager', subject_id: 'chief', generation: 7, decided: 1, active: 1 },
+        ],
+        switches: [
+          { subject_key: 'chief', enabled: 0 },
+          { subject_key: 'tickets', enabled: 1 },
+        ],
+        old: [],
+        protections: [{ name: 'chief_manager_stays' }, { name: 'chief_manager_stays_active' }],
+      },
+    };
+  },
 };
 
 function pending(revision: string) {
@@ -1299,8 +1508,12 @@ export function require_upgrade_assertions(main: string) {
 }
 
 export function prepare_assertions(tx: TransactionSql, revision: string) {
+  // The command run check takes a snapshot of all attempts after the other fixtures insert theirs.
+  const snapshot = (step: { revision: string }) =>
+    Number(step.revision === 'ts_20270112_command_runs');
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))
+    .sort((a, b) => snapshot(a) - snapshot(b))
     .map((step) => ({ revision: step.revision, check: assertions[step.revision](tx) }));
   return (sql: ReadSql) => {
     for (const { revision, check } of checks) {

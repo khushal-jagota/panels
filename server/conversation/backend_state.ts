@@ -1,4 +1,3 @@
-/** Durable decorations of backend cards share the existing database write door. */
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import type { SelectionChange } from './logic/run_choice.ts';
@@ -29,7 +28,6 @@ import {
 export class BackendStateStore {
   private readonly database: Database;
   private readonly capability_sources = new Map<string, string>();
-  /** The one usage refresh of this server. */
   readonly usage_refresh = new UsageRefreshRun(usage_refresh_pair_key);
   constructor(database: Database) {
     this.database = database;
@@ -46,7 +44,6 @@ export class BackendStateStore {
   read_usage(backend_key: BackendInstanceId, machine_id?: string): CachedBackendUsage | null {
     return this.database.read((sql) => backend_card_state(sql).read_usage(backend_key, machine_id));
   }
-  /** The account this machine's backend signs in to, with its figures and refresh state. */
   read_account_usage(backend_key: BackendInstanceId, machine_id?: string): UsageAccount | null {
     return this.database.read((sql) =>
       backend_card_state(sql, this.usage_refresh.view()).read_account_usage(

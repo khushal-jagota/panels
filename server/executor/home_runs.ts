@@ -1,5 +1,4 @@
 import { canonical_principal } from '../agent_identity/data.ts';
-/** Retained Mac children and restart recovery, with durable assignments and owned waits. */
 import { same_reference } from './child_reference.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -182,7 +181,6 @@ export class MachineRuns {
   ): WireValue<'WorkspaceRepository'> | null => {
     this.admit();
     const owner = this.require_current_owner(start);
-    // Only a Ticket has a workspace repository.
     if (owner.kind !== 'ticket') return null;
     return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
   };
@@ -238,7 +236,6 @@ export class MachineRuns {
     this.store.register_child(child, owner.kind, owner.id, now_ms());
     return child;
   }
-  /** The child's owner, from the conversation's current identity. Its role identity must agree. */
   private require_current_owner(start: ResolvedConversationStart): ChildOwner {
     const principal = this.database.read((sql) => canonical_principal(sql, start.conversation_id));
     const identity = new Map(start.role_materials?.identity_environment_variables ?? []);

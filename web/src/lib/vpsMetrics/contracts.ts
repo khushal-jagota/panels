@@ -1,4 +1,3 @@
-// Wire types mirror planner/environments/vps_metrics/contracts.py.
 export type Availability = 'available' | 'partial' | 'unavailable';
 export type Resolution = 'raw' | 'minute' | 'coarse';
 export interface Measurement { value: number | null; unit: string; reason: string | null; sampled_at?: number; numerator?: number | null; duration?: number | null }

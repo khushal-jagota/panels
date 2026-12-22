@@ -69,7 +69,6 @@ jobs:
           sudo apt-get install -y libicu-dev pkg-config build-essential
           npm ci --prefix server
           npm ci --prefix web
-          npm install --prefix agent_backends --no-save --no-package-lock
           scripts/dev npm --prefix web run build
           server/node_modules/.bin/playwright install --with-deps --only-shell chromium
           mkdir "$SMOKE_ROOT"

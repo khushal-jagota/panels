@@ -1,3 +1,4 @@
+import { CHIEF_ID } from '../../managers/supervisors.ts';
 import { numeric_kind, numeric_value } from '../../core/http/numeric_json.ts';
 import { legacyActor, PlannerError, type Principal } from '../../core/contracts.ts';
 import {
@@ -32,13 +33,13 @@ export function brief_from_another_ticket(proposal: PendingTicketProposal | null
 export function validate_worker_creation(
   brief: string | null | undefined,
   ceiling: string,
-  manager: string | null,
+  manager: string,
   supervisor: string | null,
 ): void {
   if (!brief?.trim()) throw new PlannerError('validation', 'A Worker must supply a written Brief.');
   if (ceiling !== NEEDS_BRIEF_STAGE_ID)
     throw new PlannerError('validation', 'A Worker must leave the ceiling at Brief.');
-  if (manager !== null && manager !== supervisor)
+  if (manager !== CHIEF_ID && manager !== supervisor)
     throw new PlannerError(
       'agent_forbidden',
       'A Worker can assign a Ticket only to The Boss or its own Manager.',

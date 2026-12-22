@@ -46,7 +46,7 @@
   data-employee-configuration-reasoning={editor.selected.employee_launch_reasoning_effort ?? ""}
 >
   <span class="employee-configuration-key">runs on</span>
-  <MachineIdentity locale={detail.locale} machineId={detail.machine_id} showName />
+  <MachineIdentity locale={detail.locale} machineId={detail.machine_id} savedName={detail.machine_name} showName />
   <UnifiedModelPicker
     view={editor.picker}
     triggerView={editor.savedPicker}

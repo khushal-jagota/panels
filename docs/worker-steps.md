@@ -2,13 +2,11 @@
 
 A Worker step is one prompt that asks a Ticket's Worker to fill the current stage, or to revise a proposal that was sent back. On a [command stage](#command-stages), the step is one run of the stage's command instead. Each open attempt has a step-opener [need](needs.md), and the mover carries it out. The job is narrow: notice that a Ticket is ready, start its queued attempt, and send that prompt into the Ticket's conversation. It does not watch the turn, decide the proposal, or advance the stage.
 
-That narrowness is the design. A Worker can run for a long time, a person can talk to it in the same conversation, and the stage moves only when a proposal is filed or a parked proposal is decided. See [Ticket lifecycle](tickets.md#how-a-stage-advances).
-
 ## What it is made of
 
-- **The readiness decision.** A read-only check of one Ticket that answers "may a step start now?" or names the reason it may not.
-- **The Step Attempt.** One try at one stage, and the only control fact a Ticket stores about automatic work. Its states are queued (the step is due), active (its opener went out, or a turn runs for it), waiting (its turn ended without a proposal, or a Paired stage had its opener), errored (with a reason), and closed. Only active and waiting alternate; every other move goes forward. A Ticket has at most one open attempt. Each stage entry, send-back, restart, move or retry opens a new one, so an attempt number never repeats. The attempt also holds its opener's message id and dispatch record. One step owner makes every change, from named events through `apply()`: an opener's outcome, the agent runner's report on a turn, a proposal filed or decided, Done, restart and work move. See [Ticket lifecycle](tickets.md#how-status-is-read).
-- **The mover.** A background pass over the Tickets whose step opener is open. It offers waiting starts in admission order, then new candidates in database order, taking machines in turn. It runs readiness, starts the attempt, and sends. It skips backlogged Tickets. The same pass sends supervisor notices.
+- **The readiness decision.** A read-only check of one Ticket that answers whether a step may start now, or names the reason it may not.
+- **The Step Attempt.** One try at one stage. It is queued, active, waiting, errored or closed. A Ticket has at most one open attempt.
+- **The mover.** A background pass that finds ready Tickets, starts their queued attempts and sends the openers. See [Needs and the mover](needs.md).
 
 ```
  change signal or timer
@@ -130,16 +128,7 @@ A fresh opener and a compaction notice tell the Worker where to read the last de
 
 A blocked or backlogged Ticket keeps its queued resume until the pause ends. A Ticket at Done or with a parked proposal has no open attempt. After two resumes in a row, another interruption errors the attempt and alerts its supervisor once. A new stage, a send back or a restart resets the count. If a machine is away, its turns stay open until it returns and reports them.
 
-## Decisions that shape it
-
 Database work runs on the server's main thread, so it delays every request until it ends. Related start facts share a transaction when no file or process operation separates them. Custody, dispatch, and acceptance retain their separate recovery boundaries. Restart preserves ownership if the old Worker cannot stop. After a proven stop, a configuration failure clears the old link and leaves an errored attempt until explicit restart. Automatic work cannot resume with the old settings.
-
-- Start work, then stop watching. Nothing listens for a turn to end.
-- Readiness is computed from the record, never stored as its own state.
-- A send that may have reached the Worker is never repeated automatically.
-- The mover wakes on the [change signal](live-updates.md) and on a timer. The database is the answer, so a missed signal only delays a check.
-- Commits in one turn of the event loop share one pass, and the pass runs after the server answers the request that made them. A request does not wait for the scan.
-- A pass costs about the same however much history there is. It reads only open step needs, open Tickets, and one index row for the newest step prompt of each conversation with an active attempt.
 
 ## Code
 
@@ -154,5 +143,3 @@ Database work runs on the server's main thread, so it delays every request until
 - `server/runtime/logic/stage_change_note.ts`: the note about changed stages.
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.
 - `server/runtime/conversation_start.ts`: starting the conversation and sending.
-
-_Last verified: 2026-12-22._

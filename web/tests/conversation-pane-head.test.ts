@@ -33,13 +33,10 @@ describe("the opened pane's top bar", () => {
 
   it("says a failure honestly, from what last happened", () => {
     expect(paneFailureFrom({ lastBoundaryFailed: true, latestKind: "turn_ended" })).toBe("turn_failed");
-    // A refused message is the newest thing; the failed turn before it is not repeated.
     expect(paneFailureFrom({ lastBoundaryFailed: false, latestKind: "prompt_refused" })).toBe("not_delivered");
     expect(paneFailureFrom({ lastBoundaryFailed: true, latestKind: "prompt_refused" })).toBe("not_delivered");
-    // A message sent after a failure is the person moving on.
     expect(paneFailureFrom({ lastBoundaryFailed: false, latestKind: "prompt" })).toBeNull();
     expect(paneFailureFrom({ lastBoundaryFailed: false, latestKind: "prompt_uncertain" })).toBeNull();
-    // The failure's callout in the thread says it; the top bar does not say it again.
     expect(paneHeadStatus({ ...quiet, failure: "turn_failed" })).toBeNull();
     expect(conversationState({ ...quiet, failure: "turn_failed" })).toMatchObject({ state: "failed", text: "Turn failed", mark: "alert" });
     expect(conversationState({ ...quiet, failure: "not_delivered" })).toMatchObject({ state: "undelivered", text: "Message not delivered", mark: "alert" });
@@ -83,7 +80,6 @@ describe("the dock's status line", () => {
     expect(failedSend).toContain("Message not delivered");
     expect(failedSend).toContain("2m 14s");
     expect(status({})).toEqual({ kind: "idle", clock: null });
-    // A failure, a stop or a proposal on the page says itself elsewhere; the dock says Idle.
     for (const facts of [{ waitingOnPage: "approval" as const },
       { failure: "turn_failed" as const }, { failure: "not_delivered" as const }, { interrupted: true }]) {
       expect(status(facts)).toEqual({ kind: "idle", clock: null });
@@ -102,9 +98,8 @@ describe("the dock's status line", () => {
   });
   const rest = (status: DockStatus, props: Record<string, unknown> = {}) =>
     render(ConversationDockRow, { props: { onToggle: () => {}, status, ...props } }).body.replace(/<!--[^]*?-->/g, "");
-  // Risk: a running turn with an open ask read "Working" in the dock while the rest of the app
-  // said it waits. Every reader draws the server's one activity. The open row is the open
-  // conversation's only live clock, so it must keep its status, readable, once opened.
+  // Risk: A running turn with an open ask read Working in the dock while the rest of the app said
+  // it waits.
   it("says a running turn with an open ask waits, in the closed and the open dock row and the conversation state", () => {
     const permission = { kind: "permission" as const, request_id: "a", row_key: "e1", source_sequence: 1 };
     const input = { kind: "user_input" as const, request_id: "b", row_key: "e2", source_sequence: 2 };

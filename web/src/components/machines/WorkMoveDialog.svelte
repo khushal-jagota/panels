@@ -94,18 +94,15 @@
     return side === "destination" ? progressTarget : source?.name ?? null;
   }
 
-  // The clock ticks while a move runs or a success is settling on the page button.
   $effect(() => {
     if (!active && !(unseen && summary.ok && !dialogOpen && settling)) return;
     now = Date.now();
     const timer = setInterval(() => { now = Date.now(); }, WORK_MOVE_TICK_MS);
     return () => clearInterval(timer);
   });
-  // A success that settled while the dialog was closed has been seen, so the dialog opens idle.
   $effect(() => {
     if (operation && unseen && !mustBeRead && !dialogOpen && !settling) seenWorkMoves.add(operation.operation_id);
   });
-  // Move everything scrolls to the running row, then to the first failure.
   $effect(() => {
     const index = finished ? failedIndex : activeIndex;
     if (!dialogOpen || !shown || !list || index < 0) return;
@@ -115,7 +112,6 @@
     else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
   });
 
-  // Move takes focus when the dialog opens, as soon as it can (the machines may still be loading).
   $effect(() => {
     if (!focusMove || !dialogOpen || shown || busy || !destination || machines.isPending || moves.isPending) return;
     focusMove = false;
@@ -296,7 +292,6 @@
   .num { font-variant-numeric:tabular-nums; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 
-  /* header: title left; elapsed time and state mark right. Nothing here moves between states. */
   .head { display:flex; align-items:center; gap:var(--space-3); height:calc(var(--space-5) + var(--space-1)); }
   h2 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-title); color:var(--tone-strong); overflow-wrap:anywhere; }
   .head-end { margin-left:auto; display:flex; align-items:center; gap:var(--space-3); flex:none; }
@@ -305,7 +300,6 @@
   .mark-slot { display:grid; place-items:center; min-width:calc(var(--space-5) + var(--space-1)); }
 
   .working-spinner { flex:none; color:var(--tone-secondary); }
-  /* The completed move uses a solid circle with dark ink. */
   .mark { flex:none; border-radius:50%; display:grid; place-items:center; color:var(--surface-ink); }
   .mark svg { width:var(--button-icon); height:var(--button-icon); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .mark.ok { background:var(--accent-done); }
@@ -317,7 +311,6 @@
   @keyframes draw { to { stroke-dashoffset:0; } }
   @keyframes pop { from { transform:scale(.6); opacity:0; } to { transform:none; opacity:1; } }
 
-  /* From → To */
   .pair { display:grid; grid-template-columns:1fr var(--space-5) 1fr; align-items:end; gap:var(--space-2); }
   .col { display:flex; flex-direction:column; gap:var(--space-1); min-width:0; }
   .lbl { font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
@@ -340,7 +333,6 @@
   .arrive svg { width:var(--button-icon); height:var(--button-icon); fill:none; stroke:var(--accent-done); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .arrive path { stroke-dasharray:20; stroke-dashoffset:20; animation:draw var(--motion-enter) var(--motion-ease) forwards; }
 
-  /* the list: one row per phase (one work item) or per piece of work (Move everything) */
   .steps { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
   .steps.scroll { min-height:calc(var(--space-7) * 4); max-height:calc(var(--space-7) * 4); overflow-y:auto; scrollbar-width:none; mask-image:linear-gradient(to bottom, transparent, #000 var(--space-3), #000 calc(100% - var(--space-3)), transparent); }
   .steps.scroll::-webkit-scrollbar { display:none; }
@@ -360,21 +352,18 @@
   .failed .cross { color:var(--accent-error); }
   .tick path { stroke-dasharray:20; stroke-dashoffset:20; animation:draw var(--motion-base) var(--motion-ease) forwards; }
 
-  /* under the list: the note, then a failure's reason, in the same place. A success leaves it empty. */
   .slot { min-height:calc(var(--type-row) * 1.55); overflow:hidden; }
   .slot.two { min-height:calc(var(--type-row) * 1.55 * 2); }
   .note, .reason, .next { font-size:var(--type-row); overflow-wrap:anywhere; }
   .outcome { display:flex; flex-direction:column; gap:var(--space-2); animation:fadein var(--motion-enter) var(--motion-ease); }
   .reason { color:var(--tone-primary); font-weight:var(--weight-title); }
   @keyframes fadein { from { opacity:0; transform:translateY(var(--space-1)); } to { opacity:1; transform:none; } }
-  /* only the slot grows on a failure */
   .slot:has(.outcome) { animation:grow var(--motion-slow) var(--motion-ease); }
   @keyframes grow { from { max-height:calc(var(--type-row) * 1.55); } to { max-height:calc(var(--space-7) * 4); } }
 
   footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); }
   footer :global(.button--primary) { min-width:calc(var(--space-6) * 2 + var(--space-5)); }
 
-  /* the page button carries the move while the dialog is closed */
   :global(.button) .working-spinner { color:inherit; }
 
   @media (max-width:720px) {

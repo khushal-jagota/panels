@@ -1,4 +1,3 @@
-/** The driver-name lint's own rules, over in-memory files. */
 import { describe, expect, it } from 'vitest';
 import type { AnyAgentDriver } from '../drivers/core/driver.ts';
 import { parse_driver_kind } from '../drivers/core/identity.ts';
@@ -260,7 +259,6 @@ describe('imports', () => {
       '2:server/drivers/codex/client.ts',
       '5:server/drivers/claude/runtime/sdk.ts',
     ]);
-    // The specifier is an import finding, not also a name finding.
     expect(names([file])).toEqual([]);
     const allowance = (driver_kind: string) => ({
       path: 'server/lifecycle/a.ts',
@@ -269,7 +267,6 @@ describe('imports', () => {
       until: 'Core' as const,
     });
     expect(check([file], [], [allowance('codex'), allowance('claude')]).uncovered).toEqual([]);
-    // An allowance covers one driver package only.
     expect(
       check([file], [], [allowance('codex')]).uncovered.map((finding) => finding.line),
     ).toEqual([5]);
@@ -306,7 +303,6 @@ describe('imports', () => {
       '5:server/drivers/scripted/runtime/c.ts',
       '6:(computed)',
     ]);
-    // Without createRequire, a function named require is not a module load.
     const local = 'function require(ok: boolean) {}\nrequire(x);';
     expect(imports([{ path: 'server/tickets/a.ts', text: local }])).toEqual([]);
   });
@@ -349,7 +345,6 @@ describe('imports', () => {
       ]),
     ).toEqual([
       '4:server/drivers/codex/runtime/adapter.ts',
-      // `import { type X }` still loads the module.
       '6:server/drivers/codex/runtime/adapter.ts',
       '7:@anthropic-ai/claude-agent-sdk',
       '1:server/core/config.ts',

@@ -1,4 +1,3 @@
-/** Disposable disk storage owned by one Worker backend process. */
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -88,9 +87,10 @@ async function disk_directory(root: string, processes: OwnedChildProcesses): Pro
   if (!kind || ['tmpfs', 'ramfs', 'devfs', 'mfs'].includes(kind))
     throw new Error(`Worker temporary storage must use disk: ${root}`);
 }
-/** Another process can keep writing into a scratch folder after its Worker stops. Node's own
- * retry repeats at every folder level, so a deep writer holds it past the stop budget. One
- * pass per attempt keeps the whole wait inside this limit. */
+/**
+ * Node's own removal retry repeats at every folder level, so a deep writer can hold a removal
+ * past the stop budget.
+ */
 const REMOVAL_LIMIT_MS = 1500;
 const REMOVAL_RETRY_MS = 100;
 const LISTED_ENTRIES = 20;
@@ -232,7 +232,6 @@ export class WorkerScratch {
   }
   static async create(
     environment: Readonly<Record<string, string>>,
-    /** `owner` names the folder: a Ticket or a Manager. It defaults to the Ticket in the environment. */
     options: {
       processes: OwnedChildProcesses;
       owner?: string;

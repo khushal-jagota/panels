@@ -1,4 +1,3 @@
-/** Synthetic machine reports for fictional workspaces and tests. */
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import type { WireValue } from '../executor/contracts.ts';
@@ -32,7 +31,6 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
   };
 }
 
-/** A time beyond any test clock keeps the machine present. Use zero for an away machine. */
 export function seed_machine_lease(
   tx: TransactionSql,
   machine_id: string,

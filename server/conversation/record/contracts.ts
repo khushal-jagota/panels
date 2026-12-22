@@ -1,7 +1,6 @@
 import type { MessageContent } from '../message_content.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AdmissionDatabase, StartRequest } from '../start_admission/contracts.ts';
-/** The durable record boundary used by the conversation core. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { ConversationRoleMaterials, ResolvedConversationStart } from '../contracts.ts';
@@ -116,7 +115,6 @@ export interface OpenRunTurn {
   /** The machine process ended before it took the prompt, so this turn never started. */
   readonly prompt_never_taken?: boolean;
 }
-/** Mutable runtime value reconstructed by the retained-turn pure rule. */
 export interface RunningTurn {
   token: TurnToken;
   automatic_compaction: boolean;
@@ -318,11 +316,9 @@ export interface ConversationRecordStore {
   /** The first error that made the database unusable, or null. Every later save refuses with it. */
   readonly database_unusable_error: unknown;
   finish_writes(): Promise<void>;
-  /** The title and machine of each named conversation, for the update card. */
   update_work_metadata(
     conversation_ids: readonly string[],
   ): ReadonlyMap<string, readonly [string, string]>;
-  /** `machine_id` defaults to the server's own machine. */
   create_conversation(
     start: ResolvedConversationStart,
     machine_id?: string | null,
@@ -343,6 +339,7 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_id: string,
   ): StoredConversationEvent | null;
+  last_refusal(conversation_id: string): PromptDeliveryRefusedEventPayload | null;
   repeats_last_refusal(
     conversation_id: string,
     refusal: PromptDeliveryRefusedEventPayload,
@@ -414,7 +411,6 @@ export interface ConversationRecordStore {
     conversation_id: string,
     through_sequence: number,
   ): ConversationRecord | null;
-  /** Why Panels may not compact this idle conversation now, or null. */
   idle_compaction_refusal(conversation_id: string): string | null;
   open_turn_holds_only_memory_notices(conversation_id: string): boolean;
   conversations_due_for_automatic_compaction(options: {

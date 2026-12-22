@@ -57,7 +57,6 @@ vi.mock('../executor/machine/platform.ts', async (importOriginal) => ({
   sync_volume: () => disk.forced(),
 }));
 
-// File-mode fixtures and assertions choose their own mask, independent of the runner.
 let inherited_mask: number;
 beforeEach(() => {
   inherited_mask = process.umask(0o022);
@@ -202,7 +201,6 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
     const { root, service: label } = f.request;
     mkdirSync(join(root, 'app/node/bin'), { recursive: true });
     writeFileSync(join(root, 'app/node/bin/node'), '', { mode: 0o700 });
-    // A Darwin host plans the full auxiliary environment that launchd reports back.
     const plan = await create_darwin_home_service(
       f.request,
       { ...f.deps, system: 'darwin' },
@@ -243,7 +241,6 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       start_watchdog_on_read = 0;
     const ok = { code: 0, stdout: '', stderr: '' };
     const overrides = {
-      // The first inventory misses whatever the watchdog starts after it.
       processes: () => (snapshots++ === 0 ? new Map([[100, home_process]]) : new Map(running)),
       process: (pid: number) => running.get(pid) ?? null,
       async command(argv: readonly string[]) {
@@ -298,7 +295,6 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       /Loaded Mac job process identity is unavailable/,
     );
     assert.deepEqual(bootouts, []);
-    // The watchdog started after the first inventory. The stop captures again and completes.
     loaded.add(watchdog);
     running.set(200, watchdog_process);
     pids.set(watchdog, 200);
@@ -370,7 +366,6 @@ test('fresh database initialization closes its child before activation and faile
           )?.owner_time_zone,
           'Asia/Tokyo',
         );
-        // A fresh home starts with no projects.
         assert.deepEqual(sql.all('SELECT name FROM projects'), []);
         assert(
           (sql.get<{ count: number }>('SELECT count(*) AS count FROM managed_skills')?.count ?? 0) >
@@ -378,7 +373,7 @@ test('fresh database initialization closes its child before activation and faile
         );
         // Its Worker types come with the packages that the person adds.
         assert.deepEqual(sql.all('SELECT worker_type FROM worker_types'), []);
-        assert(sql.get('SELECT 1 FROM chief_page WHERE singleton=1'));
+        assert(sql.get("SELECT 1 FROM managers WHERE id='chief'"));
         const registered = sql.get<{ credential_sha256: string; is_home: number }>(
           'SELECT credential_sha256,is_home FROM machine_executor_credentials JOIN machines USING(machine_id) WHERE machine_id=?',
           [identity.machine_id],
@@ -387,7 +382,6 @@ test('fresh database initialization closes its child before activation and faile
           registered?.credential_sha256,
           createHash('sha256').update(credential).digest('hex'),
         );
-        // The first machine is the server's own machine, with the home identity.
         assert.equal(identity.machine_id, HOME_MACHINE_ID);
         assert.equal(registered?.is_home, 1);
       });
@@ -432,7 +426,6 @@ test('fresh database initialization closes its child before activation and faile
     assert(!existsSync(f.request.root));
     assert(!existsSync(join(f.base, 'new-parent')));
     assert(!existsSync(f.unit));
-    // The command link and the account folders made for it leave with the rest.
     assert(!existsSync(join(f.account, '.local')));
     assert.equal(readFileSync(f.foreign, 'utf8'), 'existing account data');
   } finally {
@@ -667,7 +660,6 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const wrapper = `#!/bin/sh\nexec ${shell_quote(join(root, 'app/bin/panels'))} "$@"\n`;
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
     assert.equal(statSync(command_link).mode & 0o777, 0o755 & ~process.umask());
-    // A second home refuses the existing command before it writes anything.
     const second = { ...f.request, root: join(f.base, 'second'), service: 'com.panels.other' };
     await assert.rejects(
       install_home(second, { ...deps, service: async () => f.service }),
@@ -837,6 +829,15 @@ test('setup after a power loss removes only an untouched unfinished folder that 
         await refused(() => {}, /has a start file/, again, host);
         rmSync(path);
       }
+    // The power went before the mark. A look in the Finder adds a file of its own.
+    for (const names of [[], [UNFINISHED_FILE + '.new', '.DS_Store']]) {
+      rmSync(request.root, { recursive: true, force: true });
+      mkdirSync(request.root);
+      for (const name of names) writeFileSync(join(request.root, name), '');
+      await assert.rejects(install_home(request, deps), /already exists/);
+      await install_home(again, deps);
+      for (const path of [command, start_file]) rmSync(path);
+    }
     // A link in place of the folder is not followed.
     restore();
     const elsewhere = join(f.base, 'elsewhere');
@@ -850,6 +851,8 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     // The job files inside the folder start nothing, and they go away with it.
     for (const { path, inside_home, update_job } of start_files('darwin'))
       if (inside_home && !update_job) write(path);
+    file('.DS_Store')(request.root);
+    file('data/.DS_Store')(request.root);
     const on_disk: unknown[] = [];
     disk.forced = () =>
       on_disk.push({

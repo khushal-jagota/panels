@@ -80,7 +80,7 @@ export async function agentHeaders(
     key = identity;
     current = row.conversation_id;
   } else if (actor === "chief") {
-    key = "chief_of_staff";
+    key = "manager_chief";
     current =
       read("SELECT conversation_id FROM agents WHERE agent_key=?", key)
         ?.conversation_id ?? null;

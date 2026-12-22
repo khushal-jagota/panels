@@ -9,6 +9,12 @@ const REASONS: Record<string, string> = {
   assigned: 'has a Paired stage',
   errored: 'has an error',
 };
+export function subject_destination(subject: { kind: string; id: string }): string {
+  if (subject.kind === 'ticket') return ticket_destination(subject.id);
+  return subject.kind === 'chief'
+    ? NOTIFICATION_DESTINATIONS.exact.chief
+    : `${NOTIFICATION_DESTINATIONS.prefixes.workspace}manager/${subject.id}`;
+}
 export function decide_notification(
   edge: AttentionEdge,
   options: { enabled: boolean },
@@ -40,12 +46,7 @@ export function decide_notification(
         ? `${edge.stage_label} needs User review.`
         : `${notification_label(edge.subject_label)} ${reason}.`,
     reply: message?.reply ?? null,
-    route:
-      kind === 'ticket'
-        ? ticket_destination(edge.subject.id)
-        : kind === 'chief'
-          ? NOTIFICATION_DESTINATIONS.exact.chief
-          : `${NOTIFICATION_DESTINATIONS.prefixes.workspace}manager/${edge.subject.id}`,
+    route: subject_destination(edge.subject),
     tag: kind === 'chief' ? 'panels-agent-chief_of_staff' : `panels-${kind}-${edge.subject.id}`,
   };
 }

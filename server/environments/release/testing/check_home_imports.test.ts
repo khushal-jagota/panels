@@ -19,13 +19,11 @@ test('the home and executor only import sources their packages ship', () => {
   assert.deepEqual(missing, []);
 
   const files = executable_imports(root, ['server/executor/machine/cli.ts']);
-  const linux_pruned = BUILT_IN_MANIFESTS.flatMap(
-    ({ manifest }) => manifest.install?.linux_pruned_paths ?? [],
-  );
+  const pruned = BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []);
   const missing_executor = [...files].filter(
     (path) =>
       path.startsWith('web/') ||
-      linux_pruned.some((name) => path === name || path.startsWith(name + '/')) ||
+      pruned.some((name) => path === name || path.startsWith(name + '/')) ||
       (!MAC_STATIC_FILES.includes(path) &&
         !(path.startsWith('server/') && packaged_server_source(path.slice('server/'.length)))),
   );

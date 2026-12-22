@@ -26,7 +26,7 @@
   import { reviewAskHref } from "../lib/review/asks";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
   import { askKey, heldByQueue, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
-  import { decisionIdentity, decisions, identityOf, returnedDecisions, waitingDecisions } from "../lib/review/decision";
+  import { decisions, identityOf, returnedDecisions, waitingDecisions } from "../lib/review/decision";
   import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
   import { readMark, readMarks } from "../lib/review/readMarks.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
@@ -64,8 +64,6 @@
   let pass = $state<'new' | 'skipped'>('new');
   let passKeys = $state<ReadonlySet<string>>(new Set());
 
-  // An answered question leaves at once, while the server refresh catches up.
-  let answeredAsks = $state<Record<string, boolean>>({});
   let busyConversations = $state<Record<string, boolean>>({});
   // The newest message each message card on screen showed. Skip and the bar under a file act
   // only on what the card showed, though the queue can already hold a newer message.
@@ -84,9 +82,6 @@
   // A card can stay on screen while the queue cannot be read, and its press must still be saved.
   let lastScope: string | null = null;
   const skipScope = $derived(reviewQueueQuery.data?.available ? (lastScope = reviewQueueQuery.data.scope) : lastScope);
-  const pendingSkips = $derived(reviewSkips.unseen(skipScope));
-  // The outbox hides handled work, and forgets it once the server's queue shows it.
-  const readMessages = $derived(Object.fromEntries(Object.entries(readMarks.unseen(skipScope)).map(([id, { through }]) => [id, through])));
   const acceptedDecisions = decisions.accepted;
   $effect(() => {
     const queue = reviewQueueQuery.data;
@@ -96,26 +91,15 @@
       reviewSkips.settle(skipScope, (skip) => skipShownByQueue(queue, skip));
       readMarks.settle(skipScope, ({ conversationId }) => !held.conversations.has(conversationId));
       decisions.settle((identity) => held.proposals.has(identity));
-      if (Object.keys(answeredAsks).some((ask) => !held.asks.has(ask)))
-        answeredAsks = Object.fromEntries(Object.entries(answeredAsks).filter(([ask]) => held.asks.has(ask)));
     });
   });
 
-  /** A decision that waits for the server hides its card too, from whichever screen it was made. */
-  const waitingProposals = $derived(new Set([...$acceptedDecisions, ...$waitingDecisions.map(identityOf)]));
-  function decidedIn(queue: typeof reviewQueueQuery.data): Record<string, boolean> {
-    return Object.fromEntries(queue?.available ? queue.entries.flatMap((entry) =>
-      entry.kind === 'ticket' && entry.proposal && waitingProposals.has(decisionIdentity(entry.id, entry.proposal.proposal_id))
-        ? [[entry.proposal.identity, true] as const] : []) : []);
-  }
-  const projected = $derived(
-    projectWebReviewQueue(reviewQueueQuery.data, {
-      decidedProposals: decidedIn(reviewQueueQuery.data),
-      readMessages,
-      answeredAsks,
-      pendingSkips,
-    }),
-  );
+  const outbox = $derived({
+    decisions: new Set([...$acceptedDecisions, ...$waitingDecisions.map(identityOf)]),
+    reads: readMarks.unseen(skipScope),
+    skips: reviewSkips.unseen(skipScope),
+  });
+  const projected = $derived(projectWebReviewQueue(reviewQueueQuery.data, outbox));
 
   // A decision that came back is the next card. The card on screen stays.
   const cameBack = $derived(new Set($returnedDecisions.map(({ ticketId }) => `ticket:${ticketId}`)));
@@ -274,12 +258,7 @@
       const result = await reviewQueueQuery.refetch();
       if (selection !== selectedAt) return;
       if (result.error) throw result.error;
-      const fresh = projectWebReviewQueue(result.data, {
-        decidedProposals: decidedIn(result.data),
-        readMessages,
-        answeredAsks,
-        pendingSkips,
-      });
+      const fresh = projectWebReviewQueue(result.data, outbox);
       if (!fresh.available) throw new Error('Review queue is unavailable');
       pass = next;
       passKeys = next === 'skipped' ? new Set(fresh.cards.filter((card) => card.skipped).map((card) => card.key)) : new Set();
@@ -378,7 +357,6 @@
           askKey(item.ask) === askKey(ask);
     void afterTheFile(() => {
       keysOn = null;
-      answeredAsks = { ...answeredAsks, [askKey(ask)]: true };
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [ask.conversation_id]: false };
       void reviewQueueQuery.refetch();
@@ -701,7 +679,7 @@
                     <div data-deck-part out:deckPartOut={{ deck }}>{@render proposalCard(proposal, false)}</div>
                   {/if}
                   <!-- A part that was read stays when a newer message waits: it reads again and shows it. -->
-                  {#each ticket.messages as message (`${message.conversation_id}:${readMessages[message.conversation_id] ?? ""}`)}
+                  {#each ticket.messages as message (`${message.conversation_id}:${outbox.reads[message.conversation_id]?.through ?? ""}`)}
                     <div data-deck-part out:deckPartOut={{ deck }}>
                       <ReviewMessageCard item={message} embedded onSkip={()=>skip(ticket)} onShown={through=>messageShown(message.conversation_id,through)}
                         onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}/>

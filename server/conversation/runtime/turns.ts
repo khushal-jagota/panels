@@ -1,4 +1,3 @@
-/** Turn attempts, request revocation, and turn endings. */
 import { ConversationState, cancel_no_turn_fallback, turn_is_maintenance } from './state.ts';
 import type { TurnToken } from '../backends/contracts.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';

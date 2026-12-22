@@ -1,4 +1,3 @@
-/** Conversation starts and automatic start admission. */
 import type { StartRequest } from '../start_admission/contracts.ts';
 import { ConversationState, has_agent_program } from './state.ts';
 import type { Message } from './contracts.ts';

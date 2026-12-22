@@ -27,6 +27,10 @@ extension APIClient {
     private(set) var operation: OutgoingStore.Summary?
     private(set) var savedDecline = false
     var saved: Bool { operation.map { !$0.refused } ?? false }
+    /// The answer has just left. As with a saved approval, the question stays as it is until the
+    /// server takes the answer, and the card names a wait only when there is one.
+    private(set) var settling = false
+    @ObservationIgnored private var settles: Task<Void, Never>?
     var deliveryUncertain: Bool { operation?.mayHaveReachedServer == true }
     var retryTitle: String {
         if savedDecline { return "Retry decline" }
@@ -43,7 +47,7 @@ extension APIClient {
 
     var feedback: String? {
         if let error { return error }
-        if deliveryUncertain { return nil }
+        if deliveryUncertain || settling { return nil }
         guard let operation else { return nil }
         if operation.refused { return operation.note }
         let given = savedDecline ? "Decline" : "Answer"
@@ -51,10 +55,22 @@ extension APIClient {
     }
 
     func refreshOperation() {
+        defer { settle() }
         guard let server, let conversationID, let id = state?.askIdentity else { operation = nil; savedDecline = false; return }
         operation = try? LocalStore.shared.outgoing.summaries(server: server, conversationID: conversationID)
             .last { $0.askID == id }
         savedDecline = operation.flatMap { Outbox.shared.work(server, id: $0.id)?.askAnswer?.isDecline } ?? false
+    }
+
+    private func settle() {
+        settles?.cancel()
+        let left = saved ? operation?.created.addingTimeInterval(ServerConnectionBannerTiming.show).timeIntervalSinceNow ?? 0 : 0
+        settling = left > 0
+        guard settling else { return }
+        settles = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(left)) } catch { return }
+            self?.settling = false
+        }
     }
 
     private func draftKey(_ questionID: String) -> String {

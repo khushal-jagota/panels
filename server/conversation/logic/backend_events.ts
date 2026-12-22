@@ -38,6 +38,7 @@ import {
   LifecycleOperation as O,
   LifecycleStatus as S,
 } from '../record/lifecycle.ts';
+import { without_known_keys } from '../backends/known_keys.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 
 export interface InterpretedBackendEvent {
@@ -53,7 +54,9 @@ const SECRET_QUERY_VALUE =
 const ADDRESS_SIGN_IN = /(\bhttps?:\/\/)[^\s/@]+@/giu;
 /** Failure text on one line with credentials redacted, before any length cap. */
 export function redacted_failure_text(detail: string | null): string {
-  let text = (detail ?? '').trim().replace(/\s+/gu, ' ');
+  let text = without_known_keys(detail ?? '')
+    .trim()
+    .replace(/\s+/gu, ' ');
   text = text.replace(SECRET_QUERY_VALUE, '$1[redacted]');
   text = text.replace(ADDRESS_SIGN_IN, '$1[redacted]@');
   // Credential redaction must match dotted and dotless I, such as İ and ı, in credential names.

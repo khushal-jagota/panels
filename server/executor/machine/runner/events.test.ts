@@ -1,4 +1,4 @@
-/** Risk: deltas are dropped during an outage, outside the durable event sequence. */
+/** Risks: deltas are dropped during an outage, outside the durable event sequence, and a key that an agent prints is saved. */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import {
   AgentMessageDelta,
   ModelThinkingHappened,
   ToolCallProgress,
+  ToolCallFinished,
   TurnEnded,
   BackendPromptAccepted,
   BackendSteerAccepted,
@@ -19,10 +20,13 @@ import {
 import { text_message_content } from '../../../conversation/message_content.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { row_envelope } from '../storage/envelopes.ts';
-import type { BackendEvent, QueuedEnvelope } from '../../wire.generated.ts';
+import type { BackendEvent, ChildCommand, QueuedEnvelope } from '../../wire.generated.ts';
 import { decode_event_arguments } from '../../backend_events.ts';
 import type { MachineNativeChildrenContract, MachineRunningChild } from './contracts.ts';
 import { MachineCommandService } from './service.ts';
+import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
+import { shortened } from '../../../drivers/codex/runtime/events.ts';
+import { MAX_TOOL_DETAIL_CHARACTERS } from '../configuration.ts';
 import { MachineRunnerEvents } from './events.ts';
 import { create_machine_output_publication } from './publication.ts';
 import { MachineSourceWork } from './source_work.ts';
@@ -44,8 +48,10 @@ test('offline event publication preserves every delta and its order with complet
   let store = await OutboxStore.open(root, clock, stop_options(), (error) => failures.push(error));
   const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'one' };
   const turn = { conversation_id: 'one', turn_number: 1, generation: 'turn' };
+  const capability = 'Zq7_'.repeat(10) + 'end';
   const child = {
     reference,
+    capability,
     active_turn: turn,
     open_tool_calls: new Set(),
   } as unknown as MachineRunningChild;
@@ -62,12 +68,56 @@ test('offline event publication preserves every delta and its order with complet
     for (let index = 0; index < 70; index++)
       await sink.report(turn, new AgentMessageDelta({ text_delta: String(index) }));
     await sink.report(turn, new ModelThinkingHappened());
-    await sink.report(turn, new ToolCallProgress({ tool_call_id: 'tool', detail: 'offline' }));
+    // Invented keys, in parts so that no scanner takes this file for a leak.
+    const body = 'a1B2'.repeat(24);
+    const pem_line = 'MIIE'.repeat(16);
+    const pem = (kind: string) => `-----BEGIN ${kind}PRIVATE KEY-----`;
+    const openai = `sk-${body.slice(0, 48)}`;
+    const aws = `AKIA${'Q7'.repeat(8)}`;
+    const keys = [
+      ...['gho', 'ghp', 'ghu', 'ghs', 'ghr'].map((prefix) => `${prefix}_${body.slice(0, 36)}`),
+      `ghs_${'1234567'}_eyJ${body}.${body}.${body}`,
+      `github_pat_${body.slice(0, 22)}_${body.slice(0, 59)}`,
+      `sk-ant-${'api03'}-${body}`,
+      `sk-${'proj'}-${body}`,
+      openai,
+      `xoxb-${'123456789012'}-${body.slice(0, 24)}`,
+      aws,
+      `${pem('RSA ')}\n${pem_line}\n${pem_line}\nMIIE==\n-----END RSA PRIVATE KEY-----`,
+      `${pem('')}\n+MC4C${pem_line.slice(4)}\n+-----END PRIVATE KEY-----`,
+      `${pem('EC ')}\nMHcC${pem_line.slice(4)}\n${pem_line}\n-----END EC PRIVATE KEY-----`,
+      // A file read with line numbers, and shown inside JSON text.
+      `${pem('')}\\n     2\\t${pem_line}\\n     3\\t${pem_line}`,
+    ];
+    const normal = [
+      'gho_… and ghp_xxxx, sk-ant-…, sk-..., xoxb-your-token-goes-here, AKIA…',
+      "const row = document.querySelector('.sk-loading-spinner-container-large-with-shadow');",
+      'task-0123456789abcdef0123456789abcdef',
+      `const start = '${pem('')}'; const end = '-----END PRIVATE KEY-----';`,
+      'unidentified Zq7_',
+      `grep "${pem('')}" src\n/home/user/${'folder/'.repeat(12)}a.ts\nindex ${'0a1b'.repeat(16)}`,
+    ].join('\n');
+    const printed = `\u001b[32m${openai}\u001b[0m Credential=${aws}/20261222/x\n${keys.map((key) => `{"out":"a\\n${key}"}`).join('\n')}\n${normal}`;
+    const hidden = `\u001b[32m[redacted]\u001b[0m Credential=[redacted]/20261222/x\n${keys.map(() => '{"out":"a\\n[redacted]"}').join('\n')}\n${normal}`;
     await sink.report(
       turn,
-      new AgentMessageCompleted({ content: text_message_content('complete') }),
+      new ToolCallProgress({
+        tool_call_id: 'tool',
+        detail: `PLAN_EXECUTOR_CAPABILITY=${capability}\n${printed}`,
+      }),
     );
-    await sink.report(turn, new TurnEnded({ ending: 'completed' }));
+    // The length cut falls inside this key.
+    const filler = '. '.repeat(MAX_TOOL_DETAIL_CHARACTERS / 2 - 15);
+    await sink.report(
+      turn,
+      new ToolCallFinished({
+        tool_call_id: 'tool',
+        tool_call_status: 'completed',
+        detail: filler + keys[0],
+      }),
+    );
+    await sink.report(turn, new AgentMessageCompleted({ content: text_message_content(printed) }));
+    await sink.report(turn, new TurnEnded({ ending: 'failed', error_summary: printed }));
     await sources.finish();
     await store.stop(stop_options());
     await store.settled();
@@ -80,12 +130,13 @@ test('offline event publication preserves every delta and its order with complet
       }
     }
     expect(envelopes.map((envelope) => envelope.sequence)).toEqual(
-      Array.from({ length: 74 }, (_, index) => index + 1),
+      Array.from({ length: 75 }, (_, index) => index + 1),
     );
     expect(envelopes.map((envelope) => envelope.payload.method)).toEqual([
       ...Array.from({ length: 70 }, () => 'agent_message_delta'),
       'model_thinking_happened',
       'tool_call_progress',
+      'tool_call_finished',
       'agent_message_completed',
       'turn_ended',
     ]);
@@ -94,6 +145,19 @@ test('offline event publication preserves every delta and its order with complet
         .slice(0, 70)
         .map((envelope) => (envelope.payload.arguments as { text_delta: string }).text_delta),
     ).toEqual(Array.from({ length: 70 }, (_, index) => String(index)));
+    expect(envelopes.slice(71).map((envelope) => envelope.payload.arguments)).toMatchObject([
+      { detail: `PLAN_EXECUTOR_CAPABILITY=[redacted:PLAN_EXECUTOR_CAPABILITY]\n${hidden}` },
+      { detail: `${filler}[redacted]` },
+      { content: [{ text: hidden }] },
+      { error_summary: hidden },
+    ]);
+    const { error_outcome } = await import('./logic/outcomes.ts');
+    expect(
+      error_outcome({ child: reference } as ChildCommand, new Error(printed)).result.error_message,
+    ).toBe(hidden);
+    // Codex text and failure text are cut before they reach the sink.
+    expect(shortened(`${'. '.repeat(90)}${keys[0]}`, 200)).toBe(`${'. '.repeat(90)}[redacted]`);
+    expect(recorded_failure_detail(`Refused ${keys[0]}`)).toBe('Refused [redacted]');
     expect(failures).toEqual([]);
   } finally {
     await store.stop(stop_options());
@@ -132,6 +196,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
   const fresh_copy_delivered = vi.fn();
   const child = {
     reference,
+    capability: 'second-child-capability',
     notice: { text: 'Fresh checkout', delivered: fresh_copy_delivered },
     active_turn: null,
     pending_agent_turn: null,

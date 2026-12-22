@@ -125,6 +125,8 @@ export const MACHINE_DOWNLOAD_RETRY_INITIAL_SECONDS = 5;
 export const MACHINE_DOWNLOAD_RETRY_MAX_SECONDS = 300;
 export const MAC_HANDOVER_CLOSE_RETRY_MAX_SECONDS = 60;
 export const MACHINE_RUNTIME_READY_TIMEOUT_SECONDS = 60;
+/** Inside the ready limit, so the update stops with this step's own reason. */
+export const KEEP_RELEASE_AGENTS_TIMEOUT_SECONDS = 45;
 /** The whole stop limit of the machine service, and then its end. */
 export const MACHINE_SERVICE_STOP_TIMEOUT_SECONDS = UNIT_TIMEOUT_STOP_SECONDS + 20;
 export const MACHINE_UPDATE_TERMINATE_SECONDS = 10;
@@ -187,6 +189,13 @@ export class ExecutorPaths {
   }
   get skills(): string {
     return join(this.root, 'skills');
+  }
+  /** The server ordered the removal of this machine. No agent starts while this file exists. */
+  get removal_order(): string {
+    return join(this.root, 'removal.json');
+  }
+  get departed_homes(): string {
+    return join(this.root, 'departed-homes');
   }
   get run(): string {
     return join(this.root, 'run');

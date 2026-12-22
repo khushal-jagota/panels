@@ -75,7 +75,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   }
   await bindConversation(server, 'ticket', ticket.id, 'proof-worker');
   await bindConversation(server, 'agent', item.manager.agent_key, 'proof-supervisor');
-  await bindConversation(server, 'agent', 'chief_of_staff', 'proof-chief');
+  await bindConversation(server, 'agent', 'manager_chief', 'proof-chief');
   const context = await newContext();
   await keepHttpRequests(context);
   const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
@@ -367,7 +367,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(submitted[0].conversation_id).toBe(conversation);
   expect(bound).toBe(2);
   expect(submitted[0].owner_read_through_sequence).toBe(bound);
-  // Acceptance can precede delivery.
+  // Acceptance can precede delivery. The steer records the prompt and the read mark together.
   await page.waitForFunction(
     async ({ conversation, identity }) => {
       const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;

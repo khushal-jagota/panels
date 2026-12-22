@@ -228,7 +228,7 @@ test('private HTTP parsing rejects malformed bytes without secret reflection for
       );
       tx.run(
         'INSERT INTO agents(agent_key,conversation_id) VALUES(?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-        ['chief_of_staff', chief_conversation_id],
+        ['manager_chief', chief_conversation_id],
       );
     });
     const chief = await app.inject({

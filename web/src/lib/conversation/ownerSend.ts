@@ -6,8 +6,7 @@ import type { DeliveredMessage, OwnerSendBody, OwnerSendOutcome } from "./wire";
 export type SendOwner = { kind: "chief" | "manager" | "ticket"; id: string };
 
 export function ownerSendPath(owner: SendOwner): string {
-  if (owner.kind === "chief") return "/api/chief/conversation/send";
-  const category = owner.kind === "manager" ? "managers" : "tickets";
+  const category = owner.kind === "ticket" ? "tickets" : "managers";
   return `/api/${category}/${encodeURIComponent(owner.id)}/conversation/send`;
 }
 

@@ -6,7 +6,7 @@
 // home under launchd. The home keeps running when the app quits.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, lstatSync, readFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { access, constants, lstat, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { homedir, release as kernelRelease, tmpdir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -37,6 +37,8 @@ const OFFLINE_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOW
 /** The first line of an installer after its last step. The lines from there on are for a terminal. */
 const INSTALLED_LINE = /^(Installed Regular Staff at |Machine joined\.)/;
 const LOGIN_SHELL_SECONDS = 10;
+/** How long a quit waits for the installer to stop. */
+export const SETUP_STOP_LIMIT_MS = 15_000;
 /** macOS holds a Unix socket path in 104 bytes, its end byte included. */
 const SOCKET_PATH_BYTES = 104;
 
@@ -89,14 +91,16 @@ function refuseOldMac(): void {
 /** Whether this macOS account can work for a home elsewhere: it has no home and no machine code. */
 export function canJoinHome(): boolean {
   return process.platform === 'darwin' && process.arch === 'arm64'
-    && ![...JOIN_PATHS, DEFAULT_ROOT].some(present);
+    && ![...JOIN_PATHS, DEFAULT_ROOT].some(present) && serverNumbers(DEFAULT_ROOT).length === 0;
 }
 
 export interface ThisMacSetupHost {
   /** The local server address, such as http://127.0.0.1:8767. Its port is the home's port. */
   localAddress(): string;
-  /** True when a Regular Staff server answers at the address. */
+  /** True when a Regular Staff server answers at the address, also one that removed this Mac. */
   answers(address: string): Promise<boolean>;
+  /** Where the server of the address went, or null if it did not move. */
+  moved(address: string): Promise<{ problem: string; movedTo?: string } | null>;
   fetch(url: string, init: RequestInit): Promise<Response>;
   /** Each change of the view. */
   changed(view: ThisMacSetupView): void;
@@ -177,11 +181,23 @@ export class ThisMacSetup {
     this.removalOffered = false;
     const address = new URL(this.host.localAddress()).origin;
     const target = installTarget();
-    if (await this.host.answers(address)) return { phase: 'found', address };
+    const places = [address, ...installedAddresses(target).filter((installed) => installed !== address)];
+    for (const place of places)
+      if (await this.host.answers(place)) return { phase: 'found', address: place };
+    // After a move back and forth, an older one can name an address that is off by now.
+    let problem: string | null = null;
+    for (const place of places) {
+      const moved = await this.host.moved(place);
+      if (moved?.movedTo) return { phase: 'found', address: moved.movedTo, moved: true };
+      problem ??= moved?.problem ?? null;
+    }
+    if (problem) throw new Error(problem);
     refuseOldMac();
     // Two machine codes in one account would both claim the agents' account skill links.
     if (!target.test && present(JOINED_MACHINE_ROOT))
       throw new Error('This Mac already does work for another Regular Staff home. Use another macOS account for this one.');
+    if (serverNumbers(target.root).length > 0)
+      throw new Error('This Mac already has a Regular Staff server in another folder, but it does not answer. Setup does not install a second one next to it.');
     const unfinished = holdsUnfinishedSetup(target.root);
     if (unfinished && installerRuns(target.root))
       throw new Error('The last setup is still running. Wait for it to finish, then try again.');
@@ -376,9 +392,51 @@ export class ThisMacSetup {
   }
 }
 
-/** True for a real folder with the installer's own mark in it. No link counts as either. */
+/**
+ * The numbers of the folders that a server got when it moved back to this Mac, such as PanelsHome-2,
+ * the newest first. The real server can be there while PanelsHome is gone.
+ * `scripts/panels_install.py` has the same rule.
+ */
+function serverNumbers(root: string): number[] {
+  let names: string[];
+  try { names = readdirSync(dirname(root)); } catch { return []; }
+  const prefix = `${basename(root)}-`;
+  return names
+    .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+    .filter((name) => present(join(dirname(root), name, 'data/planner.db')))
+    .map((name) => Number(name.slice(prefix.length)))
+    .sort((one, other) => other - one);
+}
+
+/**
+ * The address of each server that is installed here, the newest first. A server that moved back has
+ * its own port, which only its start file names. A server move gives a folder and its service the
+ * same number.
+ */
+function installedAddresses(target: { root: string; service: string }): string[] {
+  const addresses: string[] = [];
+  for (const suffix of [...serverNumbers(target.root).map((number) => `-${number}`), '']) {
+    let file: string;
+    try { file = readFileSync(join(homedir(), 'Library/LaunchAgents', `${target.service}${suffix}.plist`), 'utf8'); } catch { continue; }
+    const value = (name: string) => new RegExp(`<key>${name}</key>\\s*<string>([^<]*)</string>`).exec(file)?.[1];
+    const port = value('PLAN_PORT');
+    // The file can belong to a server in another folder.
+    if (port && /^\d+$/.test(port) && value('PLAN_DB_PATH')?.endsWith(`/${basename(target.root)}${suffix}/data/planner.db`))
+      addresses.push(`http://127.0.0.1:${port}`);
+  }
+  return addresses;
+}
+
+/**
+ * True for a real folder with the installer's own mark in it, or with nothing yet: a power loss can
+ * come before the mark. No link counts as either. `server/installation/unfinished.ts` checks again.
+ */
 function holdsUnfinishedSetup(root: string): boolean {
-  try { return lstatSync(root).isDirectory() && lstatSync(join(root, UNFINISHED_FILE)).isFile(); } catch { return false; }
+  try {
+    if (!lstatSync(root).isDirectory()) return false;
+    if (readdirSync(root).every((name) => name === `${UNFINISHED_FILE}.new` || name === '.DS_Store')) return true;
+    return lstatSync(join(root, UNFINISHED_FILE)).isFile();
+  } catch { return false; }
 }
 
 /**

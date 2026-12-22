@@ -1,4 +1,3 @@
-/** Resolve each child's native folder and replace only the VPS transport identity. */
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { stat } from 'node:fs/promises';
@@ -85,7 +84,6 @@ function workspace_failure(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   return error.message;
 }
-/** A workspace that the start names: a home-relative mapping, an absolute path, or the executor's. */
 async function mapped_workspace(
   input: StartRun,
   options: MachineNativeChildrenOptions,
@@ -128,7 +126,6 @@ type LocalizationOptions = MachineNativeChildrenOptions &
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
-  /** A Ticket's `artifacts/` folder, named to its Worker as PLAN_TICKET_ARTIFACTS_DIR. */
   readonly ticket_artifacts: string | null;
   readonly managed_ticket_folder: string | null;
 }
@@ -210,9 +207,6 @@ export function supervisor_folder(
     );
   return paths.manager_home(owner.id);
 }
-/**
- * Machine code prepares the Chief's or a Manager's own home, including on the local link.
- */
 async function supervisor_home(
   input: StartRun,
   owner: Supervisor,
@@ -227,7 +221,6 @@ async function supervisor_home(
       owner.kind === 'chief' ||
       options.paths.manager_workspaces.existing_folder(owner.id) === undefined;
     await create_directory(options, home, new_home);
-    // The file sync sends a Manager's artifacts/, and the owner sees it. The Chief has none.
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
     await prepare_agent_home(home, owner.kind);
     return home;

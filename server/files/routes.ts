@@ -43,7 +43,6 @@ import {
   type MissingTicketFile,
 } from './contracts.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
-/** Sends one resolved managed file with its validators and range support. */
 async function serve(request: FastifyRequest, reply: FastifyReply, file: string): Promise<void> {
   const { mime, precompressed } = file_type(file);
   const filename = basename(file),
@@ -336,7 +335,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       query.count === 'files' && !directory ? await count_documents(root, kind === 'ticket') : null;
     const listing = documents ? null : await list_folder(root, prefix, directory);
     const rows = listing?.rows ?? [];
-    // Only the Ticket root merges linked files, and it hides those that a folder already lists.
     const listed =
       !directory && kind === 'ticket'
         ? await listed_targets(

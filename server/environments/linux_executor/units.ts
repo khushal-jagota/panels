@@ -1,4 +1,3 @@
-/** The Linux user unit enters the existing shared executor CLI. */
 import { join } from 'node:path';
 import { validate_executor_launch } from '../../executor/machine/configuration.ts';
 import { validate_app_sha } from '../release/logic/manifest.ts';

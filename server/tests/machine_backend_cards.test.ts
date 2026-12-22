@@ -300,7 +300,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES ('c_chief','codex','sample','/synthetic','full',1)",
         );
         tx.run(
-          "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c_chief')",
+          "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('manager_chief','c_chief')",
         );
       });
       operations.length = 0;
@@ -489,7 +489,6 @@ test.each(['unavailable', 'unauthenticated', 'failed'] as const)(
   (outcome) => {
     const state = new BackendStateStore(fixture());
     const failure = { backend_key: key, outcome, detail: 'Why', observed_at: null, windows: [] };
-    // A provider that never succeeded still records its failure.
     state.keep_usage_result(failure, ORIGINAL_MAC_MACHINE_ID);
     expect(state.read_usage(key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
     expect(state.read_failed_usage(key, ORIGINAL_MAC_MACHINE_ID)).toMatchObject({
@@ -795,7 +794,6 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   expect(await relay.snapshot(key)).toMatchObject(snapshot);
   expect(put).not.toHaveBeenCalled();
 
-  // The machine signed in to another account outside Panels, after the card was read.
   const old = new Date(Date.now() - CARD_REREAD_AFTER_MS - 1000);
   database.write((tx) =>
     tx.run('UPDATE machine_backend_snapshots SET read_at=? WHERE backend_key=?', [
@@ -811,7 +809,6 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   const read_at = card().read_at!;
   expect(read_at.getTime()).toBeGreaterThan(old.getTime());
 
-  // A forced read that times out keeps the card, marked, with its read time unchanged.
   answer = null;
   const kept = await relay.snapshot(key, { refresh: true });
   expect(kept.identity?.account_label).toBe('new@x');
@@ -819,7 +816,6 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     read_at,
     refresh_failure: { failed_at: expect.any(Date), reason: 'The machine did not answer in time.' },
   });
-  // The next answer clears the mark.
   answer = { model_list: moved };
   await relay.snapshot(key, { refresh: true });
   expect(card().refresh_failure).toBeNull();
@@ -1113,7 +1109,6 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         [machine_id, 'antigravity', 'Machine account', null],
       ]);
       expect(every.readings[0].machine_name).toEqual(expect.any(String));
-      // The failed codex refresh is served beside the readings, with its time.
       expect(every.failures).toEqual([
         {
           machine_id,
@@ -1136,8 +1131,6 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(
         new Set(accounts.map((account: { backend_key: string }) => account.backend_key)),
       ).toEqual(new Set([key, claude_key, antigravity_key]));
-      // A card shows the account its machine signs in to now. Sign back in to the account the
-      // figures were read for.
       database.write((tx) => save_machine_model_list(tx, machine_id, cards.get(claude_key)!));
       // A family window covers each model of its family that no window names exactly, and
       // cards leave out a window with no reset time.
@@ -1207,8 +1200,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           identity: { ...snapshot.identity!, account_label: 'other@example.com' },
         }),
       );
-      // A refresh whose card read failed reads new figures for an account it cannot name. The
-      // card's account stays current and marked as failed; it is never stamped on the figures.
+      // After a failed card read, the card's account stays current and marked failed; it is never
+      // stamped on the new figures.
       database.write((tx) =>
         keep_backend_card_failure(
           tx,

@@ -321,7 +321,6 @@ test('two promotions of one held id have one winner', async () => {
       )!;
       expect(journal.state).toBe('waiting');
       expect(journal.attempt_id).not.toBe(before_attempt);
-      // A refused promotion was not delivered. It keeps its place, identity and admission.
       expect(promoted).toEqual(new PromptDeliveryQueued({ queue_position: 2 }));
       expect(
         (await f.core.held_prompts('core')).map((entry) => [
@@ -338,7 +337,6 @@ test('two promotions of one held id have one winner', async () => {
       expect(
         f.store.read_events_after('core', 0).some((row) => row.kind === 'prompt_delivery_refused'),
       ).toBe(false);
-      // The refusal is not recorded, so the backend's own text reaches the log once.
       expect(logged_lines).toEqual([
         expect.stringMatching(/error_class=BackendSteerRefused error="turn is compacting"$/),
       ]);
@@ -350,7 +348,6 @@ test('two promotions of one held id have one winner', async () => {
           .read_events_after('core', 0)
           .filter((row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === id),
       ).toHaveLength(1);
-      // The uncertain case needs a running turn that has already shown activity.
       await child.emit(new AgentMessageDelta({ text_delta: 'redelivered activity' }));
       await child.flush_events();
       continue;
@@ -384,7 +381,7 @@ test('two promotions of one held id have one winner', async () => {
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// Inventory #34 backend case: only the observer leaves, not the owned native exchange.
+// Only the observer leaves, not the owned native exchange.
 test('observer departure during a native write retains one owned settlement', async () => {
   const f = setup({ behavior: { barrier: 'native' } });
   await f.start();
@@ -641,8 +638,7 @@ test('a post-read admission race cannot readmit one sender identity', async () =
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// New record option risk: shutdown must cancel generic backoff promptly without another
-// failed save attempt. Existing BUSY and observer cases do not reach this outer retry wait.
+// Risk: Shutdown must cancel generic backoff promptly without another failed save attempt.
 test('shutdown retains an active BUSY save and cancels generic backoff', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const failed = new Deferred<void>();
@@ -693,7 +689,7 @@ test('shutdown retains an active BUSY save and cancels generic backoff', async (
   expect(f.store.read_events_after('core', 0)).toEqual([]);
 });
 
-// Risk: the steer readers ignore the driver's capability. No other test turns it off.
+// Risk: the steer readers ignore the driver's capability.
 test('a backend that cannot steer holds a steer and refuses its promotion until it can', async () => {
   const f = setup();
   try {
@@ -714,7 +710,6 @@ test('a backend that cannot steer holds a steer and refuses its promotion until 
     ).toEqual(new PromptDeliveryQueued({ queue_position: 1 }));
     const held = (await f.core.held_prompts('core'))[0];
     expect(held).toMatchObject({ queue_reason: 'steer_refused', requested_mode: 'steer' });
-    // A running turn and a live child leave the capability as the only reason to refuse.
     expect(f.core.runtime_turn('core')).not.toBeNull();
     expect(await f.core.promote_held_prompt('core', held.held_prompt_id, 'steer')).toEqual(
       new PromptDeliveryQueued({ queue_position: 1 }),
@@ -853,7 +848,6 @@ test('only the start of a program holds a place, and an unread turn that ends gi
     starts.finish('later');
     await f.core.drain_held_prompts(state);
     const held = (await f.core.held_prompts('core'))[0];
-    // With no running turn, a steer promotion is refused at once. The message keeps its place.
     expect(await f.core.promote_held_prompt('core', held.held_prompt_id, 'steer')).toEqual(
       new PromptDeliveryQueued({ queue_position: 1 }),
     );
@@ -956,8 +950,7 @@ test('restart holds source proof through unlink and fences the old prompt queue'
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// A permanent save error used to retry forever and hold the conversation. It must give up,
-// end the turn as failed, stop the child, and refuse new work, with an alarm.
+// Risk: a permanent save error retries forever and holds the conversation.
 test('a permanent save error gives up, fails the turn, stops the child, and refuses work', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const track = vi.fn(() => ({ set_detail() {}, close() {} }));
@@ -987,7 +980,6 @@ test('a permanent save error gives up, fails the turn, stops the child, and refu
       outcome: 'succeeded',
     }),
   ]);
-  // The stopped child has closed its scripted process.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
   expect(f.core.conversations.get('core')!.child).toBeNull();
   expect(track).toHaveBeenCalledWith('vps_save_failed', 'core', {
@@ -1016,7 +1008,6 @@ test('a receipt save that gives up reports uncertain and is not resent after a r
   expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
     'prompt_delivery_uncertain',
   ]);
-  // The stopped child's final snapshot holds the one delivery.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
   expect(child.last_observation?.delivered_text).toEqual(['Role\n\none']);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
@@ -1028,7 +1019,6 @@ test('a receipt save that gives up reports uncertain and is not resent after a r
       .filter((fact) => fact.kind === 'attempt' && fact.operation === 'prompt')
       .map((fact) => fact.status),
   ).toEqual(['unknown']);
-  // The next ordinary send resumes eligible held messages. The uncertain one is not among them.
   expect(await restarted.core.held_prompts('core')).toEqual([]);
   expect(await restarted.send('two', 'second')).toBeInstanceOf(PromptDeliveryStarted);
   const next = await restarted.child;
@@ -1121,7 +1111,6 @@ test('a reservation save that gives up after a cancel holds the message and stil
     held.held_prompt_id,
   ]);
   expect(state.sends_running.size).toBe(0);
-  // The failed conversation stops its child. A stop then completes instead of waiting forever.
   await f.core.wait_until_quiescent();
   await f.core.kill('core');
   expect(state.phase).toBe('idle');

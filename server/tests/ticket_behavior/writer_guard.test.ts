@@ -1,15 +1,4 @@
-/** The writer guard: only the Ticket core writes to a Ticket table, and only through `apply()`.
- *
- * The Ticket tables are the `tickets` and `ticket_*` tables of the application schema, and the
- * `api_operations` store. The first scan reads every production `.ts` file under `server/` and
- * finds each INSERT, REPLACE, UPDATE or DELETE statement that names one of them. The core is
- * `tickets/core/` (the door) and `tickets/data/` (its writers). The named exceptions are records
- * of other systems keyed by Ticket that no Ticket rule reads. Tests and test support are not
- * production code. Schema steps run once, before the server starts.
- *
- * The second scan holds the door shut: outside the core, production code imports only read
- * functions from `tickets/data/`. Every change goes through `apply()` in `tickets/core/apply.ts`.
- * A statement that builds its table name at run time escapes the first scan. */
+/** Only the Ticket core writes to a Ticket table, and only through `apply()`. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +13,6 @@ const NAMED_EXCEPTIONS: Record<string, string[]> = {
     'ticket_workspace_fields',
   ],
 };
-/** What production code outside the core may import from `tickets/data/`. */
 const DATA_READS = new Set([
   'LIVE_BLOCKER_PREDICATE',
   'StepOpenerOutcome',
@@ -126,7 +114,6 @@ test('only the Ticket core and the named exceptions write to a Ticket table', ()
   expect(outside).toEqual(NAMED_EXCEPTIONS);
 });
 
-/** Names that a production file outside the core takes from `tickets/data/`. */
 function data_imports(): Record<string, string[]> {
   const found: Record<string, string[]> = {};
   for (const path of production_files(server_root)) {

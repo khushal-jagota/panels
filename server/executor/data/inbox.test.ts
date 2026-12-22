@@ -15,7 +15,7 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
   const database = fixture();
   const parked = propose(
     database,
-    edit(database, create(database, { manager_kind: 'chief' }), { ceiling_holder: CHIEF }),
+    edit(database, create(database), { ceiling_holder: CHIEF }),
     'Review this proposal',
   );
   database.write((tx) =>

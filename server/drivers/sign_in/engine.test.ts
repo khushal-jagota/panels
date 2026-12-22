@@ -124,8 +124,8 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-// Risk: the paste path — the agent's printed link, the paste check and the stdin handoff —
-// breaks, or a paste from another sign-in reaches the agent and ends the sign-in in force.
+// Risk: A paste from another sign-in reaches the agent and ends the sign-in in force, or the
+// paste path breaks.
 test('a pasted return address is checked, handed to the agent, and confirmed by the status probe', async () => {
   const started = await engine.start();
   expect(started).toMatchObject({
@@ -162,9 +162,8 @@ test('cancel stops the agent and ends the sign-in', async () => {
   expect(login_is_running()).toBe(false);
 });
 
-// Risk: sign-out never reaches the agent, so its login stays saved; or the card keeps showing
-// the confirmed sign-in it removed; or a failed logout escapes as an unmapped error; or an
-// agent that is already signed out fails the sign-out step of another-account.
+// Risk: Sign-out never reaches the agent, so its login stays saved, or a signed-out agent fails
+// the sign-out step of another-account.
 test('sign-out removes the login through ACP logout to a short-lived agent', async () => {
   const started = await engine.start();
   await engine.submit_return_url(started.session_id, `${RETURN}?state=fake-state&code=good-code`);
@@ -194,9 +193,8 @@ test('sign-out removes the login through ACP logout to a short-lived agent', asy
   await expect(engine.sign_out!()).resolves.toBeUndefined();
 });
 
-// Risk: the hidden terminal (`script`) path fails, so the agents that refuse a pipe (Maki,
-// Factory Droid, Pi) cannot sign in; or a menu answer reads the wrong number; or the
-// code is read with the terminal's escapes in it; or the agent's own finish is not confirmed.
+// Risk: The hidden terminal path fails, so agents that refuse a pipe (Maki, Factory Droid, Pi)
+// cannot sign in.
 test('a device-code agent in a hidden terminal gets its menu answer and finishes by itself', async () => {
   await engine.shutdown();
   const saved = join(home, 'login');
@@ -245,7 +243,6 @@ test('a link and code cut across output chunks are read whole', () => {
   expect(reader.offer()).toBeNull();
   reader.add('IJ\n');
   expect(reader.offer()).toEqual({ link: 'https://example.test/device?x=1', code: 'ABCDE-FGHIJ' });
-  // A link at the very end counts once the agent goes quiet.
   const quiet = new OutputReader({ link: /https:\/\/example\.test\/device\S*/ });
   quiet.add('Open https://example.test/device');
   expect([quiet.offer(), quiet.offer(true)]).toEqual([

@@ -1,4 +1,7 @@
-import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
+import {
+  end_messages_without_conversation,
+  keep_waiting_messages,
+} from '../message_delivery/data/messages.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -120,7 +123,10 @@ export async function restart_worker(
       reruns_command = true;
       step_queued = database.write((tx) => {
         // As for a Worker's restart, a rerun takes the Ticket back from a move that failed.
-        finish_recipient_lifecycle(tx, target, begin_recipient_lifecycle(tx, target));
+        const generation = begin_recipient_lifecycle(tx, target);
+        if (ticket.conversation_id !== null)
+          keep_waiting_messages(tx, ticket.conversation_id, target);
+        finish_recipient_lifecycle(tx, target, generation);
         // A new model or backend is for the later agent stages. The write refuses one while the
         // Worker's conversation holds the old one, and then nothing reruns.
         options.write_employee_configuration?.(tx, options.now());
@@ -131,6 +137,9 @@ export async function restart_worker(
         });
         return step_attempts.read_open_attempt(tx, ticket_id)?.state === 'queued';
       });
+      // The messages that a failed move left there go out now.
+      if (ticket.conversation_id !== null)
+        conversations.end_move(ticket.conversation_id, { moved: false });
       return;
     }
     const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));

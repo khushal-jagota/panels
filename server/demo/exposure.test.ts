@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
 import WebSocket from 'ws';
 import type { StartedServer } from '../core/start.ts';
+import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { DEMO_REFUSAL_MESSAGE, DEMO_REQUEST_BURST } from './exposure.ts';
 import { demoConfig, startDemoHome } from './home.ts';
@@ -135,7 +136,7 @@ const refused: Record<string, readonly RouteCase[]> = {
   'outbound requests through server move, provider operations, or transcription': [
     ['POST', `/api/machines/${HOME_MACHINE_ID}/move`, { server_url: 'https://example.invalid' }],
     ['POST', '/api/executor/server-move/held/probe', {}],
-    ['POST', '/api/work-moves/everything', {}],
+    ['POST', '/api/work-moves/operations', {}],
     [
       'POST',
       '/api/projects',
@@ -166,6 +167,7 @@ test.each(Object.entries(refused))('anonymous owner cannot use %s', async (_labe
   for (const [method, path, body] of routes) {
     const response = await request(method, path.replace('{ticket}', ticketID), body);
     expect(response.status, `${method} ${path}`).toBe(404);
+    expect(response.headers.get(SERVER_LOCATION_HEADER)).toBeTruthy();
     expect(await response.json(), `${method} ${path}`).toEqual({
       error: { code: 'unavailable_in_this_home', message: DEMO_REFUSAL_MESSAGE },
     });
@@ -267,6 +269,9 @@ test('Review accepts a text approval but refuses attachments and oversized bodie
     ],
   });
   expect(attached.status).toBe(403);
+  const location = await (await request('GET', '/api/server-link')).json();
+  const header = attached.headers.get(SERVER_LOCATION_HEADER);
+  expect(JSON.parse(Buffer.from(header ?? '', 'base64url').toString())).toEqual(location);
   const oversized = await request('POST', decision(), {
     ...approval,
     message: 'x'.repeat(64 * 1024),
@@ -341,6 +346,7 @@ test('the request budget rejects HTTP and WebSocket traffic and refills', async 
   const rejected = await request('GET', '/api/health?expected_sha=' + 'a'.repeat(40));
   expect(rejected.status).toBe(429);
   expect(rejected.headers.get('retry-after')).toBe('1');
+  expect(rejected.headers.get(SERVER_LOCATION_HEADER)).toBeTruthy();
   await rejected.body?.cancel();
   const upgrade = await new Promise<number | undefined>((resolve, reject) => {
     const socket = new WebSocket(server.address.replace('http:', 'ws:') + '/api/live');

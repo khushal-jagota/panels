@@ -1,5 +1,5 @@
 // Guards against a false erase: only the Mac app's own saved home may refuse it as removed, never
-// another address, even after a redirect.
+// another address, even after a redirect or a change of server.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { createServer } = require('node:http');
@@ -26,10 +26,14 @@ test('only the saved home itself can say that this Mac was removed', async () =>
   });
   const otherRefusal = await serve(refuse('gone'));
   try {
-    const ask = (address) => savedHomeRemovedThisMac(address, { 'x-panels-client': '{}' }, fetch);
+    let held = home.address;
+    const ask = (address) => savedHomeRemovedThisMac(address, { 'x-panels-client': '{}' }, fetch, () => held === home.address);
     assert.equal(await ask(home.address), true);
     assert.equal(await ask(redirecting.address), false);
     assert.equal(await ask(otherRefusal.address), false);
+    const asked = ask(home.address);
+    held = other.address;
+    assert.equal(await asked, false, 'the app changed to another server while the first one answered');
   } finally {
     for (const { server } of [other, home, redirecting, otherRefusal]) server.close();
   }

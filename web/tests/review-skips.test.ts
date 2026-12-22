@@ -1,3 +1,4 @@
+import { decisionIdentity } from '../src/lib/review/decision';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   limitSkips,
@@ -11,7 +12,7 @@ import {
   messageAnsweredLocally,
   projectWebReviewQueue,
   skipShownByQueue,
-  type LocalReviewMasks,
+  type ReviewOutbox,
 } from '../src/lib/review/queue';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../server/review_skips/contracts';
 import type { ReviewQueueResponse } from '../../server/navigation/views/review_queue_contracts';
@@ -36,11 +37,10 @@ const skipEntry = (
   kind: 'ticket' | 'conversation' = 'ticket',
 ): ReviewSkipEntry => ({ kind, id, marks, at, whole: true });
 
-const emptyMasks = (overrides: Partial<LocalReviewMasks> = {}): LocalReviewMasks => ({
-  decidedProposals: {},
-  readMessages: {},
-  answeredAsks: {},
-  pendingSkips: {},
+const emptyOutbox = (overrides: Partial<ReviewOutbox> = {}): ReviewOutbox => ({
+  decisions: new Set(),
+  reads: {},
+  skips: {},
   ...overrides,
 });
 
@@ -413,13 +413,13 @@ describe('projectWebReviewQueue', () => {
   // Risk: a local read/reply mask with a null server sequence previously treated `null` as
   // covered and hid newer unread messages until a reload.
   it('never hides a message with null latest_sequence behind a local read mask', () => {
-    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: null }, { c1: 10 })).toBe(
+    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: null }, { c1: { through: 10 } })).toBe(
       false,
     );
-    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: 10 }, { c1: 10 })).toBe(
+    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: 10 }, { c1: { through: 10 } })).toBe(
       true,
     );
-    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: 11 }, { c1: 10 })).toBe(
+    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: 11 }, { c1: { through: 10 } })).toBe(
       false,
     );
   });
@@ -427,7 +427,7 @@ describe('projectWebReviewQueue', () => {
   // Risk: server-owned queue responses drive skipped flags, counts, and immediate drops when
   // another tab/device handles an item, while failing closed when unavailable.
   it('projects server skipped flags, drops handled entries immediately, respects unsent skips, and fails closed', () => {
-    expect(projectWebReviewQueue(undefined, emptyMasks())).toMatchObject({
+    expect(projectWebReviewQueue(undefined, emptyOutbox())).toMatchObject({
       available: false,
       cards: [],
       summary: null,
@@ -439,7 +439,7 @@ describe('projectWebReviewQueue', () => {
       entries: [],
       counts: null,
     };
-    expect(projectWebReviewQueue(unavailable, emptyMasks())).toMatchObject({
+    expect(projectWebReviewQueue(unavailable, emptyOutbox())).toMatchObject({
       available: false,
       cards: [],
       summary: null,
@@ -526,7 +526,7 @@ describe('projectWebReviewQueue', () => {
       counts: { new_entries: 1, skipped_entries: 1, new_cards: 2, skipped_cards: 1 },
     };
 
-    const initial = projectWebReviewQueue(response, emptyMasks());
+    const initial = projectWebReviewQueue(response, emptyOutbox());
     expect(initial.available).toBe(true);
     expect(initial.summary).toEqual({ new: 1, skipped: 1 });
     expect(initial.cards.map((card) => [card.key, card.skipped, card.manager_id])).toEqual([
@@ -535,7 +535,7 @@ describe('projectWebReviewQueue', () => {
     ]);
 
     const wholeSkip = skipEntry('t1', 1, ticketMark);
-    const pendingWhole = emptyMasks({ pendingSkips: { [skipKey(wholeSkip)]: wholeSkip } });
+    const pendingWhole = emptyOutbox({ skips: { [skipKey(wholeSkip)]: wholeSkip } });
     const withPendingSkip = projectWebReviewQueue(response, pendingWhole);
     expect(withPendingSkip.summary).toEqual({ new: 0, skipped: 2 });
     expect(withPendingSkip.cards[0].skipped).toBe(true);
@@ -555,19 +555,19 @@ describe('projectWebReviewQueue', () => {
 
     const mixed = { ...ticket, messages: [skippedMessage] };
     const beforeRefresh = { ...response, entries: [mixed] };
-    const decidedProposals = { [proposalIdentity]: true };
-    expect(projectWebReviewQueue(beforeRefresh, emptyMasks()).summary).toEqual({ new: 1, skipped: 0 });
-    const decided = projectWebReviewQueue(beforeRefresh, emptyMasks({ decidedProposals }));
+    const decisions = new Set([decisionIdentity('t1', 1)]);
+    expect(projectWebReviewQueue(beforeRefresh, emptyOutbox()).summary).toEqual({ new: 1, skipped: 0 });
+    const decided = projectWebReviewQueue(beforeRefresh, emptyOutbox({ decisions }));
     expect(decided.summary).toEqual({ new: 0, skipped: 1 });
     expect(decided.cards[0]).toMatchObject({
       key: 'ticket:t1', skipped: true, item: { proposal: null, messages: [{ latest_sequence: 5 }] },
     });
     const refreshed = { ...mixed, proposal: null, skipped: true, skip_mark: message.skip_mark };
-    expect(projectWebReviewQueue({ ...response, entries: [refreshed] }, emptyMasks()).summary)
+    expect(projectWebReviewQueue({ ...response, entries: [refreshed] }, emptyOutbox()).summary)
       .toEqual(decided.summary);
 
     const messageSkip = skipEntry('t1', 1, message.skip_mark);
-    const pending = emptyMasks({ decidedProposals, pendingSkips: { [skipKey(messageSkip)]: messageSkip } });
+    const pending = emptyOutbox({ decisions, skips: { [skipKey(messageSkip)]: messageSkip } });
     expect(skipShownByQueue(response, messageSkip)).toBe(false);
     expect(skipShownByQueue(beforeRefresh, messageSkip)).toBe(true);
     expect(projectWebReviewQueue({ ...response, entries: [ticket] }, pending).summary).toEqual(decided.summary);
@@ -580,9 +580,9 @@ describe('projectWebReviewQueue', () => {
 
     const locallyHandled = projectWebReviewQueue(
       response,
-      emptyMasks({
-        decidedProposals: { [proposalIdentity]: true },
-        readMessages: { c1: 5 },
+      emptyOutbox({
+        decisions,
+        reads: { c1: { through: 5 } },
       }),
     );
     expect(locallyHandled.cards.map((card) => card.key)).toEqual(['message:c2']);

@@ -61,15 +61,16 @@ export function remove_device(
     ).changes > 0;
   if (!removed) throw new PlannerError('not_found', 'That device is not on the Devices list.');
   // Its notifications stop now. Queued deliveries and Live Activities go with their token.
-  // A token without a device id is from before the ids, so it can be this iPhone's. The other
-  // iPhones register again at their next start.
+  // A record without a device id is from before the ids, so it can be this app's. The other
+  // iPhones and browsers register again at their next start.
   if (device.kind === 'ios')
     tx.run(
       'DELETE FROM notification_apns_devices WHERE client_device_id=? OR client_device_id IS NULL',
       [device.device_id],
     );
   if (device.kind === 'browser')
-    tx.run('DELETE FROM notification_push_subscriptions WHERE client_device_id=?', [
-      device.device_id,
-    ]);
+    tx.run(
+      'DELETE FROM notification_push_subscriptions WHERE client_device_id=? OR client_device_id IS NULL',
+      [device.device_id],
+    );
 }

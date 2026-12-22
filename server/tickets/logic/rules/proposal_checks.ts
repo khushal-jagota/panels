@@ -14,7 +14,6 @@ export interface ProposalCheckInput {
   readonly field: string;
   readonly body: string;
 }
-/** A check returns the reason it refuses the body, or null. */
 export type ProposalCheck = (input: ProposalCheckInput) => string | null;
 
 const non_empty: ProposalCheck = ({ body }) => (body ? null : 'proposal body must be non-empty');

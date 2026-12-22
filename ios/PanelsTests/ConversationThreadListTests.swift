@@ -298,6 +298,26 @@ import XCTest
         XCTAssertEqual(thread.top("r20"), 100, accuracy: 0.5, "A reader in history stays on their row")
     }
 
+    // Risk: the rows at the top disappear when the keyboard starts to open, and leave an empty space
+    // over the thread while it moves up.
+    func testRowsAboveStayOnScreenWhileTheKeyboardOpens() async throws {
+        let thread = try await thread(rows("r", 20), bottomAligned: true)
+        let top = thread.view.contentOffset.y + thread.view.adjustedContentInset.top
+        // The rows that leave are pictures. Nothing else in the list has the size of a row.
+        func pictures() -> [UIView] { thread.view.subviews.filter { !($0 is UICollectionViewCell) && $0.frame.height == 80 } }
+        XCTAssertEqual(pictures().count, 0)
+        UIView.animate(withDuration: 0.3) {
+            thread.view.frame.size.height -= 260
+            thread.view.layoutIfNeeded()
+        }
+        XCTAssertGreaterThan(thread.view.contentOffset.y, top + 200, "The thread moves up with the keyboard")
+        let left = thread.rows.rows.compactMap { thread.layout.frame(of: $0.id) }.filter { $0.maxY > top && $0.maxY <= thread.view.contentOffset.y }
+        XCTAssertGreaterThan(left.count, 1)
+        XCTAssertEqual(pictures().map(\.frame.minY).sorted(), left.map(\.minY), "Each row that leaves moves out with the motion")
+        for _ in 0..<60 where !pictures().isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(pictures().count, 0, "No picture of a row stays behind")
+    }
+
     // Risk: the keyboard of a key card's field covers the card's buttons, because the thread keeps the
     // reader's place for the message box, or the thread stays moved after the keyboard closes.
     func testKeyboardOfAFieldInTheThreadCoversNoneOfItsCard() async throws {
@@ -415,6 +435,35 @@ import XCTest
         XCTAssertTrue(steps.allSatisfy { $0 <= 1.5 }, "The new row only comes nearer to the box: \(ends.map { Int($0.rounded()) })")
         XCTAssertGreaterThanOrEqual(ends.min()!, -1.5, "It does not pass its place: \(ends.map { Int($0.rounded()) })")
         XCTAssertEqual(ends.last!, 0, accuracy: 0.5)
+    }
+
+    // Risk: an answer that arrives above the Working line slides over its words.
+    func testAnAnswerComesFromBehindTheRowBelowIt() async throws {
+        let thread = try await thread(rows("r", 20), bottomAligned: true)
+        thread.rows.animates = true
+        try await settle(thread.view)
+        // The clock of the window stops, so a busy computer cannot hide a part of the motion.
+        let clock = thread.window.layer
+        let start = clock.convertTime(CACurrentMediaTime(), from: nil)
+        clock.speed = 0
+        clock.timeOffset = start
+        thread.rows.rows.insert(contentsOf: [Row(id: "answer", height: 100, gap: 12), Row(id: "more", height: 60, gap: 12)], at: 19)
+        try await settle(thread.view)
+        let below = try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: 21, section: 0)))
+        let cells = try [19, 20].map { try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: $0, section: 0))) }
+        for step in 0...12 {
+            clock.timeOffset = start + PanelsTiming.move.duration * Double(step) / 12.5
+            CATransaction.flush()
+            let edge = try XCTUnwrap(below.layer.presentation()).frame.minY
+            for cell in cells {
+                let row = try XCTUnwrap(cell.layer.presentation()), shown = try XCTUnwrap(cell.mask?.layer.presentation())
+                XCTAssertEqual(row.frame.minY + shown.frame.maxY, edge, accuracy: 2, "At step \(step) the answer ends at the row below it")
+            }
+        }
+        clock.speed = 1
+        clock.timeOffset = 0
+        for _ in 0..<60 where cells.contains(where: { $0.mask != nil }) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(thread.view.visibleCells.allSatisfy { $0.mask == nil }, "Nothing stays covered")
     }
 
     // Risk: a row that was measured at another text size or width comes back from above the
@@ -622,6 +671,17 @@ import XCTest
             late.items = try (0..<39).map { try Self.message("m\($0)", "Harbor report \($0)") } + [waiting]
             try await opensAtRest("\(lens): when the history loads above the User's own message")
         }
+    }
+
+    // Risk: a chat whose messages the phone has slides in empty, and they show at the end of the slide.
+    func testAChatThatOpensAgainHasItsMessagesInTheFirstFrame() async throws {
+        let model = try Self.chat(try (0..<40).map { try Self.message("m\($0)", "Harbor report \($0)") }, lens: .focus)
+        try await settle(try await mount(model), frames: 30)
+        let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
+        let again = ConversationThread(model: model, owner: .chief, pageWidth: 393, scrolledFromTop: .constant(0)).environment(store)
+        let (window, view) = try await mount(again)
+        window.layoutIfNeeded()
+        XCTAssertTrue(Self.texts(view).contains { $0.text == "Harbor report 39" }, "The newest message is there before the first wait")
     }
 
     // Risk: an earlier page puts the short divider above the former first message, inside its

@@ -2,8 +2,6 @@
   import { splitSkillFrontmatter } from "../../lib/settings/skillFrontmatter";
   import MarkdownBlock from "../MarkdownBlock.svelte";
 
-  /* A skill's instructions, rendered as Markdown on the recessed surface. Copies of the
-     skill's frontmatter at the top of the body are not shown. */
   let { markdown, id }: { markdown: string; id?: string } = $props();
   let body = $derived(splitSkillFrontmatter(markdown).body);
 </script>

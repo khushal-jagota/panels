@@ -155,7 +155,6 @@ async function setup(
     PLAN_WORKER_PROCESS_ROOT: root,
   };
   const worker = { runtime, conversation_id: 'conversation', worker_ticket_id: 'ticket' };
-  // Any other conversation names no Worker Ticket, even when its environment carries one.
   const agent = (conversation_id: string) => ({ runtime, conversation_id, worker_ticket_id: null });
   return { root, path, record, environment, native, runtime, worker, agent };
 }
@@ -195,7 +194,6 @@ test('revocation blocks bootstrap and pending custody prevents a second launch f
 test('another conversation is keyed by itself, never stops a Worker, and keeps its priority', async () => {
   const f = await setup();
   const worker = await WorkerSupervisor.create(f.environment, f.root, f.worker);
-  // Both environments carry the Worker's PLAN_TICKET_ID.
   const [chief, manager] = await Promise.all([
     WorkerSupervisor.create(f.environment, f.root, f.agent('chief')),
     WorkerSupervisor.create(f.environment, f.root, f.agent('manager')),
@@ -377,7 +375,6 @@ test('reused PIDs do not authorize signals and copied journals cannot certify cl
 test('observation retires exited processes but keeps a live one missing from the stable pair', async () => {
   const f = await setup();
   await records.write(f.path, { ...f.record, processes: [process_record(20), process_record(30)] });
-  // The root exited and its child is reparented between the two inventories.
   let snapshots = 0;
   vi.spyOn(f.native, 'snapshot').mockImplementation(async () => {
     const table = new Map(f.native.table);

@@ -1,3 +1,4 @@
+import { CHIEF_ID, ORDINARY_MANAGERS } from '../managers/supervisors.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { read_page } from '../managers/pages.ts';
 import { calendar_parts } from './calendar.ts';
@@ -16,10 +17,10 @@ interface Holder {
 function holders(sql: ReadSql): Holder[] {
   const found: Holder[] = [];
   const ids = sql
-    .all<{ id: string }>('SELECT id FROM managers WHERE page IS NOT NULL ORDER BY id')
+    .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} WHERE page IS NOT NULL ORDER BY id`)
     .map((row) => row.id);
   for (const id of [null, ...ids]) {
-    const saved = read_page(sql, id);
+    const saved = read_page(sql, id ?? CHIEF_ID);
     if (saved.page?.headline && headline_block(saved.page))
       found.push({
         holder_kind: id === null ? 'chief' : 'manager',

@@ -1,7 +1,4 @@
 <script lang="ts">
-  /* The app's one sign-in sheet for a Sign in pressed outside Settings: a failed turn whose
-   * agent is signed out. It opens on that conversation's backend with only its machine ticked.
-   * The person stays where they are, and sends again once it is done. */
   import { useQueryClient } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { backendLabel } from "../../lib/drivers/presentation";
@@ -14,7 +11,6 @@
   // Read on a press only, from the cache when it is there, so the sheet costs nothing until used.
   const queryClient = useQueryClient();
   let sheet: BackendSignInSheet;
-  // A machine's cards are read again after its login changed, so its model list follows.
   const ports = createSheetPorts(async id => { await readBackends(true, id).catch(() => undefined); });
 
   /** The one machine to sign in, or why nobody can sign in there. `again` reads the machines
