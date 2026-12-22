@@ -244,8 +244,7 @@ extension ConversationCredentialCard {
     @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft, open: Binding<Bool>) -> some View {
         let provider = current.provider ?? "API"
         if current.state != "pending" {
-            let label = current.state == "rejected" ? "API key declined" : current.state == "replaced" ? "API key replaced"
-                : current.state == "reused" ? "API key reused" : "API key saved"
+            let label = CredentialRequestEntry.outcome(current)
             VStack(alignment: .leading, spacing: 4) {
                 ConversationItemRow(line: .init(mark: .icon(.key), label: label, preview: provider))
                 if let note = CredentialRequestEntry.deliveryNote(current) {
