@@ -321,6 +321,24 @@
     return wrapper?.querySelector('.chat-u, .chat-system') ?? wrapper ?? null;
   }
 
+  /** The view's size, its place, and how far above the newest line that was. */
+  let followed = { width: 0, height: 0, top: 0, distance: 0 };
+  /** Where the current line of reply travel began. */
+  let lineStart = 0;
+  /** Reply lines still to travel are a distance from the newest line. A view that changes size
+   *  (the composer grows, the window narrows) keeps that distance, also halfway through a line.
+   *  The browser can move the scroll itself on a resize, so the last place is remembered. */
+  function keepDistanceFromNewest(thread: HTMLDivElement): void {
+    const { clientWidth: width, clientHeight: height } = thread;
+    const newest = resolveTarget(thread, { kind: 'newest' });
+    if ((width !== followed.width || height !== followed.height) && placed() && controller.atEnd) {
+      const top = newest - followed.distance;
+      lineStart += top - followed.top;
+      place(thread, { kind: 'stood', scrollTop: top });
+    }
+    followed = { width, height, top: thread.scrollTop, distance: newest - thread.scrollTop };
+  }
+
   /** Apply the same target on dock, content and viewport resizes. */
   function place(thread: HTMLDivElement, target?: ThreadTarget): void {
     if (target !== undefined) {
@@ -330,6 +348,7 @@
     if (!canMeasure() || !placed()) return;
     const geometry = threadGeometry(thread, reservedSpaceElement);
     if (!geometry.hasShape()) return;
+    keepDistanceFromNewest(thread);
     if (controller.history) retireReplySpace(thread);
     takeTheReading(geometry.read(reservedSpacePixels));
     if (conversationMotion(thread).active(positionMotion)) {
@@ -461,6 +480,7 @@
     replyLineDue = followsReplyLine ? start + duration : -Infinity;
     const completed = await conversationMotion(thread).move(positionMotion, fraction => {
         if (!current()) return;
+        keepDistanceFromNewest(thread);
         moveTheThread(thread, destination() + remaining * (1 - fraction));
         afterFrame?.();
       }, followsReplyLine ? REPLY_LINE_MOVE_MS : undefined, undefined, true, start);
@@ -525,6 +545,8 @@
       thread.scrollTop = clamped;
       if (!correctingRetirement) controller.wrote(thread.scrollTop);
       positionWritesPixels += thread.scrollTop - before;
+      followed.distance -= thread.scrollTop - before;
+      followed.top = thread.scrollTop;
       // A tab can disappear between motion frames. Remember the line actually
       // on screen without changing the motion's follow or gesture intent.
       if (canMeasure()) saveLogicalAnchor(thread);
@@ -580,6 +602,7 @@
     if (conversationMotion(thread).active(positionMotion)) return;
     const geometry = threadGeometry(thread, reservedSpaceElement);
     if (!geometry.hasShape()) return;
+    keepDistanceFromNewest(thread);
     if (controller.history) retireReplySpace(thread);
     takeTheReading(geometry.read(reservedSpacePixels));
     saveLogicalAnchor(thread);
@@ -779,6 +802,7 @@
         }
         dirty = false;
         measureScrollbarGutter(thread);
+        keepDistanceFromNewest(thread);
 
         let geometry = threadGeometry(thread, reservedSpaceElement);
         tailGap = geometry.gap();
@@ -800,7 +824,7 @@
             const room = geometry.answerRoomPixels(asking);
             const after = geometry.rowAfter(asking);
             controller.measureQuestion(lens === 'focus', asking.getBoundingClientRect().height,
-              thread.clientHeight, room, after !== null && presentationReady(after));
+              thread.clientHeight, room, after === null ? 'none' : presentationReady(after) ? 'ready' : 'presenting');
             reservedSpacePixels = controller.question ? room : 0;
             if (controller.question) {
               retainedTopInset = SENT_MESSAGE_TOP_GAP_PIXELS;
@@ -946,11 +970,11 @@
           const last = contentElement?.lastElementChild;
           const line = last ? Number.parseFloat(getComputedStyle(last).lineHeight) : 24;
           const step = Math.min(distance, Number.isFinite(line) && line > 0 ? line : 24);
-          const before = thread.scrollTop;
+          lineStart = thread.scrollTop;
           // One line toward the newest line, never past it.
-          await move(thread, () => Math.min(resolveTarget(thread, { kind: 'newest' }), before + step), { followsReplyLine: true });
+          await move(thread, () => Math.min(resolveTarget(thread, { kind: 'newest' }), lineStart + step), { followsReplyLine: true });
           if (startedIn !== generation || gesture !== gestureGeneration) return;
-          const moved = Math.max(0, thread.scrollTop - before);
+          const moved = Math.max(0, thread.scrollTop - lineStart);
           liveArrivalPixels = moved < 0.5 ? 0 : Math.max(0, liveArrivalPixels - moved);
           const remaining = threadGeometry(thread, reservedSpaceElement).read(reservedSpacePixels).newestLineBottomPixels;
           if (streamTravelFits(geometry.newestLineScrollTop(remaining) - thread.scrollTop, liveArrivalPixels)) {
