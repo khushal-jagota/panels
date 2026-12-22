@@ -353,7 +353,7 @@ export function usage_covers_backend(
   const card = decode_machine_snapshot(row.snapshot_json);
   return card.installed && card.identity?.status !== 'unauthenticated';
 }
-function stored_catalog(
+export function stored_catalog(
   sql: ReadSql,
   machine: string,
   backend_key: BackendInstanceId,
@@ -365,6 +365,14 @@ function stored_catalog(
   if (!row) return null;
   const snapshot = JSON.parse(row.snapshot_json) as BackendSnapshot;
   return snapshot;
+}
+export function backend_is_ready(
+  sql: ReadSql,
+  machine: string,
+  backend: BackendInstanceId,
+): boolean {
+  const card = stored_catalog(sql, machine, backend);
+  return card !== null && card.installed && card.identity?.status !== 'unauthenticated';
 }
 export function model_ids(model: Pick<BackendModel, 'model_id' | 'resolved_model_id'>): string[] {
   return model.resolved_model_id && model.resolved_model_id !== model.model_id

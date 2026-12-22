@@ -22,7 +22,7 @@ export async function run_application_process(
     try {
       writeSync(
         2,
-        `Panels process exit ${code}; active resource types: ${process.getActiveResourcesInfo().join(', ')}\n`,
+        `Regular Staff process exit ${code}; active resource types: ${process.getActiveResourcesInfo().join(', ')}\n`,
       );
     } finally {
       exit(code);
@@ -35,7 +35,7 @@ export async function run_application_process(
     try {
       writeSync(
         2,
-        `${error instanceof Error ? error.message : 'Panels application startup failed'}\n`,
+        `${error instanceof Error ? error.message : 'Regular Staff application startup failed'}\n`,
       );
     } finally {
       complete(1);
@@ -56,7 +56,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       (code) => process.exit(code),
     );
   } catch (error) {
-    console.error(error instanceof Error ? error.message : 'Panels application startup failed');
+    console.error(
+      error instanceof Error ? error.message : 'Regular Staff application startup failed',
+    );
     process.exit(1);
   }
 }

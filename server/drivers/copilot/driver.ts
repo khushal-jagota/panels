@@ -7,6 +7,7 @@ export const copilot_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('copilot'),
   client: {
     label: 'GitHub Copilot CLI',
+    account_name: 'GitHub',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#6741b8',
   },

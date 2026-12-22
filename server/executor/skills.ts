@@ -39,7 +39,7 @@ export function validate_skill_snapshot(
     }
     const required = snapshot.required_skill_names;
     if (new Set(required).size !== required.length) invalid('duplicate required skill name');
-    if (!required.includes('panels')) invalid('the base Panels skill is not required');
+    if (!required.includes('panels')) invalid('the base Regular Staff skill is not required');
     const role = owner_kind === undefined ? null : ROLE_SKILL_NAMES[owner_kind];
     if (role !== null && !required.includes(role)) invalid(`the ${role} skill is not required`);
     if (required.some((name) => RETIRED_PANELS_SKILL_NAMES.has(name)))

@@ -60,12 +60,12 @@ class LocalFeedTest(unittest.TestCase):
                 script = """
                   import assert from 'node:assert/strict';
                   for (const [path, token, status] of [
-                    ['qualification/panels/releases','local-qualification',200],
-                    ['qualification/panels/releases','another-token',403],
-                    ['another/repo/releases','local-qualification',403],
-                    ['qualification/panels/releases/assets/99','local-qualification',404],
+                    ['repositories/1308911820/releases','local-qualification',200],
+                    ['repositories/1308911820/releases','another-token',403],
+                    ['repos/another/repo/releases','local-qualification',403],
+                    ['repositories/1308911820/releases/assets/99','local-qualification',404],
                   ]) {
-                    const response = await fetch('https://api.github.com/repos/' + path, {
+                    const response = await fetch('https://api.github.com/' + path, {
                       headers: {Authorization: 'Bearer ' + token}, signal: AbortSignal.timeout(3000)
                     });
                     assert.equal(response.status,status);

@@ -84,7 +84,9 @@ export async function run_proxy(
           const current = await records.read(record_path);
           if (current.launch_revoked || current.state === 'complete')
             throw new Error('Mac Worker launch authorization was revoked');
-          await jobs.stop(job, deadline);
+          // The next attempt uses the same job label, so an accepted removal is not enough here.
+          if ((await jobs.stop(job, deadline)) !== 'absent')
+            throw new Error('Mac Worker job removal is not proven');
         });
         await close_transport();
       },
@@ -223,12 +225,16 @@ export async function run_proxy(
       const current = await records.read(record_path);
       current.launch_revoked = true;
       await records.write(record_path, current);
-      await jobs.stop(job, monotonic_seconds() + STOP_SECONDS);
+      const outcome = await jobs.stop(job, monotonic_seconds() + STOP_SECONDS);
+      removed = true;
+      if (outcome === 'accepted') {
+        await records.mark_killed(record_path, current);
+        return;
+      }
       await cleanup_transport(directory);
       current.state = 'complete';
       current.reason = 'Mac Worker job ended and was removed';
       await records.write(record_path, current);
-      removed = true;
     });
     await Promise.race([outputs, interrupted.promise, attempt_failure.promise]);
     return code;
@@ -247,7 +253,8 @@ export async function run_proxy(
           const current = await records.read(record_path);
           current.launch_revoked = true;
           await records.write(record_path, current);
-          await jobs.stop(job, monotonic_seconds() + STOP_SECONDS);
+          if ((await jobs.stop(job, monotonic_seconds() + STOP_SECONDS)) === 'accepted')
+            await records.mark_killed(record_path, current);
           removed = true;
         });
     } finally {

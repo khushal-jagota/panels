@@ -101,7 +101,7 @@ function retained_fixture() {
       now: 100,
     });
   });
-  new ExecutorStore(database).register_child(
+  new ExecutorStore(database, ORIGINAL_MAC_MACHINE_ID).register_child(
     { executor_incarnation: incarnation, child_id: 'retained', conversation_id: 'kept' },
     'ticket',
     ticket.id,

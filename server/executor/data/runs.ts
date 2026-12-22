@@ -5,7 +5,6 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { machine_unavailable_reason } from '../../tickets/locale_configuration.ts';
 import { current_incarnation, require_incarnation_owner } from '../home_presence_store.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { ExecutorValidationError, decode_json } from '../protocol.ts';
 import type { WireValue } from '../contracts.ts';
 import {
@@ -23,7 +22,7 @@ export interface ChildOwner {
 export class ExecutorStore {
   readonly database: Database;
   readonly machine_id: string;
-  constructor(database: Database, machine_id: string = ORIGINAL_MAC_MACHINE_ID) {
+  constructor(database: Database, machine_id: string) {
     this.database = database;
     this.machine_id = machine_id;
   }
@@ -42,33 +41,31 @@ export class ExecutorStore {
           'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=? ORDER BY r.rowid',
           [this.machine_id],
         )
-        .map(
-          (row) =>
-            new RetainedBackendRun({
-              pending_prompt: (() => {
-                const pending = sql.get<{ command_json: string }>(
-                  "SELECT c.command_json FROM executor_commands c WHERE c.executor_incarnation=? AND c.child_id=? AND c.conversation_id=? AND c.turn_number=? AND c.operation='write_prompt' AND EXISTS (SELECT 1 FROM conversation_lifecycle_facts f WHERE f.conversation_id=c.conversation_id AND f.turn_number=c.turn_number AND f.kind='turn' AND f.status='intent') AND EXISTS (SELECT 1 FROM conversation_lifecycle_facts f WHERE f.conversation_id=c.conversation_id AND f.turn_number=c.turn_number AND f.kind='attempt' AND f.identity='prompt:'||c.turn_number AND f.status='intent') ORDER BY c.command_sequence DESC LIMIT 1",
-                  [row.executor_incarnation, row.child_id, row.conversation_id, row.turn_number],
-                );
-                return pending
-                  ? (decode_json(pending.command_json, 'MailboxCommand').child_command ?? null)
-                  : null;
-              })(),
-              reference: {
-                executor_incarnation: row.executor_incarnation,
-                child_id: row.child_id,
-                conversation_id: row.conversation_id,
-              },
-              turn: {
-                conversation_id: row.conversation_id,
-                turn_number: counter(row.turn_number),
-              },
-              delivery_uncertain: Boolean(row.delivery_uncertain),
-              retirement_confirmed: row.stop_state === 'closed',
-              stop_requested: row.stop_state === 'stopping',
-              incarnation_current: row.executor_incarnation === row.current_incarnation,
-            }),
-        ),
+        .map((row) => {
+          const pending = sql.get<{ command_json: string; never_taken: number }>(
+            "SELECT c.command_json,c.state='withdrawn' AND json_extract(c.outcome_json,'$.child_outcome.result.reason')='executor_process_replaced' AS never_taken FROM executor_commands c WHERE c.executor_incarnation=? AND c.child_id=? AND c.conversation_id=? AND c.turn_number=? AND c.operation='write_prompt' AND EXISTS (SELECT 1 FROM conversation_lifecycle_facts f WHERE f.conversation_id=c.conversation_id AND f.turn_number=c.turn_number AND f.kind='turn' AND f.status='intent') AND EXISTS (SELECT 1 FROM conversation_lifecycle_facts f WHERE f.conversation_id=c.conversation_id AND f.turn_number=c.turn_number AND f.kind='attempt' AND f.identity='prompt:'||c.turn_number AND f.status='intent') ORDER BY c.command_sequence DESC LIMIT 1",
+            [row.executor_incarnation, row.child_id, row.conversation_id, row.turn_number],
+          );
+          return new RetainedBackendRun({
+            pending_prompt: pending
+              ? (decode_json(pending.command_json, 'MailboxCommand').child_command ?? null)
+              : null,
+            prompt_never_taken: pending?.never_taken === 1,
+            reference: {
+              executor_incarnation: row.executor_incarnation,
+              child_id: row.child_id,
+              conversation_id: row.conversation_id,
+            },
+            turn: {
+              conversation_id: row.conversation_id,
+              turn_number: counter(row.turn_number),
+            },
+            delivery_uncertain: Boolean(row.delivery_uncertain),
+            retirement_confirmed: row.stop_state === 'closed',
+            stop_requested: row.stop_state === 'stopping',
+            incarnation_current: row.executor_incarnation === row.current_incarnation,
+          });
+        }),
     );
   }
   unresolved_runs_of_replaced_incarnations(): readonly ChildReference[] {
@@ -158,6 +155,15 @@ export class ExecutorStore {
         ],
       );
     });
+  }
+  has_open_run(conversation_id: string): boolean {
+    return this.database.read(
+      (sql) =>
+        sql.get(
+          "SELECT 1 FROM machine_runs WHERE conversation_id=? AND machine_id=? AND stop_state<>'closed'",
+          [conversation_id, this.machine_id],
+        ) !== undefined,
+    );
   }
   has_closed_child_assignment(child: ChildReference): boolean {
     return this.database.read((sql) => {

@@ -9,7 +9,7 @@
   import RefreshIcon from "../RefreshIcon.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { onMount } from "svelte";
-  import { failureNote, refreshUsageAccounts, resetsIn } from "../../lib/usage/usageAccounts";
+  import { failureNote, limitHasReset, refreshUsageAccounts, RESET_LIMIT, resetsIn } from "../../lib/usage/usageAccounts";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
   import { usageWindowGroups } from "../../lib/usage/usageWindowGroups";
@@ -64,11 +64,12 @@
           {#each usageWindowGroups(account.windows) as group (group.model_scope)}
             {#if group.model_scope !== null}<div class="usage-card-scope">{group.model_scope}</div>{/if}
             {#each group.rows as { window, label } (window.id)}
-              {@const left = window.remaining_percent}
-              {@const reset = resetsIn(window.resets_at, now)}
-              <div class="usage-card-window" class:is-spent={!account.checking && usageIsNearlySpent(window.used_percent)}>
+              {@const hasReset = limitHasReset(window.resets_at, now)}
+              {@const left = hasReset ? 0 : window.remaining_percent}
+              {@const reset = hasReset ? RESET_LIMIT.time : resetsIn(window.resets_at, now)}
+              <div class="usage-card-window" class:is-spent={!account.checking && !hasReset && usageIsNearlySpent(window.used_percent)}>
                 <span class="usage-card-label">{label}</span>
-                <span class="usage-card-meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={reset ? `${left}% left, resets in ${reset}` : `${left}% left`}><span class="usage-card-fill" style:width={`${left}%`}></span></span>
+                <span class="usage-card-meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={hasReset ? RESET_LIMIT.spoken : reset ? `${left}% left, resets in ${reset}` : `${left}% left`}><span class="usage-card-fill" style:width={`${left}%`}></span></span>
                 <b class:is-none={!reset} aria-hidden="true" data-usage-card-reset>{reset || "—"}</b>
               </div>
             {/each}

@@ -1,6 +1,5 @@
 import { conversation_waits_for_deletion } from '../../message_delivery/data/lifecycles.ts';
-import { begin_cleanup_cancellation, settle_cleanup_cancellation } from './cancellations.ts';
-/** Local compaction, idle cleanup, and live-session task loss. Restart recovery stays separate. */
+/** Automatic compaction, idle cleanup, and live-session task loss. Restart recovery stays separate. */
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
@@ -9,7 +8,7 @@ import type { Message, ReservedTurn } from './contracts.ts';
 import type { ConversationState } from './state.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
 import { MODEL_NOTICE_IDENTITY } from '../record/data/model_notice.ts';
-import { own_settlement } from './state.ts';
+import { has_agent_program, own_settlement } from './state.ts';
 import {
   PromptDeliveryMode,
   PromptQueueReason,
@@ -58,9 +57,8 @@ async function deliver_automatic_compaction(
   reservation: ReservedTurn,
 ): Promise<void> {
   const message: Message = {
-    held_prompt_id: '',
     system_generated: true,
-    snapshot_sent_at_unix_milliseconds: 0,
+    accepted_at_unix_milliseconds: 0,
     queue_reason: PromptQueueReason.requested,
     selection_change: null,
     sender_message_id: null,
@@ -73,7 +71,6 @@ async function deliver_automatic_compaction(
     sender_label: AUTOMATIC_COMPACTION_SENDER_LABEL,
     acknowledge_owner_on_failure: true,
     recording_receipt: null,
-    delivery_uncertain: false,
   };
   try {
     await host.deliver_and_finalize(state, reservation, [message], false, false);
@@ -83,17 +80,13 @@ async function deliver_automatic_compaction(
       `conversation ${state.record.conversation_id} could not start automatic compaction`,
       error,
     );
-    const termination_confirmed = await state.lock.run(async () => {
+    const child_is_gone = await state.lock.run(() => {
       if (state.child === null) return true;
-      return await host.discard_child(state, state.child);
+      // Its confirmed stop drains the held prompts.
+      host.discard_child(state, state.child);
+      return false;
     });
-    if (termination_confirmed) {
-      await host.drain_held_prompts(state);
-    } else {
-      console.error(
-        `conversation ${state.record.conversation_id} kept held traffic quarantined after automatic compaction child termination failed`,
-      );
-    }
+    if (child_is_gone) await host.drain_held_prompts(state);
     return;
   }
   // Refusal already releases the line. A running or uncertain turn keeps this a no-op.
@@ -137,15 +130,13 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
           );
       });
     }
-    const recovered: ConversationState[] = [];
     for (const state of host.conversations.values()) {
       if (state.child === null || state.lock.locked) continue;
       await state.lock.run(async () => {
         const child = state.child;
         if (child === null || state.phase !== 'idle') return;
         if (state.stop_hold !== null) return;
-        const was_quarantined = state.child_is_quarantined;
-        if (!was_quarantined) {
+        if (!state.child_is_quarantined) {
           if (with_background_tasks.has(state.record.conversation_id)) return;
           const conversation_id = state.record.conversation_id;
           if (native_timer_slots.has(conversation_id)) {
@@ -165,12 +156,8 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
           )
             return;
         }
-        if (!(await host.discard_child(state, child))) return;
-        if (was_quarantined && state.held_prompts.length > 0) recovered.push(state);
+        host.discard_child(state, child);
       });
-    }
-    for (const state of recovered) {
-      await host.drain_held_prompts(state);
     }
   });
 }
@@ -224,24 +211,13 @@ export async function detach_children(
     state: ConversationState;
   }[] = [],
   options?: import('../../lifecycle/contracts.ts').StopOptions,
-  on_detached?: (
-    state: ConversationState,
-    child: import('../backends/contracts.ts').BackendChild,
-  ) => Promise<void>,
 ): Promise<void> {
   const candidates = new Map(additional.map(({ child, state }) => [child, state]));
   for (const state of states) if (state.child !== null) candidates.set(state.child, state);
   const detaches = [...candidates].map(async ([child, state]) => {
     if (state.running_turn !== null) state.running_turn.callbacks_revoked = true;
     state.child_event_sink = null;
-    // Remote detach leaves the machine's turn running. Local detach stops its child.
-    const cancellation =
-      !child.stop_outside_lock && state.child === child
-        ? begin_cleanup_cancellation(host, state, child, 'detach', {
-            reason: 'home_shutdown',
-            subsystem: 'home_lifecycle',
-          })
-        : undefined;
+    // Detach leaves the machine's turn running.
     try {
       try {
         await child.detach(options);
@@ -251,11 +227,8 @@ export async function detach_children(
           throw error;
       }
       await child.settled?.();
-      settle_cleanup_cancellation(host, cancellation, 'succeeded');
-      await on_detached?.(state, child);
       if (state.child === child) state.child = null;
     } catch (error) {
-      settle_cleanup_cancellation(host, cancellation, 'uncertain');
       if (state.child === null) state.child = child;
       state.child_is_quarantined = true;
       console.error(
@@ -275,7 +248,7 @@ export async function detach_children(
 }
 
 export const TIMER_RUN_STOPPED_NOTICE =
-  'A timer that you scheduled fired while Panels was starting another turn. Panels did not ' +
+  'A timer that you scheduled fired while Regular Staff was starting another turn. Regular Staff did not ' +
   'record that run, and the run can have stopped before it finished. A recurring timer stays ' +
   'scheduled. If it was a one-time timer, check its work, then do the work again or schedule ' +
   'the timer again.';
@@ -311,9 +284,8 @@ function server_notice(
     internal_task_notice: true,
     system_generated: true,
     sender_message_id: `${identity}:${state.record.conversation_id}:${randomUUID()}`,
-    held_prompt_id: `held_${randomUUID().replaceAll('-', '')}`,
     requested_mode: PromptDeliveryMode.queue,
-    snapshot_sent_at_unix_milliseconds: Math.floor(host.unix_time_now() * 1000),
+    accepted_at_unix_milliseconds: Math.floor(host.unix_time_now() * 1000),
     queue_reason: PromptQueueReason.requested,
     selection_change: null,
     sent_at_unix_milliseconds: null,
@@ -323,7 +295,6 @@ function server_notice(
     owner_read_through_sequence: null,
     acknowledge_owner_on_failure: true,
     recording_receipt: null,
-    delivery_uncertain: false,
   };
 }
 
@@ -340,7 +311,7 @@ export function model_replaced_notice(
       `Your last model is not available any more, so your last turn ended early. You now run on ${model_name}. ` +
         'Do what the last messages in this conversation ask.',
     ),
-    sender_label: 'Panels',
+    sender_label: 'Regular Staff',
     selection_change,
   };
 }
@@ -384,7 +355,7 @@ export class AgentNotices {
       (error: unknown) => {
         if (this.#drain_task === task) this.#drain_task = null;
         if (!this.#host.shutting_down || !is_shutdown_business_cancellation(error))
-          console.error('The Panels agent notice scanner failed', error);
+          console.error('The Regular Staff agent notice scanner failed', error);
       },
     );
   }
@@ -405,7 +376,8 @@ export class AgentNotices {
         const conversation_id = state.record.conversation_id;
         if (conversation_waits_for_deletion(conversation_id)) continue;
         const request = await host.automatic_start_request(identity, conversation_id);
-        if (!host.start_admission.try_start(request)) continue;
+        if (has_agent_program(state)) host.start_admission.register_queued(request);
+        else if (!host.start_admission.try_start(request)) continue;
         this.#pending.delete(identity);
         try {
           const fate = await host.send(conversation_id, text_message_content(text), {
@@ -419,7 +391,7 @@ export class AgentNotices {
             host.start_admission.uncertain(identity);
         } catch (error) {
           if (is_shutdown_business_cancellation(error)) throw error;
-          console.error(`A Panels notice to the agent failed: ${conversation_id}`, error);
+          console.error(`A Regular Staff notice to the agent failed: ${conversation_id}`, error);
           host.start_admission.finish_unbound(identity);
         }
       }

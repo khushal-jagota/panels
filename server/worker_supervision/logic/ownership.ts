@@ -107,11 +107,28 @@ export function discover(
   );
 }
 
-/** Retirement scope includes orphaned members of an exact isolated session. */
+/** The recorded session whose leader is gone, or null. Linux can use its number again later. */
+export function leaderless_session(
+  record: WorkerProcessRecord,
+  observation: ProcessObservation,
+): number | null {
+  const root = record.root;
+  return root != null &&
+    record.isolated &&
+    root.session === root.pid &&
+    !observation.stable.has(root.pid)
+    ? root.session
+    : null;
+}
+/**
+ * Retirement scope includes orphaned members of an exact isolated session. `orphans` limits the
+ * members of a session without its leader, because an unrelated process can hold that number.
+ */
 export function retirement_process_scope(
   record: WorkerProcessRecord,
   observation: ProcessObservation,
   owns_sessions: boolean,
+  orphans: ReadonlySet<number> | null = null,
 ): WorkerProcess[] {
   const found = discover(record, observation);
   const known = new Set(found.map((process) => `${process.pid}:${process.birth}`));
@@ -120,7 +137,11 @@ export function retirement_process_scope(
     const leader = observation.stable.get(root.pid);
     if ((!leader || leader.birth === root.birth) && owns_sessions)
       for (const process of observation.sessions.get(root.session) ?? [])
-        if (!process.zombie && !known.has(`${process.pid}:${process.birth}`)) {
+        if (
+          !process.zombie &&
+          !known.has(`${process.pid}:${process.birth}`) &&
+          (leader || orphans === null || orphans.has(process.pid))
+        ) {
           found.push(process);
           known.add(`${process.pid}:${process.birth}`);
         }

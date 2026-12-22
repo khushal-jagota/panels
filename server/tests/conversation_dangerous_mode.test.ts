@@ -32,6 +32,7 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
   let producer: SignalPublicationCoordinator | undefined;
   const f = setup({
     database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
+    binds_session_cursor: true,
     core: {
       dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on,
       save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),

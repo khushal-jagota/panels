@@ -1,4 +1,4 @@
-import { friendlyFileType } from "../../../lib/conversation/fileTypes";
+import { friendlyFileType } from "../../../lib/fileTypes";
 import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
 import type { PendingConversationImage } from "../../../lib/conversation/pendingImages";
 import type { PendingConversationFile } from "../../../lib/conversation/pendingFiles";
@@ -27,11 +27,6 @@ export function orderedComposerAttachments(
     const file = files.find((candidate) => candidate.id === reference.id);
     return file ? [{ kind: "file", value: file }] : [];
   });
-}
-
-export function attachmentExtension(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return (dot < 0 ? "" : name.slice(dot + 1).toUpperCase()).slice(0, 4) || "FILE";
 }
 
 export function attachmentKindLabel(fileName: string, mediaType = ""): string {

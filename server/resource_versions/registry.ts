@@ -6,6 +6,7 @@ import type { FastifyRequest } from 'fastify';
 import { TicketListResources, TicketWorkspaceResources } from '../tickets/resource_versions.ts';
 import { WorkerTypeResources } from '../worker_types/resource_versions.ts';
 import { WorkMoveOperationResources } from '../work_moves/resource_versions.ts';
+import { ManagerPackageResources } from '../packages/resource_versions.ts';
 import { ProjectListResources } from '../projects/resource_versions.ts';
 import { ReviewSkipResources } from '../review_skips/resource_versions.ts';
 import { TitleResources } from './titles.ts';
@@ -21,6 +22,7 @@ export const providers: readonly ResourceProvider[] = [
   new WorkMoveOperationResources(),
   new ProjectListResources(),
   new AvatarResources(),
+  new ManagerPackageResources(),
   new ReviewSkipResources(),
   new TicketListResources(),
   new TitleResources(),

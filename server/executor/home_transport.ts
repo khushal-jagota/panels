@@ -1,23 +1,28 @@
+import { supervisor_agent_key, supervisor_with_id } from '../managers/supervisors.ts';
+import { conversations_with_queues } from '../message_delivery/data/messages.ts';
 import type { WorkspaceStates } from './contracts.ts';
 import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import { report_move_setup } from '../work_moves/operations.ts';
 /** Invocation-owned VPS executor. Request disconnects do not cancel admitted saves. */
 import { apply } from '../tickets/core/apply.ts';
+import { canonical_principal } from '../agent_identity/data.ts';
 import type { FastifyInstance } from 'fastify';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
+import type { ExecutorIdentity } from '../execution_identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendEventValue } from '../conversation/backends/contracts.ts';
 import { retained_open_runs } from '../conversation/runtime/remote.ts';
-import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
-import { conversation_machine_id } from '../machines/conversation_machine.ts';
+import { agent_machine_id, conversation_machine_id } from '../machines/conversation_machine.ts';
+import { read_manager } from '../managers/data.ts';
+import { read_awaited_home, write_awaited_home } from '../work_moves/homes_data.ts';
+import { MovingHomes } from './moving_homes.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource } from '../stalls/contracts.ts';
@@ -27,6 +32,7 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
+import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
 import { read_command_run_credential } from '../command_runs/home.ts';
 import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
 import {
@@ -36,13 +42,14 @@ import {
 } from './home_agent_writes.ts';
 import { InboxStore, require_manager_files_machine } from './data/inbox.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
+import { deleted_manager_ids } from './data/deleted_managers.ts';
 import { remove_folders_of_deleted_managers } from '../files/lifecycle.ts';
 import { acting_child_owner, current_agent_owner } from './data/child_custody.ts';
 import { FileStaging, HomeFiles } from './home_files.ts';
 import { HomeCatalogRelay } from './catalog_relay.ts';
 import { HomeBackendControlRelay } from './backend_control_relay.ts';
 import { observe_promise } from '../core/promise_observer.ts';
-import { as_object, decode_event_arguments } from './protocol.ts';
+import { as_object } from './protocol.ts';
 import {
   busy_workspace_tickets,
   can_clean_workspace,
@@ -60,21 +67,16 @@ import {
   COMMAND_OUTCOME_SERVER_LIMIT_SECONDS,
   MAX_COMMAND_OUTCOMES_PER_REPORT,
   LIVE_READ_SERVER_LIMIT_SECONDS,
-  LIVE_EVENT_SERVER_LIMIT_SECONDS,
-  MAX_LIVE_EVENTS_PER_BATCH,
 } from './configuration.ts';
 
-const LIVE_METHODS = new Set([
-  'agent_message_delta',
-  'model_thinking_happened',
-  'tool_call_progress',
-]);
 export interface HomeExecutorOptions {
   readonly db_path: string;
   readonly changes: ChangeSignal;
   readonly media_signal: AbortSignal;
   readonly application_revision?: string;
-  readonly machine_id?: string;
+  readonly machine_id: string;
+  /** One for all machines, because a home passes between two of them. */
+  readonly moving_homes?: MovingHomes;
 }
 /** The supplied database and every child-process owner belong to the server invocation. */
 export class HomeExecutor {
@@ -91,6 +93,7 @@ export class HomeExecutor {
   readonly backend_controls: HomeBackendControlRelay;
   readonly message_files: ConversationMessageFiles;
   readonly files: HomeFiles;
+  private readonly moving_homes: MovingHomes;
   app!: FastifyInstance;
   updates: MachineUpdateServiceContract | null = null;
   write_admission: WriteAdmission | undefined;
@@ -106,7 +109,7 @@ export class HomeExecutor {
   constructor(database: Database, clock: Clock, options: HomeExecutorOptions) {
     this.database = database;
     this.clock = clock;
-    this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = options.machine_id;
     this.db_path = options.db_path;
     this.application_revision = options.application_revision ?? 'unknown';
     this.mailbox = new SqliteCommandMailbox(database, { machine_id: this.machine_id });
@@ -121,8 +124,10 @@ export class HomeExecutor {
     this.catalog = new HomeCatalogRelay(database, this.runs, this.presence, this.mailbox);
     this.backend_controls = new HomeBackendControlRelay(this.mailbox, this.presence);
     this.message_files = new ConversationMessageFiles(options.db_path);
+    this.moving_homes = options.moving_homes ?? new MovingHomes(options.db_path);
     this.files = new HomeFiles(options.db_path, this.inbox, this.mailbox, this.message_files, {
       signal: options.media_signal,
+      moving_homes: this.moving_homes,
     });
     this.presence.incarnation_replaced = (replaced, current) =>
       this.runs.incarnation_replaced(replaced, current);
@@ -170,12 +175,9 @@ export class HomeExecutor {
   /** Messages accepted while this machine was away wait in order. Its return delivers them. */
   private deliver_held_messages(conversations: SqliteProcessConversationSystem): void {
     const conversation_ids = this.database.read((sql) =>
-      sql
-        .all<{ conversation_id: string }>(
-          'SELECT DISTINCT conversation_id FROM conversation_held_prompts',
-        )
-        .map((row) => row.conversation_id)
-        .filter((id) => conversation_machine_id(sql, id) === this.machine_id),
+      conversations_with_queues(sql).filter(
+        (id) => conversation_machine_id(sql, id) === this.machine_id,
+      ),
     );
     for (const conversation_id of conversation_ids) {
       const state = conversations.conversation_state(conversation_id);
@@ -247,7 +249,26 @@ export class HomeExecutor {
     return this.presence.health();
   }
   health_payload(): WireValue<'JsonObject'> {
-    return as_object(this.health(), 'ExecutorHealthRead');
+    const health = this.health();
+    const payload = as_object(health, 'ExecutorHealthRead');
+    const records = health.cleanup_uncertainties ?? [];
+    if (records.every((record) => record.ticket_id)) return payload;
+    // The machine names a Ticket or nothing. The home knows The Boss, each Manager and the Ticket
+    // of a command run.
+    return this.database.read((sql) => ({
+      ...payload,
+      cleanup_uncertainties: records.map((record) => {
+        const { ticket_id, conversation_id: id } = record;
+        if (ticket_id) return record;
+        const run = id.startsWith(COMMAND_RUN_STREAM_PREFIX)
+          ? sql.get<{ ticket_id: string }>(
+              'SELECT ticket_id FROM command_runs WHERE attempt_id=?',
+              [id.slice(COMMAND_RUN_STREAM_PREFIX.length)],
+            )
+          : undefined;
+        return { ...record, ...(run ?? { agent: canonical_principal(sql, id) }) };
+      }),
+    })) as unknown as WireValue<'JsonObject'>;
   }
   stall_sources(): readonly StallSource[] {
     return [this.mailbox.stall_source(), this.runs.stall_source(), this.presence.stall_source()];
@@ -303,6 +324,15 @@ export class HomeExecutor {
                   (!state.is_backlogged || !busy.has(state.ticket_id)),
             ),
             at_vps_ms: this.clock.nowUnix() * 1000,
+            ...(request.manager_ids
+              ? {
+                  deleted_manager_ids: deleted_manager_ids(
+                    sql,
+                    this.machine_id,
+                    request.manager_ids,
+                  ),
+                }
+              : {}),
           };
         }),
       LIVE_READ_SERVER_LIMIT_SECONDS,
@@ -392,7 +422,7 @@ export class HomeExecutor {
                   report.child.conversation_id,
                 ])
               : tx.get('SELECT 1 FROM agents WHERE agent_key=? AND conversation_id=?', [
-                  assignment[0] === 'chief' ? 'chief_of_staff' : `manager_${assignment[1]}`,
+                  supervisor_agent_key(supervisor_with_id(assignment[1])),
                   report.child.conversation_id,
                 ])) ||
             !tx.get(
@@ -453,15 +483,6 @@ export class HomeExecutor {
             [workspace.machine_id, this.machine_id],
           );
           if (proof === undefined) return { authorized: false };
-          // An adopted workspace can still hold a process that the server started before the
-          // switch. Its record must be retired before the folder goes.
-          if (
-            tx.get(
-              "SELECT 1 FROM ticket_workspace_conversations w JOIN conversation_child_custody c USING(conversation_id) WHERE w.ticket_id=? AND w.machine_id=? AND c.state!='retired' LIMIT 1",
-              [state.ticket_id, workspace.machine_id],
-            ) !== undefined
-          )
-            return { authorized: false };
           return { authorized: can_clean_workspace(tx, state) };
         }),
       LIVE_READ_SERVER_LIMIT_SECONDS,
@@ -481,9 +502,6 @@ export class HomeExecutor {
       [ticket_id, this.machine_id, ticket_id, this.machine_id],
     );
     return owned !== undefined;
-  }
-  refuse_old_websocket(): Promise<void> {
-    return this.owned_work(() => this.presence.refuse_old_websocket());
   }
   async poll(
     identity: ExecutorIdentity,
@@ -525,22 +543,55 @@ export class HomeExecutor {
     if (reply.receipts.length) this.presence.note_conversation_activity(conversation_id);
     return reply;
   }
-  upload(
-    identity: ExecutorIdentity,
-    sha256: string,
-    upload: WireValue<'FileUploadRequest'>,
-    content_length: WireValue<'FileManifest'>['byte_count'] | null,
-    chunks: UploadSource,
-  ): Promise<void> {
-    return this.owned_work(
-      () => this.files.upload(identity, sha256, upload, content_length, chunks),
-      undefined,
-      true,
-    );
-  }
   private ticket_file_authority(
     identity: ExecutorIdentity,
     manifest: WireValue<'FileManifest'>,
+  ): () => void {
+    if (manifest.scope === 'home') return this.home_authority(identity, manifest.owner_id, 'send');
+    return () =>
+      this.database.read((sql) => {
+        require_current_incarnation_in_transaction(
+          sql,
+          identity.executor_incarnation,
+          this.machine_id,
+        );
+        if (manifest.scope === 'manager') {
+          require_manager_files_machine(sql, manifest.owner_id, this.machine_id);
+          // An older home on this machine must not change what the home serves.
+          if (read_awaited_home(sql, manifest.owner_id) !== null)
+            throw new PlannerError('retry_later', 'This machine does not have the moved home yet');
+        }
+        // Only the machine where the Ticket runs now. `owns_ticket` also accepts earlier machines,
+        // so that they can clean up their own folders.
+        else if (this.require_ticket_here(sql, manifest.owner_id).files_await_machine)
+          // After a move, the home's copy is the true one. An older copy on this machine must not
+          // replace or remove it.
+          throw new PlannerError(
+            'agent_forbidden',
+            "This machine does not have the moved Ticket's files yet",
+          );
+      });
+  }
+  private require_ticket_here(
+    sql: ReadSql,
+    ticket_id: string,
+  ): { readonly files_await_machine: number } {
+    const ticket = sql.get<{ files_await_machine: number }>(
+      'SELECT files_await_machine FROM tickets WHERE id=? AND machine_id=?',
+      [ticket_id, this.machine_id],
+    );
+    if (ticket === undefined)
+      throw new PlannerError('agent_forbidden', 'Ticket runs on another machine');
+    return ticket;
+  }
+  /**
+   * The home of a Manager or of The Boss is open to two machines only: the old one while a move
+   * collects it, and the new one until it has it.
+   */
+  private home_authority(
+    identity: ExecutorIdentity,
+    owner_id: string,
+    use: 'send' | 'bring',
   ): () => void {
     return () =>
       this.database.read((sql) => {
@@ -549,18 +600,109 @@ export class HomeExecutor {
           identity.executor_incarnation,
           this.machine_id,
         );
-        if (manifest.scope === 'manager')
-          require_manager_files_machine(sql, manifest.owner_id, this.machine_id);
-        // Only the machine where the Ticket runs now. `owns_ticket` also accepts earlier machines,
-        // so that they can clean up their own folders.
-        else if (
-          sql.get('SELECT 1 FROM tickets WHERE id=? AND machine_id=?', [
-            manifest.owner_id,
-            this.machine_id,
-          ]) === undefined
-        )
-          throw new PlannerError('agent_forbidden', 'Ticket runs on another machine');
+        this.require_home_here(sql, owner_id);
+        const awaited = read_awaited_home(sql, owner_id) !== null;
+        if (use === 'bring' ? !awaited : awaited || !this.moving_homes.is_collected(owner_id))
+          throw new PlannerError('agent_forbidden', 'This home does not move now');
       });
+  }
+  private require_home_here(sql: ReadSql, owner_id: string): void {
+    const owner = supervisor_with_id(owner_id);
+    if (owner.kind === 'manager') read_manager(sql, owner_id);
+    if (agent_machine_id(sql, owner) !== this.machine_id)
+      throw new PlannerError('agent_forbidden', 'The agent of this home runs on another machine');
+  }
+  /** The files of the home that the server still needs from the old machine. */
+  missing_home_files(
+    identity: ExecutorIdentity,
+    owner_id: string,
+    list_sha256: string,
+  ): Promise<WireValue<'FileManifest'>[]> {
+    this.admit();
+    this.home_authority(identity, owner_id, 'send')();
+    return this.moving_homes.missing_manifests(owner_id, list_sha256);
+  }
+  /** The new machine has the home, so the server keeps no copy of it. A repeated report is fine. */
+  home_arrived(identity: ExecutorIdentity, owner_id: string, move_id: string): Promise<void> {
+    return this.owned_work(
+      async () => {
+        const arrived = this.database.write((tx) => {
+          require_current_incarnation_in_transaction(
+            tx,
+            identity.executor_incarnation,
+            this.machine_id,
+          );
+          this.require_home_here(tx, owner_id);
+          if (read_awaited_home(tx, owner_id)?.move_id !== move_id) return false;
+          write_awaited_home(tx, owner_id, null);
+          return true;
+        });
+        if (arrived) await this.moving_homes.remove(owner_id);
+      },
+      undefined,
+      true,
+    );
+  }
+  /** A machine reads only the files of a Ticket that runs on it now. */
+  private ticket_read_authority(identity: ExecutorIdentity, ticket_id: string): () => void {
+    return () =>
+      this.database.read((sql) => {
+        require_current_incarnation_in_transaction(
+          sql,
+          identity.executor_incarnation,
+          this.machine_id,
+        );
+        this.require_ticket_here(sql, ticket_id);
+      });
+  }
+  ticket_files(
+    identity: ExecutorIdentity,
+    ticket_id: string,
+  ): AsyncGenerator<WireValue<'TicketFileListLine'>> {
+    this.admit();
+    this.ticket_read_authority(identity, ticket_id)();
+    return this.files.served_files('ticket', ticket_id);
+  }
+  /** What the home serves of a Manager that runs on this machine, so that nothing travels twice. */
+  manager_files(
+    identity: ExecutorIdentity,
+    manager_id: string,
+  ): AsyncGenerator<WireValue<'TicketFileListLine'>> {
+    this.admit();
+    this.home_authority(identity, manager_id, 'bring')();
+    return this.files.served_files('manager', manager_id);
+  }
+  unsent_ticket_files(ticket_id: string): Promise<string[]> {
+    this.admit();
+    return this.files.unsent_ticket_files(ticket_id);
+  }
+  ticket_file(identity: ExecutorIdentity, manifest: WireValue<'FileManifest'>): Promise<InputFile> {
+    this.admit();
+    if (manifest.scope !== 'ticket' && manifest.scope !== 'home')
+      throw new PlannerError('validation', 'Only Ticket files and a moved home go to a machine');
+    return this.files.ticket_file(
+      manifest,
+      manifest.scope === 'home'
+        ? this.home_authority(identity, manifest.owner_id, 'bring')
+        : this.ticket_read_authority(identity, manifest.owner_id),
+    );
+  }
+  /** The new machine holds the moved Ticket's files, so the home takes its changes from now on. */
+  ticket_files_arrived(identity: ExecutorIdentity, ticket_id: string): Promise<void> {
+    return this.owned_work(
+      async () =>
+        this.database.write((tx) => {
+          require_current_incarnation_in_transaction(
+            tx,
+            identity.executor_incarnation,
+            this.machine_id,
+          );
+          this.require_ticket_here(tx, ticket_id);
+          apply(tx, 'files_arrived', ticket_id, { now: Math.floor(Date.now() / 1000) });
+        }),
+      LIVE_READ_SERVER_LIMIT_SECONDS,
+      true,
+    );
   }
   private current_file_manifest(manifest: WireValue<'FileManifest'>): WireValue<'FileManifest'> {
     if (manifest.scope !== 'manager') return manifest;
@@ -595,6 +737,8 @@ export class HomeExecutor {
     identity: ExecutorIdentity,
     manifest: WireValue<'FileManifest'>,
   ): Promise<void> {
+    if (manifest.scope === 'home')
+      throw new PlannerError('validation', 'A machine cannot remove a file of a moving home');
     return this.owned_work(
       () => {
         const current = this.current_file_manifest(manifest);
@@ -649,6 +793,7 @@ export class HomeExecutor {
     read: WireValue<'LiveReadRequest'>,
   ): Promise<WireValue<'JsonObject'>> {
     this.require_agent_request(identity, read.child);
+    // Machine code updates after the home. Until then it still asks this before each command.
     if (read.path === '/api/executor/capabilities') {
       return { ticket_send_back: true, cli_request: true };
     }
@@ -691,46 +836,6 @@ export class HomeExecutor {
       throw new PlannerError('retry_later', 'the read took too long');
     }
     return agent_response_json(answer.value.statusCode, answer.value.body, answer.value.headers);
-  }
-  async live(
-    identity: ExecutorIdentity,
-    conversation_id: string,
-    batch: WireValue<'LiveEventBatch'>,
-  ): Promise<void> {
-    this.admit();
-    if (
-      batch.events.length > MAX_LIVE_EVENTS_PER_BATCH ||
-      batch.events.some((event) => !LIVE_METHODS.has(event.method))
-    )
-      throw new PlannerError('validation', 'a live batch carries only live events');
-    let expired = false;
-    const report = async () => {
-      for (const event of batch.events) {
-        if (expired || this.closed) return;
-        if (
-          event.child.executor_incarnation !== identity.executor_incarnation ||
-          event.child.conversation_id !== conversation_id
-        )
-          continue;
-        const child = this.runs.children.get(event.child.child_id);
-        if (
-          !child ||
-          child.reference.executor_incarnation !== event.child.executor_incarnation ||
-          child.reference.conversation_id !== event.child.conversation_id ||
-          child.event_sink === null
-        )
-          continue;
-        const turn = event.turn === null ? null : admit_remote_turn(event.turn);
-        await child.event_sink.report(turn, decode_event_arguments(event) as never);
-      }
-    };
-    const task = this.owned_work(report);
-    const answer = await observe_promise(task, LIVE_EVENT_SERVER_LIMIT_SECONDS * 1000);
-    if (!answer.completed) {
-      expired = true;
-      return;
-    }
-    if (batch.events.length) this.presence.note_conversation_activity(conversation_id);
   }
   stop(options: StopOptions): Promise<void> {
     if (this.actual_stop === null) {

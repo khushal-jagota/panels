@@ -66,13 +66,7 @@
   import { askShape } from "../../lib/conversation/composer";
   import { answeredUploadIds, pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
-  import {
-    createVoiceCapture,
-    voiceCaptureAvailable,
-    voiceCaptureSupported,
-    type VoiceCapture,
-    type VoiceCaptureState
-  } from "../../lib/conversation/voiceCapture";
+  import { voiceNoteInBox } from "../../lib/conversation/voiceNotes.svelte";
   import {
     releasePendingImages,
     restoredPendingImages,
@@ -331,9 +325,10 @@
   let destroyed = false;
 
   // --- speaking instead of typing ----------------------------------------------------------
-  let voiceSupported = $state(false);
-  let voiceState = $state<VoiceCaptureState>({ phase: "idle" });
-  let voice: VoiceCapture | null = null;
+  const voice = voiceNoteInBox(() => draftKey, {
+    get text() { return text; },
+    set text(words) { void landSpokenWords(words); }
+  });
 
   let takenOver = $derived(ask !== null || userInput !== null);
   /** The asks that bring their own actions, so the box draws none of its own under them. */
@@ -462,9 +457,6 @@
   // The composer stays usable under a waiting ask (owner): the ask is answered in its own
   // shell, and a message still goes as the delivery chip says.
   let inputDisabled = $derived(disabled || attachmentIntakesInFlight > 0 || saving);
-  /** Browser recording capability controls availability. The question panel and
-   *  permission ask always outrank voice. */
-  let voiceAvailable = $derived(voiceCaptureAvailable(voiceSupported, true));
   const drivers = createQuery(() => queries.drivers());
   let runControlsInput = $derived<ComposerRunControlsInput>({
     selection: runSelection,
@@ -487,7 +479,7 @@
     askWaiting
   });
   let runControlsView = $derived(resolveComposerRunControls(runControlsInput));
-  let shownPlaceholder = $derived(composerPlaceholderFor({ askWaiting, mode: runControlsView.deliveryMode, running, base: placeholder }));
+  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting));
   $effect(() => {
     const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));
@@ -796,7 +788,7 @@
   function restorePendingSend(message: SentMessage): boolean {
     const attempt = message.composerAttempt;
     if (!sentMessages) return false;
-    const empty = text === "" && !attachments.length && voiceState.phase === "idle";
+    const empty = text === "" && !attachments.length && voice.state.phase === "idle";
     if (!empty || inputDisabled || takenOver) {
       if (message.fate.kind === "refused" && !message.fate.local) return false;
       void sentMessages.apply({ kind: "update", messageId: message.messageId, changes: {},
@@ -954,13 +946,11 @@
     cursorAt = 1;
   }
 
-  /** A transcription landed. The words join the draft the way typing them would have, and
-   *  the composer settles with the cursor at the end. An empty transcript is a no-op. */
-  async function landTranscript(transcript: string): Promise<void> {
-    if (transcript === "") return;
+  /** A transcription landed. The words are in the draft the way typing them would have, and
+   *  the composer settles with the cursor at the end. */
+  async function landSpokenWords(joined: string): Promise<void> {
     recordDraftChange();
-    const settled = text.trim();
-    setText(settled === "" ? transcript : `${settled}\n\n${transcript}`);
+    setText(joined);
     await tick();
     const input = inputElement;
     if (input === null) return;
@@ -988,7 +978,7 @@
     });
   });
   export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = []): boolean {
-    if (saving || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voiceState.phase !== "idle") return false;
+    if (saving || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voice.state.phase !== "idle") return false;
     if (content.some(piece => piece.piece === "video_upload" || piece.piece === "attachment_upload")) return false;
     const images = restoredPendingImages(content, nextImageId);
     const files = restoredPendingFiles(content, nextFileId);
@@ -1097,18 +1087,11 @@
     const recoveredWrite = (): void => { void sentMessages?.check(); };
     window.addEventListener("panels:update-write-recovered", recoveredWrite);
     void restoreLocalState();
-    voiceSupported = voiceCaptureSupported();
-    voice = createVoiceCapture({
-      onState: (state) => (voiceState = state),
-      onTranscript: (transcript) => void landTranscript(transcript)
-    });
     return () => {
       destroyed = true;
       window.removeEventListener("panels:update-write-recovered", recoveredWrite);
       transfers.dispose();
       releasePendingImages(pendingImages);
-      voice?.dispose();
-      voice = null;
     };
   });
 </script>
@@ -1133,14 +1116,7 @@
       onFiles={(chosen) => void intakeFiles(chosen)}
       onRemoveAttachment={(attachment) => attachment.kind === "image" ? removeImage(attachment.value) : attachment.kind === "upload" ? removeUpload(attachment.value) : removeFile(attachment.value)}
       onRetryAttachment={(upload) => void transfers.start(upload)}
-      voice={{
-        state: voiceState,
-        available: voiceAvailable,
-        start: () => void voice?.startRecording(),
-        cancel: () => voice?.cancel(),
-        stop: () => voice?.stopRecording(),
-        retry: () => voice?.retry()
-      }}
+      {voice}
       onCommand={() => void startWritingACommand()}
       onsubmit={() => void send()}
       onkeydown={onKeydown}

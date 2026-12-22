@@ -20,12 +20,11 @@ export interface PresenceRecord {
   last_contact_at_ms: number | null;
   last_lease_at_ms: number | null;
   continuous_since_ms: number | null;
-  going_to_sleep_at_ms: number | null;
   lease: WireTypes['LeaseRequest'] | null;
   refusal: ExecutorRefusal | null;
 }
 export interface PresenceJudgement {
-  presence: 'never' | 'refused' | 'asleep' | 'present' | 'not_heard_from';
+  presence: 'never' | 'refused' | 'present' | 'not_heard_from';
   since_ms: number | null;
 }
 
@@ -49,7 +48,7 @@ export type UpdateCheck = () => WireTypes['MacUpdateCheck'] | Promise<WireTypes[
 export type IncarnationReplaced = (replaced: string, current: string) => Promise<void>;
 export interface MachinePresenceOptions {
   changes: ChangeSignal;
-  machine_id?: string;
+  machine_id: string;
   application_revision?: string;
   clock?: () => number;
 }
@@ -85,19 +84,14 @@ export interface UploadSource extends AsyncIterable<Uint8Array> {
 }
 export interface HomeFileInbox {
   readonly upload_staging_root: string;
-  authorize_upload(upload: WireTypes['FileUploadRequest']): void | Promise<void>;
   ticket_file_target(manifest: WireTypes['FileManifest']): Promise<string>;
-  store_upload(
-    upload: WireTypes['FileUploadRequest'],
-    source: HeldFileLocation,
-    options?: FileOperationOptions,
-  ): Promise<void>;
   readonly runs: {
     authority(child: WireTypes['ChildReference']): Principal | Promise<Principal>;
   };
 }
 export interface HomeFilesOptions {
   readonly signal: AbortSignal;
+  readonly moving_homes: Pick<import('./moving_homes.ts').MovingHomes, 'file' | 'received'>;
 }
 
 export type WireValue<K extends WireRootName> = WireTypes[K];
@@ -144,12 +138,3 @@ export interface MailboxRecordResult {
   reply: WireValue<'CommandOutcomeReply'>;
   settled: MailboxSettlements;
 }
-
-export type PromptWrittenAgain = readonly [
-  WireValue<'ChildReference'>,
-  MailboxCounter,
-  WireValue<'WritePrompt'>,
-  boolean,
-  boolean,
-];
-export type LateSteerAfterRestart = readonly [string, MailboxCounter, string, boolean | null];

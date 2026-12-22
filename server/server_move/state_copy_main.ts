@@ -4,6 +4,7 @@
  */
 import { onlineBackup, verifyDatabaseIntegrity } from '../core/database/index.ts';
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
+import { left_out_list } from './logic/run.ts';
 import type { StateCopyRequest, StateCopyResponse } from './state_copy.ts';
 
 const { paths, copy } = JSON.parse(process.argv[2]!) as StateCopyRequest;
@@ -11,7 +12,12 @@ let response: StateCopyResponse;
 try {
   await onlineBackup(paths.database_path, copy);
   verifyDatabaseIntegrity(copy);
-  response = { manifest: await server_state_manifest(paths, { database_copy: copy }) };
+  const left_out: string[] = [];
+  const manifest = await server_state_manifest(paths, {
+    database_copy: copy,
+    leave_out: (path) => left_out.push(path),
+  });
+  response = { manifest, ...left_out_list(left_out) };
 } catch (error) {
   response = { error: error instanceof Error ? error.message : String(error) };
 }

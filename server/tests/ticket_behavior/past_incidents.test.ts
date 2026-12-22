@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { open_world } from './driver.ts';
+import { open_world, type Actor } from './driver.ts';
 
 test('#7: a review notice that waited behind a busy Manager is dropped once resolved', async () => {
   const world = await open_world();
@@ -59,12 +59,12 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
         expect.objectContaining({ file_name: picture.file_name, media_type: picture.media_type }),
       ]),
     );
-    expect(await world.show_send_back(ticket)).toMatchObject({
+    expect(await world.show_decision(ticket)).toMatchObject({
       actor: { kind: 'manager', id: manager },
       proposal_id: first,
       message,
       attachment_count: 1,
-      delivery: 'dispatching',
+      delivery: 'sending',
     });
     expect((await world.worker(ticket).propose(ticket, 'Receipt still pending.')).status).toBe(400);
     expect((await world.ticket(ticket)).pending_proposal).toBeNull();
@@ -84,53 +84,150 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
   expect(
     world.deliveries.some(
       (item) =>
-        item.text.includes('Your context was compacted') && item.text.includes('show --send-back'),
+        item.text.includes('Your context was compacted') && item.text.includes('show --decision'),
     ),
   ).toBe(true);
+  expect(await world.decision_line(ticket)).toBe(
+    `Manager Fixture Manager sent back the What Changes proposal #${first}, with a note. Read it: panels ticket show --decision`,
+  );
   const old = (await world.ticket(ticket)).conversation_id;
   expect((await world.owner.restart_worker(ticket)).status).toBe(200);
   await world.settle();
   expect((await world.ticket(ticket)).conversation_id).not.toBe(old);
-  expect(await world.show_send_back(ticket)).toMatchObject({ message, delivery: 'delivered' });
-  expect(received()).toHaveLength(1);
+  // Nothing proves that the old Worker read the note, so it travels again.
+  expect(await world.show_decision(ticket)).toMatchObject({ message, delivery: 'read' });
+  expect(received()).toMatchObject([{ how: 'steer' }, { how: 'turn' }]);
   expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
   await world.end_turn(ticket);
   const second = (await world.ticket(ticket)).pending_proposal.proposal_id;
   expect((await world.owner.send_back(ticket, 'Use the revised wording.')).status).toBe(200);
   await world.settle();
-  expect(await world.show_send_back(ticket)).toMatchObject({
+  expect(await world.show_decision(ticket)).toMatchObject({
     actor: { kind: 'owner' },
     proposal_id: second,
     message: 'Use the revised wording.',
-    delivery: 'delivered',
+    delivery: 'read',
   });
   expect(
     world.deliveries.filter((item) => item.text.includes('Use the revised wording.')),
   ).toMatchObject([{ to: `ticket:${ticket}`, how: 'turn' }]);
-  expect(received()).toHaveLength(1);
+  expect(received()).toHaveLength(2);
 });
 
-test('a send-back held behind a running turn cannot release the proposal gate', async () => {
+// The User approves while the agent files. The agent program takes the note at once, but the agent
+// reads it only when its command ends. A decision that names a replaced proposal is refused
+// already (decide.test.ts).
+test('a proposal and a decision with a note at the same moment: only one that knows the note counts', async () => {
+  const world = await open_world();
+  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  await world.settle();
+  const file = async (...args: [string, Parameters<Actor['propose']>[2]?]) => {
+    const { status, body } = await world.worker(ticket).propose(ticket, ...args);
+    return status === 200 ? 'filed' : (body.error.message as string);
+  };
+  const approve = async (note: string) => {
+    const { proposal_id } = (await world.ticket(ticket)).pending_proposal;
+    expect((await world.owner.approve(ticket, { note })).status).toBe(200);
+    return proposal_id as number;
+  };
+  expect(await file('First.')).toBe('filed');
+  const note = 'Crew, but more subtle.\nKeep the names.';
+  const number = await approve(note);
+  const read_it =
+    `The User approved the What Changes proposal #${number} with a note, and this proposal does not name it. ` +
+    'Read the note:\n  Crew, but more subtle.\n  Keep the names.\n';
+  const name_it = `Change your work if the note asks for it. Then file again with --read-note ${number}.`;
+
+  // Before the message goes: a proposal for the old Stage, for the new one, and from an old CLI.
+  expect(await file('Old Stage.', { stage: 'what_changes' })).toBe(
+    `Not filed. The Ticket is at Stage needs_implementation, not what_changes. ${read_it}${name_it}`,
+  );
+  expect(await file('Too soon.')).toBe(`Not filed. ${read_it}${name_it}`);
+  expect(await world.worker_cli(ticket, ['ticket', 'propose', '--message', 'Too soon.'])).toEqual({
+    exit_code: 1,
+    stdout: '',
+    stderr: `error: Not filed. ${read_it}${name_it}\n`,
+  });
+  expect(await file('Old CLI.', { older_cli: true })).toBe(
+    `Not filed. ${read_it}End your turn. The message with this note then starts the next one.`,
+  );
+
+  // The agent program has the message. The agent has not read it.
+  const hold = await world.hold_next_steer(ticket);
+  const delivery = world.settle();
+  await Promise.race([
+    hold.entered(),
+    delivery.then(() => {
+      throw new Error('The running turn received no steer');
+    }),
+  ]);
+  expect(await file('Still on its way.')).toContain(name_it);
+  await hold.release();
+  await delivery;
+  const brought = (text: string) => world.deliveries.filter((item) => item.text.includes(text));
+  expect(brought(note)).toMatchObject([{ how: 'steer', stage: 'needs_implementation' }]);
+  expect(brought(note)[0]!.text).toContain(
+    `This note came during your turn. Name it when you file: --read-note ${number}.`,
+  );
+  expect(await file('Taken, not read.')).toBe(`Not filed. ${read_it}${name_it}`);
+  expect(await file('Another number.', { read_note: number + 1 })).toContain(name_it);
+  expect(await file('Named.', { read_note: number })).toBe('filed');
+
+  // An old CLI cannot name the note, and nothing starts its step again after this turn.
+  await approve('Second note.');
+  await world.settle();
+  expect(brought('Second note.')).toMatchObject([{ how: 'steer' }]);
+  expect(await file('Old CLI, delivered.', { older_cli: true })).toBe('filed');
+  await world.end_turn(ticket);
+
+  // A note that starts a turn is read, and so is one whose turn completed.
+  expect((await world.owner.send_back(ticket, 'Third note.')).status).toBe(200);
+  await world.settle();
+  expect(brought('Third note.')).toMatchObject([{ how: 'turn' }]);
+  expect(await file('Started by the note.')).toBe('filed');
+  expect((await world.owner.send_back(ticket, 'Fourth note.')).status).toBe(200);
+  await world.settle();
+  expect(await file('Not named.')).toContain('Fourth note.');
+  await world.end_turn(ticket);
+  expect((await world.owner.message({ ticket }, 'Go on.')).status).toBe(200);
+  expect(await file('Read in the turn before.')).toBe('filed');
+  await world.settle();
+  for (const text of [note, 'Second note.', 'Third note.', 'Fourth note.'])
+    expect(brought(text)).toHaveLength(1);
+});
+
+test('an agent that takes no steer reads a waiting note in the refusal, and its message never follows', async () => {
   const world = await open_world();
   world.stop_steering();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   await world.settle();
-  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
-  expect((await world.owner.send_back(ticket, 'Note one.')).status).toBe(200);
-  await world.settle();
-  expect(await world.show_send_back(ticket)).toMatchObject({ delivery: 'held' });
-  expect((await world.worker(ticket).propose(ticket, 'Too soon.')).status).toBe(400);
+  const propose = (read_note?: number) =>
+    world.worker(ticket).propose(ticket, 'Work.', { read_note });
+  expect((await propose()).status).toBe(200);
+  world.take();
+  const { owner } = world;
+  for (const [note, decide] of [
+    ['Approval note.', (message: string) => owner.approve(ticket, { note: message })],
+    ['Send-back note.', (message: string) => owner.send_back(ticket, message)],
+  ] as const) {
+    expect((await decide(note)).status).toBe(200);
+    await world.settle();
+    expect(await world.show_decision(ticket)).toMatchObject({ message: note, delivery: 'waiting' });
+    const refused = await propose();
+    expect(refused).toMatchObject({ status: 400 });
+    expect(refused.body.error.message).toContain(`:\n  ${note}\n`);
+    const number = /--read-note (\d+)\.$/.exec(refused.body.error.message)![1];
+    expect((await propose(Number(number))).status).toBe(200);
+  }
+  const { proposal_id } = (await world.ticket(ticket)).pending_proposal;
+  expect((await owner.approve(ticket)).status).toBe(200);
+  expect(await world.decision_line(ticket)).toBe(
+    `User approved the Implementation proposal #${proposal_id}, without a note.`,
+  );
+  expect((await propose()).status).toBe(200);
   await world.end_turn(ticket);
   await world.settle();
-  expect(world.deliveries.filter((delivery) => delivery.text.includes('Note one.'))).toMatchObject([
-    { to: `ticket:${ticket}`, how: 'turn' },
-  ]);
-  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
-  expect((await world.owner.send_back(ticket, null)).status).toBe(200);
-  expect(await world.show_send_back(ticket)).toBeNull();
-  expect((await world.worker(ticket).propose(ticket, 'No new reason to wait for.')).status).toBe(
-    200,
-  );
+  expect(world.take()).toEqual([]);
 });
 
 test('a stop retried after the next step began leaves that step running (found by this suite)', async () => {

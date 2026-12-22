@@ -1,3 +1,5 @@
+import type { ServerSetupStep } from './server_setup_lines';
+import type { ServerSetupResult, ShownServerKey } from './server_setup_results';
 import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts';
 
 /**
@@ -13,9 +15,107 @@ import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts
  * `panels://recovery` alone.
  */
 
+/** The home at `home` on this Mac still has the address `from`, but Tailscale gives this Mac `to`. */
+export interface HomeRename {
+  home: string;
+  from: string;
+  to: string;
+}
+
+/**
+ * `canContinueSharing`: a home on this Mac whose sharing through Tailscale did not finish.
+ * `asksThisMac`: setup asks if agents work on this Mac too, before the app opens the home.
+ * `movedTo`: the server left this address, and it answers at this one.
+ * `rename`: it must take this Mac's new name first. Setup asks the person.
+ */
 export type ServerAddressResult =
-  | { ok: true; address: string }
-  | { ok: false; problem: string };
+  | { ok: true; address: string; asksThisMac?: true }
+  | { ok: false; problem: string; canContinueSharing?: true; movedTo?: string; rename?: HomeRename };
+
+/** A Regular Staff home on this Mac's Tailscale account: its Tailscale device name and HTTPS address. */
+export interface TailscaleHome {
+  name: string;
+  address: string;
+}
+
+/** What setup found on Tailscale. `unavailable`: this Mac could not read its Tailscale devices. */
+export type TailscaleHomeSearch =
+  | { kind: 'unavailable' }
+  | { kind: 'searched'; account: string; homes: TailscaleHome[] };
+
+/**
+ * How sharing this Mac's home over Tailscale ended. `https-off`: the Tailscale account has no
+ * HTTPS certificates or MagicDNS yet, which `settings` turns on. A problem with `changed` came
+ * after the home took its new settings: the app can no longer go back to it at its loopback
+ * address, and a new run continues where this one stopped. `ask`: a stopped run never changed
+ * the home, so the person decides again. `moved`: the server left this Mac, for `address`.
+ * `renamed`: this Mac has a new name in Tailscale, which the home takes only after a yes.
+ */
+export type HomeSharingResult =
+  | { kind: 'shared'; address: string }
+  | { kind: 'ask' }
+  | { kind: 'moved'; address: string }
+  | { kind: 'renamed'; rename: HomeRename; changed: true }
+  | { kind: 'https-off'; settings: string; changed?: true }
+  | { kind: 'problem'; problem: string; changed?: true };
+
+/** What the person was adding when the workspace sent them to share the home, or the Mac's new name. */
+export type HomeSharingPurpose = 'iphone' | 'computer' | 'rename';
+
+/**
+ * Why setup opened for sharing. `resuming`: an earlier run already changed the home, so setup
+ * continues it at once. Otherwise setup waits for the person to start it on the setup page.
+ * `rename`: setup asks about this Mac's new name first.
+ */
+export type HomeSharingStart = { purpose: HomeSharingPurpose; resuming: boolean; rename?: HomeRename };
+
+/**
+ * Setting up Regular Staff on this Mac, as the native side reports it.
+ * `found` means a server already answers on this Mac, at `address`: connect to it instead. With
+ * `moved`, that server left this Mac and answers at `address`.
+ * `done` means the new home answers at `address`, and the app has opened it.
+ */
+export interface ThisMacSetupView {
+  phase: 'idle' | 'running' | 'found' | 'done' | 'failed';
+  step: 'download' | 'unpack' | 'install' | null;
+  /** Bytes downloaded so far, and the size of the download once it is known. */
+  downloaded: number;
+  size: number | null;
+  /** The installer's latest step, in plain words. */
+  detail: string | null;
+  problem: string | null;
+  address: string | null;
+  /** The sentence that the person's own panels command stays, or null when there is none. */
+  kept_command_note: string | null;
+  moved?: true;
+}
+
+/** What the person gives for a server setup. An empty password means the Mac's own SSH key. */
+export interface ServerSetupStart {
+  address: string;
+  password: string;
+  /** The `key` of a `changed-key` result, after the person said that they reinstalled the server. */
+  acceptedKey?: ShownServerKey;
+}
+
+/** Setting up Regular Staff on a server, as the native side reports it. It never holds the password. */
+export interface ServerSetupView {
+  phase: 'idle' | 'running' | 'canceling' | 'ended';
+  address: string;
+  step: ServerSetupStep | null;
+  /** The page of Tailscale that the server waits for. The app opened it in the browser. */
+  page: 'sign-in' | 'https' | null;
+  /** The server asked for a page of Tailscale in this run. */
+  joinsTailscale: boolean;
+  /** With `ended`, which stays until the page puts it away. */
+  result: ServerSetupResult | null;
+}
+
+/** The homes that came after setup showed its command. `certain`: one, and it is the new one. */
+export interface NewServerSearch {
+  homes: TailscaleHome[];
+  certain: boolean;
+}
 
 /** The desktop wire shape of server/client_versions/contracts.ts. */
 export interface DesktopClientIdentity {
@@ -65,14 +165,95 @@ export interface PanelsBridge {
   /** Subscribe to native resume events and return a function that removes the listener. */
   onResume?(listener: (resumedAt: number) => void): () => void;
   /**
+   * Setup only: whether Tailscale is on for this Mac. Missing in apps before bridge version 4,
+   * where setup skips its Tailscale step.
+   */
+  tailscaleIsOn?(): Promise<boolean>;
+  /**
+   * Setup only: the Regular Staff homes on this Mac's Tailscale account. Missing in apps before
+   * bridge version 5, where setup does not offer to find a home.
+   */
+  findTailscaleHomes?(): Promise<TailscaleHomeSearch>;
+  /** Setup only: open the Tailscale app, so that the person can switch accounts. Bridge version 5. */
+  openTailscaleApp?(): Promise<void>;
+  /**
+   * App only, after a click: open setup's sharing steps for a home on this Mac, and say whether
+   * it did. Never for a server elsewhere. Missing in apps before bridge version 7, where the
+   * workspace keeps its "no Tailscale address" message.
+   */
+  openHomeSharing?(purpose: HomeSharingPurpose): Promise<boolean>;
+  /** Setup only: why setup's sharing steps opened, or null when setup opened for another reason. */
+  homeSharingStart?(): Promise<HomeSharingStart | null>;
+  /**
+   * Setup only: share the home on this Mac through Tailscale Serve, then use its Tailscale
+   * address. A run that stopped part way continues. `asked`: the person pressed the button for
+   * this run. Without it, only a run that already changed the home continues. Bridge version 7.
+   */
+  shareThisHome?(asked: boolean): Promise<HomeSharingResult>;
+  /**
    * The home refused this Mac as removed. The native side asks the home again and, if it says so,
    * erases the app and returns to setup. Answers whether it erased.
    */
   checkDeviceRemoved(): Promise<boolean>;
-  /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
-  useServerAddress(address: string): Promise<ServerAddressResult>;
-  /** Open the Mac share menu (AirDrop, Messages) for an iPhone connect link. Shells before this call lack it, so the page checks for it. */
-  shareLink(link: string): Promise<void>;
+  /**
+   * Check that a Panels server answers at the address, store it, and open the screens. Address page
+   * only. With `continueSharing`, a home whose sharing did not finish, or that needs this Mac's new
+   * name, opens the sharing steps. With `askThisMac`, setup first asks if agents work on this Mac too.
+   */
+  useServerAddress(address: string, continueSharing?: boolean, askThisMac?: boolean): Promise<ServerAddressResult>;
+  /**
+   * App only: ask in setup if agents work on this Mac too. False when there is nothing to ask:
+   * this Mac has a home or works for one, or the person already answered for this home. Also false
+   * without a click just before. An open question comes back by itself when the app starts. The
+   * page goes on by itself. True: the app shows the question, and later opens the home at
+   * `#/setup/agents?machine=<machine_id>` after a Yes, or at `#/setup/model` after a No. The call
+   * only shows the question and never starts the join. Bridge version 8.
+   */
+  offerThisMac?(): Promise<boolean>;
+  /** Setup only: whether the app waits for the answer to that question. Bridge version 8. */
+  thisMacQuestion?(): Promise<boolean>;
+  /** Setup only: the answer is No. The app keeps it and opens the home. Bridge version 8. */
+  leaveThisMac?(): Promise<void>;
+  /**
+   * Setup only: the answer is Yes. Make this Mac a machine of the home, or follow the join that
+   * runs. The feed of `onThisMacSetup` shows it. Then the app opens the home. Bridge version 8.
+   */
+  joinThisMac?(): Promise<ThisMacSetupView>;
+  /**
+   * Open the Mac share menu (AirDrop, Messages) with this home's iPhone connect link, after a
+   * click. The app builds the link itself. Shells before this call lack it, so the page checks for it.
+   */
+  shareLink(): Promise<void>;
+  /**
+   * Setup only: download the newest trusted home release and install it on this Mac, with no
+   * terminal. A second call while setup runs joins that run. When it is done, the app stores the
+   * address and opens the screens. Missing in apps before bridge version 6, where setup shows
+   * the install command instead.
+   */
+  setUpThisMac?(): Promise<ThisMacSetupView>;
+  /** Setup only: the current state of setting up this Mac. Bridge version 6. */
+  thisMacSetup?(): Promise<ThisMacSetupView>;
+  /** Subscribe to each change of the setup state, and return a function that removes the listener. */
+  onThisMacSetup?(listener: (view: ThisMacSetupView) => void): () => void;
+  /**
+   * Setup only: put Regular Staff on a server over SSH, or join the setup that runs. The feed
+   * shows its steps and its end. When it is done, the app opens the home. Bridge version 8.
+   */
+  setUpServer?(start: ServerSetupStart): Promise<ServerSetupView>;
+  /** Setup only: the current state of the server setup. Bridge version 8. */
+  serverSetup?(): Promise<ServerSetupView>;
+  /** Setup only: stop the setup, also on the server, or put its result away. Bridge version 8. */
+  cancelServerSetup?(): Promise<void>;
+  /** Setup only: open the page of Tailscale that the server waits for once more. Bridge version 8. */
+  openServerSetupPage?(): Promise<void>;
+  /** Setup only: each change of the server setup. Returns a function that removes the listener. */
+  onServerSetup?(listener: (view: ServerSetupView) => void): () => void;
+  /**
+   * Setup only: the line that the person runs on the server instead, or null when it cannot work
+   * now. `findNewServer` then finds the home that came after this call, without those in `notMine`. Bridge version 8.
+   */
+  serverSetupCommand?(): Promise<string | null>;
+  findNewServer?(notMine?: string[]): Promise<NewServerSearch>;
 }
 
 /** The page that every iPhone connect link opens. The same address as in web/src/lib/iphone/connectLink.ts. */
@@ -86,6 +267,12 @@ export interface DesktopWindowState {
 
 /** The channel that carries `DesktopWindowState` from the main process to the page. */
 export const WINDOW_STATE_CHANNEL = 'panels:window-state';
+
+/** The channel that carries `ThisMacSetupView` from the main process to setup. */
+export const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
+
+/** The channel that carries `ServerSetupView` from the main process to setup. */
+export const SERVER_SETUP_CHANNEL = 'panels:server-setup';
 
 /** The channel that carries the native resume time to the workspace. */
 export const RESUME_CHANNEL = 'panels:resume';

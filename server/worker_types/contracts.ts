@@ -4,7 +4,7 @@
  * output is the stage's proposal.
  */
 export type StageOwnershipMode = 'worker' | 'user' | 'paired' | 'command';
-/** What a command stage runs. A Ticket's workflow is fixed at creation, so this never changes. */
+/** What a command stage runs. It cannot change after the Ticket reaches the stage. */
 export interface CommandStageDeclaration {
   /** Shell command text. Keep it short: the logic lives in a repository script or a ready command. */
   readonly text: string;

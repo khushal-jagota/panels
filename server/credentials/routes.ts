@@ -1,8 +1,9 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { integerQuery, QueryIntegerError, scalarQueries } from '../list_reads/http.ts';
 import { HttpError } from '../core/http/errors.ts';
-import { DEFAULT_LIST_LIMIT, MAX_NAME_LENGTH } from './configuration.ts';
+import { MAX_NAME_LENGTH } from './configuration.ts';
 import type { CredentialAuthKind, CredentialSecret, CredentialWrite } from './contracts.ts';
 import * as actions from './actions.ts';
 import * as data from './data.ts';

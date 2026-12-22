@@ -5,7 +5,7 @@ import { RECAP_MAX_CHARS } from '../../tickets/logic/recap.ts';
 const DISPLAY_TERMS =
   ' In messages, recaps and proposals, use the roles User, The Boss, Manager and Worker. ' +
   'Skills and commands call the User the owner, and The Boss the Chief. ' +
-  'Use User instead of Owner or You. Use staff for groups and counts, such as 12 staff working. Say Staff owned or Paired for stages. ' +
+  'Use User instead of Owner or You. Call a Ticket a Worker, such as 12 Workers running. Commands, skills and stored data say Ticket for the same thing. Say Worker owned or Paired for stages. ' +
   'Use Reviewer, Needs User review, Needs Manager review, Review at [stage], No further review, Approve and Send back. ' +
   'Distinguish User permission for tools from review of a proposal. Keep commands, identifiers and quotations exact.';
 const role_directive = (role_skill: string): string =>
@@ -24,7 +24,7 @@ function repositories_text(shared_workspace_folder: string): string {
 }
 function home_folder_text(shared_workspace_folder: string): string {
   return (
-    " Your start folder is your own. Use it to keep things for yourself: notes, scratch files, and rules you want to remember. Don't copy what is already recorded in Tickets or elsewhere in Panels." +
+    " Your start folder is your own. Use it to keep things for yourself: notes, scratch files, and rules you want to remember. Don't copy what is already recorded in Tickets or elsewhere in Regular Staff." +
     repositories_text(shared_workspace_folder)
   );
 }

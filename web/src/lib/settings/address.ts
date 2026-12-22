@@ -2,7 +2,7 @@ import { parseUsageSelection } from "../usageAddress";
 
 /** Where a Settings page can be, and the address of each.
  *
- * Settings has eleven sections in three groups. Agents, Workers and Devices also have a detail
+ * Settings has thirteen sections in three groups. Agents, Workers, Packages and Devices also have a detail
  * page for one row, and Usage one for each of its tabs. Every other place reads this one list,
  * so the section list and the router cannot disagree about which sections exist.
  */
@@ -12,23 +12,25 @@ export type SettingsSection =
   | "notifications"
   | "agents"
   | "workers"
+  | "packages"
   | "schedules"
   | "archived"
   | "usage"
   | "devices"
   | "machines"
   | "backends"
+  | "github"
   | "diagnostics";
 
 export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 
-export const SETTINGS_GROUPS: readonly { label: string; sections: readonly SettingsSectionDefinition[] }[] = [
-  { label: "Regular Staff", sections: [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }] },
-  { label: "Staff", sections: [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }] },
-  { label: "System", sections: [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "diagnostics", label: "Diagnostics" }] }
+export const SETTINGS_GROUPS: readonly (readonly SettingsSectionDefinition[])[] = [
+  [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }],
+  [{ key: "agents", label: "Managers and Workers" }, { key: "workers", label: "Worker types" }, { key: "packages", label: "Packages" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }],
+  [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "github", label: "GitHub" }, { key: "diagnostics", label: "Diagnostics" }]
 ];
 
-export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = SETTINGS_GROUPS.flatMap(group => group.sections);
+export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = SETTINGS_GROUPS.flat();
 
 export function settingsSectionLabel(section: SettingsSection): string {
   return SETTINGS_SECTIONS.find(item => item.key === section)?.label ?? section;
@@ -65,7 +67,7 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
   if (section === "usage") {
     return parseUsageSelection([detail]) ? { section, detail, chosen: true } : null;
   }
-  if ((section === "workers" || section === "devices") && detail) {
+  if ((section === "workers" || section === "packages" || section === "devices") && detail) {
     let decoded = detail;
     try { decoded = decodeURIComponent(detail); } catch { /* Keep a malformed segment as it is. */ }
     return { section, detail: decoded, chosen: true };
@@ -76,7 +78,7 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
 export function settingsHref(section: SettingsSection | null, detail?: string | null): string {
   if (section === null) return "#/settings";
   if (!detail) return `#/settings/${section}`;
-  return `#/settings/${section}/${section === "workers" || section === "devices" ? encodeURIComponent(detail) : detail}`;
+  return `#/settings/${section}/${section !== "agents" && section !== "usage" ? encodeURIComponent(detail) : detail}`;
 }
 
 /** The new address for a Settings or Config address from before the redesign, or null.

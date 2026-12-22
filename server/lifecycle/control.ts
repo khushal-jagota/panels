@@ -70,10 +70,10 @@ export async function request_control(
   } catch (error) {
     if (error instanceof ServerRestartProtocolError)
       throw new ServerRestartProtocolError(
-        `Panels supervisor returned an incompatible response: ${error.message}`,
+        `Regular Staff supervisor returned an incompatible response: ${error.message}`,
       );
     throw new ServerRestartConnectionError(
-      `Could not connect to the Panels supervisor at ${path}: ${error instanceof Error ? error.message : 'connection failure'}`,
+      `Could not connect to the Regular Staff supervisor at ${path}: ${error instanceof Error ? error.message : 'connection failure'}`,
     );
   } finally {
     socket.end();

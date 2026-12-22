@@ -7,7 +7,7 @@ import {ticketsCardWindow} from '../src/lib/ticketsCard';
 import {createScopedNavigationOwner,viewWindow,defaultViewRequest} from '../src/lib/navigation/views/owner';
 import type {CurrentViewSnapshot,ViewFrame,ViewRequest} from '../src/lib/navigation/contracts';
 import type {ViewTransport} from '../src/lib/navigation/views/transport';
-import {remainingReviewSummary,reviewFinalStatus} from '../src/lib/review/return';
+import {reviewFinalStatus} from '../src/lib/review/return';
 import {authority,continuity,conversation} from './support/navigation/fixtures';
 
 function snapshot(request:ViewRequest,revision='0',name='one'):CurrentViewSnapshot {
@@ -198,7 +198,7 @@ describe('bounded navigation owner',()=>{
       expect(first.managersById.has('settled')).toBe(false);
       expect(first.settledManagers[0]).not.toHaveProperty('recap');
       expect(first.settledManagers[0].updated_at).toBe(1);
-      const full={...lean,value:{...lean.value,recap:'Retained for selection',recap_preview:'Retained',project_id:'p',recap_reference:null}};
+      const full={...lean,value:{...lean.value,recap:'Retained for selection',recap_preview:'Retained',project_id:'p'}};
       const patch:ViewFrame={event:'patch',wire_version:3,projection_version:8,view_id:initial.view_id,
         scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
         coverage:{...continuity,revision:'1'},previous_coverage:initial.coverage,content_version:'full',previous_content_version:initial.content_version,
@@ -228,14 +228,14 @@ describe('bounded navigation owner',()=>{
   it('bounds combined open surfaces without mutating demand or shrinking sidebar headers',()=>{
     const {owner}=fixture();
     try{
-      const windows=[viewWindow('settled',null,{limit:60}),...['active','backlogged','done'].map(child_filter=>viewWindow('children',{kind:'chief',id:'chief'},{child_filter:child_filter as 'active'|'backlogged'|'done',limit:30})),...Array.from({length:8},(_,i)=>viewWindow('rail_tickets',{kind:'manager',id:`o${i}`},{limit:60}))];
+      const windows=[viewWindow('settled',null,{limit:60}),...['active','backlogged','done'].map(child_filter=>viewWindow('children',{kind:'chief',id:'chief'},{child_filter:child_filter as 'active'|'backlogged'|'done',limit:30}))];
       const before=JSON.stringify(windows);owner.setDemand('rail',{windows});const request=owner.getRequest();
       expect(request.windows.reduce((total,row)=>total+row.limit,0)).toBeLessThanOrEqual(256);
       expect(request.windows.filter(row=>row.section==='children').every(row=>row.limit>0)).toBe(true);
       expect(JSON.stringify(windows)).toBe(before);expect(defaultViewRequest().windows).toHaveLength(3);
       owner.setDemand('rail',undefined);
       const ordinary={kind:'manager' as const,id:'ordinary'};
-      const full=[viewWindow('children',ordinary,{child_filter:'active',limit:0}),...WORK_ITEM_TICKET_GROUPS.map(g=>viewWindow('children',ordinary,{child_filter:'active',group:g.key,limit:60})),...(['backlogged','done'] as const).map(child_filter=>viewWindow('children',ordinary,{child_filter,limit:60})),...Array.from({length:60},(_,i)=>viewWindow('rail_tickets',{kind:'manager',id:`parent${i}`},{limit:60})),viewWindow('settled',null,{limit:60}),...Array.from({length:60},(_,i)=>viewWindow('unread',{kind:'manager',id:`settled${i}`},{limit:60}))];
+      const full=[viewWindow('children',ordinary,{child_filter:'active',limit:0}),...WORK_ITEM_TICKET_GROUPS.map(g=>viewWindow('children',ordinary,{child_filter:'active',group:g.key,limit:60})),...(['backlogged','done'] as const).map(child_filter=>viewWindow('children',ordinary,{child_filter,limit:60})),viewWindow('settled',null,{limit:60}),...Array.from({length:140},(_,i)=>viewWindow('unread',{kind:'manager',id:`settled${i}`},{limit:60}))];
       owner.setDemand('full',{windows:full});
       expect(owner.getRequest().windows).toHaveLength(full.length + defaultViewRequest().windows.length);
       expect(owner.getRequest().windows.reduce((n,w)=>n+w.limit,0)).toBeLessThanOrEqual(256);
@@ -251,25 +251,26 @@ describe('bounded navigation owner',()=>{
   });
 });
 
-it('keeps sidebar pages under heavy Chief demand and admits only the rows closed groups can show',()=>{
+it('asks for the same whole sidebar on every page and admits only the rows closed groups can show',()=>{
   const {owner}=fixture();
   try{
     const chief={kind:'chief' as const,id:'chief'};
     const managers=['wren','proposals'].map(id=>({kind:'manager' as const,id}));
-    owner.setDemand('rail',{windows:managers.map((manager,index)=>
-      viewWindow('rail_tickets',manager,{limit:60,anchor:`sidebar-${index}`,direction:'before'}))});
-    const sidebar=()=>owner.getRequest().windows.filter(w=>w.section==='rail_tickets');
+    owner.setDemand('rail',{windows:[viewWindow('rail_parents',null,{limit:60})]});
+    const sidebar=()=>owner.getRequest().windows.filter(w=>['rail_parents','rail_tickets','active_tickets'].includes(w.section));
+    const original=sidebar();
+    expect(original).toEqual([viewWindow('rail_parents',null,{limit:60}),viewWindow('active_tickets',null,{limit:0})]);
     const managerPage=viewWindow('children',managers[0],{child_filter:'active',group:'assigned',limit:60});
     owner.setDemand('page',{selected:managers[0],windows:[managerPage]});
-    const originalSidebar=sidebar();
-    expect(originalSidebar.filter(w=>w.owner?.kind==='manager').every(w=>w.limit>=3)).toBe(true);
+    expect(sidebar()).toEqual(original);
+    expect(owner.getRequest().windows).toContainEqual(managerPage);
 
     const chiefWindow=(key:typeof WORK_ITEM_TICKET_GROUPS[number]['key'],open:boolean,anchor:string|null=null)=>
       ticketsCardWindow(chief,key,key==='assigned'?2:95,open,{anchor,direction:'after'});
     const closed=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,key==='assigned','old-page'));
     owner.setDemand('page',{selected:chief,windows:closed});
     const windows=owner.getRequest().windows;
-    expect(sidebar()).toEqual(originalSidebar);
+    expect(sidebar()).toEqual(original);
     expect(windows.filter(w=>w.section==='children'&&w.limit>0).map(w=>[w.group,w.anchor]))
       .toEqual([['assigned','old-page']]);
     expect(windows.find(w=>w.group==='assigned')!.limit).toBe(2);
@@ -278,13 +279,13 @@ it('keeps sidebar pages under heavy Chief demand and admits only the rows closed
     owner.setDemand('page',{selected:chief,windows:open});
     owner.prioritizeWindow(open.find(w=>w.group==='agent'));
     const heavy=owner.getRequest().windows;
-    expect(sidebar()).toEqual(originalSidebar);
-    expect(heavy.filter(w=>w.owner?.kind==='chief'&&w.section!=='rail_tickets').every(w=>w.limit>0)).toBe(true);
+    expect(sidebar()).toEqual(original);
+    expect(heavy.filter(w=>w.owner?.kind==='chief').every(w=>w.limit>0)).toBe(true);
     expect(heavy.find(w=>w.group==='agent')).toMatchObject({anchor:'next-page',direction:'after'});
     expect(heavy.reduce((sum,w)=>sum+w.limit,0)).toBe(256);
 
     owner.setDemand('page',{selected:managers[0],windows:[managerPage]});
-    expect(sidebar()).toEqual(originalSidebar);
+    expect(sidebar()).toEqual(original);
   }finally{owner.dispose();}
 });
 
@@ -305,11 +306,6 @@ describe('final review summary',()=>{
     expect(reviewFinalStatus({new:2,skipped:0})).toEqual(['2 new.','Ready to review.']);
     expect(reviewFinalStatus({new:0,skipped:0})).toEqual(['All clear.','Nothing to review.']);
     expect(reviewFinalStatus(null)).toEqual(['Unavailable.','Review can’t load right now.']);
-  });
-  it('removes completed cards from the correct cohort before the server refresh',()=>{
-    expect(remainingReviewSummary({new:2,skipped:2},1,2)).toEqual({new:1,skipped:0});
-    expect(remainingReviewSummary({new:1,skipped:0},1,0)).toEqual({new:0,skipped:0});
-    expect(remainingReviewSummary(null,1,0)).toBeNull();
   });
 });
 

@@ -1,6 +1,4 @@
 /** The three ways to read one conversation record: Focus, Team and Full. */
-import { threadItems, type ThreadItem } from "./threadLayout";
-import type { TranscriptRow } from "./transcript";
 import type { HeldPrompt } from "./wire";
 import { CONVERSATION_VIEW_LENSES, type ConversationViewLens } from "./view/contracts";
 
@@ -41,16 +39,6 @@ export function rememberConversationLensPreference(conversationId: string | null
     }
   } catch {
   }
-}
-
-export function conversationThreadItemsForLens(
-  rows: readonly TranscriptRow[],
-  visibleRows: readonly TranscriptRow[],
-  lens: ConversationLens
-): ThreadItem[] {
-  if (lens === "full") return threadItems(rows);
-  const visibleKeys = new Set(visibleRows.map((row) => row.key));
-  return threadItems(rows, (row) => visibleKeys.has(row.key));
 }
 
 /** Held prompts are messages too. Focus shows the owner's, Team also another agent's, and Full
