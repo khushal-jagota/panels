@@ -66,6 +66,11 @@ export class ThisMacQuestion {
     this.host.write({ answers });
   }
 
+  /** The home removed this Mac, so nothing about it stays. */
+  forget(): void {
+    this.host.write({});
+  }
+
   /** The machine that this Mac is in the home. */
   machine({ home }: OpenQuestion): string | null {
     return this.host.read().answers?.[home]?.machine?.machine_id ?? null;

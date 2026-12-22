@@ -1,5 +1,6 @@
-// The newest trusted release for an Apple Silicon Mac: a home, or the machine code of a home elsewhere. The desktop build cannot import the
-// server's check, server/environments/release/published_releases.ts, so this file repeats it.
+// The newest trusted release for an Apple Silicon Mac: a home, or the machine code of a home
+// elsewhere. The desktop build cannot import the server's check,
+// server/environments/release/published_releases.ts, so this file repeats it.
 // release.test.cjs runs the cases that the server and scripts/panels_install.py also run.
 
 export const REPOSITORY = 'khushal-jagota/panels';

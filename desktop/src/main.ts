@@ -481,6 +481,8 @@ function returnFromUpdate(updated = false): void {
 async function eraseIfRemoved(): Promise<boolean> {
   const address = serverAddress();
   if (!address || !(await homeRemovedThisMac(address))) return false;
+  // The home no longer takes this Mac, so a join of it must end before the page changes.
+  if (question.open(address)) await thisMac.stop();
   // The answer is about the server that was asked. A change to another one clears the same data.
   if (changingServer() || serverAddress() !== address) return false;
   const removedPage = `${ADDRESS_PAGE_URL}#removed`;
@@ -488,6 +490,7 @@ async function eraseIfRemoved(): Promise<boolean> {
   try {
     // The erase goes on even if setup cannot show, or if a second notice of the removal loads it too.
     await eraseThisMac(() => leaveScreens(removedPage).catch(() => undefined));
+    question.forget();
     sharingPurpose = null;
     serverChangeHost.changed();
     openWindow(removedPage);
@@ -517,9 +520,12 @@ async function openingPage(screen: () => string): Promise<string> {
     return ADDRESS_PAGE_URL;
   }
   // The question about this Mac waits for an answer, also after the app was closed.
-  if (question.open(stored)) {
+  const open = question.open(stored);
+  if (open) {
     if (thisMacRun || canJoinHome()) return ADDRESS_PAGE_URL;
-    question.close(); // Something else put Regular Staff on this Mac.
+    // Something else put Regular Staff on this Mac, or a join could not clean up.
+    question.close();
+    if (open.newHome) return setupStep('model')();
   }
   return screen();
 }
@@ -836,9 +842,9 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('leaveThisMac'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can answer for this Mac.');
     const open = question.open(serverAddress());
-    if (!open || thisMacRun) return;
-    question.no(open);
-    await openScreensWindow(open.newHome ? setupStep('model') : lastScreenUrl, true);
+    if (thisMacRun) return;
+    if (open) question.no(open);
+    await openScreensWindow(open?.newHome ? setupStep('model') : lastScreenUrl, true);
   });
   ipcMain.handle(bridgeChannel('joinThisMac'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can answer for this Mac.');
