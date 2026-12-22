@@ -396,6 +396,13 @@ test('a repeated first message reaches each owner once and the repeat is answere
     }
     // Native builds use these same routes without a sender ID. Reuse the three linked owners
     // and the same private host so the compatibility check exercises actual HTTP and queue output.
+    const held_notices = (id: string) =>
+      database.read((sql) =>
+        sql.all<{ held_prompt_id: string; text: string; dispatching: number }>(
+          "SELECT held_prompt_id, json_extract(payload,'$.text') AS text, dispatching FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position",
+          [id],
+        ),
+      );
     const phone_queue = (id: string) => {
       const lookup = '/conversation/conversations/' + id;
       const path = (held: string) => lookup + '/held-prompts/' + held;
@@ -439,12 +446,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
             ),
           ).toHaveLength(4),
         );
-        const notices = database.read((sql) =>
-          sql.all<{ held_prompt_id: string; text: string }>(
-            "SELECT held_prompt_id,json_extract(payload,'$.text') AS text FROM conversation_held_prompts WHERE conversation_id=?",
-            [conversation_id],
-          ),
-        );
+        const notices = held_notices(conversation_id);
         expect(notices).toHaveLength(1);
         text = notices[0].text;
         expect(await phone.steer(notices[0].held_prompt_id)).toEqual({ promoted: false });
@@ -485,14 +487,30 @@ test('a repeated first message reaches each owner once and the repeat is answere
         const again = (await phone.read()).body.held_prompts[0];
         expect(await phone.remove(again.held_prompt_id)).toEqual({ discarded: true });
         const child = registry.child(conversation_id);
+        const late = { task_id: 'command:late', task_description: 'Late result' };
+        await child.emit(new BackgroundTaskStarted(late), null);
+        const before = (await child.inspect()).delivered_text.length;
         await child.configure('write_prompt', { barrier: 'task-notice' });
         await child.finish();
         await child.wait_for_barrier('task-notice');
         try {
+          // A completion before the native receipt must create a separate durable notice.
+          await child.emit(
+            new BackgroundTaskEnded({ task_id: late.task_id, task_status: 'completed' }),
+            null,
+          );
+          await child.flush_events();
+          await vi.waitFor(() =>
+            expect(held_notices(conversation_id)).toMatchObject([
+              { dispatching: 1, text },
+              { dispatching: 0, text: expect.stringContaining(late.task_description) },
+            ]),
+          );
           const dispatch = await phone.read();
           expect(dispatch.body).toMatchObject({ held_prompts: [], pending_messages: [] });
           const prompt = (await child.inspect()).delivered_text.at(-1)!;
           expect(prompt).toContain(text);
+          expect(prompt).not.toContain(late.task_description);
           expect(prompt.match(/Check \(agent:[ab]\)|run command:[12]/g)).toEqual([
             'Check (agent:a)',
             'Check (agent:b)',
@@ -502,6 +520,14 @@ test('a repeated first message reaches each owner once and the repeat is answere
         } finally {
           await child.release('task-notice');
         }
+        await child.finish();
+        await vi.waitFor(() => expect(held_notices(conversation_id)).toEqual([]), {
+          timeout: 5000,
+        });
+        const prompts = (await child.inspect()).delivered_text.slice(before);
+        expect(prompts).toHaveLength(2);
+        expect(prompts[1].match(/Late result/g)).toEqual(['Late result']);
+        expect(prompts[1]).not.toMatch(/Check \(agent:|run command:/);
       }
     }
     for (const reconnect of [false, true]) {

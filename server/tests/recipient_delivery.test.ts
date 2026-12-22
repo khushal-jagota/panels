@@ -155,6 +155,19 @@ test('a Manager reset retry retains the conversation until cleanup is proven', a
     const reopened = createDatabase(f.database_path);
     try {
       expect(await reset_agent_conversation(f.core, reopened, key)).toBe('core');
+      // The completed run remains in the original history after the conversation unlinks.
+      expect(
+        f.store.read_events_after('core', 0).filter((row) => row.kind === 'background_task_ended'),
+      ).toMatchObject([
+        {
+          payload: {
+            task_id: 'agent:shared',
+            run_id: 'retiring',
+            task_description: 'Check',
+            task_status: 'completed',
+          },
+        },
+      ]);
     } finally {
       reopened.close();
     }
