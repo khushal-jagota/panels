@@ -452,20 +452,27 @@ import XCTest
         let thread = try await thread(rows("r", 20), bottomAligned: true)
         thread.rows.animates = true
         try await settle(thread.view)
+        // The clock of the window stops, so a busy computer cannot hide a part of the motion.
+        let clock = thread.window.layer
+        let start = clock.convertTime(CACurrentMediaTime(), from: nil)
+        clock.speed = 0
+        clock.timeOffset = start
         thread.rows.rows.insert(contentsOf: [Row(id: "answer", height: 100, gap: 12), Row(id: "more", height: 60, gap: 12)], at: 19)
-        var seen = 0
-        for _ in 0..<30 {
-            try await Task.sleep(for: .milliseconds(16))
-            guard let below = thread.view.cellForItem(at: IndexPath(item: 21, section: 0))?.layer.presentation() else { continue }
-            for item in [19, 20] {
-                guard let cell = thread.view.cellForItem(at: IndexPath(item: item, section: 0)), let row = cell.layer.presentation(),
-                      let shown = cell.mask?.layer.presentation() else { continue }
-                seen += 1
-                XCTAssertLessThanOrEqual(row.frame.minY + shown.frame.maxY, below.frame.minY + 2)
+        try await settle(thread.view)
+        let below = try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: 21, section: 0)))
+        let cells = try [19, 20].map { try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: $0, section: 0))) }
+        for step in 0...12 {
+            clock.timeOffset = start + PanelsTiming.move.duration * Double(step) / 12.5
+            CATransaction.flush()
+            let edge = try XCTUnwrap(below.layer.presentation()).frame.minY
+            for cell in cells {
+                let row = try XCTUnwrap(cell.layer.presentation()), shown = try XCTUnwrap(cell.mask?.layer.presentation())
+                XCTAssertEqual(row.frame.minY + shown.frame.maxY, edge, accuracy: 2, "At step \(step) the answer ends at the row below it")
             }
         }
-        XCTAssertGreaterThan(seen, 4, "The rows are uncovered while they move")
-        try await Task.sleep(for: .milliseconds(200))
+        clock.speed = 1
+        clock.timeOffset = 0
+        for _ in 0..<60 where cells.contains(where: { $0.mask != nil }) { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(thread.view.visibleCells.allSatisfy { $0.mask == nil }, "Nothing stays covered")
     }
 

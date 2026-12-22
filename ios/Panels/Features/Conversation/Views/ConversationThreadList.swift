@@ -333,24 +333,29 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         }
 
         /// New rows above a row that stays, such as an answer above the Working line, come from behind
-        /// that row. Each shows only its part above the row, so no words are drawn over others.
+        /// that row. Each shows only its part above the row, so no words are drawn over others. The
+        /// cover has the row's own motion, so its edge and the row are together in every frame.
         private func uncover(_ inserted: Set<String>) -> [(UICollectionViewCell, UIView)] {
             var covers: [(UICollectionViewCell, UIView)] = []
             var first = 0
             while first < order.count {
                 guard inserted.contains(order[first]) else { first += 1; continue }
                 let next = order[first...].firstIndex { !inserted.contains($0) } ?? order.count
-                if next < order.count, let top = layout.frame(of: order[first])?.minY, let end = layout.frame(of: order[next])?.minY {
-                    for item in first..<next {
+                if next < order.count, let top = layout.frame(of: order[first])?.minY, let end = layout.frame(of: order[next])?.minY,
+                   let below = view.cellForItem(at: IndexPath(item: next, section: 0))?.layer {
+                    let motion = (below.animationKeys() ?? []).compactMap { below.animation(forKey: $0) as? CABasicAnimation }
+                        .filter { $0.keyPath == "position" && $0.isAdditive }
+                    for item in first..<next where !motion.isEmpty {
                         guard let row = layout.frame(of: order[item]),
                               let cell = view.cellForItem(at: IndexPath(item: item, section: 0)) else { continue }
                         let shown = UIView()
                         shown.backgroundColor = .black
                         UIView.performWithoutAnimation {
-                            shown.frame = CGRect(x: 0, y: top - row.minY, width: row.width, height: 0)
+                            // Taller than the motion, so only the lower edge covers.
+                            shown.frame = CGRect(x: 0, y: top - row.minY - (end - top), width: row.width, height: 2 * (end - top))
                             cell.mask = shown
                         }
-                        shown.frame.size.height = end - top
+                        for (number, move) in motion.enumerated() { shown.layer.add(move, forKey: "cover\(number)") }
                         covers.append((cell, shown))
                     }
                 }
