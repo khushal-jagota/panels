@@ -16,6 +16,11 @@
   let sheet: BackendSignInSheet;
   const ports = githubSheetPorts(machineId => onChanged(machineId));
 
+  /** One machine that the person named already, so the code shows at once. */
+  export function connect(machine: GitHubMachine): void {
+    open([machine]);
+    sheet.start();
+  }
   export function open(machines: readonly GitHubMachine[], tick?: ReadonlySet<string>): void {
     sheet.open({ key: GITHUB_KEY, label: "GitHub" }, "sign_in", machines.map(({ machineId, name, available, ghInstalled }) => ({
       machineId, name, available,

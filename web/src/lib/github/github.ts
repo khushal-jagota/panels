@@ -1,3 +1,4 @@
+import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
 import { installAgent } from "../conversation/agentInstall";
@@ -32,6 +33,11 @@ const on = (path: string, machineId: string) => `/api/github${path}?machine_id=$
 export function readGitHub(machineId: string): Promise<GitHubStatus> {
   return fetchJson(on("", machineId), { limitMs: MACHINE_LIMIT_MS });
 }
+/** Outside the change stream: each read asks the machine, which is itself a change on the server. */
+export const githubQuery = (machineId: string) => queryOptions({
+  queryKey: ["github", machineId], queryFn: () => readGitHub(machineId), retry: false,
+  meta: { followsChangeStream: false }
+});
 export async function readRepositories(machineId: string): Promise<GitHubRepository[]> {
   const answer = await fetchJson<{ repositories: GitHubRepository[] }>(on("/repositories", machineId), { limitMs: LIST_LIMIT_MS });
   return answer.repositories;
@@ -71,4 +77,31 @@ export function githubSheetPorts(reload: (machineId: string) => Promise<void>): 
 export function findRepositories(repositories: readonly GitHubRepository[], search: string): GitHubRepository[] {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   return repositories.filter(({ full_name }) => words.every(word => full_name.toLowerCase().includes(word)));
+}
+
+export async function signOutOfGitHub(machineId: string): Promise<void> {
+  await request(on("/sign-in", machineId), { method: "DELETE" }, MACHINE_LIMIT_MS);
+}
+
+/** `owner/name` of a project's code on GitHub, or null for code that is elsewhere. */
+export function githubOwnerAndName(address: string | null): string | null {
+  return /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(address ?? "")?.[1] ?? null;
+}
+
+export type MachineConnection = { text: string; action: "connect" | "sign_out" | "check_again" | null };
+export function machineConnection(facts: {
+  available: boolean;
+  status: GitHubStatus | null;
+  reading: boolean;
+  error: string | null;
+  /** Another machine is connected, so this one is the gap. */
+  othersConnected: boolean;
+}): MachineConnection {
+  if (!facts.available) return { text: "Away", action: null };
+  if (facts.status === null) return facts.reading || facts.error === null
+    ? { text: "Checking…", action: null } : { text: facts.error, action: "check_again" };
+  if (!facts.status.git_installed) return { text: "Git is missing. Install it there, then check again.", action: "check_again" };
+  if (facts.status.state === "connected") return { text: `Connected as ${facts.status.account}`, action: "sign_out" };
+  if (facts.status.state === "unknown") return { text: "GitHub did not answer.", action: "check_again" };
+  return { text: facts.othersConnected ? "Not connected. Staff there cannot open private code." : "Not connected", action: "connect" };
 }

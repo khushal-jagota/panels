@@ -5,6 +5,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "./Button.svelte";
   import DetailsChevron from "./conversation/DetailsChevron.svelte";
+  import { settingsHref } from "../lib/settings/address";
   import { useForGit } from "../lib/github/github";
   import { queries } from "../lib/queryCatalogue";
   import { machineName } from "../lib/ticketMachines";
@@ -49,7 +50,7 @@
     {#if open}
       <div class="worker-error-card" id={`worker-error-${uid}`}>
         {#each words.body as sentence, index}
-          <p>{sentence}{#if words.action && index === 0}{" "}{#if words.action.kind === "connect_github"}<a href="#/settings/github">{words.action.words}</a>{:else}<button type="button" class="worker-error-cure" disabled={curing} onclick={() => void useConnectedAccount()} data-worker-error-cure>{words.action.words}</button>{/if}, then press Restart and retry.{/if}</p>
+          <p>{sentence}{#if words.action && index === 0}{" "}{#if words.action.kind === "connect_github"}<a href={settingsHref("github")}>{words.action.words}</a>{:else}<button type="button" class="worker-error-cure" disabled={curing} onclick={() => void useConnectedAccount()} data-worker-error-cure>{words.action.words}</button>{/if}, then press Restart and retry.{/if}</p>
         {/each}
         {#if cured}<p role="status">Git uses the new account now.</p>{/if}
         {#if cureError}<p class="worker-error-failure" role="alert">{errorMessage(cureError)}</p>{/if}
