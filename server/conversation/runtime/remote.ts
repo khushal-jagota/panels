@@ -937,8 +937,6 @@ export async function kill_initial_delivery(
     }
     if (reservation.shutdown_owned && reservation.shutdown_fate != null) {
       await discard();
-      if (state.running_turn !== null)
-        await host.end_turn(state, state.running_turn, 'interrupted', null);
       return true;
     }
     if (child === null) {
@@ -989,38 +987,32 @@ export async function kill_initial_delivery(
       state,
       await host.persist(state, () =>
         host.options.store.append_events(state.record.conversation_id, payloads, {
-          lifecycle:
-            state.running_turn === null
-              ? [
-                  {
-                    kind: K.turn,
-                    identity: String(reservation.token.turn_number),
-                    turn_number: reservation.token.turn_number,
-                    operation: O.turn,
-                    status: S.unavailable,
-                    provider_identity: null,
-                  },
-                  {
-                    kind: K.attempt,
-                    identity: `prompt:${reservation.token.turn_number}`,
-                    turn_number: reservation.token.turn_number,
-                    operation: O.prompt,
-                    status: suppressed ? S.suppressed : S.unknown,
-                    provider_identity: null,
-                  },
-                ]
-              : [],
+          lifecycle: [
+            {
+              kind: K.turn,
+              identity: String(reservation.token.turn_number),
+              turn_number: reservation.token.turn_number,
+              operation: O.turn,
+              status: S.unavailable,
+              provider_identity: null,
+            },
+            {
+              kind: K.attempt,
+              identity: `prompt:${reservation.token.turn_number}`,
+              turn_number: reservation.token.turn_number,
+              operation: O.prompt,
+              status: suppressed ? S.suppressed : S.unknown,
+              provider_identity: null,
+            },
+          ],
         }),
       ),
     );
-    if (state.running_turn !== null)
-      await host.end_turn(state, state.running_turn, 'interrupted', null);
     const { PromptDeliverySuppressed, PromptDeliveryUncertain } = await import('../contracts.ts');
     reservation.shutdown_fate = suppressed
       ? new PromptDeliverySuppressed({ reason: 'conversation_killed' })
       : new PromptDeliveryUncertain();
     state.last_ended_turn_token = reservation.token;
-    state.running_turn = null;
     state.reserved_turn = null;
     set_phase(state, 'idle');
     reservation.resolved.resolve();

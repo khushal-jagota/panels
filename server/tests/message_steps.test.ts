@@ -317,6 +317,54 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
       'delivered',
     ]);
   },
+  async 'a Steer that the agent did not read comes back, also after a crash'(b) {
+    for (const [id, crash] of [
+      ['two', false],
+      ['three', true],
+    ] as const) {
+      await b.home.send(id, 'steer');
+      const steer = await b.home.take('steer');
+      await b.home.answer(steer, STEER_ACCEPTED);
+      await until(() => expect(b.home.status(id)).toBe('delivered'));
+      void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
+      const cancel = await b.home.take('cancel_running_turn');
+      const crashed = await crash_after_answer(b.home, b.database, () =>
+        b.home.answer(cancel, { cancellation: 'published', unread_steers: [steer.command_id] }),
+      );
+      if (crash) await b.restart('crash', crashed);
+      // It goes out again one time, and that turn runs for the next round.
+      const again = await b.home.take('write_prompt');
+      await b.home.answer(again, PROMPT_ACCEPTED);
+      await until(() => expect(b.home.turn_is_open()).toBe(true));
+    }
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'two', 'two', 'three', 'three']);
+    expect(['two', 'three'].map((id) => b.home.status(id))).toEqual(['delivered', 'delivered']);
+  },
+  async 'an equal refusal of a notice shows one time'(b) {
+    await b.home.end();
+    const refuse = async (error_message: string) =>
+      b.home.answer(
+        await b.home.take('write_prompt'),
+        { error_type: 'BackendPromptRejected', error_message },
+        'refused',
+      );
+    const refused = async (id: string, send: Promise<unknown>, reason = 'No credit') => {
+      await refuse(reason);
+      await send;
+      await until(async () => expect(await b.home.waiting()).toEqual([]));
+      return b.home.chat().includes(`${id} refused`);
+    };
+    const shown = [
+      await refused('notice 1', b.home.notice('notice 1', 'Review this')),
+      await refused('notice 2', b.home.notice('notice 2', 'Review this')),
+      await refused('other reason', b.home.notice('other reason', 'Review this'), 'Too long'),
+      await refused('other words', b.home.notice('other words', 'Review that'), 'Too long'),
+      await refused('mine 1', b.home.send('mine 1', 'queue', 'Go on')),
+      await refused('mine 2', b.home.send('mine 2', 'queue', 'Go on')),
+    ];
+    expect(shown).toEqual([true, false, true, true, true, true]);
+  },
   async 'a repeat of a send gets the first answer'(b) {
     const answers = await Promise.all([b.home.send('two'), b.home.send('two')]);
     expect(answers[1]).toEqual(answers[0]);
@@ -443,6 +491,20 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
         'turn completed',
       ]);
     });
+  // The saved session is lost, and a new agent has none of the history. The User hears the reason.
+  await bench(async (b) => {
+    await first_turn(b);
+    await b.home.send('never fetched');
+    await until(() => expect(b.home.commands('write_prompt')).toBe(2));
+    b.machine.replace();
+    const crashed = await crash_after_answer(b.home, b.database, () => b.home.lease());
+    crashed.write((tx) => tx.run('UPDATE conversations SET vendor_session_cursor=NULL'));
+    await b.restart('crash', crashed);
+    await b.home.lease();
+    await until(() => expect(b.home.status('never fetched')).toBe('refused'));
+    await b.home.work();
+    expect(b.machine.received).toEqual(['hello']);
+  });
   for (const restart of [true, false])
     for (const stop of ['none', 'before', 'after'] as const)
       await bench(async (b) => {

@@ -11,6 +11,7 @@ import {
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
 import type { Message } from '../conversation/runtime/contracts.ts';
+import { settle_cancelled_steers } from '../conversation/runtime/interrupted_steers.ts';
 import { late_steer_owns_message } from '../conversation/runtime/controls.ts';
 import { prompt_row, refused_row, uncertain_row } from '../conversation/runtime/messages.ts';
 import { resume_accepted } from '../conversation/runtime/send.ts';
@@ -193,9 +194,36 @@ function recipient_lock(row: OpenMessage) {
           : `conversation:${row.conversation_id}`,
   );
 }
+/**
+ * An agent answers a Stop with the steers that it did not read, and home returns them. A home that
+ * stopped between the two returns them here. A returned steer has a new attempt, so it is not
+ * found again.
+ */
+async function return_steers_of_saved_answers(host: SqliteProcessConversationSystem) {
+  const answers = host.options.store.start_admission_database.read((sql) =>
+    sql.all<{ command_json: string; outcome_json: string }>(
+      `SELECT DISTINCT c.command_json,c.outcome_json FROM messages m
+        JOIN message_commands l ON l.message_order=m.message_order AND l.attempt_id=m.attempt_id
+        JOIN executor_commands s ON s.command_id=l.command_id AND s.operation='steer'
+        JOIN executor_commands c ON c.conversation_id=s.conversation_id AND c.turn_number=s.turn_number
+          AND c.operation='cancel_running_turn' AND c.state='finished'
+        JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u ON u.value=s.command_id
+        WHERE m.state='delivered'`,
+    ),
+  );
+  for (const { command_json, outcome_json } of answers)
+    await settle_cancelled_steers(
+      host,
+      decode_json(command_json, 'MailboxCommand').child_command!,
+      decode_json(outcome_json, 'CommandResult').child_outcome!,
+    );
+}
 export function resume_recipient_deliveries(host: SqliteProcessConversationSystem): void {
   const database = host.options.store.start_admission_database;
   database.write(drop_settled_words);
+  void own_recipient_delivery(host, () => return_steers_of_saved_answers(host)).catch((error) =>
+    console.error('Unread messages of an interrupt were not returned', error),
+  );
   const rows = database.read((sql) =>
     sql.all<OpenMessage>(
       "SELECT * FROM messages WHERE state IN ('waiting','sending','uncertain') ORDER BY message_order",

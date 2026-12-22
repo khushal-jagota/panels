@@ -17,6 +17,8 @@ import {
   HeldPromptsChangedFrame,
   MessageToAgentEventPayload,
   MessageToOwnerEventPayload,
+  type PromptDeliveryRefusedEventPayload,
+  type TurnEndedEventPayload,
 } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type {
@@ -42,7 +44,7 @@ import { require_message_content } from '../message_content.ts';
 import type { Message } from './contracts.ts';
 import * as controls from './controls.ts';
 import { refused_row, uncertain_row, same_message, outcome_fate } from './messages.ts';
-import { ConversationRecord } from '../record/contracts.ts';
+import { ConversationRecord, type AppendOptions } from '../record/contracts.ts';
 import { read_next_run_choice } from '../record/data/run_choice.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { randomUUID } from 'node:crypto';
@@ -95,21 +97,46 @@ export async function record_send_refusal(
   reason: R,
   detail?: string,
 ): Promise<void> {
-  await state.lock.run(async () => {
-    const rows = await host.persist(state, () =>
-      host.options.store.append_events(
-        state.record.conversation_id,
-        [refused_row(message, message.requested_mode ?? DEFAULT_DELIVERY_MODE, reason, detail)],
-        {
-          recording_receipt: message.recording_receipt,
-          owner_read_through_sequence: message.acknowledge_owner_on_failure
-            ? message.owner_read_through_sequence
-            : null,
-        },
-      ),
+  await state.lock.run(() =>
+    write_refusal(
+      host,
+      state,
+      refused_row(message, message.requested_mode ?? DEFAULT_DELIVERY_MODE, reason, detail),
+      {
+        recording_receipt: message.recording_receipt,
+        owner_read_through_sequence: message.acknowledge_owner_on_failure
+          ? message.owner_read_through_sequence
+          : null,
+      },
+    ),
+  );
+}
+/** Panels tries a refused notice again. The chat shows an equal refusal of it one time. */
+export async function write_refusal(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  refusal: PromptDeliveryRefusedEventPayload,
+  options: AppendOptions,
+  ending: TurnEndedEventPayload | null = null,
+): Promise<void> {
+  const { conversation_id } = state.record;
+  const { store } = host.options;
+  const known = refusal.sender === null && store.repeats_last_refusal(conversation_id, refusal);
+  const rows = await host.persist(state, () =>
+    store.append_events(
+      conversation_id,
+      known ? [] : ending === null ? [refusal] : [refusal, ending],
+      options,
+    ),
+  );
+  host.note_written(state, rows);
+  if (known)
+    settle_message_without_row(
+      store.start_admission_database,
+      conversation_id,
+      refusal.sender_message_id,
+      new PromptDeliveryRefused({ refusal_reason: refusal.refusal_reason }),
     );
-    host.note_written(state, rows);
-  });
 }
 
 async function send_owned(
@@ -322,7 +349,7 @@ async function deliver_accepted(
     if (
       message.record_refusal &&
       fate instanceof PromptDeliveryRefused &&
-      host.options.store.sender_message_outcome(conversation_id, message_id) === null
+      database.read((sql) => message_row(sql, conversation_id, message_id))?.state !== 'refused'
     )
       await record_send_refusal(host, state, message, fate.refusal_reason);
     const boundary = message.owner_read_through_sequence;

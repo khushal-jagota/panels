@@ -62,7 +62,7 @@ import type { PromptDeliveryFate } from '../contracts.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import { uncertain_row, refused_row, prompt_row } from './messages.ts';
 import { tell_missing_session_once } from './cancellations.ts';
-import { finish_sends } from './send.ts';
+import { finish_sends, write_refusal } from './send.ts';
 import { field_mutation } from './save_attempt.ts';
 import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
@@ -1081,40 +1081,34 @@ async function deliver_and_record(
         ) {
           for (let index = 0; index < survivors.length; index += 1) {
             const message = survivors[index];
-            const rows = await host.persist(state, () =>
-              host.options.store.append_events(
-                state.record.conversation_id,
-                [
-                  refused_row(
-                    message,
-                    reservation.mode,
-                    delivery.refusal_reason!,
-                    delivery.refusal_detail,
-                  ),
-                  ...(index === 0 && delivery.continuity_failed
-                    ? [
-                        new TurnEndedEventPayload({
-                          ending: 'failed',
-                          error_summary: delivery.refusal_detail,
-                        }),
-                      ]
-                    : []),
-                ],
-                {
-                  lifecycle: index === 0 ? lifecycle : [],
-                  recording_receipt: message.recording_receipt,
-                  owner_read_through_sequence:
-                    index !== 0
-                      ? null
-                      : queued && !promoted
-                        ? drain_read_through
-                        : message.acknowledge_owner_on_failure
-                          ? message.owner_read_through_sequence
-                          : null,
-                },
+            await write_refusal(
+              host,
+              state,
+              refused_row(
+                message,
+                reservation.mode,
+                delivery.refusal_reason!,
+                delivery.refusal_detail,
               ),
+              {
+                lifecycle: index === 0 ? lifecycle : [],
+                recording_receipt: message.recording_receipt,
+                owner_read_through_sequence:
+                  index !== 0
+                    ? null
+                    : queued && !promoted
+                      ? drain_read_through
+                      : message.acknowledge_owner_on_failure
+                        ? message.owner_read_through_sequence
+                        : null,
+              },
+              index === 0 && delivery.continuity_failed
+                ? new TurnEndedEventPayload({
+                    ending: 'failed',
+                    error_summary: delivery.refusal_detail,
+                  })
+                : null,
             );
-            host.note_written(state, rows);
           }
         } else {
           await host.persist(state, () =>

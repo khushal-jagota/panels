@@ -17,6 +17,7 @@ import type {
 import { BackendSpawnFailed } from '../backends/contracts.ts';
 import type { TurnToken } from '../backends/contracts.ts';
 import type {
+  PromptDeliveryRefusedEventPayload,
   AutomaticCompactionResult,
   ConversationEventKind,
   ConversationEventPayload,
@@ -328,6 +329,10 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_id: string,
   ): StoredConversationEvent | null;
+  repeats_last_refusal(
+    conversation_id: string,
+    refusal: PromptDeliveryRefusedEventPayload,
+  ): boolean;
   withdrew_for_edit(conversation_id: string, edit_request: string): boolean;
   answer_operation_outcome(
     conversation_id: string,

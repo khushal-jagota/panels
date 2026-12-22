@@ -355,24 +355,22 @@ test('a remote event that times out behind earlier work leaves the retry its loc
   }
 });
 
-// Reuse the existing real core/record/process fixture; hold only its native replay reply.
-// Earlier receipt tests do not kill an already-recorded turn during a replay write.
-test('kill during replay ends its turn and asks before a late successful reply', async () => {
+// Reuse the existing real core/record/process fixture; hold only its native reply.
+// Earlier receipt tests do not kill a retained agent while it holds an unanswered prompt.
+test('kill during an unanswered prompt keeps its result unknown after a late successful reply', async () => {
   let now = 0;
-  const close_rewritten = vi.fn();
   const f = setup({
     core: {
       monotonic_now: () => now,
       remote_recovery: {
         retire_replaced() {},
-        close_rewritten,
         async recover() {},
       },
     },
   });
   const entered = new Deferred<void>(),
     release = new Deferred<void>();
-  let replay: Promise<void> | undefined;
+  let sending: ReturnType<typeof f.send> | undefined;
   try {
     await f.start();
     await f.send();
@@ -385,7 +383,6 @@ test('kill during replay ends its turn and asks before a late successful reply',
     };
     await child.finish();
     await f.core.wait_until_quiescent();
-    const before_reused_turn = f.store.read_conversation('core')!.latest_sequence;
     state.retained_child_reference = reference;
     Object.defineProperty(child, 'reference', { value: reference });
     expect(
@@ -393,8 +390,14 @@ test('kill during replay ends its turn and asks before a late successful reply',
         await f.core.automatic_start_request('reused-remote', 'core'),
       ),
     ).toBe(true);
-    await f.send('second write on retained child', 'reused-remote');
-    const token = state.running_turn!.token;
+    const write = vi.spyOn(child, 'write_prompt').mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      return new BackendPromptAccepted({ composed_content_delivered: true });
+    });
+    sending = f.send('second write on retained child', 'reused-remote');
+    await entered.promise;
+    const { token } = state.reserved_turn!;
     expect(
       f.database.read((sql) =>
         sql.get(
@@ -429,50 +432,6 @@ test('kill during replay ends its turn and asks before a late successful reply',
       await detach();
       detached = true;
     });
-    const write = vi.spyOn(child, 'write_prompt').mockImplementation(async () => {
-      entered.resolve();
-      await release.promise;
-      return new BackendPromptAccepted({ composed_content_delivered: true });
-    });
-    await f.core.take_backend_event(
-      token,
-      new PermissionAskRaised({
-        ask: new BackendPermissionAsk({
-          ask_id: 'permission',
-          title: 'Permission',
-          detail: null,
-          options: [],
-        }),
-      }),
-    );
-    await f.core.take_backend_event(
-      token,
-      new UserInputRequested({
-        request: new BackendUserInputRequest({ request_id: 'input', questions: [] }),
-      }),
-    );
-    const content = text_message_content('original');
-    replay = f.core.resume_undelivered_prompt(
-      reference,
-      {
-        turn_number: token.turn_number,
-        content,
-        sender_content: content,
-        sender_label: 'Owner',
-        sender_message_count: 1,
-        mode: 'queue',
-        model_change: null,
-        reasoning_effort_change: null,
-        reasoning_effort_is_set: false,
-        automatic_compaction: false,
-      },
-      { start_needed: false },
-    );
-    await entered.promise;
-    expect(state.reserved_turn?.token).toEqual(token);
-    const prompt_fact = f.store
-      .lifecycle_facts('core')
-      .find((fact) => fact.operation === 'prompt' && fact.turn_number === token.turn_number);
     await f.core.kill('core');
     expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toEqual([
       expect.objectContaining({
@@ -486,24 +445,10 @@ test('kill during replay ends its turn and asks before a late successful reply',
       }),
     ]);
     expect(state.running_turn).toBeNull();
-    const requests = f.store.lifecycle_facts('core').filter((fact) => fact.kind === 'request');
-    expect(requests.map((fact) => fact.status)).toEqual(['unavailable', 'unavailable']);
-    const endings = f.store
-      .read_events_after('core', before_reused_turn)
-      .filter((row) => row.kind === 'turn_ended');
-    expect(endings).toHaveLength(1);
-    expect(endings[0]!.payload).toMatchObject({ ending: 'interrupted' });
-    expect(
-      f.store
-        .lifecycle_facts('core')
-        .find((fact) => fact.operation === 'prompt' && fact.turn_number === token.turn_number),
-    ).toEqual(prompt_fact);
     release.resolve();
-    await replay;
-    expect(close_rewritten).toHaveBeenCalledExactlyOnceWith(
-      'core',
-      token.turn_number,
-      'The turn ended before its message was written again.',
+    expect((await sending).constructor.name).toBe('PromptDeliveryUncertain');
+    expect(f.store.sender_message_outcome('core', 'reused-remote')?.payload.kind).toBe(
+      'prompt_delivery_uncertain',
     );
     expect(write).toHaveBeenCalledTimes(1);
     expect(f.children).toHaveLength(1);
@@ -536,7 +481,7 @@ test('kill during replay ends its turn and asks before a late successful reply',
     expect(f.database.read((sql) => sql.all('SELECT * FROM automatic_start_bindings'))).toEqual([]);
   } finally {
     release.resolve();
-    await replay;
+    await sending;
     await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
   }
 });
