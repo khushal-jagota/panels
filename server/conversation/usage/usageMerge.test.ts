@@ -141,10 +141,13 @@ test('shows each machine as it lands, and names every machine that the totals le
     null,
   ]);
 
-  // Opening the window again soon asks nobody. Later it asks everybody.
+  // Opening the window again soon asks only the machine that failed. Later it asks everybody.
   answers.clear();
-  await ask(false);
-  expect(answers.size).toBe(0);
+  const third = ask(false);
+  expect([...answers.keys()]).toEqual(['z-home']);
+  answers.get('z-home')!.resolve(machine('z-home', 'vps', 5, 4, true).summary);
+  await third;
+  answers.clear();
   now = RECORDED_WINDOW_FRESH_MS;
   void ask(false);
   expect([...answers.keys()]).toEqual(['z-home', 'mac']);
@@ -163,6 +166,7 @@ test('shows each machine as it lands, and names every machine that the totals le
   expect(cost(view.summary!.buckets)).toBe(3);
   expect(view.machines[0]).toMatchObject({
     state: 'missing',
+    reason: 'The scan failed.',
     notice: 'Home is not in these totals. The scan failed.',
   });
 });

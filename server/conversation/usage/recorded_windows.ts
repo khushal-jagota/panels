@@ -15,7 +15,8 @@ interface MachineRead {
   summary: UsageSummary | null;
   /** Why its newest read failed. Null after a success. */
   failure: string | null;
-  settled_at: number | null;
+  /** When its newest read succeeded. Null after a failure, so the next open asks again. */
+  fresh_since: number | null;
 }
 interface HeldWindow {
   readonly machines: Map<string, MachineRead>;
@@ -60,15 +61,15 @@ export class RecordedUsageWindows {
             run: new UsageRefreshRun((id) => id),
             summary: null,
             failure: null,
-            settled_at: null,
+            fresh_since: null,
           };
           held.machines.set(machine_id, machine);
         }
-        const { settled_at } = machine;
+        const { fresh_since } = machine;
         if (
           !options.refresh &&
-          settled_at !== null &&
-          this.#now() - settled_at < RECORDED_WINDOW_FRESH_MS
+          fresh_since !== null &&
+          this.#now() - fresh_since < RECORDED_WINDOW_FRESH_MS
         )
           return;
         return machine.run.start(
@@ -77,11 +78,11 @@ export class RecordedUsageWindows {
             try {
               machine.summary = await options.read(machine_id);
               machine.failure = null;
+              machine.fresh_since = this.#now();
             } catch (error) {
               machine.failure = error instanceof Error ? error.message : String(error);
+              machine.fresh_since = null;
               throw error;
-            } finally {
-              machine.settled_at = this.#now();
             }
           },
           () => {
@@ -144,6 +145,7 @@ function machine_view(
     is_home,
     state,
     checking,
+    reason: read?.failure ?? null,
     notice,
   });
   if (read === undefined)

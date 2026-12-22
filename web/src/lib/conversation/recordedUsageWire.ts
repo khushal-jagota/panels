@@ -24,13 +24,21 @@ export type RecordedUsageMachine = {
   readonly state: "included" | "reading" | "missing" | "saved";
   /** The server waits for this machine's answer now. */
   readonly checking: boolean;
+  /** Why its newest read failed, on its own. Null after a success, or before any answer. */
+  readonly reason: string | null;
   /** Why the totals leave this machine out, or hold its earlier totals. */
   readonly notice: string | null;
 };
 
-/** The answer to show. When the server no longer holds a window, the totals on screen stay. */
-export function keepShownTotals(shown: RecordedUsage | undefined, next: RecordedUsage): RecordedUsage {
-  return next.held || !shown ? next : { ...next, summary: shown.summary };
+/** An answer, with the window it is for. */
+export type RecordedUsageRead = RecordedUsage & { readonly window: UsageSummaryInput };
+
+const holdsHome = (read: RecordedUsage) =>
+  read.machines.some(machine => machine.is_home && (machine.state === "included" || machine.state === "saved"));
+/** The totals to show after a read. An answer without totals, or one that would lose the home's,
+ * leaves the totals on screen: a restarted server, a new window, or a home that failed. */
+export function totalsToShow(shown: RecordedUsageRead | null, read: RecordedUsageRead): RecordedUsageRead | null {
+  return read.summary === null || (shown && holdsHome(shown) && !holdsHome(read)) ? shown : read;
 }
 
 function usageWindowQuery(input: UsageSummaryInput): string {

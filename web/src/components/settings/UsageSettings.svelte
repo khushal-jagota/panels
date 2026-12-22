@@ -1,7 +1,7 @@
 <script lang="ts">
   // Usage, a Settings section: recorded tokens and cost on every machine, and each account's
   // limits. Svelte/query translation of T3 mobile UsageRouteScreen and runtime/state/usage.
-  import { onMount } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { shownReadError } from "../../lib/connectionSign";
   import SkeletonRegion from "../SkeletonRegion.svelte";
@@ -12,7 +12,7 @@
   import UsageLedger from "../usage/UsageLedger.svelte";
   import type { UsageTab } from "../../lib/usageAddress";
   import { queries } from "../../lib/queryCatalogue";
-  import { recordedUsagePath, refreshRecordedUsage, type UsageDays, type UsageSummaryInput } from "../../lib/conversation/recordedUsageWire";
+  import { openRecordedUsage, recordedUsagePath, refreshRecordedUsage, totalsToShow, type RecordedUsageRead, type UsageDays, type UsageSummaryInput } from "../../lib/conversation/recordedUsageWire";
   import { observedLine, refreshUsageAccounts } from "../../lib/usage/usageAccounts";
   import { makeWindow } from "../../lib/usage/usageFormat";
   let { tab = "limits" }: { tab?: UsageTab } = $props();
@@ -21,31 +21,49 @@
   // for it. A failed list falls back to each key's own name and the neutral colour.
   const drivers = $derived(driversQuery.data?.drivers ?? (driversQuery.isError ? [] : undefined));
   let days = $state<UsageDays>(1);
-  let windowSelection = $state(makeWindow(1, new Date(), "hour"));
+  let windowSelection = $state.raw(makeWindow(1, new Date(), "hour"));
   let providerSelection = $state<string[] | null>(null);
-  // Tokens and Cost show every machine's recorded usage, which the server merges. The page opens a
-  // window, and then follows it as each machine answers.
+  // Tokens and Cost show every machine's recorded usage, which the server merges. The page asks
+  // for a window, and then follows it as each machine answers. `shown` alone holds the totals on
+  // screen: they stay until an answer replaces them, or the person chooses another period.
   const recordedTab = $derived(tab === "tokens" || tab === "cost");
-  const opened = createQuery(() => ({ ...queries.openedRecordedUsage(windowSelection), enabled: recordedTab }));
-  const recorded = createQuery(() => ({ ...queries.recordedUsage(windowSelection), enabled: recordedTab && opened.isSuccess }));
-  const summary = $derived(recorded.data?.summary ?? null);
-  const machines = $derived(recorded.data?.machines ?? []);
-  const recordedError = $derived(shownReadError(opened.error ?? recorded.error, recorded.data !== undefined));
-  const unheld = $derived(recorded.data?.held === false);
-  // A machine that still reads is named only beside totals that leave it out.
-  const machineNotices = $derived(machines.filter(machine => machine.notice !== null && (summary !== null || machine.state !== "reading")));
-  // Refresh on "24 hours" makes a new window. The old totals stay until the home answers in it.
-  let incoming = $state<UsageSummaryInput | null>(null);
-  const incomingRead = createQuery(() => ({ ...queries.recordedUsage(incoming ?? windowSelection), enabled: incoming !== null }));
-  $effect(() => {
-    if (incoming === null) return;
-    const home = incomingRead.data?.machines.find(machine => machine.is_home);
-    if (shownReadError(incomingRead.error, true) || incomingRead.data?.held === false) refreshError = "Usage could not refresh.";
-    else if (home === undefined || home.checking) return;
-    else if (home.state === "included") windowSelection = incoming;
-    else refreshError = "Usage could not refresh.";
-    incoming = null;
+  const recorded = createQuery(() => ({ ...queries.recordedUsage(windowSelection), enabled: recordedTab }));
+  let shown = $state.raw<RecordedUsageRead | null>(null);
+  $effect.pre(() => {
+    const read = recorded.data;
+    if (read && recordedUsagePath(read.window) === recordedUsagePath(windowSelection))
+      shown = totalsToShow(untrack(() => shown), read);
   });
+  const summary = $derived(shown?.summary ?? null);
+  const machines = $derived(recorded.data?.machines ?? []);
+  const home = $derived(machines.find(machine => machine.is_home));
+  /** The totals on screen are from before the newest answer. */
+  const kept = $derived(shown !== null && shown !== recorded.data);
+  const homeFailure = $derived(kept ? home?.reason ?? null : null);
+  // Beside totals, the notices tell what those totals hold. With no totals yet, only the machines
+  // that failed are named.
+  const machineNotices = $derived((shown?.machines ?? machines).flatMap(machine =>
+    machine.notice === null || (shown === null && machine.state === "reading") ? []
+      : [{ ...machine, notice: kept && machine.state === "reading" ? `${machine.name} is not in these totals.` : machine.notice }]));
+  let asking = $state(false);
+  let asks = 0;
+  /** Ask the server for a window, then follow it. Only the newest ask counts. */
+  async function ask(call: (input: UsageSummaryInput) => Promise<unknown>, input: UsageSummaryInput) {
+    const turn = ++asks;
+    asking = true;
+    try {
+      await call(input);
+      if (turn !== asks) return;
+      windowSelection = input;
+      await tick();
+      await recorded.refetch();
+    } catch (problem) {
+      if (turn === asks) throw problem;
+    } finally { if (turn === asks) asking = false; }
+  }
+  // A window that does not open shows that usage is unavailable. Refresh asks again.
+  const openWindow = () => void ask(openRecordedUsage, windowSelection).catch(() => undefined);
+  $effect(() => { if (recordedTab) untrack(openWindow); });
   // Limits belong to provider accounts, not machines: the server reads them by account.
   const limits = createQuery(() => ({ ...queries.usageAccounts(), enabled: tab === "limits" }));
   const providerKeys = $derived([...new Set(summary?.sources.map(source => source.fingerprint.provider) ?? [])]);
@@ -55,34 +73,35 @@
   let now = $state(Date.now());
   function selectWindow(value: UsageDays) {
     days = value;
-    incoming = null;
+    shown = null;
+    refreshError = null;
     windowSelection = makeWindow(value, new Date(), value === 1 ? "hour" : "day");
+    openWindow();
   }
   async function refresh() {
-    if (refreshing) return;
-    refreshing = true;
     refreshError = null;
     try {
       if (tab === "limits") {
+        if (refreshing) return;
+        refreshing = true;
         // The one refresh. The ledger follows each account as its machines answer.
-        await refreshUsageAccounts();
-        await limits.refetch();
+        try {
+          await refreshUsageAccounts();
+          await limits.refetch();
+        } finally { refreshing = false; }
       } else {
-        const nextWindow = makeWindow(days, new Date(), days === 1 ? "hour" : "day");
-        await refreshRecordedUsage(nextWindow);
-        if (recordedUsagePath(nextWindow) === recordedUsagePath(windowSelection)) await recorded.refetch();
-        else incoming = nextWindow;
+        await ask(refreshRecordedUsage, makeWindow(days, new Date(), days === 1 ? "hour" : "day"));
       }
       now = Date.now();
     } catch (problem) {
       refreshError = problem instanceof Error ? problem.message : "Usage could not refresh.";
-    } finally { refreshing = false; }
+    }
   }
   onMount(() => { const timer = setInterval(() => now = Date.now(), 60_000); return () => clearInterval(timer); });
 </script>
 <SettingsPage title="Usage">
   {#snippet lineControls()}
-    <UsageActions {tab} {providerKeys} {selectedProviders} busy={tab === "limits" ? refreshing || limits.data?.refresh.running === true : refreshing || incoming !== null || opened.isFetching || machines.some(machine => machine.is_home && machine.checking)} {drivers}
+    <UsageActions {tab} {providerKeys} {selectedProviders} busy={tab === "limits" ? refreshing || limits.data?.refresh.running === true : asking || home?.checking === true} {drivers}
       onProviders={value => providerSelection = value} onRefresh={() => void refresh()} />
   {/snippet}
   {#snippet sub()}<UsageHeader {tab} {days} onDays={selectWindow} />{/snippet}
@@ -95,13 +114,14 @@
         {#if drivers !== undefined && limits.data}<UsageLedger accounts={limits.data.accounts} {drivers} {now} />{/if}
       </SkeletonRegion>
     {:else}
-      {#if recordedError || unheld}<p class="error" role="alert">Usage unavailable{summary ? " · showing saved totals" : ""}</p>{/if}
+      {#if homeFailure}<p class="error" role="alert">Usage could not refresh. {homeFailure}</p>{/if}
+      {#if !summary && !asking && !machines.length}<p class="error" role="alert">Usage unavailable</p>{/if}
       {#each machineNotices as machine (machine.machine_id)}
         {#if machine.state === "reading"}<p class="observed" aria-live="polite">{machine.notice}</p>
         {:else}<p class="error" role="alert">{machine.notice}</p>{/if}
       {/each}
-      <SkeletonRegion shape="rows" loading={drivers === undefined || (!summary && !recordedError && (recorded.data === undefined || machines.some(machine => machine.state === "reading")))} loadingText="Scanning provider transcripts…">
-        {#if summary && drivers !== undefined}<RecordedUsage {summary} input={windowSelection} providers={selectedProviders} metric={tab} {drivers} />{/if}
+      <SkeletonRegion shape="rows" loading={drivers === undefined || (!summary && (asking || machines.some(machine => machine.state === "reading")))} loadingText="Scanning provider transcripts…">
+        {#if summary && drivers !== undefined}<RecordedUsage {summary} input={shown?.window ?? windowSelection} providers={selectedProviders} metric={tab} {drivers} />{/if}
       </SkeletonRegion>
     {/if}
 </section>

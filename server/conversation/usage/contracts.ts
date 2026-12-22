@@ -100,6 +100,8 @@ export interface RecordedUsageMachine {
   readonly state: 'included' | 'reading' | 'missing' | 'saved';
   /** The server waits for this machine's answer now. */
   readonly checking: boolean;
+  /** Why its newest read failed, on its own. Null after a success, or before any answer. */
+  readonly reason: string | null;
   /** The sentence that every app shows. Null for an included machine. */
   readonly notice: string | null;
 }
