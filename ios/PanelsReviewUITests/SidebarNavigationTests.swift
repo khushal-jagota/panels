@@ -81,8 +81,7 @@ final class SidebarNavigationTests: XCTestCase {
             h.write(Data(String(format: "%.3f TEST %@\n", Date().timeIntervalSince1970, line).utf8)); try? h.close()
         }
         var passed = false
-        for v in (environment["KEYBOARD_TRIALS"] ?? "w0,w1,w2,w3").split(separator: ",").map(String.init) {
-            if passed, v == "w3" { continue }
+        for v in (environment["KEYBOARD_TRIALS"] ?? "v0,x1,x2").split(separator: ",").map(String.init) {
             var good = true
             let app = XCUIApplication()
             app.launchArguments = ["--conversation-stub", base]
@@ -104,16 +103,16 @@ final class SidebarNavigationTests: XCTestCase {
             note("\(v) > cancel"); edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.45)), withVelocity: .slow, thenHoldForDuration: 0.5); state("canceled swipe", true)
             hold()
             note("\(v) > back"); app.backButton.tap(); _ = line.waitForExistence(timeout: 5); state("back button", true)
-            hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); sleep(1)
+            hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); state("second open", true); hold()
             note("\(v) > swipe"); edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45))); _ = line.waitForExistence(timeout: 5); state("full swipe", true)
             hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); sleep(1)
             app.collectionViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap(); _ = keyboard.waitForNonExistence(timeout: 5); state("closed on page", false)
             note("\(v) > back closed"); app.backButton.tap(); _ = line.waitForExistence(timeout: 5); state("back after close", false)
             hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); sleep(1)
             let thread = app.collectionViews["conversation-thread"]
-            note("\(v) > drag"); hold(); thread.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.98))); _ = keyboard.waitForNonExistence(timeout: 5); state("dragged closed", false)
+            note("\(v) > drag"); hold(); thread.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)), withVelocity: .slow, thenHoldForDuration: 0.1); _ = keyboard.waitForNonExistence(timeout: 5); state("dragged closed", false)
             hold(); state("opened again", true)
-            thread.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.98))); _ = keyboard.waitForNonExistence(timeout: 5)
+            thread.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)), withVelocity: .slow, thenHoldForDuration: 0.1); _ = keyboard.waitForNonExistence(timeout: 5)
             note("\(v) > back dragged"); app.backButton.tap(); _ = line.waitForExistence(timeout: 5); state("back after drag", false)
             app.terminate()
             note("\(v) result: \(good)")

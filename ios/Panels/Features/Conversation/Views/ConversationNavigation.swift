@@ -29,7 +29,8 @@ enum ConversationLayout {
     /// The conversation composer that holds the keyboard.
     private var holder: (owner: ConversationOwner, input: UUID)?
     private var observers: [NSObjectProtocol] = []
-    var receiver: UUID?
+    /// A message box is taking the keyboard now, so the box that ends gives it away.
+    var taking = false
     func isHeldByAnother(_ id: UUID) -> Bool { holder.map { $0.input != id } ?? false }
 
     private init() {
@@ -39,13 +40,13 @@ enum ConversationLayout {
                 MainActor.assumeIsolated { self?.up = true; Diag.log("kb show") }
             },
             center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.up = false; self?.holder = nil; self?.receiver = nil; Diag.log("kb hide") }
+                MainActor.assumeIsolated { self?.up = false; self?.holder = nil; Diag.log("kb hide") }
             },
         ]
     }
 
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {
-        Diag.log("focus \(input.uuidString.prefix(4)) \(focused)"); if focused { if receiver == input, Diag.v != "w3" { receiver = nil }; holder = passes ? (owner, input) : nil } else if holder?.input == input { holder = nil }
+        Diag.log("focus \(input.uuidString.prefix(4)) \(focused)"); if focused { holder = passes ? (owner, input) : nil } else if holder?.input == input { holder = nil }
     }
 
     /// The keyboard is up on one of this conversation's composers, so a transition between them keeps it.
@@ -114,7 +115,7 @@ struct ConversationNavigation: ViewModifier {
                         ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
                                             active: !(conversationModels?.openPages.contains(owner) ?? false),
                                             open: {
-                                                if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { open() }
+                                                Diag.log("line tap keeps=\(ConversationKeyboard.shared.keepsKeyboard(for: owner)) up=\(ConversationKeyboard.shared.up)"); if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { open() }
                                                 else { textEntry.endEditingBeforeNavigation { open() } }
                                             },
                                             model: model, speech: speech, refreshError: refreshError, retry: retry,

@@ -67,7 +67,7 @@ struct ConversationComposer: View {
             speech.shown(by: inputID)
             Diag.log("appear \(inputID.uuidString.prefix(4)) passes=\(passesKeyboard) keeps=\(ConversationKeyboard.shared.keepsKeyboard(for: owner)) up=\(ConversationKeyboard.shared.up)")
             // The keyboard passes to a conversation composer that arrives by its own push or pop.
-            if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { ConversationKeyboard.shared.receiver = inputID; if Diag.v == "w3" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ConversationKeyboard.shared.receiver = nil } }; textEntry?.requestFocus(inputID) }
+            if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
         }
         .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
             ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
@@ -375,7 +375,7 @@ private struct ComposerEditor: UIViewRepresentable {
         view.font = .preferredFont(forTextStyle: style)
         view.accessibilityLabel = placeholder
         coordinator.displayDraft(model.draft)
-        if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
+        if entry?.focus.wrappedValue == inputID, !view.isFirstResponder, Diag.v != "x2" || !ConversationKeyboard.shared.isHeldByAnother(inputID) {
             let had = view.window != nil
             let ok = view.becomeFirstResponder()
             Diag.log("update \(inputID.uuidString.prefix(4)) wants, window=\(had) became=\(ok)")
@@ -426,15 +426,9 @@ private struct ComposerEditor: UIViewRepresentable {
             Diag.log("end \((view as? ComposerTextView)?.name ?? "") stack=" + Thread.callStackSymbols.dropFirst(2).prefix(26).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(3).joined(separator: " ") }.joined(separator: " < "))
             if editor.model.focusedEditor === self { editor.model.focusedEditor = nil; editor.model.commandQuery = nil }
             let keyboard = ConversationKeyboard.shared, id = editor.inputID, entry = editor.entry
-            Diag.log("ended \(id.uuidString.prefix(4)) receiver=\(keyboard.receiver?.uuidString.prefix(4) ?? "-") focus=\(entry?.focus.wrappedValue == id)")
-            switch Diag.v {
-            case "w0": break
-            case "w2": DispatchQueue.main.async { if entry?.focus.wrappedValue == id, !view.isFirstResponder, !keyboard.isHeldByAnother(id) { entry?.focus.wrappedValue = nil } }
-            case "w3":
-                if keyboard.receiver == id { keyboard.receiver = nil; DispatchQueue.main.async { view.becomeFirstResponder(); entry?.requestFocus(id) } }
-                else if entry?.focus.wrappedValue == id { entry?.focus.wrappedValue = nil }
-            default: if entry?.focus.wrappedValue == id, keyboard.receiver == nil || keyboard.receiver == id { entry?.focus.wrappedValue = nil }
-            }
+            Diag.log("ended \(id.uuidString.prefix(4)) taking=\(keyboard.taking) focus=\(entry?.focus.wrappedValue == id)")
+            // v0 is the code of the batch. x1 and x2 leave the focus alone while another box takes the keyboard.
+            if entry?.focus.wrappedValue == id, Diag.v == "v0" || !keyboard.taking { entry?.focus.wrappedValue = nil }
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -676,17 +670,32 @@ struct ConversationCommands: View {
     }
 }
 
-// TRIAL ONLY, not for the batch: which way the focus of a closing box is cleared. w0, w1, w2 or w3.
+// TRIAL ONLY, not for the batch: which way the focus of a closing box is cleared. v0, x1 or x2.
+// The log is in the shared folder of the Mac, or in the app's Documents on a phone.
 enum Diag {
     static let folder = "/tmp/panels-keyboard-trial"
-    static let v = ProcessInfo.processInfo.environment["KEYBOARD_TRIAL"] ?? (try? String(contentsOfFile: folder + "/variant", encoding: .utf8)) ?? "w0"
+    static let v = ProcessInfo.processInfo.environment["KEYBOARD_TRIAL"] ?? (try? String(contentsOfFile: folder + "/variant", encoding: .utf8)) ?? "x1"
+    static let file: String = {
+        if FileManager.default.isWritableFile(atPath: folder + "/log") { return folder + "/log" }
+        let own = URL.documentsDirectory.appending(path: "panels-keyboard-trial.log").path
+        if !FileManager.default.fileExists(atPath: own) { FileManager.default.createFile(atPath: own, contents: nil) }
+        return own
+    }()
     static func log(_ line: String) {
-        guard let h = FileHandle(forWritingAtPath: folder + "/log") else { return }
-        h.seekToEndOfFile(); h.write(Data(String(format: "%.3f app %@\n", Date().timeIntervalSince1970, line).utf8)); try? h.close()
+        guard let h = FileHandle(forWritingAtPath: file) else { return }
+        h.seekToEndOfFile(); h.write(Data(String(format: "%.3f app %@ %@\n", Date().timeIntervalSince1970, v, line).utf8)); try? h.close()
     }
 }
 private final class ComposerTextView: UITextView {
     var name = ""
+    override func becomeFirstResponder() -> Bool {
+        let keyboard = ConversationKeyboard.shared, was = keyboard.taking
+        keyboard.taking = true
+        defer { keyboard.taking = was }
+        let had = window != nil, became = super.becomeFirstResponder()
+        Diag.log("become \(name) window=\(had) \(became)")
+        return became
+    }
     override func didMoveToWindow() {
         super.didMoveToWindow()
         Diag.log("window \(name) \(window != nil)")
