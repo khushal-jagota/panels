@@ -118,7 +118,7 @@ struct AgentAskForm: View {
                         guard current() else { return }
                         Task { await decision.retry(api: store.client) }
                     }.buttonStyle(ReviewButtonStyle())
-                } else if !review && decision.saved {
+                } else if !review && decision.saved && !decision.settling {
                     Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
                 } else if let permission = decision.permission {
                     permissionView(permission)
