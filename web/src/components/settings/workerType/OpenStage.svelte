@@ -53,6 +53,12 @@
     if (!naming && !isNew) name = label;
   });
 
+  function startName(): void {
+    // The window got the focus back, and the person still types the same name.
+    if (naming) return;
+    from = stage?.label ?? "";
+    naming = true;
+  }
   function typeName(): void { onTypeName(name); }
 
   function leaveName(event: FocusEvent): void {
@@ -77,6 +83,11 @@
     if (event.key === "Escape") { event.preventDefault(); name = isNew ? "" : from; input?.blur(); }
   }
 
+  function leave(event: FocusEvent & { currentTarget: HTMLElement }): void {
+    // The window lost the focus, and the person still types here.
+    if (!event.currentTarget.contains(document.activeElement)) saves.stopTyping();
+  }
+
   /* The field can go before it loses the focus, for example when the person goes back. */
   onDestroy(() => {
     if (naming && isNew && name.trim()) onNamed(name.trim());
@@ -92,13 +103,13 @@
   const headEdit = $derived(addEdit?.state === "failed" ? addEdit : nameEdit);
 </script>
 
-<div data-open-stage={id} onfocusin={() => { saves.typing = id; }} onfocusout={() => saves.stopTyping()}>
+<div data-open-stage={id} onfocusin={() => { saves.typing = id; }} onfocusout={leave}>
   <div class="stage-head">
     {#if !stage}
       <h2 class="stage-name">Across the workflow</h2>
     {:else}
       <input class="stage-name" type="text" placeholder="Stage name" aria-label="Stage name" autocomplete="off" readonly={isGone} bind:value={name} bind:this={input}
-        onfocus={() => { from = stage?.label ?? ""; naming = true; }} oninput={typeName} onblur={leaveName} onkeydown={nameKey} />
+        onfocus={startName} oninput={typeName} onblur={leaveName} onkeydown={nameKey} />
       {#if stage.ownership_mode === "command"}<span class="stage-command-owner">Command</span>
       {:else if canChange}
         <ChoiceMenu label="Stage ownership" variant="ghost" caret={false} options={OWNERS} value={stage.ownership_mode === "worker" ? "worker" : "user"} onchange={(value) => saves.own(id, value)} />

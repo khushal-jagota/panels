@@ -41,7 +41,7 @@ On the page of a Worker type in Settings, each change saves by itself. The page 
 - If a choice changed there, the page shows the stored choice and says so.
 - If the stage was removed there, the typed text stays on the page until the person removes it.
 
-Text that did not save stays until the app reloads, also when the person leaves the page. When the window closes, the page sends the last edits in one request that can outlive it.
+Text that did not save stays until the app reloads, also when the person leaves the page. When the window closes, the page sends the last edits in one request that can outlive it. A request that is too large for that is not lost without a word: the browser asks before it closes. A save with no clear answer can be stored, so the page reads the stored record before it sends again.
 
 A type cannot take the name of a skill that already exists. Panels refuses the save and changes nothing. This protects the skills of other types, shared skills, and leftover skills. A skill is left over when its type is deleted or moves to a new skill name. To use the name of a leftover skill, delete that skill first, even if the type had that name before.
 

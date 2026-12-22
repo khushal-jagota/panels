@@ -3,7 +3,7 @@
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../../lib/compactLayout";
   import { move, type MotionValues } from "../../../lib/motion/engine";
   import { arrive, leave } from "../../../lib/motion/presence";
-  import { closeWorkflowSaves, leaveWorkflowSaves, openWorkflowSaves, reopenWorkflowSaves } from "../../../lib/settings/workerTypePages";
+  import { closeWorkflowSaves, leaveWorkflowSaves, mustAskBeforeClose, openWorkflowSaves, reopenWorkflowSaves } from "../../../lib/settings/workerTypePages";
   import { EVERY_STAGE, type StageField } from "../../../lib/settings/workflowEdits";
   import type { WorkerTypeRecord, WorkerTypeRecordStage } from "../../../lib/types";
   import OpenStage from "./OpenStage.svelte";
@@ -141,7 +141,7 @@
   const endEdit = () => { if (path.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); };
 </script>
 
-<svelte:window onpagehide={() => closeWorkflowSaves(saves, endEdit)} onpageshow={reopenWorkflowSaves} />
+<svelte:window onbeforeunload={(event) => { if (mustAskBeforeClose(saves, endEdit)) event.preventDefault(); }} onpagehide={() => closeWorkflowSaves(saves, endEdit)} onpageshow={reopenWorkflowSaves} />
 
 <div class="path" bind:this={path} data-worker-type-workflow>
   <StageRail {stages} {selected} {sideways} {typedName} removed={saves.removed} hasProblem={(id) => saves.hasProblem(id)}

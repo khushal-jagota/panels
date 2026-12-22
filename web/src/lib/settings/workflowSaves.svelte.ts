@@ -21,8 +21,6 @@ export type Edit = {
   change: WorkflowChange;
   state: EditState;
   error?: unknown;
-  /** Values that went out with no clear answer. The server can hold one of them. */
-  mayHold: unknown[];
   /** The person looks at the saved version, and can still save theirs. */
   showsSaved?: boolean;
   /** On a remove: the edits of the stage that did not save, for when the stage comes back. */
@@ -30,7 +28,9 @@ export type Edit = {
 };
 
 /** A choice that did not save, so the page shows the stored one. */
-export type ChoiceNote = { kind: "failed" } | { kind: "changed" } | { kind: "error"; error: unknown };
+export type ChoiceNote = { kind: "failed" } | { kind: "changed" }
+  /** The save got no answer, so the page does not know what the server holds. */
+  | { kind: "unknown" } | { kind: "error"; error: unknown };
 type KeptStage = { stage: WorkerTypeRecordStage; field: StageField | undefined; before: string };
 export type RemovedStage = KeptStage & { kept: Edit[]; wasSent: boolean };
 
@@ -41,7 +41,9 @@ export type WorkflowDoor = {
 
 const partKey = (change: Pick<WorkflowChange, "kind" | "stage">): string => `${change.kind}:${change.stage}`;
 const isCode = (error: unknown, ...codes: string[]): boolean => error instanceof PlannerFetchError && codes.includes(error.code);
-const gaveNoAnswer = (error: unknown): boolean => isCode(error, "timeout", "network", "bad_json");
+/** A server that failed can hold the save too, as after an answer that got lost. */
+const gaveNoAnswer = (error: unknown): boolean => isCode(error, "timeout", "network", "bad_json")
+  || (error instanceof PlannerFetchError && (error.status ?? 0) >= 500);
 
 export class WorkflowSaves {
   saved: WorkerTypeRecord = $state.raw(null!);
@@ -54,6 +56,11 @@ export class WorkflowSaves {
   typing: string | null = null;
   #door: WorkflowDoor;
   #running = false;
+  /** Records that went out with no clear answer. The server holds one of them, or can still store
+   *  one, until a later save has its answer. */
+  #unsure: readonly WorkerTypeRecord[] = [];
+  /** The page must read the stored record before it sends again. */
+  #mustRead = false;
 
   constructor(record: WorkerTypeRecord, door: WorkflowDoor) {
     this.saved = record;
@@ -68,6 +75,11 @@ export class WorkflowSaves {
 
   get idle(): boolean {
     return !this.#running && this.edits.length === 0;
+  }
+
+  /** A save is out, or waits for its turn. */
+  get busy(): boolean {
+    return this.#running;
   }
 
   editOf(kind: WorkflowChange["kind"], stage: string): Edit | undefined {
@@ -93,10 +105,10 @@ export class WorkflowSaves {
     const before = partOf(this.shown, change);
     if (older) this.#drop(older);
     const sending = this.edits.some((edit) => partKey(edit.change) === key);
-    if (!sending && !older?.mayHold.length && same(partOf(this.saved, change), change.value)) return;
+    if (!sending && !this.#mustRead && this.#isStored(change, this.saved)) return;
     const state: EditState = this.isGone(change.stage) ? "gone"
       : !same(from, before) || (older?.state === "changed" && !older.showsSaved) ? "changed" : "waiting";
-    this.edits = [...this.edits, { change, state, mayHold: older?.mayHold ?? [] }];
+    this.edits = [...this.edits, { change, state }];
     void this.#run();
   }
 
@@ -112,7 +124,7 @@ export class WorkflowSaves {
     this.notes.delete(change.stage);
     const shown = this.shown;
     if (applyChange(shown, change) === shown) return;
-    this.edits = [...this.edits, { change, state: "waiting", mayHold: [] }];
+    this.edits = [...this.edits, { change, state: "waiting" }];
     void this.#run();
   }
 
@@ -128,7 +140,7 @@ export class WorkflowSaves {
   }
 
   add(stage: WorkerTypeRecordStage, field: StageField, before: string): void {
-    this.edits = [...this.edits, { change: { kind: "add", stage: stage.id, added: stage, field, before }, state: "waiting", mayHold: [] }];
+    this.edits = [...this.edits, { change: { kind: "add", stage: stage.id, added: stage, field, before }, state: "waiting" }];
     void this.#run();
   }
 
@@ -151,7 +163,7 @@ export class WorkflowSaves {
     const field = shown.fields.find((item) => item.id === stage.gating_field);
     this.removed = { stage: left ?? stage, field, before, kept, wasSent: left !== undefined };
     if (!left) return;
-    this.edits = [...this.edits, { change: { kind: "remove", stage: id }, state: "waiting", mayHold: [], kept }];
+    this.edits = [...this.edits, { change: { kind: "remove", stage: id }, state: "waiting", kept }];
     void this.#run();
   }
 
@@ -164,8 +176,10 @@ export class WorkflowSaves {
     const sending = this.edits.find((edit) => edit.change.kind === "remove" && edit.change.stage === id && edit.state === "sending");
     if (sending) this.#put(sending, { kept: [] });
     if (waiting) this.#drop(waiting);
-    else if (removed.wasSent && removed.field)
-      this.edits = [...this.edits, { change: { kind: "add", stage: id, added: removed.stage, field: removed.field, before: removed.before }, state: "waiting", mayHold: [] }];
+    // An earlier remove with no answer can have taken the stage away.
+    const canBeAway = !waiting || this.#unsure.some((sent) => !stageOf(sent, id));
+    if (canBeAway && removed.wasSent && removed.field)
+      this.edits = [...this.edits, { change: { kind: "add", stage: id, added: removed.stage, field: removed.field, before: removed.before }, state: "waiting" }];
     this.edits = [...this.edits, ...removed.kept];
     void this.#run();
   }
@@ -238,10 +252,20 @@ export class WorkflowSaves {
   }
 
   async #send(waiting: Edit): Promise<void> {
+    if (this.#mustRead) {
+      let stored: WorkerTypeRecord;
+      try { stored = await this.#read(); } catch (error) { this.#fail(waiting, error, { kind: "failed" }); return; }
+      this.#adopt(stored);
+      return;
+    }
     const from = this.saved;
     const record = applyChange(from, waiting.change);
-    if (this.#isStored(waiting, from)) { this.#drop(waiting); return; }
+    if (this.#isStored(waiting.change, from)) { this.#drop(waiting); return; }
     const edit = this.#put(waiting, { state: "sending" });
+    const leaves = waiting.change.kind === "remove" ? stageOf(from, waiting.change.stage) : undefined;
+    // Undo brings back what this save takes away, and the stage can be newer than when the person removed it.
+    if (leaves && this.removed?.stage.id === leaves.id)
+      this.removed = { ...this.removed, stage: leaves, field: from.fields.find((field) => field.id === leaves.gating_field) };
     let answer: WorkerTypeRecord;
     try {
       answer = await this.#door.save(record, from);
@@ -250,6 +274,7 @@ export class WorkflowSaves {
       return;
     }
     this.saved = answer;
+    this.#unsure = [];
     this.#drop(edit);
     // The connection is back, so text that got no answer goes out again by itself.
     this.edits = this.edits.map((item) => (item.state === "failed" && gaveNoAnswer(item.error) ? { ...item, state: "waiting" as const } : item));
@@ -258,30 +283,32 @@ export class WorkflowSaves {
   async #afterFailure(edit: Edit, error: unknown, from: WorkerTypeRecord, record: WorkerTypeRecord): Promise<void> {
     const refused = isCode(error, "revision_conflict");
     const saidSaved = isCode(error, "skill_save_incomplete");
-    let current = edit;
-    if (!refused) {
-      // The server can hold what went out, and the edits that wait must not take it for somebody else's.
-      this.edits = this.edits.map((item) => ({ ...item, mayHold: [...item.mayHold, partOf(record, item.change)] }));
-      current = this.edits.find((item) => item.change === edit.change) ?? edit;
+    const isUnclear = saidSaved || gaveNoAnswer(error);
+    if (isUnclear) {
+      this.#unsure = [...this.#unsure, record];
+      this.#mustRead = true;
     }
-    if (refused || saidSaved || gaveNoAnswer(error)) {
-      let stored: WorkerTypeRecord | null = null;
-      try { stored = await this.#door.read(); } catch { /* The failure of the save says enough. */ }
-      if (stored) {
-        this.#put(current, { state: "waiting" });
-        this.#adopt(stored);
-        const left = this.edits.find((item) => item.change === edit.change);
-        if (saidSaved) this.notes.set(edit.change.stage, { kind: "error", error });
-        if (!left || this.#hasNewer(left) || left.state !== "waiting") return;
-        // The record is new, so the edit goes out again on it. Without that, the same refusal would repeat.
-        if (refused && !same(stored, from)) return;
-        current = left;
-      }
-    }
-    this.#fail(current, error);
+    if (!refused && !isUnclear) { this.#fail(edit, error, { kind: "failed" }); return; }
+    let stored: WorkerTypeRecord;
+    try { stored = await this.#read(); } catch { this.#fail(edit, error, { kind: refused ? "failed" : "unknown" }); return; }
+    this.#put(edit, { state: "waiting" });
+    this.#adopt(stored);
+    if (saidSaved) this.notes.set(edit.change.stage, { kind: "error", error });
+    const left = this.edits.find((item) => item.change === edit.change);
+    if (!left || this.#hasNewer(left) || left.state !== "waiting") return;
+    if (applyChange(stored, left.change) === stored) { this.#drop(left); return; }
+    // The record is new, so the edit goes out again on it. Without that, the same refusal would repeat.
+    if (refused && !same(stored, from)) return;
+    this.#fail(left, error, { kind: "failed" });
   }
 
-  #fail(edit: Edit, error: unknown): void {
+  async #read(): Promise<WorkerTypeRecord> {
+    const stored = await this.#door.read();
+    this.#mustRead = false;
+    return stored;
+  }
+
+  #fail(edit: Edit, error: unknown, note: ChoiceNote): void {
     const { change } = edit;
     const removal = this.edits.find((item) => item.change.kind === "remove" && item.change.stage === change.stage);
     if (removal && removal.change !== change && change.kind !== "move") {
@@ -297,7 +324,7 @@ export class WorkflowSaves {
     if (this.#hasNewer(edit)) return;
     // Long text and a new stage stay on the page with Try again. A choice and a new name go back.
     if (change.kind === "text" || change.kind === "questions" || change.kind === "add") this.#put(edit, { state: "failed", error });
-    else this.#giveBack(edit, { kind: "failed" });
+    else this.#giveBack(edit, note);
   }
 
   /** A newer edit of the same text takes the place of this one. */
@@ -305,16 +332,15 @@ export class WorkflowSaves {
     const { change } = edit;
     const isSame = (item: Edit) => item.change !== change && partKey(item.change) === partKey(change);
     if (!isTyped(change) || !this.edits.some(isSame)) return false;
-    this.edits = this.edits.filter((item) => item.change !== change)
-      .map((item) => (isSame(item) ? { ...item, mayHold: [...edit.mayHold, ...item.mayHold] } : item));
+    this.#drop(edit);
     return true;
   }
 
-  /** The record holds the edit already. After a save with no answer, a record that holds only the
-   *  old value can still change, so an edit back to that value goes out too. */
-  #isStored({ change, mayHold }: Edit, record: WorkerTypeRecord): boolean {
-    return applyChange(record, change) === record
-      && (!mayHold.length || !isTyped(change) || mayHold.some((value) => same(value, partOf(record, change))));
+  /** The record holds the edit already. A record with no clear answer can still replace it, so an
+   *  edit that such a record does not hold goes out too. */
+  #isStored(change: WorkflowChange, record: WorkerTypeRecord): boolean {
+    return [record, ...this.#unsure].every((held) => partOf(held, change) !== undefined && applyChange(held, change) === held
+      || change.kind === "remove" && !stageOf(held, change.stage));
   }
 
   /** The page shows the stored choice again, and says so. */
@@ -322,19 +348,25 @@ export class WorkflowSaves {
     this.#drop(edit);
     const { kind, stage } = edit.change;
     if (kind === "remove") {
-      this.edits = [...this.edits, ...(edit.kept ?? [])];
-      if (this.removed?.stage.id === stage) this.removed = null;
+      const again = this.removed?.stage.id === stage ? this.removed : null;
+      this.edits = [...this.edits, ...(again?.kept ?? edit.kept ?? [])];
+      if (again) this.removed = null;
+      // Undo already brings the stage back, and the person asked for that.
+      if (this.#isComing(stage)) return;
     }
     this.notes.set(stage, note);
+  }
+
+  /** A stage that this page puts there: a new one, or one that Undo brings back. */
+  #isComing(id: string): boolean {
+    return this.edits.findLast(({ change }) => change.stage === id && (change.kind === "add" || change.kind === "remove"))?.change.kind === "add";
   }
 
   /** Takes a record that this page did not write, and compares the part of each edit with it. */
   #adopt(record: WorkerTypeRecord): void {
     const was = this.saved;
     const shown = this.shown;
-    /** A stage that this page puts there: a new one, or one that Undo brings back. */
-    const isComing = (id: string) => this.edits.some((edit) => edit.change.kind === "add" && edit.change.stage === id);
-    const lost = shown.stages.filter((stage) => !stageOf(record, stage.id) && stageOf(was, stage.id) && !isComing(stage.id)
+    const lost = shown.stages.filter((stage) => !stageOf(record, stage.id) && stageOf(was, stage.id) && !this.#isComing(stage.id)
       && (this.typing === stage.id || this.edits.some((edit) => edit.change.stage === stage.id && isTyped(edit.change))));
     this.gone = [
       ...this.gone.filter((item) => !stageOf(record, item.stage.id)),
@@ -350,19 +382,20 @@ export class WorkflowSaves {
     for (let edit = this.edits[0]; edit; edit = this.edits.find((item) => !seen.has(item.change))!) {
       const { change } = edit;
       seen.add(change);
-      const isGone = this.isGone(change.stage);
-      const isMissing = change.kind !== "remove" && change.kind !== "add" && change.stage !== EVERY_STAGE && !stageOf(record, change.stage);
-      if (isMissing && isComing(change.stage)) continue;
-      if (!isMissing && !edit.showsSaved && this.#isStored(edit, record)) { this.#drop(edit); continue; }
-      if (isGone) {
-        if (isTyped(change)) this.#put(edit, { state: "gone" });
+      // Undo came after this remove. The remove must not go out again, because Undo can be lost behind it.
+      if (change.kind === "remove" && (this.#isComing(change.stage) || !stageOf(record, change.stage))) { this.#drop(edit); continue; }
+      // The edits before a waiting one can still change its part, so #send decides whether it is stored.
+      const isDone = applyChange(record, change) === record;
+      if (change.kind === "add") { if (isDone && edit.state !== "waiting") this.#drop(edit); continue; }
+      if (change.kind !== "remove" && change.stage !== EVERY_STAGE && !stageOf(record, change.stage)) {
+        if (this.#isComing(change.stage)) continue;
+        if (this.isGone(change.stage) && isTyped(change)) this.#put(edit, { state: "gone", showsSaved: false });
         else this.#drop(edit);
         continue;
       }
-      if (isMissing) { this.#drop(edit); continue; }
-      if (change.kind === "add") continue;
+      if (isDone) { if (edit.state !== "waiting") this.#drop(edit); continue; }
       const now = partOf(record, change);
-      if (same(now, partOf(was, change)) || edit.mayHold.some((value) => same(value, now))) continue;
+      if (same(now, partOf(was, change)) || this.#unsure.some((sent) => same(partOf(sent, change), now))) continue;
       if (isTyped(change)) this.#put(edit, { state: "changed" });
       else this.#giveBack(edit, { kind: "changed" });
     }

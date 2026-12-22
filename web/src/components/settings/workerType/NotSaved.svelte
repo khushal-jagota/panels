@@ -31,6 +31,7 @@
     if (edit?.state === "gone") return { text: "Not saved · This stage was removed.", actions: [] };
     if (note?.kind === "changed") return { text: "Not saved · This changed somewhere else.", actions: [] };
     if (note?.kind === "failed") return { text: "Could not save. Regular Staff did not change the stages.", actions: [] };
+    if (note?.kind === "unknown") return { text: "The server did not answer. The change can still be saved.", actions: [] };
     if (note) return { text: errorMessage(note.error), actions: [] };
     return null;
   });

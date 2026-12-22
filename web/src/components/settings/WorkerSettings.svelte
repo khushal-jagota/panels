@@ -50,6 +50,8 @@
   }));
   let manifestsByType = $derived(new Map((manifests.data?.worker_types ?? []).map((item) => [item.worker_type, item])));
   let workerDetail = $derived(detail !== null && worker.data?.settings.worker_type === detail ? worker.data : undefined);
+  // The page must read this from its first draw. A query tells only of the values that somebody read,
+  // so stages that arrive before the settings would stay unseen.
   let workflow = $derived(detail !== null && record.data?.worker_type === detail ? record.data : undefined);
   let name = $derived.by(() => {
     if (detail === null) return "Worker types";
@@ -103,8 +105,8 @@
     </SettingsRead>
   {:else}
     {#key detail}
-      <SettingsRead error={worker.error ?? record.error} hasData={Boolean(workerDetail && workflow)} onRetry={() => Promise.all([worker.refetch(), record.refetch()])} loadingText="Loading Worker type…" {skeleton}>
-        {#if workerDetail && workflow}
+      <SettingsRead error={worker.error ?? record.error} hasData={Boolean(workflow && workerDetail)} onRetry={() => Promise.all([worker.refetch(), record.refetch()])} loadingText="Loading Worker type…" {skeleton}>
+        {#if workflow && workerDetail}
           {@const settings = workerDetail.settings}
           {@const skill = settings.candidate_specialist_skill || settings.specialist_skill}
           <WorkerTypeWorkflow record={workflow} />
