@@ -507,7 +507,7 @@ private struct ConversationSurface: View {
                     }
             }
             if readOnly {
-                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.control)
+                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
             } else if case .manager(let id) = owner, let archivedAt {
                 ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)
@@ -559,7 +559,7 @@ private struct ConversationSurface: View {
                         .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
                         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: model.hasUnread)
                     }
-                    .font(ConversationTypography.control)
+                    .font(ConversationTypography.body)
                     .frame(minHeight: ConversationLayout.lineHeight)
                     .padding(.horizontal, AgentPageLayout.gutter)
                     .padding(.top, ConversationLayout.lineTopPadding).padding(.bottom, ConversationLayout.lineBottomPadding)
@@ -673,7 +673,7 @@ private struct ConversationControls: View {
     private var editorLines: CGFloat {
         guard isPage, keyboardUp, request != nil else { return 5 }
         let rows = CGFloat(min(2, model.waitingPrompts.count))
-        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 29)
+        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28)
         return max(1, min(5, 1 + floor((space - 230) / 38)))
     }
 
@@ -848,7 +848,7 @@ private struct ConversationLatestButton: View {
                         Text("Latest")
                         Self.arrow
                     }
-                    .font(ConversationTypography.control)
+                    .font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.text)
                     .padding(.horizontal, 14).frame(height: 44)
                     .background(PanelsTheme.raised, in: Capsule())
@@ -1027,7 +1027,7 @@ struct ConversationThread: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, model.lens == .focus ? PanelsTheme.Focus.threadInset : 20)
-        .font(ConversationTypography.control)
+        .font(ConversationTypography.body)
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
         // Every row that opens is a button in the thread. Each tells the thread before it acts.
@@ -1378,7 +1378,7 @@ extension ConversationThread {
                 .accessibilityIdentifier("conversation.message-menu")
             }
         }
-        .panelsScaledFont(size: model.lens == .focus ? PanelsTheme.Item.captionSize : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
         .padding(.top, model.lens == .focus ? 6 : 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")

@@ -18,7 +18,7 @@ extension PanelsTheme {
         static let bubbleInset: CGFloat = 13
         /// Measured before a reply is drawn, so both read these.
         static let lineSpacing: CGFloat = 2
-        static let paragraphGap: CGFloat = 10
+        static let paragraphGap: CGFloat = 8
         // Aim for about one screen of prose per selectable view at the default size.
         static let proseLength = 360
         static let width: CGFloat = 0.76
@@ -88,12 +88,11 @@ extension PanelsTheme {
         /// --cv-type-control, --cv-type-caption, --cv-type-meta, --cv-type-output.
         static let labelSize = TypeScale.smallestSize
         static let captionSize = TypeScale.smallestSize
-        static let metaSize = TypeScale.secondarySize
+        static let metaSize = TypeScale.smallestSize
         static let outputSize = TypeScale.smallestSize
-        /// A message's headings, code and tables, beside its reading size.
-        static let headingSize: CGFloat = 20
-        static let codeSize: CGFloat = 14
-        static let tableSize: CGFloat = 14.5
+        /// Code in a message and a proposal, and tables in Focus.
+        static let codeSize = TypeScale.smallestSize
+        static let tableSize = TypeScale.smallestSize
         static let rowHeight: CGFloat = 32
         static let nestedRowHeight: CGFloat = 28
         static let slot: CGFloat = 16
@@ -105,9 +104,8 @@ extension PanelsTheme {
     enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let xxl: CGFloat = 32; static let hero: CGFloat = 48 }
     enum Radius { static let sm: CGFloat = 4; static let md: CGFloat = 8; static let lg: CGFloat = 12 }
     enum TypeScale {
-        /// 17 to read, 14 for what stands beside it, 13 for the smallest labels (`small`).
-        static let readingSize: CGFloat = 17
-        static let secondarySize: CGFloat = 14
+        /// 15 to read a chat or a proposal, 13 for what stands beside it (`small`).
+        static let readingSize: CGFloat = 15
         static let smallestSize: CGFloat = 13
         static let caption = Font.caption2
         static let small = Font.footnote
