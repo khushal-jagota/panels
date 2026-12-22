@@ -346,6 +346,13 @@ export function joined_machine_job(options: {
 
 // --- Files -----------------------------------------------------------------------------------
 
+/** What names the start files of one home. One account can hold several homes. */
+export interface StartedHome {
+  readonly system: ServiceSystem;
+  readonly account_home: string;
+  readonly root: string;
+  readonly service: string;
+}
 export interface HomeStartFile {
   readonly path: string;
   /** The file is in the home's own folder and starts nothing before its login link exists. */
@@ -373,12 +380,7 @@ export const home_service_names = (service: string) =>
  * home and no database. The temporary job of a machine update is not here: its name comes from
  * the update request, and only a home that already ran can have one.
  */
-export function home_start_files(home: {
-  readonly system: ServiceSystem;
-  readonly account_home: string;
-  readonly root: string;
-  readonly service: string;
-}): HomeStartFile[] {
+export function home_start_files(home: StartedHome): HomeStartFile[] {
   const { system, account_home, root, service } = home;
   const outside = { inside_home: false, update_job: false },
     inside = { inside_home: true, update_job: false };

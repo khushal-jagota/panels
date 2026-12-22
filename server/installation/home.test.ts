@@ -748,6 +748,18 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     prepare_machine: async (_app, runtime) => mkdirSync(runtime),
   };
   const again = { ...request, remove_unfinished: true };
+  const mac: HomeInstallDependencies = { ...deps, system: 'darwin', architecture: 'arm64' };
+  const start_files = (system: 'linux' | 'darwin') =>
+    home_start_files({
+      system,
+      account_home: f.account,
+      root: request.root,
+      service: request.service,
+    });
+  const write = (path: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'start file');
+  };
   const listed = (root: string) => readdirSync(root, { recursive: true }).map(String).sort();
   try {
     // The power goes during the longest step, so no rollback runs: keep a copy of what is on disk.
@@ -777,11 +789,12 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       change: (root: string) => void,
       message: RegExp,
       submitted: HomeInstallSubmission = again,
+      host = deps,
     ) => {
       restore();
       change(request.root);
       const before = listed(request.root);
-      await assert.rejects(install_home(submitted, deps), message);
+      await assert.rejects(install_home(submitted, host), message);
       assert.deepEqual(listed(request.root), before);
     };
     const file = (path: string) => (root: string) => {
@@ -808,6 +821,7 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       'data/files/upload.png',
       'workspaces/project/file',
       'machine/data/conversation',
+      'agents/another.plist',
       'notes.txt',
     ])
       await refused(file(path), /unfinished setup holds work, so the app did not remove it/);
@@ -815,6 +829,14 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       rmSync(join(root, 'data/planner.db'));
       mkdirSync(join(root, 'data/planner.db'));
     }, /unfinished setup holds work/);
+    // Any start file outside the folder names a home that can have started.
+    for (const host of [deps, mac])
+      for (const { path, inside_home } of start_files(host.system)) {
+        if (inside_home) continue;
+        write(path);
+        await refused(() => {}, /has a start file/, again, host);
+        rmSync(path);
+      }
     // A link in place of the folder is not followed.
     restore();
     const elsewhere = join(f.base, 'elsewhere');
@@ -825,6 +847,9 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     rmSync(request.root);
 
     restore();
+    // The job files inside the folder start nothing, and they go away with it.
+    for (const { path, inside_home, update_job } of start_files('darwin'))
+      if (inside_home && !update_job) write(path);
     const on_disk: unknown[] = [];
     disk.forced = () =>
       on_disk.push({
@@ -832,8 +857,9 @@ test('setup after a power loss removes only an untouched unfinished folder that 
         machine: existsSync(join(request.root, 'machine/runtime')),
         starts: readdirSync(f.account).includes('home.plist'), // the link has no target here
       });
-    assert.equal(await install_home(again, deps), `http://127.0.0.1:${request.port}`);
+    assert.equal(await install_home(again, mac), `http://127.0.0.1:${request.port}`);
     disk.forced = () => {};
+    assert(!existsSync(join(request.root, 'agents')));
     assert.deepEqual(on_disk, [
       { mark: true, machine: true, starts: false },
       { mark: false, machine: true, starts: true },
