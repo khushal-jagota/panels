@@ -69,7 +69,7 @@ describe("the motion module", () => {
 
   // A leaving dialog's buttons and Escape must not act again, or an update or a server move runs
   // twice.
-  it("takes no input while a dialog leaves, and takes it again when the dialog turns back", () => {
+  it("takes no input while a dialog leaves, and takes it again when the dialog turns back", async () => {
     vi.stubGlobal("document", { timeline: { currentTime: 0 } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
     const dialog = Object.assign(new EventTarget(), {
@@ -92,6 +92,15 @@ describe("the motion module", () => {
     expect(dialog.inert).toBe(false);
     escape();
     expect(cancels).toHaveLength(1);
+
+    // A hidden window draws no frame, so the browser never ends the dialog's animation there.
+    const timers: (() => void)[] = [];
+    vi.stubGlobal("setTimeout", (callback: () => void) => timers.push(callback));
+    vi.stubGlobal("document", { hidden: true, timeline: { currentTime: 0 } });
+    void closeDialog(dialog);
+    for (const callback of timers) callback();
+    for (let k = 0; k < 5; k += 1) await null;
+    expect(dialog.open).toBe(false);
   });
 
   // A card's rows can arrive after it opens, and a fold that measured only once stopped at the
