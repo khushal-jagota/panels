@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import type {
@@ -88,6 +89,29 @@ export class ConversationMessageFiles implements MessageFilesContract {
       absolute_path: target,
       byte_count: contents.byteLength,
     };
+  }
+
+  /** A message that moves keeps the names of its files. A file that is gone stays gone. */
+  async copy(from: string, to: string, stored_file_ids: readonly string[]): Promise<void> {
+    const folder = join(this.#root, to);
+    for (const stored_file_id of stored_file_ids) {
+      let source: string;
+      try {
+        source = this.path_of(from, stored_file_id);
+      } catch (error) {
+        console.warn('A moved message names a file that is gone', stored_file_id, error);
+        continue;
+      }
+      await mkdir(folder, { recursive: true });
+      const temporary = join(folder, '.' + randomUUID().replaceAll('-', ''));
+      const media_type = await this.media_type_of(from, stored_file_id);
+      if (media_type !== null) {
+        await writeFile(temporary, media_type, 'utf8');
+        await rename(temporary, join(folder, stored_file_id + MEDIA_TYPE_SUFFIX));
+      }
+      await copyFile(source, temporary, constants.COPYFILE_FICLONE);
+      await rename(temporary, join(folder, stored_file_id));
+    }
   }
 
   async read(conversation_id: string, stored_file_id: string): Promise<Uint8Array> {

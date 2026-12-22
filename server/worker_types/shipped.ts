@@ -3,9 +3,9 @@ import type { TransactionSql } from '../core/database/contracts.ts';
 import { definition_from_json, definition_to_json } from './store.ts';
 import { packaged_skill_names, seed_packaged_skill } from '../skills/data.ts';
 import { convert_existing_skill } from './guidance.ts';
+import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { DEFAULT_LAUNCH } from '../drivers/built_in.ts';
 export const SHIPPED_WORKER_TYPES_FILE = new URL('./shipped_worker_types.json', import.meta.url);
-export const CHIEF_EMPLOYEE_ID = 'chief_of_staff';
 export const CHIEF_LABEL = 'The Boss';
 export function shipped_worker_types(): unknown[] {
   return JSON.parse(readFileSync(SHIPPED_WORKER_TYPES_FILE, 'utf8')) as unknown[];
@@ -36,7 +36,7 @@ export function seed_chief_settings(tx: TransactionSql): void {
   tx.run(
     'INSERT INTO chief_settings (employee_id, label, employee_backend, employee_launch_model, employee_launch_reasoning_effort) VALUES (?, ?, ?, ?, ?)',
     [
-      CHIEF_EMPLOYEE_ID,
+      CHIEF_SETTINGS_KEY,
       CHIEF_LABEL,
       DEFAULT_LAUNCH.employee_backend,
       DEFAULT_LAUNCH.employee_launch_model,

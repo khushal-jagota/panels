@@ -7,6 +7,8 @@ import { create, fixture, fixture_path, read } from '../tests/ticket_fixture.ts'
 import { render_new_skill } from '../skills/logic.ts';
 import { definition_from_json, write_definition } from '../worker_types/store.ts';
 import { routes as manager_routes } from '../managers/routes.ts';
+import { routes as machine_routes } from '../machines/routes.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { routes } from './routes.ts';
 import { routes as editor_routes } from '../proposal_editor/routes.ts';
 import { keep_proposal_message } from '../proposal_editor/messages.ts';
@@ -23,7 +25,7 @@ test('preset saves keep independent model and workflow edits and reject competin
   });
   const app = await createApp(config, {
     database,
-    areas: [routes, manager_routes, editor_routes].map((area) => ({
+    areas: [routes, manager_routes, machine_routes, editor_routes].map((area) => ({
       prefix: '/api',
       routes: area,
     })),
@@ -48,7 +50,10 @@ test('preset saves keep independent model and workflow edits and reject competin
       ),
     });
 
-    expect((await pick({ ...next, edited_from: defaults })).statusCode).toBe(200);
+    // The second send repeats a save whose answer was lost.
+    for (const _ of [1, 2])
+      expect((await pick({ ...next, edited_from: defaults })).statusCode).toBe(200);
+    await save({ ...edit(0, 'First tab edit'), edited_from: opened });
     const first = await save({ ...edit(0, 'First tab edit'), edited_from: opened });
     expect(first.json()).toEqual({
       ...edit(0, 'First tab edit'),
@@ -75,7 +80,7 @@ test('preset saves keep independent model and workflow edits and reject competin
     ).toBe(200);
     expect((await app.inject({ url })).json().stages[0].review_questions).toEqual([question]);
     expect(read(database, ticket.id).workflow.stages[0]).not.toHaveProperty('review_questions');
-    // Skills and the models of the Chief and new Managers follow the same rule. An agent or a
+    // Skills, machines and the models of the Chief and new Managers follow the same rule. An agent or a
     // command sends no `edited_from`, and its save must still work.
     database.write((tx) =>
       tx.run('INSERT INTO manager_launch_defaults VALUES (1,?,?,?)', [
@@ -84,6 +89,8 @@ test('preset saves keep independent model and workflow edits and reject competin
         defaults.employee_launch_reasoning_effort,
       ]),
     );
+    const machine_id = database.read(home_machine_id);
+    const machine = `/api/machines/${machine_id}`;
     const model = (name: string) => ({ ...defaults, employee_launch_model: name });
     for (const [method, target, thing, detail, make] of [
       [
@@ -100,6 +107,7 @@ test('preset saves keep independent model and workflow edits and reject competin
         { skill_name: 'panels-manager', field: 'description' },
         (text: string) => ({ description: text }),
       ],
+      ['PATCH', machine, 'machine', { machine_id, field: 'name' }, (name: string) => ({ name })],
       ['PUT', '/api/workers/chief-of-staff/launch-defaults', 'model choice', {}, model],
       ['PUT', '/api/managers/launch-defaults', 'model choice', {}, model],
     ] as const) {
@@ -123,6 +131,14 @@ test('preset saves keep independent model and workflow edits and reject competin
       // The save from the current version works only if the refused save changed nothing.
       expect((await send({ ...make('next'), edited_from: make('newer') })).statusCode).toBe(200);
     }
+    // An old color does not stop a new name, and the name stays.
+    for (const payload of [
+      { color: 'sand', edited_from: { color: 'jade' } },
+      { name: 'Renamed', edited_from: { name: 'next' } },
+    ])
+      expect((await app.inject({ method: 'PATCH', url: machine, payload })).json()).toMatchObject({
+        color: 'sand',
+      });
     // A save of the description adds the outer blank lines to the body. That is not another edit.
     const source_text = '---\nname: panels-manager\ndescription: Old\n---\nBody';
     const skills = [{ name: 'panels-manager', source_text }];

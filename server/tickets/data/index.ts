@@ -1,3 +1,4 @@
+import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
 import { randomUUID } from 'node:crypto';
 import { revoke_agents } from '../../executor/data/agent_revocation.ts';
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
@@ -1444,6 +1445,7 @@ export function delete_ticket_records(
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
   // A Worker that did not stop yet can do nothing more in Panels.
   revoke_agents(tx, { kind: 'ticket', id, conversation_id: t.conversation_id }, o.now);
+  end_messages_without_conversation(tx, { kind: 'ticket', id }, 'refused');
   tx.run('DELETE FROM tickets WHERE id=?', [id]);
   forget_notification_subject(tx, 'ticket', id);
   return {

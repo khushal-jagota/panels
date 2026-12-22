@@ -3,7 +3,7 @@ import { ConversationStartRequest, PromptDeliveryRefused } from '../conversation
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { AutomaticStartAdmission } from '../conversation/start_admission/index.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { manager_agent_key } from '../managers/data.ts';
+import { manager_agent_key } from '../managers/supervisors.ts';
 import { message_content_text, text_message_content } from '../conversation/message_content.ts';
 import { TestClock } from '../core/clock.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';

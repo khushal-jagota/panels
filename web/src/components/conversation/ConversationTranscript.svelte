@@ -15,6 +15,7 @@
   import TranscriptStatusRow from "./TranscriptStatusRow.svelte";
   import SystemLine from "./SystemLine.svelte";
   import TicketCreatedRow from "./TicketCreatedRow.svelte";
+  import PackageDraftRow from "../packages/PackageDraftRow.svelte";
   import ProposalRow from "./ProposalRow.svelte";
   import ConversationItem from "./items/ConversationItem.svelte";
   import AskItem from "./items/AskItem.svelte";
@@ -152,6 +153,8 @@
       <ConversationItem icon="model" label="Model" note={text} copyText={() => text} data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketCreatedRow ticketId={item.row.ticketId} title={item.row.title} />
+    {:else if item.row.kind === "package_drafted"}
+      <PackageDraftRow managerId={item.row.managerId} title={item.row.title} />
     {:else if item.row.kind === "proposal_filed" || item.row.kind === "proposal_decided"}
       <ProposalRow ticketId={item.row.ticketId} ticketTitle={item.row.ticketTitle} fieldLabel={item.row.fieldLabel}
         decision={item.row.kind === "proposal_decided" ? item.row.decision : null} />

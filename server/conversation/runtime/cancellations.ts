@@ -2,6 +2,7 @@ import { SystemNoticeEventPayload } from '../events.ts';
 import type { BackendChild, CancellationResult, TurnToken } from '../backends/contracts.ts';
 import {
   finish_cancellation,
+  last_stop,
   record_cancellation,
   write_cancellation as write_cancellation_row,
   write_cancellation_outcome,
@@ -225,24 +226,7 @@ export function restore_cancellation(
   state: ConversationState,
 ): void {
   const id = state.record.conversation_id;
-  const previous = host.options.store.start_admission_database.read((sql) =>
-    sql.get<{
-      id: string;
-      turn_number: number;
-      child_id: string;
-      executor_incarnation: string | null;
-      outcome: CancellationOutcome | null;
-    }>(
-      `SELECT c.id,c.turn_number,c.child_id,c.executor_incarnation,c.outcome
-      FROM conversation_turn_cancellations c JOIN conversation_lifecycle_facts f
-      ON f.conversation_id=c.conversation_id AND f.provider_identity=c.id AND f.operation='cancel'
-      WHERE c.conversation_id=? AND c.operation='cancel' AND NOT EXISTS (
-        SELECT 1 FROM conversation_lifecycle_facts p WHERE p.conversation_id=c.conversation_id
-        AND p.operation='prompt' AND p.status='started' AND p.turn_number>c.turn_number)
-      ORDER BY c.turn_number DESC LIMIT 1`,
-      [id],
-    ),
-  );
+  const previous = host.options.store.start_admission_database.read((sql) => last_stop(sql, id));
   if (!previous) return;
   if (previous.outcome === 'succeeded') return;
   if (previous.outcome === 'failed') {

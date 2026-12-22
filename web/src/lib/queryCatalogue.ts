@@ -25,6 +25,7 @@ import type {
   WorkersResponse
 } from "./types";
 
+const FIRST_TASK_POLL_MS = 2_000;
 const PROPOSAL_MESSAGE_POLL_MS = 5_000;
 type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
 
@@ -181,6 +182,17 @@ export const queries = {
   supportedWorkerTypeManifests: () => versionedJsonQuery<WorkerTypesResponse>(["worker-types", "supported"], "/api/worker-types?supported=true"),
   workerTypeRecord: (workerType: string) =>
     jsonQuery<import("./types").WorkerTypeRecord>(["worker-type-record", workerType], `/api/worker-types/${encodeURIComponent(workerType)}`),
+  // The list of other people comes from the internet, so it does not follow each change here.
+  packages: () => ({
+    ...jsonQuery<import("../../../server/packages/contracts").PackageListResponse>(["packages", "list"], "/api/packages"),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnMount: "always" as const, retry: false
+  }),
+  package: (id: string) => ({
+    ...jsonQuery<import("../../../server/packages/contracts").PackageResponse>(["packages", "one", id], `/api/packages/${encodeURIComponent(id)}`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnMount: "always" as const, retry: false
+  }),
+  managerPackage: (managerId: string) =>
+    versionedJsonQuery<import("../../../server/packages/contracts").ManagerPackageResponse>(["manager", managerId, "package"], `/api/managers/${encodeURIComponent(managerId)}/package`),
   // The end of a turn of The Boss is an event of a conversation, and it announces no change. So a
   // message that still waits is asked about again.
   proposalMessages: (workerType: string) => ({
@@ -211,6 +223,11 @@ export const queries = {
   homeSetup: () => queryOptions({
     queryKey: ["home-setup"], queryFn: () => fetchJson<import("../../../server/home_setup/contracts").HomeSetup>("/api/home-setup"),
     staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
+  }),
+  firstTask: () => queryOptions({
+    queryKey: ["first-task"], queryFn: () => fetchJson<{ first_task: import("../../../server/home_setup/contracts").FirstTask | null }>("/api/home-setup/first-task"),
+    refetchInterval: query => query.state.data?.first_task ? FIRST_TASK_POLL_MS : false,
+    retry: false, meta: { followsChangeStream: false }
   }),
   dangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")

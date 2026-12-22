@@ -1,0 +1,137 @@
+import type { AreaServices } from '../core/authority/register.ts';
+import { CHIEF, OWNER } from '../core/contracts.ts';
+import type { ReadSql } from '../core/database/contracts.ts';
+import {
+  PromptDeliveryRefusalReason,
+  PromptDeliveryRefused,
+  require_conversation_backend_key,
+} from '../conversation/contracts.ts';
+import { stored_catalog } from '../conversation/backend_state.ts';
+import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
+import { home_machine_id } from '../machines/home.ts';
+import { send_message } from '../message_delivery/service.ts';
+import { packages_here } from '../packages/data.ts';
+import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
+import type { FirstTask } from './contracts.ts';
+import {
+  hold_first_task,
+  read_note,
+  remove_home_setup,
+  type HeldTask,
+  type SetupNote,
+} from './data.ts';
+import { agent_is_ready } from './ready_agent.ts';
+
+const TRY_AGAIN_MS = 30_000;
+
+/** Holds the first task until the agent of The Boss can answer and Coding has its code, and sends it once. */
+export class FirstTaskSender {
+  private readonly services: AreaServices;
+  private note: SetupNote | null;
+  private sending = false;
+  private not_before = 0;
+  constructor(services: AreaServices) {
+    this.services = services;
+    this.note = read_note(services.config.db_path);
+  }
+  read(): FirstTask | null {
+    const note = read_note(this.services.config.db_path);
+    if (!note || note.unfinished_step) return null;
+    return this.services.database.read((sql) => ({
+      text: note.first_task?.text ?? null,
+      waits_for: waits_for(sql),
+      agent: boss_agent(sql),
+      any_agent_is_ready: BUILT_IN_DRIVERS.some(({ driver_kind }) => is_ready(sql, driver_kind)),
+    }));
+  }
+  begin(): void {
+    this.not_before = 0;
+    this.note = read_note(this.services.config.db_path);
+    this.wake();
+  }
+  /** Each change of the home can be the one that the task waits for. */
+  wake(): void {
+    if (!this.note || this.sending || Date.now() < this.not_before) return;
+    this.sending = true;
+    void this.settle()
+      .catch((error: unknown) => {
+        this.not_before = Date.now() + TRY_AGAIN_MS;
+        console.error('the first task was not sent', error);
+      })
+      .finally(() => {
+        this.sending = false;
+      });
+  }
+  private async settle(): Promise<void> {
+    const { database, clock, config, conversationSystem } = this.services;
+    this.note = read_note(config.db_path);
+    if (!this.note || this.note.unfinished_step) return;
+    const task = this.note.first_task;
+    if (task === undefined) {
+      if (database.read(boss_has_conversation)) this.end();
+      return;
+    }
+    if (conversationSystem === undefined) return;
+    // The record holds each message before an agent gets it. So a server that stopped between the
+    // send and the end of the note finds the message here, and does not send it again.
+    const recorded = database.read((sql) => recorded_send(sql, task));
+    if (recorded?.state === 'refused' && !stopped_by_person(recorded.outcome)) {
+      // The start failed and the message never arrived, so the task goes again as a new message.
+      hold_first_task(config.db_path, task.text);
+      return this.settle();
+    }
+    if (recorded === undefined) {
+      if (database.read(waits_for) !== null) return;
+      const { fate } = await send_message(
+        conversationSystem,
+        database,
+        clock,
+        { principal: OWNER, conversationId: null },
+        CHIEF,
+        task.text,
+        undefined,
+        { sender_message_id: task.message_id },
+      );
+      if (
+        fate instanceof PromptDeliveryRefused &&
+        fate.refusal_reason !== PromptDeliveryRefusalReason.stopped_before_delivery
+      )
+        throw new Error('The Boss did not take it: ' + fate.refusal_reason);
+    }
+    this.end();
+  }
+  private end(): void {
+    remove_home_setup(this.services.config.db_path);
+    this.note = null;
+  }
+}
+
+/** A task that the page of The Boss no longer shows must not wait, so a conversation ends the wait. */
+function waits_for(sql: ReadSql): FirstTask['waits_for'] {
+  if (boss_has_conversation(sql)) return null;
+  if (!is_ready(sql, boss_agent(sql))) return 'agent';
+  const has_coding = packages_here(sql)('coding').added_manager_id !== null;
+  const has_code = sql.get('SELECT 1 FROM projects WHERE repository_url IS NOT NULL LIMIT 1');
+  return has_coding && has_code === undefined ? 'code' : null;
+}
+const boss_agent = (sql: ReadSql): string =>
+  read_chief_settings(sql).launch_defaults.employee_backend;
+function is_ready(sql: ReadSql, key: string): boolean {
+  const card = stored_catalog(sql, home_machine_id(sql), require_conversation_backend_key(key));
+  return card !== null && agent_is_ready(card);
+}
+interface RecordedSend {
+  readonly state: string;
+  readonly outcome: string | null;
+}
+const recorded_send = (sql: ReadSql, { message_id }: HeldTask): RecordedSend | undefined =>
+  sql.get<RecordedSend>('SELECT state,outcome FROM messages WHERE message_id=?', [message_id]);
+const stopped_by_person = (outcome: string | null): boolean =>
+  outcome !== null &&
+  JSON.parse(outcome).refusal_reason === PromptDeliveryRefusalReason.stopped_before_delivery;
+/** A conversation that still starts can go away again, so one message must have arrived. */
+const boss_has_conversation = (sql: ReadSql): boolean =>
+  sql.get(
+    "SELECT 1 FROM agents a JOIN messages m ON m.conversation_id=a.conversation_id AND m.state='delivered' WHERE a.agent_key=? LIMIT 1",
+    [CHIEF_SETTINGS_KEY],
+  ) !== undefined;

@@ -81,6 +81,8 @@ Only a pending proposal requests review. The User sees it in [Review](review.md)
 
 ## How status is read
 
+The Needs User answer group includes tool requests. For a tool request, the Ticket, sidebar and alert say Needs User permission. The server uses the question that the conversation shows. A Worker at rest says Idle. The sidebar and Manager page say Errored. Only a failed turn in chat says Turn failed.
+
 The server puts Errored after all groups waiting on the User, then Needs Manager review, Staff owned, Empty, Blocked, Backlogged and Done. The CLI sorts before it divides the list into pages. Lists default to 30 rows.
 
 Saved approvals and sender labels keep their original values. Screens and search show User and The Boss. Completion and failed delivery notices quote up to 160 characters, including the final ellipsis.
@@ -89,13 +91,13 @@ The server derives status from the open Step Attempt, proposals and blockers. A 
 
 **Needs User review** identifies proposals for the User. **Needs Manager review** includes proposals for The Boss. The Ticket names its actual Reviewer. Tool requests say **Needs User permission**.
 
-**Staff owned** describes who handles a Stage. A Worker can be idle between turns. The API still uses `agent_owned`. Older receipts can contain `agent`.
+**Worker owned** describes who handles a Stage. A Worker can be idle between turns. The API still uses `agent_owned`. Older receipts can contain `agent`.
 
 The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Boss pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again.
 
 A completed Ticket counts once under Done, even if it still has a pause. Only unfinished Tickets count as Backlogged. A broken record counts as active.
 
-For active Tickets, the server checks blockers first, then record errors, User reviews, questions, Paired Stages, Manager reviews, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Staff owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
+For active Tickets, the server checks blockers first, then record errors, User reviews, questions, Paired Stages, Manager reviews, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Worker owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
 
 When a busy Worker needs permission, the Ticket heading and sidebar preview both show who must answer.
 
@@ -111,7 +113,7 @@ A parked proposal remains actionable even if an older attempt is errored. An err
 
 If new launch settings fail after the old Worker ends, restart clears its old link and marks the attempt errored when the database permits cleanup. The settings error remains visible. The Ticket stays stopped until an explicit restart, so old launch settings cannot start another Worker automatically.
 
-If cleanup cannot establish that the old Worker ended, restart retains the conversation link and launch settings and marks the attempt errored. The cleanup reason stays visible. A failed restart reopens message admission, while unresolved cleanup still blocks a replacement Worker. Use Recheck Worker cleanup before another restart. A Paired Stage refuses a restart unless there is failed decision feedback and the user explicitly confirms retrying it. That confirmed restart stops the conversation and retries the feedback. A Ticket on another machine refuses while that machine is away, because the kill cannot reach it.
+If cleanup cannot establish that the old Worker ended, restart retains the conversation link and launch settings and marks the attempt errored. The cleanup reason stays visible. A failed restart reopens message admission, while unresolved cleanup still blocks a replacement Worker. Use Recheck cleanup before another restart. A Paired Stage refuses a restart unless there is failed decision feedback and the user explicitly confirms retrying it. That confirmed restart stops the conversation and retries the feedback. A Ticket on another machine refuses while that machine is away, because the kill cannot reach it.
 
 ## Backlog and delete
 
@@ -123,7 +125,7 @@ A [Manager schedule](managers.md#schedules) saves the Ticket definition, includi
 
 An open Ticket from the same schedule skips the next run, even in the backlog. A deleted or Done Ticket frees the next run. Changes to a schedule affect future Tickets only.
 
-The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
+The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete Worker on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
 
 The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. A delete goes ahead whatever the Worker is doing. It ends the Worker by force and waits 10 seconds at most. The Ticket then goes, also when the Worker did not stop yet. Such a Worker [can do nothing more in Panels](managers.md#archive-restore-and-delete), and its stop goes on in the background. A command that still runs stops too. A restart or a move still needs the proof that the old Worker ended, because a new one starts after it. After a lost reply, the app checks the result without another delete request.
 

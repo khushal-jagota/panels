@@ -1,8 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
+import { PackageDraftedEventPayload } from '../conversation/events.ts';
 import { PlannerError } from '../core/contracts.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
+import { announce_change_after_commit } from '../core/database/index.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
-import { read_manager_package, save_draft } from './data.ts';
+import { chat_has_package_card, read_manager_package, save_draft } from './data.ts';
 import { parse_package_text } from './logic/package.ts';
 import { add_package, list_packages, publish_package, read_package } from './service.ts';
 
@@ -16,17 +20,33 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.post<Listed>('/packages/:package_id/add', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    return add_package(services, request.params.package_id);
+    return add_package(services, request.params.package_id, request.body.content_hash);
   });
   app.get<OfManager>('/managers/:item_id/package', (request) =>
     database.read((sql) => read_manager_package(sql, request.params.item_id)),
   );
   app.put<OfManager>('/managers/:item_id/package', (request) => {
     const draft = parse_package_text(request.body);
-    return database.write((tx) => {
-      save_draft(tx, request.params.item_id, draft);
-      return read_manager_package(tx, request.params.item_id);
-    });
+    const manager_id = request.params.item_id;
+    const chat = services.identity(request).conversationId;
+    const save = (tx: TransactionSql) => {
+      save_draft(tx, manager_id, draft);
+      // A write from a chat is silent, and an open page must read the new draft.
+      announce_change_after_commit(tx);
+      return read_manager_package(tx, manager_id);
+    };
+    return write_with_chat_rows(
+      services.conversationSystem,
+      chat,
+      (tx) => ({
+        value: save(tx),
+        // One card stands in each chat, and it shows every later draft.
+        payloads: chat_has_package_card(tx, chat!)
+          ? []
+          : [new PackageDraftedEventPayload({ manager_id, title: draft.title })],
+      }),
+      () => database.write(save),
+    );
   });
   app.post<OfManager>('/managers/:item_id/package/publish', async (request, reply) => {
     // Rank alone would let The Boss publish.

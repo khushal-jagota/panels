@@ -23,7 +23,8 @@ import type {
 import { read_machine } from '../machines/data.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
 import { read_work } from './data.ts';
-import { CHIEF_HOME, read_awaited_home } from './homes_data.ts';
+import { supervisor_id } from '../managers/supervisors.ts';
+import { read_awaited_home } from './homes_data.ts';
 import type { AwaitedHome } from './homes_data.ts';
 import type { WorkMoveOwner } from './contracts.ts';
 
@@ -77,7 +78,7 @@ export function begin_home_move(
   { database, homes, ask }: HomeMoveOptions,
   owner: HomeOwner,
 ): HomeMove {
-  const owner_id = owner.kind === 'chief' ? CHIEF_HOME : owner.id;
+  const owner_id = supervisor_id(owner);
   const machine_name = (id: string) => database.read((sql) => read_machine(sql, id).name);
   const previous =
     owner.kind === 'chief' ? null : database.read((sql) => previous_manager_id(sql, owner_id));
