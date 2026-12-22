@@ -356,6 +356,19 @@ import XCTest
             XCTAssertEqual(thread.top("card"), before, accuracy: 0.5, "The place comes back")
             XCTAssertFalse(thread.scroll.editsField, "and Latest can show again")
             XCTAssertEqual(thread.scroll.policy.shouldFollowContent, follows)
+
+            // A drag that leaves the keyboard open ends the way back, but Latest still stays away.
+            let again = try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: card, section: 0)))
+            XCTAssertTrue(try XCTUnwrap(Self.fields(again).first).becomeFirstResponder())
+            thread.rows.composer = 300
+            try await settle(thread.view)
+            for (distance, edits) in [(CGFloat(20), true), (2000, false)] {
+                thread.view.delegate?.scrollViewWillBeginDragging?(thread.view)
+                thread.view.contentOffset.y -= distance
+                thread.view.delegate?.scrollViewDidEndDragging?(thread.view, willDecelerate: false)
+                try await settle(thread.view)
+                XCTAssertEqual(thread.scroll.editsField, edits, "\(distance) points: Latest shows only with the field off screen")
+            }
         }
     }
 
