@@ -145,7 +145,7 @@ test('the app understands every line and every refusal of the setup script', () 
   for (const kind of ['home', 'done'])
     assert.deepEqual(readSetupLine(`regular-staff-setup ${kind} ${ORIGIN}`), { kind, origin: ORIGIN });
   assert.deepEqual(readSetupLine('Make the panels user.'), { kind: 'output', line: 'Make the panels user.' });
-  const refusals = [...script.matchAll(/(?:\bfail|leave_result refused) ([a-z][a-z-]+) "/g)].map((match) => match[1]);
+  const refusals = [...script.matchAll(/(?:\bfail|leave_result refused|install_packages) ([a-z][a-z-]+) "/g)].map((match) => match[1]);
   assert.ok(refusals.length > 20);
   for (const name of refusals) {
     assert.ok(Object.hasOwn(SERVER_SETUP_SENTENCES, name), name);
@@ -647,7 +647,7 @@ test('a finished home that this Mac cannot see yet is ready, and a cancel does n
 });
 
 test('no sentence sends a person of the app to a command', () => {
-  const said = [...Object.values(SERVER_SETUP_SENTENCES), ...script.matchAll(/\bfail [a-z][a-z-]+ "(.*)"/g)].map(String);
+  const said = [...Object.values(SERVER_SETUP_SENTENCES), ...script.matchAll(/\bfail (?:[a-z][a-z-]+|"\$\w+") "(.*)"/g)].map(String);
   assert.ok(said.length > 40);
   for (const sentence of said) assert.doesNotMatch(sentence, /this command/i);
 });
