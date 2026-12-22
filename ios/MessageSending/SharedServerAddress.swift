@@ -135,6 +135,12 @@ struct HomeLocation: Equatable, Codable, Sendable {
             return try? JSONDecoder().decode(Self.self, from: data)
         }
 
+        var move: Reply? {
+            guard state == "moved", !server_id.isEmpty, (0..<9_007_199_254_740_991).contains(move_number),
+                  let server_url, let next = HomeLocation.destination(server_url) else { return nil }
+            return .moved(self, next)
+        }
+
         func active(at address: URL, update: Bool = false) -> HomeLocation? {
             guard address.scheme == "https", state == "active", !server_id.isEmpty, (0...9_007_199_254_740_991).contains(move_number) else { return nil }
             return HomeLocation(address: address, id: server_id, number: move_number, requiredBuild: update ? NativeBuildGate.build : nil)
@@ -182,9 +188,7 @@ struct HomeLocation: Equatable, Codable, Sendable {
         if http.statusCode == 426, let value = Answer.header(http)?.active(at: home, update: true) { return .active(value) }
         if let answer = try? JSONDecoder().decode(Answer.self, from: body) {
             if http.statusCode == 200, let value = answer.active(at: home) { return .active(value) }
-            if http.statusCode == 503, answer.state == "moved", !answer.server_id.isEmpty,
-               (0..<9_007_199_254_740_991).contains(answer.move_number),
-               let text = answer.server_url, let next = destination(text) { return .moved(answer, next) }
+            if http.statusCode == 503, let move = answer.move { return move }
         }
         if [502, 503, 504].contains(http.statusCode) {
             throw APIError(status: http.statusCode, message: "Server returned HTTP \(http.statusCode).", homeDidNotAnswer: true, beforeSend: true)
@@ -193,12 +197,15 @@ struct HomeLocation: Equatable, Codable, Sendable {
     }
 
     /// The first moved answer still has the old number. Each later address must advance it.
-    func resolve(session: URLSession = anonymous) async throws -> HomeLocation {
+    func resolve(session: URLSession = anonymous, first: Reply? = nil) async throws -> HomeLocation {
         var address = self.address
         var minimum = number
         for hop in 0...5 {
             try Task.checkCancellation()
-            switch try await Self.ask(address, session: session) {
+            let reply: Reply
+            if hop == 0, let first { reply = first }
+            else { reply = try await Self.ask(address, session: session) }
+            switch reply {
             case .active(let location):
                 guard location.id == id, location.number >= minimum else { throw URLError(.badServerResponse) }
                 return location

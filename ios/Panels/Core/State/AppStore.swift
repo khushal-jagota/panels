@@ -165,6 +165,10 @@ import SwiftUI
         self.liveTransport = liveTransport
         self.live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: connection, homeCompatibility: homeCompatibility), transport: liveTransport)
         self.baseURL = baseURL
+        connection.followMove = { [weak self] reply in
+            guard let self, let question = await self.checkSavedHome(first: reply) else { return }
+            self.moveQuestion = question
+        }
         connection.replaceSocket = { [weak self] in
             guard let live = self?.live else { return }
             Task { await live.replace() }
@@ -208,19 +212,23 @@ import SwiftUI
         let destination: URL
     }
 
-    func checkSavedHome() async -> MoveQuestion? {
+    var moveQuestion: MoveQuestion?
+
+    func checkSavedHome(first: HomeLocation.Reply? = nil) async -> MoveQuestion? {
         guard let saved = SettingsServerAddress.selection(), saved.address == baseURL,
               baseURL.scheme == "https", !NativeBuildGate.requiresUpdate(baseURL) else { return nil }
         let change = homeChanges
         let probe = HomeLocation.probeSession(session)
         do {
             if let known = saved.location {
-                let proof = try await known.resolve(session: probe)
+                let proof = try await known.resolve(session: probe, first: first)
                 guard change == homeChanges else { return nil }
                 try SettingsServerAddress.confirm(proof, replacing: saved)
                 if proof.address != baseURL { configure(baseURL: proof.address) }
             } else {
-                let answer = try await HomeLocation.ask(baseURL, session: probe)
+                let answer: HomeLocation.Reply
+                if let first { answer = first }
+                else { answer = try await HomeLocation.ask(baseURL, session: probe) }
                 guard !Task.isCancelled, change == homeChanges, saved == SettingsServerAddress.selection() else { return nil }
                 switch answer {
                 case .active(let proof): try SettingsServerAddress.confirm(proof, replacing: saved)
@@ -288,10 +296,13 @@ import SwiftUI
     }
 
     private func configure(baseURL: URL) {
-#if canImport(UIKit)
-        chatPreviews.reset()
-#endif
-        // Work above and here still belongs to the old home, and stops.
+        let sameHome = LocalStore.server(self.baseURL) == LocalStore.server(baseURL)
+        moveQuestion = nil
+        closeStreams()
+        endPulls(through: .max)
+        let previous = live
+        Task { await previous.retire() }
+        // Readers bind to the address. The display and edits belong to the home.
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast
@@ -301,10 +312,15 @@ import SwiftUI
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
+        resources.configure(api: client)
+        viewState = .opening
+        guard !sameHome else { return }
+#if canImport(UIKit)
+        chatPreviews.reset()
+#endif
         sidebarCards = SidebarCards()
         updateActions.reset()
         workerTypes.close()
-        resources.configure(api: client)
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
         errors = [:]

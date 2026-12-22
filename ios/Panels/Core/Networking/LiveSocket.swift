@@ -186,7 +186,8 @@ actor LiveSocket {
             do {
                 if let owner = api.serverConnection {
                     let attempt = await owner.nextTry(server: api.baseURL)
-                    guard generation == self.generation, !Task.isCancelled, let attempt else { return }
+                    guard generation == self.generation, !Task.isCancelled else { return }
+                    guard let attempt else { retire(); return }
                     self.attempt = attempt
                 }
                 try await api.verifyHome(fresh: true)
@@ -291,6 +292,14 @@ actor LiveSocket {
         for subscription in open { subscription.continuation.finish(throwing: failure) }
         for watcher in watching { watcher.finish(throwing: failure) }
         openIfAsked()
+    }
+
+    /// No pending reader can open against the address we just left.
+    func retire() {
+        stop()
+        for subscription in subscriptions.values { subscription.continuation.finish(throwing: CancellationError()) }
+        for watcher in watchers.values { watcher.finish(throwing: CancellationError()) }
+        subscriptions = [:]; watchers = [:]
     }
 
     /// Close without telling anyone: the caller already decided.

@@ -229,6 +229,23 @@ enum ConnectionTestHooks {
     /// and still look open.
     @ObservationIgnored var replaceSocket: (() -> Void)?
 
+    // The socket and ordinary requests can see the same announcement together.
+    @ObservationIgnored var followMove: ((HomeLocation.Reply) async -> Void)?
+    @ObservationIgnored private var moveCheck: Task<Void, Never>?
+
+    func moved(from saved: SavedHome, reply: HomeLocation.Reply) async {
+        guard LocalStore.origin(saved.address) == server, SettingsServerAddress.selection() == saved else { return }
+        if let moveCheck { await moveCheck.value; return }
+        guard let followMove else { return }
+        let check = Task {
+            guard !Task.isCancelled, SettingsServerAddress.selection() == saved else { return }
+            await followMove(reply)
+        }
+        moveCheck = check
+        await check.value
+        if LocalStore.origin(saved.address) == server { moveCheck = nil }
+    }
+
     /// Returns when the live socket can open: the only wait between two tries. Nil: this phone
     /// left that server, or the caller stopped.
     func nextTry(server: URL) async -> Attempt? {
@@ -373,6 +390,7 @@ enum ConnectionTestHooks {
     }
     /// A new home starts with no outage and no banner, so it never reads as "back".
     func configure(server: URL) {
+        moveCheck?.cancel(); moveCheck = nil
         pause(); self.server = LocalStore.origin(server); evidence = ServerConnectionEvidence()
         startTriesAgain(.connecting)
         tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active; tellWhenBack = false

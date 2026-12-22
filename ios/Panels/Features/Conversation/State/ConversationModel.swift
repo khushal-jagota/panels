@@ -70,7 +70,17 @@ struct ConversationTailWaits {
     }
     func restore(owner: ConversationOwner, api: APIClient, draftID: String? = nil, savedWork: [PendingWork]? = nil, recoverConversationID: Bool = true) {
         recoversConversationIDFromOutbox = recoverConversationID
-        guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
+        if let prior = persistenceAPI, persistenceOwner == owner, customDraftID == draftID,
+           prior.baseURL == api.baseURL || LocalStore.server(prior.baseURL) == LocalStore.server(api.baseURL) {
+            if prior.baseURL != api.baseURL {
+                persistenceAPI = api
+                readerGeneration += 1
+                tailGeneration += 1
+                composerConfigurationGeneration += 1
+            }
+            syncOutbox(savedWork: savedWork)
+            return
+        }
         composerConfigurationGeneration += 1
         draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
         outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]

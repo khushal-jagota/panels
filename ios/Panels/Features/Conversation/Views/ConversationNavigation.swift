@@ -134,7 +134,7 @@ struct ConversationNavigation: ViewModifier {
             }
             .onAppear { pageVisible = true; conversationModels?.register(model, speech: speech, for: owner) }
             .onDisappear { pageVisible = false }
-            .onChange(of: store.baseURL) { _, _ in
+            .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
                 speech.cancel(); model = ConversationModel(); conversationModels?.register(model, speech: speech, for: owner)
             }
     }
@@ -216,7 +216,7 @@ struct ConversationScreen: View {
             if sharedSpeech == nil { sharedSpeech = speech }
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
-        .onChange(of: store.baseURL) { _, _ in speech.cancel(); ownModel = ConversationModel(); sharedModel = nil; sharedSpeech = nil }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.cancel(); ownModel = ConversationModel(); sharedModel = nil; sharedSpeech = nil }
     }
 
     private func reset(_ id: String) {
@@ -459,7 +459,7 @@ private struct ConversationSurface: View {
         }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.syncOutbox() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
-        .onChange(of: store.baseURL) { _, _ in speech.cancel() }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.cancel() }
     }
 
     private func readConfiguration() async {

@@ -128,7 +128,7 @@ struct AppShell: View {
         // Owner override: a destination change selects; pushes and back navigation give a light impact.
         .onChange(of: destination) { _, _ in Haptics.play(.selection) }
         .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.play(.tap) } }
-        .onChange(of: store.baseURL) { _, _ in
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
             cardClose?.dropSwitch()
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
             if destination != .review { showDestination(.review) }

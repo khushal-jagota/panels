@@ -282,14 +282,19 @@ enum HomeNeed: Equatable, Sendable {
     @ObservationIgnored private var checkedHome: HomeLocation?
     @ObservationIgnored private var identityProbe: Task<HomeLocation, Error>?
 
+    struct Moved: Error {
+        let reply: HomeLocation.Reply
+    }
+
     /// The first reads and the live socket can start together. Share their anonymous check.
     func verify(_ saved: SavedHome, session: URLSession, fresh: Bool) async throws -> HomeLocation {
         if !fresh, let checkedHome, saved.location == checkedHome { return checkedHome }
         if let identityProbe { return try await identityProbe.value }
         checkedHome = nil
         let task = Task {
-            guard case .active(let proof) = try await HomeLocation.ask(saved.address, session: session),
-                  saved.accepts(proof) else { throw URLError(.cannotConnectToHost) }
+            let reply = try await HomeLocation.ask(saved.address, session: session)
+            guard case .active(let proof) = reply else { throw Moved(reply: reply) }
+            guard saved.accepts(proof) else { throw URLError(.cannotConnectToHost) }
             return proof
         }
         identityProbe = task

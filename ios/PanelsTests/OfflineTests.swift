@@ -867,7 +867,14 @@ import XCTest
         let header = Data(#"{"server_id":"fern","move_number":2,"state":"active"}"#.utf8).base64EncodedString()
         HomesStub.answer { _ in .location(200, "{}", header) }
         let app = AppStore(baseURL: old, session: HomesStub.session())
+        let model = ConversationModel(outbox: Outbox(store: store))
+        model.restore(owner: .ticket("ticket"), api: app.client)
+        model.draft = "keep typing"
+        let revision = model.composerRevision
         let change = await app.changeHome(to: renamed)
+        model.restore(owner: .ticket("ticket"), api: app.client)
+        XCTAssertEqual(model.draft, "keep typing")
+        XCTAssertEqual(model.composerRevision, revision, "The open editor must not reload its draft")
         XCTAssertEqual(change, .changed)
         XCTAssertEqual(SettingsServerAddress.selection()?.location?.address, renamed)
         let outbox = relaunch()

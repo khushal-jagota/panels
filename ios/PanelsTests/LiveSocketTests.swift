@@ -51,7 +51,23 @@ final class LiveSocketTests: XCTestCase {
         _ = try await client.data(for: request)
         XCTAssertEqual(HomesStub.requests.count { $0.url?.path == "/api/server-link" }, 1)
         XCTAssertEqual(HomesStub.requests.count { $0.httpMethod == "POST" }, 1)
+        // A restart closes the old socket. The next reader must check before opening another one.
+        let next = URL(string: "https://live-oak.invalid")!
+        let moved = #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://live-oak.invalid"}"#
+        let active = #"{"state":"active","server_id":"fern","move_number":1}"#
+        HomesStub.answer { request in
+            if request.url?.host == home.host { return .location(503, moved, Data(moved.utf8).base64EncodedString()) }
+            return .json(active)
+        }
         connection.close(code: 4002)
+        do { for try await _ in rows {}; XCTFail("The old stream must end") } catch {}
+        app.serverConnection.tryNow()
+        let reopening = await socket.events(kind: "navigation")
+        defer { withExtendedLifetime(reopening) {} }
+        for _ in 0..<200 where app.baseURL != next { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(app.baseURL, next)
+        XCTAssertEqual(transport.count, 1, "No second socket at the old address")
+        XCTAssertEqual(HomesStub.requests.filter { $0.url?.host == next.host }.map { $0.url?.path }, ["/api/server-link"])
     }
 
     func testRoutesFramesToTheirStreamsAndClosesWhenTheLastOneEnds() async throws {

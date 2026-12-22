@@ -146,8 +146,11 @@ struct ReviewSkipRefusal: Error, Equatable {
     }
 
     static func shared(_ app: AppStore, _ name: Name) -> ReviewSkipStore {
-        let client = app.client
-        return local(name, server: LocalStore.server(app.baseURL), send: { try await client.sendReviewSkips($0) })
+        let server = LocalStore.server(app.baseURL)
+        return local(name, server: server) { [weak app] list in
+            guard let app, LocalStore.server(app.baseURL) == server else { throw CancellationError() }
+            try await app.client.sendReviewSkips(list)
+        }
     }
 
     static func local(_ name: Name, server: String, in store: LocalStore = .shared, send: @escaping Send) -> ReviewSkipStore {

@@ -124,7 +124,13 @@ struct APIClient: MessageTransport {
         guard SettingsServerAddress.latest(baseURL) == baseURL else { throw CancellationError() }
         guard let saved = SettingsServerAddress.selection(), saved.address == baseURL, let known = saved.location else { return }
         guard !known.needsUpdate else { throw APIError(status: 426, message: NativeBuildGate.message) }
-        let proof = try await homeCompatibility.verify(saved, session: HomeLocation.probeSession(session), fresh: fresh)
+        let proof: HomeLocation
+        do {
+            proof = try await homeCompatibility.verify(saved, session: HomeLocation.probeSession(session), fresh: fresh)
+        } catch let move as HomeCompatibility.Moved {
+            await serverConnection?.moved(from: saved, reply: move.reply)
+            throw URLError(.cannotConnectToHost)
+        }
         try await SettingsServerAddress.confirm(proof, replacing: saved)
         if proof.needsUpdate { throw APIError(status: 426, message: NativeBuildGate.message) }
     }
@@ -148,8 +154,14 @@ struct APIClient: MessageTransport {
         guard DeviceRemoval.answered(by: baseURL, response: response.url), let http = response as? HTTPURLResponse else {
             throw URLError(.cannotConnectToHost)
         }
-        if http.homeDidNotAnswer { return }
         let named = HomeLocation.Answer.header(http)
+        if http.statusCode == 503, let named, named.state == "moved" {
+            if baseURL.scheme == "https", let move = named.move {
+                await serverConnection?.moved(from: saved, reply: move)
+            }
+            throw URLError(.cannotConnectToHost)
+        }
+        if http.homeDidNotAnswer { return }
         if let proof = named?.active(at: baseURL, update: http.statusCode == 426) {
             try await SettingsServerAddress.confirm(proof, replacing: saved)
         } else if saved.location != nil && (http.statusCode != 503 || named != nil) {

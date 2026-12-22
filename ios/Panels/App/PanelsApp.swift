@@ -98,7 +98,10 @@ private struct OpenedAppView: View {
             // An erase that a kill interrupted runs again before anything else.
             .task { if entry.removal == .erasing { await entry.erase() } }
             .task {
-                guard let store, let move = await store.checkSavedHome() else { return }
+                if let store, let move = await store.checkSavedHome() { store.moveQuestion = move }
+            }
+            .onChange(of: store?.moveQuestion?.destination) { _, _ in
+                guard let store, let move = store.moveQuestion else { return }
                 _ = ConnectQuestion.ask(home: move.destination, replacing: store.baseURL) {
                     guard entry.acceptsLinks else { return }
                     Task { await ConnectQuestion.change(store, to: move.destination, move: move) }
