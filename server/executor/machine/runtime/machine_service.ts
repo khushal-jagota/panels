@@ -205,7 +205,7 @@ export async function start_machine_coordinator(
     const path = join(dirname(service.path), helper_label);
     replace_existing_text(
       path,
-      '[Unit]\nDescription=Panels machine update\n[Service]\nType=exec\n' +
+      '[Unit]\nDescription=Regular Staff machine update\n[Service]\nType=exec\n' +
         'ExecStart=' +
         args.map(unit_arg).join(' ') +
         '\nRestart=on-failure\nRestartSec=2\n[Install]\nWantedBy=default.target\n',

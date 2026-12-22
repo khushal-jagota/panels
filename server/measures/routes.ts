@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import {
@@ -34,7 +35,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, s) => {
   install_numeric_json_parser(app);
   app.get('/measures', async (req, reply) => {
     const q = scalarQueries(req.query as Record<string, string | undefined>);
-    let limit = 25,
+    let limit = DEFAULT_LIST_LIMIT,
       offset = 0;
     const failures: unknown[] = [];
     for (const key of ['limit', 'offset'] as const) {

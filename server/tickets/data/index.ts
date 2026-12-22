@@ -741,9 +741,9 @@ export function file_proposal_with_stage(
 function explicit_approval(sql: ReadSql, p: Principal): TicketFieldApproval {
   let name =
     p.kind === 'owner'
-      ? 'Owner'
+      ? 'User'
       : p.kind === 'chief'
-        ? 'Chief'
+        ? 'The Boss'
         : sql.get<{
             title: string;
           }>('SELECT title FROM managers WHERE id=?', [p.id])?.title;
@@ -852,6 +852,7 @@ export function reject_proposal(
   const d = decisions.decide_reject(t, {
     principal: o.principal,
     worker_type_definition: t.workflow,
+    has_attachments: o.has_attachments,
   });
   const note = decision_messages.note_text(tx, t, {
     action: 'sent back',

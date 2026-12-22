@@ -103,7 +103,7 @@ The home's one receiver judges each result. Exit 0 is a pass: the output becomes
 
 **One rule stops a run.** Each run has a row that stays unfinished until its machine reports the end. The mover stops an unfinished run whose attempt is no longer active, whatever ended the attempt: a send back, a rerun, a move, a delete or a proposal that someone filed. No step starts in that folder, and no cleanup clears it, until the run ends. A move waits for that end before it checks the folder, as it does for a Worker.
 
-A send back runs the command again with the note in its context. The pass that becomes the proposal is the receipt for that note, so a failed or stopped run leaves the note for the next one. A note on an approval is for the next Worker too, so it goes on to the next opener. That opener also names the command stage and its run record, because a row is not the Worker's context.
+A send back at a command stage takes text only: the server refuses files, and the web hides file controls on the note box. A valid send back runs the command again with the note in its context. The pass that becomes the proposal is the receipt for that note, so a failed or stopped run leaves the note for the next one. A note on an approval is for the next Worker too, so it goes on to the next opener. That opener also names the command stage and its run record, because a row is not the Worker's context.
 
 ### Ready commands
 

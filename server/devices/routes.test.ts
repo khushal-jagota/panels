@@ -20,6 +20,7 @@ import { register_subscription } from '../notifications/data.ts';
 import { desktop_notification_streams } from '../notifications/desktop_streams.ts';
 import type { NotificationIntent } from '../notifications/contracts.ts';
 import { routes as notification_routes } from '../notifications/routes.ts';
+import { remember_client_version } from '../client_versions/data.ts';
 import { routes } from './routes.ts';
 
 test('the list shows apps only, and a removed app is refused and not recorded again', async () => {
@@ -116,6 +117,8 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
     apns: [{ device_token: 'willow-token' }],
     web: [{ endpoint: 'https://push.example/ash' }],
   });
+  // Only a browser keeps copies of files that its page cannot clear.
+  expect((await call(identity('browser', 'birch-tab'))).headers['clear-site-data']).toBe('"cache"');
   const refused = await call(phone);
   expect(refused.statusCode).toBe(410);
   expect(refused.json().error.code).toBe('device_removed');
@@ -133,6 +136,8 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
       .devices.map((d: { device_id: string }) => d.device_id)
       .sort(),
   ).toEqual(['fern-phone', 'oak-mac']);
+  // An answer that was on its way when the owner removed the phone.
+  remember_client_version(database, JSON.parse(phone), clock.nowUnix() + 61);
   // The refusal did not record the phone again, and a second Remove finds nothing.
   expect(
     database.read((sql) =>

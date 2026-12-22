@@ -4,9 +4,10 @@
 // serves the bundle that ships inside the app and forwards `/api` and `/files` to the one
 // server address. The screens never need that address. Requests reach the server from the
 // native side with no Origin header.
-import { net, protocol, session } from 'electron';
+import { app, net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
+import { lastSessionIdentity } from './last_session';
 import { serverAddress } from './server_address';
 import type { Comparison } from './server_change';
 import { workspace } from './failures/report';
@@ -50,8 +51,12 @@ const REQUEST_HEADERS_NOT_FORWARDED = ['host', 'origin', 'referer', 'connection'
 // `net.fetch` decodes encoded bodies. Only those responses lose their original length;
 // unchanged media needs its byte length so Chromium can seek through the app scheme.
 
+/** The most disk space that Electron's store may use for opened files. It removes old ones itself. */
+const KEPT_FILES_BYTES = 500 * 1024 * 1024;
+
 /** Call before the app is ready. */
 export function registerAppScheme(): void {
+  app.commandLine.appendSwitch('disk-cache-size', String(KEPT_FILES_BYTES));
   protocol.registerSchemesAsPrivileged([
     {
       scheme: 'panels',
@@ -215,7 +220,11 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   for (const [name, value] of Object.entries(desktopIdentityHeaders())) headers.set(name, value);
   // `net.fetch` follows redirects itself. The server's only redirects under `/api` add or
   // drop a trailing slash on the same server.
-  const init: RequestInit & { duplex?: 'half' } = { method: request.method, headers, signal: request.signal, cache: 'no-store' };
+  const kept = compared === 'same' && isKept(request, target);
+  const init: RequestInit & { duplex?: 'half' } = {
+    method: request.method, headers, signal: request.signal,
+    cache: kept ? 'no-cache' : 'no-store',
+  };
   if (write) {
     init.body = request.body;
     init.duplex = 'half';
@@ -227,6 +236,8 @@ export async function forward(request: Request, url: URL): Promise<Response> {
     if (!request.signal.aborted) server.lost();
     return Response.error();
   }
+  // Electron drops a copy at 403, 404 and 410, but keeps it at 401 and cannot drop only one.
+  if (kept && response.status === 401) await session.defaultSession.clearCache();
   // Tailscale answers so for a home that is down.
   if ([502, 503, 504].includes(response.status)) server.lost();
   // Preserve Electron's fetch metadata and untouched body so its native relay owns
@@ -236,6 +247,18 @@ export async function forward(request: Request, url: URL): Promise<Response> {
     response.headers.delete('content-length');
   response.headers.delete('content-encoding');
   return response;
+}
+
+/**
+ * Whether Electron's own store keeps this answer. `no-cache` asks the server on each open, and
+ * uses the copy only when the server says that the file did not change. The store files a copy
+ * under the address, and a change of server or Remove clears it. A home without an identity
+ * keeps nothing, because another home at its address looks the same. A part of a file, such as
+ * a video's, loads each time.
+ */
+function isKept(request: Request, target: URL): boolean {
+  return request.method === 'GET' && target.pathname.startsWith('/files/')
+    && !request.headers.has('range') && lastSessionIdentity() !== null;
 }
 
 function notFound(): Response {

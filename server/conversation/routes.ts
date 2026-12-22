@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { current_attention } from './publication/attention.ts';
 import { read_question, shown_of_each_kind } from './publication/questions.ts';
 import { attachment_size } from './views/linked_media.ts';
@@ -343,11 +344,15 @@ export function createRecordedConversationRoutes(
         const { conversation_id } = request.params;
         require_conversation(runtime, conversation_id);
         const { limit, offset } = integer_queries(request.query, ['limit', 'offset']);
-        if ((limit ?? 50) < 1 || (limit ?? 50) > 100 || (offset ?? 0) < 0)
+        if (
+          (limit ?? DEFAULT_LIST_LIMIT) < 1 ||
+          (limit ?? DEFAULT_LIST_LIMIT) > 100 ||
+          (offset ?? 0) < 0
+        )
           throw new HttpError(422, 'Use a limit from 1 to 100 and a nonnegative offset');
         return {
           cancellations: runtime.record.database.read((sql) =>
-            read_cancellations(sql, conversation_id, limit ?? 50, offset ?? 0),
+            read_cancellations(sql, conversation_id, limit ?? DEFAULT_LIST_LIMIT, offset ?? 0),
           ),
         };
       },

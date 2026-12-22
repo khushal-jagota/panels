@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -60,7 +61,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, s) => {
   });
   function page(raw: unknown) {
     const q = scalarQueries(raw as Record<string, string | undefined>);
-    let limit = 30,
+    let limit = DEFAULT_LIST_LIMIT,
       offset = 0;
     const failures: unknown[] = [];
     for (const k of ['limit', 'offset'] as const) {

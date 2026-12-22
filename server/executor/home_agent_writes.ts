@@ -174,6 +174,14 @@ function agent_request(args: Json): AgentRequest {
   const target = new URL(path, 'http://executor');
   return { method, url: target.pathname + target.search, body };
 }
+const TICKET_MUTATIONS = new Set([
+  'ticket.create',
+  'ticket.edit',
+  'ticket.propose',
+  'ticket.send_back',
+  'ticket.block',
+  'ticket.unblock',
+]);
 /** Effects use the caller's writer. Canonical domain writers own all mutation rules. */
 export function write_ticket_mutation(
   tx: TransactionSql,
@@ -183,6 +191,12 @@ export function write_ticket_mutation(
   /** For the files of a proposal. */
   uploads?: () => AttachmentUploadService,
 ): Json {
+  // Machine code can be newer than the home, for example after a home update that was undone.
+  if (!TICKET_MUTATIONS.has(write.operation))
+    throw new PlannerError(
+      'validation',
+      'Home does not support this command yet. Update Home before you try it again.',
+    );
   const args = write.arguments;
   if (!is_json_object(args.body))
     throw new PlannerError('validation', 'ticket mutation needs a body');
@@ -263,9 +277,7 @@ export function write_ticket_mutation(
   }
   if (write.operation === 'ticket.edit')
     return write_patch_ticket(tx, ticket_id, body, principal, clock.nowUnix()) as Json;
-  if (write.operation === 'ticket.send_back')
-    return send_back_from_earlier_machine_code(tx, ticket_id, body, principal, clock.nowUnix());
-  throw new PlannerError('validation', 'unsupported transactional executor mutation');
+  return send_back_from_earlier_machine_code(tx, ticket_id, body, principal, clock.nowUnix());
 }
 /**
  * Machine code from before `decide` sends a send back as its own operation, with the proposal

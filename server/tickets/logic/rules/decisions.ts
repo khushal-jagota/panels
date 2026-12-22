@@ -202,6 +202,7 @@ export function decide_reject(
   ticket: Ticket,
   o: Definition & {
     principal: Principal;
+    has_attachments?: boolean;
   },
 ): Decision {
   if (ticket.step_attempt?.state === 'active')
@@ -209,11 +210,14 @@ export function decide_reject(
       'already_running',
       'the ticket worker is already revising this proposal',
     );
-  if (stages.stage_definition(o.worker_type_definition, ticket.stage).is_terminal)
+  const stage = stages.stage_definition(o.worker_type_definition, ticket.stage);
+  if (stage.is_terminal)
     throw new PlannerError('validation', 'terminal tickets cannot be rejected');
-  const field = stages.gating_field(o.worker_type_definition, ticket.stage);
+  const field = stage.gating_field;
   if (field === null) throw new PlannerError('validation', 'ticket has no approval item to reject');
   pending(ticket, field, o.worker_type_definition);
+  if (o.has_attachments && stage.ownership_mode === 'command')
+    throw new PlannerError('validation', 'A command gets only the text, not files.');
   return {
     ...from_ticket(ticket),
     pending_proposal: null,

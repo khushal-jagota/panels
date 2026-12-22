@@ -47,7 +47,7 @@ PART, in the order that the agent writes them:
   parts            for items.  The parts that each item has. Use items for things of the same sort that the reader
                    compares: three flats, four options, five candidates. The agent fills the same parts for each one.
 images become a row to swipe. html is any HTML from the agent, live in the card. It is sealed: it cannot act on
-Panels, and it forgets what the reader did when the card closes. It loads other files over https only, it sends no form,
+Regular Staff, and it forgets what the reader did when the card closes. It loads other files over https only, it sends no form,
 and a link in it opens another site only.
 Two parts can have the same kind. Limits are for text that must stay short, not for all text.
 Example:
@@ -77,7 +77,7 @@ DESIGN 2, draw the card yourself:
     {{#flats}} {{name}} {{rent}} {{#photo}}<img src="{{file}}">{{/photo}} {{/flats}}   once for each item
     {{number}}                              inside a row, picture or item: 1, 2, 3
     <part name="demo"></part>               a part in its standard look, for example an html part. Its label is not in it.
-  Plain h1, h2, p, small, table, button, input and select already look like Panels. Write them plain. Add CSS only for
+  Plain h1, h2, p, small, table, button, input and select already look like Regular Staff. Write them plain. Add CSS only for
   what they cannot do. The card is the frame: put no box, border, band or shadow around your content or around a part,
   no outer padding and no page background. Give each kind of content its own size: one thing large, the text at 14px,
   labels in small. A large number always has its label above it: <small>Visitors each day</small><h1>1,240</h1>.
