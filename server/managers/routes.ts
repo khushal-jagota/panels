@@ -45,7 +45,7 @@ import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
 import { current_manager_id } from './id_replacements.ts';
 import { declared_client } from '../client_versions/identity.ts';
-import { readable_manager_projects } from '../ios_compatibility/manager_projects.ts';
+import { readable_manager } from '../ios_compatibility/manager_projects.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -323,8 +323,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return { response, rows: response.managers };
     });
     await add_work_attention(database, [], result.rows);
-    readable_manager_projects(declared_client(request.headers['x-panels-client']), result.rows);
-    return result.response;
+    if (!('managers' in result.response)) return result.response;
+    const client = declared_client(request.headers['x-panels-client']);
+    return {
+      ...result.response,
+      managers: result.rows.map((manager) => readable_manager(client, manager)),
+    };
   });
   app.get<{ Params: { item_id: string } }>(
     '/managers/:item_id/workspace-content',
@@ -342,9 +346,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       conversation_history: manager_conversation_history(sql, id),
     }));
     await add_work_attention(database, result.tickets, [result]);
-    readable_manager_projects(declared_client(request.headers['x-panels-client']), [result]);
     return {
-      ...result,
+      ...readable_manager(declared_client(request.headers['x-panels-client']), result),
       artifacts: await list_artifact_entries(services.config.db_path, id),
     };
   });

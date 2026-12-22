@@ -7,7 +7,7 @@ import type {
 import { digest, ORDERING_GENERATION } from '../logic/json.ts';
 import { viewIdentity } from '../logic/view.ts';
 import { readContent } from '../views/read.ts';
-import { readable_manager_projects } from '../../ios_compatibility/manager_projects.ts';
+import { readable_manager } from '../../ios_compatibility/manager_projects.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
 export function snapshot(
   sql: ReadSql,
@@ -15,11 +15,15 @@ export function snapshot(
   authority: CurrentAuthority,
   client: ClientIdentity | null,
 ): CurrentViewSnapshot {
-  const [coverage, content] = readContent(sql, value);
-  readable_manager_projects(
-    client,
-    content.records.flatMap((row) => (row.kind === 'manager' ? [row.value] : [])),
-  );
+  const [coverage, read] = readContent(sql, value);
+  const content = {
+    ...read,
+    records: read.records.map((row) => {
+      if (row.kind !== 'manager') return row;
+      const manager = readable_manager(client, row.value);
+      return manager === row.value ? row : { ...row, value: manager };
+    }),
+  };
   return {
     event: 'snapshot',
     wire_version: 3,

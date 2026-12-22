@@ -141,7 +141,9 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     edit(database, ticket, { manager: { kind: 'manager', id: open } });
   expect(() => edit(database, runs, { project_id: 'project_other' })).toThrow('same repository');
   expect(edit(database, runs, { project_id: created.id }).project_id).toBe(created.id);
-  expect(edit(database, waits, { project_id: null }).project_id).toBe(null);
+  expect(edit(database, chosen, { project_id: null }).project_id).toBe(null);
+  // The Manager has a project again, so its Tickets cannot name another one.
+  expect(() => edit(database, waits, { project_id: null })).toThrow('does not match manager');
 });
 
 test('MachineRuns populates StartRun.workspace_repository from the own Project of a Ticket', async () => {
