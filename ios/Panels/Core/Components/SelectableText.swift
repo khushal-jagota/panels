@@ -276,13 +276,14 @@ struct PanelsSelectableText: UIViewRepresentable {
             // UIKit supplies a separate Open Link action. Match its accessibility
             // identifier so the localized title, preview and other actions stay native.
             let children = defaultMenu.children.map { item -> UIMenuElement in
+                if let group = item as? UIMenu { return linkMenu(for: url, replacing: group) }
                 guard let action = item as? UIAction, action.accessibilityIdentifier == "dd-open-url" else { return item }
                 return linkAction(for: url, replacing: action)
             }
             return defaultMenu.replacingChildren(children)
         }
 
-        private func linkAction(for url: URL, replacing action: UIAction) -> UIAction {
+        func linkAction(for url: URL, replacing action: UIAction) -> UIAction {
             // A lazy chat row can disappear before UIKit invokes the action.
             let link = UIAction(title: action.title, image: action.image) { [openURL] _ in openURL(url) }
             link.accessibilityIdentifier = action.accessibilityIdentifier

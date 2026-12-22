@@ -2567,15 +2567,53 @@ import os
             let open = UIAction(title: "Open Link") { _ in XCTFail("System link action ran") }
             open.accessibilityIdentifier = "dd-open-url"
             let copy = UIAction(title: "Copy Link") { _ in XCTFail("Copy ran") }
-            let menu = coordinator.linkMenu(for: url, replacing: UIMenu(children: [copy, open]))
-            let actions = menu.children.compactMap { $0 as? UIAction }
-            XCTAssertEqual(actions.first?.identifier, copy.identifier)
-            let action = try XCTUnwrap(actions.last)
+            let group = UIMenu(options: .displayInline, children: [open])
+            let menu = coordinator.linkMenu(for: url, replacing: UIMenu(children: [copy, group]))
+            XCTAssertEqual((menu.children.first as? UIAction)?.identifier, copy.identifier)
+            let nested = try XCTUnwrap(menu.children.last as? UIMenu)
+            let action = try XCTUnwrap(nested.children.first as? UIAction)
             button.addAction(action, for: .primaryActionTriggered)
         }
 
         button.sendActions(for: .primaryActionTriggered)
         XCTAssertEqual(opened, [url])
+    }
+
+    func testTapKeepsItsDestinationWhenTheSameRowGetsNewText() throws {
+        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        var opened: [String] = []
+        func row(_ name: String) -> some View {
+            let text = InlineMarkdown.render("[Read](/files/chief/artifacts/\(name).png)", baseURL: home)
+            return PanelsSelectableText(text)
+                .environment(\.openURL, OpenURLAction { url in
+                    opened.append("\(name):\(url.lastPathComponent)")
+                    return .handled
+                })
+        }
+        let host = UIHostingController(rootView: row("first"))
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer { window.isHidden = true }
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        func textView(in view: UIView) -> UITextView? {
+            if let text = view as? UITextView { return text }
+            return view.subviews.lazy.compactMap { textView(in: $0) }.first
+        }
+        let text = try XCTUnwrap(textView(in: host.view))
+        let coordinator = try XCTUnwrap(text.delegate as? PanelsSelectableText.Coordinator)
+        let url = try XCTUnwrap(text.attributedText.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+        let button = UIButton()
+        let action = coordinator.linkAction(for: url, replacing: UIAction { _ in XCTFail("Default action ran") })
+        button.addAction(action, for: .primaryActionTriggered)
+
+        host.rootView = row("second")
+        host.view.layoutIfNeeded()
+        XCTAssertTrue(textView(in: host.view) === text)
+        let updated = try XCTUnwrap(text.attributedText.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+        XCTAssertEqual(updated.lastPathComponent, "second.png")
+        button.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(opened, ["first:first.png"])
     }
 
     // The ordinary picture test measures an eager row. A virtual row can
