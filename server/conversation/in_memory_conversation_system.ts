@@ -1,7 +1,6 @@
-/** Deterministic reference system. Its observations are not durable event records. */
+/** A small conversation fake for tests that only need messages to start, queue and end. */
 import { isDeepStrictEqual } from 'node:util';
 import type { Principal } from '../core/contracts.ts';
-import type { CancellationOrigin } from './cancellations.ts';
 import {
   ConversationAlreadyStarted,
   HeldPrompt,
@@ -10,11 +9,8 @@ import {
   PromptDeliveryRefused,
   PromptDeliveryStarted,
   PromptDeliverySuppressed,
-  PromptDeliveryUncertain,
-  backend_supports_active_steering,
 } from './contracts.ts';
 import type {
-  AnswerFate,
   ConversationStartRequest,
   ConversationSystem,
   DeploymentRecoveryReference,
@@ -26,8 +22,6 @@ import type {
   PromptQueueReason,
   ResolvedConversationStart,
 } from './contracts.ts';
-import type { DriverRegistry } from '../drivers/core/registry.ts';
-import type { UserInputAnswer, UserInputQuestion } from './events.ts';
 import {
   MessageText,
   message_content_text,
@@ -48,40 +42,18 @@ type AgentMessageOptions = Parameters<ConversationSystem['record_message_to_agen
 export const InMemoryConversationObservationKind = {
   prompt_delivered: 'prompt_delivered',
   prompt_delivery_refused: 'prompt_delivery_refused',
-  prompt_delivery_uncertain: 'prompt_delivery_uncertain',
   prompt_discarded: 'prompt_discarded',
-  turn_ended: 'turn_ended',
-  permission_asked: 'permission_asked',
-  permission_answered: 'permission_answered',
-  user_input_requested: 'user_input_requested',
-  user_input_answered: 'user_input_answered',
-  model_changed: 'model_changed',
   message_to_owner: 'message_to_owner',
   message_to_agent: 'message_to_agent',
 } as const;
 export type InMemoryConversationObservationKind =
   (typeof InMemoryConversationObservationKind)[keyof typeof InMemoryConversationObservationKind];
-export const InMemoryConversationTurnEnding = {
-  completed: 'completed',
-  failed: 'failed',
-  interrupted: 'interrupted',
-} as const;
-export type InMemoryConversationTurnEnding =
-  (typeof InMemoryConversationTurnEnding)[keyof typeof InMemoryConversationTurnEnding];
-
 export class InMemoryConversationObservation {
   readonly kind: InMemoryConversationObservationKind;
   readonly content: MessageContent | null = null;
   readonly sender_label: string | null = null;
   readonly mode: PromptDeliveryMode | null = null;
-  readonly turn_ending: InMemoryConversationTurnEnding | null = null;
   readonly refusal_reason: PromptDeliveryRefusalReason | null = null;
-  readonly permission_ask_id: string | null = null;
-  readonly user_input_request_id: string | null = null;
-  readonly user_input_questions: readonly UserInputQuestion[] | null = null;
-  readonly user_input_answers: readonly UserInputAnswer[] | null = null;
-  readonly model: string | null = null;
-  readonly reasoning_effort: string | null = null;
   readonly sender_message_id: string | null = null;
   readonly sent_at_unix_milliseconds: number | null = null;
   readonly sender: Principal | null = null;
@@ -115,21 +87,10 @@ export class InMemoryBackendPromptWrite {
     return message_content_text(this.content);
   }
 }
-export class TurnCannotEndWhilePermissionAskIsPending extends Error {}
-export class TurnCannotEndWhileUserInputIsPending extends Error {}
-
 interface BackendSession {
   prompt_writes: InMemoryBackendPromptWrite[];
-  pending_permission_answers: Map<string, string | null>;
-  pending_user_input_answers: Map<string, readonly UserInputAnswer[] | null>;
-  cancellations: number;
   model: string | null;
   reasoning_effort: string | null;
-}
-interface RunningTurn {
-  turn_number: number;
-  pending_permission_ask_ids: Set<string>;
-  pending_user_input_questions: Map<string, readonly UserInputQuestion[]>;
 }
 interface HeldMessage {
   requested_mode: PromptDeliveryMode;
@@ -150,15 +111,10 @@ interface ConversationState {
   current_model: string | null;
   current_reasoning_effort: string | null;
   backend_session: BackendSession | null;
-  running_turn: RunningTurn | null;
+  turn_is_running: boolean;
   held_prompts: HeldMessage[];
   held_prompts_created: number;
   observations: InMemoryConversationObservation[];
-  permission_asks_raised: number;
-  user_input_requests_raised: number;
-  next_turn_number: number;
-  armed_backend_start_failure: boolean;
-  armed_session_load_failure: boolean;
   armed_backend_write_failure: boolean;
   has_delivered_prompt: boolean;
 }
@@ -186,12 +142,6 @@ function changedMessage(): never {
 export class InMemoryConversationSystem implements ConversationSystem {
   private readonly _conversations = new Map<string, ConversationState>();
   readonly write_admission = new WriteAdmission(null);
-  /** Without a registry, every backend steers, as every built-in does. */
-  private readonly backend_registry: DriverRegistry | undefined;
-  constructor(backend_registry?: DriverRegistry) {
-    this.backend_registry = backend_registry;
-  }
-
   has_pending_update_sends(): boolean {
     return (
       this.write_admission.active ||
@@ -203,7 +153,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
     if (
       this.write_admission.active ||
       [...this._conversations.values()].some(
-        (state) => state.running_turn !== null || state.held_prompts.length > 0,
+        (state) => state.turn_is_running || state.held_prompts.length > 0,
       )
     )
       return 'busy';
@@ -213,7 +163,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
     return [
       ...new Set(
         [...this._conversations.values()]
-          .filter((state) => state.running_turn || state.held_prompts.length)
+          .filter((state) => state.turn_is_running || state.held_prompts.length)
           .map((state) => `${state.resolved_start.backend_key} conversation`),
       ),
     ];
@@ -228,15 +178,10 @@ export class InMemoryConversationSystem implements ConversationSystem {
       current_model: resolved.model,
       current_reasoning_effort: resolved.reasoning_effort,
       backend_session: null,
-      running_turn: null,
+      turn_is_running: false,
       held_prompts: [],
       held_prompts_created: 0,
       observations: [],
-      permission_asks_raised: 0,
-      user_input_requests_raised: 0,
-      next_turn_number: 1,
-      armed_backend_start_failure: false,
-      armed_session_load_failure: false,
       armed_backend_write_failure: false,
       has_delivered_prompt: false,
     });
@@ -287,13 +232,12 @@ export class InMemoryConversationSystem implements ConversationSystem {
             : new PromptDeliveryStarted();
         if (observed.kind === 'prompt_delivery_refused')
           return new PromptDeliveryRefused({ refusal_reason: observed.refusal_reason! });
-        if (observed.kind === 'prompt_delivery_uncertain') return new PromptDeliveryUncertain();
         if (observed.kind === 'prompt_discarded')
           return new PromptDeliverySuppressed({ reason: 'discarded' });
         changedMessage();
       }
     }
-    if (state.running_turn === null)
+    if (!state.turn_is_running)
       return this._start_turn(
         state,
         content,
@@ -314,7 +258,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
       }
       return this._hold_prompt(state, content, sender_label, queue_reason, mode, options);
     }
-    this._end_running_turn(state, 'interrupted');
+    state.turn_is_running = false;
     const fate = this._start_turn(state, content, sender_label, mode, options);
     if (fate instanceof PromptDeliveryRefused) this._drain(state);
     return fate;
@@ -400,15 +344,10 @@ export class InMemoryConversationSystem implements ConversationSystem {
       }),
     );
   }
-  async interrupt(
-    conversation_id: string,
-    _origin?: CancellationOrigin,
-    turn_number?: number,
-  ): Promise<void> {
+  async interrupt(conversation_id: string): Promise<void> {
     const state = this._conversations.get(conversation_id);
-    if (!state || state.running_turn === null) return;
-    if (turn_number !== undefined && state.running_turn.turn_number !== turn_number) return;
-    this._end_running_turn(state, 'interrupted');
+    if (!state || !state.turn_is_running) return;
+    state.turn_is_running = false;
     this._drain(state);
   }
   async held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]> {
@@ -453,7 +392,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
     state.held_prompts.splice(position, 1);
     let fate: HeldPromptPromotionFate;
     if (mode === 'send_now') {
-      if (state.running_turn !== null) this._end_running_turn(state, 'interrupted');
+      state.turn_is_running = false;
       fate = this._start_turn(state, held.content, held.sender_label, 'send_now', {
         ...held,
         recorded_messages: [held],
@@ -508,7 +447,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
     if (!state) return;
     for (const held of state.held_prompts.splice(0))
       this._observe_message(state, 'prompt_discarded', held);
-    if (state.running_turn !== null) this._end_running_turn(state, 'interrupted');
+    state.turn_is_running = false;
   }
   async kill_for_restart(
     conversation_id: string,
@@ -520,7 +459,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
   }
   async force_stop(conversation_id: string): Promise<boolean> {
     const state = this._conversations.get(conversation_id);
-    if (state && state.running_turn !== null) this._end_running_turn(state, 'interrupted');
+    if (state) state.turn_is_running = false;
     return true;
   }
   close_after_stop(conversation_id: string): void {
@@ -528,163 +467,27 @@ export class InMemoryConversationSystem implements ConversationSystem {
     for (const held of state?.held_prompts.splice(0) ?? [])
       this._observe_message(state!, 'prompt_discarded', held);
   }
-  /** The in-memory system keeps no recipient delivery journal. */
   async is_running(conversation_id: string): Promise<boolean> {
-    return this._conversations.get(conversation_id)?.running_turn != null;
+    return this._conversations.get(conversation_id)?.turn_is_running === true;
   }
-  async has_pending_permission_ask(conversation_id: string): Promise<boolean> {
-    return (
-      (this._conversations.get(conversation_id)?.running_turn?.pending_permission_ask_ids.size ??
-        0) > 0
-    );
+  async has_pending_permission_ask(): Promise<boolean> {
+    return false;
   }
-  async has_pending_user_input(conversation_id: string): Promise<boolean> {
-    return (
-      (this._conversations.get(conversation_id)?.running_turn?.pending_user_input_questions.size ??
-        0) > 0
-    );
+  async has_pending_user_input(): Promise<boolean> {
+    return false;
   }
 
   complete_running_turn(conversation_id: string): void {
     const state = this._state(conversation_id);
-    if (state.running_turn === null) return;
-    if (state.running_turn.pending_permission_ask_ids.size)
-      throw new TurnCannotEndWhilePermissionAskIsPending(conversation_id);
-    if (state.running_turn.pending_user_input_questions.size)
-      throw new TurnCannotEndWhileUserInputIsPending(conversation_id);
-    this._end_running_turn(state, 'completed');
+    if (!state.turn_is_running) return;
+    state.turn_is_running = false;
     this._drain(state);
-  }
-  fail_running_turn(conversation_id: string): void {
-    const state = this._state(conversation_id);
-    if (state.running_turn === null) return;
-    this._end_running_turn(state, 'failed');
-    this._drain(state);
-  }
-  raise_permission_ask(conversation_id: string): string {
-    const state = this._state(conversation_id);
-    if (state.running_turn === null || state.backend_session === null)
-      throw new Error(`conversation ${conversation_id} has no running turn`);
-    state.permission_asks_raised += 1;
-    const ask_id = `ask-${state.permission_asks_raised}`;
-    state.running_turn.pending_permission_ask_ids.add(ask_id);
-    state.backend_session.pending_permission_answers.set(ask_id, null);
-    state.observations.push(
-      new InMemoryConversationObservation({ kind: 'permission_asked', permission_ask_id: ask_id }),
-    );
-    return ask_id;
-  }
-  answer_permission_ask(conversation_id: string, ask_id: string, option_id: string): AnswerFate {
-    const state = this._conversations.get(conversation_id);
-    if (
-      !state?.running_turn ||
-      !state.backend_session ||
-      !state.running_turn.pending_permission_ask_ids.has(ask_id)
-    )
-      return 'refused';
-    state.running_turn.pending_permission_ask_ids.delete(ask_id);
-    state.backend_session.pending_permission_answers.set(ask_id, option_id);
-    state.observations.push(
-      new InMemoryConversationObservation({
-        kind: 'permission_answered',
-        permission_ask_id: ask_id,
-      }),
-    );
-    return 'applied';
-  }
-  raise_user_input(conversation_id: string, questions: readonly UserInputQuestion[]): string {
-    const state = this._state(conversation_id);
-    if (!state.running_turn || !state.backend_session)
-      throw new Error(`conversation ${conversation_id} has no running turn`);
-    state.user_input_requests_raised += 1;
-    const request_id = `user-input-${state.user_input_requests_raised}`;
-    state.running_turn.pending_user_input_questions.set(request_id, questions);
-    state.backend_session.pending_user_input_answers.set(request_id, null);
-    state.observations.push(
-      new InMemoryConversationObservation({
-        kind: 'user_input_requested',
-        user_input_request_id: request_id,
-        user_input_questions: questions,
-      }),
-    );
-    return request_id;
-  }
-  answer_user_input(
-    conversation_id: string,
-    request_id: string,
-    answers: readonly UserInputAnswer[],
-  ): AnswerFate {
-    const state = this._conversations.get(conversation_id);
-    if (!state?.running_turn || !state.backend_session) return 'refused';
-    const questions = state.running_turn.pending_user_input_questions.get(request_id);
-    const by_id = new Map(answers.map((answer) => [answer.question_id, answer]));
-    if (
-      !questions ||
-      by_id.size !== answers.length ||
-      !isDeepStrictEqual(
-        new Set(by_id.keys()),
-        new Set(questions.map((question) => question.question_id)),
-      )
-    )
-      return 'refused';
-    const ordered = questions.map((question) => by_id.get(question.question_id)!);
-    if (
-      questions.some((question, index) => {
-        const answer = ordered[index];
-        return (
-          answer.answers.length === 0 ||
-          answer.answers.some((value) => !value) ||
-          (!question.multi_select && answer.answers.length !== 1) ||
-          (!question.allow_other &&
-            answer.answers.some(
-              (value) => !question.options.some((option) => option.label === value),
-            ))
-        );
-      })
-    )
-      return 'refused';
-    state.running_turn.pending_user_input_questions.delete(request_id);
-    state.backend_session.pending_user_input_answers.set(request_id, ordered);
-    state.observations.push(
-      new InMemoryConversationObservation({
-        kind: 'user_input_answered',
-        user_input_request_id: request_id,
-        user_input_answers: ordered,
-      }),
-    );
-    return 'applied';
-  }
-  arm_backend_start_failure(conversation_id: string): void {
-    this._state(conversation_id).armed_backend_start_failure = true;
-  }
-  arm_session_load_failure(conversation_id: string): void {
-    this._state(conversation_id).armed_session_load_failure = true;
   }
   arm_backend_write_failure(conversation_id: string): void {
     this._state(conversation_id).armed_backend_write_failure = true;
   }
   backend_prompt_writes(conversation_id: string): readonly InMemoryBackendPromptWrite[] {
     return [...(this._conversations.get(conversation_id)?.backend_session?.prompt_writes ?? [])];
-  }
-  backend_permission_answer(conversation_id: string, ask_id: string): string | null {
-    return (
-      this._conversations
-        .get(conversation_id)
-        ?.backend_session?.pending_permission_answers.get(ask_id) ?? null
-    );
-  }
-  backend_user_input_answers(
-    conversation_id: string,
-    request_id: string,
-  ): readonly UserInputAnswer[] | null {
-    return (
-      this._conversations
-        .get(conversation_id)
-        ?.backend_session?.pending_user_input_answers.get(request_id) ?? null
-    );
-  }
-  backend_cancellations(conversation_id: string): number {
-    return this._conversations.get(conversation_id)?.backend_session?.cancellations ?? 0;
   }
   backend_model(conversation_id: string): string | null {
     return this._conversations.get(conversation_id)?.backend_session?.model ?? null;
@@ -701,22 +504,6 @@ export class InMemoryConversationSystem implements ConversationSystem {
     if (!state) throw new Error(conversation_id);
     return state;
   }
-  private _establish_backend_session(
-    state: ConversationState,
-  ): BackendSession | PromptDeliveryRefusalReason {
-    if (state.backend_session !== null) return state.backend_session;
-    if (state.armed_backend_start_failure) return 'backend_did_not_start';
-    if (state.armed_session_load_failure) return 'session_did_not_load';
-    state.backend_session = {
-      prompt_writes: [],
-      pending_permission_answers: new Map(),
-      pending_user_input_answers: new Map(),
-      cancellations: 0,
-      model: state.current_model,
-      reasoning_effort: state.current_reasoning_effort,
-    };
-    return state.backend_session;
-  }
   private _write_to_backend(
     state: ConversationState,
     content: MessageContent,
@@ -724,23 +511,18 @@ export class InMemoryConversationSystem implements ConversationSystem {
     mode: PromptDeliveryMode,
     options: DeliveryOptions = {},
   ): BackendSession | PromptDeliveryRefused {
-    const established = this._establish_backend_session(state);
-    if (typeof established === 'string')
-      return new PromptDeliveryRefused({ refusal_reason: established });
     if (state.armed_backend_write_failure)
       return new PromptDeliveryRefused({ refusal_reason: 'write_to_backend_failed' });
+    const established = (state.backend_session ??= {
+      prompt_writes: [],
+      model: state.current_model,
+      reasoning_effort: state.current_reasoning_effort,
+    });
     const change = options.selection_change ?? null;
     const recorded = options.recorded_messages ?? [];
     if (change !== null) {
       state.current_model = established.model = change.model;
       state.current_reasoning_effort = established.reasoning_effort = change.reasoning_effort;
-      state.observations.push(
-        new InMemoryConversationObservation({
-          kind: 'model_changed',
-          model: state.current_model,
-          reasoning_effort: state.current_reasoning_effort,
-        }),
-      );
     }
     const role = state.resolved_start.role_materials;
     const composed =
@@ -782,12 +564,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
   ): PromptDeliveryStarted | PromptDeliveryRefused {
     const written = this._write_to_backend(state, content, sender_label, mode, options);
     if (written instanceof PromptDeliveryRefused) return written;
-    state.running_turn = {
-      turn_number: state.next_turn_number,
-      pending_permission_ask_ids: new Set(),
-      pending_user_input_questions: new Map(),
-    };
-    state.next_turn_number += 1;
+    state.turn_is_running = true;
     return new PromptDeliveryStarted();
   }
   private _steer(
@@ -796,12 +573,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
     sender_label: string,
     options: DeliveryOptions = {},
   ): PromptDeliveryInjected | PromptDeliveryRefused {
-    if (
-      this.backend_registry !== undefined &&
-      !backend_supports_active_steering(this.backend_registry, state.resolved_start.backend_key)
-    )
-      return new PromptDeliveryRefused({ refusal_reason: 'backend_cannot_steer' });
-    if (state.running_turn === null)
+    if (!state.turn_is_running)
       return new PromptDeliveryRefused({ refusal_reason: 'no_running_turn_to_steer_into' });
     // Steering never applies model changes. The send path queues those requests.
     const written = this._write_to_backend(state, content, sender_label, 'steer', {
@@ -812,17 +584,6 @@ export class InMemoryConversationSystem implements ConversationSystem {
       recovery_references: options.recovery_references,
     });
     return written instanceof PromptDeliveryRefused ? written : new PromptDeliveryInjected();
-  }
-  private _end_running_turn(
-    state: ConversationState,
-    ending: InMemoryConversationTurnEnding,
-  ): void {
-    state.running_turn = null;
-    if (ending === 'interrupted' && state.backend_session !== null)
-      state.backend_session.cancellations += 1;
-    state.observations.push(
-      new InMemoryConversationObservation({ kind: 'turn_ended', turn_ending: ending }),
-    );
   }
   private _observe_message(
     state: ConversationState,
@@ -844,7 +605,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
     );
   }
   private _drain(state: ConversationState): void {
-    while (state.running_turn === null && state.held_prompts.length > 0) {
+    while (!state.turn_is_running && state.held_prompts.length > 0) {
       const run = leading_run_that_can_share_a_turn(state.held_prompts);
       state.held_prompts.splice(0, run.length);
       const held = run[0];

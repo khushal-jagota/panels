@@ -2,7 +2,7 @@ import type { SchemaStepBody } from './contracts.ts';
 
 /** A Manager can have no project, and each Ticket stores its own. */
 export const ticket_own_project_step: SchemaStepBody = {
-  revision: 'ts_20270121_ticket_own_project',
+  revision: 'ts_20270201_ticket_own_project',
   apply(tx) {
     // SQLite cannot drop NOT NULL, so the table is made again. Foreign keys are off here, so the
     // drop deletes no child row.

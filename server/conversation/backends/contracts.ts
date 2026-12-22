@@ -14,9 +14,10 @@ import type { ExecutorCancellation } from '../cancellations.ts';
  *    `start_agent_turn` returns a core-owned token, or null when another turn owns the conversation.
  * 3. Live deltas (`AgentMessageDelta`, `ModelThinkingHappened`, `ToolCallProgress`) are never
  *    stored. Facts are stored.
- * 4. `TurnEnded.child_disposition` says whether the child can take another prompt. A driver says
- *    `broken` when its wire or process has ended. The core retires a broken local child at turn
- *    end. A `child_disposition` other than `'broken'` reads as `'reusable'`. The wire schema does
+ * 4. `TurnEnded.child_disposition` says whether the child can take another prompt. A driver must say
+ *    `broken` when its wire or process has ended, and refuse the next prompt with
+ *    `NeedsRebind`. The Letta, MastraCode, Pi and Muse drivers give a plain refusal instead,
+ *    so the core does not replace their dead agent. A `child_disposition` other than `'broken'` reads as `'reusable'`. The wire schema does
  *    not check this field.
  * 5. An ask is answerable only through the child that raised it.
  * 6. `ToolCallStarted.tool_kind` is one of `TOOL_KINDS`. The raw tool name stays in `title`.
@@ -59,6 +60,14 @@ export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */
 export class SessionContinuityFailed extends SessionLoadFailed {}
+/** The conversation had a session and its saved identifier is gone. No retry and no other model can help. */
+export class SavedSessionMissing extends SessionContinuityFailed {
+  constructor() {
+    super(
+      'The saved session identifier is missing, so this conversation cannot resume and will not start a replacement session.',
+    );
+  }
+}
 export class PromptWriteRefused extends BackendAdapterError {}
 export class PromptWriteFailed extends BackendAdapterError {}
 export class RemoteCommandUncertain extends PromptWriteFailed {}
@@ -462,7 +471,6 @@ export interface BackendChild {
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
-  readonly stop_outside_lock: boolean;
   /** Same value only for the same workspace and session, when process exit ends all turn work. */
   readonly process_session_identity?: string;
   /** Refuse a CLI below the backend's feature floor before any launch record is written. */
