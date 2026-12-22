@@ -19,7 +19,6 @@ function event({ at, cause, count }: Entry): DesktopFailure {
   return { at, kind, reason, count };
 }
 
-/** One queue per server and installation. No caller waits for disk or network. */
 export class FailureQueue {
   private entries: Entry[] = [];
   private ready = false;
@@ -48,12 +47,12 @@ export class FailureQueue {
           Number.isSafeInteger(row.count) && row.count > 0 && row.count < Number.MAX_SAFE_INTEGER)
           saved.push({ cause: row.cause, count: row.count, at: row.at, sent: row.sent === true });
       }
-    } catch { /* First launch or unreadable diagnostics. */ }
+    } catch {}
     const quit = Number(await readFile(this.path + '.quit', 'utf8').catch(() => ''));
     const pending = this.entries;
     this.entries = saved;
-    // The snapshot and its consumed timestamp are one atomic write. Reopening
-    // the app before or after that write cannot double the count.
+    // The snapshot and its consumed timestamp must be one atomic write, or reopening the app
+    // could double the count.
     const interrupted = Number.isSafeInteger(quit) && quit > 0 && quit <= 8.64e15 && quit !== this.lastQuit;
     if (interrupted) {
       this.lastQuit = quit;
@@ -65,11 +64,11 @@ export class FailureQueue {
     this.schedule();
   }
 
-  // Electron can exit before an async rename completes. Only an actual quit
-  // during a confirmed save needs this local timestamp. Delivery waits for launch.
+  // Electron can exit before an async rename completes, so the quit marker is written
+  // synchronously.
   noteQuit(): void {
     try { writeFileSync(this.path + '.quit', String(Date.now()), { mode: 0o600 }); }
-    catch { /* Never interfere with quit. */ }
+    catch {}
   }
 
   report(cause: Cause): void {
@@ -87,7 +86,8 @@ export class FailureQueue {
     this.entries = this.entries.filter(row => !row.sent || minute(row.at) === minute(entry.at));
     const index = this.entries.findIndex(row => row.cause === entry.cause && minute(row.at) === minute(entry.at));
     const prior = index < 0 ? undefined : this.entries.splice(index, 1)[0];
-    // Replace, never mutate, so a late acknowledgment cannot retire a newer count.
+    // Replace entries rather than mutate them, so a late acknowledgment cannot retire a newer
+    // count.
     this.entries.push({ at: prior?.at ?? entry.at, cause: entry.cause, count: (prior?.count ?? 0) + entry.count });
     if (this.entries.length > LIMIT) this.entries.shift();
   }
@@ -140,7 +140,8 @@ export class FailureQueue {
         this.batchSize = BATCH;
         delay = 0;
       } else if ([400, 413, 422].includes(status)) {
-        // Old homes also return 422 for an unknown kind. Never discard on status alone.
+        // Old homes also return 422 for an unknown kind, so never discard a batch on status
+        // alone.
         delay = WAIT_FOR_UPGRADE;
         if (await this.supportsFailures()) {
           if (batch.length > 1) this.batchSize = Math.floor(batch.length / 2);

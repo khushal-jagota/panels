@@ -1,8 +1,5 @@
-// A small log of why this app lost its connection, sent to the server in the background.
-//
-// The page records what it saw. This side records what only the native side can see: the
-// Mac's sleep, wake and screen lock. Events wait in a file in the app's data folder, so a quit or a crash
-// does not lose them. The server takes the batch at `POST /api/client-events`.
+// Events wait in a file in the app's data folder, so a quit or crash does not lose them before
+// they are sent.
 import { app, netLog, powerMonitor } from 'electron';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,10 +19,8 @@ const RETRY_MS = 30_000;
 const TOO_MANY_BATCHES_MS = 60_000;
 const SEND_LIMIT_MS = 10_000;
 
-// The event shape is version 1 of `POST /api/client-events`, owned by the server's design for
-// the stream-close record. The server names the client by the identity header.
+// The event shape must match version 1 of `POST /api/client-events`.
 type NativeEvent = {
-  /** Epoch milliseconds. */
   at: number;
   kind: 'power';
   power?: 'suspend' | 'resume' | 'lock' | 'unlock';
@@ -41,8 +36,8 @@ function forgetOtherFailureLogs(selected: string | null): void {
     if (name.startsWith('failures-') && !(selected && name.startsWith(selected))) rmSync(join(folder, name), { force: true });
 }
 
-// Share the device budget with power events, but never mix the two payloads.
-// A server that cannot read a failure must still receive every power event.
+// A server that cannot read a failure must still receive every power event, so the two payloads
+// are never mixed.
 export function selectFailureLog(): void {
   failures?.stop();
   setReporter(() => {});
@@ -77,7 +72,7 @@ export function selectFailureLog(): void {
       else selected.report(cause);
     });
     void selected.start();
-  } catch { /* An unavailable identity or data folder cannot prevent startup. */ }
+  } catch {}
 }
 
 let queue: NativeEvent[] | null = null;
@@ -134,7 +129,6 @@ async function send(): Promise<void> {
   // dropped like a stored one. A 429 or 503 keeps the batch.
   const stored = status >= 200 && status < 300;
   if (!stored && ![400, 413, 422].includes(status)) { scheduleSend(status === 429 ? TOO_MANY_BATCHES_MS : RETRY_MS); return; }
-  // Newer events may have joined the queue during the send. The sent ones are the oldest.
   queue = list.slice(batch.length);
   writeJson(EVENTS_FILE, queue);
   if (queue.length > 0) scheduleSend(SEND_DELAY_MS);
@@ -150,9 +144,6 @@ export function startPowerLog(): void {
   powerMonitor.on('unlock-screen', () => record({ kind: 'power', power: 'unlock' }));
 }
 
-// --- Chromium net-log -----------------------------------------------------------------
-// A switch for a day of detailed network recording, written to the app's logs folder.
-
 const NET_LOG_STATE_FILE = 'net-log.json';
 const NET_LOG_DURATION_MS = 24 * 60 * 60 * 1000;
 const NET_LOG_MAX_BYTES = 100 * 1024 * 1024;
@@ -166,7 +157,6 @@ export function netLogIsOn(): boolean {
   return netLog.currentlyLogging;
 }
 
-/** Start logging until the stored end time. A restart inside that time carries on. */
 export async function resumeNetLog(onEnd: () => void): Promise<void> {
   const until = readJson<{ until?: number }>(NET_LOG_STATE_FILE)?.until;
   if (typeof until === 'number' && until > Date.now()) await beginNetLog(until, onEnd);

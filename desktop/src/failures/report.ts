@@ -39,13 +39,11 @@ export class WorkspaceAttempt {
       // The observer admits only local file errors.
       this.report('load');
     } else if (!this.lost && (this.answered || this.requests.size === 0)) {
-      // Before the first API request, readiness depends entirely on local files.
       this.report('timeout');
     }
   }
 }
 
-// The desktop has one main workspace. A late response belongs to its original navigation.
 export let workspace: WorkspaceAttempt | undefined;
 export function startWorkspace(active: boolean): void {
   workspace = active ? new WorkspaceAttempt() : undefined;

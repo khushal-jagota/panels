@@ -1,5 +1,5 @@
-// The progress lines of scripts/panels_server_setup.sh, as events for a setup screen.
-// These lines are the only contract between the script on the server and the Mac app.
+// These progress lines are the only contract between the setup script on the server and the Mac
+// app.
 import { SERVER_SETUP_SENTENCES, type ServerSetupResultName } from './server_setup_results';
 
 export type ServerSetupStep =
@@ -7,9 +7,7 @@ export type ServerSetupStep =
 
 export type ServerSetupEvent =
   | { readonly kind: 'step'; readonly step: ServerSetupStep }
-  /** The person must open this address: Tailscale's sign-in, or turning on HTTPS for Serve. */
   | { readonly kind: 'open'; readonly purpose: 'sign-in' | 'https'; readonly address: string }
-  /** Any other line the server printed, for a technical person who reads the details. */
   | { readonly kind: 'output'; readonly line: string };
 
 /** What a line says. Only some lines are for the screen, and no address is checked yet. */
