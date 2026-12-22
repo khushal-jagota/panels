@@ -24,6 +24,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { create, fixture } from '../tests/ticket_fixture.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { ChangeSignal } from '../core/changes/index.ts';
 import { buildClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
@@ -40,6 +41,9 @@ import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { InboxStore } from './data/inbox.ts';
 import { revoke_agents } from './data/agent_revocation.ts';
 import { MachineInbox } from './home_inbox.ts';
+import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MachinePresenceService } from './home_presence.ts';
+import { MachineRuns } from './home_runs.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
 import type { FileStaging } from './home_files.ts';
 import type { JsonObject, QueuedEnvelope } from './wire.generated.ts';
@@ -331,6 +335,17 @@ test("a reset Manager's old child can no longer act for it", async () => {
     expect(seen).toEqual([]);
 
     const deleted = world({ kind: 'ticket', id: '' });
+    deleted.writes.app = app;
+    deleted.database.write((tx) =>
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [
+        deleted.child.conversation_id,
+        deleted.owner.id,
+      ]),
+    );
+    const request = { method: 'POST', path: '/api/probe', body: {} };
+    const early = await deleted.send(deleted.envelope(1, 'cli.request', request));
+    expect(early.disposition).toBe('accepted');
+    expect(seen.splice(0)).toHaveLength(1);
     deleted.database.write((tx) =>
       revoke_agents(
         tx,
@@ -338,20 +353,24 @@ test("a reset Manager's old child can no longer act for it", async () => {
         1,
       ),
     );
-    deleted.writes.app = app;
-    const { store, clock, runs } = deleted.writes;
-    const inbox = new MachineInbox(store, clock, runs);
+    // The real rights check, because the fixture lets every child act.
+    const mailbox = new SqliteCommandMailbox(deleted.database);
+    const presence = new MachinePresenceService(deleted.database, mailbox, {
+      changes: new ChangeSignal(),
+    });
+    const runs = new MachineRuns(deleted.database, presence, mailbox);
+    const inbox = new MachineInbox(deleted.writes.store, deleted.writes.clock, runs);
     const event = (sequence: number, method: string, args: JsonObject): QueuedEnvelope => ({
       ...deleted.envelope(sequence, '', {}),
       kind: 'backend_event',
       payload: { child: deleted.child, turn: null, method, arguments: args },
     });
     const late = [
-      event(1, 'agent_turn_started', { reason: 'Task done' }),
-      event(2, 'backend_stream_ended', {}),
-      deleted.envelope(3, 'cli.request', { method: 'POST', path: '/api/probe', body: {} }),
-      deleted.envelope(4, 'ticket.propose', { body: { value: 'Late.' } }),
-      deleted.envelope(5, 'message.send', {
+      event(2, 'agent_turn_started', { reason: 'Task done' }),
+      event(3, 'backend_stream_ended', {}),
+      deleted.envelope(4, 'cli.request', request),
+      deleted.envelope(5, 'ticket.propose', { body: { value: 'Late.' } }),
+      deleted.envelope(6, 'message.send', {
         body: { target: { kind: 'owner', id: 'owner' }, message: 'Late.' },
       }),
     ];
@@ -366,11 +385,15 @@ test("a reset Manager's old child can no longer act for it", async () => {
         identity,
       );
       expect(reply.stop).toBeNull();
-      expect(reply.receipts.map((receipt) => receipt.disposition)).toEqual(
-        envelopes.map(() => 'refused'),
+      expect(reply.receipts).toMatchObject(
+        envelopes.map(() => ({
+          disposition: 'refused',
+          result: { error: { message: 'child has no VPS assignment' } },
+        })),
       );
     }
-    await inbox.stop({ deadline: performance.now() / 1000 + 10 });
+    const deadline = { deadline: performance.now() / 1000 + 10 };
+    for (const part of [inbox, runs, presence, mailbox]) await part.stop(deadline);
     expect(seen).toEqual([]);
   } finally {
     await app.close();
