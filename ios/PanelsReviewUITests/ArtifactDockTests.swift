@@ -41,7 +41,6 @@ final class ArtifactDockTests: XCTestCase {
         let html = app.links.matching(NSPredicate(format: "label CONTAINS %@", "proof.html")).firstMatch
         let line = app.buttons["conversation-line"]
         let evidence = app.links["Conversation evidence"].firstMatch
-        let placeholder = app.readableText("Opening artifact…")
         let markdown = app.readableText("Dock artifact proof")
         let page = app.webViews.staticTexts["Inline artifact proof"]
         let screenshot = app.webViews.staticTexts["Screenshot loaded"]
@@ -50,11 +49,9 @@ final class ArtifactDockTests: XCTestCase {
         var ticketFile: XCUIElement {
             app.otherElements.matching(NSPredicate(format: "identifier == 'ticket-artifacts' AND label == 'dock-proof.md'")).firstMatch
         }
-        /// A saved copy draws at once: well inside the viewer's 200 ms placeholder delay
-        /// plus a frame, and before any read could time out.
+        /// A saved copy draws at once, before any read could time out.
         func drawsFromCopy(_ content: XCUIElement, _ screen: String) {
             XCTAssertTrue(content.waitForExistence(timeout: 3), "\(screen) draws its saved copy")
-            XCTAssertFalse(placeholder.exists, "\(screen) shows no placeholder")
         }
         func openTicketFiles() {
             app.buttons["review.openTicket"].tap()

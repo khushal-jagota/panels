@@ -302,6 +302,87 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertNil(videoCopy, "Video is not kept")
     }
 
+    /// The wait for a file, on a clock the test moves. A file on screen is the view's own fact, so
+    /// here a late file is a read that still accepts an answer after the message.
+    func testFileWaitShowsTheRingThenTheMessageAndStartsAgain() async throws {
+        let start = ContinuousClock.now
+        var wait = FileWait()
+        func place(after seconds: Double, from start: ContinuousClock.Instant) -> FileWait.Place? {
+            wait.update(at: start + .seconds(seconds)); return wait.place
+        }
+        wait.start(at: start)
+        XCTAssertNil(place(after: 0.9, from: start), "A fast file shows no ring")
+        XCTAssertEqual(place(after: 1, from: start), .ring)
+        XCTAssertEqual(place(after: 29.9, from: start), .ring)
+        XCTAssertEqual(place(after: 30, from: start), .noAnswer)
+
+        let again = start + .seconds(40), load = wait.load
+        wait.start(at: again)
+        XCTAssertNotEqual(wait.load, load, "Try again starts the view's timer again")
+        XCTAssertNil(wait.place)
+        XCTAssertNil(place(after: 0.9, from: again))
+        XCTAssertEqual(place(after: 1, from: again), .ring)
+
+        wait.fail(URLError(.cannotConnectToHost))
+        XCTAssertEqual(wait.place, .failed(reason: nil), "A server that cannot be reached ends the wait")
+        XCTAssertEqual(place(after: 30, from: again), .failed(reason: nil), "The time does not replace a failure")
+        wait.fail(APIError(status: 503, message: "Busy"))
+        XCTAssertEqual(wait.place, .failed(reason: "Busy"))
+        wait.fail(APIError(status: 404, message: "Gone"))
+        XCTAssertEqual(wait.place, .notServed)
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://artifact-test-late.example")!, session: URLSession(configuration: configuration))
+        ArtifactFileProtocol.body = "# Late"
+        _ = try await client.artifactDocument(ArtifactTarget(owner: .init(kind: .ticket, id: "t_late"), path: "artifacts/late.md", title: "Late"))
+        XCTAssertGreaterThan(ArtifactFileProtocol.lastTimeout, 30, "The read goes on after the message")
+    }
+
+    /// While the connection banner shows a loss it gives the reason, and the file loads by itself later.
+    func testFileWaitLeavesTheReasonToTheConnectionBanner() {
+        func shown(_ place: FileWait.Place?, loss: Bool = true, quiet: Bool = false) -> FileWait.Place? {
+            FileWait.shown(place, duringLoss: loss, quiet: quiet)
+        }
+        for place in [FileWait.Place.failed(reason: "Busy"), .failed(reason: nil), .noAnswer] {
+            XCTAssertEqual(shown(place), .lost)
+            XCTAssertNil(shown(place, quiet: true), "A picture in a text shows nothing")
+            XCTAssertEqual(shown(place, loss: false), place, "The reason and Try again come back after the loss")
+            XCTAssertEqual(shown(place, loss: false, quiet: true), place)
+        }
+        XCTAssertEqual(shown(.ring), .ring)
+        XCTAssertEqual(shown(.notServed), .notServed)
+    }
+
+    /// Bytes that arrive keep the ring, and a return of the connection never starts that read again.
+    @MainActor func testFileWaitKeepsAReadThatArrives() async throws {
+        let start = ContinuousClock.now
+        var wait = FileWait()
+        wait.start(at: start)
+        wait.update(at: start + .seconds(30)); XCTAssertEqual(wait.place, .noAnswer)
+        wait.answer(load: wait.load - 1); XCTAssertEqual(wait.place, .noAnswer, "Bytes of an older load do not count")
+        wait.answer(load: wait.load); XCTAssertEqual(wait.place, .ring)
+        wait.update(at: start + .seconds(90)); XCTAssertEqual(wait.place, .ring)
+
+        let read = wait.read
+        wait.returned(); XCTAssertEqual(wait.read, read, "A read that runs goes on")
+        XCTAssertTrue(wait.fail(URLError(.networkConnectionLost)), "It failed after the return, so it is read once more")
+        XCTAssertEqual(wait.read, read + 1); XCTAssertEqual(wait.place, .ring)
+        wait.start(at: start)
+        XCTAssertFalse(wait.fail(URLError(.networkConnectionLost)), "The next failure shows")
+        XCTAssertEqual(wait.place, .failed(reason: nil))
+        wait.returned(); XCTAssertEqual(wait.read, read + 2, "A failed file is read again")
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://artifact-test-arrives.example")!, session: URLSession(configuration: configuration))
+        ArtifactFileProtocol.body = "# Arrives"
+        let arrived = expectation(description: "The download reports its first bytes")
+        _ = try await client.refreshedArtifactDocument(ArtifactTarget(owner: .init(kind: .ticket, id: "t_arrives"), path: "artifacts/a.md", title: "A"),
+                                                       shown: nil) { arrived.fulfill() }
+        await fulfillment(of: [arrived], timeout: 5)
+    }
+
     /// An HTML page's copy holds the page and the files it loaded from its own owner, and
     /// only those. A refresh that could not read every file is not fresh (nil). A file the
     /// server says is over the limit is not read and leaves the copy. A page the server no
@@ -445,9 +526,11 @@ private final class ArtifactFileProtocol: URLProtocol, @unchecked Sendable {
     /// Bodies of this many bytes, sent with no Content-Length, as a chunked reply would be.
     nonisolated(unsafe) static var undeclaredSize: [String: Int] = [:]
     nonisolated(unsafe) static var conditionalReads = 0
+    nonisolated(unsafe) static var lastTimeout: TimeInterval = 0
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("artifact-test") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        Self.lastTimeout = request.timeoutInterval
         if Self.failing.contains(request.url!.path) { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)); return }
         let data = Self.undeclaredSize[request.url!.path].map { Data(repeating: 7, count: $0) }
             ?? Data((Self.bodies[request.url!.path] ?? Self.body).utf8)

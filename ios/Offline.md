@@ -155,7 +155,8 @@ copy and are read each time.
 The viewer draws the saved copy at once, then reads the file again. The server's ETag
 answers 304 for an unchanged file; without one, the phone compares the bytes. Only a
 changed file draws again, so the scroll position stays. A failed read keeps the copy with
-no note. Until a read succeeds, the next connection reads again.
+no note. A file with no copy says that it did not load, with Try again. Until a read
+succeeds, the next connection reads again.
 
 An HTML page always tries the server first, as before: same origin, WebKit's own
 streaming, redirects and downloads. A launch or a return to the app, while the app is still
@@ -169,7 +170,7 @@ through the app's `panels-artifact` scheme, with one host for each server. That 
 serves only saved files and forwards nothing, so any other request fails quietly. When the
 app follows the server again, the same viewer loads the server's page, changed or not. A
 file that the server no longer has leaves the copy. When the server no longer has the
-artifact itself, its whole copy leaves, and the viewer shows the server's answer.
+artifact itself, its whole copy leaves, and the viewer says that the file is not available.
 
 Known limits:
 
@@ -179,8 +180,9 @@ Known limits:
 - Query strings are ignored, so the same file with different queries shares one copy.
 - A file that a page no longer loads stays in its copy until eviction.
 - On each return to following the server, a visible copy gives way to the server's page
-  before that page is known to load. On a half-open connection, the spinner then shows
-  until WebKit's load times out.
+  before that page is known to load. On a half-open connection, the ring shows until WebKit's
+  load times out. After 30 seconds “No answer yet” takes its place, or “This file did not load”
+  while the connection banner shows.
 
 All copies stay under 256 MiB, and one page's copy never takes more. The copy opened least
 recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. A Ticket's file list is a
