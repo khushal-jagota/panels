@@ -175,6 +175,7 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
   // Without Tailscale, the address of the server is the Host. A raw upgrade skips the request
   // hooks, so the HTTP write test does not cover it.
   config.trusted_ingress_provider = null;
+  expect(await refusal({ Host: 'other.example.test' })).toBe(403);
   for (const origin of ['https://other.example.test', 'null'])
     expect(await refusal({ Origin: origin })).toBe(403);
   for (const origin of [address.replace('ws:', 'http:'), 'panels://app', undefined]) {
