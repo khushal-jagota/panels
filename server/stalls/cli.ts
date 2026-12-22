@@ -44,7 +44,7 @@ export async function open_alarm_transport(
 ): Promise<AlarmTransport> {
   const config = loadConfig(undefined, env, { home, admit_path });
   if (config.test_mode || backend_io_is_test())
-    throw new Error('Panels alarm provider transport is unavailable in test mode');
+    throw new Error('Regular Staff alarm provider transport is unavailable in test mode');
   const { StandardsWebPushAdapter } = await import('../notifications/web_push.ts');
   const { TokenAPNsAdapter, canonical_server_origin } = await import('../notifications/apns.ts');
   const origin = canonical_server_origin(config.trusted_ingress_canonical_origin);

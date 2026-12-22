@@ -141,7 +141,7 @@ export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
     'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap, recap_updated_at, recap_requested_at FROM chief_settings WHERE employee_id = ?',
     [CHIEF_SETTINGS_KEY],
   );
-  if (!row) fail('managed Chief settings are invalid');
+  if (!row) fail('settings for The Boss are invalid');
   return {
     employee_id: CHIEF_SETTINGS_KEY,
     label: row!.label,
@@ -176,7 +176,7 @@ export function update_chief_recap_in_transaction(
     Object.keys(payload).join(',') !== 'recap' ||
     typeof (payload as Record<string, unknown>).recap !== 'string'
   )
-    fail('Chief recap requires exactly one string recap');
+    fail('The Boss recap requires exactly one string recap');
   const recap = (payload as { recap: string }).recap;
   validate_recap(recap);
   tx.run(
@@ -216,6 +216,8 @@ export function save_worker_type_definition(
   skill: Record<string, unknown> | null,
   options: { now: number; database_parent: string },
   edited_from: WorkerTypeDefinition | null = null,
+  /** What must be saved together with the Worker type, or not at all. */
+  with_save: (tx: TransactionSql) => void = () => {},
 ): WorkerTypeDefinition {
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
@@ -262,6 +264,7 @@ export function save_worker_type_definition(
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
       write_definition(tx, keep_stage_designs(tx, definition), options.now);
+      with_save(tx);
       return { definition: read_definition(tx, definition.worker_type), text };
     });
     database.read(load_worker_runtime_definitions);

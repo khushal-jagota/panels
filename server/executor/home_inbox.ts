@@ -91,9 +91,14 @@ function refused_prompt(event: WireValue<'BackendEvent'>) {
     ? { refused_prompt_child: event.child }
     : {};
 }
-/** What the home records in the place of an item that did not arrive. */
+/** What the home records in the place of an item that did not arrive. A command has no method. */
 function missing_output(method: BackendEventMethod | undefined) {
   switch (method) {
+    case undefined:
+      return new SystemNoticeReported({
+        notice_text:
+          'A panels command of this agent did not run, because it did not reach the home in time.',
+      });
     case 'turn_ended':
       return new TurnEnded({
         ending: 'failed',

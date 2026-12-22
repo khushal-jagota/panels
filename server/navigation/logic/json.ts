@@ -26,4 +26,4 @@ export function rowText(row: object): string {
 export function digest(value: unknown): string {
   return createHash('sha256').update(compact(value)).digest('hex');
 }
-export const ORDERING_GENERATION = `intl-${process.versions.icu}-base-v1-review-v5`;
+export const ORDERING_GENERATION = `intl-${process.versions.icu}-base-v1-review-v6`;

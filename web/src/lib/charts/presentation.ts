@@ -291,7 +291,7 @@ export function allocationSummary(series: ChartSeries[], reading: LineChartDatum
   return shares.sort((a, b) => b.exact - a.exact || a.index - b.index).map(item => `${item.percent}% ${item.name.toLowerCase()}`).join(' · ');
 }
 
-export interface ChartHeadline { figureLabel?: string; value: number | undefined; target: number | undefined; label: string | undefined; day?: string; missingCount: number; point?: ScalarChartPoint; categorySummary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status']; coverage_reasons?: MeasureValue['coverage_reasons']; observations?: MeasureValue[] }
+export interface ChartHeadline { figureLabel?: string; value: number | undefined; target: number | undefined; label: string | undefined; day?: string; missingCount: number; point?: ScalarChartPoint; categorySummary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status'] }
 
 export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeKey: string | null = null, projection?: ChartProjection, range = 'all'): ChartHeadline {
   if (block.binding) {
@@ -308,26 +308,26 @@ export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeK
   if (block.expectation) {
     const scalar = projection?.kind === 'scalar' ? projection : undefined;
     const reading = data.find(item => item.key === (activeKey ?? scalar?.summary_date));
-    return { value: reading?.values.actual, target: reading?.values.target, label: reading?.label, missingCount: data.filter(item => item.values.actual === undefined).length, point: scalar?.points.find(point => point.date === reading?.key), coverage_status: reading?.coverage_status, coverage_reasons: reading?.coverage_reasons, observations: reading?.observation ? [reading.observation] : [] };
+    return { value: reading?.values.actual, target: reading?.values.target, label: reading?.label, missingCount: data.filter(item => item.values.actual === undefined).length, point: scalar?.points.find(point => point.date === reading?.key), coverage_status: reading?.coverage_status };
   }
   const reading = inspectedReading(data, activeKey);
   const primary = block.measure_id ? 'actual' : selectedSeries(block, range)[0] ? seriesKey(selectedSeries(block, range)[0], 0) : 'actual';
   const missingCount = data.filter(d => d.values[primary] === undefined).length;
   if (block.stacked || block.kind === 'allocation') {
-    return { value: compositionTotal(data, reading), target: reading?.values.target, label: reading?.label, missingCount, coverage_status: reading?.coverage_status, coverage_reasons: reading?.coverage_reasons, observations: reading?.observation ? [reading.observation] : [] };
+    return { value: compositionTotal(data, reading), target: reading?.values.target, label: reading?.label, missingCount, coverage_status: reading?.coverage_status };
   }
   if (block.aggregate === 'sum' && !activeKey) {
     const sum = (key: string) => {
       const known = data.flatMap(d => d.values[key] === undefined ? [] : [d.values[key]!]);
       return known.length ? known.reduce((a, b) => a + b, 0) : undefined;
     };
-    return { value: sum(primary), target: sum('target'), label: undefined, missingCount, coverage_status: combinedCoverage([...data.map(item => item.coverage_status), ...(block.measure_id && missingCount ? ['unknown' as const] : [])]), coverage_reasons: [...new Set(data.flatMap(item => item.coverage_reasons ?? []))], observations: data.flatMap(item => item.observation ? [item.observation] : []) };
+    return { value: sum(primary), target: sum('target'), label: undefined, missingCount, coverage_status: combinedCoverage([...data.map(item => item.coverage_status), ...(block.measure_id && missingCount ? ['unknown' as const] : [])]) };
   }
   const value = reading?.values[primary];
-  return { value: (block.kind === 'progress' || block.kind === 'time-budget') && value !== undefined && value < 0 ? undefined : value, target: reading?.values.target, label: reading?.label, day: reading?.key, missingCount, coverage_status: reading?.coverage_status, coverage_reasons: reading?.coverage_reasons, observations: reading?.observation ? [reading.observation] : [] };
+  return { value: (block.kind === 'progress' || block.kind === 'time-budget') && value !== undefined && value < 0 ? undefined : value, target: reading?.values.target, label: reading?.label, day: reading?.key, missingCount, coverage_status: reading?.coverage_status };
 }
 
-export function chartTone(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary, _coverage_status?: MeasureValue['coverage_status']): HeadlineStatus {
+export function chartTone(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary): HeadlineStatus {
   if (block.binding) return categorySummary?.meets_expectation == null ? 'neutral' : categorySummary.meets_expectation ? 'good' : block.below_target_tone ?? 'bad';
   if (block.expectation) return point?.meets_expectation == null ? 'neutral' : point.meets_expectation ? 'good' : block.below_target_tone ?? 'bad';
   if (value === undefined || target === undefined) return 'neutral';
@@ -335,7 +335,7 @@ export function chartTone(block: ChartBlock, value: number | undefined, target: 
   return good ? 'good' : block.below_target_tone ?? 'bad';
 }
 
-export function comparisonText(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary, _coverage_status?: MeasureValue['coverage_status']): string {
+export function comparisonText(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary): string {
   if (block.binding && categorySummary?.difference == null) return '';
   if (block.expectation && point?.difference == null) return '';
   if (value === undefined || target === undefined) return '';

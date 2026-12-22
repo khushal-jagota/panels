@@ -16,7 +16,12 @@ export class GatewayOutbox {
   ): Promise<QueuedEnvelope> {
     const existing = this.store.lookup(submission_id);
     if (existing !== null) return row_envelope(this.store.sender_id, existing);
-    const encoded = Buffer.from(JSON.stringify({ payload: as_object(write, 'CliWrite') }));
+    const encoded = Buffer.from(
+      JSON.stringify({
+        payload: as_object(write, 'CliWrite'),
+        ...(write.operation === 'cli.request' ? { relayed_at_ms: Date.now() } : {}),
+      }),
+    );
     const row = this.store.append(
       {
         submission_id,

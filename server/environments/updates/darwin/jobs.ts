@@ -147,46 +147,6 @@ export async function write_home_job(
     // A failed conversion retains its file. A caller cannot mistake uncertainty for permission to overwrite it.
   }
 }
-export function darwin_schedule_jobs(
-  root: string,
-  label: string,
-  command: readonly string[],
-  environment: Readonly<Record<string, string>>,
-  working_directory = root,
-): Record<string, DarwinHomeJob> {
-  const shared = {
-    WorkingDirectory: working_directory,
-    EnvironmentVariables: environment,
-    LimitLoadToSessionType: 'Aqua',
-    AbandonProcessGroup: false,
-  };
-  return {
-    [label + '.maintenance']: {
-      ...shared,
-      Label: label + '.maintenance',
-      ProgramArguments: [...command, 'environment', 'cleanup', '--apply'],
-      StartCalendarInterval: { Hour: 3, Minute: 15 },
-      StandardOutPath: join(root, 'logs/maintenance.stdout.log'),
-      StandardErrorPath: join(root, 'logs/maintenance.stderr.log'),
-    },
-    [label + '.stall-watchdog']: {
-      ...shared,
-      Label: label + '.stall-watchdog',
-      ProgramArguments: [
-        ...command,
-        'stalls',
-        'watchdog',
-        '--db',
-        join(root, 'data/planner.db'),
-        '--state-dir',
-        join(root, 'data/stall-watchdog'),
-      ],
-      StartInterval: 30,
-      StandardOutPath: join(root, 'logs/stall-watchdog.stdout.log'),
-      StandardErrorPath: join(root, 'logs/stall-watchdog.stderr.log'),
-    },
-  };
-}
 export async function persistent_home_link(
   home: string,
   label: string,

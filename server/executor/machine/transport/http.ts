@@ -30,6 +30,7 @@ import type {
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
+import { validate_server_address } from '../../../server_link/logic.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { ExecutorHttpError, HttpTimeout, http_error } from './errors.ts';
@@ -121,7 +122,7 @@ export class MachineHttpClient {
     options: MachineHttpOptions = {},
   ) {
     this.server_link = options.server_link;
-    this.initial_server_url = settings.validate_server_url(server_url).replace(/\/$/, '');
+    this.initial_server_url = validate_server_address(server_url);
     this.identity = { ...identity };
     this.request_headers = Object.freeze({
       [CLIENT_IDENTITY_HEADER]: JSON.stringify({

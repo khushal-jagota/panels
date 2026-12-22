@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createReadAccess } from '../core/database/index.ts';
 import type { APNsAdapter, WebPushAdapter } from '../notifications/contracts.ts';
 import { read_server_location } from '../server_link/data.ts';
+import { SERVER_MOVE_HELD_FILE } from '../server_move/contracts.ts';
 import { preference_key, resolved_preferences } from '../notifications/data.ts';
 import { CHECKER_HEARTBEAT_STALE_SECONDS } from './configuration.ts';
 import { read_open_findings } from './checker.ts';
@@ -12,8 +13,8 @@ import type { PushTargets, StallAlarm } from './alarms.ts';
 
 export const WATCHDOG_STATE_FILE_NAME = 'stall-watchdog-state.json';
 export interface WatchdogReading {
-  /** The server moved to another machine. Its checker stopped on purpose. */
-  moved_away: boolean;
+  /** The server moved to another machine, or it is the new one and waits for the switch. */
+  checker_stopped_by_move: boolean;
   findings: readonly StallFinding[];
   heartbeat_at_ms: number | null;
   push_enabled: boolean;
@@ -27,7 +28,7 @@ export interface WatchdogRun {
 }
 export function watchdog_summary(run: WatchdogRun): string {
   const chief = run.chief_accepted ? 'accepted' : run.raised.length ? 'not reached' : 'not needed';
-  return `${run.due.length} due, ${run.raised.length} raised, ${run.pushes_delivered} pushes delivered, Chief ${chief}`;
+  return `${run.due.length} due, ${run.raised.length} raised, ${run.pushes_delivered} pushes delivered, The Boss ${chief}`;
 }
 export function read_database(db_path: string): WatchdogReading {
   if (!db_path) throw new Error('watchdog requires an explicit database path');
@@ -39,7 +40,9 @@ export function read_database(db_path: string): WatchdogReading {
       `);
       const preferences = resolved_preferences(sql);
       return {
-        moved_away: read_server_location(sql)?.state === 'moved',
+        checker_stopped_by_move:
+          read_server_location(sql)?.state === 'moved' ||
+          existsSync(join(dirname(db_path), SERVER_MOVE_HELD_FILE)),
         findings: read_open_findings(sql),
         heartbeat_at_ms: heartbeat?.checked_at_ms ?? null,
         push_enabled: preferences.get(preference_key('panels', 'stall_alarm'))!,
@@ -51,7 +54,7 @@ export function read_database(db_path: string): WatchdogReading {
   }
 }
 export function due_alarms(reading: WatchdogReading, now_ms: number): readonly StallAlarm[] {
-  if (reading.moved_away) return [];
+  if (reading.checker_stopped_by_move) return [];
   const alarms: StallAlarm[] = [];
   const heartbeat = reading.heartbeat_at_ms;
   if (heartbeat === null || now_ms - heartbeat > CHECKER_HEARTBEAT_STALE_SECONDS * 1000) {
@@ -107,7 +110,7 @@ export async function run_watchdog(
     try {
       chief_accepted = await options.message_chief(raised.map((alarm) => alarm.text).join('\n'));
     } catch (error) {
-      console.error('stall alarm Chief message failed', error);
+      console.error('stall alarm message to The Boss failed', error);
     }
     if (pushes_delivered || chief_accepted) {
       for (const alarm of raised) recorded.add(alarm.alarm_key);

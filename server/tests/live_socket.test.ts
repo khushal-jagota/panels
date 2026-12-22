@@ -1,5 +1,6 @@
 import Fastify, { type FastifyRequest } from 'fastify';
 import { once } from 'node:events';
+import type { IncomingMessage } from 'node:http';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
 import { requestOrigin } from '../core/http/origin.ts';
@@ -19,6 +20,8 @@ import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import { create_manager } from '../managers/data.ts';
 import { LiveSubscriptions } from '../live_updates/registry.ts';
 import { install_live_socket } from '../live_updates/socket.ts';
+import { initialize_server_location } from '../server_link/data.ts';
+import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
 import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
 
@@ -331,6 +334,31 @@ test('a stopping server closes its sockets with "server restarting"', async () =
   expect(await client.closed).toBe(4002);
   await closing;
   expect(closes.at(-1)).toMatchObject({ closed_by: 'server_pre_close', close_code: 4002 });
+});
+
+// Risk: a raw upgrade skips the request hook, so a server that moved kept its old live connections
+// and took new ones. The app then looked connected and showed old data.
+test('a server that moved ends its live connections and refuses new ones with its new address', async () => {
+  const location = initialize_server_location(database);
+  const client = connect();
+  await client.hello();
+  await client.next(0);
+  database.write((tx) =>
+    tx.run("UPDATE server_link SET state='moved', server_url='https://new.example.test'"),
+  );
+  changes.emit();
+  expect(await client.closed).toBe(4002);
+  expect(client.frames.map(({ kind }) => kind)).not.toContain('change');
+
+  const late = new WebSocket(address + '/api/live', { headers: headers() });
+  const [, response] = (await once(late, 'unexpected-response')) as [unknown, IncomingMessage];
+  const chunks: Buffer[] = [];
+  for await (const chunk of response) chunks.push(chunk as Buffer);
+  const moved = { ...location, state: 'moved', server_url: 'https://new.example.test' };
+  expect(response.statusCode).toBe(503);
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual(moved);
+  const header = response.headers[SERVER_LOCATION_HEADER] as string;
+  expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toEqual(moved);
 });
 
 // Distinct gap: a permit assertion cannot prove that the real delivery ends. The producer is

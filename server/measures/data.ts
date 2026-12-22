@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql, SqlValue } from '../core/database/contracts.ts';
@@ -41,7 +42,7 @@ export function list_measures(
   sql: ReadSql,
   project_id: string | null = null,
   source_id: string | null = null,
-  limit = 25,
+  limit = DEFAULT_LIST_LIMIT,
   offset = 0,
 ) {
   validate_page(limit, offset);

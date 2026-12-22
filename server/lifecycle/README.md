@@ -17,13 +17,13 @@ The configured control socket is `0600` inside its owned real `0700` parent. Res
 | Exact Worker-unit force ceiling | 55 | Existing 45 plus 10-second control attempt |
 | Supervisor APP fallback | 60 | First-stop anchored timer |
 | Managed stop client | 80 | Derived 60 plus two 10-second exchanges |
-| Rendered outer unit phase | 90 | Derived 60 plus 30 margin, per systemd phase |
+| Outer service stop | 90 | Derived 60 plus 30 margin, for systemd and launchd |
 
 Repeated stop signals and application restart reuse the same first APP stop flight. At 60 seconds the supervisor logs, attempts SIGKILL only on its still-unreaped APP group and exits 1. It never signals a reaped or replacement PID. APP nonzero completion remains a failure after a requested stop. JavaScript timers cannot preempt synchronous work.
 
 The fixed foreground/managed/stop entries share one config/control/lease resolver. It loads a copy of the environment, so APP retains the consumed refusal switch. The managed runtime directory stays private. The stop entry anchors its original 80-second deadline before asynchronous setup. Existing APP completion, owner seal, and shutdown deadlines remain unchanged.
 
-Systemd's 90-second value applies separately to each stop command and the later service-stop phase.
+`server/installation/service_definition.ts` describes every service that the operating system starts. It gives the home, its machine code and a joined machine 90 seconds to stop. systemd applies that value to each stop phase, and launchd to the whole stop. The update installer waits 120 seconds, so the operating system ends the rest before that.
 
 ## Isolated trial settings
 

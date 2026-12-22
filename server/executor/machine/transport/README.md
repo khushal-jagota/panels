@@ -30,6 +30,7 @@ The front item of a conversation gets seven minutes of contact with the home fro
 After a failed attempt the front item goes alone until it succeeds, so a bad item cannot use the time of good ones.
 No HTTP status settles an item at once: the home answers for a deleted conversation with a refusal receipt. When the time is used, the sender reports the item once with `sender_refusal`, and the home records the gap in the conversation. If the home already held the item, its first receipt settles it. The sender retains the failed content and advances to later items, also when the report fails.
 A local failure receipt uses `result.local_delivery_failure`, `result.delivery_outcome`, and a zero VPS timestamp.
+A relayed command (`cli.request`) older than ten minutes also goes with `sender_refusal`, so the home does not run it. Its age counts from the time saved in its row, by the wall clock.
 An unconfirmed outcome means that the VPS can already hold the effect. It does not prove remote refusal or safe repetition.
 Confirmed notifications run after the local receipt commits. Logs include the real reason, HTTP status/code, sequence, attempt, and retry delay.
 The sender scans every pending conversation; only lease reports retain their bounded conversation list.

@@ -540,6 +540,18 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         const service = await machine_service_snapshot(label);
         assert.ok(service.pid > 0);
         assert.ok(service.command.includes('updates/releases/' + candidate));
+        // A planned stop of a joined machine stays stopped. The home restarts its own machine.
+        const joined = label === joined_label;
+        assert.match(
+          service.definition,
+          process.platform === 'linux'
+            ? joined
+              ? /^Restart=on-failure$/m
+              : /^Restart=always$/m
+            : joined
+              ? /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>/
+              : /<key>KeepAlive<\/key>\s*<true\/>/,
+        );
       }
       await writeFile(
         join(o.base, 'evidence/machine-service.json'),

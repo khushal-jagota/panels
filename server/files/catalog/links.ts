@@ -1,3 +1,4 @@
+import { TICKET_ID_PATTERN } from '../../ticket_workspaces/ticket_id_pattern.ts';
 import {
   is_private_chief_name,
   is_private_manager_name,
@@ -6,6 +7,7 @@ import {
 import MarkdownIt, { type Token } from 'markdown-it';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type { TicketChange } from '../../tickets/core/apply.ts';
+const ticket_id = new RegExp(`^${TICKET_ID_PATTERN}$`);
 const parser = new MarkdownIt({ html: true, linkify: true })
   .enable('table')
   .enable('strikethrough');
@@ -110,7 +112,7 @@ export function managed_href(href: string, origin: string): string | null {
   if (kind === 'sprint-items') kind = 'managers';
   const expected =
     kind === 'tickets'
-      ? /^t_[a-z0-9]+$/
+      ? ticket_id
       : kind === 'managers'
         ? /^(?:si|m)_[a-z0-9]+$/
         : kind === 'chief'

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
@@ -88,7 +89,7 @@
     finally { creating = false; }
   }
   async function copy(label: string, text: string) {
-    await navigator.clipboard.writeText(text);
+    if (!await copyToClipboard(text)) return;
     copied = label;
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, COPIED_MARK_MS);
