@@ -13,6 +13,9 @@ import { configured_worker_type_registry } from '../worker_types/configuration.t
 import { explicit_start } from '../conversation/start_admission/index.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
+import { create_manager } from '../managers/data.ts';
+import { delete_manager } from '../managers/service.ts';
+import { TestClock } from '../core/clock.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import type {
   BackendChildFactory,
@@ -992,17 +995,21 @@ afterEach(async () => {
   await close?.();
 });
 
-// Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
-// confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
-// The same machine then does not stop the next Worker. Only the real mailbox, presence and runs
-// together show that a delete takes its rights, repeats its stop and still accepts a late proof.
-test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
+/**
+ * A home with one Mac over the real mailbox, presence and runs. The Mac keeps every stop, so a
+ * test decides how it ends.
+ */
+async function home_with_a_mac() {
   const database = restart_ticket_database();
   database.write((tx) =>
     tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
   );
   const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  let clock_skew = 0;
+  const presence = new MachinePresenceService(database, mailbox, {
+    changes: new ChangeSignal(),
+    clock: () => Date.now() + clock_skew,
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const factory = runs.as_factory();
   const f = setup({
@@ -1028,9 +1035,18 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
   };
   let polling = true;
   let after = 0;
+  let away = false;
   const held_stops: WireValue<'ChildCommand'>[] = [];
+  /** What the Mac says in the place of a success. */
+  const answers: Partial<
+    Record<string, Pick<WireValue<'CommandOutcome'>, 'disposition' | 'result'>>
+  > = {};
   const run_poll_loop = async () => {
     while (polling) {
+      if (away) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        continue;
+      }
       const reply = await mailbox.poll(identity, after, COMMAND_POLL_HOLD_SECONDS);
       if (!reply.commands.length) continue;
       const outcomes: WireValue<'CommandOutcomeReport'>['outcomes'] = [];
@@ -1038,10 +1054,8 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
         after = Number(envelope.command_sequence);
         const command = envelope.child_command;
         if (command == null) continue;
-        if (command.operation === 'stop') {
-          held_stops.push(command);
-          continue;
-        }
+        if (command.operation === 'stop') held_stops.push(command);
+        if (command.operation === 'stop' && !answers.stop) continue;
         const result =
           command.operation === 'write_prompt'
             ? {
@@ -1059,6 +1073,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
             child: command.child,
             disposition: 'succeeded',
             result,
+            ...answers[command.operation],
           } as WireValue<'CommandOutcome'>,
           model_list: null,
         });
@@ -1111,22 +1126,59 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     });
   await lease();
   poll_loop = run_poll_loop();
+  const step_options = {
+    connect_database: () => f.database,
+    conversation_system: f.core,
+    worker_type_registry: configured_worker_type_registry(),
+    now: () => 100,
+  };
+  return {
+    f,
+    runs,
+    mailbox,
+    identity,
+    held_stops,
+    prove_stop,
+    lease,
+    /** Ends with a failure of the Mac. A test races it, so it hears of one while it waits. */
+    poll_loop,
+    answers,
+    leave() {
+      away = true;
+      clock_skew += 600_000;
+    },
+    async come_back() {
+      away = false;
+      await lease();
+    },
+    ticket(manager_id: string | null = null) {
+      const ticket = create(f.database, { now: 100, manager_id });
+      f.database.write((tx) => {
+        tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
+          ORIGINAL_MAC_MACHINE_ID,
+          ticket.id,
+        ]);
+        tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [
+          ticket.id,
+        ]);
+      });
+      return ticket;
+    },
+    start: (ticket_id: string) =>
+      explicit_start(() => start_ready_worker_step(ticket_id, step_options)),
+  };
+}
+
+// Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
+// confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
+// The same machine then does not stop the next Worker. Only the real mailbox, presence and runs
+// together show that a delete takes its rights, repeats its stop and still accepts a late proof.
+test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
+  const mac = await home_with_a_mac();
+  const { f, runs, mailbox, identity, held_stops, prove_stop, lease } = mac;
   const check_restart = async () => {
-    const ticket = create(f.database, { now: 100 });
-    f.database.write((tx) => {
-      tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
-        ORIGINAL_MAC_MACHINE_ID,
-        ticket.id,
-      ]);
-      tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
-    });
-    const step_options = {
-      connect_database: () => f.database,
-      conversation_system: f.core,
-      worker_type_registry: configured_worker_type_registry(),
-      now: () => 100,
-    };
-    const initial = await explicit_start(() => start_ready_worker_step(ticket.id, step_options));
+    const ticket = mac.ticket();
+    const initial = await mac.start(ticket.id);
     expect(initial.started).toBe(true);
     const first_conversation_id = read(f.database, ticket.id).conversation_id!;
     expect(first_conversation_id).toBeTruthy();
@@ -1135,9 +1187,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     const restarting = restart_worker(f.core, f.database, OWNER, ticket.id, { now: () => 101 });
     await vi.waitFor(() => expect(held_stops).toHaveLength(1));
     await lease();
-    expect(
-      (await explicit_start(() => start_ready_worker_step(ticket.id, step_options))).started,
-    ).toBe(false);
+    expect((await mac.start(ticket.id)).started).toBe(false);
     expect(read(f.database, ticket.id).conversation_id).toBe(first_conversation_id);
     await prove_stop(held_stops[0]!);
     const restarted = await restarting;
@@ -1148,9 +1198,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       step_queued: true,
       step_waits_for: null,
     });
-    expect(
-      (await explicit_start(() => start_ready_worker_step(ticket.id, step_options))).started,
-    ).toBe(true);
+    expect((await mac.start(ticket.id)).started).toBe(true);
     const next_conversation_id = read(f.database, ticket.id).conversation_id;
     expect(next_conversation_id).toBeTruthy();
     expect(next_conversation_id).not.toBe(first_conversation_id);
@@ -1232,7 +1280,94 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     await lease_adds_no_stop();
   };
   // Only teardown ends the poll loop. Report a Mac failure while the Worker waits for its reply.
-  await Promise.race([check_restart(), poll_loop]);
+  await Promise.race([check_restart(), mac.poll_loop]);
+});
+
+// Risk: a Worker that never started, or whose first message has no certain answer, has no process
+// that can prove its stop. Its Ticket and its Manager must still go. The other delete tests stop a
+// Worker that runs.
+test('a delete removes a Ticket whose Worker has no process that can prove its stop', async () => {
+  const mac = await home_with_a_mac();
+  const { f, answers } = mac;
+  const no_start = {
+    disposition: 'refused',
+    result: { error_type: 'BackendSpawnFailed', error_message: 'No such folder' },
+  } as const;
+  const states = [
+    {
+      recorded: 'backend_did_not_start',
+      answers: { start: no_start, write_prompt: no_start },
+    },
+    {
+      recorded: 'prompt_delivery_uncertain',
+      answers: { write_prompt: { disposition: 'uncertain', result: { reason: 'no answer' } } },
+    },
+  ] as const;
+  // The Mac knows no such process, so it can confirm nothing about it.
+  const unknown = 'Exact Worker cleanup source is unavailable';
+  answers.stop = { disposition: 'uncertain', result: { reason: unknown } };
+  answers.recheck_cleanup = {
+    disposition: 'succeeded',
+    result: { complete: false, reason: unknown },
+  };
+  const target = { database: f.database, conversations: f.core, principal: OWNER };
+  const check_deletes = async () => {
+    f.database.write((tx) =>
+      tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+    );
+    for (const machine of ['present', 'away']) {
+      const manager_id = f.database.write((tx) =>
+        create_manager(tx, {
+          title: 'Garden',
+          project_id: 'project_vylo',
+          clock: new TestClock('2026-07-04T12:00:00.000Z'),
+        }),
+      ).id;
+      const alone: string[] = [];
+      const held: string[] = [];
+      for (const state of states)
+        for (const [ids, holder] of [
+          [alone, null],
+          [held, manager_id],
+        ] as const) {
+          const ticket = mac.ticket(holder);
+          Object.assign(answers, state.answers);
+          await mac.start(ticket.id).catch(() => {});
+          delete answers.start;
+          delete answers.write_prompt;
+          const events = f.store.read_events_after(read(f.database, ticket.id).conversation_id!, 0);
+          expect(JSON.stringify(events)).toContain(state.recorded);
+          ids.push(ticket.id);
+        }
+      if (machine === 'away') mac.leave();
+      // The deadline of a cleanup check on the Mac is 30 seconds. No delete waits for one.
+      limits.wait = 0.2;
+      const began = performance.now();
+      for (const id of alone) await delete_ticket({ ...target, id }, true, null, () => 102);
+      const deleted = await delete_manager(f.core, f.database, manager_id, f.database_path, {
+        principal: OWNER,
+        now: () => 102,
+        tickets: { kind: 'delete' },
+      });
+      expect(performance.now() - began).toBeLessThan(10_000);
+      expect(deleted.deleted_ticket_ids.sort()).toEqual([...held].sort());
+      expect(f.database.read((sql) => sql.all('SELECT id FROM tickets'))).toEqual([]);
+      expect(f.database.read((sql) => sql.all('SELECT id FROM managers'))).toEqual([]);
+    }
+
+    // The Mac is back and can answer now. It hears of all eight again, and then none is left.
+    delete answers.stop;
+    mac.held_stops.length = 0;
+    f.database.write((tx) =>
+      tx.run('UPDATE executor_commands SET finished_at_ms=finished_at_ms-60000'),
+    );
+    await mac.come_back();
+    await vi.waitFor(() => expect(mac.held_stops).toHaveLength(8), 5_000);
+    for (const stop of mac.held_stops) await mac.prove_stop(stop);
+    const open = 'SELECT child_id FROM executor_child_assignments WHERE closed_at_ms IS NULL';
+    await vi.waitFor(() => expect(f.database.read((sql) => sql.all(open))).toEqual([]));
+  };
+  await Promise.race([check_deletes(), mac.poll_loop]);
 });
 
 // Gap: adjacent peers ignore unknown fields, so answer attachments must refuse before a pre-28 dispatch.
