@@ -164,12 +164,6 @@ describe("an answer that reached the machine", () => {
 });
 
 describe("the rest line's tool sentence", () => {
-  it("reads as the row reads", () => {
-    expect(toolCallSentence({
-      key: "e1", kind: "tool_call", sequence: 1, createdAt: 1, toolCallId: "t", title: "bash -lc 'npm test'",
-      toolKind: "execute", detail: "ok", startedDetail: "/w", cappedDetailSequence: null, status: "completed", progress: null
-    })).toBe("Ran npm test");
-  });
   it("says a call that is still running as it happens, and an ended one in the past", () => {
     const row = {
       key: "e1", kind: "tool_call" as const, sequence: 1, createdAt: 1, toolCallId: "t", title: "bash -lc 'npm test'",
@@ -177,6 +171,7 @@ describe("the rest line's tool sentence", () => {
     };
     expect(toolCallSentence({ ...row, status: "running" })).toBe("Running npm test");
     expect(toolCallSentence({ ...row, status: "failed" })).toBe("Ran npm test");
+    expect(toolCallSentence({ ...row, status: "completed", detail: "ok" })).toBe("Ran npm test");
     expect(presentTense("Searched for TODO")).toBe("Searching for TODO");
     expect(presentTense("Read store.ts")).toBe("Reading store.ts");
     expect(presentTense("Updated to-dos 2 of 5 done")).toBe("Updating to-dos 2 of 5 done");

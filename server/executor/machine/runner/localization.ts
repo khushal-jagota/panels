@@ -164,12 +164,15 @@ async function localize_ticket_folder(
     throw new BackendSpawnFailed(`Ticket worktree unavailable: ${workspace_failure(error)}`);
   }
   const link = served_ticket_link(ticket_id, '<relative-path>');
+  const open_file =
+    'To open a file that your Brief or a message names, run `panels file get <link>`. ';
   const role_text = managed
     ? `\n\nPanels starts you in the Ticket folder at ${folder}. ` +
       'Panels owns this Ticket workspace. ' +
       `Use the supplied worktree at ${workspace}. ` +
       'Do not create or remove worktrees. Keep scratch and dependencies inside it. ' +
       `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
+      open_file +
       'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
       'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
       'Panels can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
@@ -177,7 +180,8 @@ async function localize_ticket_folder(
       'Panels clears all but logs seven days after Done or on deletion.'
     : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
       'Continue the work there, including any unpublished changes. ' +
-      `Write reviewable output under ${artifacts}, and link it as ${link}.`;
+      `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
+      open_file.trimEnd();
   return {
     workspace_folder: managed ? folder : workspace,
     role_text,

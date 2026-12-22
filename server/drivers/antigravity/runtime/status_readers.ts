@@ -73,7 +73,7 @@ export function antigravity_catalog_reader(
     let read;
     try {
       if (source === null) throw new Error('this instance reads no catalog');
-      read = await source(request.executable_path);
+      read = await source(request.executable_path, request.signal);
     } catch (error) {
       return answer({
         identity: identity('unknown'),

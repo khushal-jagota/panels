@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createConversationDismissal } from "../src/lib/conversation/dismissal";
+import { createConversationDismissal, isPrimaryPressOutsideConversation } from "../src/lib/conversation/dismissal";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("dismisses for a primary press in a visible registered artifact and removes listeners", () => {
+it("dismisses for a primary press in a visible registered artifact and removes listeners, and keeps a phone message box open", () => {
   const windowEvents = Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 800 });
   vi.stubGlobal("window", windowEvents);
   vi.stubGlobal("document", { visibilityState: "visible" });
@@ -32,4 +32,15 @@ it("dismisses for a primary press in a visible registered artifact and removes l
   unregister(); press(true, 0);
   expect(dismiss).toHaveBeenCalledTimes(1);
   surface.destroy();
+
+  // On a phone, a press beside the pane keeps the message box open. The edge is 720 pixels (#656).
+  vi.stubGlobal("Element", class {});
+  const pressBesideThePane = (width: number): boolean => {
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)![1]) }) });
+    // The press lands on the layer around the pane, never on the pane itself.
+    const target = Object.assign(new Element(), { closest: (selector: string) => selector.includes(".conversation-layer") ? {} : null });
+    return isPrimaryPressOutsideConversation({ isPrimary: true, button: 0, target } as unknown as PointerEvent);
+  };
+  expect(pressBesideThePane(720)).toBe(false);
+  expect(pressBesideThePane(721)).toBe(true);
 });

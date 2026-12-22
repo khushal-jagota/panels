@@ -30,45 +30,18 @@ function snapshot(identity: BackendSnapshot["identity"]): BackendSnapshot {
 }
 
 describe("backendIdentityNote", () => {
-  it("says nothing for a login that is confirmed good", () => {
-    expect(
-      backendIdentityNote(
-        snapshot({
-          status: "authenticated",
-          account_label: "someone@example.com",
-          detail: null,
-          login_command: "codex login"
-        })
-      )
-    ).toBeNull();
+  it("says nothing for a login that is confirmed good, or when the probe had nothing to add", () => {
+    const login = { account_label: null, detail: null, login_command: "codex login" };
+    expect(backendIdentityNote(snapshot({ ...login, status: "authenticated", account_label: "someone@example.com" }))).toBeNull();
+    expect(backendIdentityNote(snapshot({ ...login, status: "unknown" }))).toBeNull();
   });
 
-  it("offers the sign-in command when signing in is the remedy", () => {
-    const note = backendIdentityNote(
-      snapshot({
-        status: "unauthenticated",
-        account_label: null,
-        detail: null,
-        login_command: "codex login"
-      })
-    );
-
-    expect(note?.text).toBe("not signed in");
-    expect(note?.loginCommand).toBe("codex login");
-  });
-
-  it("states a rejected login's own reason, and still offers the sign-in", () => {
-    const note = backendIdentityNote(
-      snapshot({
-        status: "unauthenticated",
-        account_label: "someone@example.com",
-        detail: "This saved login was rejected the last time codex used it.",
-        login_command: "codex login"
-      })
-    );
-
-    expect(note?.text).toBe("This saved login was rejected the last time codex used it.");
-    expect(note?.loginCommand).toBe("codex login");
+  it("offers the sign-in command for a signed-out login, with a rejected login's own reason", () => {
+    const signedOut = { status: "unauthenticated", account_label: null, detail: null, login_command: "codex login" } as const;
+    expect(backendIdentityNote(snapshot(signedOut))).toMatchObject({ text: "not signed in", loginCommand: "codex login" });
+    const reason = "This saved login was rejected the last time codex used it.";
+    expect(backendIdentityNote(snapshot({ ...signedOut, account_label: "someone@example.com", detail: reason })))
+      .toMatchObject({ text: reason, loginCommand: "codex login" });
   });
 
   it("states an unconfirmed login's reason and offers no action", () => {
@@ -83,18 +56,5 @@ describe("backendIdentityNote", () => {
 
     expect(note?.text).toBe("This saved login expired and codex has not refreshed it yet.");
     expect(note?.loginCommand).toBeNull();
-  });
-
-  it("says nothing when the probe had nothing to add", () => {
-    expect(
-      backendIdentityNote(
-        snapshot({
-          status: "unknown",
-          account_label: null,
-          detail: null,
-          login_command: "codex login"
-        })
-      )
-    ).toBeNull();
   });
 });

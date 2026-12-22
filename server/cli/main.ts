@@ -44,6 +44,8 @@ export async function run(
         return await (await import('../measures/cli/index.ts')).run_measure_command(invocation);
       case 'attention':
         return await (await import('../attention/cli/index.ts')).run_attention_command(invocation);
+      case 'schedule':
+        return await (await import('../schedules/cli.ts')).run_schedule_command(invocation);
       case 'measure-source':
         return await (
           await import('../measure_sources/cli/index.ts')
@@ -62,6 +64,8 @@ export async function run(
         ).run_conversation_search(invocation);
       case 'preview':
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
+      case 'file':
+        return await (await import('../files/cli/index.ts')).run_file_command(invocation);
       case 'dataset':
         return await (await import('../datasets/cli/index.ts')).run_dataset_command(invocation);
     }

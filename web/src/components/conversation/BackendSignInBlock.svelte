@@ -3,6 +3,7 @@
    * code to enter there, or the box for what that page gives back. It also says how a sign-in
    * that settled here ended. Nothing is drawn while no sign-in is in progress. */
   import Button from "../Button.svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { signInIsPending, signInOutcome } from "../../lib/conversation/backendSignIn";
   import type { SignInPageState } from "../../lib/conversation/backendSignInSession";
 
@@ -30,7 +31,7 @@
     try {
       await navigator.clipboard.writeText(code);
       copied = true;
-      setTimeout(() => (copied = false), 1_600);
+      setTimeout(() => (copied = false), COPIED_MARK_MS);
     } catch {
       copied = false;
     }

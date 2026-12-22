@@ -202,7 +202,7 @@ describe("the credential request", () => {
     expect(pastedKeyNote("Bearer sk_1", false)).toEqual({ text: "11 characters", removes: false });
   });
 
-  it("has a title saying what the key is for, labelled fields and a worded help toggle", () => {
+  it("has a title saying what the key is for, labelled fields, a worded help toggle, and Save held until there is a key", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toContain("Sentry API key");
     expect(body).toContain(request.use);
@@ -213,11 +213,6 @@ describe("the credential request", () => {
     // The open card's row: the ring and "Needs a key", in the accent, before the form.
     expect(body).toMatch(/class="key-request[^"]*is-open[^"]*is-waiting/);
     expect(body).toMatch(/aria-expanded="true"[^>]*>[^]*data-conversation-live-mark[^]*>Needs a key<\/span>/);
-    expect(body).toMatch(/class="k-btn prim[^"]*"[^>]*>Save key</);
-  });
-
-  it("holds Save until there is a key, as a question holds Next until there is an answer", () => {
-    const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toMatch(/<button[^>]*class="k-btn prim[^"]*"[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
   });
 

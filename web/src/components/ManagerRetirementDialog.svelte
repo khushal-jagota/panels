@@ -143,7 +143,7 @@
             <p class="note">{facts.open === 1 ? "Its Worker keeps" : "Their Workers keep"} going.</p>
           {/if}
         {:else}
-          <p>This permanently deletes the Manager, its page and its files. You can no longer open its chat.</p>
+          <p>This permanently deletes the Manager, its schedules, its page and its files. You can no longer open its chat.</p>
           {#if total}
             <p>{ticketFacts}</p>
             <div class="choice">

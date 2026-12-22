@@ -14,6 +14,7 @@ import {
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
+import { Deferred } from '../core/deferred.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 
 function start_agent_turn(f: ReturnType<typeof setup>, reason: string) {
@@ -256,17 +257,14 @@ test('a native start receipt installs its turn and a repeated receipt cannot all
 });
 
 /** The real native inbox over the real record host. `register` makes its machine and child current. */
-async function native_inbox() {
-  const { MachineInbox } = await import('../executor/home_inbox.ts');
-  const { InboxStore } = await import('../executor/data/inbox.ts');
+async function native_inbox(f = setup()) {
+  const { HomeExecutor } = await import('../executor/home_transport.ts');
   const { ExecutorStore } = await import('../executor/data/runs.ts');
-  const { FileStaging } = await import('../executor/home_files.ts');
+  const { ChangeSignal } = await import('../core/changes/index.ts');
   const { buildClock } = await import('../core/clock.ts');
   const { loadConfig } = await import('../core/config.ts');
-  const { OWNER } = await import('../core/contracts.ts');
   const { ORIGINAL_MAC_MACHINE_ID } = await import('../execution_identity.ts');
   const { PROTOCOL_VERSION } = await import('../execution_configuration.ts');
-  const f = setup();
   const identity = {
     executor_incarnation: 'native',
     application_revision: 'test',
@@ -276,12 +274,16 @@ async function native_inbox() {
   };
   const reference = { executor_incarnation: 'native', child_id: 'child', conversation_id: 'core' };
   const store = new ExecutorStore(f.database);
-  const inbox = new MachineInbox(
-    new InboxStore(f.database, new FileStaging(f.database_path)),
+  const home = new HomeExecutor(
+    f.database,
     buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
-    { authority: () => OWNER, validate_stop() {}, async accept_stop_receipt() {} },
+    {
+      db_path: f.database_path,
+      changes: new ChangeSignal(),
+      media_signal: new AbortController().signal,
+    },
   );
-  inbox.conversations = f.core;
+  home.bind_conversations(f.core);
   const register = () => {
     f.database.write((tx) => {
       tx.run(
@@ -295,14 +297,15 @@ async function native_inbox() {
     });
     store.register_child(reference, 'conversation', 'core', 0);
   };
-  return { f, identity, reference, store, inbox, register };
+  return { f, identity, reference, store, home, inbox: home.inbox, register };
 }
 
 // Prior coverage keeps only prompt-issued run tokens. Reuse the existing record host and real native inbox.
-test('an accepted native agent turn survives startup reconciliation with its receipt', async () => {
+// Gap: no case stops the server between two items of one batch, or while an item waits.
+test('an accepted native agent turn and a batch cut by a server stop survive startup reconciliation with their receipts', async () => {
   const { retained_open_runs } = await import('../conversation/runtime/remote.ts');
   const { adopted_running_turn } = await import('../conversation/logic/retained_turn.ts');
-  const { f, identity, reference, store, inbox, register } = await native_inbox();
+  const { f, identity, reference, store, home, inbox, register } = await native_inbox();
   try {
     await f.start();
     await f.send();
@@ -334,6 +337,54 @@ test('an accepted native agent turn survives startup reconciliation with its rec
       turn: { conversation_id: 'core', turn_number: 2 },
     });
     expect(await inbox.accept(envelope, identity)).toEqual(receipt);
+    const texts = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const batch = {
+      sender_id: 'native-sender',
+      items: texts.map((notice_text, index) => ({
+        sender_refusal: null,
+        envelope: {
+          ...envelope,
+          sequence: index + 2,
+          submission_id: notice_text,
+          payload: {
+            child: reference,
+            turn: null,
+            method: 'system_notice_reported',
+            arguments: { notice_text },
+          },
+        },
+      })),
+    };
+    const saved = () =>
+      f.store
+        .read_events_after('core', 0)
+        .flatMap((row) => (row.kind === 'system_notice' ? [row.payload] : []))
+        .map((payload) => (payload as unknown as { notice_text: string }).notice_text);
+    const other_work = async (turns: number, until = () => false) => {
+      for (let turn = 0; turn < turns && !until(); turn++)
+        await new Promise<void>((resolve) => setImmediate(resolve));
+    };
+    const first = home.accept_items(identity, 'core', batch);
+    await other_work(1000, () => saved().length >= 2);
+    // A message into the running turn holds the next item. The machine's second send waits behind it.
+    f.core.conversations.get('core')!.steer_settlements.add(new Deferred<void>());
+    const second = home.accept_items(identity, 'core', batch);
+    await other_work(20);
+    // A server stop closes the machine channel and the conversations together.
+    const stop = { deadline: performance.now() / 1000 + 10 };
+    const [cut, cut_again] = await Promise.all([
+      first,
+      second,
+      home.stop(stop),
+      f.core.shutdown(stop),
+    ]);
+    const kept = saved();
+    expect(kept.length).toBeLessThan(texts.length);
+    expect(kept).toEqual(texts.slice(0, kept.length));
+    for (const reply of [cut, cut_again]) {
+      expect(reply.receipts.map((item) => item.submission_id)).toEqual(kept);
+      expect(reply.stop).toMatchObject({ reason: 'retry_later', sequence: kept.length + 2 });
+    }
     const factory = Object.assign(
       () => {
         throw new Error('reconciliation starts no child');
@@ -352,6 +403,16 @@ test('an accepted native agent turn survives startup reconciliation with its rec
         executor_process_current: true,
       })!.token.turn_number,
     ).toBe(2);
+    const restarted = await native_inbox(setup({ restart_of: f.database }));
+    try {
+      const rest = await restarted.home.accept_items(identity, 'core', batch);
+      expect(rest.stop).toBeNull();
+      expect(rest.receipts.map((item) => item.submission_id)).toEqual(texts);
+      expect(saved()).toEqual(texts);
+    } finally {
+      await restarted.home.stop({ deadline: performance.now() / 1000 + 10 });
+      await restarted.f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+    }
   } finally {
     await inbox.stop({ deadline: performance.now() / 1000 + 10 });
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
