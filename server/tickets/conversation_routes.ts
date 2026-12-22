@@ -121,6 +121,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         'a launch configuration needs both a backend and a model',
       );
     }
+    const rerun_command = request.body.rerun_command === true;
+    if (rerun_command && backend !== null)
+      throw new PlannerError('validation', 'a rerun of a command takes no launch configuration');
     const effort = body_opt_str(request.body, 'employee_launch_reasoning_effort');
     const resolved =
       backend !== null && model !== null
@@ -133,6 +136,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       request.params.ticket_id,
       {
         now: () => services.clock.nowUnix(),
+        rerun_command,
         write_employee_configuration:
           resolved === null
             ? null

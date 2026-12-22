@@ -20,6 +20,10 @@ export interface TicketNeedFacts {
     readonly attempt_id: number;
     readonly state: string;
     readonly error_reason: string | null;
+    /** The attempt is a run of a command stage's command. */
+    readonly runs_command: boolean;
+    /** The Ticket's Worker asked for this run. */
+    readonly rerun_by_worker: boolean;
     readonly opener_message_id: string | null;
     readonly resumed_by_message: boolean;
     readonly compacted_through_sequence: number | null;
@@ -87,7 +91,17 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       need_key: `error_alert:${facts.ticket_id}:${attempt.attempt_id}`,
       kind: 'error_alert',
       recipient: facts.supervisor,
-      summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}.`,
+      summary: attempt.runs_command
+        ? `The command of Ticket \`${facts.ticket_id}\` (${facts.title}) failed. \`panels ticket rerun ${facts.ticket_id}\` runs it again. Reason: ${attempt.error_reason ?? 'unknown'}.`
+        : `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}.`,
+    });
+  // The Worker that asked for a rerun hears of its fail too. No other fail wakes it.
+  if (attempt?.state === 'errored' && attempt.rerun_by_worker)
+    needs.push({
+      need_key: `error_alert:${facts.ticket_id}:${attempt.attempt_id}:worker`,
+      kind: 'error_alert',
+      recipient: { kind: 'ticket', id: facts.ticket_id },
+      summary: `The command that you reran failed. Reason: ${attempt.error_reason ?? 'unknown'}.`,
     });
   return needs;
 }

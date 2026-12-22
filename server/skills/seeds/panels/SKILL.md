@@ -5,8 +5,8 @@ description: "Orientation to the Panels system \u2014 its pieces, the daily cycl
 
 ## Retired Worker catalog
 
-The supported catalog excludes `personal`, `planning-day`, `planning-midday-check`, and
-`planning-sprint`. Do not create, retype, restore, or schedule work with those types.
+The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
+work with that type.
 Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
 routines or replacement recurring reviews.
 

@@ -1,4 +1,4 @@
-import { currentStageMark } from "../../../server/tickets/logic/status_presentation";
+import { approvalEndsTicket, currentStageMark } from "../../../server/tickets/logic/status_presentation";
 // The per-Worker-type lifecycle: a derived, memoized view over one served manifest.
 // This is frontend behavior derived from the served worker_types manifest.
 // The retired ui.ts lifecycle constants/functions live here as Lifecycle-first-arg
@@ -167,8 +167,7 @@ export function ceilingPickerChoices(
 /** The final report advances directly to the terminal stage. */
 export function finalApprovalFor(lc: Lifecycle | null, stage: string): boolean {
   if (!lc) return false;
-  const next = lc.advance[stage];
-  return !!next && lc.stageIsTerminal[next] === true;
+  return approvalEndsTicket(lc.stageOrder.map((id) => ({ id, is_terminal: lc.stageIsTerminal[id] === true })), stage);
 }
 
 export function preferredScopeCeilingFor(
@@ -242,10 +241,15 @@ export function lifecycleFor(
   return lc;
 }
 
+/** The Ticket is at a stage whose step is a command, not a Worker's turn. */
+export function isCommandStage(detail: Pick<TicketDetail, "stage" | "workflow"> | undefined): boolean {
+  return detail?.workflow?.stages.find(stage => stage.id === detail.stage)?.ownership_mode === "command";
+}
+
 /**
  * A send back needs somewhere to go: the Worker's conversation, or, on a command stage, the
  * command's next run, which takes the note in its context.
  */
 export function canSendBack(detail: Pick<TicketDetail, "conversation_id" | "stage" | "workflow">): boolean {
-  return Boolean(detail.conversation_id) || detail.workflow?.stages.find(stage => stage.id === detail.stage)?.ownership_mode === "command";
+  return Boolean(detail.conversation_id) || isCommandStage(detail);
 }

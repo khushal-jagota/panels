@@ -47,9 +47,10 @@ interface AttemptRow {
   readonly opener_message_id: string | null;
   readonly opener_dispatch: string | null;
   readonly turn_number: number | null;
+  readonly rerun_by_worker: number;
 }
 const ATTEMPT_COLUMNS =
-  'attempt_id,ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch,turn_number';
+  'attempt_id,ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch,turn_number,rerun_by_worker';
 
 function attempt_row(sql: ReadSql, attempt_id: number): AttemptRow | undefined {
   return sql.get<AttemptRow>(
@@ -306,6 +307,8 @@ export function open_next_attempt(
     retry_uncertain?: boolean;
     /** The new attempt resumes cut-off work: its place in a row of resumes, and why. */
     resume?: { count: number; reason: string };
+    /** The Ticket's Worker asked to rerun its command, so it also hears if that run fails. */
+    rerun_by_worker?: boolean;
   } = {},
 ): number | undefined {
   const previous = open_row(tx, ticket_id);
@@ -327,6 +330,12 @@ export function open_next_attempt(
     options.opener_not_delivered ? previous?.attempt_id : undefined,
   );
   const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'queued', now);
+  // A resume, a move or a start that did not arrive is still the run that the Worker asked for.
+  if (
+    options.rerun_by_worker ??
+    (previous?.stage === facts.stage && previous.rerun_by_worker === 1)
+  )
+    tx.run('UPDATE ticket_step_attempts SET rerun_by_worker=1 WHERE attempt_id=?', [attempt_id]);
   if (resume !== undefined)
     tx.run('UPDATE ticket_step_attempts SET resume_count=?,resume_reason=? WHERE attempt_id=?', [
       resume.count,
@@ -666,7 +675,8 @@ export function is_running_command_attempt(sql: ReadSql, attempt_id: number): bo
   return running_command_attempt(sql, attempt_id) !== null;
 }
 
-/** The command failed. The attempt errors, and its supervisor hears of it once. */
+/** The command failed. The attempt errors. Its supervisor hears of it once, and so does a Worker
+ *  that asked for this run. */
 export function command_failed(
   tx: TransactionSql,
   attempt_id: number,
