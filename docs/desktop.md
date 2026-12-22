@@ -93,7 +93,7 @@ The page slides off under the fingers, and the other page moves beneath it more 
 
 Some pages have no copy: Review, a page with a file open, a page that shows or takes a secret, and every page after a reload. `web/src/lib/privatePlaces.ts` lists where secrets are. There the page moves a little and fades into the next one.
 
-A swipe is only a swipe when nothing else wants it. A wide table, code or chart scrolls first, and a new swipe from its end changes the page. An open file uses the viewer's Back and Forward, and the swipe closes the file from its first page. A file that handles the swipe itself keeps it. An app preview or a page of another site does not pass swipes to the app. Nothing happens while any menu, sheet or dialog is open, or with a mouse wheel.
+A swipe is only a swipe when nothing else wants it. A wide table, code or chart scrolls first, and a new swipe from its end changes the page. An open file uses the viewer's Back and Forward, and the swipe closes the file from its first page. A file that handles the swipe itself keeps it. An app preview or a page of another site does not pass swipes to the app. Nothing happens while any menu, sheet or dialog is open, or with a mouse wheel that moves in steps. A mouse that scrolls smoothly sideways looks like a trackpad to the page, so it can swipe.
 
 The native side does two small jobs over the bridge. It reads the macOS setting "Swipe between pages", and with that setting off there is no swipe. It also tells the page when a scroll ends, because a page cannot see resting fingers lift. A browser has no bridge, so the website has no part of this. `web/src/lib/pageSwipe/` holds the code.
 

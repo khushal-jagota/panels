@@ -195,15 +195,17 @@
       {@const action = press(card)}
       {@const phase = checking && card.statusAction === "reconnect" ? "running" : card.phase ?? "rest"}
       {@const done = phase === "done"}
-      {@const copy = done && card.done ? card.done : card}
+      {@const copy = (done || phase === "sending") && card.done ? card.done : card}
       {@const slim = card.size === "slim"}
-      {@const picture = done && card.done?.picture || card.picture}
+      {@const picture = copy.picture || card.picture}
       {#snippet pill()}
         {#if phase === "running"}
           <span class="card-action"><span class="spin"></span>{card.running}</span>
+        {:else if done && card.done?.action}
+          <span class="card-action">{card.done.action}</span>
         {:else if done && !slim}
           <span class="card-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
-        {:else if !done && action}
+        {:else if !done && phase !== "sending" && action}
           <span class="card-action">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
             <path d={card.statusAction === "reconnect"
               ? "M19.25 12A7.25 7.25 0 0 1 6.6 16.85M4.75 12A7.25 7.25 0 0 1 17.4 7.15M17.75 3.75v3.6h-3.6M6.25 20.25v-3.6h3.6"
@@ -214,7 +216,7 @@
       <div class="status-card" data-size={card.size} data-phase={phase} data-picture={picture}
         data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
-        <button type="button" class="card-button" disabled={phase !== "rest" || !action}
+        <button type="button" class="card-button" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
           aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
           {#if card.picture}
             {#key card.picture}
@@ -234,8 +236,8 @@
           {#if !slim}{@render pill()}{/if}
           {#if phase === "running" && card.kind === "version"}<span class="track"></span>{/if}
         </button>
-        {#if isStep(card) && !done}
-          <button type="button" class="dismiss" aria-label={`Dismiss ${card.title}`} onclick={() => ondismiss(card)}>
+        {#if card.close || (isStep(card) && !done)}
+          <button type="button" class="dismiss" aria-label={`Dismiss ${copy.title}`} onclick={card.close ?? (() => ondismiss(card))}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
         {/if}
@@ -299,7 +301,7 @@
   /* The felt room: words on its empty wall, by day or, for a problem, by night. The scene has its
      own light, so its colours are the same in both themes. */
   [data-picture="cant-reach"] { --wall: var(--sidebar-card-night-wall); --ink: var(--sidebar-card-light-ink); --soft-ink: var(--sidebar-card-night-soft-ink); }
-  [data-kind="problem"] { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
+  [data-kind="problem"]:not([data-phase="done"]) { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
   [data-size="slim"] { --ink: var(--tone-strong); }
   /* The app's one focus ring reads these. The slot clips anything outside the card, so the ring
      stands inside it, in the card's own ink. */
@@ -333,8 +335,8 @@
   [data-open] .scene { animation: rise var(--timing-move-duration) var(--timing-ease) var(--timing-make-room) backwards; }
   @keyframes rise { from { transform: translateX(18px) scale(1.04); opacity: 0; } }
   .scene-done { opacity: 0; }
-  [data-phase="done"] .scene-done { opacity: 1; }
-  [data-phase="done"] .scene:has(+ .scene-done) { opacity: 0; }
+  :is([data-phase="done"], [data-phase="sending"]) .scene-done { opacity: 1; }
+  :is([data-phase="done"], [data-phase="sending"]) .scene:has(+ .scene-done) { opacity: 0; }
   /* The computer stands far left in this scene. It moves right, and the wall fades in beside it. */
   [data-picture="update"] .scene { right: -44px; mask-image: linear-gradient(90deg, transparent, black 35%); }
   [data-phase="done"] .card-action svg { color: var(--tick); }

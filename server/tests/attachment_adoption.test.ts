@@ -367,4 +367,10 @@ test('an upload reserved before its conversation was known joins the conversatio
   expect(() => service.preflight(OWNER, elsewhere, sent_to, 'message_elsewhere')).toThrow(
     'The conversation changed',
   );
+  // A decision can wait for hours on a device. Its refusal then names the file that is gone.
+  const gone = await ready(null);
+  service.cancel(gone);
+  expect(() => service.preflight(OWNER, gone, sent_to, 'message_gone')).toThrow(
+    '"image.png" is no longer available. Attach it again.',
+  );
 });

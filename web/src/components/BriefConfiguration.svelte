@@ -36,16 +36,16 @@
   <MachineIdentity locale={detail.locale} machineId={detail.machine_id} showName />
   <UnifiedModelPicker
     view={editor.picker}
+    triggerView={editor.savedPicker}
     snapshots={editor.backends}
     models={editor.snapshot?.available_models ?? []}
     backendEffortOptions={editor.snapshot?.reasoning_effort_options ?? []}
     below chevron="none"
-    readError={editor.backendsError ? String(editor.backendsError) : null}
     onRetry={() => editor.loadBackends()}
     disabled={editor.saving}
-    keepOpenWhenDisabled
     attributes={{ "data-employee-configuration-picker": "" }}
-    onChooseBackend={(backend, defaults) => editor.chooseBackend(backend, defaults)}
+    onClose={editor.stopBrowsing}
+    onChooseBackend={editor.browseBackend}
     onChooseModel={(model, effort) => editor.chooseModel(model, effort)}
   />
 

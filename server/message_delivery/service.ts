@@ -68,6 +68,9 @@ function sender_conversation_id(database: Database, sender: Principal): string |
   }
   return null;
 }
+/**
+ * The message was already delivered or refused, so a record that fails does not fail the send.
+ */
 async function record_in_sender_conversation(
   conversations: ConversationSystem,
   database: Database,

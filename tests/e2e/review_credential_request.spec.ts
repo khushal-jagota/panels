@@ -92,7 +92,7 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
     control.evaluate(node => node.getBoundingClientRect().left)));
   await options.click();
   await expect(page.locator('[data-page-action="settle"]')).toBeVisible();
-  await expect(page.locator('[data-page-action="delete"]')).toHaveCount(0);
+  await expect(page.locator('[data-page-action="backlog"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   const before = await positions();
   await skip.click();

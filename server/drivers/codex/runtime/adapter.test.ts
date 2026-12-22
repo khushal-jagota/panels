@@ -207,8 +207,8 @@ test.each([
   },
 );
 
-// Codex keeps the thread's pinned effort for every later turn, so an effort picked
-// mid-conversation never applies.
+// Codex keeps the thread's pinned effort for every later turn, so an effort change needs a fresh
+// child.
 test('an effort change needs a fresh Codex child, and a model change does not', () => {
   const plan = (target: { model: string; reasoning_effort: string | null }) =>
     codex_selection_transition({

@@ -22,6 +22,7 @@ export const codex_executor: ExecutorDriver = {
       {
         child_processes: host.child_processes,
         worker_supervision: host.worker_supervision,
+        // A machine has no Panels database, so the rejection is remembered per factory.
         remembered_login_rejection: new RememberedCodexLoginRejection(),
       },
     );

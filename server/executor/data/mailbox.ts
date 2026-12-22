@@ -1395,10 +1395,12 @@ export function tracked_waits(
         started_at_ms: row.created_at_ms,
       });
   }
+  // A stop can be repeated each minute. Its agent stays one wait, named by the first stop that
+  // failed, or each repeat raises a new alarm. SQLite takes the row of the MIN.
   for (const row of sql.all<{ command_id: string; conversation_id: string; created_at_ms: number }>(
-    'SELECT c.command_id,c.conversation_id,c.created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
+    'SELECT c.command_id,c.conversation_id,c.created_at_ms,MIN(c.command_sequence) FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
       'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN machine_presence AS p ON p.machine_id=? ' +
-      "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping'",
+      "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping' GROUP BY c.executor_incarnation,c.child_id",
     [machine_id, machine_id],
   ))
     waits.push({
