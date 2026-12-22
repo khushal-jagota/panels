@@ -1,7 +1,4 @@
-/** Risk: a native operation holds both locks while an agent replies to the owner.
- * Existing acceptance tests prove receipt custody, but do not exercise these runtime locks.
- * Reuse the core fixture and real event store, with no browser, listener, or backend process.
- */
+/** Risk: A native operation holds both locks while an agent replies to the owner. */
 import { expect, test } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import { send_message, sender_conversation_link_key } from '../message_delivery/service.ts';
@@ -54,7 +51,6 @@ test('owner custody records and publishes once while native and conversation-lin
     sender_id: 'source',
     submission_id: 'reply',
     in_commit(tx, conversation_id) {
-      // The receipt participant sees the event inside its local transaction.
       expect(
         tx.get<{ count: number }>(
           "SELECT COUNT(*) AS count FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner'",
@@ -77,7 +73,6 @@ test('owner custody records and publishes once while native and conversation-lin
     );
   try {
     const first = send();
-    // The lock holder remains blocked until finally. A queued native path cannot pass this check.
     await expect(first).resolves.toMatchObject({ conversation_id: 'core', recipient });
     expect(commits).toBe(1);
     expect(published.map((event) => event.kind)).toEqual(['message_to_owner']);
@@ -90,7 +85,6 @@ test('owner custody records and publishes once while native and conversation-lin
     expect(f.store.read_events_after('core', 0)).toHaveLength(1);
     expect(state.save_failure).toBeNull();
 
-    // The older native save committed, but its asynchronous completion did not publish yet.
     const older = f.store.append_events('core', [
       new MessageToOwnerEventPayload({
         content: text_message_content('Older native save'),
@@ -118,8 +112,6 @@ test('owner custody records and publishes once while native and conversation-lin
   }
 });
 
-// Distinct boundary: the real executor receipt participant must roll back together with the
-// owner event, then return the original durable receipt after a successful commit and replay.
 test('owner event, acceptance, and sender advance commit or roll back together', async () => {
   let fail_commit = false;
   const published: StoredConversationEvent[] = [];

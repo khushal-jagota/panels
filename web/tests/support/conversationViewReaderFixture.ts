@@ -1,4 +1,3 @@
-/** A finite indexed-page transport for browser lifecycle and scroll admission checks. */
 import type {ConversationViewItem,ConversationViewPage,ConversationViewRow,ConversationViewStatus,ViewPageCursor,ViewRowBody} from '../../src/lib/conversation/view/contracts';
 import { VIEW_PROJECTION_VERSION } from '../../src/lib/conversation/view/contracts';
 export function installConversationViewReaderFixture(id='bounded-reader', options: {search?: string; baseUrl?: string} = {}):void {
@@ -33,7 +32,6 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
   const visual=new URLSearchParams(search).has('visual');
   const shortLens=new URLSearchParams(search).has('short-lens');
   let sequence=shortLens?1:2000;
-  // Return probes reuse this finite transport. Arm only after the initial layout.
   (window as any).__backlog=(count:number)=>{sequence+=count;};
   const returnBodies=new Map<string,string>();
   const returnBodyReleases:Array<()=>void>=[];
@@ -73,8 +71,6 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
     items.sort((a,b)=>a.order.sequence-b.order.sequence||a.order.slot-b.order.slot);
     return{conversation_id:id,protocol_version:1,projection_version:VIEW_PROJECTION_VERSION,lens,scope,items,older:null,newer:null,body_bytes:new TextEncoder().encode(JSON.stringify(items)).byteLength};
   }
-  // A settled owner turn exercises the real reader's Full autoexpansion and the
-  // never-fold metadata before a deferred owner body has been materialized.
   const deferredOwner=JSON.stringify({kind:'agent_message',to_owner:true,content:[{piece:'text',text:'Owner answer one.'}]});
   function foldPage(url:URL):ConversationViewPage {
     const lens=url.searchParams.get('lens')==='full'?'full':'focus';
@@ -152,9 +148,6 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
     const position=(n:number):ViewPageCursor=>({projection_version:VIEW_PROJECTION_VERSION,lens,scope:{kind:'timeline',key:null},order:{sequence:n,slot:0}});
     return{conversation_id:id,protocol_version:1,projection_version:VIEW_PROJECTION_VERSION,lens,scope:{kind:'timeline',key:null},items,older:start>1?position(start):null,newer:end<sequence?position(end):null,body_bytes:new TextEncoder().encode(JSON.stringify(items)).byteLength};
   }
-  // Gates model a cancellable transport, so superseding history can release the
-  // existing serialized reader queue. Forward recovery stays blocked until the
-  // destination proof explicitly releases it.
   const latestProbe = {
     holdHistory: false, holdLatest: false, blockForward: false,
     historyWaiting: 0, latestWaiting: 0, forwardWaiting: 0,
@@ -228,7 +221,6 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
     if(url.pathname.endsWith('/owner-read'))return Response.json({owner_read_through_sequence:JSON.parse(String(init?.body)).through_sequence});
     return Response.json({conversation_id:previewClock?url.pathname.split('/')[4]:id,backend_key:'codex',supports_steer:true,model:previewClock?(url.pathname.includes('/preview-chief')?'sample-alternate':previewModel):null,reasoning_effort:previewClock?'medium':null,workspace_folder:'/fixture',access:'full',role_text:null,identity_environment_variable_names:[],latest_sequence:sequence,owner_read_through_sequence:unread??sequence,is_running:previewClock?status.turn_running===true:false,held_prompts:[],pending_messages:[],pending_permission_ask:null,pending_user_input:null,composer_catalog:[]});
   };
-  // The page's live socket is a fake that serves the view tail of the open conversation.
   class Source{
     closed=false;
     constructor(readonly raw:string,private socket:LiveSocket,readonly id:string){sources.push(this);calls.push(raw);const url=new URL(raw,baseUrl);queueMicrotask(()=>{

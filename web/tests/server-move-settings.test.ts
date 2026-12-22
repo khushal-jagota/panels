@@ -10,8 +10,6 @@ const run = (phase: ServerMovePhase, failure: string | null = null): ServerMoveV
   server_url: "https://new.example.com", port: 8767, phase, failure, started_at_ms: 1, updated_at_ms: 2 });
 const active = ["preparing", "copying", "paused", "committing"] as const;
 
-// While the server pauses, the browser change signal can be held. The row must still move
-// through the phases, and no second move may start over a run that is under way.
 describe("moving the server in Settings → Machines", () => {
   it("names each phase in the owner's words", () => {
     expect(serverMovePhaseText(run("moved"))).toBe("Moved to https://new.example.com");

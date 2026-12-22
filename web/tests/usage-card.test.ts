@@ -1,8 +1,3 @@
-/** What the sidebar's Usage card says for each limit.
- *
- * The card must distinguish a saved bar after a failed refresh from a current one, and keep
- * the reset time and spoken percent for both.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 

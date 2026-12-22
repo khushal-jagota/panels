@@ -68,7 +68,6 @@ describe('artifacts and pages keep their own code blocks', () => {
 
   it('presents code blocks only in the conversation transcript', () => {
     expect(presentsCodeBlocks(host(true))).toBe(true);
-    // An artifact preview, a file preview page, a Ticket: the <pre> is left as rendered.
     expect(presentsCodeBlocks(host(false))).toBe(false);
   });
 });
