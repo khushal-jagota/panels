@@ -30,7 +30,8 @@ The apps wait 25 seconds for the model list, and each part below them ends earli
 card's version, identity and models share 18 seconds on their machine. The home waits 19
 seconds for that card. The two `/backends` reads answer 20 seconds after the request arrived.
 A read that a limit cut off never replaces a card and never counts as a read. The last good
-card stays, marked as failed, and the next read asks the agent again. An update and a sign-in
+card stays, marked as failed, and the next read asks the agent again. With no card yet, the
+home saves an empty one with that mark, and asks again after its usual minute. An update and a sign-in
 read a card without the shared limit: each step has its own.
 
 Production uses the machine catalog on the home and each joined machine.

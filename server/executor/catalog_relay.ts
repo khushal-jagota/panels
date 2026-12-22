@@ -252,7 +252,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     this.database.write((tx) =>
       keep_backend_card_failure(tx, this.machine_id, backend_key, failure),
     );
-    return this.retained(backend_key) ?? empty_machine_snapshot(backend_key, failure);
+    return this.answer(backend_key, this.retained(backend_key));
   }
   private begin_cleanup(): CatalogCleanup {
     const cleanup = {

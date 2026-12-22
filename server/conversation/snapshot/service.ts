@@ -102,14 +102,15 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       if (kept) return kept;
     }
     const lock = this.snapshot_locks.get(backend_key)!;
-    const waiting = lock.locked;
+    const kept_before = this.kept.get(backend_key);
     return lock.run(async () => {
       options.signal?.throwIfAborted();
       const freshness_moved_now = this.freshness_has_moved(source);
       const executable_moved_now = this.executable_has_moved(source, environment);
-      if (waiting && !options.after_change && !freshness_moved_now && !executable_moved_now) {
+      if (!options.after_change && !freshness_moved_now && !executable_moved_now) {
+        // Share only a card that was read during the wait. A read that failed leaves the old one.
         const shared = this.kept.get(backend_key);
-        if (shared) return shared;
+        if (shared && shared !== kept_before) return shared;
       }
       const stale_now = stale || freshness_moved_now || executable_moved_now;
       const kept = refresh || stale_now ? undefined : this.kept.get(backend_key);

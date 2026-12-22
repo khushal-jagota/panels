@@ -8,7 +8,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { snapshot_for_wire } from '../executor/backend_snapshot.ts';
-import { decode_machine_snapshot } from '../executor/catalog_relay.ts';
+import { decode_machine_snapshot, empty_machine_snapshot } from '../executor/catalog_relay.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import type { BackendCardRead, BackendSnapshot } from './snapshot/contracts.ts';
 import type {
@@ -283,8 +283,8 @@ export function save_machine_model_list(
   }
 }
 /**
- * A read that the machine did not answer keeps the last card and marks it. A machine with no card
- * yet has nothing to mark: its empty card already says that nothing was read.
+ * A read that the machine did not answer keeps the last card and marks it. With no card yet, it
+ * keeps an empty one with the mark and no read time, so an agent that hangs is asked once a window.
  */
 export function keep_backend_card_failure(
   tx: TransactionSql,
@@ -294,8 +294,15 @@ export function keep_backend_card_failure(
   failed_at = new Date(),
 ): void {
   tx.run(
-    'UPDATE machine_backend_snapshots SET refresh_failure_json=? WHERE machine_id=? AND backend_key=?',
-    [JSON.stringify({ failed_at: failed_at.toISOString(), reason }), machine, backend_key],
+    'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json,refresh_failure_json) ' +
+      'VALUES (?,?,?,?) ON CONFLICT(machine_id,backend_key) DO UPDATE SET ' +
+      'refresh_failure_json=excluded.refresh_failure_json',
+    [
+      machine,
+      backend_key,
+      JSON.stringify(snapshot_for_wire(empty_machine_snapshot(backend_key, reason))),
+      JSON.stringify({ failed_at: failed_at.toISOString(), reason }),
+    ],
   );
 }
 export function read_backend_card(

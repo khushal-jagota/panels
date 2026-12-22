@@ -9,7 +9,10 @@ export const SEND_SOCKET_WAIT_MS = 750;
  * The server answers within 20 s.
  */
 export const BACKEND_READ_LIMIT_MS = 25_000;
-/** Checks or cancels an update that waits for Workers. The server waits up to 60 s for the machine. */
+/**
+ * Checks or cancels an update that waits for Workers. A cancel makes two calls to the machine, and
+ * the server allows 60 s for each. The app stops its wait at 100 s, before both can end.
+ */
 export const QUEUED_BACKEND_UPDATE_LIMIT_MS = 100_000;
 /** The server runs the CLI update inside the request and allows it 600 s. */
 export const BACKEND_UPDATE_LIMIT_MS = 660_000;

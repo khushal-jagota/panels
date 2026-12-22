@@ -1580,14 +1580,35 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
     return reading;
   };
   try {
+    // An agent that hangs before its first card: the second list comes at once, still marked.
+    const empty = await cut_off();
+    expect(empty).toMatchObject({ available_models: [], models_complete: false });
+    limits.length = 0;
+    expect(await relay.snapshot(codex)).toEqual(empty);
+    expect(limits).toEqual([]);
+    expect(new BackendStateStore(database).read_card(codex, HOME_MACHINE_ID)).toMatchObject({
+      read_at: null,
+      refresh_failure: { reason: expect.any(String) },
+    });
+
+    // A forced refresh still asks at once.
     const good = await relay.snapshot(codex, { refresh: true });
+    expect(marked()).toBe(false);
     expect(good.available_models.length).toBeGreaterThan(0);
     expect(good.update_advisory).toMatchObject({ latest_version: '9.9.11' });
 
     // An update outside Panels gave the agent a new version, and its first list is slow.
     environment.outcomes.set(version, recorded('codex-cli 9.9.10'));
-    expect(await cut_off()).toEqual(good);
+    let behind!: Promise<{ model_list: { version: string } }>;
+    const kept = await cut_off(async () => {
+      behind = body(machine_catalog.read_result('behind', { backend_key: codex, refresh: true }));
+      await vi.waitFor(() => expect(limits).toHaveLength(2));
+    });
+    expect(kept).toEqual(good);
     expect(marked()).toBe(true);
+    // The read that waited behind it asks the agent itself. The old card is no answer.
+    expect((await behind).model_list.version).toBe('9.9.10');
+    expect(await cut_off()).toEqual(good);
     // The next ordinary read asks the agent again, also when the version is the old one.
     environment.outcomes.set(version, recorded('codex-cli 9.9.9'));
     const again = vi.fn(answers);
