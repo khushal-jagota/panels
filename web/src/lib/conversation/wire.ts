@@ -886,7 +886,7 @@ export function installBackend(
 }
 
 export function queuedBackendUpdate(
-  backendKey: ConversationBackendKey, machineId: string, updateId: string, cancel = false
+  backendKey: ConversationBackendKey, machineId: string | undefined, updateId: string, cancel = false
 ): Promise<BackendUpdateResult> {
   const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
   return request<BackendUpdateResult>(backendMachinePath(path, machineId), {
