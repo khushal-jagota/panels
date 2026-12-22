@@ -29,7 +29,6 @@
   import { decisionIdentity, decisions, identityOf, returnedDecisions, waitingDecisions } from "../lib/review/decision";
   import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
   import { readMark, readMarks } from "../lib/review/readMarks.svelte";
-  import { answers } from "../lib/conversation/answers";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
@@ -65,6 +64,8 @@
   let pass = $state<'new' | 'skipped'>('new');
   let passKeys = $state<ReadonlySet<string>>(new Set());
 
+  // An answered question leaves at once, while the server refresh catches up.
+  let answeredAsks = $state<Record<string, boolean>>({});
   let busyConversations = $state<Record<string, boolean>>({});
   // The newest message each message card on screen showed. Skip and the bar under a file act
   // only on what the card showed, though the queue can already hold a newer message.
@@ -80,12 +81,13 @@
   let returnError = $state<unknown>(null);
   let chiefMessageBusy = $state(false);
 
-  const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.scope : null);
+  // A card can stay on screen while the queue cannot be read, and its press must still be saved.
+  let lastScope: string | null = null;
+  const skipScope = $derived(reviewQueueQuery.data?.available ? (lastScope = reviewQueueQuery.data.scope) : lastScope);
   const pendingSkips = $derived(reviewSkips.unseen(skipScope));
   // The outbox hides handled work, and forgets it once the server's queue shows it.
   const readMessages = $derived(Object.fromEntries(Object.entries(readMarks.unseen(skipScope)).map(([id, { through }]) => [id, through])));
-  const acceptedDecisions = decisions.accepted, acceptedAnswers = answers.accepted;
-  const answeredAsks = $derived(Object.fromEntries([...$acceptedAnswers].map((key) => [key, true])));
+  const acceptedDecisions = decisions.accepted;
   $effect(() => {
     const queue = reviewQueueQuery.data;
     if (skipScope === null || !queue?.available) return;
@@ -94,9 +96,8 @@
       reviewSkips.settle(skipScope, (skip) => skipShownByQueue(queue, skip));
       readMarks.settle(skipScope, ({ conversationId }) => !held.conversations.has(conversationId));
       decisions.settle((identity) => held.proposals.has(identity));
-      answers.settle((ask) => held.asks.has(ask));
-      // The question is gone, so nothing can take its answer again.
-      answers.forget(({ entry }) => !entry.reviewAsk || !held.asks.has(entry.reviewAsk));
+      if (Object.keys(answeredAsks).some((ask) => !held.asks.has(ask)))
+        answeredAsks = Object.fromEntries(Object.entries(answeredAsks).filter(([ask]) => held.asks.has(ask)));
     });
   });
 
@@ -377,7 +378,7 @@
           askKey(item.ask) === askKey(ask);
     void afterTheFile(() => {
       keysOn = null;
-      answers.accept(askKey(ask));
+      answeredAsks = { ...answeredAsks, [askKey(ask)]: true };
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [ask.conversation_id]: false };
       void reviewQueueQuery.refetch();

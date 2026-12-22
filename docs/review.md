@@ -40,7 +40,7 @@ A decision that did not count comes back with its reason, its note and its files
 
 A proposal can be decided on another device while the browser is offline. The browser's decision then has no card to come back to. The connection card says that the proposal was already decided, and stays until the owner opens it or closes it, also after a reload. "Open it" shows the note and the reason on the Ticket page. If the Ticket moved to a later stage that waits for the owner, they show on that stage's card. If the Ticket was deleted, the card says so and leads nowhere. The card says "went through" only for a decision that this window saw count.
 
-An ask shows in the same card style as a proposal. A permission ask answers with one click on its options. A question shows its numbered options and a field for the owner's answer, and Send answer submits them. A key request shows the same form as in its conversation. The ask itself is read from its conversation, and a key request from the conversation record. A card leaves when its own answer closes the ask, or when the queue no longer holds it. It never leaves because its read finds no ask, so the screen counts what the badge counts. The queue carries the waiting ask, while it is still open and 4 KB or less, and the sequence of the newest message to the owner, so the phone can act offline on a card it never read. The phone's outbox can send each answer with an operation ID and resend it, because the server returns the saved fate for a repeat ([conversations](conversations.md#models-and-asks)). In the browser, an answer goes through the [outbox](#the-outbox) from Review and from the conversation page. With no connection, the press is not done and the card keeps the words. If the connection drops during the send, the answer stays saved, the card takes no other answer, and it goes again by itself after a look at its receipt. If it did not count, the card says why and still has the words. A key request never goes into the outbox, because its secret must not be stored. Answering removes only that part of the card. The agent then continues, and a second ask in the same turn shows in its place.
+An ask shows in the same card style as a proposal. A permission ask answers with one click on its options. A question shows its numbered options and a field for the owner's answer, and Send answer submits them. A key request shows the same form as in its conversation. The ask itself is read from its conversation, and a key request from the conversation record. A card leaves when its own answer closes the ask, or when the queue no longer holds it. It never leaves because its read finds no ask, so the screen counts what the badge counts. The queue carries the waiting ask, while it is still open and 4 KB or less, and the sequence of the newest message to the owner, so the phone can act offline on a card it never read. The phone's outbox can send each answer with an operation ID and resend it, because the server returns the saved fate for a repeat ([conversations](conversations.md#models-and-asks)). Answering removes only that part of the card. The agent then continues, and a second ask in the same turn shows in its place.
 
 If the index is unreliable, Review says “Unavailable.” If a queue refresh fails, the browser keeps the open card and file in place. The final page shows “Unavailable” until a successful read restores the counts and return buttons.
 
@@ -52,14 +52,14 @@ The browser and the desktop app keep work in one outbox until the server has it.
 
 | | Safe to repeat | Must count once |
 |---|---|---|
-| Work | Skips and Mark read | Decisions and answers |
+| Work | Skips and Mark read | Decisions |
 | Two entries for one thing | They become one | The second is refused |
 | Before a repeat | Nothing | The outbox reads the receipt, under one lock for all windows |
 | The server refuses it | It ends | It comes back with its reason |
 | Server errors | It waits without an end | It comes back after five |
 | The browser cannot save it | It lasts for the visit | Nothing is sent, and the card says so |
 
-Each entry has the server's `scope` in its name. A decision made before the page knows the `scope` is saved without it, goes at once, and gets the name later. Decisions that an older build saved have no server name. They move under the new name when the live connection returns, one at a time and with the same operation ID. After the server accepts something, the outbox hides it in Review until the queue shows it. Decisions and answers are never removed because of their age.
+Each entry has the server's `scope` in its name. A decision made before the page knows the `scope` is saved without it and goes at once. An entry stays under the name that it got, also a decision that an older build saved. An open window of that build finds a decision only under its own name, and keeps its card closed while the entry is there. A window of the older build cannot see a decision that a window of this build saved, so both can decide on one proposal. The server counts the first one and refuses the other. This lasts only while both builds are open. After the server accepts something, the outbox hides it in Review until the queue shows it. A decision is never removed because of its age.
 
 ## Skipped cards
 
@@ -103,7 +103,7 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 
 - `server/navigation/`: the index, Review membership (`views/review.ts`) and card order (`logic/review_cards.ts`). `views/review_cards.ts` builds the one Review queue read, with skips, marks and counts.
 - `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
-- `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, and `sender.ts` says when both go. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`). `web/src/lib/conversation/answers.ts` tells them about answers.
+- `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, and `sender.ts` says when both go. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 

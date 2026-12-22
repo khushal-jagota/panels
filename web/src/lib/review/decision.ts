@@ -1,5 +1,5 @@
 import { fetchJson, PlannerFetchError } from "../api";
-import { CountedOutbox } from "../outbox/countedOutbox";
+import { CountedOutbox, type Outcome } from "../outbox/countedOutbox";
 import { readReviewDraft } from "./messages";
 import type { SentMessagePiece } from "../conversation/wire";
 import type { TicketDetail } from "../types";
@@ -11,7 +11,6 @@ import type { DecisionCommand, DecisionReceipt, ReturnedDecision, SavedDecision 
 
 export type ReviewDecisionBody = Omit<DecisionCommand, "decision" | "field">;
 export type ReviewDecision = { action: DecisionCommand["decision"]; body: ReviewDecisionBody };
-export type DecisionOutcome = "went_through" | "came_back" | "waiting";
 
 /** With no answer after this long, the card moves on and the decision waits. */
 export const DECISION_ANSWER_MS = 400;
@@ -91,7 +90,7 @@ export const TICKET_DELETED = "ticket_deleted";
 const DELETED = { code: TICKET_DELETED, message: "The Ticket was deleted." };
 const saysDeleted = (error: unknown) => error instanceof PlannerFetchError && error.isPlannerError && error.status === 404;
 
-export const decisions = new CountedOutbox<SavedDecision, DecisionReceipt>({
+export const decisions = new CountedOutbox<SavedDecision>({
   prefix: "panels:outbox:decisions:",
   returnedPrefix: "panels:outbox:decisions-returned:",
   older: { prefix: "panels:decision-operation:v1:", returnedPrefix: "panels:decision-returned:v1:" },
@@ -104,27 +103,27 @@ export const decisions = new CountedOutbox<SavedDecision, DecisionReceipt>({
     noStorage: "The previous decision cannot be recovered safely. Browser storage must be available before a decision.",
     noLocks: "This browser cannot safely coordinate decisions across tabs.",
   },
+  answerMs: DECISION_ANSWER_MS,
   /** The receipt first, then the same command under the same operation ID. */
   async exchange(saved, limits) {
     const path = `/api/tickets/${encodeURIComponent(saved.ticketId)}/decision-operations/${encodeURIComponent(saved.operationId)}`;
     const options = { cache: "no-store", ...limits } as const;
     const receipt = validateDecisionResponse(await fetchJson(path, options), saved, true)
       ?? validateDecisionResponse(await fetchJson(path, { ...options, method: "POST", body: await commandToSend(saved) }), saved, false)!;
-    return receipt.outcome === "refused" ? { refused: receipt.error! } : { answer: receipt };
+    return receipt.outcome === "refused" ? receipt.error : null;
   },
   reason: error => saysDeleted(error) ? DELETED : null,
-  hides: identityOf,
 });
 export const waitingDecisions = decisions.waiting;
 export const returnedDecisions = decisions.returned;
 export const decisionCounted = (operationId: string): boolean => decisions.counted(operationId);
-export const startDecisionSending = (): (() => void) => decisions.start(DECISION_ANSWER_MS);
+export const startDecisionSending = (): (() => void) => decisions.start();
 /** Take back a decision that no send started for. Null when it is too late: the decision goes. */
 export const undoReviewDecision = (identity: string): Promise<SavedDecision | null> => decisions.undo(identity);
 
 /** Forget returned decisions: the owner decided again, opened them, or closed the sign that told of them. */
 export function forgetReturnedDecisions(gone: (decision: ReturnedDecision) => boolean): void {
-  decisions.forget(({ entry }) => gone(entry));
+  decisions.forget(gone);
 }
 /** What the server says of the Ticket of a returned decision. Null when it gives no answer. */
 export async function returnedTicket(decision: ReturnedDecision): Promise<"waits" | "settled" | "deleted" | null> {
@@ -139,18 +138,12 @@ export async function returnedTicket(decision: ReturnedDecision): Promise<"waits
 }
 
 /** Save a decision, then send it. It throws only if the decision was not saved. */
-export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision): Promise<DecisionOutcome> {
+export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision): Promise<Outcome> {
   const { attachments = [], ...body } = decision.body;
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
   const identity = decisionIdentity(ticketId, command.proposal_id);
-  const { is } = await decisions.submit(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
-    ...(attachments.length ? { attachmentCount: attachments.length, attachments } : {}) }, {
-    // The new decision replaces an earlier one that came back.
-    saved: () => forgetReturnedDecisions(entry => entry.ticketId === ticketId),
-    answerMs: DECISION_ANSWER_MS,
-  });
-  if (is !== "counted") return is;
-  // The card moves on first, then Review hides it.
-  setTimeout(() => decisions.accept(identity));
-  return "went_through";
+  // The new decision replaces an earlier one that came back.
+  return decisions.submit(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
+    ...(attachments.length ? { attachmentCount: attachments.length, attachments } : {}) },
+    () => forgetReturnedDecisions(entry => entry.ticketId === ticketId));
 }

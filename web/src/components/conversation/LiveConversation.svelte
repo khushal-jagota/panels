@@ -51,7 +51,6 @@
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { get } from "svelte/store";
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
-  import { ANSWER_WAITS, submitAnswer } from "../../lib/conversation/answers";
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
@@ -63,6 +62,8 @@
     liveUserInputFrom
   } from "../../lib/conversation/transcript";
   import {
+    answerPermissionAsk,
+    answerUserInput,
     advanceOwnerRead,
     discardHeldPrompt,
     interruptConversation,
@@ -895,8 +896,7 @@
       await reachPanels(NOT_DONE_UNREACHABLE);
       // An answer that waited goes only to the ask it was pressed on.
       if (openedId !== pressedIn || ask?.askId !== askId) return;
-      const fate = await submitAnswer(pressedIn, askId, { optionId });
-      if (fate === "waiting") { askNote = ANSWER_WAITS; return; }
+      const { fate } = await answerPermissionAsk(pressedIn, askId, optionId);
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null
@@ -923,8 +923,7 @@
       await reachPanels(NOT_DONE_UNREACHABLE);
       // Answers that waited go only to the question they were given for.
       if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
-      const fate = await submitAnswer(pressedIn, requestId, { answers });
-      if (fate === "waiting") { askNote = ANSWER_WAITS; return false; }
+      const { fate } = await answerUserInput(pressedIn, requestId, answers);
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null

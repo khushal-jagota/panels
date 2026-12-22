@@ -12,7 +12,6 @@
   import { returnSign } from "./lib/review/returnSign";
   import { reviewSkips } from "./lib/review/skipStore.svelte";
   import { readMarks } from "./lib/review/readMarks.svelte";
-  import { answers } from "./lib/conversation/answers";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
@@ -73,7 +72,7 @@
   $effect(() => {
     const view = navigation.selectors.effective;
     if (!view?.runtimeCurrent) return;
-    for (const outbox of [decisionOutbox, answers, readMarks, reviewSkips]) outbox.sendTo(view.publication.authority.permit.scope);
+    for (const outbox of [decisionOutbox, readMarks, reviewSkips]) outbox.sendTo(view.publication.authority.permit.scope);
   });
   const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
   // The server's Review count, less the cards that left with a decision the server does not have yet.
@@ -368,7 +367,7 @@
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
     }
-    const stopOutbox = [startDecisionSending(), answers.start(0), readMarks.start(), reviewSkips.start()];
+    const stopOutbox = [startDecisionSending(), readMarks.start(), reviewSkips.start()];
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;
