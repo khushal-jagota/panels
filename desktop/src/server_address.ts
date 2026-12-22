@@ -70,6 +70,8 @@ function normalize(typed: string): string | null {
 export async function checkServer(address: string): Promise<ServerAddressResult> {
   try {
     const response = await net.fetch(`${address}/api/meta`, {
+      // Chromium can keep a 410, so after Remove a stored answer refuses this Mac's new identity too.
+      cache: 'no-store',
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
       headers: desktopIdentityHeaders(),
     });
