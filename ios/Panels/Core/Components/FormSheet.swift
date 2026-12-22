@@ -112,11 +112,17 @@ struct CheckRow: View {
     let label: String
     let selected: Bool
     var busy = false
+    /// An optional Reviewer face before the label. Hidden at accessibility sizes.
+    var face: ReviewerAvatar? = nil
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: PanelsTheme.Space.sm) {
+                if let face, !typeSize.isAccessibilitySize {
+                    ReviewerFaceView(avatar: face, size: StageHeaderFit.sheetFaceSize)
+                }
                 Text(InlineMarkdown.label(label))
                 Spacer()
                 if busy { ProgressView() }

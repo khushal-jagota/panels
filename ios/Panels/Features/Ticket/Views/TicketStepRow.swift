@@ -27,7 +27,7 @@ struct TicketStepRow: View {
                 if let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
                    let reviewer = ticket.stageReviewers?[stage] {
                     ReviewerKey(ticket: ticket, stage: stage, open: reviewerEdit != nil,
-                                name: reviewer.map(ticket.reviewerRole) ?? "None") {
+                                person: reviewer, name: reviewer.map(ticket.reviewerRole) ?? "None") {
                         reviewerEdit = ReviewerEdit(ticket: ticket, stage: stage)
                     }
                         .disabled(decision.pending || decision.busyAction != nil)

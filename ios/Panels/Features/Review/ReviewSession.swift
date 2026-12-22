@@ -50,11 +50,19 @@ struct ReviewRefusal: Equatable, Sendable {
     var decision: ReturnedDecision?
 }
 
+/// Who reviews a proposal now after it moved away from the User.
+struct MovedReviewer: Equatable, Sendable {
+    let name: String
+    let principal: Principal
+}
+
 /// A proposal that moved to another reviewer while it was on screen.
 struct ReviewNotice: Equatable, Sendable {
     let item: ReviewItem
     /// Who reviews it now, as the card says it.
     let reviewer: String
+    /// Who reviews it now, so the card shows the matching face beside the role.
+    let principal: Principal
 }
 
 /// Review's two passes: the cards that are not skipped, and the skipped ones.
@@ -178,7 +186,7 @@ struct ReviewQueue: Equatable, Sendable {
     /// - `moved`: who reviews a proposal now, when it waits for someone else.
     /// - `freshSession`: the connection session whose first fresh queue this is, if any.
     /// - `window`: the queue's cards before saved work hides any; nil when it is `live`.
-    mutating func reconcile(_ live: [ReviewItem], refusals: [ReviewRefusal], moved: (ReviewItem) -> String?, freshSession: Int?,
+    mutating func reconcile(_ live: [ReviewItem], refusals: [ReviewRefusal], moved: (ReviewItem) -> MovedReviewer?, freshSession: Int?,
                             window: [ReviewItem]? = nil, holding: Bool = false) {
         let liveHandled = Set(live.filter(isHandled).map(\.id))
         let heldAsks = Set((window ?? live).filter { $0.isAsk && $0.waitingSince != ReviewItem.unknownAskTime }.map(\.id))
@@ -197,7 +205,7 @@ struct ReviewQueue: Equatable, Sendable {
         if leaving != nil { return }
         if holding, let current = shown {
             if let reviewer = moved(current) {
-                notice = ReviewNotice(item: current, reviewer: reviewer)
+                notice = ReviewNotice(item: current, reviewer: reviewer.name, principal: reviewer.principal)
                 pinned = nil
             }
             return
@@ -216,14 +224,14 @@ struct ReviewQueue: Equatable, Sendable {
         defer { if readBeforeRefusal != shown?.id { readBeforeRefusal = nil } }
         if let current = notice {
             if let back = cards.first(where: { $0.id == current.item.id }) { notice = nil; pinned = back; return }
-            if let reviewer = moved(current.item) { notice = ReviewNotice(item: current.item, reviewer: reviewer); return }
+            if let reviewer = moved(current.item) { notice = ReviewNotice(item: current.item, reviewer: reviewer.name, principal: reviewer.principal); return }
             notice = nil; pinned = nil
         }
         if let current = pinned {
             // The card on screen stays until the owner acts on it here, even when it changed.
             if let fresh = cards.first(where: { $0.id == current.id }), !skipped.contains(current.id) { pinned = fresh; return }
             if current.isProposal, !cards.contains(where: { $0.id == current.id }), let reviewer = moved(current) {
-                notice = ReviewNotice(item: current, reviewer: reviewer)
+                notice = ReviewNotice(item: current, reviewer: reviewer.name, principal: reviewer.principal)
                 pinned = nil
                 return
             }
@@ -325,7 +333,7 @@ struct ReviewQueue: Equatable, Sendable {
     /// Reads the refusals again. What the note boxes hold and which card is open can change
     /// between two updates.
     @ObservationIgnored private var readRefusals: () -> [ReviewRefusal] = { [] }
-    @ObservationIgnored private var moved: (ReviewItem) -> String? = { _ in nil }
+    @ObservationIgnored private var moved: (ReviewItem) -> MovedReviewer? = { _ in nil }
     /// The unsent skip store for a server. Tests supply their own.
     @ObservationIgnored private let skipStores: (AppStore) -> ReviewSkipStore
     @ObservationIgnored private var skipStore: ReviewSkipStore?

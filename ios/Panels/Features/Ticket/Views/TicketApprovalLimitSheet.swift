@@ -18,10 +18,10 @@ struct StageReviewerSheet: View {
     var body: some View {
         SheetForm(title: "Reviewer", action: action) {
             Section {
-                CheckRow(label: "None", selected: selected == nil) { choose(nil) }
+                CheckRow(label: "None", selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
                     .accessibilityIdentifier("decision.reviewer.none")
                 ForEach(ticket.holders, id: \.self) { person in
-                    CheckRow(label: ticket.reviewerRole(person), selected: selected == person) { choose(person) }
+                    CheckRow(label: ticket.reviewerRole(person), selected: selected == person, face: .forReviewer(person)) { choose(person) }
                         .accessibilityIdentifier("decision.reviewer.\(person.kind)")
                 }
             }
@@ -162,9 +162,9 @@ private struct ReviewerChoice: View {
     private func part(_ isAgent: Bool) -> some View {
         Button { choose(isAgent) } label: {
             HStack(spacing: PanelsTheme.Space.sm) {
-                if isAgent {
-                    FeltAvatarView(owner: agent.kind == "chief" ? .chief : .manager(agent.id), size: 24, role: .still)
-                        .opacity(toAgent ? 1 : 0.6)
+                if !size.isAccessibilitySize {
+                    ReviewerFaceView(avatar: isAgent ? .forReviewer(agent) : .user, size: StageHeaderFit.sheetFaceSize)
+                        .opacity(toAgent == isAgent ? 1 : 0.6)
                 }
                 Text(isAgent ? agentName : "User").font(.subheadline)
             }

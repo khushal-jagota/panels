@@ -121,6 +121,17 @@ struct DecisionReason: View {
     }
 }
 
+private struct StageHeaderShowsReviewerFaceKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var stageHeaderShowsReviewerFace: Bool {
+        get { self[StageHeaderShowsReviewerFaceKey.self] }
+        set { self[StageHeaderShowsReviewerFaceKey.self] = newValue }
+    }
+}
+
 /// A stage at the left and its Reviewer at the right, on the Review card and on the Ticket page.
 struct StageHeader<Mark: View, Key: View>: View {
     /// The Ticket page opens and closes its rows here.
@@ -131,6 +142,12 @@ struct StageHeader<Mark: View, Key: View>: View {
     @ViewBuilder let mark: Mark
     @ViewBuilder let reviewer: Key
     @Environment(\.dynamicTypeSize) private var size
+    @State private var rowWidth: CGFloat?
+
+    private var showsFace: Bool {
+        guard let rowWidth else { return false }
+        return StageHeaderFit.showsFace(availableWidth: rowWidth, label: label, hasMark: row != nil, dynamicTypeSize: size)
+    }
 
     var body: some View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
@@ -141,8 +158,9 @@ struct StageHeader<Mark: View, Key: View>: View {
                     .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(row.id)")
                     .accessibilityValue(row.expanded ? "Expanded" : "Collapsed")
             } else { name }
-            reviewer
+            reviewer.environment(\.stageHeaderShowsReviewerFace, showsFace)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
     }
 
     private var name: some View {
@@ -161,19 +179,34 @@ struct ReviewerKey: View {
     let ticket: TicketDetail
     let stage: String
     var open = false
+    let person: Principal?
     let name: String
     let show: () -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.stageHeaderShowsReviewerFace) private var headerShowsFace
     @State private var held = false
+
+    private var avatar: ReviewerAvatar { .forReviewer(person) }
+    private var showsFace: Bool { headerShowsFace && !typeSize.isAccessibilitySize && avatar != .none }
+    static func spokenLabel(for name: String) -> String { "Reviewer \(InlineMarkdown.label(name))" }
 
     var body: some View {
         let server = LocalStore.server(store.baseURL)
         let proposal = stage == ticket.stage ? ticket.pendingProposal : nil
         let draft = proposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) } ?? ""
         let reviewer = InlineMarkdown.label(name)
+        let spoken = Self.spokenLabel(for: name)
         Button(action: show) {
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 Text("Reviewer").opacity(0.75)
+                if showsFace {
+                    Spacer().frame(width: 8)
+                    ReviewerFaceView(avatar: avatar, size: StageHeaderFit.buttonFaceSize, showDashForNone: false)
+                    Spacer().frame(width: 4)
+                } else {
+                    Spacer().frame(width: 4)
+                }
                 Text(reviewer).fontWeight(.medium)
             }
             .panelsScaledFont(size: PanelsTheme.Web.smallSize)
@@ -181,8 +214,8 @@ struct ReviewerKey: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(StageKeyStyle(reviewer: true, open: open))
-        .systemCopyText("Reviewer \(reviewer)")
-        .accessibilityLabel("Reviewer \(reviewer)")
+        .systemCopyText(spoken)
+        .accessibilityLabel(spoken)
         .accessibilityIdentifier("decision.reviewer")
         // A handoff changes the draft identity. Wait for any voice note or decision on this proposal.
         .disabled(held)

@@ -91,7 +91,9 @@ struct ReviewProposalCard: View {
     }
 
     private func reviewer(_ ticket: TicketDetail) -> some View {
-        ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, name: notice?.reviewer ?? ticket.reviewerRole) {
+        let person = notice?.principal ?? ticket.currentReviewer
+        return ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, person: person,
+                           name: notice?.reviewer ?? ticket.reviewerRole(person)) {
             guard ticket.reviewerOff == nil else { decision.reviewerPressed = true; return }
             decision.choosingReviewer = true
             sheet = .reviewer
