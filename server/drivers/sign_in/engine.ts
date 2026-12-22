@@ -419,7 +419,7 @@ export class SignInEngine implements DriverSignInController {
   private session: Session | null = null;
   private command_stamp?: string;
   private command_result?: {
-    status: 'authenticated' | 'unauthenticated';
+    status: SignInReading['status'];
     at: string;
     stamp: string | undefined;
   };
@@ -428,7 +428,7 @@ export class SignInEngine implements DriverSignInController {
       this.command_result = undefined;
     return this.command_result;
   }
-  private record_command(status: 'authenticated' | 'unauthenticated') {
+  private record_command(status: SignInReading['status']) {
     this.command_result = {
       status,
       at: (this.host.now?.() ?? new Date()).toISOString(),
@@ -561,8 +561,7 @@ export class SignInEngine implements DriverSignInController {
     const recipe = this.host.manifest.sign_in;
     if (recipe === undefined)
       throw new SignInUnavailable(`${this.host.label} cannot sign in from Regular Staff.`);
-    if (recipe.kind === 'command' && recipe.confirms_on_exit)
-      this.command_stamp = this.host.executable_stamp?.();
+    this.command_stamp = this.host.executable_stamp?.();
     const begun =
       recipe.kind === 'command' ? await this.start_command(recipe) : await this.start_acp(recipe);
     const started_at = (this.host.now ?? (() => new Date()))();
@@ -808,10 +807,14 @@ export class SignInEngine implements DriverSignInController {
   }
   private async confirm(session: Session): Promise<SignInSession> {
     await session.stop(this.stop_options);
+    // Only a completed attempt can supersede an earlier logout. Do not feed that
+    // old refusal back into the check for this attempt.
+    this.command_result = undefined;
     let reading: SignInReading;
     try {
       reading = await this.host.read_login(this.within(this.bounds.exchange_seconds));
     } catch {
+      this.record_command('unknown');
       return this.settle(
         session,
         'unconfirmed',
@@ -820,6 +823,7 @@ export class SignInEngine implements DriverSignInController {
     }
     if (reading.status === 'authenticated')
       return this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
+    this.record_command(reading.status);
     return this.settle(
       session,
       'unconfirmed',
@@ -866,7 +870,7 @@ export class SignInEngine implements DriverSignInController {
           );
       }
       const recipe = this.host.manifest.sign_in;
-      if (recipe?.kind === 'command' && recipe.confirms_on_exit) {
+      if (recipe && !(recipe.kind === 'command' && recipe.keeps_running)) {
         this.command_stamp = this.host.executable_stamp?.();
         this.record_command('unauthenticated');
       }

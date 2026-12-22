@@ -286,12 +286,18 @@ export function create_machine_catalog(options: {
  */
 function with_sign_in(
   source: ExecutorCatalogSource,
-  manifest: Pick<DriverManifest, 'sign_in'>,
+  manifest: Pick<DriverManifest, 'sign_in' | 'status_recipe'>,
   engine: SignInEngine | null,
 ): ExecutorCatalogSource {
   if (engine === null) return source;
-  if (manifest.sign_in?.kind === 'command' && manifest.sign_in.confirms_on_exit) {
-    // The dedicated command is the only login reader. A list can be cached even after logout.
+  const recipe = manifest.sign_in;
+  if (
+    recipe &&
+    !manifest.status_recipe.identity_arguments &&
+    !(recipe.kind === 'command' && recipe.keeps_running)
+  ) {
+    // A completed but unverified attempt changes the scope of the next read.
+    // It does not contribute login evidence. A direct provider answer always wins.
     const status = source.status;
     return {
       ...source,
@@ -303,7 +309,12 @@ function with_sign_in(
         async probe(context) {
           const login = engine.command_login();
           const card = await status.probe(context);
-          if (!login || !card.installed || card.identity) return card;
+          if (!login || login.status === 'unknown' || !card.installed) return card;
+          if (
+            card.identity &&
+            (card.identity.status !== 'unknown' || login.status !== 'unauthenticated')
+          )
+            return card;
           return {
             ...card,
             identity: identity(login.status),
