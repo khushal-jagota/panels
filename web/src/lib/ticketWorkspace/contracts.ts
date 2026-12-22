@@ -66,6 +66,7 @@ export interface WorkerTypeManifestField {
 }
 
 export interface ValidWorkspaceTicket extends Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
+  machine_name?: string | null;
   id: string;
   title: string;
   worker_type: string | null;
@@ -127,6 +128,7 @@ export interface WorkspaceFieldBody {
 }
 
 export interface BrokenTicketProjection {
+  machine_name?: string | null;
   recap: string;
   recap_updated_at: number | null;
   recap_stage_changed: boolean;

@@ -87,6 +87,7 @@
   let {
     locale,
     machineId,
+    savedMachineName,
     conversationId = null,
     ownerLoading = false,
     persistenceKey,
@@ -119,6 +120,7 @@
     /** The conversation to show, or null for a caller that has not started one. */
     locale?: TicketLocale;
     machineId?: string;
+    savedMachineName?: string | null;
     conversationId?: string | null;
     /** The owner is still reading which conversation belongs here. */
     ownerLoading?: boolean;
@@ -175,7 +177,7 @@
   let pickerTicketId = $derived(uploadOwner?.kind === "ticket" ? uploadOwner.id : null);
   const destinationMachineId = $derived(view?.machine_id ?? machineId ?? startValues?.machine_id);
   const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
-  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines));
+  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines, savedMachineName));
   let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
   let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));

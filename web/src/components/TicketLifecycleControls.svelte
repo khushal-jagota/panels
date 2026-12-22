@@ -13,7 +13,7 @@
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
 
   let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null), at = undefined, onclose = undefined, menuState = $bindable(false), lead = [] }: {
-    ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch">;
+    ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch" | "machine_name">;
     terminal: boolean;
     machineId?: string;
     locale?: TicketLocale;
@@ -58,7 +58,7 @@
     terminal,
     backlogged: Boolean(ticket.is_backlogged),
     busy,
-    machineName: machineName(locale, machineId, machines.data?.machines),
+    machineName: machineName(locale, machineId, machines.data?.machines, ticket.machine_name),
     startingBranch: ticket.starting_branch ?? null
   }, {
     setBacklogged: backlogged => void act(() =>

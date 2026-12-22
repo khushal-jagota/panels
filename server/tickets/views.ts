@@ -12,6 +12,7 @@ import type {
 } from './contracts.ts';
 import { approvalLabel, settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
+import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
 import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
@@ -26,8 +27,8 @@ export type Json = Record<string, unknown>;
 
 export function broken_ticket(sql: ReadSql, id: string): Json | null {
   const row = sql.get<Record<string, unknown>>(
-    `SELECT t.*, p.name AS project_name, m.title AS manager_title
-     FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
+    `SELECT t.*, p.name AS project_name, m.title AS manager_title, h.name AS machine_name
+     FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN machines h USING(machine_id)
      LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?`,
     [id],
   );
@@ -51,6 +52,7 @@ export function broken_ticket(sql: ReadSql, id: string): Json | null {
   return {
     id: row.id,
     machine_id: row.machine_id,
+    machine_name: row.machine_name,
     title: row.title,
     worker_type: row.worker_type,
     stage: row.stage,
@@ -81,6 +83,10 @@ function approval_label(approval: TicketFieldApproval): string {
   return approval.principal?.kind === 'manager'
     ? approval.display_label
     : approvalLabel(approval, false);
+}
+/** Also of a removed machine, which is on no list any more. */
+export function ticket_machine_name(sql: ReadSql, ticket: Pick<Ticket, 'machine_id'>): string {
+  return read_machine(sql, ticket.machine_id).name;
 }
 export function ticket_json(ticket: Ticket, _now = 0): Json {
   const workflow = workflow_manifest(
@@ -233,6 +239,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
   const card = pending && reader.kind === 'owner' && filed_card(sql, ticket, pending.field)?.card;
   const result = {
     ...detail,
+    machine_name: ticket_machine_name(sql, ticket),
     ...(card && { pending_proposal: { ...(detail.pending_proposal as Json), card } }),
     decision: last_decision(sql, ticket),
     ...filed_texts_for_agents(sql, ticket),
@@ -283,6 +290,7 @@ interface SummaryRecord {
   value: string;
   project_name: string | null;
   manager_title: string | null;
+  machine_name: string | null;
   recap: string;
   field_values: string;
   pending_proposal: string | null;
@@ -346,7 +354,7 @@ function summary_records(
   // walks through the long text of every Ticket to its `done_at`, or builds an index of every
   // summary for one request. So the query names both steps.
   return sql.all<SummaryRecord>(
-    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') WHERE ${where}${found} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
+    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title,(SELECT name FROM machines WHERE machine_id=t.machine_id) AS machine_name${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') WHERE ${where}${found} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
     match === null ? params : [...params, match],
   );
 }
@@ -369,6 +377,7 @@ function summary_row(row: SummaryRecord, v: Json): Json {
     title: v.title,
     locale: v.locale,
     machine_id: v.machine_id,
+    machine_name: row.machine_name,
     worker_type: v.worker_type,
     stage: v.stage,
     ticket_status: v.ticket_status,
