@@ -460,6 +460,7 @@ export function cleanup_uncertainties(
     runtime: WorkerSupervisionRuntime;
     revoke_pending?: boolean;
     ticket_id?: string;
+    observed?: (record: WorkerProcessRecord) => void;
     /** A command run has no source incarnation. */
     live?: (source: { executor_incarnation: string | null; child_id: string }) => boolean;
   },
@@ -467,51 +468,64 @@ export function cleanup_uncertainties(
   return options.runtime.operation(async () => {
     const uncertain: CleanupUncertainty[] = [];
     let context: InspectionContext | undefined, context_error: string | undefined;
-    for (const path of await paths(root)) {
-      let record: WorkerProcessRecord;
-      try {
-        record = await records.read(path);
-      } catch (error) {
-        uncertain.push({
-          ticket_id: null,
-          conversation_id: null,
-          record_path: path,
-          reason: failure_message(error),
-        });
-        continue;
+    // Bound open files while preserving the order of inspections and live checks.
+    const files = await paths(root);
+    const batch_size = 16;
+    for (let i = 0; i < files.length; i += batch_size) {
+      const batch = files.slice(i, i + batch_size);
+      const results = await Promise.allSettled(
+        batch.map((path) => records.read_for_cleanup(path, options.runtime, options.ticket_id)),
+      );
+      for (const [index, read] of results.entries()) {
+        const path = batch[index]!;
+        if (read.status === 'rejected') {
+          const error: unknown = read.reason;
+          uncertain.push({
+            ticket_id:
+              error instanceof records.InvalidProcessRecord ? (error.ticket_id ?? null) : null,
+            conversation_id: null,
+            record_path: path,
+            reason: failure_message(error),
+          });
+          continue;
+        }
+        const record = read.value;
+        if (!record) continue;
+        options.observed?.(record);
+        if (
+          record.source_child_id &&
+          options.live?.({
+            executor_incarnation: record.source_incarnation ?? null,
+            child_id: record.source_child_id,
+          })
+        )
+          continue;
+        let result: CleanupResult;
+        try {
+          validate_pending_shape(record);
+          if (record.state === 'complete' || record.killed) continue;
+          if (!context && !context_error)
+            try {
+              context = await options.runtime.context(options.runtime.clock() + INSPECTION_SECONDS);
+            } catch (error) {
+              context_error = `Worker host evidence unavailable: ${failure_message(error)}`;
+            }
+          result = context_error
+            ? cleanup_result(false, context_error)
+            : await inspect_record(path, { ...options, context });
+        } catch (error) {
+          const reason = `Cannot inspect Worker process record ${path}. ${failure_message(error)}`;
+          console.warn(reason);
+          result = cleanup_result(false, reason);
+        }
+        if (!result.complete)
+          uncertain.push({
+            ticket_id: record.ticket_id,
+            conversation_id: record.conversation_id ?? null,
+            record_path: path,
+            reason: result.reason,
+          });
       }
-      if (options.ticket_id !== undefined && record.ticket_id !== options.ticket_id) continue;
-      if (
-        record.source_child_id &&
-        options.live?.({
-          executor_incarnation: record.source_incarnation ?? null,
-          child_id: record.source_child_id,
-        })
-      )
-        continue;
-      let result: CleanupResult;
-      try {
-        validate_pending_shape(record);
-        if (record.state === 'complete' || record.killed) continue;
-        if (!context && !context_error)
-          try {
-            context = await options.runtime.context(options.runtime.clock() + INSPECTION_SECONDS);
-          } catch (error) {
-            context_error = `Worker host evidence unavailable: ${failure_message(error)}`;
-          }
-        result = context_error
-          ? cleanup_result(false, context_error)
-          : await inspect_record(path, { ...options, context });
-      } catch (error) {
-        result = cleanup_result(false, failure_message(error));
-      }
-      if (!result.complete)
-        uncertain.push({
-          ticket_id: record.ticket_id,
-          conversation_id: record.conversation_id ?? null,
-          record_path: path,
-          reason: result.reason,
-        });
     }
     return uncertain;
   });

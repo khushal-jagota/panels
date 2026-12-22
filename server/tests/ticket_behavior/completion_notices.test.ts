@@ -1,5 +1,9 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { open_world, type World } from './driver.ts';
+
+// Each world starts a server and its database reader thread and commits many times to the disk.
+// That work alone takes five seconds on a busy runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 async function open_final_stage(world: World, tickets: string[]): Promise<void> {
   await world.settle();

@@ -1,3 +1,4 @@
+/* The iPhone app carries this file too, so test a change there as well. */
 /* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Panels: it
  * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
  * its own, so in a design this also speaks for the frames inside. */
