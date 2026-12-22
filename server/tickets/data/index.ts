@@ -590,7 +590,8 @@ export function file_current_proposal(
   if (
     o.expected_stage != null &&
     o.expected_stage !== t.stage &&
-    o.expected_stage !== gating_field(t.workflow, t.stage)
+    (o.expected_stage !== gating_field(t.workflow, t.stage) ||
+      t.workflow.stages.some((stage) => stage.id === o.expected_stage))
   )
     throw new PlannerError(
       'validation',
