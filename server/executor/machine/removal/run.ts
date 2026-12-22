@@ -36,6 +36,7 @@ import { MachineFileTransport } from '../transport/files.ts';
 import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { KeptWorkSearch } from './kept_work.ts';
+import { order_removal, removal_order } from './order.ts';
 
 /** A person pushes or copies the work in this time, so the removal looks again. */
 const LOOK_AGAIN_SECONDS = 600;
@@ -137,51 +138,55 @@ export async function remove_once(
       return 'known_again';
     }
     if (confirmed === null) return 'no_answer';
-    outbox = await OutboxStore.open(
-      paths.spool,
-      {
-        monotonic: () => performance.now() / 1000,
-        now_ns: () => BigInt(Date.now()) * 1_000_000n,
-      },
-      stop_options,
-      (error) => console.warn('The outbox failed:', failure_detail(error)),
-    );
-    const store = outbox;
-    const transfer = new MachineFileTransport(client, files);
-    const sync = (scope: 'ticket' | 'manager') =>
-      new MachineArtifactSync({
-        ...artifact_sync_folders(paths, scope),
-        store,
-        files,
-        transfer,
-        now_ns: () => BigInt(Date.now()) * 1_000_000n,
-        warn: console.warn,
-      });
-    const kept = await new KeptWorkSearch({
-      paths,
-      home: environment.HOME || homedir(),
-      tickets: sync('ticket'),
-      managers: sync('manager'),
-      departures: new HomeDepartures({
-        files,
-        transfer,
-        list_folder: paths.run,
-        departed_folder: paths.departed_homes,
-        warn: console.warn,
-      }),
-      git: { children: one_shot_children, environment },
-      server: () => link.current(),
-    }).find(signal);
-    await client.report_kept_work(kept, signal);
-    if (kept.count) {
-      log_kept_work(kept);
-      return 'kept';
+    const order = (await removal_order(paths))!;
+    if (!order.erasing) {
+      outbox = await OutboxStore.open(
+        paths.spool,
+        {
+          monotonic: () => performance.now() / 1000,
+          now_ns: () => BigInt(Date.now()) * 1_000_000n,
+        },
+        stop_options,
+        (error) => console.warn('The outbox failed:', failure_detail(error)),
+      );
+      const store = outbox;
+      const transfer = new MachineFileTransport(client, files);
+      const sync = (scope: 'ticket' | 'manager') =>
+        new MachineArtifactSync({
+          ...artifact_sync_folders(paths, scope),
+          store,
+          files,
+          transfer,
+          now_ns: () => BigInt(Date.now()) * 1_000_000n,
+          warn: console.warn,
+        });
+      const kept = await new KeptWorkSearch({
+        paths,
+        home: environment.HOME || homedir(),
+        tickets: sync('ticket'),
+        managers: sync('manager'),
+        departures: new HomeDepartures({
+          files,
+          transfer,
+          list_folder: paths.run,
+          departed_folder: paths.departed_homes,
+          warn: console.warn,
+        }),
+        git: { children: one_shot_children, environment },
+        server: () => link.current(),
+      }).find(signal);
+      await client.report_kept_work(kept, signal);
+      if (kept.count) {
+        log_kept_work(kept);
+        return 'kept';
+      }
+      await outbox.stop(stop_options);
+      await outbox.settled();
+      outbox = undefined;
+      // The search can take minutes, so the server says it again right before the first deletion.
+      if (!(await server_confirms_removal(client, signal))) return 'no_answer';
+      await order_removal(paths, { ...order, erasing: true });
     }
-    // The search can take minutes, so the server says it again right before the first deletion.
-    if (!(await server_confirms_removal(client, signal))) return 'no_answer';
-    await outbox.stop(stop_options);
-    await outbox.settled();
-    outbox = undefined;
     await erase(options, link.current().server_id, child_processes, signal);
     return 'removed';
   } finally {

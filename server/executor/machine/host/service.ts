@@ -415,7 +415,7 @@ export class MachineHostService {
       known_server: () => this.server_link.current().server_id,
       removed: async (server_id) => {
         // The same process goes on with the removal after everything here stopped. A restart does too.
-        await order_removal(configuration.paths, server_id);
+        await order_removal(configuration.paths, { server_id });
         this.request_exit(1);
       },
       on_failure: (error) => on_failure(error instanceof Error ? error : new Error(String(error))),

@@ -21,7 +21,7 @@ import type { WireValue } from '../executor/contracts.ts';
 import { ExecutorPaths } from '../executor/machine/configuration.ts';
 import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
 import { server_install_root } from '../executor/machine/server_move/logic.ts';
-import { order_removal, removal_ordered } from '../executor/machine/removal/order.ts';
+import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
 import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { MachineLeaseLoop, MachinePresence } from '../executor/machine/transport/presence.ts';
@@ -151,7 +151,8 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     .toString()
     .trim();
   database.write((tx) => {
-    tx.run('UPDATE projects SET repository_url=? WHERE id=?', [origin, ticket.project_id]);
+    tx.run("UPDATE projects SET repository_url=? WHERE id='project_vylo'", [origin]);
+    tx.run("UPDATE tickets SET project_id='project_vylo' WHERE id=?", [ticket.id]);
     tx.run('INSERT INTO ticket_workspace_conversations VALUES(?,?,?,?)', [
       old,
       ticket.id,
@@ -259,9 +260,8 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     await client.settled();
   });
   await client.ensure_credential(credential_path(paths.root));
-  const { server_id } = await link.prepare(async () =>
-    (await app.inject('/api/server-link')).json(),
-  );
+  const identify = async () => (await app.inject('/api/server-link')).json();
+  const { server_id } = await link.prepare(identify);
   const row = () =>
     database.read((sql) => sql.get('SELECT * FROM tickets WHERE id=?', [ticket.id]));
   const before = row();
@@ -288,11 +288,11 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     on_failure: () => {},
     warn: () => {},
     known_server: () => link.current().server_id,
-    removed: (id) => order_removal(paths, id),
+    removed: (id) => order_removal(paths, { server_id: id }),
   });
   expect(await loop.lease_once()).toBe(false);
   expect(seal).toHaveBeenCalled();
-  expect(await removal_ordered(paths)).toBe(server_id);
+  expect(await removal_order(paths)).toEqual({ server_id });
   await expect(client.poll_commands(0, 0, new AbortController().signal)).rejects.toMatchObject({
     status: 410,
     code: 'machine_removed',
@@ -359,6 +359,14 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   expect(existsSync(join(skills, 'ours'))).toBe(false);
   expect(existsSync(join(skills, 'mine'))).toBe(true);
   expect(database.read(removed_machines_with_work)).toEqual([]);
+
+  // A stop in the middle of a deletion goes on, although a broken checkout cannot be judged.
+  mkdirSync(join(checkout, '.git'), { recursive: true });
+  await write_credential(credential_path(paths.root), s.grant.credential);
+  await new MachineServerLink(paths.root, socket).prepare(identify);
+  await order_removal(paths, { server_id: server_id!, erasing: true });
+  expect(await remove()).toBe('removed');
+  expect(existsSync(paths.root)).toBe(false);
 }, 60_000);
 
 // Risk: a wrong address erased an app before. A machine erases itself only for its own server.

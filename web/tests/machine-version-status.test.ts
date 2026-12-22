@@ -140,8 +140,8 @@ it("keeps mapped cleanup and legacy evidence visible while the executor is prese
 // Existing presence checks do not prove identity lookup. One pure case checks that
 // a different machine or a renamed shared response cannot supply stale locale text.
 it("resolves only the recorded machine and follows its current stored name", () => {
-  const machines = [{ machine_id: "mac", name: "Mac 1", icon: "laptop" as const, color: "jade" as const, is_home: false, available: false, running_workers: null, waiting_tickets: 0 },
-    { machine_id: "home", name: "VPS 1", icon: "server" as const, color: "jade" as const, is_home: true, available: true, running_workers: 0, waiting_tickets: 0 }];
+  const machines = [{ machine_id: "mac", name: "Mac 1", icon: "laptop" as const, color: "jade" as const, is_home: false, available: false, running_workers: null, joined: true, waiting_tickets: 0 },
+    { machine_id: "home", name: "VPS 1", icon: "server" as const, color: "jade" as const, is_home: true, available: true, running_workers: 0, joined: true, waiting_tickets: 0 }];
   const identity = (rows = machines, machineId: string | undefined = "mac") => render(MachineIdentityWithQueryClient, {
     props: { machines: rows, locale: "external", machineId }
   }).body;

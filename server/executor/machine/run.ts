@@ -17,7 +17,7 @@ import {
   MACHINE_SERVICE_TRIAL_ENV,
   MACHINE_WORKER_APP_ENV,
 } from './configuration.ts';
-import { removal_ordered } from './removal/order.ts';
+import { removal_order } from './removal/order.ts';
 import { launch_server_folders } from './server_folders.ts';
 import { FilesService } from './files.ts';
 import { run_machine_service } from './host/entry.ts';
@@ -53,7 +53,7 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
   const runtime = machine_runtime_settings(invocation.environment);
   // The outer supervisor stays at the version of the install, so the removal runs in this program.
   const remove_when_ordered = async (): Promise<CommandResult | null> => {
-    if ((await removal_ordered(paths)) === null) return null;
+    if ((await removal_order(paths)) === null) return null;
     const { run_removal } = await import('./removal/run.ts');
     const { environment } = invocation;
     const removal = { paths, executor_id, revision, panels_server_url, environment };
