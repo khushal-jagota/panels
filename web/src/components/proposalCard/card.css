@@ -16,7 +16,8 @@
 .sp-part[data-kind="text"] > .sp-label { margin-bottom: 4px; }
 .sp-part[data-kind="html"] > .sp-label { max-width: 580px; }
 .sp-full, .sp-close { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; margin-block: -5px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sp-quiet); cursor: pointer; }
-.sp-full:hover, .sp-close:hover { background: var(--sp-fill); color: var(--sp-strong); }
+/* On a computer "The key" in app.css lights them. */
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :is(.sp-full, .sp-close):hover { background: var(--sp-fill); color: var(--sp-strong); } }
 .sp-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
 .sp-text { max-width: 580px; }
