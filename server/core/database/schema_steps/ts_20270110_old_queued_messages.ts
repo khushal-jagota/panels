@@ -34,8 +34,12 @@ export const old_queued_messages_step: SchemaStepBody = {
       WHERE submission_id IN (SELECT message_id FROM old_queued)`);
     // A notice is finished. A step whose opener did not go out is due again: the start of the home
     // opens it again, as it does for each opener that never reached delivery.
-    tx.run(`DELETE FROM needs WHERE state='stopping'
-      AND submission_id IN (SELECT message_id FROM old_queued)`);
+    // Only a kind that Ticket state derives stays as done. Another kind must go, because its key can
+    // be fixed, and a done row then blocks every later notice, such as the next wake of a schedule.
+    // This is the rule of finish() in needs/data.ts. It is a copy, because a step must not change.
+    tx.run(`DELETE FROM needs WHERE submission_id IN (SELECT message_id FROM old_queued)
+      AND (state='stopping' OR need_key GLOB 'review_handoff:*'
+        OR kind NOT IN ('step_opener','review_notice','error_alert','memory_notice'))`);
     tx.run(`UPDATE needs SET state='done',submission_id=NULL,updated_at=${NOW}
       WHERE state='in_flight' AND kind<>'step_opener'
       AND submission_id IN (SELECT message_id FROM old_queued)`);

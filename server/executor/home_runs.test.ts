@@ -26,6 +26,7 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
+import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 
@@ -321,6 +322,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   let retained_pending: WireValue<'ChildCommand'> | null = null;
   let retained_turn: WireValue<'TurnToken'> = { conversation_id: 'core', turn_number: 0 };
   let retained_run_ended = false;
+  let incarnation_current = true;
   const proxy = new MachineRemoteChild(reference, commands, skill_snapshot);
   let started = false;
   const next_child = () => {
@@ -340,7 +342,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         pending_prompt: retained_pending,
         delivery_uncertain: false,
         retirement_confirmed: retained_run_ended,
-        incarnation_current: true,
+        incarnation_current,
       }),
     ],
   });
@@ -446,13 +448,23 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   };
   return {
     ...f,
-    restore: (pending = true) => {
+    /** `replaced` restores a turn whose machine process is gone, with its prompt withdrawn. */
+    restore: (
+      pending = true,
+      replaced?: {
+        turn: WireValue<'TurnToken'>;
+        remote_recovery: NonNullable<ConversationCoreOptions['remote_recovery']>;
+        incarnation_current?: boolean;
+      },
+    ) => {
       retained_pending = pending ? command : null;
-      retained_turn = command.turn!;
+      retained_turn = replaced?.turn ?? command.turn!;
+      incarnation_current = replaced?.incarnation_current ?? replaced === undefined;
       const restarted = setup({
         restart_of: f.database,
         core: {
           backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
+          ...(replaced && { remote_recovery: replaced.remote_recovery }),
         },
       });
       runs.conversations = restarted.core;
@@ -1311,6 +1323,89 @@ test('a retained admission after Stop releases the next queued message without r
         .read_events_after('core', 0)
         .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : [])),
     ).toEqual(['sender', 'offline-correction']);
+    // Risk: a prompt that never ran goes to a blank agent after the machine process is replaced, or
+    // its refused replay leaves the turn open and later messages get no answer. The core starts the
+    // agent itself in the first path, and the replay starts it in the second path.
+    await restarted.core.take_backend_event(
+      f.prompts[1].turn!,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    const set_session = (id: string | null) =>
+      f.database.write((tx) =>
+        tx.run("UPDATE conversations SET vendor_session_cursor=? WHERE conversation_id='core'", [
+          id,
+        ]),
+      );
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const path of ['core starts', 'replay starts']) {
+      const placed = f.prompts.length + 1;
+      set_session('saved');
+      const home = f.restore(false);
+      void home.send('never ran', `never-ran ${path}`).catch(() => {});
+      await vi.waitFor(() => expect(f.prompts).toHaveLength(placed));
+      expect((await home.send('held', `held ${path}`)).constructor.name).toBe(
+        'PromptDeliveryQueued',
+      );
+      await home.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+      set_session(null);
+      const turn = f.prompts.at(-1)!.turn!;
+      const recover = vi.fn();
+      const lost = f.restore(false, {
+        turn,
+        incarnation_current: path === 'replay starts',
+        remote_recovery: { retire_replaced() {}, close_rewritten() {}, recover },
+      });
+      try {
+        const turn_status = () =>
+          lost.store
+            .lifecycle_facts('core')
+            .find((fact) => fact.kind === 'turn' && fact.turn_number === turn.turn_number)?.status;
+        expect(turn_status()).toBe('intent');
+        const content = text_message_content('never ran');
+        const prompt = {
+          turn_number: turn.turn_number,
+          content,
+          sender_content: content,
+          sender_label: 'Owner',
+          sender_message_count: 1,
+          mode: 'queue' as const,
+          model_change: null,
+          reasoning_effort_change: null,
+          reasoning_effort_is_set: false,
+          automatic_compaction: false,
+        };
+        if (path === 'core starts')
+          await lost.core.retire_replaced_remote_child(f.reference, {
+            replaced_by: 'replacement',
+            undelivered_prompt: prompt,
+          });
+        else {
+          f.end_run();
+          await lost.core.resume_undelivered_prompt(f.reference, prompt, { start_needed: true });
+        }
+        expect(turn_status()).toBe('unavailable');
+        expect(lost.core.runtime_turn('core')).toBeNull();
+        await lost.core.wait_until_quiescent();
+        const rows = lost.store.read_events_after('core', 0).map(({ payload }) => payload);
+        expect(rows.findLast((row) => row.kind === 'turn_ended')).toMatchObject({
+          ending: 'failed',
+          error_summary: expect.stringContaining('saved session identifier is missing'),
+        });
+        // One notice for the queue, also after the second refused replay.
+        expect(
+          rows.filter((row) => row.kind === 'system_notice').map((row) => row.notice_text),
+        ).toEqual([expect.stringContaining('copy the words')]);
+        expect(recover).not.toHaveBeenCalled();
+        expect(f.prompts).toHaveLength(placed);
+        const held = await lost.core.held_prompts('core');
+        expect(held.map((row) => row.sender_message_id)).toEqual([`held ${path}`]);
+        await lost.core.discard_held_prompt('core', held[0].held_prompt_id);
+      } finally {
+        await lost.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+      }
+    }
+    logged.mockRestore();
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();

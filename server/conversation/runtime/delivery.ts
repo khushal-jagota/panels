@@ -108,7 +108,6 @@ async function ensure_child(
   state: ConversationState,
   reservation: ReservedTurn,
   message: Message,
-  replay = false,
 ): Promise<BackendChild> {
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
@@ -125,8 +124,7 @@ async function ensure_child(
   }
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
-  // A replayed prompt already has its delivered row, so that row does not prove an earlier session.
-  if (!replay && missing_saved_session_identifier(host.options.store, state.record))
+  if (missing_saved_session_identifier(host.options.store, state.record))
     throw new SavedSessionMissing();
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
@@ -639,6 +637,7 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
     return {
       ...backend_refusal(state, R.backend_did_not_start, error, true),
       continuity_failed: true,
+      saved_session_missing: error instanceof SavedSessionMissing,
     };
   if (error instanceof BackendSpawnFailed)
     return backend_refusal(state, R.backend_did_not_start, error, true);
@@ -653,7 +652,7 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
   throw error;
 }
 
-/** A durable never-ran prompt already has its row. Repeat bytes on its original turn only. */
+/** Write a prompt that never ran again, on its original turn only. */
 export async function write_replayed_prompt(
   host: DeliveryServices,
   state: ConversationState,
@@ -705,7 +704,7 @@ export async function write_replayed_prompt(
         delivery_uncertain: false,
         system_generated: true,
       };
-      child = await ensure_child(host, state, reservation, message, true);
+      child = await ensure_child(host, state, reservation, message);
     }
     check_owner();
     const reference = state.retained_child_reference;
@@ -957,8 +956,15 @@ async function deliver_and_record(
     ) {
       return state.lock.run(async () => {
         const session_missing = error instanceof SavedSessionMissing;
-        state.stop_hold = session_missing ? 'session_missing' : 'load_failed';
-        host.abandon_reservation(state, reservation, 'idle');
+        // The identifier can return before this lock. Then nothing else releases the queue.
+        const session_returned = session_missing && state.record.vendor_session_cursor !== null;
+        state.stop_hold = session_returned
+          ? null
+          : session_missing
+            ? 'session_missing'
+            : 'load_failed';
+        const drain_continues = session_returned && queued && !promoted;
+        host.abandon_reservation(state, reservation, drain_continues ? 'draining' : 'idle');
         host.finish_held_deliveries(state, batch);
         const lifecycle = [
           turn_fact(reservation.token, S.unavailable),
@@ -984,9 +990,10 @@ async function deliver_and_record(
           ),
         );
         host.note_written(state, rows);
-        if (session_missing) await tell_missing_session_once(host, state);
+        if (session_missing && !session_returned) await tell_missing_session_once(host, state);
         for (const message of [...batch].reverse())
           if (!message.dispatch_memory_note) host.hold_prompt(state, message, 0);
+        if (session_returned && !drain_continues) host.schedule_drain(state);
         return new PromptDeliveryQueued({ queue_position: 1 });
       });
     }
@@ -1068,9 +1075,13 @@ async function deliver_and_record(
     try {
       if (delivery.refusal_reason !== null) {
         // A message can arrive while the check runs. Retirement must not drain it past the failure.
-        if (delivery.continuity_failed && state.held_prompts.length)
-          state.stop_hold =
-            state.record.vendor_session_cursor === null ? 'session_missing' : 'load_failed';
+        // With a missing identifier, the drain meets the same check and holds the queue itself.
+        if (
+          delivery.continuity_failed &&
+          !delivery.saved_session_missing &&
+          state.held_prompts.length
+        )
+          state.stop_hold = 'load_failed';
         const lifecycle = [
           turn_fact(reservation.token, S.unavailable),
           prompt_fact(reservation.token, S.refused),

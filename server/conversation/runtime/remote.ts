@@ -26,6 +26,7 @@ import {
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
+  SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
@@ -72,7 +73,11 @@ import {
 } from './state.ts';
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
-import { child_dangerous_mode, write_replayed_prompt } from './delivery.ts';
+import {
+  child_dangerous_mode,
+  write_replayed_prompt,
+  missing_saved_session_identifier,
+} from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
@@ -843,11 +848,23 @@ async function interrupt_rewritten(
 ): Promise<void> {
   const failure =
     error instanceof SessionContinuityFailed ? recorded_failure_detail(error.message) : null;
+  const session_missing = error instanceof SavedSessionMissing;
   const interrupted = await state.lock.run(async () => {
     if (host.shutting_down || state.running_turn !== running || running.ended) return false;
-    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure);
+    // A home restart can adopt a turn before any acceptance is saved. It is still at intent.
+    const start_never_recorded = host.options.store
+      .lifecycle_facts(state.record.conversation_id)
+      .some(
+        (fact) =>
+          fact.kind === K.turn &&
+          fact.turn_number === running.token.turn_number &&
+          fact.status === S.intent,
+      );
+    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure, null, {
+      start_never_recorded,
+    });
     if (failure) {
-      if (state.held_prompts.length) state.stop_hold = 'load_failed';
+      if (state.held_prompts.length && !session_missing) state.stop_hold = 'load_failed';
       if (state.child) host.discard_child(state, state.child);
     }
     set_phase(state, state.running_turn === null ? 'idle' : 'running');
@@ -860,6 +877,8 @@ async function interrupt_rewritten(
         running.token.turn_number,
         failure ?? 'The turn ended before its message was written again.',
       );
+    // The drain meets the missing identifier too. It holds the queue and tells why.
+    if (session_missing && !host.shutting_down) host.schedule_drain(state);
     return;
   }
   await recovery(host).recover(state.record.conversation_id);
@@ -935,6 +954,9 @@ export async function resume_undelivered_prompt(
           host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions
             .requiresVerifiedResume;
         if (start_needed) {
+          // A start without the identifier would lose the history, as in `ensure_child`.
+          if (missing_saved_session_identifier(host.options.store, state.record))
+            throw new SavedSessionMissing();
           const previous = state.record.resolved_start();
           const { ResolvedConversationStart } = await import('../contracts.ts');
           const resolved = new ResolvedConversationStart({

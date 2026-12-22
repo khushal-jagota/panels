@@ -572,6 +572,18 @@ const assertions: Record<string, UpgradeAssertion> = {
           [`sage:${id}`],
         );
       }
+    const needs = queued && !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    if (needs)
+      for (const [key, kind, message] of [
+        ['sage-written', 'turn_failure_notice', 'old'],
+        ['sage-derived', 'review_notice', 'old'],
+        ['sage-waiting', 'turn_failure_notice', 'new'],
+      ])
+        tx.run(
+          `INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,created_at,updated_at)
+          VALUES(?,?,'chief','chief','Sage','in_flight',?,10,11)`,
+          [key, kind, message],
+        );
     return {
       read: (sql) => ({
         queue: sql.all(
@@ -588,7 +600,10 @@ const assertions: Record<string, UpgradeAssertion> = {
         latest: sql.get(
           "SELECT latest_sequence AS sequence FROM conversations WHERE conversation_id='sage'",
         ),
-        notices: sql.all("SELECT need_key FROM needs WHERE kind='delivery_failure_notice'"),
+        // The sender hears nothing. A written notice goes, so that its key is free for the next one.
+        notices: sql.all(
+          "SELECT need_key,state FROM needs WHERE kind='delivery_failure_notice' OR need_key GLOB 'sage-*' ORDER BY need_key",
+        ),
       }),
       expected: queued
         ? {
@@ -609,7 +624,12 @@ const assertions: Record<string, UpgradeAssertion> = {
               },
             ],
             latest: { sequence: 2 },
-            notices: [],
+            notices: needs
+              ? [
+                  { need_key: 'sage-derived', state: 'done' },
+                  { need_key: 'sage-waiting', state: 'in_flight' },
+                ]
+              : [],
           }
         : { queue: [], deliveries: [], chat: [], latest: { sequence: 1 }, notices: [] },
     };
