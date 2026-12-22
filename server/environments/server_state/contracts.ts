@@ -10,9 +10,13 @@ export interface ServerStatePaths {
 
 export interface ManifestOptions {
   readonly strict?: boolean;
+  /** Takes each entry that is no regular file, in place of the refusal of `strict`. */
+  readonly leave_out?: (relative: string) => void;
   readonly exclude?: (relative: string) => boolean;
 }
 
 export interface ServerStateManifestOptions {
   readonly database_copy?: string | null;
+  /** Takes the path of each link or special file below `files/`, which the manifest leaves out. */
+  readonly leave_out?: (relative: string) => void;
 }

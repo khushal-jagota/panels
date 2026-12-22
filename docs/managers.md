@@ -27,7 +27,7 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled. Its default avatar is a steel Centurion. The Chief can use steel, gold or any Manager colour. The owner and Chief can change it through `PUT /api/workers/chief-of-staff/avatar`.
 
-The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. Its private memory stays on the old machine.
+The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. [Its whole home folder](executor.md#the-home-of-a-moved-manager-or-chief) goes with it. The private session of its backend stays on the old machine.
 
 ## What a Manager does
 
@@ -87,7 +87,7 @@ Some events become **notices**, real prompts sent to the responsible Chief or Ma
 - a Ticket that reaches its final Stage after someone else approves it or Regular Staff accepts it automatically;
 - a message that Manager or the Chief sent that did not arrive.
 
-Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. The mover drops stale notices, such as a completion notice for a deleted Ticket. Backlog pauses an undelivered proposal notice until resume. Completion and failure notices still go out. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
+Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. The mover drops stale notices, such as a completion notice for a deleted Ticket. A note on the approval that ends a Ticket goes into the completion notice, because no Worker gets it. If the Manager is archived or deleted first, that notice goes to The Boss. Backlog pauses an undelivered proposal notice until resume. Completion and failure notices still go out. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
 
 Owner events reach the owner through [Review](review.md) and [notifications](notifications.md) instead.
 

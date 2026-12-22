@@ -505,9 +505,9 @@
           disabled={disabled || attachmentsDisabled} fileCount={attachments.length}
           onFile={() => fileInput?.click()} {onCommand}
         />
+        <input bind:this={fileInput} class="chat-image-input" data-conversation-file-input type="file" multiple
+          onchange={() => { onFiles(Array.from(fileInput?.files ?? [])); if (fileInput) fileInput.value = ""; }} />
       {/if}
-      <input bind:this={fileInput} class="chat-image-input" data-conversation-file-input type="file" multiple
-        onchange={() => { onFiles(Array.from(fileInput?.files ?? [])); if (fileInput) fileInput.value = ""; }} />
 
       {#snippet microphone()}
         {#if voice?.available}
@@ -683,6 +683,7 @@
   }
   .chat-box.keyboard-focus, .chat-box:not(.is-compact) { border-color: var(--cv-control-edge); outline: none; }
   .chat-box.is-compact > .chat-ta { flex: 1 1 0; order: 1; min-width: 0; padding-inline: var(--cv-s1) var(--cv-s2); }
+  .chat-box.is-compact:not(:has(> .chat-foot > .chat-add)) > .chat-ta { padding-inline-start: var(--cv-s3); }
   .chat-box.is-compact > .chat-foot { display: contents; }
   .chat-box.is-compact > .chat-foot > :global(*) { order: 2; }
   .chat-box.is-compact > .chat-foot > :global(.chat-add) { order: 0; }

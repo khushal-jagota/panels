@@ -81,6 +81,7 @@
   let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
   let mounted = true;
   onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
+  let commandStage = $derived(lifecycle.stageOwnershipMode[stage] === "command");
   let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
   let hasAttachments = $derived(revisionImages.length > 0 || revisionFiles.length > 0 || revisionUploads.length > 0);
   function clearAttachments(): void {
@@ -92,6 +93,7 @@
     const message = saved.command.message ?? "";
     // Words written since then stay, under the note that did not go.
     if (message && !note.text.includes(message)) note.text = note.text ? `${message}\n\n${note.text}` : message;
+    if (commandStage) return;
     let pieces;
     // Files that could not be read stay saved. The card says so.
     try { pieces = await decisionAttachments(saved); } catch (problem) { error = problem; return; }
@@ -251,6 +253,7 @@
   <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
+        attachmentsHidden={commandStage}
         placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}

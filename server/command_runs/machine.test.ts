@@ -90,7 +90,7 @@ function make_runs(): MachineCommandRuns {
   });
 }
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'panels-command-runs-')));
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'cmd-runs-')));
   // A run makes its temporary folder in the home folder.
   vi.stubEnv('HOME', join(root, 'home'));
   mkdirSync(join(root, 'home'));
@@ -330,6 +330,8 @@ test(
           download_ticket_file: async (_file: unknown, target: string) =>
             writeFileSync(target, plan),
           confirm_ticket_files: vi.fn(async () => {}),
+          list_served_artifacts: async () => ({ files: [], unsent: [] }),
+          confirm_home: async () => {},
           upload_ticket_file: async () => {},
           remove_ticket_file: async () => {},
         };
