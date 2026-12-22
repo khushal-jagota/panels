@@ -133,8 +133,12 @@ test('a proposal for a Stage the Ticket has left is refused and files nothing', 
       }),
     );
   expect(() => file('needs_consequences')).toThrow(/Ticket is at Stage .*not needs_consequences/);
+  expect(() => file('consequences')).toThrow(/Ticket is at Stage .*not consequences/);
   expect(read(db, t.id).pending_proposal).toBeNull();
   expect(file(t.stage).filed_stage).toBe(t.stage);
+  const current = read(db, t.id);
+  const field = current.workflow.stages.find((stage) => stage.id === current.stage)!.gating_field;
+  expect(file(field).filed_stage).toBe(current.stage);
 });
 
 test('only an accepted Brief changes the title supplied with approval, even on replay', () => {

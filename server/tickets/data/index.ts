@@ -40,6 +40,7 @@ import * as review from '../logic/rules/review.ts';
 import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
 import * as decisions from '../logic/rules/decisions.ts';
+import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination, ticket_locale } from '../../machines/data.ts';
@@ -580,13 +581,17 @@ export function file_current_proposal(
     body: string;
     principal: Principal;
     now: number;
-    /** Refuse the proposal when the Ticket is not at this Stage. */
+    /** Refuse the proposal when the Ticket is not at this Stage. Takes the Stage or its field. */
     expected_stage?: string | null;
   },
 ): Ticket {
   requireAbove(tx, o.principal, proposalTarget(id));
   const t = load_ticket_for_write(tx, id);
-  if (o.expected_stage != null && o.expected_stage !== t.stage)
+  if (
+    o.expected_stage != null &&
+    o.expected_stage !== t.stage &&
+    o.expected_stage !== gating_field(t.workflow, t.stage)
+  )
     throw new PlannerError(
       'validation',
       `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
