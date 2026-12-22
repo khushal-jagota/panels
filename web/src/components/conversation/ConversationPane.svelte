@@ -32,7 +32,6 @@
   import { askShape, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import {
-    conversationThreadItemsForLens,
     nextConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
@@ -286,9 +285,7 @@
   // The dock has an activity header. Full conversation has the turn head.
   let rowsForLens = $derived(visibleRows ?? rows);
 
-  let turnStartedAt = $derived(reader?.status
-    ? reader.workStartedAt
-    : conversationThreadItemsForLens(rows, rowsForLens, lens).filter(item => item.kind === "turn").at(-1)?.startedAtUnixMilliseconds ?? null);
+  let turnStartedAt = $derived(reader?.status ? reader.workStartedAt : null);
 
   // The opened pane's top bar says who the conversation is with and what it is doing. At rest
   // the bar is not drawn: the dock's status line says the same there.

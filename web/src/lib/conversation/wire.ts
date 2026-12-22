@@ -853,15 +853,6 @@ export function promoteHeldPrompt(
   );
 }
 
-export async function readScopedBackends(
-  selection: BackendScopeRequest, refresh = false
-): Promise<BackendSnapshot[]> {
-  const answer = await request<{backends: BackendSnapshot[]}>(
-    `/backends${refresh ? "?refresh=true" : ""}`, postJson({ ticket_id: selection.ticket_id }), BACKEND_READ_LIMIT_MS
-  );
-  return answer.backends;
-}
-
 export function backendMachinePath(path: string, machineId?: string): string {
   return machineId === undefined ? path : `${path}${path.includes("?") ? "&" : "?"}machine_id=${encodeURIComponent(machineId)}`;
 }
@@ -970,17 +961,6 @@ export function signOutBackend(backendKey: ConversationBackendKey, machineId?: s
   return request<{ sign_in: null }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
     { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
-  );
-}
-
-export function setBackendModelEnabled(
-  backendKey: ConversationBackendKey,
-  modelId: string,
-  enabled: boolean
-): Promise<BackendModelEnablementResult> {
-  return request<BackendModelEnablementResult>(
-    `/backends/${encodeURIComponent(backendKey)}/models/${encodeURIComponent(modelId)}/enablement`,
-    { ...postJson({ enabled }), method: "PUT" }
   );
 }
 

@@ -8,7 +8,6 @@
   import type { ConversationJump } from "./viewportConfiguration";
   import ProjectedTranscript from '../view/ProjectedTranscript.svelte';
   import type {ConversationViewReader,ViewReaderAnchor} from '../../../lib/conversation/view/reader.svelte';
-  import ConversationTranscript from "../ConversationTranscript.svelte";
   import { conversationMotion, CONVERSATION_MOVE_MS } from "../../../lib/conversation/surfaceMotion";
   import { DOCK_TRANSITION_END } from "../../../lib/conversation/layout/dock";
   import type { ConversationState } from "../../../lib/conversation/conversationState";
@@ -1285,22 +1284,6 @@
     {/if}
     {#if reader!==null}
       <ProjectedTranscript {initialRows} {controller} {activityUncertain} {destinationName} {reader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
-    {:else}
-    <ConversationTranscript
-      {controller}
-      {withdrawnDisplayIds}
-      {rows}
-      {visibleRows}
-      {lens}
-      {models}
-      {ownSenderLabel}
-      {activityUncertain}
-      {destinationName}
-      {conversationId}
-      {outgoingMessages}
-      {onStopDrawingMessage}
-      {onSendAgain}
-    />
     {/if}
     </div>
     {#if reservedSpacePixels > 0}

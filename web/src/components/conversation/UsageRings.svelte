@@ -4,19 +4,17 @@
 
   let {
     windows,
-    modelId = null,
     label = "Usage allowances",
     compact = false,
     checking = false
   }: {
     windows: readonly BackendUsageWindow[];
     checking?: boolean;
-    modelId?: string | null;
     label?: string;
     compact?: boolean;
   } = $props();
 
-  let week = $derived(usageWindow(windows, "seven_day", modelId));
+  let week = $derived(usageWindow(windows, "seven_day"));
   let values = $derived(
     [{ kind: "seven_day", label: "week", window: week }].filter((value) => !compact || value.window !== null)
   );

@@ -32,9 +32,6 @@ export type UsageAccounts = {
   readonly accounts: readonly UsageAccount[];
 };
 
-export function readUsageAccounts(): Promise<UsageAccounts> {
-  return fetchJson("/api/conversation/usage/accounts");
-}
 export function refreshUsageAccounts(): Promise<UsageAccounts> {
   return fetchJson("/api/conversation/usage/refresh", { method: "POST" });
 }

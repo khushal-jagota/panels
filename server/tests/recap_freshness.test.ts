@@ -7,7 +7,9 @@ import { read_chief_settings, update_chief_recap } from '../worker_settings/serv
 import { ChiefResources } from '../worker_settings/resource_versions.ts';
 import { manager_workspace_document } from '../managers/views.ts';
 import { workspace_ticket } from '../tickets/workspace/views.ts';
-import { validate_recap } from '../tickets/logic/recap.ts';
+import { recap_preview, validate_recap } from '../tickets/logic/recap.ts';
+import { VIEW_CONFIG } from '../navigation/views/configuration.ts';
+import { projectRecap } from '../navigation/views/logic.ts';
 import { update_manager } from '../managers/data.ts';
 import { request_recap, RECAP_REQUEST_MESSAGE } from '../message_delivery/recap_request.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -167,4 +169,25 @@ test('an accepted ask is recorded until the next recap, and a clear by hand is n
   db.write((tx) => update_manager(tx, own, { edits: { recap: 'Written.' }, clock }));
   expect(update_chief_recap(db, { recap: 'Written.' }, now).recap_updated_at).toBe(now);
   expect(asked()).toEqual([null, null, null]);
+});
+
+test('cuts a very old long recap in live view data so it stays small (#121)', () => {
+  const longRecap = 'Legacy recap detail. '.repeat(200);
+  const preview = recap_preview(longRecap);
+  const projected = projectRecap('ticket', 't_legacy01', {
+    recap: longRecap,
+    recap_preview: preview,
+  });
+  expect(Buffer.byteLength(longRecap)).toBeGreaterThan(VIEW_CONFIG.inline_recap_bytes);
+  expect(Buffer.byteLength(projected.recap)).toBeLessThanOrEqual(VIEW_CONFIG.inline_recap_bytes);
+  expect(projected.recap).toBe(preview);
+  expect(projected.recap_reference).not.toBeNull();
+
+  const shortRecap = 'Waiting on review.';
+  expect(
+    projectRecap('ticket', 't_short001', { recap: shortRecap, recap_preview: shortRecap }),
+  ).toEqual({
+    recap: shortRecap,
+    recap_reference: null,
+  });
 });

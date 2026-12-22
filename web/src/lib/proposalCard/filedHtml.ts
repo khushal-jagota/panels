@@ -1,4 +1,5 @@
 /** The HTML of a part or a design. Its address never gets other content, so one read is enough. */
+import { base64ToBytes } from "../encoding";
 import { clientFetch } from "../clientIdentity";
 import { fetchJson } from "../api";
 import { FILE_PART_QUERY, type FilePart } from "../../../../server/files/contracts.ts";
@@ -6,15 +7,11 @@ import { FILE_PART_QUERY, type FilePart } from "../../../../server/files/contrac
 const KEPT = 12;
 const reads = new Map<string, Promise<string>>();
 
-function bytesOf(base64: string): Uint8Array {
-  return Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
-}
-
 async function readWhole(address: string): Promise<string> {
   const pieces: Uint8Array[] = [];
   for (let from = 0, size = 1; from < size;) {
     const part: FilePart = await fetchJson<FilePart>(`${address}?${FILE_PART_QUERY}=${from}`);
-    const piece = bytesOf(part.base64);
+    const piece = base64ToBytes(part.base64);
     pieces.push(piece);
     from += piece.length;
     // An empty piece would never end the read.

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { renderSVG } from "uqr";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { fetchJson } from "../../lib/api";
   import { iphoneConnectLink } from "../../lib/iphone/connectLink";
   import { desktopBridge } from "../../desktop/bridge";
@@ -55,8 +56,9 @@
         try { await navigator.share({ url: link }); } catch { /* The person closed the share sheet. */ }
         return;
       }
-      await navigator.clipboard.writeText(link);
-      sent = "Link copied. Send it to your iPhone, and open it there.";
+      sent = await copyToClipboard(link)
+        ? "Link copied. Send it to your iPhone, and open it there."
+        : "Regular Staff could not send the link. Scan the code instead.";
     } catch {
       sent = "Regular Staff could not send the link. Scan the code instead.";
     }
