@@ -1,4 +1,11 @@
 // Risk: A wrong precedence puts a Ticket under the wrong heading everywhere at once.
+import {
+  currentStageLabel,
+  USER_PERMISSION,
+  USER_ANSWER,
+  IDLE,
+  ERRORED,
+} from '../../tickets/logic/status_presentation.ts';
 import { expect, test } from 'vitest';
 import { reviewPartIsLive, ticket_presentation } from './logic.ts';
 
@@ -218,4 +225,17 @@ test('reviewPartIsLive rejects custom terminal stages, backlogged Tickets, settl
   expect(reviewPartIsLive('manager', { settled: false })).toBe(true);
   expect(reviewPartIsLive('manager', { settled: true })).toBe(false);
   expect(reviewPartIsLive('chief', {})).toBe(true);
+});
+
+test('the Ticket label follows the published question without moving the group', () => {
+  const request = ticket_presentation(live, asking);
+  expect(request.group).toBe('awaiting_answer');
+  expect(currentStageLabel(request, false, 'permission')).toBe(USER_PERMISSION);
+  expect(currentStageLabel(request, false, 'user_input')).toBe(USER_ANSWER);
+  expect(currentStageLabel(ticket_presentation(live, quiet), false)).toBe(IDLE);
+  expect(currentStageLabel(ticket_presentation(live, failed), false)).toBe(ERRORED);
+  expect(currentStageLabel(ticket_presentation(live, working), false)).toBe('Working');
+  expect(currentStageLabel(ticket_presentation({ ...live, worker_setup: {} }, quiet), false)).toBe(
+    'Setting up',
+  );
 });

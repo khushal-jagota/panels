@@ -8,6 +8,7 @@ import {
   type WorkItemTicketFacts
 } from "./workItemPresentation";
 import { formatDuration } from "./conversation/transcript";
+import { ERRORED, IDLE, USER_ANSWER } from "../../../server/tickets/logic/status_presentation";
 import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark";
 
 
@@ -131,14 +132,14 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   const approval = ticket.ceiling === "done" ? "No further review" : limit ? `Review at ${limit} · Reviewer ${reviewer}` : "";
   let current: string;
   if (ticket.group === "blocked") current = `Blocked at ${stage}`;
-  else if (ticket.group === "errored") current = `Last turn failed at ${stage}`;
-  else if (ticket.group === "awaiting_answer") current = `Needs User answer at ${stage}`;
+  else if (ticket.group === "errored") current = `${ERRORED} at ${stage}`;
+  else if (ticket.group === "awaiting_answer") current = `${ticket.stage_display?.label ?? USER_ANSWER} at ${stage}`;
   else if (ticket.group === "backlog") current = `Backlogged at ${stage}`;
   else if (ticket.group === "assigned") current = `Paired on ${stage}`;
-  else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with the User on" : "Working on"} ${stage}`;
+  else if (ticket.conversation_signal?.working || ticket.agent_state === "working") current = `${ticket.stage_ownership === "paired" ? "Working with the User on" : "Working on"} ${stage}`;
   else if (ticket.conversation_signal?.running_command) current = `Running the command of ${stage}`;
-  else if (ticket.worker_setup) current = `At ${stage}`;
-  else current = `At ${stage} · Idle`;
+  else if (ticket.worker_setup || ticket.agent_state === "setting_up") current = `At ${stage}`;
+  else current = `At ${stage} · ${IDLE}`;
   return { current, approval };
 }
 

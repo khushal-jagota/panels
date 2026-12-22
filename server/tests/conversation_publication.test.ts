@@ -126,6 +126,8 @@ function setup() {
 test('runtime, asks, background work, unread, and a failure share committed facts', () => {
   const f = setup();
   f.saved((tx) => {
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')");
+    set_preference(tx, 'chief_of_staff', 'awaiting_answer', true, 0);
     tx.run(`INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask"}',5)`);
     tx.run(
       `INSERT INTO conversation_events VALUES('c',2,'user_input_requested','{"request_id":"question"}',6)`,
@@ -154,6 +156,10 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     field_mutation(f.runtime, 'turn', question),
   ]);
   expect(f.attention().awaiting_answer).toBe(true);
+  // A later question must not rename an alert already raised for a permission.
+  const alerts: Parameters<typeof queue_deliveries>[2] = [];
+  f.saved((tx) => queue_deliveries(tx, 0, alerts));
+  expect(alerts.map(({ intent }) => intent.body)).toEqual(['Needs User permission']);
   f.producer.save_attempt(
     'c',
     () =>
@@ -232,6 +238,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
   const allowed: Parameters<typeof queue_deliveries>[2] = [];
   f.saved((tx) => queue_deliveries(tx, 0, allowed));
   expect(allowed.map(({ edge }) => edge.notification_type)).toEqual(['awaiting_answer']);
+  expect(allowed[0]!.intent.body).toBe('The Boss needs User answer.');
   const current = () => f.database.read((sql) => delivery_is_current(sql, allowed[0]!.edge, 1));
   f.saved((tx) => {
     reconcile_attention(tx);
