@@ -10,7 +10,8 @@ import { conversation_machine_id } from '../../../machines/conversation_machine.
 import { write_bindings } from '../../start_admission/index.ts';
 import type { AdmissionDatabase, StartRequest } from '../../start_admission/contracts.ts';
 import { AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS } from '../../runtime/configuration.ts';
-import { read_ticket } from '../../../tickets/data/index.ts';
+import { read_known_stages, read_ticket, stages_for_worker } from '../../../tickets/data/index.ts';
+import { stage_change_note } from '../../../runtime/logic/stage_change_note.ts';
 import { has_current_filed_text } from '../../../tickets/data/filed_texts.ts';
 import {
   conversation_holds_an_unanswered_memory_loss,
@@ -56,7 +57,7 @@ import type {
   ConversationRecordStore,
   AcceptedRecordEvent,
   RecordCommitParticipant,
-  WorkerStepMemoryNote,
+  WorkerNote,
   PromptAdmission,
   DeliveryEvidence,
 } from '../contracts.ts';
@@ -856,6 +857,12 @@ export class ConversationStore
           [through, conversation_id],
         );
       }
+      if (options.told_stages)
+        apply(tx, 'stages_told', options.told_stages.ticket_id, {
+          conversation_id,
+          told: options.told_stages.told,
+          now: this.integer_now(),
+        });
       this.#participate(tx, conversation_id, written);
       return { value: written, payloads };
     });
@@ -913,7 +920,7 @@ export class ConversationStore
   worker_step_memory_note(
     conversation_id: string,
     sender_message_ids: readonly string[],
-  ): WorkerStepMemoryNote | null {
+  ): WorkerNote | null {
     return this.database.read((sql) => {
       if (
         (this.#participants.may_start_turn?.(sql, conversation_id, null, 'idle_compaction') ??
@@ -929,9 +936,29 @@ export class ConversationStore
           after_sender_message_id: sender_message_id,
           sender_message_id: new_memory_notice_message_id(),
           text: worker_step_memory_loss_prompt(ticket, has_current_filed_text(sql, ticket)),
+          told_stages: { ticket_id, told: stages_for_worker(ticket.workflow) },
         };
       }
       return null;
+    });
+  }
+
+  stage_change_note(conversation_id: string): WorkerNote | null {
+    return this.database.read((sql) => {
+      const stale = read_known_stages(sql, conversation_id);
+      const text = stale && stage_change_note(stale.ticket, stale.known);
+      return text
+        ? {
+            after_sender_message_id: null,
+            // Not a `worker_step_` id: such a prompt counts as the answer to a memory loss.
+            sender_message_id: `stage_change_note_${randomUUID().replaceAll('-', '')}`,
+            text,
+            told_stages: {
+              ticket_id: stale.ticket.id,
+              told: stages_for_worker(stale.ticket.workflow),
+            },
+          }
+        : null;
     });
   }
 

@@ -139,6 +139,7 @@ test('the move cache downloads the released server package with and without an e
             target_commitish: revision,
             draft: false,
             prerelease: false,
+            published_at: '2026-12-20T00:00:00Z',
             assets: [
               { id: 11, name: 'publication.json' },
               { id: 12, name: 'app.zip' },
@@ -159,6 +160,7 @@ test('the move cache downloads the released server package with and without an e
             workflow_ref: `${repository}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main`,
           },
           publication_run_id: 42,
+          expires_at: null,
           artifact_id: 12,
           artifact_source: 'github-release',
           archive_sha256: digest,

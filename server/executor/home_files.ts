@@ -1,5 +1,5 @@
-/** Verified transfer custody. The served tree is published later by the inbox. */
-import { createHash, randomUUID } from 'node:crypto';
+/** Verified transfer custody. */
+import { randomUUID } from 'node:crypto';
 import { access, constants, lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -45,7 +45,6 @@ import {
   with_regular_descriptor,
   type ReadableFileHandle,
   type WritableFileHandle,
-  install_verified,
   command_input_reader,
   remove_empty_directory_at,
   rename_at,
@@ -57,7 +56,6 @@ import { FileHasher } from './file_hasher.ts';
 import type { MovingHomes } from './moving_homes.ts';
 import type { UnsentTicketFile } from './wire.generated.ts';
 import { ExecutorValidationError } from './protocol.ts';
-import { file_manifest_key } from './file_manifest.ts';
 function aborted(signal: AbortSignal): unknown {
   return is_shutdown_business_cancellation(signal.reason)
     ? signal.reason
@@ -147,35 +145,6 @@ export class FileStaging {
     if (PRIVATE_TICKET_NAMES.has(manifest.relative_path.split('/')[0]!))
       throw new ExecutorValidationError('Ticket worktree is private');
     return contained_path(this.tickets, `${manifest.owner_id}/${manifest.relative_path}`);
-  }
-  async staged_file(manifest: WireValue<'FileManifest'>): Promise<string> {
-    await this.file_target(manifest);
-    const record = file_manifest_key(manifest);
-    return join(this.staging, createHash('sha256').update(record).digest('hex'));
-  }
-  async store_upload(
-    manifest: WireValue<'FileManifest'>,
-    source: HeldFileLocation,
-    options: FileOperationOptions = {},
-  ): Promise<void> {
-    const path = await this.staged_file(manifest);
-    const parent = await directory_descriptor(dirname(path), { create: true });
-    const errors: unknown[] = [];
-    try {
-      await install_verified(source, { parent, leaf: basename(path), path }, manifest, options);
-    } catch (error) {
-      errors.push(error);
-    }
-    try {
-      await parent.close();
-    } catch (error) {
-      const cleanup_errors = errors.flatMap((earlier) =>
-        earlier instanceof FileCleanupError ? earlier.cleanup_errors : [],
-      );
-      const current = error instanceof FileCleanupError ? error.cleanup_errors : [error];
-      throw new FileCleanupError([...errors, error], [...cleanup_errors, ...current]);
-    }
-    if (errors.length) throw failure(errors);
   }
 }
 
@@ -304,23 +273,6 @@ export class HomeFiles {
     }
     return this.observe(reply.promise, signal);
   }
-  async upload(
-    identity: ExecutorIdentity,
-    sha256: string,
-    upload: WireValue<'FileUploadRequest'>,
-    content_length: number | null,
-    chunks: UploadSource,
-    options: FileOperationOptions = {},
-  ): Promise<void> {
-    void identity; // The route admits the executor; the participant checks its child's assignment.
-    return this.receive(sha256, upload.manifest, content_length, chunks, options, {
-      hash_stream: true,
-      authorize: async () => {
-        await this.inbox.authorize_upload(upload);
-      },
-      install: (source, signal) => this.inbox.store_upload(upload, source, { signal }),
-    });
-  }
   /** File sync sends a Ticket's `artifacts/` and `logs/` folders and a Manager's `artifacts/` folder. */
   private async synced_file_target(manifest: WireValue<'FileManifest'>): Promise<string> {
     // A moving home is stored by digest, so the name in the home never makes a path here.
@@ -350,7 +302,6 @@ export class HomeFiles {
     options: FileOperationOptions = {},
   ): Promise<void> {
     return this.receive(sha256, manifest, content_length, chunks, options, {
-      hash_stream: false,
       authorize: async () => {
         authorize();
         await this.synced_file_target(manifest);
@@ -566,8 +517,6 @@ export class HomeFiles {
     chunks: UploadSource,
     options: FileOperationOptions,
     steps: {
-      /** False when `install` checks the stored bytes itself, off the main thread. */
-      hash_stream: boolean;
       authorize(): Promise<void>;
       install(source: HeldFileLocation, signal: AbortSignal): Promise<void>;
     },
@@ -601,7 +550,6 @@ export class HomeFiles {
         output = await create_file_at(source);
         created = true;
         let count = 0;
-        const digest = steps.hash_stream ? createHash('sha256') : null;
         iterator = chunks[Symbol.asyncIterator]();
         while (true) {
           check(signal);
@@ -625,13 +573,11 @@ export class HomeFiles {
                 throw Object.assign(new Error('short file write'), { code: 'EIO' });
               written += result.bytesWritten;
             }
-            digest?.update(piece);
             count += piece.byteLength;
             if (manifest.scope === 'home') this.moving_homes.received(manifest.owner_id);
           }
         }
-        if (count !== budget || (digest && digest.digest('hex') !== manifest.sha256))
-          throw new PlannerError('validation', 'upload is short or corrupt');
+        if (count !== budget) throw new PlannerError('validation', 'upload is short or corrupt');
         check(signal);
         await output.sync();
       } catch (error) {

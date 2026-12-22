@@ -4,12 +4,17 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
-import { is_record } from '../../core/records.ts';
 import {
+  fetch_release,
+  release_api,
   release_request_headers,
-  TRUSTED_RELEASE_WORKFLOW,
+  UntrustedRelease,
 } from '../../environments/release/source.ts';
-import { APP_ARCHIVE_NAME } from '../../environments/release/configuration.ts';
+import {
+  APP_ARCHIVE_NAME,
+  ARCHIVE_MAX_COMPRESSED_BYTES,
+} from '../../environments/release/configuration.ts';
+import { find_trusted_publication } from '../../environments/release/published_releases.ts';
 import { with_zip_member } from '../../environments/updates/zip.ts';
 import type { AppManifest } from '../../environments/updates/contracts.ts';
 import type { ServerMovePlatform } from '../contracts.ts';
@@ -20,17 +25,9 @@ import {
 import type { ServerPackageSource } from './cache.ts';
 
 const REFUSED = 'The release host refused the server package request.';
-function record(value: unknown): Record<string, unknown> {
-  if (!is_record(value)) throw new Error(REFUSED);
-  return value;
-}
-function list(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) throw new Error(REFUSED);
-  return value.map(record);
-}
-
 export class GitHubReleaseServerPackages implements ServerPackageSource {
   private readonly repository: string;
+  private readonly api: string;
   private readonly token_file: string | null;
   private readonly fetch: typeof fetch;
   constructor(
@@ -38,7 +35,7 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
     token_file: string | null,
     fetcher: typeof fetch = globalThis.fetch,
   ) {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid release repository');
+    this.api = release_api(repository);
     this.repository = repository;
     this.token_file = token_file;
     this.fetch = fetcher;
@@ -50,14 +47,10 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
     );
     let response: Response;
     try {
-      response = await this.fetch(`https://api.github.com/repos/${this.repository}/${path}`, {
-        method: 'GET',
-        redirect: 'follow',
-        signal,
-        headers,
-      });
+      response = await fetch_release(this.fetch, `${this.api}/${path}`, headers, signal);
     } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof UntrustedRelease) throw error;
       throw new Error('The release host is unavailable.', { cause: error });
     }
     if (!response.ok) {
@@ -78,64 +71,6 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
       throw new Error(REFUSED, { cause: error });
     }
   }
-  private async publication(
-    platform: ServerMovePlatform,
-    revision: string,
-    signal: AbortSignal,
-  ): Promise<{ manifest: AppManifest; archive_sha256: string; asset_id: number }> {
-    for (let page = 1; ; page++) {
-      const releases = list(await this.json(`releases?per_page=100&page=${page}`, signal));
-      for (const release of releases) {
-        if (
-          release.draft !== false ||
-          release.prerelease !== false ||
-          typeof release.tag_name !== 'string' ||
-          !release.tag_name.startsWith(`server-${revision}-`)
-        )
-          continue;
-        const assets = list(release.assets);
-        const proof = assets.find((asset) => asset.name === 'publication.json');
-        if (proof === undefined) continue;
-        const payload = record(await this.json(`releases/assets/${proof.id}`, signal, true));
-        const source = record(payload.source_run);
-        if (
-          source.repository !== this.repository ||
-          source.workflow_path !== TRUSTED_RELEASE_WORKFLOW ||
-          source.workflow_ref !==
-            `${this.repository}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main` ||
-          source.ref !== 'refs/heads/main' ||
-          source.event !== 'push' ||
-          source.source_sha !== revision ||
-          typeof source.run_id !== 'string' ||
-          !/^[1-9][0-9]*$/.test(source.run_id) ||
-          typeof source.run_attempt !== 'string' ||
-          !/^[1-9][0-9]*$/.test(source.run_attempt) ||
-          release.tag_name !== `server-${revision}-${source.run_id}-${source.run_attempt}` ||
-          release.target_commitish !== revision ||
-          payload.publication_run_id !== Number(source.run_id)
-        )
-          throw new Error('The publication differs from trusted repository evidence.');
-        const selected = platform === 'darwin' ? payload.mac_home : payload;
-        if (!is_record(selected)) continue;
-        const name = platform === 'darwin' ? 'mac-home.zip' : 'app.zip';
-        if (
-          selected.artifact_source !== 'github-release' ||
-          !Number.isSafeInteger(selected.artifact_id) ||
-          !assets.some((asset) => asset.id === selected.artifact_id && asset.name === name) ||
-          typeof selected.archive_sha256 !== 'string' ||
-          !is_record(selected.manifest)
-        )
-          throw new Error('The publication asset differs from its release.');
-        return {
-          manifest: selected.manifest as unknown as AppManifest,
-          archive_sha256: selected.archive_sha256,
-          asset_id: selected.artifact_id as number,
-        };
-      }
-      if (releases.length < 100)
-        throw new Error(`No ${platform} server package is published for ${revision}.`);
-    }
-  }
   async download(
     platform: ServerMovePlatform,
     revision: string,
@@ -146,16 +81,30 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
       signal,
       AbortSignal.timeout(SERVER_MOVE_PACKAGE_DOWNLOAD_SECONDS * 1000),
     ]);
-    const published = await this.publication(platform, revision, deadline);
+    const published = await find_trusted_publication({
+      repository: this.repository,
+      package: { system: platform, role: 'home' },
+      revision,
+      read_page: (page) => this.json(`releases?per_page=100&page=${page}`, deadline),
+      read_proof: (id) => this.json(`releases/assets/${id}`, deadline, true),
+    });
+    if (published === null)
+      throw new Error(`No ${platform} server package is published for ${revision}.`);
     const work = await mkdtemp(join(dirname(archive), '.asset-'));
     try {
       const zip = join(work, 'asset.zip');
-      const response = await this.get(`releases/assets/${published.asset_id}`, deadline, true);
+      const response = await this.get(`releases/assets/${published.artifact_id}`, deadline, true);
       if (response.body === null) throw new Error(REFUSED);
       const output = await open(zip, 'wx', 0o600);
       try {
-        for await (const chunk of Readable.fromWeb(response.body as ReadableStream)) {
+        let received = 0;
+        for await (const chunk of Readable.fromWeb(response.body as ReadableStream<Uint8Array>)) {
           deadline.throwIfAborted();
+          received += (chunk as Uint8Array).byteLength;
+          if (received > ARCHIVE_MAX_COMPRESSED_BYTES)
+            throw new UntrustedRelease(
+              'The release download is larger than a server package can be.',
+            );
           await output.write(chunk);
         }
       } finally {
@@ -169,6 +118,9 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
     } finally {
       await rm(work, { recursive: true, force: true });
     }
-    return { manifest: published.manifest, archive_sha256: published.archive_sha256 };
+    return {
+      manifest: published.selected.manifest as AppManifest,
+      archive_sha256: published.archive_sha256,
+    };
   }
 }
