@@ -11,6 +11,9 @@
  *
  * A compaction of the working context during the attempt's turn is `conversation_compacted`.
  *
+ * A turn that failed because its tool dropped the model leaves the attempt waiting when the same
+ * write holds the prompt that continues it on a newer model.
+ *
  * A turn that ends `interrupted` or `unavailable` after a stop that someone asked for leaves the
  * attempt waiting, as a turn that ended without a proposal does. A turn cut off any other way,
  * or proven stopped when the server starts (`unavailable`), is an interruption: the core's
@@ -21,6 +24,7 @@
  */
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleFact, LifecycleTransition } from '../conversation/record/lifecycle.ts';
+import { model_notice_is_held } from '../conversation/record/data/model_notice.ts';
 import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
 import { is_paired_stage } from './data/step_attempts.ts';
 import { apply } from './core/apply.ts';
@@ -69,6 +73,13 @@ function compacted_in(tx: TransactionSql, transition: LifecycleTransition): numb
   return sequence !== undefined && transition.receipt_sequences.includes(Number(sequence))
     ? Number(sequence)
     : null;
+}
+
+function continues_on_newer_model(tx: TransactionSql, conversation_id: string): boolean {
+  return Boolean(
+    tx.get<{ held: number }>(`SELECT ${model_notice_is_held('?')} AS held`, [conversation_id])!
+      .held,
+  );
 }
 
 /** The reason a failed turn gives: the error summary of its ending. */
@@ -132,7 +143,11 @@ export function report_ticket_turns(
       if (follows) apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       return;
     case 'failed':
-      if (follows)
+      if (!follows) return;
+      // The next turn does this turn's work on a newer model, so the attempt waits for it.
+      if (continues_on_newer_model(tx, transition.conversation_id))
+        apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
+      else
         apply(
           tx,
           'attempt_failed',

@@ -70,8 +70,8 @@
         {#if inButton}
           <!-- The button around it opens the file large, where Try again is a button of its own. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <span class="again" onclick={again}>Try again</span>
-        {:else}<button type="button" class="again" onclick={again}>Try again</button>{/if}
+          <span class="again file-wait-again" onclick={again}>Try again</span>
+        {:else}<button type="button" class="again file-wait-again" onclick={again}>Try again</button>{/if}
         {#if failed}{@render children?.()}{/if}
       </span>
     {:else if ring}<span class="ring" class:around data-file-ring aria-hidden="true"></span>{/if}
@@ -95,7 +95,7 @@
     display:inline-flex; align-items:center; height:var(--button-height); margin-top:var(--space-2); padding:0 var(--button-pad-x); border:0; border-radius:var(--button-radius);
     background:var(--button-ghost-fill-hover); color:var(--file-wait-ink, var(--text-strong)); font-size:var(--type-button); font-weight:var(--weight-button); cursor:pointer; pointer-events:auto;
   }
-  .again:hover { background-image:var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .again:hover { background-image:var(--interaction-hover); } }
   .again:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
   .row { place-items:center start; }
   .row .ring { margin-inline-start:calc(var(--space-5) - var(--space-1)); }

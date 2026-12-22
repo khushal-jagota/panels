@@ -11,6 +11,7 @@ import type { WireValue } from '../../executor/contracts.ts';
 import { decode_json } from '../../executor/protocol.ts';
 import { PROTOCOL_VERSION } from '../../execution_configuration.ts';
 import { LEASE_CONTINUITY_SECONDS } from '../../executor/configuration.ts';
+import { other_machines_with_cleanup_record } from '../../executor/home_presence_store.ts';
 import { cleanup_result } from '../../worker_supervision/inspection.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { same_reference } from '../../executor/child_reference.ts';
@@ -88,7 +89,32 @@ export function retire_child_for_rebind(
     : host.discard_child(state, child);
 }
 
+/** Cleanup is complete only when no machine still holds a record for this Ticket. */
 export async function recheck_worker_cleanup(
+  host: SqliteProcessConversationSystem,
+  ticket_id: string,
+): Promise<CleanupResult> {
+  const result = await recheck_present_machine_cleanup(host, ticket_id);
+  if (!result.complete) return result;
+  const others = host.options.store.start_admission_database.read((sql) => {
+    const ticket = sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
+      ticket_id,
+    ]);
+    return ticket ? other_machines_with_cleanup_record(sql, ticket_id, ticket.machine_id) : [];
+  });
+  return others.length === 0
+    ? result
+    : cleanup_result(
+        false,
+        `An old process may still run on ${others.join(' and ')}, where this Ticket ran before`,
+      );
+}
+
+/**
+ * The machine where the Ticket runs now. A restart asks only this, because another machine that
+ * never returns must not stop the Ticket.
+ */
+async function recheck_present_machine_cleanup(
   host: SqliteProcessConversationSystem,
   ticket_id: string,
 ): Promise<CleanupResult> {
@@ -366,7 +392,7 @@ export async function confirm_killed_source(
       };
     };
     const before = host.options.store.start_admission_database.read((sql) => capture(sql, false));
-    const result = await host.recheck_worker_cleanup(restart.ticket_id);
+    const result = await recheck_present_machine_cleanup(host, restart.ticket_id);
     if (!result.complete) throw new PlannerError('retry_later', result.reason);
     remote_inspected = true;
     const inspected = host.options.store.start_admission_database.read((sql) => capture(sql, true));
