@@ -1,4 +1,3 @@
-/** Request delivery uses the existing concrete core and its record transactions. */
 import type { Database } from '../../core/database/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../../conversation/system.ts';
 import type { ConversationHttpWriteScope } from '../../conversation/http/writes.ts';

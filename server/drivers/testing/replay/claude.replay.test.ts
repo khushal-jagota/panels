@@ -1,8 +1,6 @@
-/** Claude's real adapter and Agent SDK transport against replayed stream-json frames. */
 import type { DriverExpectations } from './scenarios.ts';
 import { replay_driver_tests } from './rules.ts';
 
-/** Every run starts by reporting these, with a null token, before its first turn's events. */
 const OPENING = ['VendorSessionCursorRebound', 'ComposerCatalogReported'];
 const CLAUDE: DriverExpectations = {
   two_turns: {
@@ -60,7 +58,6 @@ const CLAUDE: DriverExpectations = {
       'TurnEnded',
     ],
   },
-  // The stream ends after the failed turn: only Claude reports BackendStreamEnded here.
   child_crash_mid_turn: {
     turn_endings: ['failed'],
     child_dispositions: ['broken'],

@@ -1,4 +1,3 @@
-/** The words a decision sends the Worker. They travel on the attempt the decision opens. */
 import { actor_name } from '../../agent_identity/data.ts';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -11,7 +10,6 @@ export function validate_request(message: string | null, proposal_id: number | b
   if ((typeof proposal_id !== 'bigint' && !Number.isInteger(proposal_id)) || proposal_id <= 0)
     throw new PlannerError('validation', 'proposal_id must be a positive integer');
 }
-/** "User sent back the Plan proposal with this note: …", as the next opener says it. */
 export function note_text(
   sql: ReadSql,
   ticket: Ticket,
@@ -42,7 +40,6 @@ export interface SendBack {
   readonly attachment_count: number;
 }
 
-/** The current gate's newest applied send-back, even when it supersedes a reason without one. */
 export function latest_send_back(sql: ReadSql, ticket: Ticket): SendBack | null {
   const field = gating_field(ticket.workflow, ticket.stage);
   if (field === null) return null;

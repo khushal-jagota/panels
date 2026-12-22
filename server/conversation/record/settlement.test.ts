@@ -1,11 +1,10 @@
-/** The save retry loop sorts errors: transient ones retry, others give up. */
 import { expect, test } from 'vitest';
 import { RecordSettlement, save_error_kind } from './settlement.ts';
 
 const coded = (code: string) => Object.assign(new Error(code), { code });
 
-// The sort decides between retrying forever and failing a conversation. SQLITE_ERROR moved:
-// schema drift reports itself that way, and waiting does not repair it.
+// Schema drift reports itself as SQLITE_ERROR, and waiting does not repair it, so it must not be
+// retried as transient.
 test('save errors sort into transient, permanent, and database unusable', () => {
   for (const code of [
     'SQLITE_BUSY',
@@ -23,7 +22,6 @@ test('save errors sort into transient, permanent, and database unusable', () => 
     expect(save_error_kind(coded(code))).toBe('database_unusable');
 });
 
-// An unusable database gives up at once, and every later write refuses without running.
 test('an unusable database refuses every later write without running it', async () => {
   const settlement = new RecordSettlement();
   const corrupt = coded('SQLITE_CORRUPT');

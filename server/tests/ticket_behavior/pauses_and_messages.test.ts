@@ -1,8 +1,6 @@
-/** Blockers, backlog, Done, paired stages and direct messages: when a Worker turn may start. */
 import { expect, test } from 'vitest';
 import { open_world, type World } from './driver.ts';
 
-/** Take a Ticket through every stage to Done, approving each proposal as the owner. */
 async function finish(world: World, ticket: string): Promise<void> {
   for (let step = 0; step < 6; step++) {
     await world.settle();
@@ -23,18 +21,15 @@ test('a Ticket created behind a blocker parks its Brief, and starts once unblock
   await world.settle();
   expect(world.take().map((delivery) => delivery.to)).toEqual([`ticket:${blocker}`]);
   expect(await world.ticket(blocked)).toMatchObject({ blocked: true, needs: 'blocked' });
-  // A parked Brief behind a live blocker asks for no approval yet.
   expect(world.attention(blocked).on).toEqual([]);
   await finish(world, blocker);
   await world.settle();
-  // Creation behind a blocker does not approve the Brief. Done lifts the block only.
   expect(await world.ticket(blocked)).toMatchObject({
     blocked: false,
     stage: 'needs_brief',
     needs: 'owner_approval',
     pending_proposal: { field: 'brief' },
   });
-  // The blocker's Done changed the blocked Ticket too, so its review asks for attention now.
   expect(world.attention(blocked)).toEqual({
     on: ['awaiting_approval'],
     raised: { awaiting_approval: 1 },
@@ -69,16 +64,18 @@ test('a block stops new steps, an unblock opens the next step, and only a confir
   // acting on its own Ticket can authorize a destructive stop.
   const before = await world.owner.preview_delete(ticket);
   expect(before.body).toMatchObject({ stop_required: true, blocks: [] });
-  expect((await world.owner.delete(ticket, before.body.confirmation)).status).toBe(409);
   expect((await world.owner.block(blocker, ticket)).status).toBe(200);
-  expect((await world.owner.delete(ticket, before.body.confirmation, true)).status).toBe(409);
+  expect((await world.owner.delete(ticket, before.body.confirmation)).status).toBe(409);
   const updated = await world.owner.preview_delete(ticket);
   expect(updated.body.blocks).toMatchObject([{ id: blocker }]);
-  const refused = await world.worker(ticket).delete(ticket, updated.body.confirmation, true);
+  const refused = await world.worker(ticket).delete(ticket, updated.body.confirmation);
   expect(refused.body.error.code).toBe('agent_forbidden');
   expect(await world.turn_running(ticket)).toBe(true);
-  const removed = await world.owner.delete(ticket, updated.body.confirmation, true);
+  // A confirmed delete goes ahead while the Worker is in a turn, and stops that turn.
+  const { conversation_id } = await world.ticket(ticket);
+  const removed = await world.owner.delete(ticket, updated.body.confirmation);
   expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  expect(await world.conversation_running(conversation_id)).toBe(false);
   expect((await world.owner.preview_delete(ticket)).status).toBe(404);
   expect(await world.ticket(blocker)).toMatchObject({ blocked: false });
 });
@@ -152,7 +149,6 @@ test('a user-owned stage opens once per entry, and again after a send back', asy
   const world = await open_world();
   const ticket = await world.create({ worker_type: 'exploration' });
   await world.settle();
-  // An exploration Brief waits for its own approval.
   expect(await world.ticket(ticket)).toMatchObject({
     stage: 'needs_brief',
     pending_proposal: { field: 'brief' },
@@ -163,7 +159,6 @@ test('a user-owned stage opens once per entry, and again after a send back', asy
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_understanding' },
   ]);
-  // The opener does not repeat while the stage waits for the user.
   await world.settle();
   expect(world.take()).toEqual([]);
   await world.work(ticket, 'Understanding.');
@@ -236,9 +231,7 @@ test('only a supervisor can reach a backlogged Ticket', async () => {
 });
 
 test('an accepted message that a backlog drops before delivery tells its sender once', async () => {
-  // The message waits behind the Worker's running turn. The Ticket goes to the backlog
-  // meanwhile, so delivery drops the message when the turn ends. The sender heard `accepted`,
-  // so it hears of the drop through a notice.
+  // The sender heard `accepted`, so it hears of the later drop through a notice.
   const world = await open_world();
   const manager = await world.create_manager();
   const ticket = await world.create({ ceiling: 'needs_what_changes' });
@@ -263,7 +256,6 @@ test('an accepted message that a backlog drops before delivery tells its sender 
 });
 
 test("a Worker's message that the backend refuses tells that Worker", async () => {
-  // The sender is a Ticket, so the notice goes to its Worker's conversation.
   const world = await open_world();
   const sender = await world.create({ title: 'Sender', ceiling: 'needs_what_changes' });
   const recipient = await world.create({ title: 'Recipient', ceiling: 'needs_what_changes' });

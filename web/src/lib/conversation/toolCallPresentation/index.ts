@@ -1,11 +1,3 @@
-/** A tool call reduced to everything its renderers need to show.
- *
- * Backends describe tools differently: protocol kinds, tool names, shell-wrapped
- * commands, structured arguments, and descriptive titles all arrive through the same
- * row. This module is the one place that turns those variants into one visible line,
- * one icon, and one disclosure decision.
- */
-
 import { readableConversationDetail } from "../conversationDetail";
 import type { ToolCallRow } from "../transcript";
 import {
@@ -19,32 +11,20 @@ import {
   type ToolRunCounts
 } from "../toolRunKind";
 
-/** How a call ended, as the person should read it. A search that found nothing is not a
- *  failure, even when the backend reports its exit status as one. */
 export type ToolCallOutcome = "running" | "completed" | "failed" | "no_matches";
 
 export type ToolCallPresentation = {
   iconPaths: readonly string[];
-  /** Which kind of call it is, for the icon the conversation items draw. */
   glyphKind: ToolGlyphKind;
-  /** What was done, in plain words: "Ran", "Edited", "Updated to-dos". */
   title: string;
-  /** Which call it was: the command, the file, the pattern. Shortened to fit one line. */
   summary: string | null;
-  /** The summary as it was given, when shortening it dropped something. */
   summaryInFull: string | null;
-  /** Whether the summary is a literal thing (a command, a path, a pattern, an address)
-   *  rather than words about the call ("0 of 5 done"). Only a literal is set as code. */
   summaryIsLiteral: boolean;
-  /** Both halves as one line, for places with room for a single string. */
   sentence: string;
   detail: string | null;
   canExpand: boolean;
   outcome: ToolCallOutcome;
-  /** How it ended, said after the line in system ink: "Failed", "2 matches". Null when
-   *  there is nothing to say beyond the line itself. */
   ended: string | null;
-  /** The call runs a subagent: its row is "Subagent" and the task, not a step. */
   subagent: boolean;
 };
 
@@ -52,13 +32,10 @@ type ToolCallLine = {
   title: string;
   summary: string | null;
   summaryInFull?: string | null;
-  /** The summary is the exact thing the call acted on, not a description of it. */
   literal?: boolean;
-  /** What the row opens onto, when that is not the call's raw output. */
   detail?: string | null;
 };
 
-/** Kind glyphs for tool-call steps, drawn as 24×24 stroke icons. */
 const STEP_ICON_PATHS: Record<ToolGlyphKind, readonly string[]> = {
   read: [
     "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z",
@@ -79,16 +56,12 @@ const STEP_ICON_PATHS: Record<ToolGlyphKind, readonly string[]> = {
     "M12 3a5 5 0 0 0-3 9c.6.5 1 1.2 1 2v1h4v-1c0-.8.4-1.5 1-2a5 5 0 0 0-3-9z",
     "M10 20h4"
   ],
-  // A checklist: a to-do update is the list, not an edit to a file.
   todo: ["m4 6.5 1.5 1.5L8.5 5", "M12 6.5h8", "m4 13.5 1.5 1.5 3-3", "M12 13.5h8", "M5 20h.01", "M12 20h8"],
-  // A globe: a fetch reaches out to an address, it is not a download to a file.
   fetch: ["M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18", "M3 12h18", "M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"],
   switch_mode: ["M4 9h13", "m14 6 3 3-3 3", "M20 15H7", "m10 12-3 3 3 3"],
   other: ["M6 12h.01", "M12 12h.01", "M18 12h.01"]
 };
 
-/** The verb a row leads with when the call names its subject. The subject follows in the
- *  tool voice, so the verb alone reads as a sentence: "Ran npm test", "Read store.ts". */
 const TOOL_CALL_PHRASES: Partial<Record<ToolGlyphKind, string>> = {
   read: "Read",
   edit: "Edited",
@@ -100,11 +73,9 @@ const TOOL_CALL_PHRASES: Partial<Record<ToolGlyphKind, string>> = {
   switch_mode: "Switched mode"
 };
 
-/** Argument names that identify a call's subject, best first.
- *
- * Claude sends a call's arguments as detail. Only these named fields are subjects;
- * falling back to an arbitrary value could put a payload or secret into a conversation
- * line. The start detail is preferred because a finish usually carries output instead.
+/**
+ * Only these named argument fields may be the call's subject, because an arbitrary value could
+ * put a payload or secret on the line.
  */
 const CALL_SUBJECT_ARGUMENT_NAMES: readonly string[] = [
   "command",
@@ -140,8 +111,7 @@ function identifyingFact(
   startedDetail: string | null,
   detail: string | null
 ): string | null {
-  // A backend that sends arguments says which call this was with one named value inside
-  // that object. Read the start before the finish so output never replaces identity.
+  // Read the start before the finish so output never replaces identity.
   for (const written of [startedDetail, detail]) {
     if (written === null) continue;
     const trimmed = written.trim();
@@ -158,8 +128,6 @@ function spokenDetail(
   startedDetail: string | null,
   detail: string | null
 ): string | null {
-  // A single line may be the backend describing the call. Several lines are output and
-  // belong behind the row; an argument object is interpreted by identifyingFact instead.
   for (const written of [startedDetail, detail]) {
     if (written === null) continue;
     const trimmed = written.trim();
@@ -172,8 +140,6 @@ function spokenDetail(
 }
 
 function withoutTheKindItStated(text: string, toolKind: string): string {
-  // An agent may write both halves itself: "read: /path" or "search: pattern". Once
-  // the visible title says the kind, the repeated prefix adds nothing to the summary.
   const stated = /^([\p{L}_]+)\s*:\s*(\S[\s\S]*)$/u.exec(text);
   if (!stated) return text;
   const front = stated[1].toLowerCase();
@@ -202,22 +168,16 @@ function firstLine(text: string): string {
 }
 
 function shortened(text: string): string {
-  // A tool summary is always one visible line. The ellipsis says when a subject did not
-  // fit rather than silently ending it at an arbitrary character.
   return text.length <= TOOL_CALL_SUMMARY_MAXIMUM_CHARACTERS
     ? text
     : `${text.slice(0, TOOL_CALL_SUMMARY_MAXIMUM_CHARACTERS - 1).trimEnd()}…`;
 }
 
 function words(text: string): string[] {
-  // Compare meaning by whole words so "Searched" does not swallow "arch", and "Read"
-  // does not swallow a file called "edit.ts".
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
 function addsNothingTo(said: string, within: string): boolean {
-  // The sought words must already occur together and in order. Scattered words are not
-  // the same fact, and a substring is not necessarily the same word.
   const sought = words(said);
   const already = words(within);
   if (sought.length === 0) return true;
@@ -229,14 +189,11 @@ function addsNothingTo(said: string, within: string): boolean {
 }
 
 function toolCallLine(row: ToolCallRow): ToolCallLine {
-  // The start of a long output is not the output. A fragment can lose the shape the
-  // rules below read — an object that no longer parses, a first line that was never the
-  // whole of one — so a capped row's line is drawn from what is whole.
+  // A capped output fragment can lose the shape the rules read, so a capped row's line is drawn
+  // only from what is whole.
   const wholeDetail = typeof row.cappedDetailSequence === "number" ? null : row.detail;
   const known = knownToolLine(row, wholeDetail);
   if (known !== null) return known;
-  // Both halves matter: the title says what happened and the summary says which call it
-  // was. When a backend kind has no trustworthy phrase, its own title remains the fact.
   const tool = namedTool(row);
   const written = withoutTheKindItStated(
     commandWithoutShellInvocation(row.title.trim()),
@@ -254,15 +211,6 @@ function toolCallLine(row: ToolCallRow): ToolCallLine {
   return subjectLine(title, subject, kind);
 }
 
-/** A subject made to fit one line without losing what identifies it.
- *
- * A path keeps its end, because the file's name is what a reader recognises and the
- * folders above the nearest two are where every call in the turn already was. An address
- * drops its scheme. Anything else keeps its start and says, with an ellipsis, that it
- * was cut. The whole subject stays with the line for anyone who wants it.
- */
-/** The kinds whose subject is the literal thing acted on: a command, a path, a pattern, an
- *  address. Any other kind's subject is the backend's words about the call. */
 const LITERAL_SUBJECT_KINDS: ReadonlySet<ToolGlyphKind> = new Set(["read", "edit", "delete", "move", "search", "execute", "fetch"]);
 
 function subjectLine(title: string, subject: string, kind: ToolGlyphKind, literal = LITERAL_SUBJECT_KINDS.has(kind)): ToolCallLine {
@@ -288,7 +236,6 @@ function pathTail(path: string): string {
 
 type TodoEntry = { content: string; status: string; activeForm?: string };
 
-/** Lines for a checklist, marked by state, so an opened to-do update reads as the list. */
 const TODO_MARKS: Record<string, string> = {
   completed: "✓",
   in_progress: "→",
@@ -312,8 +259,6 @@ function todoEntries(started: string | null): TodoEntry[] | null {
 }
 
 function todoLine(started: string | null): ToolCallLine {
-  // The tool's own result only confirms the write ("Todos have been modified…"). What the
-  // person wants is the list, so the list is what the row says and what it opens onto.
   const entries = todoEntries(started);
   if (entries === null || entries.length === 0) {
     return { title: "Updated to-dos", summary: null, detail: null };
@@ -330,8 +275,6 @@ function todoLine(started: string | null): ToolCallLine {
   };
 }
 
-/** A file change, titled "Change <path>" or "Change N files" with one
- *  "<kind> <path>" line per file as its detail. */
 const FILE_CHANGE_TITLE = /^Change (.+)$/;
 
 function fileChangeLine(row: ToolCallRow, named: string): ToolCallLine {
@@ -355,7 +298,6 @@ function fileChangeLine(row: ToolCallRow, named: string): ToolCallLine {
   };
 }
 
-/** Tools whose names say more than their kind, read by the name the backend gave them. */
 function knownToolLine(row: ToolCallRow, wholeDetail: string | null): ToolCallLine | null {
   const title = row.title.trim();
   const change = FILE_CHANGE_TITLE.exec(title);
@@ -401,14 +343,9 @@ function knownToolLine(row: ToolCallRow, wholeDetail: string | null): ToolCallLi
 }
 
 function lineShowsWholeDetail(line: ToolCallLine, detail: string): boolean {
-  // An expander that opens onto exactly what the closed line already says is an
-  // affordance that does nothing.
   return addsNothingTo(detail, `${line.title} ${line.summaryInFull ?? line.summary ?? ""}`);
 }
 
-/** The leading verbs a tool call's sentence can begin with, and how each reads while the
- *  call is still under way. A title that does not begin with one of them (a backend's own
- *  tool name, say) is left as it was: nothing is guessed. */
 const RUNNING_VERBS: Readonly<Record<string, string>> = {
   Ran: "Running",
   Read: "Reading",
@@ -433,36 +370,26 @@ export function presentTense(sentence: string): string {
   return running === undefined ? sentence : `${running}${match[2]}`;
 }
 
-/** A subagent's row label, running or done: the ring says which. */
 export const SUBAGENT_LABEL = "Subagent";
 
-/** What a search that ended found, counted from its output: "2 matches". A capped output
- *  is not counted, because its end is not at hand. */
 function searchCount(line: ToolCallLine, row: ToolCallRow, detail: string | null): string | null {
   if (!line.title.startsWith(TOOL_CALL_PHRASES.search!) || row.status !== "completed" || row.cappedDetailSequence !== null) return null;
-  // A context separator ("--") is not a match.
   const lines = (detail ?? "").split("\n").map(each => each.trim()).filter(each => each !== "" && each !== "--");
   if (lines.length === 0) return null;
-  // "Found 3 files" says its own count and noun.
   const found = /^Found (\d+) (\w+)/.exec(lines[0]!);
   if (found !== null) return `${found[1]} ${found[2]}`;
   return `${lines.length} ${lines.length === 1 ? "match" : "matches"}`;
 }
 
 export function presentToolCall(row: ToolCallRow): ToolCallPresentation {
-  // The renderers receive one coherent decision. Classification cannot choose one icon
-  // while a caller independently chooses different wording or disclosure behavior.
   const line = toolCallLine(row);
   const noMatches = searchFoundNothing(row);
   const detail = line.detail !== undefined
     ? line.detail
     : noMatches ? null : readableConversationDetail(row.progress ?? row.detail);
-  // A capped row holds the start of output the reader has not seen, so it opens whatever
-  // that start happens to look like. Reading the prefix instead would let a row whose
-  // first line repeats its title refuse to open onto the rest of the output.
+  // A capped row must open whatever its start looks like, or a first line repeating the title
+  // could hide the rest of the output.
   const capped = row.progress === null && typeof row.cappedDetailSequence === "number";
-  // A call still under way says so in its verb ("Running npm test"), beside its spinner;
-  // the past tense is for a call that has ended.
   const subagent = row.launchesSubagent === true || line.title === SUBAGENT_LABEL;
   const title = subagent ? SUBAGENT_LABEL : row.status === "running" ? presentTense(line.title) : line.title;
   const outcome: ToolCallOutcome = noMatches ? "no_matches" : row.status;
@@ -483,16 +410,10 @@ export function presentToolCall(row: ToolCallRow): ToolCallPresentation {
   };
 }
 
-/** A run of tool calls said as one quiet sentence, so the thread can keep the run closed
- *  until the person opens it on purpose: "Ran 4 commands, read 2 files". */
 export type ToolRunSummary = {
-  /** What the run did, counted by kind, in the past tense. */
   sentence: string;
-  /** How many of its calls failed. A failure is never hidden by the fold: it is said. */
   failedCount: number;
-  /** The call that is running now, when one is, so a live run can say its current step. */
   running: ToolCallPresentation | null;
-  /** The glyph of the run's current or most frequent kind. */
   iconPaths: readonly string[];
   glyphKind: ToolGlyphKind;
 };
@@ -513,9 +434,6 @@ function otherSteps(n: number): string {
   return `${n} other ${n === 1 ? "step" : "steps"}`;
 }
 
-/** Say a run of tool calls in one line. `total` is how many calls the run holds; when
- *  fewer of them are at hand than that, the line reads the run's `counted` kinds, which
- *  the server sends for a closed run, and otherwise counts the calls rather than guess. */
 export function summarizeToolRun(rows: readonly ToolCallRow[], total = rows.length, counted: ToolRunCounts | null = null): ToolRunSummary {
   let running: ToolCallRow | null = null;
   for (const row of rows) if (row.status === "running") running = row;

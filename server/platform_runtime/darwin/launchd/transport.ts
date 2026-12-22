@@ -1,4 +1,3 @@
-/** Separate authenticated byte streams retain ordinary child-pipe semantics. */
 import { createConnection, type Socket } from 'node:net';
 import { lstat, readdir, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,7 +13,7 @@ export function connect_channel(
 ): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const socket = createConnection({ path: join(directory, channel), allowHalfOpen: true });
-    // The backend inherits stdin's descriptor. Never pre-read its bytes here.
+    // The backend inherits stdin's descriptor, so this code must never pre-read its bytes.
     socket.pause();
     socket.once('error', reject);
     socket.once('connect', () => {
@@ -54,7 +53,6 @@ export async function remove_transport(directory: string): Promise<void> {
     if (error.code !== 'ENOENT') throw error;
   });
 }
-/** Private file residue cannot override the service manager's liveness decision. */
 export async function cleanup_transport(directory: string): Promise<void> {
   try {
     await remove_transport(directory);
@@ -65,9 +63,7 @@ export async function cleanup_transport(directory: string): Promise<void> {
         directory,
         error,
       );
-    } catch {
-      /* A failed notice cannot revoke proven job absence. */
-    }
+    } catch {}
   }
 }
 const escape_xml = (value: string): string =>
@@ -82,7 +78,6 @@ export function job_plist(
   argv: readonly string[],
   environment: Readonly<Record<string, string>>,
   cwd: string,
-  /** Only a Worker's job runs at the lowered priority. */
   options: { lower_priority: boolean },
 ): string {
   const string = (value: string) => `<string>${escape_xml(value)}</string>`;
@@ -106,7 +101,6 @@ export function job_plist(
   }<key>ExitTimeOut</key><integer>${TERM_SECONDS}</integer></dict></plist>\n`;
 }
 
-/** Until admission, a failed app attempt cannot execute the provider. */
 export function await_worker_admission(socket: Socket): Promise<void> {
   return new Promise((resolve, reject) => {
     const cleanup = () => {

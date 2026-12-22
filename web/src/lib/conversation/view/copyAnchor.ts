@@ -1,6 +1,9 @@
 import type { ViewReaderAnchor } from './anchorContracts';
 
-/** Svelte proxies cannot cross structuredClone. Copy the local address fields explicitly. */
+/**
+ * Svelte proxies cannot pass through structuredClone, so copy the local address fields
+ * explicitly.
+ */
 export function copyViewReaderAnchor(anchor: ViewReaderAnchor): ViewReaderAnchor {
   const content = anchor.content;
   return Object.freeze({

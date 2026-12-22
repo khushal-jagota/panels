@@ -1,4 +1,3 @@
-/** Thin source commands: offline declarations, bounded input, and canonical HTTP writes. */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';

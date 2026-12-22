@@ -1,4 +1,3 @@
-/** Voice input has no conversation dependency and never stores the audio. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { body_fields } from '../http/intake.ts';

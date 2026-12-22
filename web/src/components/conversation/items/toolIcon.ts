@@ -1,5 +1,3 @@
-/** Which of the conversation items' icons a kind of tool call draws. A kind the design
- *  draws no icon for keeps the tool's own glyph. */
 import type { ToolGlyphKind } from "../../../lib/conversation/toolRunKind";
 import type { ItemIconName } from "./ItemIcon.svelte";
 

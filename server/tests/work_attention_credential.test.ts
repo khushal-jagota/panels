@@ -1,6 +1,3 @@
-// A key request stops on the owner as a permission ask or a question does, so the Ticket and
-// manager rows must read awaiting_answer while it is pending, and stop once it is answered.
-// Working is left to the turn: a pending key request does not change it.
 import { expect, test } from 'vitest';
 import type { Database } from '../core/database/contracts.ts';
 import { add_work_attention } from '../work_attention.ts';

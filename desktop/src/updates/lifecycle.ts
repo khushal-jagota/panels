@@ -1,7 +1,6 @@
 import type { InstallClock, UpdateLifecycle, WindowlessInstall } from './contracts';
 import { installDelay } from './logic';
 
-/** Window events and download completion share one continuous windowless interval. */
 export function windowlessInstall(clock: InstallClock, windowCount: () => number, install: () => void, delay: number): WindowlessInstall {
   const state: UpdateLifecycle = { downloaded: false, noWindowSince: null };
   let timer: unknown;

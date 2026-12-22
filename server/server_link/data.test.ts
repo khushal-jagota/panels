@@ -1,4 +1,3 @@
-/** Existing record tests cover neither server authority persistence nor pre-authentication fencing. */
 import { expect, test } from 'vitest';
 import Fastify from 'fastify';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';

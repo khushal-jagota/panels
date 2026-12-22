@@ -1,4 +1,3 @@
-/** The caller owns the populated seed, production server, browser and restart. */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -61,8 +60,7 @@ function client(base: string) {
         ),
       });
       const output = await response.text();
-      // This 503 comes from the predecessor's write gate before the route is invoked.
-      // Releases before e8df15ead send the bare detail body. Later ones mark the paused write.
+      // Releases before e8df15ead send the bare detail body; later ones mark the paused write.
       if (
         deadline !== null &&
         performance.now() + 250 < deadline &&
@@ -206,7 +204,7 @@ export async function smoke_file_turn(
   options: Pick<SmokeOptions, 'model' | 'reply' | 'workspace' | 'step'> & {
     after_rollback?: boolean;
     worker_artifact?: 'before-update' | 'after-rollback';
-    /** 'conversation_tail' is only for a predecessor release that has no /api/live. Remove it once no qualified predecessor lacks /api/live. */
+    /** 'conversation_tail' is only for a predecessor release that has no /api/live. */
     reply_stream?: 'live_socket' | 'conversation_tail';
   },
   machine_id?: string,

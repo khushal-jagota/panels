@@ -21,8 +21,8 @@ async function build(root: string, marker: string): Promise<void> {
   await writeFile(join(root, 'static/icon.svg'), `<svg>${marker}</svg>`);
 }
 
-// Distinct risk: meta names one release while download returns different bytes or an
-// unadmitted waiting root. Fastify inject proves both HTTP doors with one existing host.
+// Risk: Meta names one release while download returns different bytes or an unadmitted waiting
+// root.
 test('metadata and the digest endpoint share only installed and admitted waiting snapshots', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'panels-screen-routes-'));
   const current = join(folder, 'current');
@@ -70,7 +70,6 @@ test('metadata and the digest endpoint share only installed and admitted waiting
       expect(
         createHash('sha256').update(Buffer.from(payload.files[file.path]!, 'base64')).digest('hex'),
       ).toBe(file.sha256);
-    // Cached bytes remain coherent even if a source tree changes behind the snapshot.
     await writeFile(join(current, 'assets/app.css'), 'changed after admission');
     expect((await app.inject(`/api/screens/${meta.screens!.sha256}`)).json()).toEqual(payload);
     expect((await app.inject(`/api/screens/${meta.waiting_screens!.sha256}`)).statusCode).toBe(200);
@@ -89,7 +88,7 @@ test('metadata and the digest endpoint share only installed and admitted waiting
   }
 });
 
-// Distinct risk: a link lets the screen payload read files outside its admitted tree.
+// Risk: a link lets the screen payload read files outside its admitted tree.
 test('screen snapshots refuse file and ancestor directory links', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-screen-links-'));
   try {

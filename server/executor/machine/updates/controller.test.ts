@@ -1,4 +1,3 @@
-/** Scripted update responses exercise activation and the two admission gates. */
 import { createHash } from 'node:crypto';
 import { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
@@ -510,7 +509,6 @@ test('Linux activation passes the executor target through extraction and retaine
   expect(f.on_failure).not.toHaveBeenCalled();
 });
 
-// Existing revision-only cases do not prove that release metadata cannot stop agents.
 test('equal content identities across release revisions confirm without prefetch or restart', async () => {
   const f = fixture();
   f.identity.build_id = 'd'.repeat(64);

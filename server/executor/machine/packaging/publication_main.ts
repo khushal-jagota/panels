@@ -1,4 +1,3 @@
-/** Build and prove the sealed Mac archive on the native hosted runner. */
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -17,7 +16,6 @@ import { assemble_mac_runtime, build_mac_package } from './build.ts';
 import { MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import { PUBLICATION_MAC_VALIDATION_SECONDS } from '../../../environments/release/publication_configuration.ts';
 
-/** The proof lives below a private parent. Preserve sealed modes instead of applying its umask. */
 export async function extract_publication_archive(archive: string, output: string): Promise<void> {
   const previous_umask = process.umask(0);
   try {
@@ -70,8 +68,6 @@ export function publication_main(args: string[]): Promise<0 | 1> {
       throw new Error('Darwin repeat builds require independent dependency inputs');
     const built = await build_mac_package(package_options);
     const repeat_output = text('output') + '-repeat';
-    // The owner treats the checked signed launcher as a fixed input, like the Node distribution.
-    // Its exact bytes remain part of both machine identities.
     const repeated = await assemble_mac_runtime({
       ...package_options,
       production_node_modules: repeat_node_modules,
@@ -92,7 +88,6 @@ export function publication_main(args: string[]): Promise<0 | 1> {
     await remove_owned_tree(repeat_output);
     const output = text('output'),
       archive = join(output, 'panels-mac-runtime.tar.gz');
-    // Retire the assembly path. All execution below uses a fresh unpack of the sealed bytes.
     await rename(join(output, 'runtime'), join(output, 'unproved-assembly'));
     const relocated = join(output, 'relocated'),
       work = join(output, 'proof-work');

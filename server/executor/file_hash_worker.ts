@@ -1,4 +1,3 @@
-/** Hashes one borrowed file descriptor per request, off the server's main thread. */
 import { createHash } from 'node:crypto';
 import { readSync } from 'node:fs';
 import { answer_requests } from '../core/request_worker.ts';

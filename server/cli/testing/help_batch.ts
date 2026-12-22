@@ -1,4 +1,3 @@
-/** Test-only help/error batch: production parser, no shell or environment protocol. */
 import { run } from '../main.ts';
 
 const chunks: Buffer[] = [];

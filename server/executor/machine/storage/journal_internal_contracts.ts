@@ -1,4 +1,3 @@
-/** Trusted implementation/test dependencies, absent from the public construction API. */
 import type * as protocol from '../../protocol.ts';
 import type { JournalDependencies } from './journal_contracts.ts';
 export type JournalProtocol = Pick<typeof protocol, 'decode_json' | 'encode_value'>;

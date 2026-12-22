@@ -1,8 +1,5 @@
-/* Light or dark. Each device keeps its own choice, as Claude, Linear and macOS apps do: System
- * (the default) follows the device's own setting and changes with it; Light and Dark hold.
- * The theme is one attribute, data-theme on <html>, and assets/tokens.css holds both colour sets.
- * index.html sets the attribute before the first paint from the same saved choice, so a page
- * never flashes the other theme. This module keeps it right after that. */
+/* index.html sets the theme attribute before first paint from the same saved choice, so the page
+ * never flashes the other theme. */
 
 export const APPEARANCE_KEY = "panels.appearance";
 export const APPEARANCE_CHOICES = [
@@ -17,7 +14,7 @@ function stored(): AppearanceChoice {
   try {
     const value = localStorage.getItem(APPEARANCE_KEY);
     if (value === "light" || value === "dark") return value;
-  } catch { /* The saved choice is unavailable. */ }
+  } catch {}
   return "system";
 }
 
@@ -35,7 +32,6 @@ function apply(): void {
   appearance.theme = theme;
   const root = document.documentElement;
   if (root.dataset.theme !== theme) root.dataset.theme = theme;
-  // The browser's own bars take the page's ground.
   const ground = getComputedStyle(root).getPropertyValue("--stage-ground").trim();
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta && ground) meta.content = ground;
@@ -46,11 +42,10 @@ export function setAppearance(choice: AppearanceChoice): void {
   try {
     if (choice === "system") localStorage.removeItem(APPEARANCE_KEY);
     else localStorage.setItem(APPEARANCE_KEY, choice);
-  } catch { /* The choice still works this visit. */ }
+  } catch {}
   apply();
 }
 
-/** Starts the theme: the saved choice, then any change of the device's setting or of another tab's choice. */
 export function startAppearance(): void {
   appearance.choice = stored();
   apply();

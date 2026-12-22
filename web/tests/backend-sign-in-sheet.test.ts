@@ -8,6 +8,7 @@
 import { expect, it, vi } from "vitest";
 
 import { BackendSignInSheet, type SheetPorts, type SheetState } from "../src/lib/conversation/backendSignInSheet";
+import { installAgent } from "../src/lib/conversation/agentInstall";
 import { ConversationWireError, type BackendSignIn } from "../src/lib/conversation/wire";
 
 function signIn(machineId: string, overrides: Partial<BackendSignIn> = {}): BackendSignIn {
@@ -45,6 +46,10 @@ function bench(refuseSignOut: ReadonlySet<string>) {
     signOut: async (_key, id) => {
       calls.push(`sign out ${id}`);
       if (refuseSignOut.has(id)) throw new Error("The selected machine is unavailable.");
+    },
+    install: async (_key, id) => {
+      calls.push(`install ${id}`);
+      if (id === "mac") throw new Error("Install git on this machine, then try again.");
     },
     reloadCards: async id => {
       calls.push(`reload ${id}`);
@@ -98,6 +103,7 @@ function held(before: BackendSignIn | null | Error) {
       submitReturnUrl: () => new Promise(() => {})
     }),
     signOut: async () => {},
+    install: async () => {},
     reloadCards: async () => {},
     setTimer: () => 0,
     clearTimer: () => {}
@@ -146,6 +152,7 @@ it("a sheet opened again waits for the closed one's start and its cancel, and ke
       submitReturnUrl: async () => ({ sign_in: session! })
     }),
     signOut: async () => { calls.push("sign out"); },
+    install: async () => {},
     reloadCards: async () => { calls.push("reload"); },
     setTimer: () => 0,
     clearTimer: () => {}
@@ -221,6 +228,7 @@ function flaky() {
       submitReturnUrl: () => new Promise(() => {})
     }),
     signOut: async () => {},
+    install: async () => {},
     reloadCards: async () => {},
     setTimer: run => { bench.timers.push(run); return run; },
     clearTimer: handle => { bench.timers = bench.timers.filter(run => run !== handle); }
@@ -294,4 +302,59 @@ it("a start that got no answer cancels the sign-in it began, and never one that 
   while (bench.timers.length) await bench.runTimer();
   expect(bench.cancels).toEqual(["late"]);
   clock.mockRestore();
+});
+
+// Risk: the sign-in starts before the agent is there, or a machine whose install failed gets a
+// sign-in that cannot work and hides the reason.
+it("a machine without the agent gets it first, then the sign-in, and a failed install says why", async () => {
+  const { calls, timers, ports } = bench(new Set());
+  const seen: string[] = [];
+  let last: SheetState | null = null;
+  const sheet = new BackendSignInSheet("claude", "Claude Code", "sign_in",
+    [{ machineId: "mac", name: "Studio Mac", install: true }, { machineId: "vps", name: "VPS 1", install: true }], ports,
+    state => { last = state; seen.push(state.steps.map(step => step.status).join(" ")); });
+  const running = sheet.run();
+  await expect.poll(() => timers.length).toBe(1);
+  timers.shift()!();
+  await running;
+  expect(calls).toEqual(["install mac", "reload mac", "install vps", "read vps", "start vps", "read vps", "reload vps"]);
+  expect(last!.steps[0]!.detail).toBe("Not installed. Install git on this machine, then try again.");
+  expect([...new Set(seen)]).toEqual(["installing queued", "failed queued", "failed installing", "failed signing_in", "failed done"]);
+});
+
+// Risk: a phone locks or the home restarts while an agent installs. The page says "Not installed"
+// about an install that goes on, takes an old failure for a new one, or starts a second install.
+it("an install outlives every lost answer, is one install however often it is asked for, and ends on a definite no", async () => {
+  const queued = { outcome: "queued", update_id: "u1", workers: 0, detail: "Installing…", output_tail: "" };
+  const json = (body: unknown, status = 200) => () =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const lost = (status: number) => json({ detail: "x" }, status);
+  const dead = () => { throw new TypeError("Failed to fetch"); };
+  let clock = 0;
+  const time = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  const script = async (answers: (() => Response)[], turn = 3000) => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      asked.push(`${init?.method} ${new URL(String(input), "http://home.test").pathname.split("/").slice(4).join("/")} ${String(init?.body)}`);
+      return answers.length > 0 ? answers.shift()!() : dead();
+    });
+    const outcome = await installAgent("claude", "vps", "i1", async () => { clock += turn; }, () => false)
+      .then(() => "installed", (problem: Error) => problem.message);
+    vi.unstubAllGlobals();
+    return { asked, outcome };
+  };
+  const done = json({ ...queued, outcome: "succeeded" });
+  const held = await script([dead, lost(500), lost(502), json(queued), lost(503), lost(504), json(queued), lost(500), done]);
+  expect(held.outcome).toBe("installed");
+  expect(new Set(held.asked)).toEqual(new Set(['POST claude/install {"install_id":"i1"}']));
+  expect((await script([dead, json({ ...queued, outcome: "failed", detail: "The disk is full." })])).outcome).toBe("The disk is full.");
+  for (const status of [503, 422]) {
+    const refused = await script([lost(status), done]);
+    expect([refused.outcome, refused.asked.length]).toEqual(["x", 1]);
+  }
+  // Ten minutes of time, not a number of questions. A page that slept for a day counts one turn.
+  expect((await script([])).asked).toHaveLength(200);
+  expect((await script([], 100_000)).asked).toHaveLength(6);
+  expect((await script([dead, dead, done], 86_400_000)).outcome).toBe("installed");
+  time.mockRestore();
 });

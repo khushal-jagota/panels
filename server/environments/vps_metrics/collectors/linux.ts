@@ -1,4 +1,3 @@
-/** Direct proc, sysfs and cgroup evidence with source-local availability. */
 import { basename, join } from 'node:path';
 import type { MetricsConfig } from '../configuration.ts';
 import type {
@@ -590,7 +589,6 @@ export class LinuxCollector implements Collector {
     this.same_boot = boot !== 'unavailable' && boot === this.boot;
     this.elapsed = this.time === null ? 0 : mono - this.time;
     this.counters = new Map();
-    // The tailnet commands run beside the host reads and carry their own time limit.
     const tailnet_metrics: Metrics = {},
       tailnet_read = this.tailnet.read(mono, tailnet_metrics, this.same_boot);
     const [metrics, cores, disks, interfaces] = await this.host(),

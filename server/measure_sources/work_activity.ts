@@ -20,7 +20,6 @@ export function work_activity_window(first: unknown, last: unknown, now: number)
 }
 
 // SQLite otherwise prefers the recipient index and reads prompts from every date.
-// Resolve each conversation once, even when it has starts on several days.
 const COUNTS = `
   WITH starts AS MATERIALIZED (
     SELECT e.conversation_id, CAST(e.created_at / ${DAY} AS INTEGER) AS day, count(*) AS runs

@@ -1,6 +1,5 @@
 import type { BackendUsageWindow } from "./wire";
 
-/** The single product threshold where an allowance reading becomes a warning. */
 export const USAGE_NEARLY_SPENT_PERCENT = 90;
 
 export type UsageWindowKind = BackendUsageWindow["kind"];
@@ -15,7 +14,6 @@ export function usageWindow(
   )) ?? null;
 }
 
-/** Null asks for the account-wide window. A model id asks for a window that covers that model. */
 export function windowCoversModel(window: BackendUsageWindow, modelId: string | null): boolean {
   if (modelId === null) return (window.model_id ?? null) === null;
   return window.model_ids.includes(modelId);

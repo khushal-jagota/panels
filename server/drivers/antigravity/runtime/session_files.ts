@@ -1,5 +1,7 @@
-/** Removes what a throwaway agy session left in agy's state. agy 1.5.10 leaves the session
- * database and its brain directory, and writes no session metadata file. */
+/**
+ * agy 1.5.10 leaves the session database and brain directory behind and writes no session
+ * metadata file.
+ */
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AGY_APP_DATA_DIRECTORY_NAME } from './configuration.ts';

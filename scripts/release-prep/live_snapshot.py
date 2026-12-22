@@ -2,7 +2,7 @@
 Usage: LIVE_SHA=<full sha> python3 -I live_snapshot.py OUT_JSON"""
 import hashlib, json, os, shutil, subprocess, sys, urllib.request
 
-LIVE_SHA = os.environ["LIVE_SHA"]  # the full live SHA from the live app manifest
+LIVE_SHA = os.environ["LIVE_SHA"]
 ROOTS = ["~/.claude/skills", "~/.codex/skills", "~/.agents/skills", "~/.gemini/config/skills"]
 
 def sha(path):

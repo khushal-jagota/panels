@@ -34,15 +34,10 @@ export function attachmentExtension(name: string): string {
   return (dot < 0 ? "" : name.slice(dot + 1).toUpperCase()).slice(0, 4) || "FILE";
 }
 
-/** The kind a file is called by, in words, as the sent file card calls it ("Text", "CSV",
- *  "PDF"), never its raw media type: a person reads "Text · 692 B", not "text/plain · 692 B".
- *  One naming for pending and sent files (lib/conversation/fileTypes.ts). */
 export function attachmentKindLabel(fileName: string, mediaType = ""): string {
   return friendlyFileType(fileName, mediaType);
 }
 
-/** A file's name cut in its middle when it is long, so both its start and its kind survive
- *  ("export-…-v1.csv"). The whole name stays in the tile's title. */
 export function attachmentDisplayName(name: string, longest = 26): string {
   const characters = Array.from(name);
   if (characters.length <= longest) return name;

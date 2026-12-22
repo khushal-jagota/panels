@@ -1,11 +1,11 @@
 import { work_move_runtime } from '../work_moves/operations.ts';
-/** Production loop factories remain explicit until the production core composes them. */
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { composeAreaLoops } from '../areas.ts';
 import type { AreaLoopOptions } from '../areas.ts';
 import type { OwnedAreaContext } from '../core/authority/register.ts';
 import { prepare_background_loops } from '../core/loops.ts';
+import type { CommandRunTransport } from '../runtime/command_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import { StandardsWebPushAdapter } from '../notifications/web_push.ts';
@@ -50,8 +50,6 @@ export const production_notification_delivery: BackgroundServiceFactory = (conte
       context.database.write((sql) =>
         reconcile_live_activity_attempts(sql, context.clock.nowUnix()),
       );
-      // Only a commit that changed attention, a Review skip or a phone's Live Activity can make a
-      // push due. The timer retries the rest.
       unsubscribe = context.changes.attention.subscribe(() => loop.wake());
       loop.start(context.config.tick_seconds);
     },
@@ -98,6 +96,8 @@ export function compose_background_services(
     dispatcher_owned: boolean;
     enable_worker_readiness?: boolean;
     before_poll?: () => boolean;
+    /** Carries command stages to their machines: the executor registry. */
+    command_runs?: CommandRunTransport | null;
     areaLoops?: AreaLoopOptions;
     notificationDelivery?: BackgroundServiceFactory;
     stallChecker?: BackgroundServiceFactory;
@@ -180,8 +180,6 @@ export function compose_background_services(
   if (notifications) {
     if (options.notificationDelivery) own(() => options.notificationDelivery!(factoryContext));
   }
-  // The production constructor supplies the real checker by default. Explicit test
-  // factories remain allowed; dispatch and the polling lock do not gate diagnostics.
   if (options.stallChecker) own(() => options.stallChecker!(factoryContext));
   if (dispatch) {
     own(() => {
@@ -213,6 +211,7 @@ export function compose_background_services(
               now: () => context.clock.nowUnix(),
               message_files: new ConversationMessageFiles(context.config.db_path),
               upload_service: new AttachmentUploadService(context.database, context.config.db_path),
+              command_runs: options.command_runs ?? null,
             }
           : null,
       });

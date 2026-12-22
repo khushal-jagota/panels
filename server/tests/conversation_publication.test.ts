@@ -1,4 +1,3 @@
-/** Distinct gaps: real producer commits, rollback, and attachment protocol replace idle guesses. */
 import { expect, test } from 'vitest';
 import { fixture } from './ticket_fixture.ts';
 import { capture_conversation_attention } from '../notifications/attention.ts';
@@ -124,7 +123,6 @@ function setup() {
   };
 }
 
-// SQL plus the actual producer proves dirty runtime input that idle publication cannot observe.
 test('runtime, asks, background work, unread, and a failure share committed facts', () => {
   const f = setup();
   f.saved((tx) => {
@@ -195,8 +193,6 @@ test('runtime, asks, background work, unread, and a failure share committed fact
   expect(JSON.parse(accepted.attention)).toEqual(f.attention());
 });
 
-// A key request stops on the owner as an ask or a question does, and outlives the turn that
-// made it. Creating and settling one appends its card event, which is what republishes it.
 test('a Chief key request keeps attention and one alert active until it is settled', () => {
   const f = setup();
   const card = (state: string) =>
@@ -219,7 +215,6 @@ test('a Chief key request keeps attention and one alert active until it is settl
     open_questions: [],
     last_turn_failed: false,
   });
-  // A turn starting and ending around it does not answer it.
   const turn = {
     pending_permission_ask_ids: new Set<string>(),
     pending_user_input_questions: new Map<string, unknown>(),
@@ -350,7 +345,6 @@ test('an old failure shows as failed at the next start and alerts nobody', () =>
   ).toEqual([]);
 });
 
-// Empty replacements still carry source boundaries. This closes a synthetic-idle-cursor gap.
 test('unchanged attention and ordered association-only input advance accepted producer cursors', () => {
   const f = setup();
   const before = f.cursor();
@@ -411,7 +405,6 @@ test('failed commit restores runtime and both cursors, then one retry publishes 
   expect(f.attention().signal.working).toBe(false);
   expect(f.changes()).toBe(changes);
   f.fail(false);
-  // A later unrelated write proves the failed attempt context did not leak.
   f.saved((tx) => tx.run("UPDATE projects SET name='Renamed' WHERE id='project_other'"));
   expect(f.cursor()).toEqual(before);
   attempt();
@@ -438,7 +431,6 @@ test('failed commit restores runtime and both cursors, then one retry publishes 
   expect(f.attention().signal.working).toBe(false);
 });
 
-// Replay and deletion fences cannot be reached through valid ordinary HTTP writers.
 test('navigation accepts exact replay, rejects gaps/conflicts/stale revisions, and retains tombstones', () => {
   const f = setup();
   f.saved((tx) => tx.run("UPDATE conversations SET model='other' WHERE conversation_id='c'"));
@@ -501,7 +493,6 @@ test('navigation accepts exact replay, rejects gaps/conflicts/stale revisions, a
   ).toMatchObject({ conversation_id: 'c', attention: null, conversation_revision: '1' });
 });
 
-// Real attachment permits retain producer history, while failed installs never admit a new generation.
 test('failed install, detach, and reattach fence permits without resetting producer history', () => {
   const f = setup();
   const old = f.producer.capture();
@@ -532,8 +523,6 @@ test('failed install, detach, and reattach fence permits without resetting produ
   expect(() =>
     f.saved((tx) => installSignal(tx, empty, { rebuild: () => {}, finalize: () => {} })),
   ).toThrow('complete conversation set');
-  // Successful replacement immediately notifies the prior generation, without
-  // waiting for a later close or source write. Each watch fires exactly once.
   const current = f.attach();
   expect(invalidated).toEqual(['failed', 'observed']);
   expect(() => f.producer.validate(old)).toThrow();

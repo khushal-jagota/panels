@@ -1,9 +1,7 @@
-/** Messages that the build before the sent-message ledger saved for this tab.
- *
- * The page that deploys the ledger can still hold them: a queued send kept across an app
- * update, a send waiting for its answer, or a Review reply still being checked. They are
- * read once into the ledger, and their old keys are removed. This file can go one release
- * after the ledger ships, when no tab can hold the old keys any more. */
+/**
+ * Keep this legacy reader one release after the ledger ships, because old tabs still hold the old
+ * storage keys.
+ */
 import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import type { PromptDeliveryMode } from "../wire";
@@ -17,9 +15,7 @@ const COMPOSER_PREFIX = "panels:composer-local-sends:";
 const DATABASE = "panels-conversation-outgoing";
 
 type LegacySources = {
-  /** Old conversation keys: the conversation id and the owner's key. */
   conversationKeys?: readonly { key: string; conversationId: string | null }[];
-  /** The composer's old draft key for its send queue. */
   composerKey?: string;
   review?: { payloadKey: string; metadataKey: string; legacyConversationId?: string; sentFrom: string };
 };
@@ -110,7 +106,6 @@ function composerEntries(key: string): SentMessage[] {
         content, senderLabel: "owner", mode, sentAtUnixMilliseconds: sentAt,
         request: { conversation_id: context.expectedConversationId ?? null, sender_label: "owner", mode,
           sender_message_id: context.messageId, sent_at_unix_milliseconds: sentAt },
-        // An attempt saved by an earlier build carries its pick as loose run values.
         ...runSelectionEntry({ runSelection: attempt.carriedRunSelection ?? undefined,
           picks: (attempt as { carriedRunValues?: unknown }).carriedRunValues }),
         ...(context.queueWhilePending ? { queueWhilePending: true } : {}),
@@ -159,8 +154,7 @@ async function reviewEntries(source: NonNullable<LegacySources["review"]>): Prom
   return messages;
 }
 
-/** Read the old keys into ledger messages, and a way to remove those keys once the ledger
- *  holds what they held. */
+/** Call `forget` only once the ledger holds what the old keys held. */
 export async function importLegacySentMessages(sources: LegacySources): Promise<{ messages: SentMessage[]; forget: () => void }> {
   const messages: SentMessage[] = [];
   const keys: string[] = [];
@@ -188,7 +182,7 @@ export async function importLegacySentMessages(sources: LegacySources): Promise<
   const unique = new Map(messages.map(message => [message.messageId, recalled(message)]));
   return {
     messages: [...unique.values()],
-    forget: () => { for (const key of keys) { try { window.sessionStorage.removeItem(key); } catch { /* best effort */ } } }
+    forget: () => { for (const key of keys) { try { window.sessionStorage.removeItem(key); } catch {} } }
   };
 }
 

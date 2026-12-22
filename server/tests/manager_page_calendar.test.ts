@@ -3,8 +3,6 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { page_readings, page_readings_snapshot } from '../managers/pages.ts';
 import { configure_manager_documents } from '../managers/document_dependencies.ts';
 
-// The fixed-date HTTP comparison cannot expose a RealClock DST boundary.
-// No database or server is needed: this seam consumes one saved plain page row.
 const plainPage: ReadSql = {
   get<Row>() {
     return { page: null, page_revision: 2 } as Row;
@@ -29,8 +27,6 @@ test('plain page refresh uses the real calendar across DST and retains fixed tes
   }
 });
 
-// The kept charts answer must never outlive its revision: a data set run moves the data
-// revision, and the next read must compute again. No database is needed for this seam.
 test('a page keeps its charts answer only while the revision holds', () => {
   let data = 1,
     computed = 0;

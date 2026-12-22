@@ -1,4 +1,3 @@
-/** Adapter timings that are not part of the unchanged approved counter presets. */
 import { motionTokens as approvedMotion } from './motion-tokens';
 
 export const motionTokens = {

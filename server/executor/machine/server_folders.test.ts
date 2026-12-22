@@ -1,4 +1,3 @@
-/** The old server's machine code keeps its work folders after the move and starts to send files. */
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,7 +24,6 @@ test('the saved server folders survive an HTTPS address, which no longer serves 
     managers: join(root, 'server/data/files/managers'),
   });
   expect(work_folders_are_served(folders, socket)).toBe(true);
-  // After the move the saved address is the new server's HTTPS origin.
   expect(launch_server_folders(root, HOME_MACHINE_ID, 'https://new.example')).toEqual(folders);
   expect(work_folders_are_served(folders, 'https://new.example')).toBe(false);
   expect(work_folders_are_served(folders, join(root, 'other/data/executor-link/server.sock'))).toBe(
@@ -70,6 +68,5 @@ test('the saved server folders survive an HTTPS address, which no longer serves 
   expect(launch_server_folders(root, HOME_MACHINE_ID, back)?.tickets).toBe(
     join(root, 'server-2/data/files/tickets'),
   );
-  // Another identity in the same root keeps its own folders.
   expect(launch_server_folders(root, 'machine-b', socket)).toBeNull();
 });

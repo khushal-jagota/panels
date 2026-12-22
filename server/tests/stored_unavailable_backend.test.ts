@@ -102,6 +102,8 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     PLAN_SERVER_URL: 'http://127.0.0.1:0',
     PLAN_TEST_MODE: '1',
     PLAN_DISPATCH_ENABLED: 'false',
+    // One Ticket read would load a reader thread for a second. It has nothing to do with Hermes.
+    PLAN_READ_THREADS_LISTS: 'false',
     PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),

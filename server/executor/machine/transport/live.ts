@@ -1,4 +1,3 @@
-/** Live events are bounded and lossy. Durable output remains in the outbox. */
 import { encode_bounded } from '../../protocol.ts';
 import type { BackendEvent, LiveEventBatch } from '../../wire.generated.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
@@ -65,7 +64,6 @@ export class MachineLiveSender {
         try {
           await this.client.post_live(id, batch, this.cancellation.signal);
         } catch (error) {
-          /* Failed live requests are dropped, never replayed as durable output. */
           if (!this.cancellation.signal.aborted)
             console.warn(`Mac live post failed conversation=${id}:`, failure_detail(error));
         }

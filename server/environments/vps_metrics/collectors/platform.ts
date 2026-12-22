@@ -1,4 +1,3 @@
-/** Lazy libc statistics. Creating a read-only metrics runtime never calls these. */
 import koffi from 'koffi';
 import type { FilesystemStatistics } from './contracts.ts';
 import { evidence_error } from './errors.ts';
@@ -30,8 +29,6 @@ export function monotonic_seconds(): number {
   }
   return darwin_monotonic();
 }
-// https://github.com/python/cpython/blob/v3.13.5/Python/pytime.c#L1074
-// https://github.com/libuv/libuv/blob/v1.51.0/src/unix/darwin.c#L56
 function native_statistics(): NativeStatistics {
   if (configured) return configured;
   const darwin = process.platform === 'darwin';
@@ -41,12 +38,7 @@ function native_statistics(): NativeStatistics {
   )
     throw evidence_error('EIO', 'unsupported native statistics ABI');
   const libc = koffi.load(darwin ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6');
-  // Linux LP64: bits/statvfs.h and bits/confname.h in glibc.
-  // Darwin: apple-oss-distributions/Libc include/sys/statvfs.h and include/unistd.h.
-  // Darwin fsblkcnt_t/fsfilcnt_t are uint32_t (xnu/bsd/sys/_types.h), not Linux uint64_t.
-  // https://github.com/apple-oss-distributions/Libc/blob/main/include/sys/statvfs.h
-  // https://github.com/apple-oss-distributions/Libc/blob/main/include/unistd.h
-  // https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/_types.h
+  // On Darwin, statvfs block and file counts are uint32_t, not the uint64_t that Linux uses.
   const count = darwin ? 'uint32_t' : 'uint64_t';
   const layout = koffi.struct({
     f_bsize: 'ulong',

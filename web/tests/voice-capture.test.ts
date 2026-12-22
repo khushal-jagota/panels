@@ -22,7 +22,7 @@ function fixture() {
   };
   const makeRecorder = () => {
     const recorder: VoiceRecorderLike = {
-      mimeType: "audio/webm", start: vi.fn(), ondataavailable: null, onstop: null,
+      mimeType: "audio/webm", start: vi.fn(), ondataavailable: null, onstop: null, onerror: null,
       stop: vi.fn(() => endRecorder(recorder))
     };
     recorders.push(recorder);
@@ -124,6 +124,22 @@ describe("a recording that its message box does not end", () => {
     expect(f.releaseWakeLock).toHaveBeenCalledTimes(1);
   });
 
+  it("ends the recording when the recorder gives an error and no stop", async () => {
+    const f = fixture();
+    await f.capture.startRecording();
+    vi.useFakeTimers();
+    try {
+      f.recorders[0].onerror?.();
+      expect(f.stopTrack).toHaveBeenCalledTimes(1);
+      f.recorders[0].ondataavailable?.({ data: new Blob(["words before the error"], { type: "audio/webm" }) });
+      vi.runAllTimers();
+    } finally {
+      vi.useRealTimers();
+    }
+    await vi.waitFor(() => expect(f.uploads).toHaveLength(1));
+    expect(atob(f.uploads[0].body.audio)).toBe("words before the error");
+  });
+
   it("keeps the late end of a cancelled recording away from the next one", async () => {
     const f = fixture();
     await f.capture.startRecording();
@@ -145,12 +161,12 @@ describe("why a transcription failed", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("shows the server's reason, and offers Retry only when it can help", async () => {
-    const failure = async (status: number, detail: string) => {
-      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail }, { status })));
+    const failure = async (answer: Response) => {
+      vi.stubGlobal("fetch", vi.fn(async () => answer));
       const capture = createVoiceCapture({ onState: vi.fn(), onTranscript: vi.fn() }, {
         getStream: async () => ({ getTracks: () => [] }),
         makeRecorder: () => {
-          const recorder: VoiceRecorderLike = { start: vi.fn(), stop: () => recorder.onstop?.(), ondataavailable: null, onstop: null };
+          const recorder: VoiceRecorderLike = { start: vi.fn(), stop: () => recorder.onstop?.(), ondataavailable: null, onstop: null, onerror: null };
           return recorder;
         },
         startTicker: () => () => {}, acquireWakeLock: () => () => {},
@@ -163,14 +179,19 @@ describe("why a transcription failed", () => {
       if (state.phase !== "failed") throw new Error("The transcription did not fail.");
       return { text: voiceFailureText(state), canRetry: state.canRetry };
     };
-    expect(await failure(501, "voice transcription needs PLAN_GROQ_API_KEY, which is not set")).toEqual({
+    expect(await failure(Response.json({ detail: "voice transcription needs PLAN_GROQ_API_KEY, which is not set" }, { status: 501 }))).toEqual({
       text: "Transcription failed. Voice transcription needs PLAN_GROQ_API_KEY, which is not set.", canRetry: false
     });
-    expect(await failure(422, "a voice clip is too large")).toEqual({
+    expect(await failure(Response.json({ detail: "a voice clip is too large" }, { status: 422 }))).toEqual({
       text: "Transcription failed. A voice clip is too large.", canRetry: false
     });
-    expect(await failure(504, "The transcription took too long. Try again.")).toEqual({
+    expect(await failure(Response.json({ detail: "The transcription took too long. Try again." }, { status: 504 }))).toEqual({
       text: "Transcription failed. The transcription took too long. Try again. The recording is kept.", canRetry: true
+    });
+    // What Chromium gives when the time limit ends an answer part-way.
+    const cutOff = Object.assign(new Response(null), { text: () => Promise.reject(new DOMException("The user aborted a request.", "AbortError")) });
+    expect(await failure(cutOff)).toEqual({
+      text: "Transcription failed. The server did not answer in time. The recording is kept.", canRetry: true
     });
   });
 });
@@ -185,7 +206,7 @@ describe("voice level bars", () => {
     let tick: () => void = () => {};
     const close = vi.fn();
     const loudness = [0.2, 0.8];
-    const recorder: VoiceRecorderLike = { start: vi.fn(), stop: vi.fn(), ondataavailable: null, onstop: null };
+    const recorder: VoiceRecorderLike = { start: vi.fn(), stop: vi.fn(), ondataavailable: null, onstop: null, onerror: null };
     const capture = createVoiceCapture({ onState: vi.fn(), onTranscript: vi.fn() }, {
       getStream: async () => ({ getTracks: () => [] }),
       makeRecorder: () => recorder,

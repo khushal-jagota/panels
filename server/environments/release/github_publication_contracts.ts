@@ -1,4 +1,3 @@
-/** Inputs to the permanent copy of an already checked Actions publication. */
 export interface GitHubPublicationOptions {
   readonly repository: string;
   readonly source_sha: string;
