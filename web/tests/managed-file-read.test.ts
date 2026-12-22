@@ -31,7 +31,7 @@ describe("reading a managed file", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reads once for three previews that name the same file", async () => {
+  it("reads once for three previews that name the same file, and apart for another file", async () => {
     const { calls, gates } = stubFetch();
     const previews = [
       readManagedFile("/files/tickets/t_1/note.md", reader().signal),
@@ -40,11 +40,13 @@ describe("reading a managed file", () => {
     ];
 
     expect(calls).toHaveLength(1);
+    void readManagedFile("/files/tickets/t_1/other.md", reader().signal);
+    expect(calls.map((call) => call.href)).toEqual(["/files/tickets/t_1/note.md", "/files/tickets/t_1/other.md"]);
     gates[0].settle(answer("the note"));
     expect(await Promise.all(previews)).toEqual(["the note", "the note", "the note"]);
   });
 
-  it("shares HTML reads only across the same confinement and freshness, with independent readers", async () => {
+  it("shares HTML reads only across the same confinement and freshness, and one reader leaving does not take the read from another", async () => {
     const { calls, gates } = stubFetch();
     const leaving = reader();
     const options = { artifactRootHref: '/files/tickets/t_1/site/index.html' };
@@ -96,20 +98,6 @@ describe("reading a managed file", () => {
     await expect(read).rejects.toThrow("file fetch failed: 500");
   });
 
-  it("one preview leaving does not take the read away from another", async () => {
-    const { calls, gates } = stubFetch();
-    const leaving = reader();
-    const staying = reader();
-    const abandoned = readManagedFile("/f/d.md", leaving.signal);
-    const wanted = readManagedFile("/f/d.md", staying.signal);
-
-    leaving.abort();
-    expect(calls[0].signal.aborted).toBe(false);
-    gates[0].settle(answer("it still arrived"));
-    expect(await wanted).toBe("it still arrived");
-    await expect(abandoned).resolves.toBe("it still arrived");
-  });
-
   it("abandons the read when the last preview leaves", async () => {
     const { calls } = stubFetch();
     const only = reader();
@@ -142,12 +130,5 @@ describe("reading a managed file", () => {
     expect(await arriving).toBe("still here");
     expect(await third).toBe("still here");
     void abandoned.catch(() => undefined);
-  });
-
-  it("two different files are two reads", async () => {
-    const { calls } = stubFetch();
-    readManagedFile("/f/one.md", reader().signal);
-    readManagedFile("/f/two.md", reader().signal);
-    expect(calls.map((call) => call.href)).toEqual(["/f/one.md", "/f/two.md"]);
   });
 });

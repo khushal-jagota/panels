@@ -311,7 +311,6 @@ export function derive(
       'conversations',
       'conversation_events',
       'conversation_lifecycle_facts',
-      'conversation_error_acknowledgements',
       'ticket_conversations',
     ])
       dep(table, id);
@@ -339,11 +338,8 @@ export function derive(
         "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' ORDER BY sequence DESC LIMIT 1",
         [id],
       )?.sequence ?? null;
-    value.error_acknowledged_through_sequence =
-      sql.get<{ through_sequence: number }>(
-        'SELECT through_sequence FROM conversation_error_acknowledgements WHERE conversation_id=?',
-        [id],
-      )?.through_sequence ?? 0;
+    // The iPhone app cannot read a conversation without this field. Zero means "not seen".
+    value.error_acknowledged_through_sequence = 0;
     value.lifecycle_summary = lifecycleSummary(sql, id);
     if (version === 4 || version === SCHEMA_VERSION) {
       dep('navigation_signal_publications', id);

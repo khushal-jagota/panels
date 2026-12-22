@@ -8,6 +8,7 @@ import { WorkerTypeResources } from '../worker_types/resource_versions.ts';
 import { WorkMoveOperationResources } from '../work_moves/resource_versions.ts';
 import { ProjectListResources } from '../projects/resource_versions.ts';
 import { ReviewSkipResources } from '../review_skips/resource_versions.ts';
+import { TitleResources } from './titles.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from './contracts.ts';
 /** Later domains add providers at the composition point, without changes to these routes. */
@@ -23,6 +24,7 @@ export const providers: readonly ResourceProvider[] = [
   new AvatarResources(),
   new ReviewSkipResources(),
   new TicketListResources(),
+  new TitleResources(),
 ];
 export function capture(
   providers: readonly ResourceProvider[],

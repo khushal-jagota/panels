@@ -191,6 +191,8 @@
   let shellElement = $state<HTMLDivElement | null>(null);
   let railWidth = $state<number | null>(null);
   let measuredRailWidth = $state(272);
+  // An open bottom card leaves the update card its height.
+  let railStatusHeight = $state(0);
   let resizing = $state(false);
   // Only a sidebar toggle moves the page over the sidebar. A resize from the grip stays immediate.
   const railHidden = $derived(stageSidebar.hidden);
@@ -463,7 +465,7 @@
       <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
-        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace">
+        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace" style:--rail-status-height={`${railStatusHeight}px`}>
           <div class="rail-work">
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
@@ -478,13 +480,13 @@
           </div>
           </ResourceState>
           <!-- Outside the loading region, so the one card never remounts and shows while the workspace cannot load. -->
-          {#if railStatus}<div class="rail-status">{@render railStatus()}</div>{/if}
+          {#if railStatus}<div class="rail-status" bind:offsetHeight={railStatusHeight}>{@render railStatus()}</div>{/if}
           </div>
           <StageBottomCard {place} {reviewCount} {onReview} {selectReview} {settingsSection} settledCount={workspace ? workspace.globalCounts?.settled ?? rail.settledItems.length : null} bind:drawer>
             {#snippet settled()}
               <div class="settled" data-rail-motion="settled-section">
                 {#if rail.settledItems.length}
-                  <div class="settled-body" data-settled-scroll use:navigationScrollWindow={{window:renderedRailWindow('settled'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.settledItems.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
+                  <div class="settled-body stage-drawer-scroll" data-settled-scroll use:navigationScrollWindow={{window:renderedRailWindow('settled'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.settledItems.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
                   {#each rail.settledItems as item (item.id)}
                     <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
                     <!-- The whole row is the washed area, so a press anywhere on it opens the item. Reopen keeps its own press. -->
@@ -582,12 +584,15 @@
        in the top layer, above both. */
     .board-workspace-right { z-index:2; }
   }
-  .approved-rail { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
+  /* A size container, so the bottom card can limit an open drawer to the sidebar's height. */
+  .approved-rail { container-type:size; display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
   @media(min-width:721px) {
     /* The list starts under the top card and ends at the bottom card. */
     .approved-rail { background:transparent; padding-top:calc(var(--stage-gap) + var(--stage-card-height)); }
   }
   .rail-work { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
+  /* An open bottom card can leave less than the update card's height: its foot is cut here. */
+  .workspace-rail > .rail-work { overflow-y:clip; }
   /* The rail's lists scroll themselves. The wrapper clips their bleed, scrollbar
      included, without becoming a scroller that a hover could slide sideways. */
   .rail-work > :global(.skeleton-region--fill > .skeleton-content) { overflow:clip; }
@@ -596,8 +601,10 @@
      no scroll bar. Each end dissolves into its card (a mask, so the list itself fades to the
      ground), --rail-edge-fade deep, and only while more of the list is out of sight past that
      end: a scroll timeline sets each depth, so an end's fade grows over its first 24px of
-     travel and a list that fits shows none. A browser without scroll timelines shows no fade. */
-  .active-work-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; padding:var(--rail-bubble-gap); scroll-padding-block:var(--rail-edge-fade);
+     travel and a list that fits shows none. The scrolling part of a bottom card fades the same
+     way. A browser without scroll timelines shows no fade. */
+  .active-work-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; padding:var(--rail-bubble-gap); scroll-padding-block:var(--rail-edge-fade); }
+  .active-work-scroll, .workspace-rail :global(.stage-drawer-scroll) {
     mask-image:linear-gradient(to bottom, var(--rail-fade-edge), #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), var(--rail-fade-edge));
     animation:rail-fade-top linear both, rail-fade-bottom linear both;
     animation-timeline:scroll(self), scroll(self);
@@ -614,10 +621,8 @@
   }
   @keyframes rail-fade-bottom { from { --rail-fade-bottom:var(--rail-edge-fade); } to { --rail-fade-bottom:0px; } }
 
-  /* Settled, in the bottom card: its list scrolls once it is half the window tall. */
+  /* Settled, in the bottom card (StageBottomCard), which gives its list the room it scrolls in. */
   .settled { position:relative; display:flex; flex-direction:column; min-height:0; margin:0; border:0; padding:0; }
-  .settled-body { max-height:50dvh; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
-  .settled-body::-webkit-scrollbar { display:none; }
   .settled-none { margin:0; padding:2px 9px var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   /* The grip straddles the rail's edge above both panes. It keeps a compositing layer of its own:
      without one Chromium squashes it with the page under it and, after some page changes, kept
@@ -659,7 +664,7 @@
     .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .board-workspace-right, .rail-status { transition:none; }
     /* The ends' fades follow the scroll, not time, so they stay (the rail's reduced-motion rule
        stops every other animation in it). */
-    .active-work-scroll { animation:rail-fade-top linear both, rail-fade-bottom linear both !important; animation-timeline:scroll(self), scroll(self) !important;
+    .active-work-scroll, .workspace-rail :global(.stage-drawer-scroll) { animation:rail-fade-top linear both, rail-fade-bottom linear both !important; animation-timeline:scroll(self), scroll(self) !important;
       animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100% !important; }
   }
   @media(max-width:720px) {

@@ -1,6 +1,7 @@
-export const VOICE_TRANSCRIPTION_TIMEOUT_SECONDS = 60;
+/** The apps wait 25 s for the words. The server answers this long after the request arrived. */
+export const VOICE_ANSWER_LIMIT_SECONDS = 20;
 export const VOICE_HTTP_WRITE_CHUNK_BYTES = 64 * 1024;
-export const SILENCE_TRIM_TIMEOUT_SECONDS = 30;
+export const SILENCE_TRIM_TIMEOUT_SECONDS = 5;
 export const FFMPEG_PATH = '/usr/bin/ffmpeg';
 export const EFFECTIVELY_SILENT_BYTES = 1024;
 export const SILENCE_TRIM_FILTER =

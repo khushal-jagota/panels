@@ -393,6 +393,27 @@ const assertions: Record<string, UpgradeAssertion> = {
         : [],
     };
   },
+  ts_20270108_manager_schedules(tx) {
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'"))
+      tx.run(
+        "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,created_at,updated_at) VALUES('fern-pending','review_notice','chief','chief','Fern','in_flight','fern-offer',10,11)",
+      );
+    const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    return {
+      read: (sql) => ({
+        schedules: sql.all('SELECT id FROM manager_schedules'),
+        notices: sql.all(
+          "SELECT summary,state,submission_id FROM needs WHERE need_key='fern-pending'",
+        ),
+      }),
+      expected: {
+        schedules: [],
+        notices: present
+          ? [{ summary: 'Fern', state: 'in_flight', submission_id: 'fern-offer' }]
+          : [],
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
@@ -439,6 +460,47 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => sql.all('SELECT title,settled,archived_at FROM managers ORDER BY title'),
       expected: before.map((row) => ({ ...row, archived_at: null })),
+    };
+  },
+  ts_20270106_one_attention(tx) {
+    // The conversation, its events and its read mark survive. Only the unused mark and the alert
+    // checkpoint go, and a value that the old release published gets the question list.
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at,owner_read_through_sequence)
+      VALUES('moss','codex','garden','full',2,'[]',1,1)`);
+    tx.run(`INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at)
+      VALUES('moss',1,'message_to_owner','{"text":"Watered"}',2),('moss',2,'turn_ended','{"ending":"failed"}',3)`);
+    tx.run("INSERT INTO conversation_error_acknowledgements VALUES('moss',2)");
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='conversation_attention_checkpoints'"))
+      tx.run(
+        `INSERT OR REPLACE INTO conversation_attention_checkpoints VALUES('moss',1,'{}','{}')`,
+      );
+    tx.run(`INSERT OR REPLACE INTO signal_publication_values VALUES('moss',0,
+      '{"attention":{"activity":"idle","awaiting_answer":false,"last_turn_failed":false,"signal":{"message_for_owner":false,"working":false}}}')`);
+    return {
+      read: (sql) => ({
+        events: sql.all(
+          "SELECT sequence,kind,payload,created_at FROM conversation_events WHERE conversation_id='moss' ORDER BY sequence",
+        ),
+        read_through: sql.get(
+          "SELECT owner_read_through_sequence AS sequence FROM conversations WHERE conversation_id='moss'",
+        ),
+        questions: sql.get(
+          "SELECT json_extract(value,'$.attention.open_questions') AS list FROM signal_publication_values WHERE conversation_id='moss'",
+        ),
+        leftovers: sql.all(
+          "SELECT name FROM sqlite_schema WHERE sql LIKE '%conversation_error_acknowledgements%' OR sql LIKE '%conversation_attention_checkpoints%'",
+        ),
+      }),
+      expected: {
+        events: [
+          { sequence: 1, kind: 'message_to_owner', payload: '{"text":"Watered"}', created_at: 2 },
+          { sequence: 2, kind: 'turn_ended', payload: '{"ending":"failed"}', created_at: 3 },
+        ],
+        read_through: { sequence: 1 },
+        questions: { list: '[]' },
+        leftovers: [],
+      },
     };
   },
 };

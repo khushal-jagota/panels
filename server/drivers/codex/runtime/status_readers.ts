@@ -47,7 +47,7 @@ export function codex_catalog_reader(source: CodexModelCatalogSource | null): Ca
   return async (request) => {
     try {
       if (source === null) throw new CodexModelCatalogUnavailable();
-      const catalog = await source(request.executable_path);
+      const catalog = await source(request.executable_path, request.signal);
       return answer({
         complete: catalog.complete,
         models: catalog.models.map((value) =>
