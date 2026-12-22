@@ -133,6 +133,23 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     await b.settle();
     expect(b.machine.received).toEqual(['hello', 'two', 'three']);
   },
+  async 'fetched with a memory note, and not answered'(b, how) {
+    await first_turn(b);
+    const note = 'worker_step_memory_notice_1';
+    vi.spyOn(b.home.store, 'worker_step_memory_note').mockReturnValueOnce({
+      after_sender_message_id: 'two',
+      sender_message_id: note,
+      text: 'Read your notes again',
+    });
+    await b.home.send('two');
+    const prompt = await b.home.take('write_prompt');
+    await b.restart(how);
+    await b.home.answer(prompt, PROMPT_ACCEPTED);
+    await until(() => expect(with_id(b.home.chat(), note)).toEqual([`${note} delivered`]));
+    await b.home.end();
+    await b.settle();
+    expect(b.machine.received.at(-1)).toMatch(/^two.*Read your notes again$/s);
+  },
   async 'answered, and not settled'(b, how) {
     await first_turn(b);
     await b.home.send('two');
@@ -204,6 +221,8 @@ test.each(['stop', 'crash'] as const)(
         ];
         for (const id of ids) {
           expect(with_id(chat, id), `${step}: ${id}`).toHaveLength(1);
+          // Nobody sent a memory note, so no sender can ask for its status.
+          if (id.startsWith('worker_step_')) continue;
           expect(b.home.status(id), `${step}: ${id}`).toBe(with_id(chat, id)[0]!.split(' ').at(-1));
         }
         expect(await b.home.waiting(), step).toEqual([]);

@@ -237,12 +237,13 @@ export async function open_home(database: Database, machine: HandMachine, joined
   /** Wait until the home hands over a command of this kind, and take it without an answer. */
   const take = async (operation: string): Promise<Command> => {
     let found: Command | undefined;
+    const wait = { timeout: 10_000, interval: 20 };
     await vi.waitFor(async () => {
       for (const command of await fetch())
         if (command.operation === operation) found = command;
         else await accept(command);
       if (!found) throw new Error(`no ${operation} yet`);
-    });
+    }, wait);
     return found!;
   };
   const get = async (path: string) => {
