@@ -755,6 +755,32 @@ test('a missing reply cannot trap the user and a previous attempt cannot satisfy
   assert.equal(store.load(home), null);
 });
 
+test('ten minutes without contact inside the server limit is not a failure, and the limit is', async t => {
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const store = diskStore(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const record = savedRun();
+  record.server.deadline = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  store.save(record);
+  const polls = [];
+  const run = testRun({
+    store, address: () => home, changed: () => {},
+    delay: () => new Promise(resolve => polls.push(resolve)),
+    server: () => ({ status: async () => { throw new UpdateConnectionError('offline'); } }),
+  });
+  run.restore('0.0.1');
+  run.resume();
+  await settle();
+  for (const phase of ['running', 'failed']) {
+    t.mock.timers.tick(10 * 60 * 1000);
+    polls.shift()();
+    await settle();
+    assert.equal(run.view().phase, phase);
+  }
+  assert.equal(run.view().retry, true);
+  assert.equal(run.dismiss(), true);
+});
+
 test('a lost receipt that already expired clears without a Mac install', async t => {
   const store = diskStore(t);
   const record = savedRun();
