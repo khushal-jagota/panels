@@ -38,7 +38,7 @@ import {
 import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, SCROLL_END_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type HomeSharingPurpose, type HomeSharingResult, type ServerAddressResult, type ThisMacSetupView } from './bridge';
 import { SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
-import { ownerAnswer, sharedAddress } from './home_api';
+import { movedServer, ownerAnswer, sharedAddress } from './home_api';
 import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, saidRemovedAt, serverLost, switchServer, type ServerChangeHost } from './server_change';
 import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
@@ -130,6 +130,7 @@ const updateRun = desktopUpdateRun({
 const thisMac = new ThisMacSetup({
   localAddress: localServerAddress,
   answers: offersServer,
+  moved: movedServer,
   // Node's fetch hands back each redirect, so setup can keep every hop on HTTPS. Electron's refuses them.
   fetch: (url, init) => fetch(url, init),
   changed: (view) => {
@@ -450,6 +451,7 @@ async function openingPage(screen: () => string): Promise<string> {
 /** How a change of server reaches the window and the other parts of the app. */
 const serverChangeHost: ServerChangeHost = {
   sharing: () => sharingRun !== null,
+  updating: () => updateRun.current(),
   screensOpen: () => isScreensDocument(mainWindow?.webContents.getURL() ?? ''),
   leaveScreens: () => leaveScreens(),
   changeCounted: () => Menu.setApplicationMenu(applicationMenu()),
@@ -467,6 +469,8 @@ const serverChangeHost: ServerChangeHost = {
 async function shareHomeOnThisMac(purpose: HomeSharingPurpose, asked: boolean): Promise<HomeSharingResult> {
   const home = serverAddress();
   if (!home || !isLoopbackAddress(home)) return { kind: 'problem', problem: 'Regular Staff does not run on this Mac.' };
+  const moved = await movedServer(home);
+  if (moved) return moved.movedTo ? { kind: 'moved', address: moved.movedTo } : { kind: 'problem', problem: moved.problem };
   const result = await shareHome(macSharingSteps(home, purpose, (origin) => moveToSharedAddress(origin, serverChangeHost)), asked);
   if (result.kind === 'shared') sharingPurpose = null;
   return result;

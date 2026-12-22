@@ -13,10 +13,13 @@ import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts
  * `panels://recovery` alone.
  */
 
-/** `canContinueSharing`: a home on this Mac whose sharing through Tailscale did not finish. */
+/**
+ * `canContinueSharing`: a home on this Mac whose sharing through Tailscale did not finish.
+ * `movedTo`: the server left this address, and it answers at this one.
+ */
 export type ServerAddressResult =
   | { ok: true; address: string }
-  | { ok: false; problem: string; canContinueSharing?: true };
+  | { ok: false; problem: string; canContinueSharing?: true; movedTo?: string };
 
 /** A Regular Staff home on this Mac's Tailscale account: its Tailscale device name and HTTPS address. */
 export interface TailscaleHome {
@@ -34,11 +37,12 @@ export type TailscaleHomeSearch =
  * HTTPS certificates or MagicDNS yet, which `settings` turns on. A problem with `changed` came
  * after the home took its new settings: the app can no longer go back to it at its loopback
  * address, and a new run continues where this one stopped. `ask`: a stopped run never changed
- * the home, so the person decides again.
+ * the home, so the person decides again. `moved`: the server left this Mac, for `address`.
  */
 export type HomeSharingResult =
   | { kind: 'shared'; address: string }
   | { kind: 'ask' }
+  | { kind: 'moved'; address: string }
   | { kind: 'https-off'; settings: string; changed?: true }
   | { kind: 'problem'; problem: string; changed?: true };
 
@@ -53,7 +57,8 @@ export type HomeSharingStart = { purpose: HomeSharingPurpose; resuming: boolean 
 
 /**
  * Setting up Regular Staff on this Mac, as the native side reports it.
- * `found` means a server already answers on this Mac, at `address`: connect to it instead.
+ * `found` means a server already answers on this Mac, at `address`: connect to it instead. With
+ * `moved`, that server left this Mac and answers at `address`.
  * `done` means the new home answers at `address`, and the app has opened it.
  */
 export interface ThisMacSetupView {
@@ -66,6 +71,7 @@ export interface ThisMacSetupView {
   detail: string | null;
   problem: string | null;
   address: string | null;
+  moved?: true;
 }
 
 /** The desktop wire shape of server/client_versions/contracts.ts. */

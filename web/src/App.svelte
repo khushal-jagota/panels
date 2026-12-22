@@ -14,6 +14,7 @@
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
   import { shownConnection } from "./lib/connectionSign";
+  import { movedAddress, openMovedServer } from "./lib/serverMove";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
   import { workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
@@ -29,7 +30,7 @@
   import { replacingScreens, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
-  import { updateCard, updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
+  import { movedServerCard, updateCard, updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
   import { performUpdateAction, settleUpdateStarting, updateAccepted, updatePressedAt, updateStarting } from "./lib/updates/api";
   import { readUpdateSession, saveUpdateSession, startingUpdateProgress, updateCoverView } from "./lib/updates/cover";
   import type { UpdateStatus } from "./lib/updates/contracts";
@@ -243,7 +244,9 @@
     const health = navigation.state.health?.state ?? ($savedSessionOnScreen ? "saved_session" : null);
     if (state === "unreachable" || state === "offline") {
       connectionCard = updateCard(state, updates.data);
-      if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
+      const address = $movedAddress;
+      if (address && state === "unreachable") connectionCard = movedServerCard(() => openMovedServer(address));
+      else if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
       decisions.dropped($waitingDecisions);
     } else if (shellBlocked || (state && state !== "check_unavailable")) {
       connectionCard = null;

@@ -8,9 +8,11 @@ import { DEVICE_REMOVED_CODE } from './removal_check';
 const DEFAULT_LOCAL_SERVER_ADDRESS = 'http://127.0.0.1:8767';
 const CHECK_TIMEOUT_MS = 5_000;
 
-type StoredServer = { address: string };
+/** `scope`: only for a server that got a new address, the name that the screens' saved copies have. */
+type StoredServer = { address: string; scope?: string };
 
 let current: string | null = null;
+let scope: string | null = null;
 
 /** The address that the forward sends requests to, or null before the first one. */
 export function serverAddress(): string | null {
@@ -18,19 +20,33 @@ export function serverAddress(): string | null {
 }
 
 export function loadStoredServerAddress(): string | null {
-  current = readJson<StoredServer>('server.json')?.address ?? null;
+  const stored = readJson<StoredServer>('server.json');
+  current = stored?.address ?? null;
+  scope = stored?.scope ?? current;
   return current;
 }
 
-export function storeServerAddress(address: string): void {
-  writeJson('server.json', { address } satisfies StoredServer);
+/**
+ * The name under which the screens and the failure log keep what belongs to this server. It is the
+ * server's first address here, and stays when the server moves, so nothing has to be renamed.
+ */
+export function serverScope(): string | null {
+  return scope;
+}
+
+/** `sameServer`: the server only got a new address. One file holds both, so no quit can split them. */
+export function storeServerAddress(address: string, sameServer = false): void {
+  const next = sameServer && scope !== null ? scope : address;
+  writeJson('server.json', { address, ...(next !== address && { scope: next }) } satisfies StoredServer);
   current = address;
+  scope = next;
 }
 
 /** After Remove: the app returns to setup. */
 export function forgetServerAddress(): void {
   removeJson('server.json');
   current = null;
+  scope = null;
 }
 
 /** The default address setup offers after the person selects this Mac. */
@@ -66,8 +82,11 @@ function normalize(typed: string): string | null {
   }
 }
 
-/** `removed`: the owner removed this Mac there, and the server refuses its identity for good. */
-type CheckedAddress = { ok: true; address: string } | { ok: false; problem: string; removed?: true };
+/**
+ * `removed`: the owner removed this Mac there, and the server refuses its identity for good.
+ * `moved`: the checked address, whose server says that it moved.
+ */
+export type CheckedAddress = { ok: true; address: string } | { ok: false; problem: string; removed?: true; moved?: string };
 
 /** Ask the address for `/api/meta`. A Panels server answers with its release in `app_sha`. */
 async function checkServer(address: string): Promise<CheckedAddress> {
@@ -81,6 +100,8 @@ async function checkServer(address: string): Promise<CheckedAddress> {
     const body: unknown = await response.json().catch(() => null);
     if (response.status === 410 && (body as { error?: { code?: unknown } } | null)?.error?.code === DEVICE_REMOVED_CODE)
       return { ok: false, removed: true, problem: 'This Mac was removed from this Regular Staff. Connect again to add it as a new device.' };
+    if (response.status === 503 && (body as { state?: unknown } | null)?.state === 'moved')
+      return { ok: false, moved: address, problem: 'This Regular Staff moved to another address.' };
     if (!response.ok) return { ok: false, problem: `The address answered ${response.status}.` };
     if (typeof body !== 'object' || body === null || !('app_sha' in body))
       return { ok: false, problem: 'The address answered, but not as a Regular Staff server.' };

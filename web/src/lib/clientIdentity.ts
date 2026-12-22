@@ -1,4 +1,5 @@
 import { noteServerTime } from "./serverClock";
+import { noteServer } from "./serverMove";
 import { liveRequest } from "./liveRequests";
 import { is_body_read } from '../../../server/core/http/body_reads';
 import type { ClientIdentity } from '../../../server/client_versions/contracts';
@@ -94,6 +95,7 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
   });
   if (!local) return response;
   return response.then(async (answer) => {
+    noteServer(answer);
     if (await isDeviceRemoved(answer)) deviceRemoved();
     return answer;
   });

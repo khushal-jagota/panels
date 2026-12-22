@@ -1,17 +1,19 @@
 // Each change of the server that the app holds: a typed address, a new home on this Mac, a
 // shared home's new address, and another server that took over the address the app holds. The
 // main process supplies the window and its other parts.
-import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home_api';
+import { followMove, movedServer, ownerAnswer, sameServerAt, serverIdentity, sharedAddress, type ServerIdentity } from './home_api';
 import type { SharingPlan } from './home_sharing';
 import { forgetHomeSharing, rememberHomeSharing, sharingFromThisMac } from './home_sharing_mac';
-import { lastSessionIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, noteLastSessionServer, storeNextServer } from './last_session';
+import { lastSessionIdentity, lastSessionMove, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, noteLastSessionServer, storeNextServer } from './last_session';
 import { forgetDesktopIdentity } from './client_identity';
-import { checkServerAddress, isLoopbackAddress, serverAddress } from './server_address';
+import { checkServerAddress, isLoopbackAddress, serverAddress, type CheckedAddress } from './server_address';
 import type { ServerAddressResult } from './bridge';
 
 export interface ServerChangeHost {
   /** Whether sharing a home on this Mac runs now. */
   sharing(): boolean;
+  /** Whether an update of this Mac or its server runs. A new address would stop it part way. */
+  updating(): boolean;
   /** Whether the window shows the screens, not setup or an update. */
   screensOpen(): boolean;
   /** Show setup in place of the screens, which can write their data back while they are open. */
@@ -80,7 +82,7 @@ export function saidRemovedAt(address: string | null): boolean {
 }
 
 /** Check a typed address. A second try where this Mac was removed uses a new identity. */
-async function checkTypedAddress(typed: string): Promise<ServerAddressResult> {
+async function checkTypedAddress(typed: string): Promise<CheckedAddress> {
   const answered = await checkServerAddress(typed);
   const removed = !answered.ok && answered.removed === true;
   const asked = removedAt === typed;
@@ -100,7 +102,10 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
   countServerChange(1, host);
   try {
     const answered = await checkTypedAddress(typed);
-    if (!answered.ok) return answered;
+    if (!answered.ok) {
+      const moved = answered.moved ? await movedServer(answered.moved) : null;
+      return { ok: false, problem: answered.problem, ...moved };
+    }
     const found = await addressThatSaves(answered.address);
     const plan = found.ok ? undefined : found.plan;
     if (!found.ok && !(plan && continueSharing))
@@ -110,13 +115,15 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     const identity = await serverIdentity(address);
     // It answered a moment ago. Nothing says yet whether the kept session is its own.
     if (identity.kind === 'away') return { ok: false, problem: 'No Regular Staff server answered. Try again.' };
+    if (identity.kind === 'moved') return { ok: false, problem: `This Regular Staff moved to ${identity.address}. Try again.` };
     if (identity.kind === 'unknown' || identity.kind === 'update_needed') return { ok: false, problem: identity.problem };
     const previousId = lastSessionIdentity();
+    const sameServer = lastSessionIsFor(address, identity.kind === 'known' ? identity.id : null);
     if (!await changeSession(address, identity.kind === 'known' ? identity.id : null, host))
       return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
     // The plan first: without it, the app opens the screens at an address where nothing can be saved.
     if (plan) rememberHomeSharing({ ...plan, home: address, purpose: 'computer' });
-    storeNextServer(address, previousId);
+    storeNextServer(address, previousId, sameServer);
     if (!plan) forgetHomeSharing();
     if (losses === before) compared = address;
     host.changed();
@@ -128,8 +135,33 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
 export async function moveToSharedAddress(origin: string, host: ServerChangeHost): Promise<void> {
   const previousId = lastSessionIdentity();
   moveLastSession(origin);
-  storeNextServer(origin, previousId);
+  storeNextServer(origin, previousId, true);
   host.changed();
+}
+
+/**
+ * The held address says that its server moved. Go there if it is the session's own server, and
+ * keep everything, as the screens never belonged to an address. Nothing goes to the new address
+ * before it proves that. A quit between the two writes leaves the old address with a session that
+ * still names this server, so the next start follows again.
+ */
+async function goToMovedServer(from: string, moved: Extract<ServerIdentity, { kind: 'moved' }>, host: ServerChangeHost): Promise<Comparison> {
+  const id = lastSessionIdentity();
+  // A session without an identity cannot tell its own server from another one. The person decides in setup.
+  if (id === null || moved.id !== id || host.sharing() || host.updating()) return 'unknown';
+  const before = losses;
+  const place = await followMove(moved);
+  if (!place || place.move < lastSessionMove()) return 'unknown';
+  // The answer took time. The person can have chosen another server, or Remove can have erased this one.
+  if (serverAddress() !== from || changingServer() || lastSessionIdentity() !== id || host.sharing() || host.updating()) return 'away';
+  try {
+    moveLastSession(place.address, place.move);
+    storeNextServer(place.address, id, true);
+  } catch { return 'away'; }
+  forgetHomeSharing();
+  if (losses === before) compared = place.address;
+  host.changed();
+  return 'same';
 }
 
 /** The address whose server was compared with the last session, since it last failed to answer. */
@@ -194,11 +226,12 @@ async function compare(address: string, host: ServerChangeHost): Promise<Compari
   }
   if (deleted !== deletedSessions) return 'replaced';
   if (identity.kind === 'update_needed') return 'update_needed';
+  if (identity.kind === 'moved') return goToMovedServer(address, identity, host);
   // A server keeps its identity for good. Without it, this can be Tailscale or another program.
   if (identity.kind === 'unknown' || (identity.kind === 'none' && lastSessionIdentity())) return 'unknown';
   const id = identity.kind === 'known' ? identity.id : null;
   if (lastSessionIsFor(address, id)) {
-    noteLastSessionServer(address, id);
+    noteLastSessionServer(address, id, identity.kind === 'known' ? identity.move : 0);
     compared = address;
     return 'same';
   }

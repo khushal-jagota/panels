@@ -72,9 +72,12 @@ function fixture(t) {
     },
   };
   let requests = 0;
+  /** What answers at each address of this Mac. */
+  const servers = {};
   const setup = new ThisMacSetup({
     localAddress: () => 'http://127.0.0.1:45678',
-    answers: async () => false,
+    answers: async (address) => servers[address] === 'here',
+    moved: async (address) => servers[address]?.problem ? servers[address] : null,
     fetch: async (url) => {
       requests++;
       if (url.includes('releases?')) return Response.json([release]);
@@ -85,7 +88,7 @@ function fixture(t) {
     changed: () => {},
   });
   return {
-    root, setup, sha,
+    root, setup, sha, servers, folder,
     requests: () => requests,
     refuse: (text) => writeFileSync(join(folder, 'refusal'), text),
     installed: () => existsSync(join(folder, 'request.json')) ? JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8')) : null,
@@ -163,4 +166,38 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
   assert.equal((await empty.setup.start()).problem, offer.problem);
   await empty.setup.start();
   assert.equal(empty.installed().remove_unfinished, true);
+});
+
+// Risk: after a server move, setup said that the server does not answer, and never looked at the
+// folder and port where a server that came back runs.
+test('setup opens the server that is active in any folder, or offers the address of the one that moved', async (t) => {
+  const mac = fixture(t);
+  t.mock.method(os, 'homedir', () => mac.folder);
+  const agents = join(mac.folder, 'Library/LaunchAgents');
+  mkdirSync(agents, { recursive: true });
+  const install = (suffix, port) => {
+    const data = join(`${mac.root}${suffix}`, 'data');
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, 'planner.db'), '');
+    writeFileSync(join(agents, `com.panels.test.setup${suffix}.plist`), `<dict><key>EnvironmentVariables</key><dict>
+      <key>PLAN_DB_PATH</key><string>${data}/planner.db</string><key>PLAN_PORT</key>
+      <string>${port}</string></dict></dict>`);
+  };
+  install('', 45678);
+  install('-2', 45679);
+  install('-10', 45680);
+  const moved = { problem: 'This Regular Staff moved to https://new.example.', movedTo: 'https://new.example' };
+  const first = 'http://127.0.0.1:45678';
+  const start = async () => { const { phase, address, problem, moved: left } = await mac.setup.start(); return { phase, address, problem, moved: left }; };
+
+  mac.servers[first] = moved;
+  mac.servers['http://127.0.0.1:45680'] = 'here';
+  assert.deepEqual(await start(), { phase: 'found', address: 'http://127.0.0.1:45680', problem: null, moved: undefined });
+  mac.servers['http://127.0.0.1:45680'] = moved;
+  assert.deepEqual(await start(), { phase: 'found', address: 'https://new.example', problem: null, moved: true });
+  mac.servers['http://127.0.0.1:45680'] = undefined;
+  mac.servers[first] = { problem: 'It moved, but it does not answer there.' };
+  assert.deepEqual(await start(), { phase: 'failed', address: null, problem: 'It moved, but it does not answer there.', moved: undefined });
+  assert.equal(mac.requests(), 0, 'setup installs nothing next to a server that moved');
+  assert(existsSync(join(mac.root, 'data/planner.db')));
 });
