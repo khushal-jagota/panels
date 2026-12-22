@@ -108,6 +108,15 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(waiting.conversationSignal?.working, true)
     }
 
+    func testRecapWaitEndsAfterTenMinutesAndRequiresARequest() throws {
+        let content = try APIClient.decoder().decode(ManagerDocumentContent.self,
+            from: Data(#"{"recap":"","goal":"","recap_requested_at":100}"#.utf8))
+        let now = Date(timeIntervalSince1970: 699)
+        XCTAssertEqual(RecapWait.label(requestedAt: content.recapRequestedAt, now: now), "Writing a new recap")
+        XCTAssertNil(RecapWait.label(requestedAt: content.recapRequestedAt, now: now.addingTimeInterval(1)))
+        XCTAssertNil(RecapWait.label(requestedAt: nil, now: now))
+    }
+
     func testRecapRequestContractAndNonDeliveryAreNotSuccess() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [WorkerScreenMockProtocol.self]

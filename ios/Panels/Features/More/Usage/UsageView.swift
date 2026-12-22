@@ -109,7 +109,7 @@ struct UsageView: View {
         Group {
             Section {
                 Picker("Period", selection: $days) {
-                    Text("Today").tag(1); Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90)
+                    Text("24 hours").tag(1); Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90)
                 }.accessibleSegmentedPicker().disabled(refreshing)
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     let value = metric == "Cost" ? UsagePresentation.cost(selectedMetrics?.costUsd) : UsagePresentation.number(selectedMetrics?.totalTokens)
@@ -279,18 +279,18 @@ struct UsageLedgerAccount: View {
     }
 
     private func row(_ window: UsageAccounts.Window) -> some View {
-        let left = window.displayedPercentLeft
-        let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
+        let limit = UsagePresentation.limit(window, now: now)
+        let spent = !account.checking && limit.nearlySpent
         let names = VStack(alignment: .leading, spacing: 2) {
             Text(window.label).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
-            if let reset = UsagePresentation.resetsIn(window.resetsAt, now: now) {
-                Text("resets \(reset)").font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
+            if let reset = limit.fullTime {
+                Text(reset).font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
             }
         }
         // The figure takes the width its text needs, so a large text size never clips it.
         let figure = HStack(spacing: PanelsTheme.Space.md) {
-            bar(account.checking ? nil : (fraction: Double(left) / 100, spent: spent))
-            Text("\(left)% left")
+            bar(account.checking ? nil : limit.percentLeft.map { (fraction: Double($0) / 100, spent: spent) })
+            Text(limit.figure)
                 .font(rowFont.weight(.medium)).monospacedDigit()
                 .foregroundStyle(spent ? PanelsTheme.error : account.checking ? PanelsTheme.faint : PanelsTheme.text)
                 .fixedSize().frame(minWidth: 68, alignment: .trailing)
@@ -304,7 +304,8 @@ struct UsageLedgerAccount: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(window.label), \(left)% left")
+        .accessibilityLabel(window.label)
+        .accessibilityValue(limit.voiceOver)
     }
 
     /// The track, and the fill once the account has answered.

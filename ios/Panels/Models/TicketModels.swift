@@ -37,6 +37,7 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let managerTitle: String?
     let conversationId: String?
     let recap: String
+    var recapRequestedAt: Double? = nil
     let recordSha256: String
     let fieldValues: [String: String]
     let fieldSummaries: [String: FieldSummary]?

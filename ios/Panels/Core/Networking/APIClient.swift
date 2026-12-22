@@ -210,5 +210,4 @@ extension APIClient {
 }
 
 extension APIClient {
-    func executorHealth() async throws -> ExecutorHealth { try await get("/api/executor/health") }
 }

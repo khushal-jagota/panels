@@ -175,6 +175,7 @@ Keep the whole APNs payload under 4 KB. No badge is sent until the server owns a
 correct authoritative count. `server_url` must be the canonical HTTPS origin the
 app uses, without credentials, query or fragment. Supported routes:
 
+- `/#/` opens the Review summary for update failures, backup failures and stall alerts for several Tickets.
 - `/#/review` opens Review at its root; `/#/review?ticket=t_42` opens that ticket on top of Review,
   matching Review’s Open ticket; its current proposal is shown there. There is one pending proposal per ticket.
 - `/#/workspace/t_42` opens a ticket on top of Review.

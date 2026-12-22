@@ -1,8 +1,23 @@
 import SwiftUI
 import UIKit
 
+struct PendingRecap: View {
+    let requestedAt: Double?
+    var body: some View {
+        if let requestedAt, RecapWait.label(requestedAt: requestedAt, now: .now) != nil {
+            let deadline = Date(timeIntervalSince1970: requestedAt + RecapWait.limit)
+            TimelineView(.explicit([Date.now, deadline])) { tick in
+                if let label = RecapWait.label(requestedAt: requestedAt, now: tick.date) {
+                    Text(label).foregroundStyle(PanelsTheme.muted)
+                }
+            }
+        }
+    }
+}
+
 struct AgentRecap: View {
     let recap: String
+    var requestedAt: Double? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(AppStore.self) private var store
@@ -13,7 +28,7 @@ struct AgentRecap: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-            if !recap.isEmpty {
+            if recap.isEmpty { PendingRecap(requestedAt: requestedAt) } else {
                 if typeSize.isAccessibilitySize || voiceOverEnabled {
                     recapText().fixedSize(horizontal: false, vertical: true)
                 } else {

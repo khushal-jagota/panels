@@ -442,20 +442,20 @@ private struct SidebarUsageAccount: View {
     }
 
     private func limit(_ window: UsageAccounts.Window, label: String) -> some View {
-        let left = window.displayedPercentLeft
-        let reset = UsagePresentation.resetsIn(window.resetsAt, now: now)
-        let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
+        let reading = UsagePresentation.limit(window, now: now)
+        let reset = reading.time
+        let spent = !account.checking && reading.nearlySpent
         let name = Text(label).foregroundStyle(PanelsTheme.Web.secondary).lineLimit(1).fixedSize()
             .frame(minWidth: 58, alignment: .leading)
         let bar = Capsule().fill(PanelsTheme.Web.recessed).frame(height: 4)
             .overlay(alignment: .leading) {
                 GeometryReader { track in
                     Capsule().fill(spent ? PanelsTheme.Web.error : color)
-                        .frame(width: track.size.width * Double(left) / 100)
+                        .frame(width: track.size.width * Double(reading.percentLeft ?? 0) / 100)
                         .opacity(account.checking ? 0 : 1)
                 }
             }
-            .overlay { if account.checking { UsageBarSweep() } }
+            .overlay { if account.checking && reading.percentLeft != nil { UsageBarSweep() } }
             .clipShape(Capsule())
             .frame(minWidth: 24)
         let time = Text(reset ?? "—")
@@ -478,7 +478,7 @@ private struct SidebarUsageAccount: View {
         .frame(minHeight: 24)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.label)
-        .accessibilityValue(reset.map { "\(left)% left, resets in \($0)" } ?? "\(left)% left")
+        .accessibilityValue(reading.voiceOver)
     }
 }
 
