@@ -27,7 +27,6 @@ import {
 import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import type {
@@ -1083,9 +1082,12 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       }
       if (v.server_machine === (v.name != null))
         return fail_validation(inv, 'Give a machine name or --server-machine, not both');
-      const grant = v.server_machine
-        ? await send(inv, 'POST', `/api/machines/${quote(HOME_MACHINE_ID)}/credential`)
-        : await send(inv, 'POST', '/api/machines', { json_body: { name: v.name } });
+      let grant;
+      if (v.server_machine) {
+        const { machines } = await send(inv, 'GET', '/api/machines');
+        const home = machines.find((machine: { is_home: boolean }) => machine.is_home);
+        grant = await send(inv, 'POST', `/api/machines/${quote(home.machine_id)}/credential`);
+      } else grant = await send(inv, 'POST', '/api/machines', { json_body: { name: v.name } });
       const credential = grant.credential;
       let command: string;
       try {

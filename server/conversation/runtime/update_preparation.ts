@@ -1,5 +1,4 @@
 /** What an owner update interrupts. */
-import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { state_holds_work_in_flight } from './state.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
@@ -18,8 +17,11 @@ export function update_interrupted_work(
     ...new Set(
       working
         .filter(
-          ([identity]) =>
-            affected === null || affected.has(metadata.get(identity)?.[1] ?? HOME_MACHINE_ID),
+          // Work that no record places on a machine counts as interrupted.
+          ([identity]) => {
+            const machine_id = metadata.get(identity)?.[1];
+            return affected === null || machine_id === undefined || affected.has(machine_id);
+          },
         )
         .map(
           ([identity, state]) =>

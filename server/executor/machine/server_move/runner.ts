@@ -24,11 +24,9 @@ import type {
   ServerMovePackage,
   ServerMovePlatform,
   ServerMoveRemoveRequest,
+  ServerMoveReportReply,
 } from '../../../server_move/contracts.ts';
-import {
-  SERVER_MOVE_DEFAULT_SERVICE,
-  SERVER_MOVE_PAUSE_LIMIT_SECONDS,
-} from '../../../server_move/contracts.ts';
+import { SERVER_MOVE_PAUSE_LIMIT_SECONDS } from '../../../server_move/contracts.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
 import type { MachineServerRecord } from '../../../server_link/contracts.ts';
 import { parse_server_location } from '../../../server_link/logic.ts';
@@ -37,6 +35,7 @@ import type { ServerMoveNotice } from '../../wire.generated.ts';
 import type { FilesService } from '../files.ts';
 import type { HttpSessions } from '../transport/sessions.ts';
 import { TRANSFER_CHUNK_BYTES } from '../configuration.ts';
+import type { ServerFolders } from '../configuration.ts';
 import { failure_detail } from '../failure_detail.ts';
 import { atomic_record, read_record } from '../runtime/records.ts';
 import {
@@ -58,9 +57,16 @@ import {
   package_problem,
   parse_install_result,
   parse_instruction,
-  server_install_root,
   valid_move_id,
 } from './logic.ts';
+import {
+  old_server_command,
+  place_for_server,
+  point_command_at,
+  require_free_port,
+} from './old_servers.ts';
+import { old_command_note } from '../../../server_move/logic/run.ts';
+import type { ServerPlace } from './old_servers.ts';
 import { SERVER_FILE_SHA256_HEADER, ServerMoveRequests } from './requests.ts';
 
 export interface ServerMoveRunnerOptions {
@@ -71,6 +77,8 @@ export interface ServerMoveRunnerOptions {
   readonly platform: ServerMovePlatform;
   /** The account home, for the platform default installation root. */
   readonly home: string;
+  /** The server folders that this machine works in, when it was installed with its server. */
+  readonly saved_folders: ServerFolders | null;
   readonly files: Pick<
     FilesService,
     | 'open_transfer'
@@ -153,6 +161,8 @@ export class MachineServerMove {
   private readonly cancellation = new AbortController();
   /** Moves this process started. A notice starts each one at most once. */
   private readonly started_runs = new Set<string>();
+  /** Why a run failed, while the old server has not taken the report. Each notice sends it again. */
+  private readonly unreported = new Map<string, string>();
   private task: Promise<void> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   /** Move folders may remain from a restart or a failed cleanup. */
@@ -183,9 +193,16 @@ export class MachineServerMove {
     if (this.recovery_needed) work = () => this.recover();
     else if (notice !== null && valid_move_id(notice.move_id)) {
       const move_id = notice.move_id;
-      if (this.started_runs.has(move_id)) return;
-      this.started_runs.add(move_id);
-      work = () => this.run(move_id);
+      const reason = this.unreported.get(move_id);
+      if (reason !== undefined)
+        work = async () => {
+          await this.report_failure(move_id, reason);
+        };
+      else if (this.started_runs.has(move_id)) return;
+      else {
+        this.started_runs.add(move_id);
+        work = () => this.run(move_id);
+      }
     } else return;
     const task = work()
       .catch((error: unknown) => {
@@ -229,13 +246,17 @@ export class MachineServerMove {
   }
   /**
    * The run's instruction once its package is ready, or null when the run is not active. A server
-   * that is already installed ends the run here, before either machine downloads the package.
+   * that is already installed or a busy port ends the run here, before either machine downloads
+   * the package.
    */
   private async wait_for_package(
     requests: ServerMoveRequests,
     move_id: string,
-    root: string,
-  ): Promise<ServerMoveInstruction | null> {
+  ): Promise<{
+    readonly instruction: ServerMoveInstruction;
+    readonly place: ServerPlace;
+  } | null> {
+    let place: ServerPlace | undefined;
     for (;;) {
       const instruction = await requests.instruction();
       if (
@@ -244,8 +265,11 @@ export class MachineServerMove {
         !['preparing', 'copying'].includes(instruction.phase)
       )
         return null;
-      await this.require_no_server(root);
-      if (instruction.package !== null) return instruction;
+      if (place === undefined) {
+        place = await place_for_server(this.place_options(instruction.server_id));
+        await require_free_port(instruction.port);
+      }
+      if (instruction.package !== null) return { instruction, place };
       await sleep(SERVER_MOVE_INSTRUCTION_POLL_SECONDS * 1000, undefined, { signal: this.signal });
     }
   }
@@ -356,6 +380,10 @@ export class MachineServerMove {
     }
     return { missed, manifest: staged_list };
   }
+  private place_options(server_id: string) {
+    const { platform, home, saved_folders } = this.options;
+    return { platform, home, saved_folders, server_id };
+  }
   private async require_no_server(root: string): Promise<void> {
     if (await exists(root))
       throw new ServerMoveFailure(`A server is already installed at ${root}.`);
@@ -393,12 +421,13 @@ export class MachineServerMove {
       commit_refused = false;
     try {
       record = await this.with_requests(this.options.server_session(), async (old) => {
-        const root = server_install_root(this.options.platform, this.options.home);
-        const instruction = await this.wait_for_package(old, move_id, root);
-        if (instruction === null) {
+        const ready = await this.wait_for_package(old, move_id);
+        if (ready === null) {
           log(`Server move ${move_id}: the old server has no active run for it.`);
           return undefined;
         }
+        const { instruction, place } = ready;
+        const { root, service } = place;
         const server_package = instruction.package!;
         const problem = package_problem(server_package, this.options.platform);
         if (problem !== null) throw new ServerMoveFailure(problem);
@@ -425,6 +454,7 @@ export class MachineServerMove {
         const listed = await old.files(move_id);
         const { missed } = await this.stage(old, move_id, data, listed.manifest, false);
         await this.require_install_root(root);
+        await require_free_port(instruction.port);
         log(
           `Server move ${move_id}: copied ${Object.keys(listed.manifest).length - missed} files while the server runs; asking it to pause.`,
         );
@@ -436,7 +466,7 @@ export class MachineServerMove {
         await this.require_no_server(root);
         current = {
           ...current,
-          installation: { root, service: SERVER_MOVE_DEFAULT_SERVICE, executor_link: null },
+          installation: { root, service, executor_link: null },
         };
         record = current;
         await this.save(work, current);
@@ -444,7 +474,7 @@ export class MachineServerMove {
           payload,
           install_request(
             current,
-            { root, archive, data_directory: data },
+            { root, service, archive, data_directory: data },
             this.options.machine_id,
           ),
           this.signal,
@@ -489,19 +519,37 @@ export class MachineServerMove {
       const reason = failure_reason(error);
       log(`Server move ${move_id} failed: ${reason}`);
       if (record !== undefined) await this.fail(work, record, reason);
-      else
-        await this.with_requests(this.options.server_session(), (old) =>
-          old.report(move_id, { state: 'failed', reason }),
-        ).catch((report: unknown) =>
-          log(
-            `Server move ${move_id}: the failure report did not arrive: ${failure_detail(report)}`,
-          ),
-        );
+      else await this.report_failure(move_id, reason);
       return;
     } finally {
       this.recovery_needed = true;
     }
     if (record !== undefined) await this.switch(work, record);
+  }
+  private send_failure(move_id: string, reason: string): Promise<ServerMoveReportReply> {
+    return this.with_requests(this.options.server_session(), (old) =>
+      old.report(move_id, { state: 'failed', reason }),
+    );
+  }
+  /**
+   * Before `checked`, a lost report leaves the run active on the old server, which goes on with
+   * its notices. The next notice sends the report again. A 404 says that the run ended already.
+   */
+  private async report_failure(move_id: string, reason: string): Promise<boolean> {
+    try {
+      const { commit } = await this.send_failure(move_id, reason);
+      this.unreported.delete(move_id);
+      return commit;
+    } catch (error) {
+      if (this.signal.aborted) throw error;
+      if (error instanceof ExecutorHttpError && error.status === 404)
+        this.unreported.delete(move_id);
+      else this.unreported.set(move_id, reason);
+      this.options.log(
+        `Server move ${move_id}: the failure report did not arrive: ${failure_detail(error)}`,
+      );
+      return false;
+    }
   }
   /**
    * Tell the old server, then remove what this run made. An old server already past the point
@@ -509,20 +557,11 @@ export class MachineServerMove {
    */
   private async fail(work: string, record: ServerMoveRunRecord, reason: string): Promise<void> {
     const move_id = record.instruction.move_id;
-    let commit = false;
-    try {
-      commit = (
-        await this.with_requests(this.options.server_session(), (old) =>
-          old.report(move_id, { state: 'failed', reason }),
-        )
-      ).commit;
-    } catch (error) {
-      // After `checked` an unanswered report proves nothing. The folder stays for recovery.
-      if (this.signal.aborted || record.checked_at_ms !== null) throw error;
-      this.options.log(
-        `Server move ${move_id}: the failure report did not arrive: ${failure_detail(error)}`,
-      );
-    }
+    // After `checked` an unanswered report proves nothing. The folder stays for recovery.
+    const commit =
+      record.checked_at_ms === null
+        ? await this.report_failure(move_id, reason)
+        : (await this.send_failure(move_id, reason)).commit;
     if (commit) return this.commit_and_switch(work, record);
     await this.remove(work, record);
   }
@@ -580,12 +619,25 @@ export class MachineServerMove {
     const link = installation?.executor_link;
     if (!link) throw new ServerMoveFailure('The committed move has no new server link.');
     const next = instruction.move_number + 1;
+    // Nothing about the command can stop the switch.
+    const command = await old_server_command(
+      this.place_options(instruction.server_id),
+      installation.root,
+    ).catch((error: unknown) => {
+      this.options.log(
+        `Server move ${instruction.move_id}: the panels command could not be read: ${failure_detail(error)}`,
+      );
+      return null;
+    });
+    const old_command = command?.ours === false ? command.path : null;
+    if (old_command !== null)
+      this.options.log(`Server move ${instruction.move_id}: ${old_command_note(old_command)}`);
     await this.with_requests(this.options.session(link), async (held) => {
       const location = parse_server_location(await held.location());
       if (location.server_id !== instruction.server_id || location.state !== 'active')
         throw new ServerMoveFailure('The new server answers for another server.');
       if (location.move_number === instruction.move_number) {
-        const reply = await held.commit(instruction.move_id);
+        const reply = await held.commit(instruction.move_id, old_command);
         if (reply.server_id !== instruction.server_id || reply.move_number !== next)
           throw new ServerMoveFailure('The new server did not take the next move number.');
       } else if (location.move_number !== next)
@@ -595,6 +647,12 @@ export class MachineServerMove {
     if (saved.server_url !== link || saved.highest_move_number !== next)
       throw new ServerMoveFailure('This machine did not switch to the new server.');
     this.options.log(`Server move ${instruction.move_id}: this machine now uses the new server.`);
+    if (command?.ours)
+      await point_command_at(command, installation.root).catch((error: unknown) =>
+        this.options.log(
+          `Server move ${instruction.move_id}: ${old_command_note(command.path)} ${failure_detail(error)}`,
+        ),
+      );
     // The old address, without the new identity: the old server refuses a newer move number.
     await this.with_requests(this.options.session(record.old_address), (old) =>
       old.switched(instruction.move_id),

@@ -42,6 +42,8 @@ export interface ServerMoveView {
   readonly phase: ServerMovePhase;
   /** A plain sentence for the owner when phase is failed, otherwise null. */
   readonly failure: string | null;
+  /** One plain sentence about something that the person must still do, otherwise null. */
+  readonly note: string | null;
   readonly started_at_ms: number;
   readonly updated_at_ms: number;
 }
@@ -140,7 +142,10 @@ export interface ServerMoveProbeJob {
 export interface ServerMoveProbeAnswer {
   readonly answered: true;
 }
-/** `POST /api/executor/server-move/held/commit` with `{ move_id }`. */
+/**
+ * `POST /api/executor/server-move/held/commit` with `{ move_id, old_command }`. `old_command` is the
+ * path of a `panels` command that goes on to open the old server, or null.
+ */
 export interface ServerMoveCommitReply {
   readonly server_id: string;
   readonly move_number: number;

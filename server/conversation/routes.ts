@@ -123,7 +123,7 @@ function start_request(raw: unknown): ConversationStartRequest {
         : new ConversationRoleMaterials({ role_text, identity_environment_variables: identity }),
     workspace_folder,
     access: access as ConversationAccess | null,
-    ...(machine_id === null ? {} : { machine_id }),
+    machine_id,
   });
   try {
     resolve_conversation_start_request(request);
@@ -413,7 +413,8 @@ export function createConversationRoutes(
     });
     app.post('/conversations', async (request, reply) => {
       const start = start_request(request.body);
-      runtime.record.database.read((sql) => read_machine(sql, start.machine_id));
+      const { machine_id } = start;
+      if (machine_id !== null) runtime.record.database.read((sql) => read_machine(sql, machine_id));
       try {
         await runtime.core.start_conversation(start);
       } catch (error) {
