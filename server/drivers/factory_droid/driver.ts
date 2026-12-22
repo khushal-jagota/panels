@@ -7,6 +7,7 @@ export const factory_droid_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('factory_droid'),
   client: {
     label: 'Factory Droid',
+    account_name: 'Factory',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#ef732b',
   },
