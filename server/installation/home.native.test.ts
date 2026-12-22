@@ -451,6 +451,10 @@ test.skipIf(!admitted)(
                   births,
                   record,
                 });
+                // The updates replaced the home job and returned an equal one. The stop below
+                // still compares its content with the plan.
+                retained.delete(plan!.files[0]!.path);
+                await capture();
                 await expect(lstat(incompatible_node_log)).rejects.toMatchObject({
                   code: 'ENOENT',
                 });
