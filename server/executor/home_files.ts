@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { access, constants, lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { path_is_within } from '../core/path_containment.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { resolve_path_sync } from '../core/path_resolution.ts';
@@ -26,7 +27,11 @@ import type {
   WireValue,
 } from './contracts.ts';
 import type { SqliteCommandMailbox } from './home_mailbox.ts';
-import { FILE_CHUNK_BYTES, FILE_TRANSFER_STALL_SECONDS } from './configuration.ts';
+import {
+  FILE_CHUNK_BYTES,
+  FILE_TRANSFER_STALL_SECONDS,
+  READ_AGAIN_SECONDS,
+} from './configuration.ts';
 import {
   FileCleanupError,
   assert_file_support,
@@ -74,9 +79,19 @@ function missing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 type UnsentReason = UnsentTicketFile['reason'];
-/** The home's own rights or disk stop it. Another try gives the same answer. */
+/** The home's own rights or disk stop it. */
 function unreadable(error: unknown): boolean {
   return ['EACCES', 'EPERM', 'EIO'].some((code) => has_code(error, code));
+}
+/** A disk can fail for a moment. A second failure counts. */
+async function read_twice<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!has_code(error, 'EIO')) throw error;
+    await sleep(READ_AGAIN_SECONDS * 1000);
+    return read();
+  }
 }
 function unsent_reason(error: unknown): UnsentReason | null {
   if (unreadable(error)) return 'unreadable';
@@ -430,9 +445,9 @@ export class HomeFiles {
       if (relative_path === CHECKOUT_RECORD) continue;
       const path = join(root, relative_path);
       try {
-        const info = await lstat(path);
+        const info = await read_twice(() => lstat(path));
         if (info.isDirectory())
-          for (const name of (await readdir(path)).sort().reverse())
+          for (const name of (await read_twice(() => readdir(path))).sort().reverse())
             waiting.push(`${relative_path}/${name}`);
         else yield { relative_path, path, reason: info.isFile() ? null : 'not_a_file' };
       } catch (error) {
@@ -459,7 +474,9 @@ export class HomeFiles {
       let version: readonly [string, number];
       try {
         version = await this.retain(
-          with_regular_descriptor(path, (served) => this.hasher.digest(served.fd)),
+          read_twice(() =>
+            with_regular_descriptor(path, (served) => this.hasher.digest(served.fd)),
+          ),
         );
       } catch (error) {
         check(signal);
@@ -681,6 +698,12 @@ export class HomeFiles {
           }
         }
       }
+      // The person whose move waits reads this reason.
+      if (errors.length === 1 && ['ENOSPC', 'EDQUOT'].some((code) => has_code(errors[0], code)))
+        throw Object.assign(
+          new PlannerError('retry_later', 'The home has no free disk space for this file'),
+          { cause: errors[0] },
+        );
       if (errors.length) throw failure(errors);
       reply.resolve();
     });

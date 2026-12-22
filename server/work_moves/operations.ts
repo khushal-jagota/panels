@@ -87,6 +87,7 @@ export function interrupt_operations(services: Pick<WorkMoveServices, 'database'
           moved,
           error:
             'The server stopped before the move finished. Check the current machine and conversation, then retry the move or start a new conversation there.',
+          ...(moved && item.note !== undefined ? { note: item.note } : {}),
         };
         set_phase(operation, index, 'failed', now);
       }

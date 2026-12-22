@@ -44,6 +44,8 @@ import {
 import { routes } from './routes.ts';
 import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
+import { awaited_ticket_files } from '../tickets/data/index.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -231,18 +233,28 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     published_branch: null,
     published_revision: null,
     files_refused: ['artifacts/large.bin'],
+    files_refused_count: 41,
     files_unsent: ['artifacts/private'],
+    checkout_note: 'Branch old is no longer on origin.',
   });
   const move = () => move_work(services, { owner: target, machine_id: ORIGINAL_MAC_MACHINE_ID });
   // The person and the new Worker hear the name of a file that stays behind.
-  const note = expect.stringMatching(/"artifacts\/large\.bin".*"artifacts\/private"/);
-  expect(await move()).toMatchObject({ moved: true, error: null, note });
+  const note = expect.stringMatching(
+    /no longer on origin.*"artifacts\/large\.bin" and 40 more.*"artifacts\/private"/,
+  );
+  vi.spyOn(system, 'send').mockResolvedValueOnce(
+    new PromptDeliveryRefused({ refusal_reason: 'backend_start_failed' } as never),
+  );
+  expect(await move()).toMatchObject({ moved: true, error: expect.any(String), note });
   const { conversation_id } = read(database, ticket.id);
-  const prompts = () => system.observations(conversation_id!).filter(({ text }) => text);
-  expect(prompts().map(({ text }) => text)).toEqual([note]);
+  // The note waits for the first Worker that starts, also when this start fails.
+  expect(database.read((sql) => awaited_ticket_files(sql, ticket.id))).toEqual({
+    move_note: expect.stringMatching(/no longer on origin.*and 40 more(?!.*private)/),
+  });
   // Until the files arrive, a second move to the same machine starts the same conversation again.
   registry.work_move_source.mockClear();
   const send = vi.spyOn(system, 'send');
+  send.mockClear();
   expect(await move()).toMatchObject({ moved: true, error: null });
   expect(send.mock.calls.map(([id]) => id)).toEqual([conversation_id]);
   expect(read(database, ticket.id).conversation_id).toBe(conversation_id);

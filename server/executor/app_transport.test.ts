@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { MachineServerLink } from '../server_link/machine.ts';
 import { FILE_TRANSFER_STALL_SECONDS } from './configuration.ts';
 import { write_credential } from './credential_file.ts';
+import { FileHasher } from './file_hasher.ts';
 import { FilesService } from './machine/files.ts';
 import { MachineFileTransport } from './machine/transport/files.ts';
 import { request } from 'node:http';
@@ -546,6 +547,11 @@ test('a machine reports work and saves files for its own Tickets only', async ()
           { relative_path: 'artifacts/private.txt', reason: 'unreadable' },
         ],
       });
+      // A disk can fail for a moment, so one failed read names no file.
+      vi.spyOn(FileHasher.prototype, 'digest').mockRejectedValueOnce(
+        Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }),
+      );
+      expect((await transport.list_ticket_files(own.id)).files).toEqual([file]);
       // The home hashes a very large file in silence. The list says that it still works.
       const hashed = Promise.withResolvers<void>();
       vi.spyOn(registry.get(ORIGINAL_MAC_MACHINE_ID)!, 'ticket_files').mockImplementationOnce(
@@ -579,6 +585,12 @@ test('a machine reports work and saves files for its own Tickets only', async ()
       ).rejects.toMatchObject(forbidden);
       await transport.download_ticket_file(file, target);
       expect(readFileSync(target)).toEqual(newer);
+      // The socket takes a short file at once. Only the home's answer says that it moved.
+      const moved = vi.fn();
+      await expect(
+        transport.upload_ticket_file(file, target, undefined, moved),
+      ).rejects.toMatchObject(forbidden);
+      expect(moved).not.toHaveBeenCalled();
       await transport.confirm_ticket_files(own.id);
     } finally {
       const stop = { deadline: performance.now() / 1000 + 5 };

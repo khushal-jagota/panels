@@ -1,3 +1,4 @@
+import { read_ticket_repository } from '../ticket_workspaces/repository.ts';
 import type { WorkMoveOwner, WorkMoveSource } from '../work_moves/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 /** One executor owner per destination, shared by startup adoption and new work. */
@@ -151,11 +152,17 @@ export class HomeExecutorRegistry {
     });
   }
   async work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveSource> {
+    if (owner.kind !== 'ticket')
+      return this.ask_work_move_source(machine_id, {
+        owner_kind: owner.kind,
+        owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
+      });
+    const repository = this.database.read((sql) => read_ticket_repository(sql, owner.id));
     const source = await this.ask_work_move_source(machine_id, {
-      owner_kind: owner.kind,
-      owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
+      owner_kind: 'ticket',
+      owner_id: owner.id,
+      repository,
     });
-    if (owner.kind !== 'ticket') return source;
     // This names files for a person. It never decides about the move.
     const files_unsent = await this.get(machine_id)!
       .unsent_ticket_files(owner.id)
@@ -163,7 +170,19 @@ export class HomeExecutorRegistry {
         console.warn(`Cannot check which files of ${owner.id} the home can send`, error);
         return [];
       });
-    return { ...source, files_unsent };
+    return {
+      ...source,
+      files_unsent,
+      ...(source.published_revision === null && repository.repository_url !== null
+        ? {
+            unknown_branch_start:
+              repository.published_branch ??
+              repository.starting_branch ??
+              repository.default_branch ??
+              'the default branch',
+          }
+        : {}),
+    };
   }
   private async ask_work_move_source(
     machine_id: string,
@@ -176,7 +195,8 @@ export class HomeExecutorRegistry {
       if (answer.files_sending === true && performance.now() < deadline) continue;
       if (answer.error || !answer.proof)
         throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
-      return { ...answer.proof, files_refused: answer.files_refused };
+      const { files_refused, files_refused_count, checkout_note } = answer;
+      return { ...answer.proof, files_refused, files_refused_count, checkout_note };
     }
   }
   private async ask_work_move_source_once(

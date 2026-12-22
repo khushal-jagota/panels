@@ -40,7 +40,7 @@ export function record_checkout(root: string, checkout: CheckoutHeads): void {
 
 export async function read_checkout_record(
   root: string,
-  marker: WorkspaceMarker,
+  marker: Pick<WorkspaceMarker, 'ticket_id' | 'machine_id'>,
 ): Promise<CheckoutRecord | null> {
   const path = checkout_record_path(root);
   const entry = stat_sync(path);

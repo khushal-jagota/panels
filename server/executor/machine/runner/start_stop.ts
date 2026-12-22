@@ -257,7 +257,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         delete entry.preparation;
       }
       if (ticket_id !== null && input.bring_ticket_files === true)
-        await this.bring_ticket_files(entry, ticket_id);
+        await this.bring_ticket_files(entry, ticket_id, input.move_note ?? null);
       let fresh_copy_delivered: (() => void) | undefined;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
       const overlap =
@@ -440,13 +440,17 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     }
   }
   /** Outside the workspace lock, so large files of one Ticket do not hold the other starts. */
-  private async bring_ticket_files(entry: Entry, ticket_id: string): Promise<void> {
+  private async bring_ticket_files(
+    entry: Entry,
+    ticket_id: string,
+    move_note: string | null,
+  ): Promise<void> {
     this.assert_start(entry);
     if (!this.options.bring_ticket_files)
       throw new BackendSpawnFailed("This machine cannot bring the moved Ticket's files");
     entry.preparation = new AbortController();
     try {
-      await this.options.bring_ticket_files(ticket_id, entry.preparation.signal);
+      await this.options.bring_ticket_files(ticket_id, move_note, entry.preparation.signal);
     } catch (error) {
       this.assert_start(entry);
       throw new BackendSpawnFailed(

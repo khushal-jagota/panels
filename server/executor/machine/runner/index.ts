@@ -1,4 +1,5 @@
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
+import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
 import { child_owner_start_key } from './logic/child_owner.ts';
 import type { WorkMoveSourceRequest, WorkMoveSourceResult } from '../../wire.generated.ts';
@@ -172,7 +173,12 @@ export class MachineRunner implements MachineRunnerContract {
       };
     if (request.files_only)
       return { proof: { published_branch: null, published_revision: null }, error: null };
-    const files_refused = unsent?.refused?.length ? { files_refused: [...unsent.refused] } : {};
+    const files_refused = unsent?.refused?.length
+      ? {
+          files_refused: unsent.refused.slice(0, SHOWN_NAMES),
+          files_refused_count: unsent.refused.length,
+        }
+      : {};
     return this.workspace_lock.run(async () => {
       try {
         if (
@@ -206,10 +212,18 @@ export class MachineRunner implements MachineRunnerContract {
             : request.owner_kind === 'manager'
               ? paths.manager_home(request.owner_id)
               : ticket_folder(paths.ticket_folders, request.owner_id);
-        const proof = await inspect_work_move(root, request.owner_kind === 'ticket', {
-          git_execution: this.options.workspace_git,
-        });
-        return { proof, error: null, ...files_refused };
+        const { checkout_note, ...proof } = await inspect_work_move(
+          root,
+          request.owner_kind === 'ticket',
+          { git_execution: this.options.workspace_git },
+          request.repository ?? null,
+        );
+        return {
+          proof,
+          error: null,
+          ...files_refused,
+          ...(checkout_note === undefined ? {} : { checkout_note }),
+        };
       } catch (error) {
         return { proof: null, error: error instanceof Error ? error.message : String(error) };
       }

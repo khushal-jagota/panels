@@ -12,8 +12,14 @@ export interface WorkMoveProof {
 export interface WorkMoveSource extends WorkMoveProof {
   /** The files that the home refused. They stay on the source machine. */
   files_refused?: readonly string[];
+  /** All of them, when `files_refused` holds only the first ones. */
+  files_refused_count?: number;
   /** The files that the home holds and cannot send to another machine. */
   files_unsent?: readonly string[];
+  /** The source had no checkout, and the new one is not what the source last had. */
+  checkout_note?: string;
+  /** The source had no checkout and knows no branch. This is where the new one starts. */
+  unknown_branch_start?: string;
 }
 export interface WorkMoveResult {
   owner: WorkMoveOwner;

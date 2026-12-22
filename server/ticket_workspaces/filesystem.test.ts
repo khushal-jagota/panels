@@ -1447,8 +1447,58 @@ test('a move recovers untouched and published work but refuses unpublished work'
   } finally {
     raced_git.mockRestore();
   }
+  // Cleanup took the checkout after Done, and a reopened Ticket moves. The other machine still has
+  // its own older record, and only the record of this machine knows the newest work.
+  await command(checkout, ['reset', '--hard', returning.published_revision!]);
+  writeFileSync(join(checkout, 'work.txt'), 'newest');
+  await command(checkout, ['commit', '-am', 'newest work']);
+  await command(checkout, ['push', 'origin', `HEAD:refs/heads/${current_branch}`]);
+  const newest = await command(checkout, ['rev-parse', 'HEAD']);
+  const ended = new Map([[ticket, { ticket_id: ticket, done_at: 1, deleted: false }]]);
+  for (const tickets of [dirname(source), dirname(target)])
+    await cleanup_local_workspaces(tickets, ended, 2, options);
+  expect([checkout, moved].map((path) => existsSync(path))).toEqual([false, false]);
+  const recorded = { ...repository, ...returning };
+  const cleaned = await inspect_work_move(source, true, options, recorded);
+  expect(cleaned).toEqual({ published_branch: current_branch, published_revision: newest });
+  await prepare_workspace(target, ticket, { ...repository, ...cleaned }, options);
+  expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(newest);
+  // The branch went after its merge. The next Worker starts from the starting branch, also where
+  // an older checkout of the Ticket still stands, and hears why.
+  await command(project, ['fetch', 'origin', current_branch]);
+  await command(project, [
+    'merge',
+    '--no-ff',
+    '-m',
+    'merge the Ticket',
+    '-X',
+    'theirs',
+    'FETCH_HEAD',
+  ]);
+  await command(project, ['push', 'origin', 'main']);
+  await command(project, ['push', 'origin', '--delete', current_branch]);
+  await command(project, ['push', 'origin', '--delete', 'other-published', 'published-elsewhere']);
+  const main = await command(project, ['rev-parse', 'main']);
+  const merged = await inspect_work_move(source, true, options, recorded);
+  expect(merged).toEqual({
+    published_branch: current_branch,
+    published_revision: main,
+    checkout_note: expect.stringMatching(/no longer on origin.*starts again from main/),
+  });
+  await prepare_workspace(
+    target,
+    ticket,
+    { ...repository, published_branch: merged.published_branch, published_revision: main },
+    options,
+  );
+  expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(main);
+  // A source that knows no branch stays as before.
+  expect(await inspect_work_move(folder('t_n0branch'), true, options, recorded)).toEqual({
+    published_branch: null,
+    published_revision: null,
+  });
   console.info(`Exact move recovery fixture: ${(performance.now() - case_started).toFixed(1)} ms`);
-});
+}, 15_000);
 
 // Risk: cat-file in a cold single-branch partial clone can fetch each advertised ref.
 // Existing populated clones cannot prove this network boundary. Reuse the local bare-origin

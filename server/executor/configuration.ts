@@ -22,6 +22,8 @@ export const FILE_TRANSFER_STALL_SECONDS = 60;
 /** A list of a Ticket's files says that it is alive while the home hashes a large file. The machine
  * ends a silent list after `FILE_TRANSFER_STALL_SECONDS`. */
 export const TICKET_FILE_LIST_SIGN_SECONDS = 15;
+/** Before the second try of a read that a disk failed. */
+export const READ_AGAIN_SECONDS = 1;
 /** The longest time that a move waits while the old machine still sends the Ticket's files. */
 export const WORK_MOVE_FILES_LIMIT_SECONDS = 1800;
 export const LEASE_INTERVAL_SECONDS = 10;

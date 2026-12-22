@@ -32,8 +32,8 @@ import { WAITS } from '../stalls/registry.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
-import { read_ticket, ticket_files_await_machine } from '../tickets/data/index.ts';
-import { readProject } from '../projects/data/index.ts';
+import { awaited_ticket_files } from '../tickets/data/index.ts';
+import { read_ticket_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
 import { native_message_content } from './backend_events.ts';
 import { CommandSettlementReason } from './contracts.ts';
@@ -208,36 +208,20 @@ export class MachineRuns {
     const owner = this.require_current_owner(start);
     // Only a Ticket has a workspace repository.
     if (owner.kind !== 'ticket') return null;
-    return this.database.read((sql) => {
-      const ticket = read_ticket(sql, owner.id);
-      if (ticket.project_id === null) return { repository_url: null, default_branch: null };
-      const project = readProject(sql, ticket.project_id);
-      return {
-        repository_url: project.repository_url,
-        default_branch: project.default_branch,
-        starting_branch: ticket.starting_branch,
-        ...sql.get<{ published_branch: string | null; published_revision: string | null }>(
-          'SELECT published_branch,published_revision FROM tickets WHERE id=?',
-          [ticket.id],
-        ),
-      };
-    });
+    return this.database.read((sql) => read_ticket_repository(sql, owner.id));
   };
   /** After a move, each start brings the files until the machine has them all. */
-  private must_bring_ticket_files = (start: ResolvedConversationStart): boolean => {
+  private awaited_files = (start: ResolvedConversationStart) => {
     this.admit();
     const owner = this.require_current_owner(start);
-    if (
-      owner.kind !== 'ticket' ||
-      !this.database.read((sql) => ticket_files_await_machine(sql, owner.id))
-    )
-      return false;
+    if (owner.kind !== 'ticket') return null;
+    const awaited = this.database.read((sql) => awaited_ticket_files(sql, owner.id));
     // Older machine code would start the Worker without the files.
-    if (this.presence.record()?.lease?.brings_ticket_files !== true)
+    if (awaited !== null && this.presence.record()?.lease?.brings_ticket_files !== true)
       throw new BackendSpawnFailed(
         "Update this machine, then start the Ticket again. Its machine code cannot bring the moved Ticket's files.",
       );
-    return true;
+    return awaited;
   };
   private assign_child(owner: ChildOwner, conversation_id: string): ChildReference {
     this.admit();
@@ -308,7 +292,7 @@ export class MachineRuns {
     return new MachineRemoteChild(reference, this, this.read_skill_snapshot, {
       initial_history_complete: false,
       workspace_repository_supplier: this.read_workspace_repository,
-      ticket_files_supplier: this.must_bring_ticket_files,
+      ticket_files_supplier: this.awaited_files,
       ...options,
     });
   }

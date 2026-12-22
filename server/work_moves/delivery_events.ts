@@ -46,6 +46,7 @@ export function observe_move_delivery(
       machine_id: operation.machine_id,
       moved: true,
       error,
+      ...(item.note === undefined ? {} : { note: item.note }),
     };
     set_phase(operation, index, error === null ? 'complete' : 'failed', now_ms);
     if (operation.items.every((item) => item.result !== null)) operation.finished_at_ms = now_ms;

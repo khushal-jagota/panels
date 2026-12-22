@@ -1320,6 +1320,7 @@ export function move_ticket(
     machine_id: string;
     proof: { published_branch: string | null; published_revision: string | null };
     now: number;
+    note?: string;
   },
 ): void {
   const ticket = read_ticket(tx, id);
@@ -1328,12 +1329,13 @@ export function move_ticket(
       ? ticket_published(tx, id)
       : o.proof;
   tx.run(
-    'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,files_await_machine=1,updated_at=? WHERE id=?',
+    'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,files_await_machine=1,move_note=?,updated_at=? WHERE id=?',
     [
       o.machine_id,
       ticket_locale(o.machine_id),
       published.published_branch,
       published.published_revision,
+      o.note ?? null,
       o.now,
       id,
     ],
@@ -1341,16 +1343,20 @@ export function move_ticket(
   if (ticket.step_attempt !== null)
     step_attempts.release_for_move(tx, id, ticket.step_attempt.attempt_id, o.now);
 }
-/** The Ticket moved, and its new machine does not have the home's files yet. */
-export function ticket_files_await_machine(sql: ReadSql, id: string): boolean {
+/** After a move, until the new machine has the home's files: what its Worker must hear first. */
+export function awaited_ticket_files(
+  sql: ReadSql,
+  id: string,
+): { readonly move_note: string | null } | null {
   return (
-    sql.get<{ files_await_machine: number }>('SELECT files_await_machine FROM tickets WHERE id=?', [
-      id,
-    ])?.files_await_machine === 1
+    sql.get<{ move_note: string | null }>(
+      'SELECT move_note FROM tickets WHERE id=? AND files_await_machine=1',
+      [id],
+    ) ?? null
   );
 }
 export function record_files_arrived(tx: TransactionSql, id: string, _: { now: number }): void {
-  tx.run('UPDATE tickets SET files_await_machine=0 WHERE id=?', [id]);
+  tx.run('UPDATE tickets SET files_await_machine=0,move_note=NULL WHERE id=?', [id]);
 }
 function ticket_published(
   sql: ReadSql,

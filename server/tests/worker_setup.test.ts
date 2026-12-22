@@ -204,7 +204,9 @@ test('Another machine declares its setup while its start is open, and a withdraw
       if (moved) {
         // The Ticket moved here. Older machine code would start its Worker without the files.
         database.write((tx) =>
-          tx.run('UPDATE tickets SET files_await_machine=1 WHERE id=?', [ticket.id]),
+          tx.run("UPDATE tickets SET files_await_machine=1,move_note='Look' WHERE id=?", [
+            ticket.id,
+          ]),
         );
         await expect(begin()).rejects.toThrow('Update this machine, then start the Ticket again');
         // The record keeps the newest lease, so this one needs the real clock.
@@ -216,11 +218,11 @@ test('Another machine declares its setup while its start is open, and a withdraw
       expect(
         database.read((sql) =>
           sql.get(
-            "SELECT json_extract(command_json,'$.child_command.arguments.bring_ticket_files') AS bring FROM executor_commands WHERE conversation_id=? AND operation='start'",
+            "SELECT json_extract(command_json,'$.child_command.arguments.bring_ticket_files') AS bring,json_extract(command_json,'$.child_command.arguments.move_note') AS note FROM executor_commands WHERE conversation_id=? AND operation='start'",
             [conversation_id],
           ),
         ),
-      ).toEqual({ bring: moved ? 1 : null });
+      ).toEqual({ bring: moved ? 1 : null, note: moved ? 'Look' : null });
       const reference = database.read((sql) => {
         const row = sql.get<{ command_json: string }>(
           "SELECT command_json FROM executor_commands WHERE conversation_id=? AND operation='start'",

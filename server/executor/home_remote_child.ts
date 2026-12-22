@@ -101,6 +101,10 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
   );
 }
 const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
+/** Not null when the machine must bring a moved Ticket's files before its Worker starts. */
+type TicketFilesSupplier = (
+  start: ResolvedConversationStart,
+) => { readonly move_note: string | null } | null;
 export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;
@@ -112,7 +116,7 @@ export class MachineRemoteChild implements BackendChild {
   private readonly commands: RemoteChildCommands;
   private readonly skill_snapshot_supplier: SkillSnapshotSupplier;
   private readonly workspace_repository_supplier: WorkspaceRepositorySupplier;
-  private readonly ticket_files_supplier: (start: ResolvedConversationStart) => boolean;
+  private readonly ticket_files_supplier: TicketFilesSupplier;
   private delivery_commands: WireTypes['ChildCommand'][] = [];
   private readonly initial_puts = new Set<Promise<boolean>>();
   private readonly delivery_cancellation = new AbortController();
@@ -129,8 +133,7 @@ export class MachineRemoteChild implements BackendChild {
       initial_history_complete?: boolean;
       pending_prompt?: WireTypes['ChildCommand'] | null;
       workspace_repository_supplier?: WorkspaceRepositorySupplier;
-      /** True when the machine must bring the moved Ticket's files before its Worker starts. */
-      ticket_files_supplier?: (start: ResolvedConversationStart) => boolean;
+      ticket_files_supplier?: TicketFilesSupplier;
       previous_manager_id?: string | null;
     } = {},
   ) {
@@ -141,7 +144,7 @@ export class MachineRemoteChild implements BackendChild {
     this.commands = commands;
     this.skill_snapshot_supplier = skill_snapshot_supplier;
     this.workspace_repository_supplier = options.workspace_repository_supplier ?? (() => null);
-    this.ticket_files_supplier = options.ticket_files_supplier ?? (() => false);
+    this.ticket_files_supplier = options.ticket_files_supplier ?? (() => null);
     this.event_sink = options.event_sink ?? null;
     this.initial_history_complete = options.initial_history_complete ?? true;
   }
@@ -211,7 +214,7 @@ export class MachineRemoteChild implements BackendChild {
         `Project repository configuration unavailable: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    const bring_ticket_files = this.ticket_files_supplier(start);
+    const awaited = this.ticket_files_supplier(start);
     let workspace_home_relative: string | null = null;
     if (start.workspace_path_policy === WorkspacePathPolicy.executor_default) {
       const path = pure_posix_path(start.workspace_folder);
@@ -224,7 +227,12 @@ export class MachineRemoteChild implements BackendChild {
       ...(this.previous_manager_id === null
         ? {}
         : { previous_manager_id: this.previous_manager_id }),
-      ...(bring_ticket_files ? { bring_ticket_files } : {}),
+      ...(awaited === null
+        ? {}
+        : {
+            bring_ticket_files: true,
+            ...(awaited.move_note === null ? {} : { move_note: awaited.move_note }),
+          }),
       canonical_skill_snapshot: snapshot,
       resolved_start: {
         ...start,

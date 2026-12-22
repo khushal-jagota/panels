@@ -25,6 +25,7 @@ import { ARTIFACTS_DIRECTORY, served_ticket_link } from '../../../files/logic/ti
 import { CHECKOUT_RECORD } from '../../../ticket_workspaces/filesystem/checkout_record.ts';
 import type { FileManifest, UnsentTicketFile } from '../../wire.generated.ts';
 import { TICKET_FILES_FREE_BYTES } from '../configuration.ts';
+import { name_list } from '../../../files/logic/name_list.ts';
 import { contained_path, error_code } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
 import type { MachineFileTransport } from './files.ts';
@@ -40,6 +41,8 @@ export interface TicketFileArrival {
   readonly folder: string;
   readonly files: Pick<FilesService, 'file_digest'>;
   readonly transfer: Pick<MachineFileTransport, 'list_ticket_files' | 'download_ticket_file'>;
+  /** What the home knows about the move, for the new Worker. */
+  readonly move_note: string | null;
   readonly signal: AbortSignal;
 }
 interface MissingFile {
@@ -51,7 +54,7 @@ interface MissingFile {
 const HOME_REASONS: Record<UnsentTicketFile['reason'], Omit<MissingFile, 'relative_path'>> = {
   unreadable: {
     reason: 'the home cannot read it',
-    advice: 'If the work needs it, ask the person to let the home read it, or to add a copy.',
+    advice: 'If the work needs it, ask the person to let the home read it.',
   },
   not_a_file: {
     reason: 'it is a link or a special file',
@@ -139,19 +142,26 @@ async function take_local(
   arrival: TicketFileArrival,
   manifest: FileManifest,
   target: string,
-): Promise<boolean> {
+): Promise<'taken' | 'no space' | 'absent'> {
+  const { folder } = arrival;
   try {
-    const local = contained_path(arrival.folder, manifest.relative_path);
+    const local = contained_path(folder, manifest.relative_path);
     const info = await entry(local);
-    if (!info?.isFile() || Number(info.size) !== manifest.byte_count) return false;
-    // Linux gives no second name to a file of another user.
-    await link(local, target).catch(() => copyFile(local, target, constants.COPYFILE_FICLONE));
-    if (await holds(arrival, target, manifest)) return true;
+    if (!info?.isFile() || Number(info.size) !== manifest.byte_count) return 'absent';
+    try {
+      await link(local, target);
+    } catch {
+      // Linux gives no second name to a file of another user. A copy needs its own space.
+      if ((await free_bytes(folder)) < manifest.byte_count)
+        return (await holds(arrival, local, manifest)) ? 'no space' : 'absent';
+      await copyFile(local, target, constants.COPYFILE_FICLONE);
+    }
+    if (await holds(arrival, target, manifest)) return 'taken';
   } catch {
     // The home has the file too.
   }
   await rm(target, { force: true });
-  return false;
+  return 'absent';
 }
 /**
  * Puts one checked file into the arriving folder. A string says why it can never be there.
@@ -178,11 +188,14 @@ async function place(
   if (current && (current.isDirectory() || !names.has(manifest.relative_path))) return refused;
   if (current && (await holds(arrival, target, manifest))) return null;
   await rm(target, { force: true });
-  if (!(await take_local(arrival, manifest, target))) {
+  const too_large = 'the free disk space of this machine is too small for it';
+  const local = await take_local(arrival, manifest, target);
+  // The file itself stays on this machine, in the earlier files.
+  if (local === 'no space') return too_large;
+  if (local === 'absent') {
     const free = await free_bytes(folder);
     if (free < 0) throw new Error('this machine has less than 1 GB of free disk space');
-    if (free < manifest.byte_count)
-      return `it is too large for the free disk space (${manifest.byte_count} bytes)`;
+    if (free < manifest.byte_count) return too_large;
     const part = join(folder, ARRIVING, '.part');
     await rm(part, { force: true });
     await transfer.download_ticket_file(manifest, part, signal);
@@ -240,24 +253,29 @@ async function remove_earlier_duplicates(
 }
 
 function notice(
-  { ticket_id, folder }: TicketFileArrival,
+  { ticket_id, folder, move_note }: TicketFileArrival,
   earlier: boolean,
   missing: readonly MissingFile[],
 ): string {
-  const lines: string[] = [];
+  const lines = move_note === null ? [] : [move_note];
   if (earlier)
     lines.push(
       `This Ticket ran on this machine before. Its artifacts and logs are now the home's copy. ` +
         `The earlier files of this machine that differ from it are in ${join(folder, EARLIER_FILES)}. ` +
         'They are not sent to the home. Copy a file to the artifacts folder only if the work needs it.',
     );
-  for (const { relative_path, reason, advice } of missing)
+  const by_reason = new Map<string, MissingFile[]>();
+  for (const file of missing)
+    by_reason.set(file.reason, [...(by_reason.get(file.reason) ?? []), file]);
+  for (const [reason, files] of by_reason)
     lines.push(
-      `"${relative_path}" did not come to this machine, because ${reason}. The home still has it` +
-        (relative_path.startsWith(`${ARTIFACTS_DIRECTORY}/`)
-          ? ` at ${served_ticket_link(ticket_id, relative_path.slice(ARTIFACTS_DIRECTORY.length + 1))}. `
-          : '. ') +
-        advice,
+      `Not on this machine, because ${reason}: ${name_list(files.map((file) => file.relative_path))}. ` +
+        `The home still has ${files.length === 1 ? 'it' : 'them'}. ${files[0]!.advice}`,
+    );
+  if (missing.some((file) => file.relative_path.startsWith(`${ARTIFACTS_DIRECTORY}/`)))
+    lines.push(
+      'To bring a file of artifacts/ later, run ' +
+        `\`panels file get ${served_ticket_link(ticket_id, '<path in artifacts>')}\`.`,
     );
   return lines.join('\n\n');
 }
@@ -326,15 +344,20 @@ export async function bring_ticket_files(arrival: TicketFileArrival): Promise<Fi
     }
   await remove_earlier_duplicates(arrival, held);
   const text = notice(arrival, (await entry(join(folder, EARLIER_FILES))) !== null, missing);
-  try {
-    if (text) await writeFile(join(folder, NOTICE), text);
-    else await rm(join(folder, NOTICE), { force: true });
-  } catch (error) {
-    console.warn(`The notice about the files of ${ticket_id} was not saved`, error);
-  }
+  await save_arrival_notice(folder, text || null);
   return [...held.values()];
 }
 
+/** The files are there, so a notice that cannot be saved does not stop the Worker. */
+export async function save_arrival_notice(folder: string, text: string | null): Promise<void> {
+  try {
+    if (text === null) return await rm(join(folder, NOTICE), { force: true });
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, NOTICE), text);
+  } catch (error) {
+    console.warn(`The notice about the arrival in ${folder} was not saved`, error);
+  }
+}
 /** What a new Worker must hear about the arrival, until `told` says that it did. */
 export async function read_arrival_notice(
   folder: string,

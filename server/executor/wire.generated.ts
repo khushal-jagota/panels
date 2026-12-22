@@ -495,6 +495,7 @@ export type StartRun = {
   bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   kind?: 'start';
+  move_note?: string;
   previous_manager_id?: string;
   resolved_start: ResolvedConversationStart;
   supervision_protocol?: number;
@@ -580,10 +581,13 @@ export type WorkMoveSourceRequest = {
   files_only?: boolean;
   owner_id: string;
   owner_kind: 'ticket' | 'manager' | 'chief';
+  repository?: WorkspaceRepository;
 };
 export type WorkMoveSourceResult = {
+  checkout_note?: string;
   error: string | null;
   files_refused?: string[];
+  files_refused_count?: number;
   files_sending?: boolean;
   proof: WorkMoveProof | null;
 };

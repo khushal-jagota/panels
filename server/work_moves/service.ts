@@ -1,3 +1,4 @@
+import { name_list } from '../files/logic/name_list.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { panels, workTarget } from '../core/authority/logic.ts';
 import {
@@ -21,7 +22,7 @@ import {
   machine_unavailable_reason,
 } from '../tickets/locale_configuration.ts';
 import * as conversations from '../runtime/conversation_start.ts';
-import { read_ticket, ticket_files_await_machine } from '../tickets/data/index.ts';
+import { read_ticket, awaited_ticket_files } from '../tickets/data/index.ts';
 import { read_manager } from '../managers/data.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type {
@@ -46,25 +47,23 @@ export interface WorkMoveServices {
   now: () => number;
   principal: Principal;
 }
-function files_note(source: WorkMoveSource, machine: string): string | undefined {
-  const names = (files: readonly string[]) => files.map((file) => `"${file}"`).join(', ');
+/** What the person and the new Worker must know about a move that worked. */
+function move_note(source: WorkMoveSource, machine: string): string | undefined {
   const refused = source.files_refused ?? [];
   const unsent = source.files_unsent ?? [];
-  if (!refused.length && !unsent.length) return undefined;
-  return [
-    ...(refused.length
-      ? [
-          `Not sent to the home, so only in the Ticket folder on ${machine}: ${names(refused)}. ` +
-            'If the work needs one, add a smaller copy, or a copy with a simple name, to the Ticket.',
-        ]
-      : []),
-    ...(unsent.length
-      ? [
-          `Only at the home, because it cannot send them to another machine: ${names(unsent)}. ` +
-            'If the work needs one, let the home read it, or add an ordinary copy to the Ticket.',
-        ]
-      : []),
-  ].join(' ');
+  const parts: string[] = [];
+  if (source.checkout_note !== undefined) parts.push(source.checkout_note);
+  if (refused.length)
+    parts.push(
+      `Not sent to the home, so only in the Ticket folder on ${machine}: ${name_list(refused, source.files_refused_count)}. ` +
+        'If the work needs one, add a smaller copy, or a copy with a simple name, to the Ticket.',
+    );
+  if (unsent.length)
+    parts.push(
+      `Only at the home, because it cannot send them to another machine: ${name_list(unsent)}. ` +
+        'If the work needs one, let the home read it, or add an ordinary copy to the Ticket.',
+    );
+  return parts.length ? parts.join(' ') : undefined;
 }
 export async function move_work(
   services: WorkMoveServices,
@@ -138,20 +137,38 @@ export async function move_work(
             });
           progress('verifying');
           const source = await registry.work_move_source(previous.machine_id, owner);
-          note = files_note(
-            source,
-            database.read((sql) => read_machine(sql, previous.machine_id).name),
+          const from = database.read((sql) => read_machine(sql, previous.machine_id).name);
+          note = move_note(source, from);
+          // For the Worker only. A Ticket that no machine started yet is an ordinary case.
+          const unknown =
+            source.unknown_branch_start === undefined
+              ? []
+              : [
+                  `The old machine had no checkout of this Ticket and knows no branch of it. The checkout starts from ${source.unknown_branch_start}.`,
+                ];
+          // The arrival names what the home cannot send.
+          const for_worker = move_note({ ...source, files_unsent: [] }, from);
+          const worker_note = [...(for_worker === undefined ? [] : [for_worker]), ...unknown].join(
+            ' ',
           );
           progress('recording', undefined, undefined, note);
           database.write((tx) => {
             requireAbove(tx, services.principal, workTarget(owner));
-            write_work_destination(tx, owner, previous, machine_id, source, now());
+            write_work_destination(
+              tx,
+              owner,
+              previous,
+              machine_id,
+              source,
+              now(),
+              worker_note || undefined,
+            );
             finish_recipient_lifecycle(tx, lifecycle_target, generation);
           });
         } else if (
           // An earlier move recorded this machine, but the files did not arrive. Start again.
           owner.kind !== 'ticket' ||
-          !database.read((sql) => ticket_files_await_machine(sql, owner.id))
+          database.read((sql) => awaited_ticket_files(sql, owner.id)) === null
         )
           return { owner, title, machine_id, moved: false, error: null };
         moved = true;
@@ -159,7 +176,6 @@ export async function move_work(
         const record = database.read((sql) => read_work(sql, owner).record);
         const prompt =
           'Your work moved to this machine. This is a fresh conversation. ' +
-          (note === undefined ? '' : `${note} `) +
           'Recover your context from the following canonical record and read your Panels skill layers. ' +
           (owner.kind === 'ticket'
             ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
@@ -244,6 +260,8 @@ export async function move_work(
       machine_id,
       moved,
       error: error instanceof Error ? error.message : 'The move failed.',
+      // The files stayed behind, also when the new Worker did not start.
+      ...(moved && note !== undefined ? { note } : {}),
     };
   }
 }

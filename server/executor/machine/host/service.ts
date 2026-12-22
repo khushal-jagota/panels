@@ -1,3 +1,5 @@
+import { save_arrival_notice } from '../transport/ticket_file_arrival.ts';
+import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
@@ -239,10 +241,13 @@ export class MachineHostService {
         workspace_home: expand_executor_path('~', adapters.environment),
         factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
-        bring_ticket_files: (ticket_id, signal) =>
-          this.work_folders_are_served()
-            ? this.transfer.confirm_ticket_files(ticket_id, signal)
-            : this.ticket_file_sync.bring_before_start(ticket_id, signal),
+        bring_ticket_files: async (ticket_id, move_note, signal) => {
+          if (!this.work_folders_are_served())
+            return this.ticket_file_sync.bring_before_start(ticket_id, move_note, signal);
+          const folder = ticket_folder(configuration.paths.ticket_folders, ticket_id);
+          await save_arrival_notice(folder, move_note);
+          await this.transfer.confirm_ticket_files(ticket_id, signal);
+        },
         files: this.files,
         skills: this.skills,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),

@@ -217,7 +217,7 @@
               <span class="num">{shown && (item.result || isActive) ? workMoveDuration(workMoveItemMs(item, now)) : ""}</span>
             </span>
             {#if item.result?.error}<span class="why">{item.result.moved ? "Moved, but not started. " : "Not moved. "}{item.result.error}</span>{/if}
-            {#if shown && item.note}<span class="why">{item.note}</span>{/if}
+            {#if shown && item.result?.moved && item.note}<span class="why">{item.note}</span>{/if}
           </li>
         {/each}
       </ol>
@@ -258,6 +258,7 @@
           {#if single?.result?.error}
             <p class="reason">{single.result.error}</p>
             <p class="next">{workMoveNextStep(single, single.owner.kind, source?.name ?? null)}</p>
+            {#if single.result.moved && single.note}<p class="note">{single.note}</p>{/if}
           {:else}
             <p class="next">Nothing was lost. Fix each problem, then try that move again or choose “New conversation” on it.</p>
           {/if}
@@ -343,7 +344,7 @@
   .sub { color:var(--tone-faint-words); margin-left:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); }
   .time { display:flex; gap:var(--space-3); align-items:baseline; font-variant-numeric:tabular-nums; }
   .slow { color:var(--tone-tertiary); font-size:var(--type-small); }
-  .why { grid-column:2 / 4; color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
+  .why { grid-column:2 / 4; color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); overflow-wrap:anywhere; }
   .done { color:var(--tone-secondary); }
   .active, .failed { color:var(--tone-strong); }
   .active .sub, .done .sub, .failed .sub { color:var(--tone-tertiary); }
@@ -357,7 +358,7 @@
   /* under the list: the note, then a failure's reason, in the same place. A success leaves it empty. */
   .slot { min-height:calc(var(--type-row) * 1.55); overflow:hidden; }
   .slot.two { min-height:calc(var(--type-row) * 1.55 * 2); }
-  .note, .reason, .next { font-size:var(--type-row); }
+  .note, .reason, .next { font-size:var(--type-row); overflow-wrap:anywhere; }
   .outcome { display:flex; flex-direction:column; gap:var(--space-2); animation:fadein var(--motion-enter) var(--motion-ease); }
   .reason { color:var(--tone-primary); font-weight:var(--weight-title); }
   @keyframes fadein { from { opacity:0; transform:translateY(var(--space-1)); } to { opacity:1; transform:none; } }

@@ -135,7 +135,8 @@ export class MachineFileTransport {
     manifest: FileManifest,
     source: string,
     signal?: AbortSignal,
-    /** Runs when an earlier part of the file left this machine. */
+    /** Runs when a part of a longer file left this machine. A short file fits in the socket, so
+     * only the home's answer says that it moved. */
     moved: () => void = () => {},
   ): Promise<void> {
     const count = manifest.byte_count;
@@ -147,8 +148,8 @@ export class MachineFileTransport {
       let sent = 0;
       for (;;) {
         signal?.throwIfAborted();
-        if (sent > 0) moved();
         const remaining = count - sent;
+        if (sent > 0 && remaining > 0) moved();
         const bytes = await files.read_transfer(
           file,
           remaining === 0 ? 1 : Math.min(remaining, TRANSFER_CHUNK_BYTES),

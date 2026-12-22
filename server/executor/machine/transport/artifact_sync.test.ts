@@ -32,14 +32,22 @@ import {
 } from '../configuration.ts';
 import { read_arrival_notice } from './ticket_file_arrival.ts';
 
-/** Null reads the real disk. */
-const disk = vi.hoisted((): { free: number | null } => ({ free: null }));
+/** Null uses the real disk. */
+const disk = vi.hoisted((): { free: number | null; link_refused: string | null } => ({
+  free: null,
+  link_refused: null,
+}));
 vi.mock('node:fs/promises', async (original) => {
   const real = await original<typeof import('node:fs/promises')>();
   return {
     ...real,
     statfs: async (path: string) =>
       disk.free === null ? real.statfs(path) : { bavail: disk.free, bsize: 1 },
+    link: async (from: string, to: string) => {
+      if (disk.link_refused !== null && from.endsWith(disk.link_refused))
+        throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+      return real.link(from, to);
+    },
   };
 });
 
@@ -213,7 +221,10 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
         listed('artifacts/huge.bin', sha('huge'), Number.MAX_SAFE_INTEGER),
         listed(long_name, sha('long'), 4),
       ],
-      unsent: [{ relative_path: 'artifacts/private', reason: 'unreadable' }],
+      unsent: Array.from({ length: 25 }, (_, n) => ({
+        relative_path: `artifacts/private-${n}`,
+        reason: 'unreadable' as const,
+      })),
     }),
     download_ticket_file: async (manifest: FileManifest, target: string) => {
       downloads.push(manifest.relative_path);
@@ -225,7 +236,8 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
       if (confirmed.length <= unconfirmed) throw new Error('the answer was lost');
     },
   } satisfies Partial<ArtifactSyncOptions['transfer']>);
-  const bring = () => f.sync.bring_before_start('ticket', new AbortController().signal);
+  let move_note: string | null = 'Branch old is no longer on origin.';
+  const bring = () => f.sync.bring_before_start('ticket', move_note, new AbortController().signal);
   /** Runs each pause between two tries at once. */
   const with_pauses = async (tries: () => number, count: number) => {
     for (let done = 1; done < count; done++) {
@@ -276,9 +288,14 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   expect(statSync(join(f.ticket, 'artifacts/large.bin')).nlink).toBe(1);
   const notice = (await read_arrival_notice(f.ticket))!;
   expect(notice.text).toContain(join(f.ticket, 'earlier-files'));
-  expect(notice.text).toContain('"artifacts/huge.bin" did not come to this machine, because it is');
-  expect(notice.text).toContain(`"${long_name}" did not come to this machine`);
-  expect(notice.text).toContain('"artifacts/private" did not come to this machine, because the ');
+  expect(notice.text).toContain(move_note);
+  expect(notice.text).toContain(
+    'because the free disk space of this machine is too small for it: "artifacts/huge.bin".',
+  );
+  expect(notice.text).toContain(`does not accept its name: "${long_name}"`);
+  const private_names = Array.from({ length: 20 }, (_, n) => `"artifacts/private-${n}"`).join(', ');
+  expect(notice.text).toContain(`because the home cannot read it: ${private_names} and 5 more.`);
+  expect(notice.text).toContain('`panels file get /files/tickets/ticket/artifacts/<path in ');
   // The brought files do not go back, and a file that is not here is not removed at the home.
   const removals = f.removals.length;
   f.store.note_ticket_activity('ticket');
@@ -293,13 +310,22 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
     list_ticket_files: async () => ({ files: served(), unsent: [] }),
   });
   disk.free = 0;
+  move_note = null;
   downloads = [];
   await bring();
-  disk.free = null;
   expect(downloads).toEqual([]);
   expect(own('artifacts/large.bin')).toBe('a large file that both have');
   expect(existsSync(join(f.ticket, 'earlier-files'))).toBe(false);
   expect(await read_arrival_notice(f.ticket)).toBeNull();
+  // Where a file gets no second name, a copy must fit too. The file then stays where it is kept.
+  disk.link_refused = 'large.bin';
+  await bring();
+  Object.assign(disk, { free: null, link_refused: null });
+  const [kept] = readdirSync(join(f.ticket, 'earlier-files'));
+  expect(readdirSync(join(f.ticket, 'earlier-files', kept, 'artifacts'))).toEqual(['large.bin']);
+  expect((await read_arrival_notice(f.ticket))!.text).toContain('too small for it: "artifacts/lar');
+  await bring();
+  expect(own('artifacts/large.bin')).toBe('a large file that both have');
 
   // After a server move this machine sent nothing yet. The home already has the same files. The
   // person hears the names that never go to the home, but not the record of this checkout.
@@ -445,8 +471,22 @@ test('an item is queued while an upload still runs, and a failed or refused file
   await vi.waitFor(() => expect(uploading).toBe(true));
   await vi.advanceTimersByTimeAsync(30_000);
   expect(await moving).toMatchObject({ sending: true });
+  // The same file fails again. Bytes that move no longer hide it, and the person reads why.
+  slow.reject(new Error('home is full'));
+  await vi.waitFor(() =>
+    expect(f.warnings.some((line) => line.includes('home is full'))).toBe(true),
+  );
+  f.transfer.upload_ticket_file = async (_manifest, _source, _signal, moved) => {
+    moved?.();
+    throw new Error('home is full');
+  };
+  const always_fails = f.sync.send_before_move('ticket');
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+  await vi.advanceTimersByTimeAsync(30_000);
+  const answer = await always_fails;
+  expect(answer.problem).toMatch(/could not send "artifacts\/late\.txt".*home is full/);
+  expect(answer.sending).toBeUndefined();
   f.transfer.upload_ticket_file = scripted;
-  slow.reject(new Error('home is offline'));
   // Nothing moves the timers now, so only the new request can end the pause.
   await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
   offline = false;
