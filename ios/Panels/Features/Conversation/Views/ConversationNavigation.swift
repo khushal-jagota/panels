@@ -1129,29 +1129,23 @@ struct ConversationModelSheet: View {
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(owner, machineID: model.presentedMachineId) }
     private var backends: [TicketBackend] { catalog.value?.pickerChoices() ?? [] }
     @State private var loaded = false
-    @State private var seededBackend: String?
     @State private var picks = ModelChoice()
     @State private var openingReadFailed = false
     /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
     private var error: String? { loaded && (openingReadFailed || catalog.value == nil) ? catalog.failure?.message : nil }
     private var selected: TicketBackend? { backends.first { $0.id == picks.backend } }
     private var choice: TicketBackend.Model? { selected?.choice(picks.model) }
-    private var efforts: [String] { choice?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+    private var efforts: [String] { selected?.efforts(for: picks.model) ?? [] }
     private var locked: Bool { model.conversationID != nil }
 
-    /// Fills in the current model. Later lists leave the picks alone. After a failed read, the
-    /// first good list fills in a model that the saved list did not have.
     private func seed() {
-        guard loaded, catalog.value != nil, seededBackend == nil || (picks.model.isEmpty && picks.backend == seededBackend) else { return }
+        guard loaded, catalog.value != nil else { return }
         let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
-        if locked { picks.backend = model.backendKey ?? "" }
-        else { picks.backend = backends.first { $0.id == current }?.id ?? backends.first?.id ?? "" }
-        seededBackend = picks.backend
-        let sameBackend = picks.backend == model.backendKey
-        let requested = sameBackend ? model.selectedModel : nil
-        picks.model = selected?.choice(requested ?? selected?.defaultModelId)?.id ?? ""
-        let currentEffort = sameBackend ? model.reasoningEffort : nil
-        picks.effort = currentEffort ?? (locked ? nil : selected?.defaultReasoningEffort) ?? ""
+        let card = locked ? nil : backends.first { $0.id == current } ?? backends.first
+        let backend = locked ? model.backendKey ?? "" : card?.id ?? ""
+        let sameBackend = backend == model.backendKey
+        picks.fill(from: ModelChoice(backend: backend, model: (sameBackend ? model.selectedModel : nil) ?? "",
+                                     effort: (sameBackend ? model.reasoningEffort : nil) ?? card?.defaultReasoningEffort ?? ""), in: backends)
     }
     var body: some View {
         NavigationStack {
@@ -1201,7 +1195,7 @@ struct ConversationModelSheet: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .resourceDemand(catalog)
                 .task(id: catalog.entry.server + catalog.key) {
-                    loaded = false; seededBackend = nil
+                    loaded = false; picks = ModelChoice()
                     let catalog = catalog
                     await catalog.refresh()
                     guard !Task.isCancelled else { return }
@@ -1209,11 +1203,12 @@ struct ConversationModelSheet: View {
                     loaded = true
                     seed()
                 }
-                .onChange(of: catalog.value == nil) { _, _ in seed() }
+                .onChange(of: catalog.entry.publication) { _, _ in seed() }
                 .onChange(of: catalog.failure == nil) { _, recovered in
-                    if recovered, openingReadFailed { openingReadFailed = false; seed() }
+                    if recovered { openingReadFailed = false }
                 }
-                .onChange(of: picks.model) { _, _ in if !picks.effort.isEmpty && !efforts.contains(picks.effort) { picks.effort = "" } }
+                .onChange(of: picks.model) { _, _ in picks.dropMissingEffort(in: backends) }
+                .onChange(of: efforts) { _, _ in picks.dropMissingEffort(in: backends) }
         }.presentationDragIndicator(.visible)
     }
 }

@@ -177,17 +177,22 @@ extension APIClient {
 extension APIClient {
     /// A machine's model list. A Ticket whose machine is unknown is named in the body instead.
     func modelCatalogData(ticketID: String?, query: [URLQueryItem]) async throws -> Data {
-        let path = "/api/conversation/backends"
-        guard let ticketID else { return try await responseData(path, query: query).0 }
-        struct Body: Encodable { let ticketId: String }
-        var request = try self.request(try url(path, query: query))
-        request.httpMethod = "POST"
+        var request = try self.request(try url("/api/conversation/backends", query: query))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 25
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
-        request.httpBody = try encoder.encode(Body(ticketId: ticketID))
+        if let ticketID {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(["ticket_id": ticketID])
+        }
         let (data, response) = try await self.data(for: request)
-        try Self.validate(response, data: data)
+        do { try Self.validate(response, data: data) }
+        catch let error as APIError {
+            // This route says why in `detail`, for example that the machine is unavailable.
+            guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let detail = answer["detail"] as? String else { throw error }
+            throw APIError(status: error.status, message: detail)
+        }
         return data
     }
 }

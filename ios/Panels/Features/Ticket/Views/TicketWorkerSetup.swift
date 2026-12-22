@@ -10,12 +10,11 @@ struct TicketWorkerSetup: View {
     @State private var choice: ModelChoice
     @State private var action = SheetAction()
     @State private var loaded = false
-    @State private var seeded = false
     @State private var openingReadFailed = false
     /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
     private var shownError: String? { loaded && (openingReadFailed || catalog.value == nil) ? catalog.failure?.message : nil }
     private var selected: TicketBackend? { backends.first { $0.id == choice.backend } }
-    private var efforts: [String] { selected?.choice(choice.model)?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+    private var efforts: [String] { selected?.efforts(for: choice.model) ?? [] }
 
     private var canSave: Bool {
         guard let selected else { return false }
@@ -24,8 +23,7 @@ struct TicketWorkerSetup: View {
 
     init(ticket: TicketDetail, refresh: @escaping () async -> Void) {
         self.ticket = ticket; self.refresh = refresh
-        _choice = State(initialValue: ModelChoice(backend: ticket.employeeBackend, model: ticket.employeeLaunchModel ?? "",
-                                                  effort: ticket.employeeLaunchReasoningEffort ?? ""))
+        _choice = State(initialValue: Self.saved(ticket))
     }
     // An effort-only edit must preserve the original ID or inherited default.
     private var savedModel: String? {
@@ -35,14 +33,11 @@ struct TicketWorkerSetup: View {
         return choice.model
     }
 
-    /// Fills in the saved setup. Later lists leave the picks alone. After a failed read, the
-    /// first good list fills in a model that the saved list did not have.
+    private static func saved(_ ticket: TicketDetail) -> ModelChoice {
+        ModelChoice(backend: ticket.employeeBackend, model: ticket.employeeLaunchModel ?? "", effort: ticket.employeeLaunchReasoningEffort ?? "")
+    }
     private func seed() {
-        guard loaded, catalog.value != nil,
-              !seeded || (choice.model.isEmpty && choice.backend == ticket.employeeBackend) else { return }
-        seeded = true
-        choice.effort = ticket.employeeLaunchReasoningEffort ?? ""
-        choice.model = selected?.choice(ticket.employeeLaunchModel ?? selected?.defaultModelId)?.id ?? ""
+        if loaded { choice.fill(from: Self.saved(ticket), in: backends) }
     }
 
     var body: some View {
@@ -82,7 +77,7 @@ struct TicketWorkerSetup: View {
         }
             .resourceDemand(catalog)
             .task(id: catalog.entry.server + catalog.key) {
-                loaded = false; seeded = false
+                loaded = false; choice = Self.saved(ticket)
                 let catalog = catalog
                 await catalog.refresh()
                 guard !Task.isCancelled else { return }
@@ -90,10 +85,11 @@ struct TicketWorkerSetup: View {
                 loaded = true
                 seed()
             }
-            .onChange(of: catalog.value == nil) { _, _ in seed() }
+            .onChange(of: catalog.entry.publication) { _, _ in seed() }
             .onChange(of: catalog.failure == nil) { _, recovered in
-                if recovered, openingReadFailed { openingReadFailed = false; seed() }
+                if recovered { openingReadFailed = false }
             }
-            .onChange(of: choice.model) { _, _ in if !efforts.contains(choice.effort) { choice.effort = "" } }
+            .onChange(of: choice.model) { _, _ in choice.dropMissingEffort(in: backends) }
+            .onChange(of: efforts) { _, _ in choice.dropMissingEffort(in: backends) }
     }
 }

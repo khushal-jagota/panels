@@ -136,7 +136,7 @@ enum ModelResources {
         }
         guard answer?["key"] as? String == key, let body = answer?["body"],
               let epoch = answer?["epoch"] as? String, let revision = answer?["revision"] as? String else { throw URLError(.badServerResponse) }
-        return ResourceRead(data: try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), epoch: epoch, revision: revision)
+        return ResourceRead(data: try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed, .sortedKeys]), epoch: epoch, revision: revision)
     }
 }
 
@@ -190,6 +190,34 @@ struct ModelChoice: Equatable, Sendable {
     var backend = ""
     var model = ""
     var effort = ""
+    private var filled = false
+
+    init(backend: String = "", model: String = "", effort: String = "") {
+        self.backend = backend; self.model = model; self.effort = effort
+    }
+
+    /// Fills in the setup that the sheet starts from, as soon as the list has its card. Later
+    /// lists leave the picks alone, but fill in a model that no earlier list had.
+    mutating func fill(from start: ModelChoice, in cards: [TicketBackend]) {
+        guard let card = cards.first(where: { $0.id == start.backend }) else {
+            if backend.isEmpty { self = start }
+            return
+        }
+        let offered = card.choice(start.model.isEmpty ? card.defaultModelId : start.model)?.id ?? ""
+        let first = !filled && (backend.isEmpty || backend == start.backend)
+        guard first || (filled && model.isEmpty && backend == start.backend && !offered.isEmpty) else { return }
+        backend = start.backend
+        model = offered
+        if first || effort.isEmpty { effort = start.effort }
+        filled = true
+        dropMissingEffort(in: cards)
+    }
+
+    /// A level that the list does not offer is not sent. Without a card, nothing is known.
+    mutating func dropMissingEffort(in cards: [TicketBackend]) {
+        guard let card = cards.first(where: { $0.id == backend }), !card.efforts(for: model).contains(effort) else { return }
+        effort = ""
+    }
 
     mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
         guard key != backend else { return }
@@ -233,6 +261,8 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         guard let value else { return nil }
         return choices.first { $0.id == value } ?? choices.first { $0.resolvedModelId == value }
     }
+
+    func efforts(for model: String) -> [String] { choice(model)?.reasoningEffortOptions ?? reasoningEffortOptions }
 
     /// The picked row is what already runs. With no saved model, that is the backend's default,
     /// and it stays unnamed.

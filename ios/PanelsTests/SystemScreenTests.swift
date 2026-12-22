@@ -63,6 +63,46 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
     }
 
+    private func cards(_ models: String, efforts: String = #"["low","high"]"#) throws -> [TicketBackend] {
+        let json = #"{"backends":[{"backend_key":"claude","installed":true,"default_model_id":"opus","reasoning_effort_options":EFFORTS,"available_models":[MODELS]}]}"#
+            .replacingOccurrences(of: "EFFORTS", with: efforts).replacingOccurrences(of: "MODELS", with: models)
+        return try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8)).pickerChoices()
+    }
+
+    // Risk: a list that drops the picked level leaves it unselected, but Save still writes it.
+    func testAListChangeDropsAPickedLevelThatIsGone() throws {
+        let opus = #"{"model_id":"opus","enabled":true}"#
+        var picks = ModelChoice()
+        picks.fill(from: ModelChoice(backend: "claude", model: "opus", effort: "low"), in: try cards(opus))
+        picks.effort = "high"
+        picks.fill(from: ModelChoice(backend: "claude", model: "opus", effort: "low"), in: try cards(opus))
+        picks.dropMissingEffort(in: try cards(opus))
+        XCTAssertEqual(picks.effort, "high", "A list that still has the level leaves the pick alone")
+        picks.dropMissingEffort(in: [])
+        XCTAssertEqual(picks.effort, "high", "Without a card, nothing is known")
+        picks.dropMissingEffort(in: try cards(opus, efforts: #"["low"]"#))
+        XCTAssertEqual([picks.model, picks.effort], ["opus", ""])
+    }
+
+    // Risk: a machine that was away gives an empty list first. That clears the saved setup, and
+    // the real list does not bring it back.
+    func testAnEmptyListKeepsTheSavedSetupUntilTheCardArrives() throws {
+        let saved = ModelChoice(backend: "claude", model: "sonnet", effort: "high")
+        let sonnet = #"{"model_id":"sonnet","enabled":true}"#
+        for opened in [saved, ModelChoice()] { // Worker setup, then the chat sheet.
+            var picks = opened
+            picks.fill(from: saved, in: try cards(""))
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
+            picks.fill(from: saved, in: try cards(sonnet))
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
+        }
+        var late = saved
+        late.fill(from: saved, in: try cards(#"{"model_id":"opus","enabled":true}"#, efforts: "[]"))
+        XCTAssertEqual([late.model, late.effort], ["", ""], "The list has the card but not the saved model")
+        late.fill(from: saved, in: try cards(sonnet))
+        XCTAssertEqual([late.model, late.effort], ["sonnet", "high"])
+    }
+
     // New boundary: model catalogues must follow the Ticket, never the phone or VPS.
     @MainActor func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
         let config = URLSessionConfiguration.ephemeral
