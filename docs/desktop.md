@@ -65,7 +65,7 @@ The app opens with its last state. The native side remembers the screen the wind
 
 A saved copy from another build of the screens is not used, because response shapes can change. The browser version does none of this.
 
-When the person changes to a different server, nothing of the old one goes along. The app closes the screens and clears all that they store, including drafts, waiting messages and files. It also drops the native connection log and the last screen, and only then stores the new address. If the clean-up fails, the app stays with the old server. Light or Dark and the sidebar filter are in the same storage, so they return to their defaults. The Mac keeps its identity on the Devices list. Remove on the Devices list clears the same things, and also forgets the server's address and this Mac's identity.
+When the person changes to a different server, nothing of the old one goes along. The app closes the screens and clears all that they store, including drafts, waiting messages and files. It also drops the native connection log and the last screen, and only then stores the new address. The failure log of the old server goes right after that. If the clean-up fails, the app stays with the old server. Light or Dark and the sidebar filter are in the same storage, so they return to their defaults. The Mac keeps its identity on the Devices list. Remove on the Devices list clears the same things, and also forgets the server's address and this Mac's identity.
 
 ## Mac behavior
 

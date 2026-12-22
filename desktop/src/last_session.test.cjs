@@ -1,12 +1,12 @@
 // Distinct risks that no window is needed to prove: a batch of the old server's connection log
-// that is on its way during a change of server.
+// that is on its way during a change of server, and a failure log that a late write brings back.
 // Electron is a small stand-in. The two servers and the data folder are real.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { EventEmitter, once } = require('node:events');
 const { createServer } = require('node:http');
 const Module = require('node:module');
-const { mkdtempSync, readFileSync, existsSync, rmSync } = require('node:fs');
+const { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -22,10 +22,40 @@ const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
 const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
 const { keepLastSessionFor } = built('last_session.js');
-const { startPowerLog } = built('connection_log.js');
-const { storeServerAddress } = built('server_address.js');
+const { selectFailureLog, startPowerLog } = built('connection_log.js');
+const { reporter } = built('failures/report.js');
+const { forgetServerAddress, storeServerAddress } = built('server_address.js');
 
 const stored = (name) => (existsSync(join(userData, name)) ? JSON.parse(readFileSync(join(userData, name), 'utf8')) : null);
+
+const failureLogs = () => readdirSync(userData).filter((name) => name.startsWith('failures-'));
+const until = async (ready) => {
+  for (const end = performance.now() + 5_000; !ready(); ) {
+    assert.ok(performance.now() < end, 'the expected files did not appear');
+    await new Promise(setImmediate);
+  }
+};
+
+test('no failure log stays after a change of server or Remove, even if its last write is late', async () => {
+  storeServerAddress('http://127.0.0.1:1');
+  selectFailureLog();
+  reporter()('crash');
+  await until(() => failureLogs().some((name) => name.endsWith('.json')));
+  selectFailureLog();
+  assert.equal(failureLogs().length, 1, 'the same server keeps its log');
+
+  for (const leave of [() => storeServerAddress('http://127.0.0.1:2'), forgetServerAddress]) {
+    // Wait for the log to start, then leave while its next write is on the way.
+    await new Promise((done) => setTimeout(done, 50));
+    const report = reporter();
+    report('crash');
+    leave();
+    selectFailureLog();
+    report('memory');
+    await new Promise((done) => setTimeout(done, 200));
+    assert.deepEqual(failureLogs(), []);
+  }
+});
 
 test('the connection log of the old server never reaches another server', async (t) => {
   t.after(() => rmSync(userData, { recursive: true, force: true }));

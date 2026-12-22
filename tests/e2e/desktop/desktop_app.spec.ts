@@ -9,8 +9,9 @@
  * place survive a restart. Only real restarts can prove the last session: the screens'
  * storage on the app's own scheme survives them, and a server change drops it.
  */
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
@@ -116,6 +117,7 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
     const fetchFromServer = net.fetch.bind(net);
     net.fetch = (input: string | Request, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/decision-operations/')) state.sent.push(url);
       if (init?.method === 'POST' && /\/conversation\/send$/.test(url)) {
         state.sent.push(url);
         if (url.startsWith(old)) return new Promise(() => {});
@@ -125,6 +127,46 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
   }, oldServer);
 }
 const NOTHING_KEPT = { session: [], local: [], databases: [], caches: [] };
+
+/** Keep one decision in each place that holds one: waiting, refused, and its files. The refused place is
+ *  not in this build yet. Returns what each place then holds. */
+async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
+  return page.evaluate(async (id) => {
+    const identity = JSON.stringify([id, 7]);
+    const saved = JSON.stringify({ version: 1, ticketId: id, operationId: 'old-decision',
+      command: { decision: 'approve', field: 'brief', proposal_id: 7 } });
+    const places = [`panels:decision-operation:v1:${identity}`, `panels:decision-returned:v1:${identity}`];
+    for (const place of places) localStorage.setItem(place, saved);
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('panels-conversation-outgoing', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('messages');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const files = `panels.conversation.outgoing.review-draft:decision:${identity}`;
+    await new Promise<void>((resolve, reject) => {
+      const write = database.transaction('messages', 'readwrite');
+      write.objectStore('messages').put([{ kind: 'text', text: 'File of the old decision' }], files);
+      write.oncomplete = () => resolve();
+      write.onabort = () => reject(write.error);
+    });
+    const keys = await new Promise<IDBValidKey[]>((resolve) => {
+      const read = database.transaction('messages').objectStore('messages').getAllKeys();
+      read.onsuccess = () => resolve(read.result);
+    });
+    database.close();
+    return [...places.filter((place) => localStorage.getItem(place)), ...keys.map(String).filter((key) => key === files)];
+  }, ticketId);
+}
+
+/** Leave a failure log for a server, under the name that the app gives it. */
+function keepFailureLog(desktop: DesktopApp, address: string): string {
+  const id = appFile(desktop, 'client-identity.json').device_id;
+  const name = `failures-${createHash('sha256').update(JSON.stringify([address, id])).digest('hex')}.json`;
+  writeFileSync(join(desktop.userData, name), JSON.stringify({ entries: [{ cause: 'crash', count: 1, at: 1 }] }));
+  return name;
+}
+const failureLogs = (desktop: DesktopApp) => readdirSync(desktop.userData).filter((name) => name.startsWith('failures-'));
 
 function appFile(desktop: DesktopApp, name: string): any {
   const path = join(desktop.userData, name);
@@ -721,6 +763,8 @@ test('the app reopens with the last session, marks it until the server replaces 
     // The old Chief's draft and waiting message came along, so they are there to be dropped.
     await expect.poll(sessionText(page), { timeout: WAIT_MS }).toContain('Waiting for the old Chief');
     expect(await sessionText(page)()).toContain('Draft for the old Chief');
+    expect(await keepDecision(page, ticketId)).toHaveLength(3);
+    const oldFailures = keepFailureLog(third, server.base);
 
     await page.getByRole('button', { name: "Can't reach Regular Staff" }).click();
     await expect(page.getByRole('dialog')).toContainText(server.base);
@@ -757,6 +801,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect(page.locator('#address-form')).toContainText('could not clear the data', { timeout: WAIT_MS });
     expect(appFile(third, 'server.json').address).toBe(server.base);
     expect(appFile(third, 'connection-events.json')).toHaveLength(1);
+    expect(failureLogs(third)).toContain(oldFailures);
 
     const sentBefore = await sent();
     await page.click('#connect');
@@ -774,6 +819,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     expect(appFile(third, 'server.json').address).toBe(other.base);
     expect(appFile(third, 'connection-events.json')).toBeNull();
     expect(appFile(third, 'client-identity.json').device_id).toBe(identity);
+    expect(failureLogs(third)).not.toContain(oldFailures);
     expect(await pageUrl(page)).not.toContain(ticketId);
     await expect(railRow(page)).toHaveCount(0);
     expect(await savedSession(page)).not.toContain('Saved ticket');
@@ -787,6 +833,8 @@ test('the app reopens with the last session, marks it until the server replaces 
 
     // Remove on this Mac: the open page writes as it leaves, and that goes too.
     await words.fill('Draft before Remove');
+    expect(await keepDecision(page, ticketId)).toHaveLength(3);
+    keepFailureLog(third, other.base);
     await page.evaluate(() => addEventListener('pagehide', () => {
       sessionStorage.setItem('written-on-leave', 'x');
       localStorage.setItem('written-on-leave', 'x');
@@ -798,6 +846,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await page.waitForURL('panels://setup/#removed');
     await expect(page.locator('body')).toContainText('removed');
     expect(await keptByScreens(third)).toEqual(NOTHING_KEPT);
+    await expect.poll(() => failureLogs(third), { timeout: WAIT_MS }).toEqual([]);
     for (const name of ['server.json', 'last_session.json', 'connection-events.json'])
       expect(appFile(third, name), name).toBeNull();
     expect(appFile(third, 'client-identity.json')?.device_id).not.toBe(identity);
