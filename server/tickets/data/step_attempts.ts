@@ -174,11 +174,10 @@ function notes_of(sql: ReadSql, attempt_id: number): DecisionNote[] {
   return row === undefined ? [] : (JSON.parse(row.decision_notes) as DecisionNote[]);
 }
 
-/** The state of the opener's message in the recipient ledger, once the ledger holds it. */
-function opener_ledger_state(sql: ReadSql, row: AttemptRow): string | undefined {
+/** The state of the opener's message, once home has it. */
+function opener_message_state(sql: ReadSql, row: AttemptRow): string | undefined {
   return sql.get<{ state: string }>(
-    "SELECT state FROM recipient_deliveries WHERE recipient_kind='ticket' AND recipient_id=? " +
-      "AND submission_id=conversation_id||':'||?",
+    "SELECT state FROM messages WHERE recipient_kind='ticket' AND recipient_id=? AND message_id=?",
     [row.ticket_id, row.opener_message_id],
   )?.state;
 }
@@ -190,7 +189,7 @@ function opener_delivery(sql: ReadSql, row: AttemptRow): string {
   if (row.opener_message_id === null || row.opener_dispatch !== 'dispatch_started')
     return 'waiting';
   return (
-    opener_ledger_state(sql, row) ??
+    opener_message_state(sql, row) ??
     (sql.get(
       'SELECT 1 FROM ticket_conversations c JOIN conversation_events e USING(conversation_id) ' +
         "WHERE c.ticket_id=? AND e.kind='prompt' AND json_extract(e.payload,'$.sender_message_id')=?",
@@ -298,8 +297,8 @@ function notes_read(tx: TransactionSql, attempt_id: number): void {
 export function settle_notes_after_turn(tx: TransactionSql, attempt_id: number, now: number): void {
   const row = attempt_row(tx, attempt_id);
   if (row === undefined || !has_unread_notes(tx, attempt_id)) return;
-  // The turn can end just before the ledger holds the opener. Then that message is still to come.
-  const state = opener_ledger_state(tx, row);
+  // The turn can end just before home has the opener. Then that message is still to come.
+  const state = opener_message_state(tx, row);
   if (state === 'delivered') notes_read(tx, attempt_id);
   else if (state === 'uncertain' || state === 'refused' || state === 'discarded')
     open_next_attempt(tx, row.ticket_id, now);
@@ -525,6 +524,12 @@ export function settle_opener(
     return;
   }
   if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now);
+  // Somebody stopped the opener, so the step waits, as after a Stop of its turn.
+  if (outcome.kind === 'refused' && outcome.reason === 'stopped_before_delivery') {
+    set_state(tx, row, 'waiting', now);
+    touch(tx, row.ticket_id, now);
+    return;
+  }
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
     return fail(tx, row, start_failure(tx, row, outcome.reason!), now);
   // Cut-off work that the conversation will not take back needs a person, not another opener.

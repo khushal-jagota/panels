@@ -1,6 +1,5 @@
 import type { Principal } from '../core/contracts.ts';
-import type { PromptDeliveryFate, PromptDeliveryMode } from '../conversation/contracts.ts';
-import type { WireValue } from '../executor/contracts.ts';
+import type { PromptDeliveryFate } from '../conversation/contracts.ts';
 export class MessageRecordedToOwner {}
 export class MessageAcceptedForDelivery {}
 export interface MessageDeliveryResult {
@@ -28,8 +27,6 @@ export const OwnerSendRefusalReason = {
   /** The recipient's machine can never join again: it has no machine credential. */
   machine_unavailable: 'machine_unavailable',
   conversation_save_failed: 'conversation_save_failed',
-  home_restarted_before_acceptance: 'home_restarted_before_acceptance',
-  recipient_conversation_replaced: 'recipient_conversation_replaced',
 } as const;
 export type OwnerSendRefusalReason =
   (typeof OwnerSendRefusalReason)[keyof typeof OwnerSendRefusalReason];
@@ -40,26 +37,10 @@ export interface MessageAdmission {
   abort_before_dispatch(): void;
 }
 
-/** Authenticated custody that precedes recipient delivery. */
-export interface AcceptedAgentMessage {
-  readonly submission_id: string;
-  readonly machine_id: string;
-  readonly sender_id: string;
-  readonly source_conversation_id: string;
-  readonly source: Principal;
-  readonly envelope: WireValue<'QueuedEnvelope'>;
-  readonly recipient: Principal;
-  readonly mode: PromptDeliveryMode;
-  readonly message: string;
-  readonly target_conversation_id: string | null;
-  readonly recipient_order: number;
-  readonly receipt: WireValue<'AcceptanceReceipt'>;
-  readonly pending: boolean;
-}
-
 export class RecipientDeliveryStale extends Error {}
 
-export interface RecipientAttempt {
-  readonly submission_id: string;
+/** One try to give one message to an agent. */
+export interface MessageAttempt {
+  readonly message_order: number;
   readonly attempt_id: string;
 }

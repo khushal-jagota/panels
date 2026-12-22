@@ -416,6 +416,7 @@ function run(command: string, args: string[], signal: AbortSignal): Promise<void
 
 function plainProblem(error: unknown, signal: AbortSignal): string {
   if (signal.aborted) return 'Setup stopped before it finished.';
+  if (error instanceof NotGiven && error.cause !== undefined) return plainProblem(error.cause, signal);
   const message = error instanceof Error ? error.message : String(error);
   if ((error as NodeJS.ErrnoException)?.code === 'ENOSPC' || message === 'ENOSPC' || /no space left/i.test(message))
     return 'This Mac does not have enough free disk space. Free some space, then try again.';

@@ -280,6 +280,9 @@ test('preset saves keep independent model and workflow edits and reject competin
           kind,
           JSON.stringify(payload),
         ]);
+      tx.run(`INSERT INTO messages(message_id,conversation_id,recipient_kind,recipient_id,sender_kind,sender_id,
+        target,state,attempt_id,outcome) VALUES('unsure','talk','chief','chief','owner','owner','talk','delivered',
+        'first','{"fate":"started"}')`);
     });
     expect((await messages()).map((one: { state: string }) => one.state)).toEqual([
       'waiting',

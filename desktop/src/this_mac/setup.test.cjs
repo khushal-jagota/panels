@@ -83,7 +83,7 @@ function fixture(t) {
     answers: async () => false,
     fetch: async (url) => {
       requested.push(url);
-      if (answer) return answer;
+      if (answer) return typeof answer === 'function' ? answer() : answer;
       if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)]?.() ?? new Response('', { status: 404 });
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
@@ -225,4 +225,13 @@ test('setup needs no release list, and asks it only when GitHub gives nothing at
     assert.match(refused.problem, problem);
     assert(!asked().includes('api.github.com'), 'a refused file or package never leads to the list');
   }
+
+  // The network ends before GitHub answers, and in the middle of the small file.
+  const offline = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); };
+  const cutOff = () => new Response(new ReadableStream({ pull: (stream) => stream.error(new TypeError('terminated')) }));
+  mac.githubAnswers(offline);
+  assert.equal((await mac.setup.start()).problem, 'The download stopped, because this Mac is offline.');
+  let first = true;
+  mac.githubAnswers(() => { if (!first) return offline(); first = false; return cutOff(); });
+  assert.equal((await mac.setup.start()).problem, 'The download stopped, because this Mac is offline.');
 });

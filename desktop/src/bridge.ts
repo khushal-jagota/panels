@@ -1,3 +1,5 @@
+import type { ServerSetupStep } from './server_setup_lines';
+import type { ServerSetupResult, ShownServerKey } from './server_setup_results';
 import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts';
 
 /**
@@ -85,6 +87,33 @@ export interface ThisMacSetupView {
   /** The sentence that the person's own panels command stays, or null when there is none. */
   kept_command_note: string | null;
   moved?: true;
+}
+
+/** What the person gives for a server setup. An empty password means the Mac's own SSH key. */
+export interface ServerSetupStart {
+  address: string;
+  password: string;
+  /** The `key` of a `changed-key` result, after the person said that they reinstalled the server. */
+  acceptedKey?: ShownServerKey;
+}
+
+/** Setting up Regular Staff on a server, as the native side reports it. It never holds the password. */
+export interface ServerSetupView {
+  phase: 'idle' | 'running' | 'canceling' | 'ended';
+  address: string;
+  step: ServerSetupStep | null;
+  /** The page of Tailscale that the server waits for. The app opened it in the browser. */
+  page: 'sign-in' | 'https' | null;
+  /** The server asked for a page of Tailscale in this run. */
+  joinsTailscale: boolean;
+  /** With `ended`, which stays until the page puts it away. */
+  result: ServerSetupResult | null;
+}
+
+/** The homes that came after setup showed its command. `certain`: one, and it is the new one. */
+export interface NewServerSearch {
+  homes: TailscaleHome[];
+  certain: boolean;
 }
 
 /** The desktop wire shape of server/client_versions/contracts.ts. */
@@ -193,6 +222,25 @@ export interface PanelsBridge {
   offerThisMac?(): Promise<boolean>;
   /** Subscribe to each change of the setup state, and return a function that removes the listener. */
   onThisMacSetup?(listener: (view: ThisMacSetupView) => void): () => void;
+  /**
+   * Setup only: put Regular Staff on a server over SSH, or join the setup that runs. The feed
+   * shows its steps and its end. When it is done, the app opens the home. Bridge version 8.
+   */
+  setUpServer?(start: ServerSetupStart): Promise<ServerSetupView>;
+  /** Setup only: the current state of the server setup. Bridge version 8. */
+  serverSetup?(): Promise<ServerSetupView>;
+  /** Setup only: stop the setup, also on the server, or put its result away. Bridge version 8. */
+  cancelServerSetup?(): Promise<void>;
+  /** Setup only: open the page of Tailscale that the server waits for once more. Bridge version 8. */
+  openServerSetupPage?(): Promise<void>;
+  /** Setup only: each change of the server setup. Returns a function that removes the listener. */
+  onServerSetup?(listener: (view: ServerSetupView) => void): () => void;
+  /**
+   * Setup only: the line that the person runs on the server instead, or null when it cannot work
+   * now. `findNewServer` then finds the home that came after this call, without those in `notMine`. Bridge version 8.
+   */
+  serverSetupCommand?(): Promise<string | null>;
+  findNewServer?(notMine?: string[]): Promise<NewServerSearch>;
 }
 
 /** The page that every iPhone connect link opens. The same address as in web/src/lib/iphone/connectLink.ts. */
@@ -209,6 +257,9 @@ export const WINDOW_STATE_CHANNEL = 'panels:window-state';
 
 /** The channel that carries `ThisMacSetupView` from the main process to setup. */
 export const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
+
+/** The channel that carries `ServerSetupView` from the main process to setup. */
+export const SERVER_SETUP_CHANNEL = 'panels:server-setup';
 
 /** The channel that carries the native resume time to the workspace. */
 export const RESUME_CHANNEL = 'panels:resume';
