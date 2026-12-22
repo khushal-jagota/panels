@@ -58,6 +58,7 @@ struct FormattedTextEditor: UIViewRepresentable {
             view.unmarkText()
             view.textStorage.setAttributedString(document.shown())
             view.undoManager?.removeAllActions()
+            replaced = []
             view.selectedRange = .init(location: 0, length: 0)
             styleAll()
         }
@@ -68,7 +69,10 @@ struct FormattedTextEditor: UIViewRepresentable {
             switch document.willChange(range, to: text, in: view.textStorage) {
             case .allow:
                 let pieces = document.paragraphs(in: range, of: view.textStorage)
-                if pieces.count > 1 { restore(pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }) }
+                guard pieces.count > 1, range.length > 0 else { return true }
+                if text.isEmpty { join(range, pieces); return false }
+                let whole = pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }
+                replaced = replaced.suffix(20) + [(whole, view.textStorage.attributedSubstring(from: whole), document.lastBlock)]
                 return true
             case .refuse: return false
             case .leaveList: toggleList(); return false
@@ -83,6 +87,7 @@ struct FormattedTextEditor: UIViewRepresentable {
             // Text from an input method, such as Japanese, is not final before it is unmarked.
             guard view.markedTextRange == nil else { return }
             let caret = NSRange(location: view.selectedRange.location, length: 0)
+            if restoreForms(view.textStorage) { styleAll() }
             style(document.didChange(view.textStorage) + document.paragraphs(in: caret, of: view.textStorage))
             changed()
         }
@@ -103,22 +108,37 @@ struct FormattedTextEditor: UIViewRepresentable {
             showState()
         }
 
-        /// The system's undo puts back the letters of paragraphs that became one, in the form of the
-        /// first. This runs after it, in the same step, and gives each paragraph its own form again.
-        private func restore(_ range: NSRange, _ old: NSAttributedString? = nil, _ last: FormattedBlock? = nil) {
+        // MARK: Undo of paragraphs that became one
+
+        /// The system's undo gives the letters back in the form of the first paragraph. A delete
+        /// has its own step, because the system puts a held delete key into one.
+        private func join(_ range: NSRange, _ pieces: [NSRange]) {
             guard let view else { return }
-            let old = old ?? view.textStorage.attributedSubstring(from: range), last = last ?? document.lastBlock
-            view.undoManager?.registerUndo(withTarget: self) { target in
-                MainActor.assumeIsolated {
-                    target.restore(range, old, last)
-                    guard let text = target.view?.textStorage, NSMaxRange(range) <= text.length,
-                          (text.string as NSString).substring(with: range) == old.string else { return }
-                    text.replaceCharacters(in: range, with: old)
-                    target.document.lastBlock = last
-                    target.styleAll()
-                    target.changed()
-                }
+            let whole = pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }
+            view.inputDelegate?.textWillChange(view)
+            keep(whole, view.selectedRange, now: whole.length - range.length)
+            view.textStorage.replaceCharacters(in: range, with: "")
+            let touched = document.didChange(view.textStorage)
+            view.selectedRange = .init(location: range.location, length: 0)
+            view.inputDelegate?.textDidChange(view)
+            style(touched + document.paragraphs(in: view.selectedRange, of: view.textStorage))
+            changed()
+        }
+
+        /// Text over several paragraphs goes through the system, because an input method can start
+        /// there. When its undo has put the same letters back, each paragraph gets its form again.
+        private var replaced: [(range: NSRange, old: NSAttributedString, last: FormattedBlock?)] = []
+
+        private func restoreForms(_ text: NSTextStorage) -> Bool {
+            guard view?.undoManager?.isUndoing == true, let item = replaced.last(where: { item in
+                NSMaxRange(item.range) <= text.length && (text.string as NSString).substring(with: item.range) == item.old.string
+            }) else { return false }
+            text.enumerateAttributes(in: item.range) { _, range, _ in text.setAttributes([:], range: range) }
+            item.old.enumerateAttributes(in: .init(location: 0, length: item.old.length)) { attributes, range, _ in
+                text.setAttributes(attributes, range: .init(location: item.range.location + range.location, length: range.length))
             }
+            document.lastBlock = item.last
+            return true
         }
 
         // MARK: Bold and List
@@ -144,14 +164,16 @@ struct FormattedTextEditor: UIViewRepresentable {
             changed()
         }
 
-        private func keep(_ range: NSRange, _ selection: NSRange) {
+        /// `now` is the length of the range after the change.
+        private func keep(_ range: NSRange, _ selection: NSRange, now: Int? = nil) {
             guard let view else { return }
             let old = view.textStorage.attributedSubstring(from: range), last = document.lastBlock
             view.undoManager?.registerUndo(withTarget: self) { target in
                 MainActor.assumeIsolated {
                     guard let view = target.view else { return }
-                    target.keep(range, selection) // Redo.
-                    view.textStorage.replaceCharacters(in: range, with: old)
+                    let changed = NSRange(location: range.location, length: now ?? range.length)
+                    target.keep(changed, view.selectedRange, now: range.length) // Redo.
+                    view.textStorage.replaceCharacters(in: changed, with: old)
                     target.document.lastBlock = last
                     view.selectedRange = selection
                     target.styleAll()
