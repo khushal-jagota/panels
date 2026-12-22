@@ -409,8 +409,6 @@ function returnFromUpdate(updated = false): void {
 async function eraseIfRemoved(): Promise<boolean> {
   const address = serverAddress();
   if (!address || !(await homeRemovedThisMac(address))) return false;
-  // The answer is about the server that was asked. A change to another one clears the same data.
-  if (changingServer() || serverAddress() !== address) return false;
   const removedPage = `${ADDRESS_PAGE_URL}#removed`;
   countServerChange(1, serverChangeHost);
   try {
