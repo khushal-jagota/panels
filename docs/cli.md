@@ -65,6 +65,8 @@ Each result names the conversation and event sequence. For example, read sequenc
 
 `manager create` accepts `--backend`, `--model`, and `--reasoning-effort` together. Without them, the new Manager uses the current Manager defaults. The Chief can update an existing Manager with `manager configure`; model and reasoning changes apply to the next message and leave a running turn alone.
 
+A Manager or The Boss can use `schedule create` with a note or the same JSON as `ticket create`. `schedule list` shows the last result and next run. `schedule show` gives the full definition. `schedule edit` changes future runs. `schedule stop` removes the [schedule](managers.md#schedules).
+
 ## One way to pass input
 
 Text comes from stdin, from `--message TEXT`, or from `--body-file FILE`, where `-` also means stdin. The three `set`-style commands take `--value` instead of `--message`, because the text is a field value. JSON objects come from stdin or from `--input-json FILE`. `--json` only selects JSON output. More than one source, or empty text, is an error. A command that needs input never waits on a terminal: it fails and names the three ways to supply it.
@@ -100,4 +102,4 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 - Each domain's `cli/` folder holds its own group, such as `server/credentials/cli/` and `server/measures/cli/`. The routes they call are in each domain's `routes.ts`.
 - `server/skills/staleness.ts`: the skill check, which reads `create_commands`.
 
-_Last verified: 2026-12-21._
+_Last verified: 2026-12-22._

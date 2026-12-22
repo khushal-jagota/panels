@@ -293,6 +293,39 @@ export function turn_stopped(tx: TransactionSql, need_key: string): void {
   tx.run("DELETE FROM needs WHERE need_key=? AND state='stopping'", [need_key]);
 }
 
+/** Invalidate a held batch through the same pre-dispatch check as a withdrawn review. */
+export function withdraw_schedule_wake(tx: TransactionSql, id: string) {
+  const key = 'schedule_wake:' + id;
+  tx.run("DELETE FROM needs WHERE need_key=? AND state='open'", [key]);
+  tx.run(
+    "UPDATE needs SET state='stopping',need_key=need_key||':stopping:'||submission_id WHERE need_key=? AND state='in_flight'",
+    [key],
+  );
+}
+
+export function write_schedule_notice(
+  tx: TransactionSql,
+  id: string,
+  recipient: Principal,
+  summary: string,
+  now: number,
+  failed_at?: number,
+) {
+  const kind = failed_at === undefined ? 'schedule_wake' : 'schedule_failure';
+  if (kind === 'schedule_wake') withdraw_schedule_wake(tx, id);
+  insert(
+    tx,
+    {
+      need_key: kind + ':' + id + (failed_at === undefined ? '' : ':' + failed_at),
+      kind,
+      recipient,
+      ticket_id: null,
+      summary,
+    },
+    now,
+  );
+}
+
 /** A measure source failed. Its responsible Manager or the Chief hears of each episode once. */
 export function write_source_failure_notice(
   tx: TransactionSql,
@@ -485,6 +518,8 @@ const TICKET_PAUSED =
 /** Open notices the mover may offer now. Backlog pauses reviews, but not former-holder notices. */
 const OFFERABLE =
   "n.state='open' AND (n.not_before IS NULL OR n.not_before<=?) " +
+  // While a superseded wake is in delivery, keep only the latest replacement open.
+  "AND (n.kind!='schedule_wake' OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
   `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
@@ -502,6 +537,18 @@ function cutoff_filter(cutoff: number | undefined): string {
   return cutoff === undefined
     ? ''
     : ' AND EXISTS (SELECT 1 FROM tickets s WHERE s.id=n.ticket_id AND s.created_at>=?)';
+}
+
+// A restart can put the mover ahead of the clock. Never deliver yesterday's
+// wake when its replacement is already due, even in a held batch.
+function wake_expired(sql: ReadSql, row: NeedRow, now: number) {
+  return (
+    row.kind === 'schedule_wake' &&
+    !sql.get('SELECT 1 FROM manager_schedules WHERE id=? AND (next_at IS NULL OR next_at>?)', [
+      row.need_key.slice('schedule_wake:'.length),
+      now,
+    ])
+  );
 }
 
 /** The recipients with open notices, oldest first. */
@@ -550,7 +597,11 @@ export function claim_notice_submission(
     [options.now, ...(cutoff === undefined ? [] : [cutoff]), recipient.kind, recipient.id],
   );
   const current = rows.filter((row) => {
-    if (row.kind !== 'source_failure_notice' || source_notice_is_current(tx, row)) return true;
+    if (
+      !wake_expired(tx, row, options.now) &&
+      (row.kind !== 'source_failure_notice' || source_notice_is_current(tx, row))
+    )
+      return true;
     tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
     return false;
   });
@@ -658,7 +709,10 @@ export function admit_notice_submission(
   if (rows.length === 0) reasons.add('notice_needs_ended');
   for (const row of rows) {
     if (row.state === 'stopping') reasons.add('notice_occasion_ended');
-    else if (row.kind === 'source_failure_notice' && !source_notice_is_current(tx, row)) {
+    else if (wake_expired(tx, row, now)) {
+      tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
+      reasons.add('notice_occasion_ended');
+    } else if (row.kind === 'source_failure_notice' && !source_notice_is_current(tx, row)) {
       tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
       reasons.add('source_failure_changed');
     } else if (

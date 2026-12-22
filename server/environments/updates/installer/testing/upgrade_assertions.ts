@@ -393,6 +393,27 @@ const assertions: Record<string, UpgradeAssertion> = {
         : [],
     };
   },
+  ts_20270108_manager_schedules(tx) {
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'"))
+      tx.run(
+        "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,created_at,updated_at) VALUES('fern-pending','review_notice','chief','chief','Fern','in_flight','fern-offer',10,11)",
+      );
+    const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    return {
+      read: (sql) => ({
+        schedules: sql.all('SELECT id FROM manager_schedules'),
+        notices: sql.all(
+          "SELECT summary,state,submission_id FROM needs WHERE need_key='fern-pending'",
+        ),
+      }),
+      expected: {
+        schedules: [],
+        notices: present
+          ? [{ summary: 'Fern', state: 'in_flight', submission_id: 'fern-offer' }]
+          : [],
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);

@@ -1,3 +1,4 @@
+import { settle_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 /** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
@@ -262,6 +263,7 @@ export function delete_manager_rows(
       'Manager cannot be deleted while it holds a Ticket ceiling',
       { manager_id: id, held_ticket_id: held.id },
     );
+  remove_schedules(tx, id);
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
   forget_notification_subject(tx, 'manager', id);
@@ -282,6 +284,7 @@ export function set_manager_settled(
     now,
     id,
   ]);
+  if (manager.settled !== options.settled) settle_schedules(tx, id, options.settled, now);
   // The parent changes whether its current conversations need an answer, even without a new event.
   if (manager.settled !== options.settled)
     for (const ticket of tx.all<{ id: string }>(

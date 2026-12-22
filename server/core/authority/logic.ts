@@ -97,6 +97,7 @@ export function commandTarget(
   const fallback = read ? null : panels;
   const ticket = (id: string): Target => ({ kind: 'ticket', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
+  if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (read) return route.includes('/decision-operations/') ? ticket(id) : null;

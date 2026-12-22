@@ -1,0 +1,75 @@
+import { admitCommand } from '../core/authority/intake.ts';
+import type { Principal } from '../core/contracts.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { ticket_creation_options, write_create_ticket } from '../tickets/routes.ts';
+import { resolve_ticket_creation_context } from '../tickets/data/index.ts';
+import type { Json } from '../tickets/views.ts';
+import type { SavedTicket } from './contracts.ts';
+
+/** Patch the original creation input. Review choices and workflows each replace a whole plan. */
+export function ticket_input(changes: Json, prior?: SavedTicket | null) {
+  const input = { ...prior?.input };
+  if ('stage_reviewers' in changes) {
+    delete input.ceiling;
+    delete input.ceiling_holder;
+  }
+  if ('ceiling' in changes || 'ceiling_holder' in changes) delete input.stage_reviewers;
+  if ('project' in changes) delete input.project_id;
+  if ('project_id' in changes) delete input.project;
+  if ('worker_type' in changes) {
+    delete input.workflow;
+    delete input.employee_backend;
+    delete input.employee_launch_model;
+    delete input.employee_launch_reasoning_effort;
+  }
+  if ('employee_launch_model' in changes) delete input.employee_launch_reasoning_effort;
+  return { ...input, ...changes };
+}
+export function save_ticket(
+  sql: ReadSql,
+  actor: Principal,
+  changes: Json,
+  now: number,
+  prior?: SavedTicket | null,
+): SavedTicket {
+  const input = ticket_input(changes, prior);
+  admitCommand(sql, actor, 'POST', '/api/tickets', {}, input);
+  const options = ticket_creation_options(sql, input, actor, now);
+  if (!('worker_type' in changes) && !options.workflow)
+    options.saved_preset = prior?.preset ?? prior?.workflow;
+  const { context, workflow, preset, plan, m } = resolve_ticket_creation_context(sql, options);
+  if (options.workflow) {
+    const { label, guidance, stages, fields } = options.workflow;
+    input.workflow = { label, guidance, stages, fields };
+  }
+  if (input.project != null) {
+    delete input.project;
+    input.project_id = context.project_id;
+  }
+  const supervisor =
+    m === null
+      ? 'The Boss'
+      : sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [m])!.title;
+  const machine = sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [
+    context.machine_id,
+  ])!.name;
+  return {
+    input: { ...input, ...context.launch_configuration, machine_id: context.machine_id },
+    workflow,
+    preset: preset === workflow ? undefined : preset,
+    reviewers: plan,
+    supervisor,
+    machine,
+  };
+}
+
+export function create_scheduled_ticket(
+  tx: TransactionSql,
+  actor: Principal,
+  ticket: SavedTicket,
+  now: number,
+) {
+  admitCommand(tx, actor, 'POST', '/api/tickets', {}, ticket.input);
+  return write_create_ticket(tx, ticket.input, actor, now, ticket.preset ?? ticket.workflow)
+    .id as string;
+}

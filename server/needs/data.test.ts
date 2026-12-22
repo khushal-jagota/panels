@@ -31,6 +31,8 @@ import {
   read,
 } from '../tests/ticket_fixture.ts';
 import * as needs from './data.ts';
+import { save as save_schedule, schedule } from '../schedules/data.ts';
+import { run_due } from '../schedules/clock.ts';
 
 test('a backlog pauses a review notice, and a queued one is dropped until resume', () => {
   const db = fixture();
@@ -136,8 +138,28 @@ test('the mover reopens unsent notices and reaches online Managers while offline
         summary: i < starts.limit ? 'Offline' : 'Online',
         now: now - starts.limit + i,
       });
+      // At restart the mover can run before the clock replaces the online Manager's old wake.
+      if (i === starts.limit) {
+        const actor = { kind: 'manager' as const, id };
+        const name = 'Latest only';
+        const first = save_schedule(
+          tx,
+          actor,
+          name,
+          { daily: true, times: ['11:00'], zone: 'UTC', note: 'Old wake' },
+          now - 2 * 86400,
+          false,
+        ).next_at!;
+        run_due(tx, schedule(tx, actor, name).id, first);
+      }
       // A stopped process took these notices but never handed them to delivery.
-      expect(needs.claim_notice_submission(tx, { kind: 'manager', id }, { now })).not.toBeNull();
+      const claimed = needs.claim_notice_submission(
+        tx,
+        { kind: 'manager', id },
+        { now: now - 86400 },
+      );
+      expect(claimed).not.toBeNull();
+      if (i === starts.limit) expect(claimed!.message).toContain('Old wake');
     });
   }
   const system = new InMemoryConversationSystem();
@@ -159,6 +181,7 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   expect(send.mock.calls.map(([, content]) => message_content_text(content))).toEqual([
     expect.stringContaining('Online'),
   ]);
+  expect(message_content_text(send.mock.calls[0]![1])).not.toContain('Old wake');
   expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(
     starts.limit,
   );

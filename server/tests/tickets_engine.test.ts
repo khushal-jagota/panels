@@ -20,7 +20,9 @@ import {
   mid_step_memory_loss_prompt,
 } from '../runtime/logic/worker_step_prompt.ts';
 import { TicketWorkspaceResources } from '../tickets/resource_versions.ts';
-import { OWNER } from '../core/contracts.ts';
+import { save as save_schedule, schedule } from '../schedules/data.ts';
+import { run_due } from '../schedules/clock.ts';
+import { CHIEF, OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
 import {
@@ -375,14 +377,46 @@ test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
   advance(db, blockers[1]!);
   expect(start_step(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
 });
-test('a_creation_blocker_outranks_a_parked_brief', () => {
+test('a scheduled Ticket keeps the creation blocker ahead of its parked Brief', () => {
   const db = fixture(),
-    blocker = create(db),
-    t = create(db, {
-      title: 'Parked and blocked',
-      settle_kickoff: false,
-      blocked_by_ticket_ids: [blocker.id],
-    });
+    blocker = create(db);
+  const name = 'Orchard';
+  const at = db.write((tx) =>
+    save_schedule(
+      tx,
+      CHIEF,
+      name,
+      {
+        daily: true,
+        times: ['09:00'],
+        zone: 'Europe/London',
+        ticket: {
+          title: 'Parked and blocked',
+          brief: 'Pick pears.',
+          worker_type: 'coding',
+          ceiling_holder: OWNER,
+          blocked_by_ticket_ids: [blocker.id],
+        },
+      },
+      now,
+      false,
+    ),
+  ).next_at!;
+  const id = db.read((sql) => schedule(sql, CHIEF, name).id);
+  // A second pass can see the same slot before the first transaction commits.
+  for (let i = 0; i < 2; i++) db.write((tx) => run_due(tx, id, at));
+  const t = read(
+    db,
+    db.read((sql) => schedule(sql, CHIEF, name).last_ticket_id!),
+  );
+  expect(t.workflow.specialist_skill).toBe(blocker.workflow.specialist_skill);
+  expect(t.employee_launch_model).toBe(blocker.employee_launch_model);
+  expect(db.read((sql) => sql.get('SELECT COUNT(*) AS count FROM tickets'))).toEqual({ count: 2 });
+  db.write((tx) => run_due(tx, id, at + 86400));
+  expect(db.read((sql) => schedule(sql, CHIEF, name))).toMatchObject({
+    result: 'skipped',
+    last_ticket_id: t.id,
+  });
   expect(t.stage).toBe('needs_brief');
   expect(t.pending_proposal).not.toBeNull();
   expect(t.ticket_status).toBe('blocked');

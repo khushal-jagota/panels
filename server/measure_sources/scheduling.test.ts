@@ -15,7 +15,10 @@ import { create_source, set_schedule, submit_script } from './actions.ts';
 import { request_run, claim_run } from './run_actions.ts';
 import { read_run } from './data.ts';
 import { SourceDispatcher } from './dispatcher.ts';
+import { occurrences } from '../schedules/logic/timing.ts';
 import { latest_due_slot } from './logic/local_time.ts';
+import { compose_background_services } from '../lifecycle/background.ts';
+import { SourceScheduleLoop } from './schedule_loop.ts';
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 function scripted_source(database: Database, name: string, now: number) {
@@ -59,6 +62,14 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
     const saved = save('09:05');
     expect(latest_due_slot(saved.local_time!, now)?.toISOString()).toBe('2026-10-27T08:05:00.000Z');
 
+    // A Manager names its own zone. A gap advances the time, a fold uses only its first instant.
+    const rule = { zone: 'Europe/London', times: ['01:30'], repeat: { daily: true as const } };
+    for (const instant of ['2026-03-29T01:30:00Z', '2026-10-25T00:30:00Z']) {
+      const at = Date.parse(instant) / 1000;
+      expect(occurrences(rule, at - 1).next).toBe(at);
+      expect(occurrences(rule, at + 3600).latest).toBe(at);
+      expect(occurrences(rule, at).next).toBeGreaterThan(at + 3600);
+    }
     const cases = [
       ['02:30', '2026-03-29T03:30:00+02:00', '2026-03-28T01:30:00.000Z'],
       ['02:30', '2026-03-29T03:30:01+02:00', null],
@@ -221,8 +232,6 @@ test('a new dispatcher interrupts an abandoned run before it admits another exec
 
 /** Gap: the dispatcher tests do not cross production composition admission. */
 test('source clock is off by default and shares dispatcher ownership and the stop deadline', async () => {
-  const { compose_background_services } = await import('../lifecycle/background.ts');
-  const { SourceScheduleLoop } = await import('./schedule_loop.ts');
   const database = fixture();
   const context: OwnedAreaContext = {
     database,
