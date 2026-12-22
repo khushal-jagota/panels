@@ -21,7 +21,7 @@ export function snapshot(
     records: read.records.map((row) => {
       if (row.kind !== 'manager') return row;
       const manager = readable_manager(client, row.value);
-      return manager === row.value ? row : { ...row, value: manager };
+      return manager === row.value ? row : ({ ...row, value: manager } as typeof row);
     }),
   };
   return {
