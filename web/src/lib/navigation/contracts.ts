@@ -393,12 +393,6 @@ export interface ViewRequest {
   windows: Array<ViewWindowRequest>;
 }
 
-export interface ViewContentReference {
-  owner: ViewOwner;
-  version: string;
-  utf8_bytes: number;
-}
-
 export interface ViewTicketValue extends TicketPresentation {
   stage_display?: { label: string; mark: string };
   title: string;
@@ -432,7 +426,6 @@ export interface ViewTicketValue extends TicketPresentation {
   terminal: boolean;
   locale: string;
   machine_id: string;
-  recap_reference: ViewContentReference | null;
 }
 
 export interface ViewBrokenTicketValue extends TicketPresentation {
@@ -455,7 +448,6 @@ export interface ViewBrokenTicketValue extends TicketPresentation {
   updated_at: number;
   created_at: number;
   is_backlogged: boolean;
-  recap_reference: ViewContentReference | null;
 }
 
 export interface ViewManagerValue {
@@ -470,7 +462,6 @@ export interface ViewManagerValue {
   settled: boolean;
   archived_at?: number;
   conversation_id: string | null;
-  recap_reference: ViewContentReference | null;
 }
 
 export interface ViewSettledManagerValue {
@@ -655,7 +646,6 @@ export interface ReviewMessageItem {
   waiting_since: number;
   latest_sequence?: number | null;
   recap: string;
-  recap_reference: ViewContentReference | null;
 }
 
 export interface ReviewTicketItem {
@@ -677,7 +667,6 @@ export interface ReviewAskItem {
   title: string;
   waiting_since: number;
   recap: string;
-  recap_reference: ViewContentReference | null;
   pending_ask: PendingAsk | null;
 }
 
