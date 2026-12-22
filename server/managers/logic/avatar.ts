@@ -71,9 +71,9 @@ function least_used<Key extends string>(catalog: readonly Key[], uses: readonly 
 }
 
 /**
- * Paint order is shared with the web and iPhone apps; keep it in sync, including retired Violet.
+ * Paint order is shared with the web and iPhone apps; keep it in sync, including the retired colours.
  */
-export const NUMBERED_COLOURS = [
+export const AVATAR_COLOURS = [
   'colour-1',
   'colour-2',
   'colour-3',
@@ -87,23 +87,78 @@ export const NUMBERED_COLOURS = [
   'colour-11',
   'colour-12',
   'colour-13',
+  'colour-gold',
+  'colour-steel',
+  'colour-14',
+  'colour-15',
+  'colour-16',
 ] as const;
-export type ManagerColour = (typeof NUMBERED_COLOURS)[number];
-export const AVATAR_COLOURS = [...NUMBERED_COLOURS, 'colour-gold', 'colour-steel'] as const;
 export type AvatarColour = (typeof AVATAR_COLOURS)[number];
 
-/**
- * Stored rows and older clients still send colour-7 (retired Violet), which must keep mapping to
- * colour-13.
- */
+/** Retired keys that stored rows and older clients still send, and the colour each one is now. */
+const RETIRED_COLOURS: Partial<Record<AvatarColour, AvatarColour>> = {
+  'colour-7': 'colour-13',
+  'colour-9': 'colour-13',
+  'colour-10': 'colour-1',
+  'colour-11': 'colour-5',
+};
 export function current_colour(colour: AvatarColour): AvatarColour {
-  return colour === 'colour-7' ? 'colour-13' : colour;
+  return RETIRED_COLOURS[colour] ?? colour;
 }
 
-export const MANAGER_COLOURS = NUMBERED_COLOURS.filter(
-  (colour) => current_colour(colour) === colour,
-);
+/** The fourteen, in picker order. The Boss and every Manager choose from the same ones. */
+export const MANAGER_COLOURS: readonly AvatarColour[] = [
+  'colour-1',
+  'colour-14',
+  'colour-2',
+  'colour-3',
+  'colour-gold',
+  'colour-15',
+  'colour-8',
+  'colour-4',
+  'colour-5',
+  'colour-steel',
+  'colour-6',
+  'colour-16',
+  'colour-13',
+  'colour-12',
+];
+/** Picker order only. Stored keys and catalog order do not move. Six to a row. */
+export const CHARACTERS_SHOWN: readonly AvatarCharacter[] = [
+  'toadstool',
+  'daisy',
+  'ghost',
+  'headphones',
+  'kettle',
+  'racer',
+  'orbit',
+  'terminal',
+  'diver',
+  'director',
+  'press',
+  'officer',
+  'wizard',
+  'painter',
+  'jester',
+  'centurion',
+  'wings',
+  'flare',
+];
+export const EYES_SHOWN: readonly AvatarEyes[] = [
+  'deadpan',
+  'worried',
+  'skeptic',
+  'joy',
+  'hearts',
+  'pips',
+  'lizard',
+  'stern',
+  'round',
+  'spark',
+  'spiral',
+  'crosses',
+];
 
-export function next_manager_colour(used: readonly AvatarColour[]): ManagerColour {
+export function next_manager_colour(used: readonly AvatarColour[]): AvatarColour {
   return least_used(MANAGER_COLOURS, used.map(current_colour));
 }

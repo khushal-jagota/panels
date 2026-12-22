@@ -50,6 +50,7 @@ extension TicketRecapDelivery {
                 "backend_did_not_start": "the backend would not start",
                 "session_did_not_load": "the backend's session would not load",
                 "write_to_backend_failed": "the write to the backend did not succeed",
+                "attachment_not_supported": "this agent cannot read file attachments. Remove the file, then send it again",
                 "no_running_turn_to_steer_into": "there was no running turn to steer into",
                 "backend_cannot_steer": "this backend cannot take text into a running turn",
                 "running_turn_changed_before_steer": "the running turn changed before delivery",

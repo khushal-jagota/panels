@@ -90,6 +90,7 @@ export function read_question(
     return {
       kind: 'user_input',
       request_id: asked.request_id,
+      ...(asked.can_decline ? { can_decline: true } : {}),
       questions: asked.questions.map((item) => ({
         question_id: item.question_id,
         header: item.header,
@@ -100,6 +101,7 @@ export function read_question(
         })),
         multi_select: item.multi_select,
         allow_other: item.allow_other,
+        ...(item.text_only ? { text_only: true } : {}),
       })),
     };
   throw new Error('An open question has no event that asked it');

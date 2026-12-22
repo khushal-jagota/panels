@@ -56,7 +56,7 @@ export function loadFelt(character: AvatarCharacter | number): Promise<void> {
 }
 
 const STEPS = ["deep", "rest", "lit", "fill", "light"] as const;
-const ACCENTS = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, GOLD];
+const ACCENTS = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, GOLD, 2, 3, 7];
 let shades: Uint8ClampedArray | null = null;
 const palette = { ink: "", ivory: "", white: "", deep: [] as string[] };
 function sampleTokens(): void {

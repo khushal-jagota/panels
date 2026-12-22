@@ -12,7 +12,9 @@ export function decode_machine_usage(
   if (
     !is_record(value) ||
     value.backend_key !== backend_key ||
-    !['succeeded', 'unavailable', 'unauthenticated', 'failed'].includes(String(value.outcome)) ||
+    !['succeeded', 'unavailable', 'unauthenticated', 'failed', 'unsupported'].includes(
+      String(value.outcome),
+    ) ||
     (value.detail !== null && typeof value.detail !== 'string')
   )
     throw invalid();

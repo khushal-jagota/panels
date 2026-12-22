@@ -22,6 +22,7 @@ export interface StatusProbeContext {
   readonly refresh: boolean;
   readonly discover_update_advisory: boolean;
   readonly signal?: AbortSignal;
+  readonly deadline_ms?: number;
   readonly now: Date;
 }
 /** A card before the service stamps its backend key. */
