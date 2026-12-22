@@ -138,8 +138,10 @@ function setup() {
   };
 }
 
-// Risk: two machines work on one Ticket, or work that only the lost machine has is deleted.
-test('a lost machine that comes back starts nothing, changes nothing and keeps work that is not pushed', async () => {
+// Risk: a machine leaves the list with work that only it has, or two machines work on one Ticket.
+test('Remove and "gone" lose no work that is not pushed, and a lost machine that comes back starts nothing', async () => {
+  await check_work_only_here();
+  await check_remove();
   const s = setup();
   const { database, system, machine_id } = s;
   s.lease(0);
@@ -764,8 +766,8 @@ async function check_work_only_here() {
 }
 
 // Risk: Remove deletes the only copy of some work, or takes the home or a machine with open work.
-test('Remove names open work and work that only the machine has, and then takes the machine off the list', async () => {
-  await check_work_only_here();
+/** The machine answers: Remove names what stops it, and then takes the machine off the list. */
+async function check_remove() {
   const s = setup();
   const { database, machine_id } = s;
   const remove = async (id = machine_id) => (await s.removals.remove(id)).finished;
@@ -828,4 +830,4 @@ test('Remove names open work and work that only the machine has, and then takes 
   const unfinished = database.write((tx) => register_machine(tx, 'New Mac'));
   await remove(unfinished.machine_id);
   expect(s.listed()).not.toContain('New Mac');
-}, 60_000);
+}
