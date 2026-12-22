@@ -127,8 +127,10 @@ struct AppShell: View {
             }
         }
         // Owner override: a destination change selects; pushes and back navigation give a light impact.
-        .onChange(of: destination) { _, _ in Haptics.play(.selection) }
-        .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.play(.tap) } }
+        // One observer, because Settings and a notification change both at once.
+        .onChange(of: ShownPage(destination: destination, path: currentPath)) { old, new in
+            Haptics.play(old.destination != new.destination ? .selection : .tap)
+        }
         .onChange(of: store.baseURL) { _, _ in
             cardClose?.dropSwitch()
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
@@ -301,6 +303,11 @@ struct AppShell: View {
         [store.baseURL.absoluteString, String(reviewQueue.entry.publication), String(reviewQueue.isStale),
          store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
          store.connection, String(store.connectionSession)]
+    }
+
+    private struct ShownPage: Equatable {
+        let destination: AppDestination
+        let path: [AppRoute]
     }
 
     private struct WaitingInputs: Equatable {
