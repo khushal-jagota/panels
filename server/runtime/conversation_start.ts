@@ -49,6 +49,7 @@ import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
+import { new_stage_request } from './logic/worker_step_prompt.ts';
 import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { replace_manager_model } from '../managers/data.ts';
@@ -260,6 +261,7 @@ export function worker_resolve(
           skill('panels'),
           skill('panels-worker'),
           render_worker_guide(ticket.workflow, skill(ticket.workflow.specialist_skill)),
+          new_stage_request(ticket),
         ].join('\n\n');
       }) +
       (ticket.starting_branch
@@ -380,6 +382,7 @@ export async function start_ticket_conversation(
         backend: values.backend_key,
         model: actual ? actual.model : values.model,
         reasoning_effort: actual ? actual.reasoning_effort : values.reasoning_effort,
+        told: tickets.stages_for_worker(ticket.workflow),
         now: options.now,
       });
       return linked;

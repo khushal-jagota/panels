@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
-import { reconcile } from '../../../worker_supervision/inspection.ts';
+import { delete_finished_records, reconcile } from '../../../worker_supervision/inspection.ts';
 import { join } from 'node:path';
 import { MIRROR_WARMUP_SECONDS, NETWORK_MIRROR_WARMUP_SECONDS } from '../configuration.ts';
 import { warm_mirror } from '../../../ticket_workspaces/filesystem/mirror.ts';
@@ -549,7 +549,12 @@ export class MachineHostService {
           console.warn(
             `Worker cleanup remains unproven ticket=${owned.ticket_id} conversation=${owned.conversation_id} record=${owned.record_path}: ${owned.result.reason}`,
           );
-      await this.runner.refresh_worker_cleanup({ revoke_pending: true });
+      const { stopped } = await this.runner.refresh_worker_cleanup({ revoke_pending: true });
+      await delete_finished_records(join(this.configuration.paths.run, 'worker-processes'), {
+        runtime: this.worker_supervision,
+        ended: stopped,
+        now_ms: Date.now(),
+      });
       this.controller.signal.throwIfAborted();
       await this.gateway.start(this.configuration.paths.ipc_socket);
       this.controller.signal.throwIfAborted();

@@ -1,7 +1,17 @@
 /** Synthetic journals and native contracts prove custody without a service manager or cgroup host. */
-import { mkdtemp, mkdir, readFile, readdir, rm, chmod, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  chmod,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Deferred } from '../core/deferred.ts';
 import { WorkerScratch } from '../conversation/worker_scratch.ts';
@@ -10,6 +20,7 @@ import {
   WorkerSupervisor,
   WorkerSupervisionRuntime,
   cleanup_uncertainties,
+  delete_finished_records,
   inspect_record,
   repeat_open_cleanups,
   stop_record,
@@ -30,6 +41,16 @@ vi.mock('./config.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./config.ts')>()),
   NATIVE_STOP_SECONDS: 0.2,
 }));
+
+const folder = vi.hoisted(() => ({ listed: null as string[] | null }));
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    readdir: (...args: unknown[]) =>
+      folder.listed ? Promise.resolve(folder.listed) : Reflect.apply(actual.readdir, null, args),
+  };
+});
 
 const directories: string[] = [],
   runtimes: WorkerSupervisionRuntime[] = [];
@@ -211,6 +232,53 @@ test('another conversation is keyed by itself, never stops a Worker, and keeps i
     ).map((row) => row.conversation_id);
   expect(await listed('run')).not.toContain('run');
   expect(await listed('another')).toContain('run');
+});
+
+// Risk: a deleted record is the only proof that an agent ended, and its Ticket never starts again.
+test('only an old finished record with a proven stop is deleted, and a start survives a missing file', async () => {
+  const f = await setup();
+  const names = ['stopped', 'other_conversation', 'unproven', 'recent', 'running', 'killed'];
+  const path = (id: string) => join(f.root, String(names.indexOf(id)).padStart(32, '0') + '.json');
+  const source = (id: string) => ({
+    executor_incarnation: 'inc',
+    child_id: id,
+    conversation_id: id,
+  });
+  const now_ms = Date.now();
+  for (const id of names) {
+    await records.write(path(id), {
+      ...f.record,
+      state: id === 'running' ? 'running' : id === 'killed' ? 'not_proven' : 'complete',
+      ...(id === 'killed' ? { killed: true } : {}),
+      conversation_id: id,
+      source_child_id: id,
+      source_incarnation: 'inc',
+    });
+    await records.locked(path(id), f.runtime.clock() + 5, async () => {});
+    const at = now_ms / 1000 - (id === 'recent' ? 6 : 8) * 24 * 60 * 60;
+    await utimes(path(id), at, at);
+  }
+  const ended = names
+    .filter((id) => id !== 'unproven')
+    .map((id) => ({
+      ...source(id),
+      ...(id === 'other_conversation' ? { conversation_id: 'another' } : {}),
+    }));
+  expect(await delete_finished_records(f.root, { runtime: f.runtime, ended, now_ms })).toBe(1);
+  const kept = names.filter((id) => id !== 'stopped').map((id) => path(id).slice(-37, -5));
+  expect((await readdir(f.root)).sort()).toEqual(
+    kept.flatMap((name) => [`${name}.json`, `${name}.lock`]).sort(),
+  );
+
+  // Another program deletes a file after the folder was listed.
+  folder.listed = [basename(path('stopped'))];
+  try {
+    await WorkerSupervisor.create(f.environment, f.root, f.worker);
+    expect(await cleanup_uncertainties(f.root, { runtime: f.runtime })).toEqual([]);
+    expect((await reconcile(f.root, { runtime: f.runtime })).records).toEqual([]);
+  } finally {
+    folder.listed = null;
+  }
 });
 
 test('bootstrap commits cgroup ownership before join and missing delegation allows execution but retains a cleanup fence', async () => {

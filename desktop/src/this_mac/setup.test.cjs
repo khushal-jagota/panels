@@ -73,12 +73,14 @@ function fixture(t) {
     },
   };
   let requests = 0;
+  let answer = null;
   let store = 'https://store.example/mac-home.zip';
   const setup = new ThisMacSetup({
     localAddress: () => 'http://127.0.0.1:45678',
     answers: async () => false,
     fetch: async (url) => {
       requests++;
+      if (answer) return answer;
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
       if (url.endsWith('assets/42')) return new Response(null, { status: 302, headers: { location: store } });
@@ -90,6 +92,7 @@ function fixture(t) {
   return {
     root, setup, sha,
     requests: () => requests,
+    githubAnswers: (response) => { answer = response; },
     storeAt: (address) => { store = address; },
     refuse: (text) => writeFileSync(join(folder, 'refusal'), text),
     installed: () => existsSync(join(folder, 'request.json')) ? JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8')) : null,
@@ -110,6 +113,10 @@ test('setup hands the checked release to its installer, and shows what the insta
   const refused = await mac.setup.start();
   assert.equal(refused.phase, 'failed');
   assert.equal(refused.problem, 'Port 45678 is busy or unavailable.');
+  mac.githubAnswers(new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }));
+  assert.match((await mac.setup.start()).problem, /Try again in an hour/);
+  mac.githubAnswers(new Response('', { status: 403 }));
+  assert.match((await mac.setup.start()).problem, /\(403\)/);
 });
 
 test('setup offers to remove only a folder with the mark of an unfinished setup, and only after a new press', async (t) => {
