@@ -38,6 +38,8 @@ struct ArtifactWebView: UIViewRepresentable {
     var desktopPreview = false
     var reloadSignal = 0
     let failed: (String) -> Void
+    /// The first bytes of a page are in, and WebKit can draw them.
+    let arriving: () -> Void
     /// The text and layout of a page are in. Its pictures can still be on their way.
     let textReady: () -> Void
     let ready: () -> Void
@@ -53,7 +55,7 @@ struct ArtifactWebView: UIViewRepresentable {
     /// A page finished: its address and the files it loaded (images, styles, scripts).
     var loaded: (URL, [URL]) -> Void = { _, _ in }
 
-    func makeCoordinator() -> Coordinator { Coordinator(baseURL: baseURL, failed: failed, textReady: textReady, ready: ready, reload: reload, navigated: navigated, openExternal: openExternal, edgeSwipe: edgeSwipe, pageFailed: pageFailed, loaded: loaded) }
+    func makeCoordinator() -> Coordinator { Coordinator(baseURL: baseURL, failed: failed, arriving: arriving, textReady: textReady, ready: ready, reload: reload, navigated: navigated, openExternal: openExternal, edgeSwipe: edgeSwipe, pageFailed: pageFailed, loaded: loaded) }
     func makeUIView(context: Context) -> ArtifactWebContainer {
         let configuration = WKWebViewConfiguration()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -115,6 +117,7 @@ struct ArtifactWebView: UIViewRepresentable {
         private var downloads: [ObjectIdentifier: URL] = [:]
         private weak var hostView: WKWebView?
         let failed: (String) -> Void
+        let arriving: () -> Void
         let textReady: () -> Void
         let ready: () -> Void
         let reload: () -> Void
@@ -141,9 +144,9 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         /// The page keeps its own scrolling and taps while the edge swipe watches.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-        init(baseURL: URL, failed: @escaping (String) -> Void, textReady: @escaping () -> Void, ready: @escaping () -> Void, reload: @escaping () -> Void, navigated: @escaping (URL) -> Void, openExternal: @escaping (URL) -> Void, edgeSwipe: @escaping () -> Void,
+        init(baseURL: URL, failed: @escaping (String) -> Void, arriving: @escaping () -> Void, textReady: @escaping () -> Void, ready: @escaping () -> Void, reload: @escaping () -> Void, navigated: @escaping (URL) -> Void, openExternal: @escaping (URL) -> Void, edgeSwipe: @escaping () -> Void,
              pageFailed: @escaping (any Error) -> Void, loaded: @escaping (URL, [URL]) -> Void) {
-            self.baseURL = baseURL; self.failed = failed; self.textReady = textReady; self.ready = ready; self.reload = reload; self.navigated = navigated; self.openExternal = openExternal; self.edgeSwipe = edgeSwipe
+            self.baseURL = baseURL; self.failed = failed; self.arriving = arriving; self.textReady = textReady; self.ready = ready; self.reload = reload; self.navigated = navigated; self.openExternal = openExternal; self.edgeSwipe = edgeSwipe
             self.pageFailed = pageFailed; self.loaded = loaded
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -255,6 +258,7 @@ struct ArtifactWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             pageFailure(navigation, error)
         }
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { arriving() }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if webView === mainView, let url = webView.url {
                 navigated(url)

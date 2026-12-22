@@ -30,6 +30,8 @@ struct ArtifactViewerView: View {
     @State private var webReady = false
     /// A page is on screen. A reload keeps it there until the new one draws.
     @State private var pageDrawn = false
+    /// The server answered with a page, and its first text can be on screen already.
+    @State private var pageArriving = false
     @State private var desktopPreview = false
     /// Serves an HTML page's saved copy, only while the page opened from it offline.
     @State private var pageSource: ArtifactPageSource?
@@ -60,7 +62,7 @@ struct ArtifactViewerView: View {
     /// one is on its way. A page the server no longer has gives way to the server's answer.
     private var pageWait: FileWait.Place? {
         guard !webReady else { return nil }
-        guard pageDrawn else { return wait.place }
+        guard pageDrawn else { return pageArriving && wait.place == .noAnswer ? .ring : wait.place }
         switch wait.place {
         case .ring, .noAnswer: return .ring
         case .notServed: return .notServed
@@ -157,7 +159,7 @@ struct ArtifactViewerView: View {
                 Text("Fit desktop").tag(true)
             }.pickerStyle(.segmented).padding(PanelsTheme.Space.md)
                 .accessibilityIdentifier("artifact-preview-width")
-            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { UIApplication.shared.open($0) }, edgeSwipe: { back() },
+            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, arriving: { pageArriving = true }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { UIApplication.shared.open($0) }, edgeSwipe: { back() },
                             pageFailed: { pageFailed($0) }, loaded: { saveCopy(page: $0, files: $1) })
                 .id(renderVersion)
                 .fileWait($wait, place: pageWait, name: pageName, covers: true) { reloadPreview() }
@@ -285,7 +287,7 @@ struct ArtifactViewerView: View {
     }
     private func showServerPage(_ remote: URL) {
         pageSource = nil; serverPageFailed = false; htmlURL = remote; currentHTMLURL = remote
-        wait.start(); webReady = false; pageDrawn = false; renderVersion += 1
+        wait.start(); webReady = false; pageDrawn = false; pageArriving = false; renderVersion += 1
     }
     /// The artifact's own page did not load. A saved copy takes its place when the server could
     /// not be reached.
@@ -309,7 +311,7 @@ struct ArtifactViewerView: View {
               await ArtifactCopies.shared.open(server: LocalStore.server(store.baseURL), id: target.id) != nil,
               pageSource == nil else { return false }
         pageSource = source; htmlURL = remote; currentHTMLURL = remote
-        wait.start(); webReady = false; pageDrawn = false; renderVersion += 1
+        wait.start(); webReady = false; pageDrawn = false; pageArriving = false; renderVersion += 1
         return true
     }
     /// The server's page finished: save it and the files it loaded, off the main thread.
