@@ -338,6 +338,8 @@ async function unpackPayload(archive: string, payload: string, signal: AbortSign
   ]);
   if (code.status === 'rejected') throw code.reason;
   // tar stops reading when it fails, so its own error says more than the broken pipe.
+  const broken = fed.status === 'rejected' && ['EPIPE', 'ECONNRESET', 'ERR_STREAM_PREMATURE_CLOSE'].includes(fed.reason?.code);
+  if (fed.status === 'rejected' && !broken) throw fed.reason;
   if (code.value !== 0 && errors)
     throw new Error(/No space left/i.test(errors) ? 'ENOSPC' : `/usr/bin/tar failed: ${errors.trim()}`);
   if (fed.status === 'rejected') throw fed.reason;
