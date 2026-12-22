@@ -208,12 +208,17 @@ try {
         [grant.machine_id],
       ),
     )?.id;
-  const ended_program = running_program();
-  await run(['launchctl', 'kickstart', `${domain}/${paths.job}`]);
   const wait_for = async (what: string, ready: () => Promise<boolean> | boolean) => {
     const signal = AbortSignal.timeout(120_000);
     while (!(await ready())) await pause(500, undefined, { signal }).catch(() => assert.fail(what));
   };
+  const ended_program = running_program();
+  // A kickstart does nothing while the old program still ends, and a clean end starts nothing.
+  await wait_for('The program did not end after the quiesce', async () => {
+    const { stdout } = await run(['launchctl', 'print', `${domain}/${paths.job}`]);
+    return !/^\tpid = /m.test(stdout);
+  });
+  await run(['launchctl', 'kickstart', `${domain}/${paths.job}`]);
   const own_file = join(account, 'Library/LaunchAgents/com.example.mine.plist');
   await writeFile(own_file, 'the person made this');
   const loaded = async () =>
@@ -266,6 +271,7 @@ try {
   assert.equal(rejoined.code, 0, rejoined.output);
   joined = true;
   await run(['launchctl', 'bootout', `${domain}/${paths.job}`]);
+  await wait_for('The job is still loaded', async () => !(await loaded()));
   const blocker = join(root, 'server-without-database');
   await mkdir(join(blocker, 'data'), { recursive: true });
   await writeFile(join(blocker, 'data/files'), 'whose is it?');
