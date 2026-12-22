@@ -24,6 +24,12 @@ import { dirname, join } from 'node:path';
 import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY, served_ticket_link } from '../../../files/logic/ticket_folder.ts';
 import { CHECKOUT_RECORD } from '../../../ticket_workspaces/filesystem/checkout_record.ts';
+import {
+  ARRIVAL_NOTICE,
+  ARRIVED_MOVE,
+  ARRIVING,
+  EARLIER_FILES,
+} from '../../logic/arrival_names.ts';
 import type { FileManifest, UnsentTicketFile } from '../../wire.generated.ts';
 import { TICKET_FILES_FREE_BYTES } from '../configuration.ts';
 import { name_list } from '../../../files/logic/name_list.ts';
@@ -32,21 +38,7 @@ import type { FilesService } from '../files.ts';
 import type { MachineFileTransport } from './files.ts';
 
 const FOLDERS = [ARTIFACTS_DIRECTORY, LOGS_DIRECTORY];
-export const ARRIVING = '.arriving-files';
-export const EARLIER_FILES = 'earlier-files';
-/** The words for the new Worker and the person, until a Worker has them. */
-const NOTICE = '.arrival-notice';
 const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(error) ?? '');
-/** The move whose files are here. A Worker start and a command run of one move both ask for them. */
-const ARRIVED_MOVE = '.arrived-move';
-/** What an arrival keeps in the folder for itself. It never goes to another machine. */
-export const ARRIVAL_NAMES: readonly string[] = [
-  ARRIVING,
-  EARLIER_FILES,
-  NOTICE,
-  ARRIVED_MOVE,
-  ARRIVED_MOVE + '-next',
-];
 /** What a machine must know about the move of a Ticket or of a home. */
 export interface TicketMove {
   readonly move_id: string;
@@ -435,9 +427,9 @@ export async function bring_ticket_files(ticket: TicketFileArrival): Promise<Fil
 /** The files are there, so a notice that cannot be saved does not stop the Worker. */
 export async function save_arrival_notice(folder: string, text: string | null): Promise<void> {
   try {
-    if (text === null) return await rm(join(folder, NOTICE), { force: true });
+    if (text === null) return await rm(join(folder, ARRIVAL_NOTICE), { force: true });
     await mkdir(folder, { recursive: true });
-    await writeFile(join(folder, NOTICE), text);
+    await writeFile(join(folder, ARRIVAL_NOTICE), text);
   } catch (error) {
     console.warn(`The notice about the arrival in ${folder} was not saved`, error);
   }
@@ -452,7 +444,7 @@ export async function add_arrival_notice(folder: string, words: string): Promise
 export async function read_arrival_notice(
   folder: string,
 ): Promise<{ text: string; told: () => Promise<void> } | null> {
-  const path = join(folder, NOTICE);
+  const path = join(folder, ARRIVAL_NOTICE);
   try {
     return {
       text: await readFile(path, 'utf8'),

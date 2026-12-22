@@ -3,7 +3,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { HomeList } from '../executor/wire.generated.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { manager_agent_key, read_manager } from '../managers/data.ts';
+import { manager_agent_key } from '../managers/data.ts';
 import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 
 export interface AwaitedHome {
@@ -44,27 +44,51 @@ export function owners_with_awaited_home(sql: ReadSql): string[] {
 }
 /** The files of these homes are only at this server, or go there now. A server move would lose them. */
 export function homes_that_move(sql: ReadSql, collected: readonly string[]): string | null {
-  const name = (owner_id: string) => {
-    const [title, machine_id] =
-      owner_id === CHIEF_HOME
-        ? [read_chief_settings(sql).label, agent_machine_id(sql, { kind: 'chief' })]
-        : [
-            read_manager(sql, owner_id).item.title,
-            agent_machine_id(sql, { kind: 'manager', id: owner_id }),
-          ];
-    return `"${title}" on ${read_machine(sql, machine_id).name}`;
-  };
-  const waiting = owners_with_awaited_home(sql);
-  const now = collected.filter((owner_id) => !waiting.includes(owner_id));
+  const homes = (owner_ids: readonly string[]) =>
+    owner_ids.flatMap((owner_id) => {
+      if (owner_id === CHIEF_HOME)
+        return [
+          {
+            name: read_chief_settings(sql).label,
+            machine_id: agent_machine_id(sql, { kind: 'chief' }),
+            archived: false,
+          },
+        ];
+      const manager = sql.get<{ title: string; archived_at: number | null }>(
+        'SELECT title,archived_at FROM managers WHERE id=?',
+        [owner_id],
+      );
+      // A person can delete a Manager while its home comes to this server.
+      if (!manager) return [];
+      return [
+        {
+          name: manager.title,
+          machine_id: agent_machine_id(sql, { kind: 'manager', id: owner_id }),
+          archived: manager.archived_at !== null,
+        },
+      ];
+    });
+  const names = (some: ReturnType<typeof homes>) =>
+    some
+      .map(({ name, machine_id }) => `"${name}" on ${read_machine(sql, machine_id).name}`)
+      .join(', ');
+  const waiting_owners = owners_with_awaited_home(sql);
+  const waiting = homes(waiting_owners);
+  const active = waiting.filter(({ archived }) => !archived);
+  const archived = waiting.filter((home) => home.archived);
+  const now = homes(collected.filter((owner_id) => !waiting_owners.includes(owner_id)));
   const words = [
-    ...(waiting.length
+    ...(active.length
       ? [
-          `The homes of these agents have not arrived: ${waiting.map(name).join(', ')}. Send each a message to start it there, then move the server.`,
+          `The homes of these agents have not arrived: ${names(active)}. Send each a message to start it there, then move the server.`,
         ]
       : []),
-    ...(now.length
-      ? [`These agents move now: ${now.map(name).join(', ')}. Move the server after that.`]
+    ...(archived.length
+      ? [
+          `The homes of these archived Managers have not arrived: ${names(archived)}. Restore each and send it a message, or delete it. Then move the server.`,
+        ]
       : []),
+    ...(now.length ? [`These agents move now: ${names(now)}. Move the server after that.`] : []),
   ];
   return words.length ? words.join(' ') : null;
 }

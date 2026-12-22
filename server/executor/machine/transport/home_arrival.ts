@@ -15,16 +15,14 @@ import {
   unlink,
   utimes,
 } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { name_list } from '../../../files/logic/name_list.ts';
-import { folders_above, home_files, require_safe_home } from '../../logic/home_entries.ts';
+import { ARRIVING, EARLIER_FILES, is_arrival_name } from '../../logic/arrival_names.ts';
+import { home_files, require_safe_home } from '../../logic/home_entries.ts';
 import { decode_bounded } from '../../protocol.ts';
 import type { FileManifest, HomeEntry, HomeList } from '../../wire.generated.ts';
 import { HOME_ARRIVING_FOLDER } from '../configuration.ts';
 import {
-  ARRIVAL_NAMES,
-  ARRIVING,
-  EARLIER_FILES,
   entry,
   has_metadata,
   place,
@@ -95,7 +93,11 @@ async function remove_earlier_links(folder: string): Promise<void> {
     if (same) await unlink(join(folder, path)).catch(() => {});
   }
 }
-/** A failure leaves the home as it was, and the next try keeps each file that arrived. */
+/**
+ * A failure before the swap leaves the home as it was. A failure in the swap can leave names of the
+ * home in `earlier-files/` or `.arriving-files/`. The agent does not start, and the next try uses
+ * each file that arrived and completes the home.
+ */
 export async function bring_home(home: HomeArrival): Promise<void> {
   const { owner_id, folder, signal, move_note } = home;
   const arriving = join(folder, HOME_ARRIVING_FOLDER);
@@ -113,10 +115,7 @@ export async function bring_home(home: HomeArrival): Promise<void> {
   const names = await clear_earlier_try(
     arriving,
     new Set(manifests.keys()),
-    new Set([
-      ...folders.map(({ relative_path }) => relative_path),
-      ...entries.flatMap(({ relative_path }) => folders_above(relative_path)),
-    ]),
+    new Set(folders.map(({ relative_path }) => relative_path)),
   );
   const links = entries.filter(({ kind }) => kind === 'link');
   for (const { relative_path } of folders)
@@ -139,7 +138,6 @@ export async function bring_home(home: HomeArrival): Promise<void> {
   // A link never helps to write a file, so all links come last.
   for (const { relative_path, target, modified_us } of links) {
     const path = join(arriving, relative_path);
-    await mkdir(dirname(path), { recursive: true });
     await symlink(target!, path);
     await lutimes(path, modified_us / 1e6, modified_us / 1e6);
   }
@@ -150,7 +148,7 @@ export async function bring_home(home: HomeArrival): Promise<void> {
   const top = new Set([...(await readdir(folder)), ...(await readdir(arriving))]);
   await swap_names(
     arrival,
-    [...top].filter((name) => !ARRIVAL_NAMES.includes(name)),
+    [...top].filter((name) => !is_arrival_name(name)),
   );
   await remove_earlier_links(folder);
   await remove_earlier_duplicates(arrival, manifests);

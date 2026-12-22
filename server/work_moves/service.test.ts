@@ -446,7 +446,7 @@ test('Chief and Manager moves retain their own destination after reset and recei
     expect(waits()).toEqual({});
     const target = owner.kind === 'chief' ? { kind: 'chief' as const, id: 'chief' } : owner;
     const available = () => database.read((sql) => require_recipient_available(sql, target));
-    // Nobody proved that the agent stopped, so it takes no message until a move or reset proves it.
+    // Nobody proved that the agent stopped, so it takes no message until a later move proves it.
     kill.mockRejectedValueOnce(new Error('the stop is unknown'));
     expect(await move()).toMatchObject({ moved: false, error: 'the stop is unknown' });
     expect(available).toThrow('unfinished');

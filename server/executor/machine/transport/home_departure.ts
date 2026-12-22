@@ -24,6 +24,7 @@ import type {
   HomeMoveQuestion,
   WorkMoveSourceResult,
 } from '../../wire.generated.ts';
+import { ARRIVAL_NAMES } from '../../logic/arrival_names.ts';
 import { ExecutorValidationError } from '../../protocol_errors.ts';
 import {
   FILE_MODIFIED_WINDOW_NS,
@@ -35,7 +36,6 @@ import { error_code, same_version, version } from '../file_metadata.ts';
 import type { FileVersion } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
 import type { MachineFileTransport } from './files.ts';
-import { ARRIVAL_NAMES } from './ticket_file_arrival.ts';
 import { refused, with_attempts } from './attempts.ts';
 
 const READ_ATTEMPTS = 3;

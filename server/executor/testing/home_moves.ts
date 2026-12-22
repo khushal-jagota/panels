@@ -231,6 +231,8 @@ export async function check_home_moves(options: Options): Promise<void> {
     expect(database.read((sql) => homes_that_move(sql, collected()))).toMatch(
       /^These agents move now: ".+" on joined\./,
     );
+    // A Manager that is deleted in that time has no name to say.
+    expect(database.read((sql) => homes_that_move(sql, ['m_deleted']))).toBeNull();
     await begun.end();
     expect(database.read((sql) => homes_that_move(sql, collected()))).toBeNull();
 
@@ -270,6 +272,9 @@ export async function check_home_moves(options: Options): Promise<void> {
     answer = (result) => result;
     for (const path of ['Rules', 'ideas/caf\u00e9.md', 'ideas/cafe\u0301.md'])
       await rm(join(from, path), { recursive: true });
+    await write(from, 'Earlier-Files/f', 'my own');
+    await expect(move(a, b)).rejects.toThrow('"Earlier-Files" has a top name that a move uses');
+    await rm(join(from, 'Earlier-Files'), { recursive: true });
     await write(from, 'logs/closed.md', 'closed', 0o000);
     await expect(move(a, b)).rejects.toThrow(
       'cannot read these files of the home: "logs/closed.md"',
@@ -298,6 +303,17 @@ export async function check_home_moves(options: Options): Promise<void> {
     expect(database.read((sql) => homes_that_move(sql, []))).toMatch(
       /^The homes of these agents have not arrived: ".+" on other\./,
     );
+    if (kind === 'manager') {
+      const archive = (at: number | null) =>
+        database.write((tx) =>
+          tx.run('UPDATE managers SET archived_at=?,settled=? WHERE id=?', [at, at ?? 0, owner_id]),
+        );
+      archive(1);
+      expect(database.read((sql) => homes_that_move(sql, []))).toMatch(
+        /^The homes of these archived Managers .+: "Roses" on other\. Restore each/,
+      );
+      archive(null);
+    }
     // Until the home arrives, only its new machine reads it, and changes nothing that is served.
     const text = 'KEY=fictional';
     const secret = {

@@ -42,8 +42,12 @@ export const unsafe_homes: [HomeEntry[], RegExp][] = [
   [entries_of({ 'a/./b': 'x' }), /not a path in the home/],
   [entries_of({ 'a\0b': null }), /not a path in the home/],
   [[...entries_of({ a: null }), ...entries_of({ a: '->..' })], /is there twice/],
-  [entries_of({ a: '->..', 'a/b': null }), /below a file or a link/],
-  [entries_of({ 'a/b/c': 'x', a: 'x' }), /below a file or a link/],
+  [entries_of({ a: '->..', 'a/b': null }), /does not name as a folder/],
+  [entries_of({ a: 'x', 'a/b': 'x' }), /does not name as a folder/],
+  [entries_of({ a: '->..', 'A/b': '->x' }), /does not name as a folder/],
+  [entries_of({ 'earlier-files': null }), /a move uses itself/],
+  [entries_of({ 'Earlier-Files': 'x' }), /a move uses itself/],
+  [entries_of({ '.arrival-notice': 'x' }), /a move uses itself/],
   [[{ relative_path: 'a', kind: 'file', mode: 0o644, modified_us: 1 }], /has no version/],
 ];
 export async function check_home_arrivals(root: string, as_mac: (folder: string | null) => void) {
@@ -109,6 +113,13 @@ export async function check_home_arrivals(root: string, as_mac: (folder: string 
   as_mac(null);
   expect(tree(mac.folder)).toEqual(renamed);
   expect(mac.earlier()).toEqual({ 'Notes.md': 'old notes', Rules: null, 'Rules/a.md': 'old rule' });
+  // A name that a move uses itself stays where it is, also with other capital letters.
+  const named = machine({ 'Earlier-Files/f': 'own', 'm.md': 'old' });
+  as_mac(named.folder);
+  await named.bring({ 'm.md': 'new' });
+  as_mac(null);
+  expect(readFileSync(join(named.folder, 'm.md'), 'utf8')).toBe('new');
+  expect(readFileSync(join(named.folder, 'Earlier-Files/f'), 'utf8')).toBe('own');
   // The home changed after a failed try: a folder became a file or a link, and one is gone.
   const first = { x: null, 'x/f': 'one', gone: null, 'gone/g': 'two', z: 'three' };
   for (const later of [{ x: 'a file', z: 'three' }, { x: '->z', z: 'three' }, { z: 'three' }]) {
