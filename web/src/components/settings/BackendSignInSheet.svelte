@@ -7,7 +7,9 @@
 <script lang="ts">
   /* One sheet signs a backend in, out, or in with another account on each ticked machine in
    * turn. Every step names its machine, so a person approving a code knows which machine it
-   * signs in. Closing the sheet cancels a sign-in still in progress. */
+   * signs in. A sheet that goes away, in any way, stops: no waiting machine is touched, and a
+   * sign-in still in progress is cancelled. */
+  import { onDestroy } from "svelte";
   import Button from "../Button.svelte";
   import BackendSignInBlock from "../conversation/BackendSignInBlock.svelte";
   import { openDialog, closeDialog, POP_AWAY } from "../../lib/motion/presence";
@@ -35,6 +37,7 @@
   export function open(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction, nextChoices: SheetChoice[],
     tick?: ReadonlySet<string>): void {
     if (dialog.open) return;
+    stop();
     backend = next;
     action = nextAction;
     choices = nextChoices;
@@ -53,9 +56,15 @@
     void sheet.run();
   }
 
-  function close(): void {
+  function stop(): void {
     sheet?.leave();
     sheet = null;
+  }
+  // Back in the browser and a change of page remove the sheet without a press on Close.
+  onDestroy(stop);
+
+  function close(): void {
+    stop();
     void closeDialog(dialog, { away: POP_AWAY });
   }
 
@@ -71,7 +80,8 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby={heading} oncancel={event => { event.preventDefault(); close(); }} data-backend-sign-in-sheet>
+<dialog bind:this={dialog} aria-labelledby={heading} oncancel={event => { event.preventDefault(); close(); }}
+  onclose={event => { if (!event.currentTarget.open) stop(); }} data-backend-sign-in-sheet>
   <h2 id={heading}>{title}</h2>
   {#if progress === null}
     <p>
