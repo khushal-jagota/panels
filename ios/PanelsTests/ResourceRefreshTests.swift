@@ -844,15 +844,20 @@ import XCTest
 
     /// Risk: a server that closes each stream after its snapshot starts a loop of full
     /// snapshots. A stream that was current waits one second before the next one opens.
+    /// The same holds when it closes the whole connection each time.
     func testAServerThatClosesEveryStreamDoesNotStartALoopOfSnapshots() async throws {
-        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.closeStreams = true }
-        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
-        let run = Task { await store.run() }
-        defer { run.cancel() }
-        try await until { RefreshProtocol.state.withLock { $0.events.count } == 1 }
-        let first = ContinuousClock.now
-        try await until { RefreshProtocol.state.withLock { $0.events.count } == 3 }
-        XCTAssertGreaterThan(ContinuousClock.now - first, .seconds(1.8))
+        for wholeConnection in [false, true] {
+            RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.closeStreams = true; $0.closeSockets = wholeConnection }
+            let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+            let run = Task { await store.run() }
+            defer { run.cancel() }
+            try await until { RefreshProtocol.state.withLock { $0.events.count } == 1 }
+            let first = ContinuousClock.now
+            try await until { RefreshProtocol.state.withLock { $0.events.count } == 3 }
+            XCTAssertGreaterThan(ContinuousClock.now - first, .seconds(1.8), wholeConnection ? "connection" : "stream")
+            run.cancel()
+            await run.value
+        }
     }
 
     private func until(within limit: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async throws {
@@ -906,6 +911,8 @@ private struct RefreshFixture {
     var maxOpenStreams = 0
     /// Every stream sends one snapshot, and then the server closes it.
     var closeStreams = false
+    /// With `closeStreams`, the server closes the whole connection instead of the stream.
+    var closeSockets = false
     /// The connection in use, so a test can drop it or send a change ping.
     var socket: RefreshLiveConnection?
     static var authority: [String: Any] { ["delivery_session_id": "d", "availability": ["state": "current", "generation": "1", "reason": NSNull()], "permit": ["scope": "s", "runtime_epoch": "r", "installation_id": "i", "generation": "1"]] }
@@ -1854,6 +1861,7 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
         guard let plan else { return emit(sub: id, kind: "ended", data: #"{"status":503,"detail":"offline"}"#) }
         // An earlier test's store stays silent.
         guard let (schedule, finish) = plan else { return }
+        let closesSocket = RefreshProtocol.state.withLock { $0.closeSockets }
         open.withLock { _ = $0.counted.insert(id) }
         for (index, step) in schedule.enumerated() {
             DispatchQueue.global().asyncAfter(deadline: .now() + step.delay) { [self] in
@@ -1865,6 +1873,7 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
                     let json = text[data.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
                     emit(sub: id, kind: name, data: json)
                 }
+                if finish, closesSocket { return close() }
                 if finish, index == schedule.count - 1 { emit(sub: id, kind: "ended", data: #"{"reason":"closed"}"#) }
             }
         }

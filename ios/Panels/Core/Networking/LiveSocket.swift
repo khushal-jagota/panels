@@ -121,6 +121,7 @@ actor LiveSocket {
     /// The same server, session and identity as the client that made it. It carries no socket.
     private let api: APIClient
     private let transport: any LiveSocketTransport
+    private let silence: Duration
     private var connection: (any LiveSocketConnection)?
     /// The device ID that the open connection carried.
     private var deviceID: String?
@@ -133,7 +134,8 @@ actor LiveSocket {
     private var opening: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
 
-    init(api: APIClient, transport: (any LiveSocketTransport)? = nil) {
+    init(api: APIClient, transport: (any LiveSocketTransport)? = nil, silence: Duration = LiveSocket.silence) {
+        self.silence = silence
         var plain = api; plain.live = nil
         self.api = plain
         self.transport = transport ?? URLSessionLiveTransport(session: api.session)
@@ -280,8 +282,8 @@ actor LiveSocket {
 
     private func armSilence(_ generation: Int) {
         silenceTask?.cancel()
-        silenceTask = Task { [weak self] in
-            do { try await Task.sleep(for: Self.silence) } catch { return }
+        silenceTask = Task { [weak self, silence] in
+            do { try await Task.sleep(for: silence) } catch { return }
             await self?.end(generation, URLError(.timedOut))
         }
     }

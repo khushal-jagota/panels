@@ -81,6 +81,26 @@ final class LiveSocketTests: XCTestCase {
         XCTAssertEqual(last["op"] as? String, "unsubscribe")
     }
 
+    /// Risk: a quiet but good connection is replaced, or a dead one looks alive. One missed
+    /// signal keeps the socket, and silence ends it.
+    func testOneMissedSignalKeepsTheSocketAndSilenceEndsIt() async throws {
+        XCTAssertGreaterThan(LiveSocket.silence, .seconds(30), "Two signals of 15 seconds can go missing")
+        let transport = FakeLiveTransport()
+        // A signal each second here, with room for two missed ones, as with the real numbers.
+        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!), transport: transport, silence: .milliseconds(2500))
+        let changes = await socket.changes()
+        let connection = try await transport.opened()
+        connection.deliver(envelope(1, "ready", data: "{}"))
+        try await Task.sleep(for: .milliseconds(1900)) // The signal at one second is missing.
+        XCTAssertFalse(connection.isClosed)
+        connection.deliver(envelope(2, "heartbeat"))
+        try await Task.sleep(for: .milliseconds(1900))
+        XCTAssertFalse(connection.isClosed, "Each signal starts the wait again")
+        do { for try await _ in changes {}; XCTFail("Silence must end the stream") }
+        catch { XCTAssertEqual((error as? URLError)?.code, .timedOut) }
+        XCTAssertTrue(connection.isClosed)
+    }
+
     func testEveryDropEndsEveryOpenStreamWithItsOwnError() async throws {
         // The "device removed" close must not erase a simulator app that hosts these tests.
         let real = DeviceRemoval.announce

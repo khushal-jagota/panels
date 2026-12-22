@@ -405,7 +405,7 @@ private struct ConversationSurface: View {
         }
         .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(unreachable)|\(model.scopeRevision)") {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
-            var misses = 0
+            var waits = ConversationTailWaits()
             while !Task.isCancelled {
                 let after = model.tailAfterSequence(transcript: isPage)
                 let generation = model.beginTail(resuming: after != nil)
@@ -439,13 +439,8 @@ private struct ConversationSurface: View {
                     failed = true
                 }
                 if Task.isCancelled { return }
-                // A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a
-                // failed connection, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
-                // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
-                // not cost it a request every 2 s.
-                misses = applied || failed ? 0 : misses + 1
-                if misses > 1 { model.forgetLastKnownStatus() }
-                let wait: Duration = failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
+                let wait = waits.next(applied: applied, failed: failed)
+                if waits.statusUnknown { model.forgetLastKnownStatus() }
                 do { try await Task.sleep(for: wait) } catch { return }
             }
         }
