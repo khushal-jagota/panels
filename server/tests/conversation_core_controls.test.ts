@@ -14,7 +14,11 @@ import {
   PromptDeliveryStarted,
   PromptDeliveryUncertain,
 } from '../conversation/contracts.ts';
-import { AgentMessageDelta, TurnEnded } from '../conversation/backends/contracts.ts';
+import {
+  AgentMessageDelta,
+  TurnEnded,
+  VendorSessionCursorRebound,
+} from '../conversation/backends/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { ConversationRoleMaterials, ConversationStartRequest } from '../conversation/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
@@ -139,6 +143,7 @@ test('a send during native kill cancellation runs after the kill', async () => {
   await f.start();
   await f.send();
   const child = await f.child;
+  await child.emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }), null);
   await child.configure('cancel_running_turn', { barrier: 'cancel' });
   const turn = f.core.runtime_turn('core')!.token;
   const killed = f.core.kill('core', { reason: 'explicit_kill', principal: OWNER });

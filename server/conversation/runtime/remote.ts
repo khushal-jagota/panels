@@ -4,6 +4,7 @@ import {
   restore_cancellation,
   settle_cancellation,
   settle_cleanup_cancellation,
+  note_missing_session,
 } from './cancellations.ts';
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
 import { recipient_messages_for_command } from '../../message_delivery/data/recipient_deliveries.ts';
@@ -413,15 +414,7 @@ export function initialize_retained_runs(
       ...read_held_prompts(host.options.store.start_admission_database, record.conversation_id),
     );
     restore_cancellation(host, state);
-    // A new agent cannot continue a conversation whose session was never saved, so its queue
-    // stays held. Before the first delivered prompt there is nothing to continue.
-    if (
-      state.child === null &&
-      record.vendor_session_cursor === null &&
-      state.held_prompts.length > 0 &&
-      host.options.store.has_delivered_prompt(record.conversation_id)
-    )
-      state.stop_hold ??= 'load_failed';
+    note_missing_session(host, state);
     host.conversations.set(record.conversation_id, state);
   }
   return adopted;

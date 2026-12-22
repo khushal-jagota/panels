@@ -37,6 +37,7 @@ import {
   BackgroundTaskEnded,
   TurnEnded,
   type BackendChild,
+  VendorSessionCursorRebound,
 } from '../conversation/backends/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
 
@@ -282,6 +283,9 @@ test('restart restores held prompts in order and delivers their real content onc
   const f = setup();
   await f.start();
   await f.send('running');
+  await (
+    await f.child
+  ).emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }), null);
   await f.send('pending earlier', 'earlier');
   await f.send('held one', 'one');
   // Pre-upgrade notices have no internal flag. They must survive, outside the User queue.

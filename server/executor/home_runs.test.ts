@@ -390,7 +390,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const state = f.core.conversations.get('core')!;
   if (!early_result)
     await vi.waitFor(() => expect(mailbox.has_waiter(command.command_id)).toBe(true));
-  const finish = async (outcome: WireValue<'CommandOutcome'>, target = command) => {
+  const save_result = (outcome: WireValue<'CommandOutcome'>, target = command) => {
     const envelope = {
       command_id: target.command_id,
       command_sequence: prompts.indexOf(target) + 1,
@@ -418,6 +418,10 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         ],
       ),
     );
+    return envelope;
+  };
+  const finish = async (outcome: WireValue<'CommandOutcome'>, target = command) => {
+    const envelope = save_result(outcome, target);
     put_released.resolve();
     await mailbox.publish_settlements([
       [envelope, { command_id: target.command_id, child_outcome: outcome, model_list: null }],
@@ -453,6 +457,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
     command,
     state,
     sending,
+    save_result,
     finish,
     close,
     mailbox,
@@ -1339,6 +1344,8 @@ async function queue_behind_first_prompt(options: { delivered: boolean } = { del
   return { ...f, accept };
 }
 const queued_ids = ['first-queued', 'second-queued'];
+const held_ids = async (home: ReturnType<typeof setup>) =>
+  (await home.core.held_prompts('core')).map((row) => row.sender_message_id);
 
 // Risk: a queue saved behind a machine agent's turn is not read back after a home restart.
 // Gap: the restart tests queue nothing, or restore the queue only through a Stop.
@@ -1382,6 +1389,19 @@ test('queued messages reach the retained session once and in order across two ho
 test('messages queued behind a failed first launch go out once and in order after a restart', async () => {
   const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
   const f = await queue_behind_first_prompt({ delivered: false });
+  // The machine saved that the launch failed, and the old home stopped before it read that.
+  f.save_result({
+    command_id: f.command.command_id,
+    child: f.reference,
+    disposition: 'refused',
+    result: { error_type: 'BackendSpawnFailed', error_message: 'The agent did not start.' },
+  });
+  f.database.write((tx) =>
+    tx.run(
+      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      [f.command.command_id, 'core:sender'],
+    ),
+  );
   f.end_run();
   const restarted = f.restore(false);
   try {
@@ -1389,16 +1409,17 @@ test('messages queued behind a failed first launch go out once and in order afte
     resume_recipient_deliveries(restarted.core);
     await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
     const [, prompt] = f.prompts;
-    expect(JSON.stringify(prompt.arguments)).toMatch(
-      /Role.*one.*check the build.*then write the notes/,
-    );
+    expect(JSON.stringify(prompt.arguments)).toMatch(/Role.*check the build.*then write the notes/);
     // The old core's send stays open until its own launch answers, so nothing awaits it here.
     const accepted = f.accept(prompt);
     const delivered = () =>
       restarted.store
         .read_events_after('core', 0)
         .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : []));
-    await vi.waitFor(() => expect(delivered()).toEqual(['sender', ...queued_ids]));
+    await vi.waitFor(() => expect(delivered()).toEqual(queued_ids));
+    expect(restarted.store.sender_message_outcome('core', 'sender')!.payload.kind).toBe(
+      'prompt_delivery_refused',
+    );
     await restarted.core.wait_until_quiescent();
     expect(f.prompts).toHaveLength(2);
     expect(await restarted.core.held_prompts('core')).toEqual([]);
@@ -1409,63 +1430,174 @@ test('messages queued behind a failed first launch go out once and in order afte
   }
 });
 
-// Risk: the restored queue sends a message that an earlier Stop, a lost session or an
-// uncertain delivery must hold.
-test.each(['stop', 'missing session', 'uncertain delivery'])(
-  'a restored queue sends nothing after a %s',
-  async (reason) => {
-    const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
-    const { TurnEnded } = await import('../conversation/backends/contracts.ts');
-    const f = await queue_behind_first_prompt();
-    if (reason === 'stop') {
-      const { record_cancellation, finish_cancellation } =
-        await import('../conversation/cancellations.ts');
-      const cancel = record_cancellation(
-        f.database,
-        f.command.turn!,
-        { ...f.reference, child_id: 'stopped' },
-        'cancel',
-        { reason: 'explicit_interrupt' },
-        1,
-      );
-      finish_cancellation(f.database, cancel, 'uncertain', 2);
-      f.store.transition_lifecycle('core', [
-        {
-          kind: 'attempt',
-          identity: cancel.id,
-          turn_number: f.command.turn!.turn_number,
-          operation: 'cancel',
-          status: 'unknown',
-          provider_identity: cancel.id,
-        },
-      ]);
-    }
-    if (reason === 'missing session') f.end_run();
-    if (reason === 'uncertain delivery')
-      f.database.write((tx) => {
-        tx.run(
-          "UPDATE conversation_held_prompts SET payload=json_set(payload,'$.delivery_uncertain',json('true')) WHERE conversation_id='core' AND position=0",
-        );
-      });
-    const restarted = f.restore(false);
-    try {
-      resume_recipient_deliveries(restarted.core);
-      if (reason !== 'missing session')
-        await restarted.core.take_backend_event(
-          f.command.turn!,
-          new TurnEnded({ ending: 'completed' }),
-        );
-      await restarted.core.wait_until_quiescent();
-      expect(f.prompts).toHaveLength(1);
-      expect(
-        (await restarted.core.held_prompts('core')).map((row) => row.sender_message_id),
-      ).toEqual(queued_ids);
-    } finally {
-      await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
-      await f.close();
-    }
-  },
-);
+// Risk: the restored queue sends a message that an earlier Stop must hold.
+test('a restored queue sends nothing after a stop', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const { record_cancellation, finish_cancellation } =
+    await import('../conversation/cancellations.ts');
+  const f = await queue_behind_first_prompt();
+  const cancel = record_cancellation(
+    f.database,
+    f.command.turn!,
+    { ...f.reference, child_id: 'stopped' },
+    'cancel',
+    { reason: 'explicit_interrupt' },
+    1,
+  );
+  finish_cancellation(f.database, cancel, 'uncertain', 2);
+  f.store.transition_lifecycle('core', [
+    {
+      kind: 'attempt',
+      identity: cancel.id,
+      turn_number: f.command.turn!.turn_number,
+      operation: 'cancel',
+      status: 'unknown',
+      provider_identity: cancel.id,
+    },
+  ]);
+  const restarted = f.restore(false);
+  try {
+    resume_recipient_deliveries(restarted.core);
+    await restarted.core.take_backend_event(
+      f.command.turn!,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await restarted.core.wait_until_quiescent();
+    expect(f.prompts).toHaveLength(1);
+    expect(await held_ids(restarted)).toEqual(queued_ids);
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+// Risk: a message with an uncertain result returns to the queue and blocks its conversation.
+test('a restart leaves an uncertain message out of the queue and sends the next one', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const { uncertain_row } = await import('../conversation/runtime/messages.ts');
+  const f = await queue_behind_first_prompt();
+  f.store.append_events('core', [uncertain_row(f.state.held_prompts[0], 'queue')]);
+  f.database.write((tx) =>
+    tx.run('UPDATE conversation_held_prompts SET dispatching=1 WHERE position=0'),
+  );
+  const restarted = f.restore(false);
+  try {
+    resume_recipient_deliveries(restarted.core);
+    expect(await held_ids(restarted)).toEqual(['second-queued']);
+    await restarted.core.take_backend_event(
+      f.command.turn!,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    const text = JSON.stringify(f.prompts[1].arguments);
+    expect(text).toContain('then write the notes');
+    expect(text).not.toContain('check the build');
+    await f.accept(f.prompts[1]);
+    await restarted.core.wait_until_quiescent();
+    expect(f.prompts).toHaveLength(2);
+    expect(await held_ids(restarted)).toEqual([]);
+    expect(restarted.store.sender_message_outcome('core', 'first-queued')!.payload.kind).toBe(
+      'prompt_delivery_uncertain',
+    );
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+// Risk: the queue goes to a new agent that has none of the history, or waits without a reason
+// on the screen and without a way to take the words back.
+test('a queue waits for a missing saved session with one notice, and its words stay editable', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const f = await queue_behind_first_prompt();
+  f.end_run();
+  const deadline = () => ({ deadline: performance.now() / 1000 + 2 });
+  const notices = (home: typeof first) =>
+    home.store
+      .read_events_after('core', 0)
+      .flatMap(({ payload }) => (payload.kind === 'system_notice' ? [payload.notice_text] : []));
+  const first = f.restore(false);
+  resume_recipient_deliveries(first.core);
+  await vi.waitFor(() => expect(notices(first)).toHaveLength(1));
+  await first.core.send('core', text_message_content('one more'), {
+    sender_label: 'Owner',
+    sender_message_id: 'third-queued',
+  });
+  await first.core.interrupt('core', { reason: 'explicit_interrupt' });
+  await first.core.wait_until_quiescent();
+  await first.core.shutdown(deadline());
+  const second = f.restore(false);
+  resume_recipient_deliveries(second.core);
+  await second.core.wait_until_quiescent();
+  expect(await held_ids(second)).toEqual([...queued_ids, 'third-queued']);
+  expect(notices(second)).toEqual([expect.stringMatching(/saved session.*missing.*Edit/)]);
+  const [edited, discarded] = await second.core.held_prompts('core');
+  expect(
+    await second.core.promote_held_prompt('core', edited.held_prompt_id, 'send_now', {
+      reason: 'held_prompt_promotion',
+    }),
+  ).toMatchObject({ queue_position: 1 });
+  expect(await second.core.discard_held_prompt('core', edited.held_prompt_id, true)).toBe(true);
+  expect(await second.core.discard_held_prompt('core', discarded.held_prompt_id)).toBe(true);
+  expect(await held_ids(second)).toEqual(['third-queued']);
+  expect(f.prompts).toHaveLength(1);
+  await second.core.shutdown(deadline());
+  // The same saved session ID is back.
+  f.database.write((tx) =>
+    tx.run("UPDATE conversations SET vendor_session_cursor='saved' WHERE conversation_id='core'"),
+  );
+  const third = f.restore(false);
+  try {
+    resume_recipient_deliveries(third.core);
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    expect(JSON.stringify(f.prompts[1].arguments)).toContain('one more');
+    await f.accept(f.prompts[1]);
+    await third.core.wait_until_quiescent();
+  } finally {
+    await third.core.shutdown(deadline());
+    await f.close();
+  }
+});
+
+// Risk: the first start after an update sends messages that an older release forgot.
+test('a restart does not send a queued message that a later message already passed', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const { prompt_row } = await import('../conversation/runtime/messages.ts');
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const f = await queue_behind_first_prompt();
+  for (const id of ['third-queued', 'steered'])
+    await f.core.send('core', text_message_content(id), {
+      sender_label: 'Owner',
+      sender_message_id: id,
+    });
+  const [, second, , steered] = f.state.held_prompts;
+  // The third message is older than the steer, but a steer passes the queue on purpose.
+  f.store.append_events('core', [prompt_row(second, 'queue'), prompt_row(steered, 'steer')]);
+  const restarted = f.restore(false);
+  try {
+    expect(await held_ids(restarted)).toEqual(['third-queued']);
+    expect(restarted.store.sender_message_outcome('core', 'first-queued')!.payload).toMatchObject({
+      kind: 'prompt_discarded',
+      withdrawn_for_edit: false,
+    });
+    resume_recipient_deliveries(restarted.core);
+    await restarted.core.take_backend_event(
+      f.command.turn!,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    expect(JSON.stringify(f.prompts[1].arguments)).not.toContain('check the build');
+    await f.accept(f.prompts[1]);
+    await restarted.core.wait_until_quiescent();
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
 
 // A steer can outlive the Home observer without a pending first-prompt reservation.
 // Its exact command link must settle the original input after reconstruction.

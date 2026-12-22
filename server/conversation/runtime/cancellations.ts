@@ -220,3 +220,38 @@ export function restore_cancellation(
     child.observe_cancellation(command),
   );
 }
+
+const SAVED_SESSION_MISSING_NOTICE =
+  'The saved session of this conversation is missing. Queued messages stay queued and are not sent. ' +
+  'New conversation discards the queue. Before you use it, save the words that you need with Edit.';
+
+/** A queue must never go to a new agent, because a new agent has none of the history. */
+export function note_missing_session(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+): void {
+  if (
+    state.child === null &&
+    state.record.vendor_session_cursor === null &&
+    state.held_prompts.length > 0 &&
+    host.options.store.has_delivered_prompt(state.record.conversation_id)
+  )
+    state.saved_session_missing = true;
+}
+
+/** One notice tells why the messages wait. Another try or a restart does not write it again. */
+export async function tell_missing_session_once(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+): Promise<void> {
+  const id = state.record.conversation_id;
+  const told = host.options.store.start_admission_database.read((sql) =>
+    sql.get(
+      `SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='system_notice'
+      AND json_extract(payload,'$.notice_text')=? AND sequence>COALESCE((
+        SELECT MAX(sequence) FROM conversation_events WHERE conversation_id=? AND kind='prompt'),0)`,
+      [id, SAVED_SESSION_MISSING_NOTICE, id],
+    ),
+  );
+  if (told === undefined) await stop_notice(host, state, SAVED_SESSION_MISSING_NOTICE);
+}

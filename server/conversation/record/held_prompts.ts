@@ -1,12 +1,17 @@
 /** Durable custody for the conversation's held line. */
-import type { Database as FullDatabase, TransactionSql } from '../../core/database/contracts.ts';
+import type {
+  Database as FullDatabase,
+  ReadSql,
+  TransactionSql,
+} from '../../core/database/contracts.ts';
 import {
   hold_task_notice_delivery,
   hold_recipient_delivery,
 } from '../../message_delivery/data/recipient_deliveries.ts';
 import type { Message } from '../runtime/contracts.ts';
 import { message_content_json_entries, message_content_from_stored } from '../message_content.ts';
-import { uncertain_row } from '../runtime/messages.ts';
+import { discarded_row, uncertain_row } from '../runtime/messages.ts';
+import type { ConversationRecordStore } from './contracts.ts';
 import { with_stored_selection_change } from './data/run_choice.ts';
 import {
   conversation_event_payload_from_canonical_json,
@@ -89,29 +94,85 @@ export function save_held_prompt(
   );
 }
 
+const NOT_SENT_YET =
+  "h.dispatching=0 AND NOT COALESCE(json_extract(h.payload,'$.delivery_uncertain'),0)";
+
+/**
+ * The line that a home start continues. A message that perhaps arrived is not in it, because it is
+ * never sent again. One that stopped before its command was placed keeps its position, and
+ * recipient recovery releases it.
+ */
 export function read_held_prompts(database: Database, conversation_id: string): readonly Message[] {
-  return database.read((sql) => {
-    return sql
+  return database.read((sql) =>
+    sql
       .all<{ payload: string; dispatching: number }>(
-        'SELECT payload,dispatching FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position',
+        `SELECT h.payload,h.dispatching FROM conversation_held_prompts h
+        WHERE h.conversation_id=? AND (${NOT_SENT_YET} OR (h.dispatching=1 AND EXISTS (
+          SELECT 1 FROM recipient_deliveries r
+          WHERE r.submission_id=h.conversation_id||':'||json_extract(h.payload,'$.sender_message_id')
+          AND r.state='dispatching' AND r.native_transport='mailbox' AND NOT EXISTS (
+            SELECT 1 FROM recipient_delivery_commands d JOIN executor_commands c USING(command_id)
+            WHERE d.submission_id=r.submission_id AND d.attempt_id=r.attempt_id
+            AND c.operation IN ('write_prompt','steer')))))
+        ORDER BY h.position`,
         [conversation_id],
       )
-      .map((row) => {
-        const stored = with_stored_selection_change(sql, conversation_id, JSON.parse(row.payload));
-        const canonical = conversation_event_payload_from_canonical_json(
-          'prompt_delivery_uncertain',
-          stored.canonical,
-        );
-        return {
-          ...stored,
-          content: message_content_from_stored(stored),
-          recovery_references:
-            'recovery_references' in canonical ? canonical.recovery_references : [],
-          recording_receipt: null,
-          delivery_uncertain: stored.delivery_uncertain || Boolean(row.dispatching),
-        } as Message;
-      });
-  });
+      .map((row) => ({
+        ...held_message(sql, conversation_id, row.payload),
+        delivery_uncertain: Boolean(row.dispatching),
+      })),
+  );
+}
+
+function held_message(sql: ReadSql, conversation_id: string, payload: string): Message {
+  const stored = with_stored_selection_change(sql, conversation_id, JSON.parse(payload));
+  const canonical = conversation_event_payload_from_canonical_json(
+    'prompt_delivery_uncertain',
+    stored.canonical,
+  );
+  return {
+    ...stored,
+    content: message_content_from_stored(stored),
+    recovery_references: 'recovery_references' in canonical ? canonical.recovery_references : [],
+    recording_receipt: null,
+  } as Message;
+}
+
+/**
+ * An older release left queued messages here and never sent them. If a later message started a
+ * turn since then, the older one is out of date, so the chat records it as not sent. A steer
+ * passes the queue on purpose, so a steer does not count.
+ */
+export function discard_overtaken_held_prompts(
+  database: Database,
+  store: Pick<ConversationRecordStore, 'append_events'>,
+): void {
+  const overtaken = database.read((sql) =>
+    sql
+      .all<{ conversation_id: string; payload: string }>(
+        `SELECT h.conversation_id,h.payload FROM conversation_held_prompts h
+        LEFT JOIN recipient_deliveries held
+        ON held.submission_id=h.conversation_id||':'||json_extract(h.payload,'$.sender_message_id')
+        WHERE ${NOT_SENT_YET} AND EXISTS (
+          SELECT 1 FROM conversation_events e LEFT JOIN recipient_deliveries sent
+          ON sent.submission_id=e.conversation_id||':'||json_extract(e.payload,'$.sender_message_id')
+          WHERE e.conversation_id=h.conversation_id AND e.kind='prompt'
+          AND json_extract(e.payload,'$.mode')<>'steer'
+          AND CASE WHEN held.delivery_order IS NOT NULL AND sent.delivery_order IS NOT NULL
+            THEN sent.delivery_order>held.delivery_order
+            ELSE COALESCE(json_extract(e.payload,'$.sent_at_unix_milliseconds'),e.created_at*1000)
+              >json_extract(h.payload,'$.snapshot_sent_at_unix_milliseconds') END)
+        ORDER BY h.conversation_id,h.position`,
+      )
+      .map(({ conversation_id, payload }) => ({
+        conversation_id,
+        message: held_message(sql, conversation_id, payload),
+      })),
+  );
+  for (const { conversation_id, message } of overtaken)
+    store.append_events(conversation_id, [
+      discarded_row(message, 'a later message went out first'),
+    ]);
 }
 
 export function settle_held_prompt(

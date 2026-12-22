@@ -1,3 +1,4 @@
+import { note_missing_session, tell_missing_session_once } from './cancellations.ts';
 import { ownerReceipt } from '../../core/authority/logic.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
@@ -567,8 +568,18 @@ export async function drain_held_prompts(
     deprioritize_held(host, state);
     return;
   }
-  const taken = await state.lock.run(() => {
+  const taken = await state.lock.run(async () => {
     if (state.restart_retired) return false;
+    if (!state.being_killed && state.phase === 'idle') {
+      note_missing_session(host, state);
+      if (
+        state.waits_for_missing_session &&
+        state.held_prompts.length > 0 &&
+        !state.child_is_quarantined &&
+        state.stop_hold === null
+      )
+        await tell_missing_session_once(host, state);
+    }
     if (
       state.being_killed ||
       state.dispatch_blocked ||
