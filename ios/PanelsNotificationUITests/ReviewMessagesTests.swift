@@ -142,7 +142,7 @@ final class ReviewMessagesTests: XCTestCase {
         let focusedInput = app.textViews.matching(NSPredicate(format: "identifier == 'conversation-input' AND hasKeyboardFocus == true")).firstMatch
         XCTAssertTrue(focusedInput.waitForExistence(timeout: 5), "The page's composer must hold the keyboard")
         // Closed on the page, it stays closed after Back: the parent's earlier focus is not restored.
-        app.scrollViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        app.collectionViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert chat tap must end editing")
         back.tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8))

@@ -767,6 +767,11 @@ def main() -> int:
                     )
                     detail["full_only"] = True
                     stub.items.insert(10, detail)
+                    # The thread draws only the rows in sight, so this row near the end shows
+                    # that Full loaded while the one above grows the thread out of sight.
+                    note = row("full-note", "Full note: a short row that only the Full view shows.")
+                    note["full_only"] = True
+                    stub.items.append(note)
                     stub.items.append({
                         "kind": "row",
                         "key": "proposal",

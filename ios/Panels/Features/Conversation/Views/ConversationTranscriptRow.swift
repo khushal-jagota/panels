@@ -360,7 +360,7 @@ struct ConversationTranscriptRow: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(said.enumerated()), id: \.offset) { _, piece in
                             if piece.piece == "text" { markdown(piece.text ?? "") }
-                            else { ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil) }
+                            else { ConversationMediaTile(.attached(piece, conversationID: model.conversationID)) }
                         }
                     }
                     .conversationNote()
@@ -373,7 +373,7 @@ struct ConversationTranscriptRow: View {
                         VStack(alignment: .leading, spacing: 8) {
                             if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact, chatMedia: true) }
                             ForEach(Array(opener.briefAttachments.enumerated()), id: \.offset) { _, piece in
-                                ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil)
+                                ConversationMediaTile(.attached(piece, conversationID: model.conversationID))
                             }
                         }
                     }
@@ -433,11 +433,9 @@ struct ConversationTranscriptRow: View {
                 ForEach(Array(row.pieces.enumerated()), id: \.offset) { index, piece in
                     if piece.piece == "text" {
                         markdown(piece.text ?? "")
-                    } else if model.lens == .focus && (piece.isImage || piece.isVideo) && !row.own {
-                        FocusMediaSlice(piece: piece) {
-                            media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count)
-                        }
-                    } else { media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count) }
+                    } else {
+                        media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count)
+                    }
                 }
                 if row.pieces.isEmpty, !row.text.isEmpty { markdown(row.text) }
             }
@@ -517,8 +515,9 @@ struct ConversationTranscriptRow: View {
         PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, linkedMedia: row.item?.linkedMedia)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
-        ConversationMediaTile(piece: piece, conversationID: model.conversationID,
-                              localFallback: row.attachments.indices.contains(index) ? row.attachments[index] : nil)
+        ConversationMediaTile(.attached(piece, conversationID: model.conversationID,
+                                        sent: row.attachments.indices.contains(index) ? row.attachments[index] : nil),
+                              nearbyOnly: model.lens == .focus && !row.own)
     }
 }
 
