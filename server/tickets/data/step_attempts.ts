@@ -568,26 +568,33 @@ function read_opener_failure_detail(
   return event?.detail ?? null;
 }
 
-function read_known_failure(detail: string, machine_name: string) {
-  return read_safe_backend_failure(detail) ?? read_start_failure(detail, machine_name);
+function read_known_failure(sql: ReadSql, ticket_id: string, detail: string) {
+  const { machine_id } = sql.get<{ machine_id: string }>(
+    'SELECT machine_id FROM tickets WHERE id=?',
+    [ticket_id],
+  )!;
+  return (
+    read_safe_backend_failure(detail) ??
+    read_start_failure(detail, read_machine(sql, machine_id).name)
+  );
 }
 /**
  * Only a recognized sentence leaves the conversation. The Ticket and its alert reach more readers,
  * and an agent's own text can hold private words.
  */
-export function recognized_failure_sentence(detail: string | null | undefined): string | null {
-  return detail ? (read_known_failure(detail, 'this machine')?.sentence ?? null) : null;
+export function recognized_failure_sentence(
+  sql: ReadSql,
+  ticket_id: string,
+  detail: string | null | undefined,
+): string | null {
+  return detail ? (read_known_failure(sql, ticket_id, detail)?.sentence ?? null) : null;
 }
 function start_failure(sql: ReadSql, row: AttemptRow, reason: string): string {
   const code = `could not start (${reason})`;
   if (reason !== 'backend_did_not_start') return code;
   const detail = read_opener_failure_detail(sql, row, 'prompt_delivery_refused');
   if (detail === null) return code;
-  const { machine_id } = sql.get<{ machine_id: string }>(
-    'SELECT machine_id FROM tickets WHERE id=?',
-    [row.ticket_id],
-  )!;
-  const known = read_known_failure(detail, read_machine(sql, machine_id).name);
+  const known = read_known_failure(sql, row.ticket_id, detail);
   return known === null ? code : `could not start (${known.cause}): ${known.sentence}`;
 }
 

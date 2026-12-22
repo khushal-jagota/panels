@@ -470,7 +470,10 @@ export function settle_delivery(
                 attempt_id,
                 conversation_id,
                 turn_number,
-                with_detail(reason, recognized_failure_sentence(options.failure_detail)),
+                with_detail(
+                  reason,
+                  recognized_failure_sentence(tx, attempt.ticket_id, options.failure_detail),
+                ),
                 options.now,
               );
           }

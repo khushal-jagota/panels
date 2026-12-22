@@ -370,9 +370,15 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     const early = b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
     await quiet(30);
     await b.home.answer(prompt, PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('three')).toBe('delivered'));
+    // The Stop still owns the end of the turn, so Send now waits for it and asks for no second one.
+    expect(b.home.core.conversations.get('core')!.phase).toBe('ending');
+    await b.home.send('urgent', 'send_now');
+    await quiet();
     await b.home.answer(await b.home.take('cancel_running_turn'), { unread_steers: [] });
     await early;
     await b.settle();
+    expect(b.home.commands('cancel_running_turn')).toBe(2);
     // The same, and the agent refuses the prompt.
     await b.home.send('four');
     const refused = await b.home.take('write_prompt');
@@ -385,7 +391,7 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     );
     await without_turn;
     await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'four']);
+    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'urgent', 'four']);
     expect(b.home.chat()[1]).toBe('turn interrupted');
     expect(await b.home.cancellations()).toEqual(['succeeded', 'succeeded', 'succeeded']);
   },

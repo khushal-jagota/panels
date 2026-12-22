@@ -596,7 +596,7 @@ function resume_pending_admission(
               accepted !== null
                 ? prompt_row(message, reservation.mode)
                 : refused
-                  ? refused_row(message, reservation.mode, refusal_reason, safe_event_detail)
+                  ? refused_row(message, reservation.mode, refusal_reason, failure_detail)
                   : uncertain_row(
                       message,
                       reservation.mode,

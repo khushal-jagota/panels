@@ -2735,17 +2735,21 @@ test('an unsupported attachment refusal keeps its reason across the executor and
   }
 
   // The same restart with a fixed cause, by the late native outcome and by the saved one. An unsent
-  // prompt stops the step, but a child that only asks to be replaced does not.
+  // prompt stops the step, but a child that only asks to be replaced does not. Any other text of
+  // the agent stays in the chat, because the Ticket does not show it.
   const { NeedsRebind, PromptWriteRefused } = await import('../conversation/backends/contracts.ts');
   const { reconcile_recipient_message } = await import('../message_delivery/recovery.ts');
   const { OUTPUT_LINE_LIMIT_REASON } = await import('../conversation/backends/safe_failures.ts');
   for (const saved of [false, true])
-    for (const [ErrorType, refusal_reason] of [
-      [PromptWriteRefused, 'backend_did_not_start'],
-      [NeedsRebind, 'write_to_backend_failed'],
+    for (const [ErrorType, refusal_reason, text] of [
+      [PromptWriteRefused, 'backend_did_not_start', OUTPUT_LINE_LIMIT_REASON],
+      [NeedsRebind, 'write_to_backend_failed', OUTPUT_LINE_LIMIT_REASON],
+      ...(saved
+        ? []
+        : ([[PromptWriteRefused, 'write_to_backend_failed', 'The folder is gone']] as const)),
     ] as const) {
       const h = await remote_fixture('after_stop');
-      const late = error_outcome(h.command, new ErrorType(OUTPUT_LINE_LIMIT_REASON));
+      const late = error_outcome(h.command, new ErrorType(text));
       save_waiting_command(h);
       void h.sending.catch(() => {});
       h.offline();
@@ -2765,7 +2769,7 @@ test('an unsupported attachment refusal keeps its reason across the executor and
           expect(again.store.sender_message_outcome('core', 'sender')?.payload).toMatchObject({
             kind: 'prompt_delivery_refused',
             refusal_reason,
-            refusal_detail: OUTPUT_LINE_LIMIT_REASON,
+            refusal_detail: text,
           }),
         );
         expect(h.prompts).toHaveLength(1);

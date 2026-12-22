@@ -782,11 +782,11 @@ async function save_started_turn(
     });
   state.has_delivered_prompt = true;
   state.delivery_uncertain = false;
-  // A Stop can wait for its result while a replay is accepted. It stays the owner of the ending.
+  // A Stop can wait for its result while the prompt is accepted. It stays the owner of the ending.
   if (state.phase !== 'ending') set_phase(state, 'running');
   return change;
 }
-/** The sender of a queued or replayed message is gone, so its choice is remembered here. */
+/** The sender of a queued message is gone, so its choice is remembered here. */
 async function announce_started_turn(
   host: DeliveryServices,
   state: ConversationState,
