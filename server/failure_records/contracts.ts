@@ -1,3 +1,5 @@
+import type { DesktopFailureName, FailureEvent } from './view_contracts.d.ts';
+
 export const MACHINE_FAILURES = {
   service_stopped: 'Panels service stopped',
   service_restarted: 'Panels service restarted',
@@ -9,16 +11,10 @@ export const DESKTOP_FAILURES = {
   update_failed: 'Update failed',
   update_interrupted: 'Update interrupted',
   screen_open_failed: 'Screen failed to open',
-};
+} satisfies Record<DesktopFailureName, string>;
 export const FAILURE_NAMES = { ...MACHINE_FAILURES, ...DESKTOP_FAILURES };
 export type MachineFailure = keyof typeof MACHINE_FAILURES;
-export interface FailureRecord {
-  at: number;
-  kind: keyof typeof FAILURE_NAMES;
-  reason: string;
-  /** Cumulative per source, UTC minute, failure and reason. Retries reuse the count. */
-  count: number;
-}
+export type FailureRecord = FailureEvent<keyof typeof FAILURE_NAMES>;
 export interface FailureSource {
   client_kind: 'machine' | 'desktop';
   device_id: string;

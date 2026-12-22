@@ -2,6 +2,7 @@
 export const TICKET_CREATE_KEYS = [
   'worker_type',
   'workflow',
+  'stage_review_questions',
   'employee_backend',
   'employee_launch_model',
   'employee_launch_reasoning_effort',

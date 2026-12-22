@@ -1,13 +1,13 @@
 <script lang="ts">
   import { attachmentByteLabel, attachmentKindLabel, attachmentDisplayName, type ComposerAttachment } from "./attachments";
-  import type { PendingVideo } from "../../../lib/conversation/videoUploads/contracts";
-  let { attachments, inputDisabled, onChooseAgain, onRetry, onRemove, videoProgress }: {
+  import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
+  let { attachments, inputDisabled, onChooseAgain, onRetry, onRemove, uploadProgress }: {
     attachments: readonly ComposerAttachment[];
     inputDisabled: boolean;
     onChooseAgain: () => void;
-    onRetry: (video: PendingVideo) => void;
+    onRetry: (upload: PendingAttachment) => void;
     onRemove: (attachment: ComposerAttachment) => void;
-    videoProgress: (video: PendingVideo) => string;
+    uploadProgress: (upload: PendingAttachment) => string;
   } = $props();
   /** The browser owns this local preview URL until the tile leaves the DOM. */
   function localFrame(node: HTMLVideoElement, file: File) {
@@ -21,13 +21,13 @@
   <div class="chat-attachments" data-conversation-attachments aria-label="Attached and waiting to send">
     {#each attachments as attachment (`${attachment.kind}-${attachment.value.id}`)}
       {@const item = attachment.value}
-      {@const videoFailed = attachment.kind === "video" && (attachment.value.phase === "failed" || attachment.value.phase === "interrupted")}
+      {@const uploadFailed = attachment.kind === "upload" && (attachment.value.phase === "failed" || attachment.value.phase === "interrupted")}
       <div
         class="chat-att"
-        class:img={attachment.kind === "image" || (attachment.kind === "video" && Boolean(attachment.value.previewUrl))}
-        class:file={attachment.kind === "file" || (attachment.kind === "video" && !attachment.value.previewUrl)}
-        class:video={attachment.kind === "video" && attachment.value.mediaType.startsWith("video/")}
-        class:failed={videoFailed}
+        class:img={attachment.kind === "image" || (attachment.kind === "upload" && Boolean(attachment.value.previewUrl))}
+        class:file={attachment.kind === "file" || (attachment.kind === "upload" && !attachment.value.previewUrl)}
+        class:video={attachment.kind === "upload" && attachment.value.mediaType.startsWith("video/")}
+        class:failed={uploadFailed}
         data-chat-image-preview={attachment.kind === "image" ? "" : undefined}
         data-chat-image-name={attachment.kind === "image" ? item.fileName : undefined}
         data-chat-file-preview={attachment.kind === "file" ? "" : undefined}
@@ -36,7 +36,7 @@
       >
         {#if attachment.kind === "image"}
           <img src={attachment.value.previewUrl} alt="" />
-        {:else if attachment.kind === "video"}
+        {:else if attachment.kind === "upload"}
           {#if attachment.value.previewUrl}
             <img src={attachment.value.previewUrl} alt={item.fileName} />
           {:else if attachment.value.mediaType.startsWith("video/")}
@@ -46,7 +46,7 @@
             </span>
           {:else}<span class="chat-att-kind" aria-hidden="true">{attachmentKindLabel(item.fileName, item.mediaType)}</span>{/if}
           <span class="chat-att-words" class:preview-status={Boolean(attachment.value.previewUrl)}><span class="chat-att-name">{attachmentDisplayName(item.fileName)}</span>
-            <span class="chat-att-meta" role="status"><span class="chat-att-type">{videoProgress(attachment.value)}</span></span>
+            <span class="chat-att-meta" role="status"><span class="chat-att-type">{uploadProgress(attachment.value)}</span></span>
           </span>
           {#if attachment.value.phase === "interrupted" || (attachment.value.phase === "failed" && !attachment.value.file)}
             <button type="button" class="cv-btn cv-btn--ghost cv-btn--small chat-att-again" onclick={() => onChooseAgain()}>Choose again</button>
@@ -79,7 +79,7 @@
           class="chat-att-x"
           data-chat-image-remove={attachment.kind === "image" ? "" : undefined}
           data-chat-file-remove={attachment.kind === "file" ? "" : undefined}
-          aria-label={`Remove ${attachment.kind === "video" ? "attachment" : attachment.kind} ${item.fileName || "pasted image"}`}
+          aria-label={`Remove ${attachment.kind === "upload" ? "attachment" : attachment.kind} ${item.fileName || "pasted image"}`}
           title="Remove"
           disabled={inputDisabled}
           onclick={() => onRemove(attachment)}

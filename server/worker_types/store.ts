@@ -10,6 +10,7 @@ import type {
   TicketWorkflowDefinition,
 } from './contracts.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
+import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
 import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -32,8 +33,16 @@ function text(value: unknown, what: string): string {
 }
 function stage(raw: unknown): StageDefinition {
   const payload = exact(
-    record(raw) ? { instructions: '', ...raw } : raw,
-    ['id', 'label', 'gating_field', 'is_terminal', 'ownership_mode', 'instructions'],
+    record(raw) ? { instructions: '', review_questions: [], ...raw } : raw,
+    [
+      'id',
+      'label',
+      'gating_field',
+      'is_terminal',
+      'ownership_mode',
+      'instructions',
+      'review_questions',
+    ],
     'stage',
   );
   if (typeof payload.instructions !== 'string') return fail('stage instructions must be text');
@@ -41,6 +50,8 @@ function stage(raw: unknown): StageDefinition {
     payload.gating_field === null ? null : text(payload.gating_field, 'stage gating field');
   if (typeof payload.is_terminal !== 'boolean')
     return fail('stage is_terminal must be a boolean', { stage: payload.id });
+  const questions = review_questions(payload.review_questions);
+  if (questions.length) require_review_stage(payload.is_terminal);
   const ownership = payload.ownership_mode;
   if (
     ownership !== null &&
@@ -58,6 +69,7 @@ function stage(raw: unknown): StageDefinition {
     is_terminal: payload.is_terminal,
     ownership_mode: ownership,
     instructions: payload.instructions,
+    ...(questions.length ? { review_questions: questions } : {}),
   };
 }
 function field(raw: unknown): FieldDefinition {
@@ -100,6 +112,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       is_terminal: s.is_terminal,
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
+      review_questions: s.review_questions,
     })),
     fields: definition.fields.map((f) => ({ id: f.id, label: f.label })),
     profile: {

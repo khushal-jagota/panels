@@ -30,6 +30,7 @@
   import LazyRegion from "../components/LazyRegion.svelte";
   import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
+  import ManagerRetirementDialog, { provideManagerRetirement } from "../components/ManagerRetirementDialog.svelte";
   import TicketDeletionDialog, { provideTicketDeletion } from "../components/TicketDeletionDialog.svelte";
   import RailRowMenu, { type RailRowMenuTarget } from "../components/RailRowMenu.svelte";
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
@@ -386,6 +387,12 @@
     if (rowMenu?.target.kind === "ticket" && rowMenu.target.id === id) rowMenu = null;
     deletion.open(id, manager);
   });
+  let retirement: ManagerRetirementDialog;
+  provideManagerRetirement((action, id) => {
+    // Drop the menu's retained Manager query before its record can disappear.
+    if (rowMenu?.target.kind === "manager" && rowMenu.target.id === id) rowMenu = null;
+    retirement.open(action, id);
+  });
   let lastPointerType = "";
   function rowMenuTarget(row: HTMLElement): RailRowMenuTarget | null {
     const href = row.getAttribute("href") ?? "";
@@ -447,6 +454,7 @@
 
 <svelte:window onpointerdowncapture={pressOutsideRowMenu} />
 <TicketDeletionDialog bind:this={deletion} />
+<ManagerRetirementDialog bind:this={retirement} />
 <!-- The pointer and focus listeners only start reads ahead. The links keep their own behaviour. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onpointerout={readPageAhead} onfocusin={readPageAhead} oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>

@@ -12,12 +12,14 @@
   import type { RecapTimes } from "../../lib/pageHeader/contracts";
   import { recapAgeText, recapAwaitedUntil } from "../../lib/pageHeader/logic/recap";
 
-  let { kind, id, recap, times, stageChanged = false, onSave, outcomes }: {
+  let { kind, id, recap, times, stageChanged = false, canAsk = true, onSave, outcomes }: {
     kind: "ticket" | "manager" | "chief";
     id: string;
     recap: string;
     times: RecapTimes;
     stageChanged?: boolean;
+    /** False when nobody can write a new recap, as for an archived Manager. */
+    canAsk?: boolean;
     /** A recap that the owner can write here. Without it, the recap is only read. */
     onSave?: (raw: string) => Promise<unknown>;
     /** What became of the page's own actions, under the recap. */
@@ -80,7 +82,7 @@
       {:else if !onSave}
         <span>No recap yet</span>
       {/if}
-      <span><RequestRecapAction {kind} {id} class="page-recap-ask" bind:note noteInline={false} /></span>
+      {#if canAsk}<span><RequestRecapAction {kind} {id} class="page-recap-ask" bind:note noteInline={false} /></span>{/if}
     </div>
   {/if}
   {#if note}<p class="page-recap-note" role="status" data-request-recap-note>{note}</p>{/if}

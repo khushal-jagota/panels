@@ -32,6 +32,11 @@ const text_input = (inline: 'message' | 'value' = 'message') => [
     description: 'Read the text from this file, or - for stdin. Default: stdin.',
   }),
 ];
+const limit_input = (max: number, default_limit: number, description = '') =>
+  option('limit', '--limit <INTEGER>', integer(1, max), {
+    default: default_limit,
+    description: `${description} From 1 to ${max}.`.trim(),
+  });
 const page_inputs = () => [
   option('limit', '--limit <INTEGER>', integer(1), { default: 30 }),
   option('offset', '--offset <INTEGER>', integer(0), { default: 0 }),
@@ -153,10 +158,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('device_id', '--device-id <TEXT>', text, {
         description: 'Only this device, from the X-Panels-Client identity.',
       }),
-      option('limit', '--limit <INTEGER>', integer(1, 500), {
-        default: 100,
-        description: 'Newest rows kept for each kind, shown oldest first.',
-      }),
+      limit_input(500, 100, 'Newest rows kept for each kind, shown oldest first.'),
       json_output(),
     ],
   );
@@ -167,7 +169,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Read why turns were cancelled in a conversation.',
     [
       argument('conversation_id', '<CONVERSATION_ID>', text),
-      option('limit', '--limit <COUNT>', integer(1, 100), { default: 50 }),
+      limit_input(100, 50),
       option('offset', '--offset <COUNT>', integer(0), { default: 0 }),
       json_output(),
     ],
@@ -187,7 +189,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('before', '--before <DATE>', text, {
       description: 'First excluded UTC date (YYYY-MM-DD).',
     }),
-    option('limit', '--limit <INTEGER>', integer(1, 100), { default: 30 }),
+    limit_input(100, 30),
     option('sort', '--sort <ORDER>', choice([...SEARCH_SORTS]), {
       description: 'Order by relevance (default) or newest.',
     }),
@@ -196,7 +198,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   group('credential', 'List and request credentials by name, never by secret value.', 'data');
   command('credential list', 'List credential names and metadata without secret values.', [
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100, 30),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -243,7 +245,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('dataset list', 'List dataset definitions.', [
     option('project_id', '--project-id <TEXT>', text, {}),
     option('source_id', '--source-id <TEXT>', text, {}),
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100, 30),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -512,8 +514,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('manager delete', 'Delete one empty Manager permanently.', [
+  const tickets_to = (which: string) =>
+    option('tickets_to', '--tickets-to <HOLDER>', text, {
+      description: `Who takes its ${which}: chief for The Boss, or a Manager id. Their Workers keep going.`,
+    });
+  command(
+    'manager archive',
+    'Stop a Manager and keep its record. User and The Boss only. Restore brings it back.',
+    [MANAGER_ID(), tickets_to('open Tickets'), json_output()],
+  );
+  command('manager delete', 'Delete one Manager permanently. User and The Boss only.', [
     MANAGER_ID(),
+    tickets_to('Tickets, open and done'),
+    option('delete_tickets', '--delete-tickets', boolean, {
+      default: false,
+      description:
+        'Delete its Tickets too. This stops their Workers and removes files and unpushed work.',
+    }),
     option('yes', '--yes', boolean, {
       default: false,
       description: 'Confirm the permanent deletion.',
@@ -532,6 +549,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('all', '--all', boolean, {
         default: false,
         description: 'Show active and settled Managers.',
+      }),
+      option('archived', '--archived', boolean, {
+        default: false,
+        description: 'Show archived Managers only.',
       }),
       option('project', '--project <TEXT>', text, { description: 'Only this project name.' }),
       option('project_id', '--project-id <TEXT>', text, { description: 'Only this project id.' }),
@@ -560,6 +581,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Start a fresh session for a Manager. It keeps its files and notes but loses its chat context.',
     [MANAGER_ID(), json_output()],
   );
+  command('manager restore', 'Return an archived Manager to active. User and The Boss only.', [
+    MANAGER_ID(),
+    json_output(),
+  ]);
   command('manager set', 'Change one Manager field. The goal field is its purpose.', [
     MANAGER_ID(),
     argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),
@@ -605,7 +630,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('measure list', 'List measure definitions.', [
     option('project_id', '--project-id <TEXT>', text, {}),
     option('source_id', '--source-id <TEXT>', text, {}),
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100, 30),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -643,7 +668,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('measure-source list', 'List measure sources and their collection health.', [
     option('project_id', '--project-id <TEXT>', text, {}),
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100, 30),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -658,7 +683,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('measure-source runs', 'List the runs of one measure source.', [
     argument('source_id', '<SOURCE_ID>', text, {}),
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100, 30),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -994,7 +1019,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         default: false,
         description: 'Read the Worker conversation before the current one.',
       }),
-      option('limit', '--limit <INTEGER>', integer(1, 100), { default: 30 }),
+      limit_input(100, 30),
       option('before', '--before <INTEGER>', integer(), {
         description: 'Read the page before this sequence.',
       }),
@@ -1064,7 +1089,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     text_input().concat([
       option('stage', '--stage <STAGE>', text, {
         description:
-          'Refuse to file unless the Ticket is at this Stage, for example needs_implementation.',
+          'Refuse to file unless the Ticket is at this Stage. Give the Stage or its field, for example needs_implementation or implementation.',
       }),
       json_output(),
     ]),

@@ -461,6 +461,7 @@ export type BackendUpdateAdvisory = {
 };
 
 export type BackendSnapshot = {
+  pending_update?: BackendUpdateResult;
   machine_agent_name?: string | null;
   backend_key: ConversationBackendKey;
   installed: boolean;
@@ -488,7 +489,9 @@ export type BackendSnapshot = {
 };
 
 export type BackendUpdateResult = {
-  outcome: "succeeded" | "unchanged" | "failed";
+  outcome: "succeeded" | "unchanged" | "failed" | "queued" | "cancelled";
+  update_id?: string;
+  workers?: number;
   detail: string;
   output_tail: string;
 };
@@ -873,6 +876,15 @@ export function updateBackend(
   return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/update`, machineId), {
     method: "POST"
   }, BACKEND_UPDATE_LIMIT_MS);
+}
+
+export function queuedBackendUpdate(
+  backendKey: ConversationBackendKey, machineId: string, updateId: string, cancel = false
+): Promise<BackendUpdateResult> {
+  const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
+  return request<BackendUpdateResult>(backendMachinePath(path, machineId), {
+    method: cancel ? "DELETE" : "GET"
+  }, BACKEND_READ_LIMIT_MS);
 }
 
 export type BackendSignInState =

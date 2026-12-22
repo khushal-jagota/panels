@@ -127,8 +127,8 @@ function step_decisions(stored: ObjectValue): E.StepDecision[] {
     };
   });
 }
-function mode(stored: ObjectValue) {
-  const value = text(stored, 'mode');
+function mode(stored: ObjectValue, key = 'mode') {
+  const value = text(stored, key);
   return value === 'run_when_free'
     ? PromptDeliveryMode.queue
     : choice(value, PromptDeliveryMode, 'PromptDeliveryMode');
@@ -300,6 +300,7 @@ export function conversation_event_payload_from_canonical_json(
       return new E.PromptDeliveryRefusedEventPayload({
         ...promptFields(stored),
         mode: mode(stored),
+        requested_mode: stored.requested_mode === undefined ? null : mode(stored, 'requested_mode'),
         refusal_reason: choice(
           text(stored, 'refusal_reason'),
           PromptDeliveryRefusalReason,
@@ -595,6 +596,9 @@ export function conversation_event_payload_json_object(
               ...(payload.withdrawn_for_edit ? { withdrawn_for_edit: true } : {}),
             }
           : { mode: payload.mode }),
+        ...(payload.kind === 'prompt_delivery_refused'
+          ? minted('requested_mode', payload.requested_mode)
+          : {}),
         ...(payload.kind === 'prompt'
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),

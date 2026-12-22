@@ -3,7 +3,7 @@
    *  stands where the tool calls stand and opens the Ticket. A hover that rests 400 ms shows
    *  the same card as the Ticket's row in the workspace, on the product's menu surface.
    *
-   *  The row records the Ticket's ID and the title it was created with. The Ticket itself
+   *  The row records the Ticket's ID and the title it was created with. Its title
    *  is read, so the line follows a rename. A deleted Ticket keeps the recorded title, is
    *  no longer a link and has no card. */
   import { createQuery } from "@tanstack/svelte-query";
@@ -22,7 +22,7 @@
   /** How long a pointer rests on the line before its card shows (the design's .preview). */
   const PREVIEW_DELAY_MS = 400;
 
-  const ticket = createQuery(() => ({ ...queries.workspaceTicket(ticketId), retry: false }));
+  const ticket = createQuery(() => ({ ...queries.ticketTitle(ticketId), retry: false }));
   let deleted = $derived(ticket.error instanceof PlannerFetchError && ticket.error.status === 404);
   let name = $derived(deleted ? title : ticket.data?.title ?? title);
 

@@ -13,7 +13,7 @@ import { presentProviderLimits, type MachineUsageLimits } from './providerLimits
 import { datetime_json } from '../snapshot/presentation.ts';
 import { list_machines } from '../../machines/data.ts';
 import { is_record as object } from '../../core/records.ts';
-import { read_backend_card, read_card_account } from '../backend_state.ts';
+import { read_backend_card, read_card_account, usage_covers_backend } from '../backend_state.ts';
 import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accounts.ts';
 import type { UsageRefreshPair } from '../backend_usage/refresh_run.ts';
 import { refresh_backend_usage } from '../snapshot/routes.ts';
@@ -141,7 +141,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       return accounts();
     });
     /**
-     * The one refresh: every machine, every backend that reports allowance. A second call joins
+     * The one refresh: every machine, every backend that Usage covers. A second call joins
      * the run under way. It answers at once, with each account it asks marked as checking.
      * Screens follow the run through the change signal and the accounts read.
      */
@@ -152,30 +152,17 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
         throw new HttpError(503, 'the conversation system is unavailable');
       const backends = refresh.backends;
       const pairs: UsageRefreshPair[] = [];
-      const machines = services.database.read((sql) => ({
-        list: list_machines(sql),
-        saved: new Set(
-          sql
-            .all<{ machine_id: string; backend_key: string }>(
-              'SELECT machine_id,backend_key FROM machine_backend_state WHERE usage_json IS NOT NULL',
-            )
-            .map((pair) => JSON.stringify([pair.machine_id, pair.backend_key])),
-        ),
-      }));
-      for (const machine of machines.list)
-        for (const backend_key of runtime.backend_ids) {
-          // Without machine controls only this server's own backends can be asked.
-          if (backends.machine_backends === undefined && machine.machine_id !== HOME_MACHINE_ID)
-            continue;
-          const saved = machines.saved.has(JSON.stringify([machine.machine_id, backend_key]));
-          const reports =
-            backends.machine_backends === undefined
-              ? machine.machine_id === HOME_MACHINE_ID &&
-                backends.reports_allowance_usage(backend_key)
-              : state.read_machine_capabilities(machine.machine_id, backend_key)
-                  ?.reports_allowance_usage === true;
-          if (saved || reports) pairs.push({ machine_id: machine.machine_id, backend_key });
-        }
+      services.database.read((sql) => {
+        for (const { machine_id } of list_machines(sql))
+          for (const backend_key of runtime.backend_ids) {
+            // Without machine controls only this server's own backends can be asked.
+            const covered =
+              backends.machine_backends === undefined
+                ? machine_id === HOME_MACHINE_ID && backends.reports_allowance_usage(backend_key)
+                : usage_covers_backend(sql, machine_id, backend_key);
+            if (covered) pairs.push({ machine_id, backend_key });
+          }
+      });
       // Shutdown waits for the run. The request does not.
       void refresh
         .run(() =>
@@ -219,6 +206,12 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
         if (state === null) return { readings, failures };
         for (const machine of services.database.read((sql) => list_machines(sql)))
           for (const backend_key of runtime.backend_ids) {
+            if (
+              !services.database.read((sql) =>
+                usage_covers_backend(sql, machine.machine_id, backend_key),
+              )
+            )
+              continue;
             const failure = state.read_failed_usage(backend_key, machine.machine_id);
             if (failure !== null)
               failures.push({

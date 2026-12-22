@@ -16,7 +16,12 @@ import { read_ticket } from '../../tickets/data/index.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { Fields, body_fields, object } from '../http/intake.ts';
 import type { ConversationHttpWriteScope } from '../http/writes.ts';
-import type { BackendUsageAccount, BackendUsageResult } from '../backend_usage/contracts.ts';
+import {
+  MACHINE_UNAVAILABLE_DETAIL,
+  type BackendUsageAccount,
+  type BackendUsageResult,
+} from '../backend_usage/contracts.ts';
+import { usage_covers_backend } from '../backend_state.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from './contracts.ts';
 import type { DriverSignInController, SignInSession } from '../../drivers/core/sign_in.ts';
 import {
@@ -74,6 +79,7 @@ async function machine_cards(
   const controls = runtime.machine_backends?.(machine_id);
   return Promise.all(
     snapshots.map(async (snapshot) => {
+      let update;
       let capabilities = runtime.backend_state?.read_machine_capabilities(
         machine_id,
         snapshot.backend_key,
@@ -89,6 +95,7 @@ async function machine_cards(
           { backend_key: snapshot.backend_key, operation: 'capabilities' },
           { signal },
         );
+        if (value.update) update = decode_machine_update(value.update);
         capabilities = {
           can_sign_in: value.can_sign_in === true,
           reports_allowance_usage: value.reports_allowance_usage === true,
@@ -102,12 +109,15 @@ async function machine_cards(
         if (kept === false)
           throw new HttpError(409, 'The selected machine changed. Read its models again.');
       }
-      return snapshot_json(
-        snapshot,
-        runtime.backend_state,
-        { driver: runtime.driver_of(snapshot.backend_key), ...capabilities },
-        machine_id,
-      );
+      return {
+        ...(update ? { pending_update: update } : {}),
+        ...snapshot_json(
+          snapshot,
+          runtime.backend_state,
+          { driver: runtime.driver_of(snapshot.backend_key), ...capabilities },
+          machine_id,
+        ),
+      };
     }),
   );
 }
@@ -193,20 +203,41 @@ export async function refresh_backend_usage(
   }
   const source = runtime.machine_catalog(machine_id);
   if (source === null || runtime.machine_backends(machine_id)?.available !== true) {
-    const result: BackendUsageResult = {
-      backend_key,
-      outcome: 'unavailable',
-      detail: 'The machine is unavailable.',
-      observed_at: null,
-      windows: [],
-    };
-    runtime.backend_state?.keep_usage_result(result, machine_id);
+    const result = keep_machine_unavailable(runtime, machine_id, backend_key);
     // An away machine still answers with its saved card, which its screens mark as away.
     const snapshot =
       source === null ? null : await source.snapshot(backend_key, { refresh: true, signal });
     return { result, snapshot };
   }
   const snapshot = await source.snapshot(backend_key, { refresh: true, signal });
+  return {
+    result: await refresh_machine_allowance(runtime, machine_id, snapshot, signal),
+    snapshot,
+  };
+}
+function keep_machine_unavailable(
+  runtime: BackendHttpRuntime,
+  machine_id: string,
+  backend_key: BackendInstanceId,
+): BackendUsageResult {
+  const result: BackendUsageResult = {
+    backend_key,
+    outcome: 'unavailable',
+    detail: MACHINE_UNAVAILABLE_DETAIL,
+    observed_at: null,
+    windows: [],
+  };
+  runtime.backend_state?.keep_usage_result(result, machine_id);
+  return result;
+}
+/** Ask an available machine for the allowance of the account that its fresh card names. */
+async function refresh_machine_allowance(
+  runtime: BackendHttpRuntime,
+  machine_id: string,
+  snapshot: BackendSnapshot,
+  signal?: AbortSignal,
+): Promise<BackendUsageResult> {
+  const { backend_key } = snapshot;
   const result = await machine_usage_refresh(runtime, machine_id, backend_key, signal);
   // A card this refresh could not read names the old account, not the figures' one.
   const card_failed =
@@ -218,7 +249,37 @@ export async function refresh_backend_usage(
       ? { account_label: null, account_detail: null }
       : usage_account([snapshot], backend_key),
   );
-  return { result, snapshot };
+  return result;
+}
+/**
+ * Refresh every card of one machine, then the allowance of each backend that Usage covers. The
+ * cards come first: they save what each backend reports and whether it is signed in.
+ */
+async function refresh_machine_backends(
+  runtime: BackendHttpRuntime,
+  machine_id: string,
+  signal?: AbortSignal,
+) {
+  const source = runtime.machine_catalog(machine_id);
+  if (source === null) throw new HttpError(503, 'The selected machine is unavailable.');
+  const snapshots = await Promise.all(
+    runtime.backend_ids.map((key) => source.snapshot(key, { refresh: true, signal })),
+  );
+  const cards = await machine_cards(runtime, machine_id, snapshots, signal, true);
+  const covered = runtime.database.read((sql) =>
+    snapshots.filter(({ backend_key }) => usage_covers_backend(sql, machine_id, backend_key)),
+  );
+  const available = runtime.machine_backends?.(machine_id)?.available === true;
+  const results = await Promise.all(
+    covered.map((snapshot) =>
+      available
+        ? refresh_machine_allowance(runtime, machine_id, snapshot, signal)
+        : keep_machine_unavailable(runtime, machine_id, snapshot.backend_key),
+    ),
+  );
+  // The first cards hold any waiting update. These hold the new figures.
+  const refreshed = await machine_cards(runtime, machine_id, snapshots, signal);
+  return { backends: cards.map((card, index) => ({ ...card, ...refreshed[index] })), results };
 }
 async function refresh_changed_provider(
   runtime: BackendHttpRuntime,
@@ -227,16 +288,15 @@ async function refresh_changed_provider(
   result: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (result.outcome === 'queued') return;
   const session = result.sign_in;
   const confirmed = object(session) && session.state === 'confirmed';
-  if (
-    request.operation === 'sign_out' ||
-    confirmed ||
-    (request.operation === 'update_backend' && result.outcome === 'succeeded')
-  ) {
-    await runtime
-      .machine_catalog(machine_id)
-      ?.snapshot(request.backend_key as BackendInstanceId, { refresh: true, signal });
+  if (request.operation === 'sign_out' || confirmed || request.operation === 'update_backend') {
+    await runtime.machine_catalog(machine_id)?.snapshot(request.backend_key as BackendInstanceId, {
+      refresh: true,
+      after_change: true,
+      signal,
+    });
   }
 }
 
@@ -425,24 +485,21 @@ export function createBackendRoutes(
     app.post('/backends/refresh', async (request) => {
       // The iPhone builds before the usage accounts read refresh each machine here.
       const machine_id = selected_machine(runtime, request.query);
-      if (runtime.machine_backends !== undefined && !runtime.machine_catalog(machine_id))
-        throw new HttpError(503, 'The selected machine is unavailable.');
+      const signal = signal_of(request);
+      const outcomes = (results: readonly BackendUsageResult[]) =>
+        results.map(({ backend_key, outcome, detail }) => ({ backend_key, outcome, detail }));
+      if (runtime.machine_backends !== undefined) {
+        const { backends, results } = await refresh_machine_backends(runtime, machine_id, signal);
+        return { backends, usage_outcomes: outcomes(results) };
+      }
       const refreshed = await Promise.all(
-        runtime.backend_ids.map((backend_key) =>
-          refresh_backend_usage(runtime, machine_id, backend_key, signal_of(request)),
-        ),
+        runtime.backend_ids.map((key) => refresh_backend_usage(runtime, machine_id, key, signal)),
       );
-      const snapshots = refreshed.flatMap(({ snapshot }) => (snapshot === null ? [] : [snapshot]));
       return {
-        backends:
-          runtime.machine_backends === undefined
-            ? snapshots.map((snapshot) => home_card(runtime, snapshot))
-            : await machine_cards(runtime, machine_id, snapshots, signal_of(request), true),
-        usage_outcomes: refreshed.map(({ result }) => ({
-          backend_key: result.backend_key,
-          outcome: result.outcome,
-          detail: result.detail,
-        })),
+        backends: refreshed.flatMap(({ snapshot }) =>
+          snapshot === null ? [] : [home_card(runtime, snapshot)],
+        ),
+        usage_outcomes: outcomes(refreshed.map(({ result }) => result)),
       };
     });
     app.put<{ Params: { backend_key: string; '*': string } }>(
@@ -482,12 +539,45 @@ export function createBackendRoutes(
           await remote_action(
             runtime,
             machine_id,
-            { backend_key: key, operation: 'update_backend' },
+            { backend_key: key, operation: 'update_backend', allow_queue: true },
             signal_of(request),
           ),
         );
       return runtime.backend_snapshots.update_backend(key, { signal: signal_of(request) });
     });
+    for (const method of ['GET', 'DELETE'] as const) {
+      app.route({
+        method,
+        url: '/backends/:backend_key/update/:update_id',
+        async handler(request) {
+          const { backend_key, update_id } = request.params as {
+            backend_key: string;
+            update_id: string;
+          };
+          const key = backend(runtime, { backend_key });
+          const machine_id = selected_machine(runtime, request.query);
+          const signal = signal_of(request);
+          // Only a peer that reported this exact queue entry accepts the new operation.
+          const state = await remote_action(
+            runtime,
+            machine_id,
+            { operation: 'capabilities', backend_key: key, update_id },
+            signal,
+          );
+          if (!state.update) throw new HttpError(409, 'This update is no longer on the machine.');
+          const current = decode_machine_update(state.update);
+          if (method === 'GET' || current.outcome !== 'queued' || !current.workers) return current;
+          return decode_machine_update(
+            await remote_action(
+              runtime,
+              machine_id,
+              { operation: 'cancel_update', backend_key: key, update_id },
+              signal,
+            ),
+          );
+        },
+      });
+    }
     app.post('/backends/:backend_key/sign-in', async (request) => {
       const machine_id = selected_machine(runtime, request.query);
       if (runtime.machine_backends !== undefined)

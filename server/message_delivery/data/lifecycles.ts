@@ -2,6 +2,20 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
+
+function archived_manager(sql: ReadSql, target: Principal): { id: string; title: string } | null {
+  if (target.kind !== 'manager') return null;
+  return (
+    sql.get<{ id: string; title: string }>(
+      'SELECT id,title FROM managers WHERE id=? AND archived_at IS NOT NULL',
+      [target.id],
+    ) ?? null
+  );
+}
+/** Whether a recipient can take a prompt now: no lifecycle change holds it, and it is not archived. */
+export function recipient_is_available(sql: ReadSql, target: Principal): boolean {
+  return !recipient_lifecycle(sql, target).retiring && archived_manager(sql, target) === null;
+}
 export function recipient_lifecycle(
   sql: ReadSql,
   target: Principal,
@@ -20,6 +34,13 @@ export function require_recipient_available(sql: ReadSql, target: Principal): vo
     throw new PlannerError(
       'validation',
       'The recipient has an unfinished restart, reset, cleanup, deletion, or move. Retry that lifecycle operation before sending another message.',
+    );
+  const archived = archived_manager(sql, target);
+  if (archived !== null)
+    throw new PlannerError(
+      'validation',
+      `Manager "${archived.title}" is archived. Restore it before you send it a message.`,
+      { manager_id: archived.id },
     );
 }
 export function begin_recipient_lifecycle(tx: TransactionSql, target: Principal): number {

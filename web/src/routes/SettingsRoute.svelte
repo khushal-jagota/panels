@@ -4,6 +4,7 @@
   import NotificationSettings from "../components/settings/NotificationSettings.svelte";
   import AgentSettings from "../components/settings/AgentSettings.svelte";
   import WorkerSettings from "../components/settings/WorkerSettings.svelte";
+  import ArchivedSettings from "../components/settings/ArchivedSettings.svelte";
   import UsageSettings from "../components/settings/UsageSettings.svelte";
   import MachineSettings from "../components/settings/MachineSettings.svelte";
   import DeviceSettings from "../components/settings/DeviceSettings.svelte";
@@ -20,6 +21,7 @@
   {:else if section === "notifications"}<NotificationSettings />
   {:else if section === "agents"}<AgentSettings {detail} />
   {:else if section === "workers"}<WorkerSettings {detail} />
+  {:else if section === "archived"}<ArchivedSettings />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
   {:else if section === "devices"}<DeviceSettings {detail} />
   {:else if section === "machines"}<MachineSettings />

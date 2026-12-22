@@ -28,6 +28,8 @@ test('integer options retain exact decimal values and reject invalid input', () 
   );
   expect(parsed.values).toMatchObject({ offset: 9007199254740993n, limit: 12 });
   expect(() => parse(['project', 'list', '--limit', 'not-a-number'], create_commands)).toThrow();
+  expect(parse(['measure', 'list', '--limit', '100'], create_commands).values.limit).toBe(100);
+  expect(failure(['measure', 'list', '--limit', '101']).stderr).toContain('between 1 and 100');
 });
 
 // Commander accepts bare negative operands, which would reach an HTTP handler
