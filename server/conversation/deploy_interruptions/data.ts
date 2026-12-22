@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { manager_agent_key } from '../../managers/data.ts';
+import { supervisor_agent_key, supervisor_with_id } from '../../managers/supervisors.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import {
@@ -533,13 +533,7 @@ function owner_blocker(sql: ReadSql, row: InterruptionRow, automatic: boolean): 
       : null;
   }
   if (row.owner_kind === 'chief' || row.owner_kind === 'manager') {
-    let key: string;
-    try {
-      key = row.owner_kind === 'chief' ? 'chief_of_staff' : manager_agent_key(row.owner_id!);
-    } catch (error) {
-      if (!(error instanceof PlannerError)) throw error;
-      return `the Manager conversation identity conflicts: ${error.message}`;
-    }
+    const key = supervisor_agent_key(supervisor_with_id(row.owner_id!));
     const agent = sql.get<{ conversation_id: string | null }>(
       'SELECT conversation_id FROM agents WHERE agent_key=?',
       [key],

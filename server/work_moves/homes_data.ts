@@ -3,8 +3,13 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { HomeList } from '../executor/wire.generated.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { manager_agent_key } from '../managers/data.ts';
-import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
+import {
+  supervisor_agent_key,
+  supervisor_id,
+  supervisor_of_agent_key,
+  supervisor_with_id,
+} from '../managers/supervisors.ts';
+import { read_chief_settings } from '../worker_settings/service.ts';
 
 export interface AwaitedHome {
   readonly move_id: string;
@@ -12,14 +17,10 @@ export interface AwaitedHome {
   /** What the server knows about the move, for the first message on the new machine. */
   readonly note: string;
 }
-export const CHIEF_HOME = 'chief';
-export function home_agent_key(owner_id: string): string {
-  return owner_id === CHIEF_HOME ? CHIEF_SETTINGS_KEY : manager_agent_key(owner_id);
-}
 export function read_awaited_home(sql: ReadSql, owner_id: string): AwaitedHome | null {
   const saved = sql.get<{ awaited_home_json: string | null }>(
     'SELECT awaited_home_json FROM agents WHERE agent_key=?',
-    [home_agent_key(owner_id)],
+    [supervisor_agent_key(supervisor_with_id(owner_id))],
   )?.awaited_home_json;
   return saved == null ? null : (JSON.parse(saved) as AwaitedHome);
 }
@@ -30,7 +31,7 @@ export function write_awaited_home(
 ): void {
   tx.run('UPDATE agents SET awaited_home_json=? WHERE agent_key=?', [
     home === null ? null : JSON.stringify(home),
-    home_agent_key(owner_id),
+    supervisor_agent_key(supervisor_with_id(owner_id)),
   ]);
 }
 export function owners_with_awaited_home(sql: ReadSql): string[] {
@@ -38,19 +39,18 @@ export function owners_with_awaited_home(sql: ReadSql): string[] {
     .all<{ agent_key: string }>(
       'SELECT agent_key FROM agents WHERE awaited_home_json IS NOT NULL ORDER BY agent_key',
     )
-    .map(({ agent_key }) =>
-      agent_key === CHIEF_SETTINGS_KEY ? CHIEF_HOME : agent_key.slice(manager_agent_key('').length),
-    );
+    .map(({ agent_key }) => supervisor_id(supervisor_of_agent_key(agent_key)!));
 }
 /** The files of these homes are only at this server, or go there now. A server move would lose them. */
 export function homes_that_move(sql: ReadSql, collected: readonly string[]): string | null {
   const homes = (owner_ids: readonly string[]) =>
     owner_ids.flatMap((owner_id) => {
-      if (owner_id === CHIEF_HOME)
+      const owner = supervisor_with_id(owner_id);
+      if (owner.kind === 'chief')
         return [
           {
             name: read_chief_settings(sql).label,
-            machine_id: agent_machine_id(sql, { kind: 'chief' }),
+            machine_id: agent_machine_id(sql, owner),
             archived: false,
           },
         ];
@@ -63,7 +63,7 @@ export function homes_that_move(sql: ReadSql, collected: readonly string[]): str
       return [
         {
           name: manager.title,
-          machine_id: agent_machine_id(sql, { kind: 'manager', id: owner_id }),
+          machine_id: agent_machine_id(sql, owner),
           archived: manager.archived_at !== null,
         },
       ];

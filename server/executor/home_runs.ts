@@ -51,7 +51,7 @@ import { read_canonical_skill_snapshot } from './data/skills.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRemoteChild } from './home_remote_child.ts';
-import { awaited_home_request, CHIEF_HOME } from '../work_moves/homes_data.ts';
+import { awaited_home_request } from '../work_moves/homes_data.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
 interface Drain {
   reference: ChildReference;
@@ -192,9 +192,7 @@ export class MachineRuns {
     const owner = this.require_current_owner(start);
     if (owner.kind === 'conversation') return {};
     if (owner.kind !== 'ticket') {
-      const request = this.database.read((sql) =>
-        awaited_home_request(sql, owner.kind === 'chief' ? CHIEF_HOME : owner.id),
-      );
+      const request = this.database.read((sql) => awaited_home_request(sql, owner.id));
       // Older machine code would start the agent in an empty home.
       if (request.home_list !== undefined && !this.presence.brings_homes())
         throw new BackendSpawnFailed(

@@ -1,3 +1,5 @@
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
+
 export function activity_roles(scope: 'all' | 'starts') {
   return `
   identities AS MATERIALIZED (
@@ -24,7 +26,7 @@ export function activity_roles(scope: 'all' | 'starts') {
     FROM ownership c
     LEFT JOIN tickets t ON t.id=c.worker
     LEFT JOIN managers supervisor ON supervisor.id=c.manager
-    WHERE worker IS NOT NULL OR manager IS NOT NULL OR role='chief' OR current_agent='chief_of_staff'
+    WHERE worker IS NOT NULL OR manager IS NOT NULL OR role='chief' OR current_agent='${CHIEF_AGENT_KEY}'
   )`;
 }
 

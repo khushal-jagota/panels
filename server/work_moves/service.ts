@@ -1,3 +1,8 @@
+import {
+  supervisor_agent_key,
+  supervisor_id,
+  supervisor_with_id,
+} from '../managers/supervisors.ts';
 import { name_list } from '../files/logic/name_list.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { panels, workTarget } from '../core/authority/logic.ts';
@@ -37,13 +42,7 @@ import type {
   WorkMovePhase,
   WorkMoveSource,
 } from './contracts.ts';
-import {
-  read_work,
-  work_agent_key,
-  write_work_destination,
-  work_move_status,
-  unfinished_work,
-} from './data.ts';
+import { read_work, write_work_destination, work_move_status, unfinished_work } from './data.ts';
 
 export interface WorkMoveServices {
   database: Database;
@@ -196,12 +195,12 @@ export async function move_work(
       await home_move.prepare(source.machine_id, machine_id);
     }
     return await conversations.run_recipient_lifecycle(
-      owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${work_agent_key(owner)}`,
+      owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${supervisor_agent_key(owner)}`,
       async () => {
         const previous = read_movable_work();
         if (previous.machine_id !== machine_id) {
           const lifecycle_target =
-            owner.kind === 'chief' ? { kind: 'chief' as const, id: 'chief' } : owner;
+            owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
           const generation = database.write((tx) =>
             begin_recipient_lifecycle(tx, lifecycle_target),
           );
@@ -312,7 +311,7 @@ export async function move_work(
           const delivered = await conversations.send_to_agent_conversation(
             system,
             database,
-            work_agent_key(owner),
+            supervisor_agent_key(owner),
             text_message_content(prompt),
             values,
             {
