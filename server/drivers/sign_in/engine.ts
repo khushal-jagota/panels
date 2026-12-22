@@ -101,11 +101,21 @@ function shell_quote(value: string): string {
  */
 export function in_terminal(argv: readonly string[], platform: NodeJS.Platform): string[] {
   const size = `stty cols ${TERMINAL_COLUMNS} rows ${TERMINAL_ROWS} 2>/dev/null; exec`;
+  // Node gives a child a socket as its input, and the macOS `script` ends at once on a socket. It
+  // takes a pipe. bash becomes `script`, so the run still ends when the agent does.
   if (platform === 'darwin')
-    return ['script', '-q', '/dev/null', '/bin/sh', '-c', `${size} "$@"`, 'sh', ...argv];
+    return [
+      '/bin/bash',
+      '-c',
+      'exec script -q /dev/null /bin/sh -c "$0" sh "$@" < <(exec cat)',
+      `${size} "$@"`,
+      ...argv,
+    ];
   return ['script', '-q', '-e', '-c', `${size} ${argv.map(shell_quote).join(' ')}`, '/dev/null'];
 }
 
+/** How long a killed login has to be gone before its ordinary stop goes on. */
+const KILLED_EXIT_MS = 5000;
 /** An escape sequence that the end of a chunk cut short. */
 const CUT_ESCAPE = /\x1b(?:\][^\x07\x1b]*\x1b?|\[[0-?]*[ -/]*)?$/;
 /** The first match, only when more output follows it, so a chunk boundary did not cut it. */
@@ -258,7 +268,9 @@ async function start_run(
         // launcher exits, its group is never signalled again, so kill the whole group while the
         // launcher lives. A login has nothing to save. In a terminal, `script` passes SIGTERM on to
         // the agent, which runs in a session of its own that a group kill would not reach.
-        if (!terminal) held.owned?.signal('SIGKILL');
+        if (!terminal && held.owned?.signal('SIGKILL'))
+          // macOS refuses a second signal to a killed group until its launcher is collected.
+          await observe_promise(held.owned.exited, KILLED_EXIT_MS);
         await held.owned?.stop(options);
       } finally {
         await rm(cwd, { recursive: true, force: true }).catch(() =>
