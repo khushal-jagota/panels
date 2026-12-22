@@ -118,7 +118,7 @@ private struct PageActionMenu: ViewModifier {
     }
 }
 
-/// Runs the long-press actions of all rows and cards. The store owns it, so an answer still
+/// Runs the long-press actions of all rows and cards. The shell owns it, so an answer still
 /// shows after the User leaves the page or closes the Sidebar.
 @MainActor @Observable final class RowActions {
     /// What a menu opens in a sheet.

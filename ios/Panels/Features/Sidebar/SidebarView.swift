@@ -24,7 +24,7 @@ struct SidebarView: View {
     @State private var boxHeight: CGFloat = 0
     /// Counts closes, so only the latest close empties the box when it ends.
     @State private var closes = 0
-    private var actions: RowActions { store.rowActions }
+    @Environment(RowActions.self) private var actions
     /// How far the list runs past its bottom edge, which sets the depth of its fade.
     @State private var listBelow: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
