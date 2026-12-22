@@ -1,56 +1,28 @@
 # The product
 
-Regular Staff is a workspace for owners who direct agents. The owner gives work, answers questions, and approves results from a browser or an app. Priorities, conversations, plans, and approvals are available in one place. The installation and its command still carry the old name, Regular Staff.
+Regular Staff is a workspace for owners who direct agents. The owner gives work, answers questions and approves results from a browser or an app.
 
 ## Who is in it
 
-- **Owner**, the person who directs the workspace. The owner stands above everything.
-- **Chief**, the top-level agent. It also stands above everything, and creates and routes work.
+- **Owner**, the person who directs the workspace.
+- **Chief**, the top-level agent. It creates and routes work.
 - **Managers**, agents that each hold one direction and the Tickets that serve it. See [Managers and Chief](managers.md).
 - **Workers**, one agent per Ticket, doing that Ticket's work.
 
-Every agent is a [conversation](conversations.md) running Codex, Claude Code or Antigravity. What may act on what is one rule: you may act on anything strictly below you. See [Who may act](authority.md).
+Every agent is a [conversation](conversations.md) that runs a coding agent such as Codex or Claude Code, under the logins already on the machine. [Who may act](authority.md) says who can act on what.
 
-## A piece of work, from first thought to done
+## A piece of work
 
-```text
-Ticket under Chief or a Manager
-      │
-      ├─ Brief, then the stages of its Worker type
-      ├─ the Worker proposes the text of each stage
-      │     Reviewer None → it settles and advances
-      │     Reviewer assigned → it waits for review
-      ├─ the Worker's only input is its conversation
-      └─ Consequences, then Done
-
-Review shows what waits on the owner.
-Waits addressed to Chief or a Manager arrive in that agent's conversation.
-```
-
-A possibility that is not yet work is a note the Chief keeps in its home folder. Regular Staff does not store it. A [Ticket](tickets.md) is the committed unit: one piece of work for one Worker, with a ladder of stages that its [Worker type](worker-types.md) declares. People, Chief, and Managers create Tickets.
-
-When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker one prompt and stops watching. The Worker answers by filing a proposal for the current stage. The stage Reviewer determines whether that proposal needs review. [Review](review.md) is the queue of proposals and messages that need the User. When a workflow includes Consequences, the last approved decision authorizes its follow-through and the report follows its own review choice. A workflow can omit Consequences. Its final approval moves the Ticket directly to Done. The User installs releases. Done ends the ladder.
+A [Ticket](tickets.md) is one piece of work for one Worker. It moves through the stages of its [Worker type](worker-types.md). When the Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker a prompt. The Worker files a proposal for the current stage. The proposal settles, or it waits for the Reviewer of that stage. [Review](review.md) is the queue of what needs the owner.
 
 ## Where it runs
 
-One home holds the SQLite database, the server, and the loops that start work. The home runs on Linux x86_64 or Apple Silicon. Agents use the provider logins on the machine where they run. An extra machine can run a Ticket while the home keeps the record. See [Extra machines](executor.md).
+One home holds the SQLite database, the server and the loops that start work. The home runs on Linux x86_64 or Apple Silicon. An [extra machine](executor.md) can run a Ticket while the home keeps the record.
 
-The server answers every request on one event loop, so work there holds up every request. A request's database work, and that of a worker step the mover starts, therefore runs on a worker thread. A write that waits on the database lock, or a long read, then delays only its own request or step. Live conversation state stays on the loop, because it belongs to the loop. A few small reads inside routes that also talk to a conversation still run on the loop. A read does not wait on the write lock, so these stay short.
-
-The browser is the main surface: the Workspace with Chief, Managers, and Tickets; Review; and Settings. The `panels` command reaches the same records over HTTP, for the owner and the agents. [Notifications](notifications.md) report new items that need the owner.
-
-## Decisions that shape it
-
-- **A Ticket can request several reviews.** Set a Reviewer on each stage that needs a decision. See [Ticket lifecycle](tickets.md).
-- **Gates are workflow, not a sandbox.** They govern the work record. They do not confine an agent's process, files, network, or credentials.
-- **Regular Staff uses existing subscriptions.** It runs the agents' own command-line tools under the logins already on the machine. It does not replace them.
-
-The cross-cutting rules are listed in [Decisions that must stay put](invariants.md).
+The browser is the main surface. The `panels` command reaches the same records over HTTP, for the owner and the agents.
 
 ## Code
 
-- `server/`: the TypeScript server, grouped by system (`tickets/`, `managers/`, `runtime/`, `conversation/`, and others). `server/main.ts` starts it.
+- `server/`: the TypeScript server, grouped by system. `server/main.ts` starts it.
 - `web/`: the browser app.
 - `server/cli/`: the `panels` command.
-
-_Last verified: 2026-11-22._
