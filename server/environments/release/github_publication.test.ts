@@ -246,15 +246,22 @@ test('staging runs fast suites and only the main release path schedules installe
     'mac-upgrade',
     'mac-join',
     'first-install',
-    'machine-compatibility',
+    'machine-compatibility-linux',
+    'machine-compatibility-darwin',
     'web-suite',
     'server-suite',
   ];
   expect(release.jobs['release-gate'].needs).toEqual(expect.arrayContaining(choices));
   for (const job of choices) {
     expect(release.jobs[job].needs).toContain('inventory');
-    expect(release.jobs[job].if).toContain(`'${job}'`);
+    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin)$/, '')}'`);
   }
+  // Each half must start without the other system's package.
+  expect(release.jobs['machine-compatibility-linux'].needs).toEqual([
+    'inventory',
+    'linux-executor',
+  ]);
+  expect(release.jobs['machine-compatibility-darwin'].needs).toEqual(['inventory', 'mac']);
   expect(release.jobs.receipt.needs).toEqual(['select', 'sign']);
   expect(release.jobs.inventory.if).toContain("github.event_name != 'push'");
   expect(staging.jobs['mac-upgrade']).toBeUndefined();
