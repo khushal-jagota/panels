@@ -462,6 +462,8 @@
      the same second. One that draws stays for --skeleton-hold, so it never flashes. */
   --skeleton-delay:1000ms;
   --skeleton-hold:400ms;
+  /* The ring that stands where a file will show (components/FileWait.svelte). */
+  --file-ring-size: 20px;
 
   /* Spacing scale */
   --credential-request-width: 380px;
