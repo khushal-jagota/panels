@@ -63,6 +63,7 @@ import { device_records_step } from './ts_20270103_device_records.ts';
 import { manager_schedules_step } from './ts_20270108_manager_schedules.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
+import { one_attention_step } from './ts_20270106_one_attention.ts';
 import { chief_label_step } from './ts_20270101_chief_label.ts';
 import { ticket_done_at_step } from './ts_20261230_ticket_done_at.ts';
 import { manager_colour_step } from './ts_20261229_manager_colour.ts';
@@ -188,6 +189,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   device_records_step,
   device_notifications_step,
   manager_archive_step,
+  one_attention_step,
   manager_schedules_step,
 ]);
 

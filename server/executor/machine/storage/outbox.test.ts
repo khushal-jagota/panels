@@ -176,21 +176,18 @@ test('the full-item limit rolls back row allocation even with a no-op validator'
   expect(store.append(columns('accepted'), payload, () => {}).sequence).toBe(1);
 });
 
-test('a restart retains the delivery deadline and a failed backend event after child cleanup', async () => {
+test('a restart retains the used contact time and a failed backend event after child cleanup', async () => {
   const { spool, store } = await fixture();
-  const wall = vi.spyOn(clock, 'now_ns').mockReturnValue(1_700_000_000_000_000_000n);
   store.append(
     { ...columns('failed'), kind: 'backend_event' },
     Buffer.from(JSON.stringify({ payload: { message: 'preserve this agent message' }, files: [] })),
     () => {},
   );
-  expect(store.delivery_started('failed')).toBe(1_700_000_000_000);
-  wall.mockReturnValue(1_700_000_120_000_000_000n);
-  expect(store.delivery_started('failed')).toBe(1_700_000_000_000);
+  expect(store.spend_delivery_contact('failed', 120_000)).toBe(120_000);
   await store.stop(deadline());
   const resumed = await OutboxStore.open(spool, clock, deadline(), () => {});
   stores.push(resumed);
-  expect(resumed.delivery_started('failed')).toBe(1_700_000_000_000);
+  expect(resumed.spend_delivery_contact('failed', 30_000)).toBe(150_000);
   const receipt = Buffer.from('{"local_delivery_failure":true}');
   const confirmed = vi.fn(() => {
     expect(resumed.lookup('failed')?.receipt_json).toEqual(receipt);
@@ -208,7 +205,6 @@ test('a restart retains the delivery deadline and a failed backend event after c
     message: 'preserve this agent message',
   });
   expect(delivery_state(retained)).toEqual({
-    started_at_ms: 1_700_000_000_000,
     file_refusals: [],
     failure: 'HTTP 503 remained unavailable',
   });
