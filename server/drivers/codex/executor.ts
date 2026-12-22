@@ -48,11 +48,11 @@ export const codex_executor: ExecutorDriver = {
       }),
       shutdown: () => sign_in.shutdown(),
       status: create_codex_status({
-        catalog: (executable) =>
+        catalog: (executable, card_signal) =>
           custody.probe((signal) =>
             probe_codex_model_catalog(executable, {
               child_processes: host.child_processes,
-              signal,
+              signal: card_signal ? AbortSignal.any([signal, card_signal]) : signal,
               environment: host.environment,
             }),
           ),

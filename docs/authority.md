@@ -44,6 +44,7 @@ A handoff acts on the Ticket under its current supervisor. Its Manager can hand 
 
 - **Agent controls** follow the Ticket, Manager or Chief being controlled. The same applies to their conversations, pending questions, attachments and requests. A queued move checks the current assignment when it runs.
 - **Personal acts** keep their author. A Worker files its own proposals and writes its recap. A Manager maintains its goal, recap, page and artifacts. Any identified agent can message another agent directly. A message grants no control over either party. Only the uploader can attach a file, and only to its original destination.
+- **[Schedules](managers.md#schedules)** belong to the Manager or The Boss that set them. Only that principal can read the definition, change it or stop it. The User can view summaries for active Managers and The Boss. A scheduled Ticket needs the same authority at creation as a direct request.
 - **[Measure sources](measures.md)** and their outputs follow the saved source owner. A Worker can build a source under its Ticket. After a Manager takes it over the Worker loses access. A Manager also owns the manual measures it creates.
 - **Regular Staff itself** includes shared settings, machines, updates, Projects, skills, Worker types, the shared credential store, preview publication, shared measures and the owner’s inbox and devices. Only the owner and Chief control these. [Dangerous mode](conversations.md#dangerous-mode) is stricter: only the owner can turn it on or off. Before changing a [skill](skills.md), the Chief must obtain the owner’s explicit approval for the exact text.
 
@@ -63,4 +64,4 @@ The owner and Chief can request any agent’s recap. A Manager can request one f
 - `server/core/authority/identity.ts`: turns a request into a caller. Executor self-reads enter through a verified in-process context.
 - `server/agent_identity/`: conversation credentials, hash storage and private launch delivery.
 
-_Last verified: 2026-12-17._
+_Last verified: 2026-12-22._

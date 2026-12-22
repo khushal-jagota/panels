@@ -33,13 +33,11 @@ it("never leaves the end screen for a queue change", () => {
   expect(shown).toEqual({ kind: "end" });
 });
 
-it("does not admit the end screen before the last window is read", () => {
+it("walks to a later window without the end screen or the card just finished", () => {
   // Every card of the first window is hidden and more windows wait: Review is still choosing.
   expect(chooseShown(queue([], false))).toEqual({ kind: "choosing", leaving: null });
   expect(reconcileShown({ kind: "choosing" }, queue(["Z"], true), holds(["Z"]))).toEqual({ kind: "card", key: "Z" });
-});
 
-it("never chooses the card just finished again while it walks to a later window", () => {
   // M was answered, and a newer message in its conversation keeps it waiting. More windows follow.
   let shown = chooseShown(queue(["M"], false), "M");
   expect(shown).toEqual({ kind: "choosing", leaving: "M" });
