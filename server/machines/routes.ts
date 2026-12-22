@@ -5,16 +5,19 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { now_ms } from '../executor/clock.ts';
-import { validate_server_url } from '../executor/machine/configuration.ts';
+import { validate_server_address } from '../server_link/logic.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
+import { request_control } from '../lifecycle/control.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
 import { add_work_attention } from '../work_attention.ts';
+import { server_address_command } from './address_command.ts';
 import type { MachineView } from './contracts.ts';
 import { edit_machine, list_machines } from './data.ts';
+import { home_address_settings, write_home_address } from './home_sharing.ts';
 import { register_machine, replace_credential } from './executor_credentials.ts';
 
 async function machine_views(services: AreaServices): Promise<{ machines: MachineView[] }> {
-  const { records, present, tickets } = services.database.read((sql) => {
+  const { records, present, tickets, platforms } = services.database.read((sql) => {
     const records = list_machines(sql);
     const present = new Set(
       records
@@ -28,7 +31,14 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
       "SELECT t.id,t.machine_id,json_extract(n.value,'$.ticket_status') AS ticket_status FROM tickets t CROSS JOIN navigation_records n ON n.kind='ticket' AND n.id=t.id " +
         "WHERE (t.stage<'done' OR t.stage>'done') AND t.is_backlogged=0",
     );
-    return { records, present, tickets };
+    const platforms = new Map(
+      sql
+        .all<{ machine_id: string; platform: string }>(
+          'SELECT machine_id,platform FROM machine_executor_credentials',
+        )
+        .map((row) => [row.machine_id, row.platform]),
+    );
+    return { records, present, tickets, platforms };
   });
   await add_work_attention(services.database, tickets);
   const by_destination = new Map<string, Record<string, unknown>[]>();
@@ -38,8 +48,10 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
     rows.push(ticket);
     by_destination.set(machine_id, rows);
   }
+  const home_address = services.config.trusted_ingress_canonical_origin;
   return {
     machines: records.map((machine) => {
+      const platform = platforms.get(machine.machine_id);
       const available = present.has(machine.machine_id);
       const rows = by_destination.get(machine.machine_id) ?? [];
       // A Worker that is setting up already holds the machine.
@@ -51,6 +63,10 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
         available,
         running_workers: available ? running : null,
         waiting_tickets: available ? 0 : rows.filter((row) => row.group === 'agent').length,
+        server_address_command:
+          !available && !machine.is_home && platform && home_address
+            ? server_address_command(platform, home_address)
+            : null,
       };
     }),
   };
@@ -63,6 +79,28 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/machines/home-address', () => ({
     home_address: services.config.trusted_ingress_canonical_origin,
   }));
+  /* The Mac app sets the address of a home on the same Mac, with the login from Tailscale. The
+     home keeps the settings in its config file and restarts through its supervisor to use them.
+     The answer goes out before the restart. These settings decide who the owner is, so no page
+     can send them: an artifact runs at this server's own origin with the owner's authority.
+     A browser names the page's origin or site on each write, and the app's own call has neither. */
+  app.post('/machines/home-address', async (request, reply) => {
+    const site = request.headers['sec-fetch-site'];
+    if (request.headers.origin !== undefined || (site !== undefined && site !== 'none'))
+      throw new PlannerError('agent_forbidden', 'A page cannot set the address of this home');
+    const settings = home_address_settings(request.body);
+    const config_path = process.env.PLAN_CONFIG_PATH;
+    const control_socket = process.env.PLAN_SERVER_CONTROL_SOCKET;
+    if (!config_path || !control_socket)
+      throw new PlannerError('validation', 'This home cannot restart itself to take the settings');
+    write_home_address(services.config, config_path, settings, process.env);
+    reply.raw.once('finish', () => {
+      request_control(control_socket, { version: 1, operation: 'restart' }).catch(
+        (error: unknown) => console.warn('home restart after the Tailscale settings failed', error),
+      );
+    });
+    return { restarting: true };
+  });
   app.patch<{ Params: { machine_id: string } }>('/machines/:machine_id', async (request) => {
     const body = request.body;
     if (!is_record(body) || body instanceof JsonNumber)
@@ -107,7 +145,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     let home_url: string;
     let revision: string;
     try {
-      home_url = validate_server_url(services.config.trusted_ingress_canonical_origin);
+      home_url = validate_server_address(services.config.trusted_ingress_canonical_origin);
       revision = require_released_revision(services.config.app_sha);
     } catch (error) {
       throw new PlannerError(

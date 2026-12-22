@@ -138,7 +138,7 @@ test('the final approval tells the Chief once and starts no further Worker turn 
   const notices = world.take();
   expect(notices).toMatchObject([{ to: 'chief', kind: 'notice', ticket }]);
   expect(notices[0]!.text).toContain(
-    `Ticket \`${ticket}\` (Behavior Ticket) reached Done. The User approved. Consequences.`,
+    `Ticket \`${ticket}\` (Behavior Ticket) reached Done. User approved. Consequences.`,
   );
   expect((await world.owner.edit(ticket, { title: 'Finished Ticket' })).status).toBe(200);
   await world.settle();
@@ -239,7 +239,9 @@ test('an accepted message that a backlog drops before delivery tells its sender 
   await world.settle();
   expect(await world.turn_running(ticket)).toBe(true);
   world.take();
-  expect((await world.manager(manager).send_message({ ticket }, 'Status?')).body).toMatchObject({
+  expect(
+    (await world.manager(manager).send_message({ ticket }, '😀'.repeat(161))).body,
+  ).toMatchObject({
     fate: 'accepted',
   });
   expect((await world.owner.backlog(ticket)).status).toBe(200);
@@ -249,7 +251,7 @@ test('an accepted message that a backlog drops before delivery tells its sender 
   expect(rest).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain(
-    `Your message to Ticket \`${ticket}\` (Behavior Ticket) was not delivered: the Ticket is in the backlog. It began: "Status?"`,
+    `Your message to Ticket \`${ticket}\` (Behavior Ticket) was not delivered: the Ticket is in the backlog. It began: "${'😀'.repeat(159)}…"`,
   );
   await world.settle();
   expect(world.take()).toEqual([]);

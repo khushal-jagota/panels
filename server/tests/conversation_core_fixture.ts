@@ -12,11 +12,10 @@ import { ConversationRoleMaterials, ConversationStartRequest } from '../conversa
 import { text_message_content } from '../conversation/message_content.ts';
 import { Deferred } from '../core/deferred.ts';
 import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
-import { ScriptedCustody } from '../conversation/testing/scripted_custody.ts';
 import type { ScriptedBehavior } from '../conversation/testing/scripted_protocol.ts';
 import type { ConversationStoreOptions } from '../conversation/record/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
-import type { BackendChildFactory } from '../conversation/backends/contracts.ts';
+import { ScriptedMachine } from '../conversation/testing/scripted_machine.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { BackendStateStore } from '../conversation/backend_state.ts';
 import {
@@ -26,10 +25,8 @@ import {
 
 const children: ScriptedChild[] = [];
 const directories: string[] = [];
-const custody_scopes: ScriptedCustody[] = [];
 afterEach(async () => {
   await Promise.all(children.splice(0).map((child) => child.terminate()));
-  await Promise.all(custody_scopes.splice(0).map((scope) => scope.close()));
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
   vi.restoreAllMocks();
@@ -43,6 +40,8 @@ export function setup(
     role_actor?: string;
     /** Reopen this database, as a server restart does. */
     restart_of?: Database;
+    /** Report a session cursor on a fresh start, as each built-in driver does. */
+    binds_session_cursor?: boolean;
   } = {},
 ) {
   const database = options.restart_of ?? fixture(options.database);
@@ -53,17 +52,17 @@ export function setup(
     database.write((tx) =>
       tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
     );
-  const custody = new ScriptedCustody();
-  custody_scopes.push(custody);
   const store = new ConversationStore(database, {
     integer_now: () => 100,
-    local_child_custody: custody.inspection,
     ...options.record,
   });
   const created = new Deferred<ScriptedChild>();
   const local_children: ScriptedChild[] = [];
-  const factory: BackendChildFactory = ({ event_sink }) => {
-    const child = new ScriptedChild(event_sink, custody.runtime);
+  const machine = new ScriptedMachine();
+  const factory = machine.factory(({ event_sink }) => {
+    const child = new ScriptedChild(event_sink, {
+      binds_session_cursor: options.binds_session_cursor,
+    });
     children.push(child);
     local_children.push(child);
     const configured = options.behavior
@@ -76,7 +75,7 @@ export function setup(
     };
     created.resolve(child);
     return child;
-  };
+  });
   const core = new SqliteProcessConversationSystem({
     store,
     delivery_model_refusal: (backend, model, conversation_id) =>
@@ -89,6 +88,7 @@ export function setup(
     message_files: new ConversationMessageFiles(join(directory, 'conversation.sqlite')),
     ...options.core,
   });
+  machine.attach(core);
   const start = () =>
     core.start_conversation(
       new ConversationStartRequest({
@@ -106,9 +106,11 @@ export function setup(
     core.send('core', text_message_content(text), {
       sender_label: 'Owner',
       sender_message_id: identity,
+      mode: 'queue',
     });
   return {
     core,
+    machine,
     store,
     database,
     database_path,

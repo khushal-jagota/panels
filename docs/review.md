@@ -34,7 +34,7 @@ The conversation system delivers that instruction as the start of the Worker's n
 
 Protected decision operations retain the exact command and its outcome with the Ticket transition. The receipt includes the submitted note. A lost response can be recovered without a second decision. A receipt proves the transition, not delivery of a note or guidance into a conversation. Send-back guidance and approval notes must fit the canonical limit before any receipt stores them. Receipt lookup reveals only the caller’s own operations. Unknown and other actors’ operations return the same supported absence. A new operation can change the Ticket, so submission refuses an unavailable identity without exposing its saved contents.
 
-The browser and iPhone use this same route. Both save a decision on the device before they send it. With no answer after 0.4 seconds, or with the connection down, the card moves on and the decision waits. The browser sends it when the live connection is ready again, when the app opens, and after a short wait when the server gave an error. Each send first asks for the receipt of the saved operation. One lock per decision covers all tabs and windows, so a decision counts once. The Ticket page offers Undo while no send has started. The sidebar marks a Ticket whose decision waits with a clock, and the connection card names what waits, goes, went through or came back.
+The browser and iPhone use this same route. Both save a decision on the device before they send it. With no answer after 0.4 seconds, or with the connection down, the card moves on and the decision waits. The browser sends it when the live connection is ready again, when the app opens, and after a short wait when the server gave an error. The [outbox](#the-outbox) holds it. Each send first asks for the receipt of the saved operation. One lock per decision covers all tabs and windows, so a decision counts once. The Ticket page offers Undo while no send has started. The sidebar marks a Ticket whose decision waits with a clock, and the connection card names what waits, goes, went through or came back.
 
 A decision that did not count comes back with its reason, its note and its files, also after a reload. It is the next card, and it never replaces the card on screen. This happens when a newer proposal came in, when the server refuses the decision, or after five server errors in a row. A lost network has no limit. An answer that is not our server's own refusal, such as a proxy's sign-in page, never counts as a refusal. If the server asks for an update or a sign-in first, the decision stays saved.
 
@@ -46,13 +46,30 @@ If the index is unreliable, Review says “Unavailable.” If a queue refresh fa
 
 On iPhone, Review and its badge share a snapshot of saved outgoing work. If the phone learns of a replacement before the queue refreshes, the open card becomes read-only. Its messages and draft stay intact.
 
+## The outbox
+
+The browser and the desktop app keep work in one outbox until the server has it. It has two kinds of entry.
+
+| | Safe to repeat | Must count once |
+|---|---|---|
+| Work | Skips and Mark read | Decisions |
+| Two entries for one thing | They become one | The second is refused |
+| Before a repeat | Nothing | The outbox reads the receipt, under one lock for all windows |
+| The server refuses it | It ends | It comes back with its reason |
+| Server errors | It waits without an end | It comes back after five |
+| The browser cannot save it | It lasts for the visit | Nothing is sent, and the card says so |
+
+Each entry has the server's `scope` in its name. A decision made before the page knows the `scope` is saved without it and goes at once. An entry stays under the name that it got, also a decision that an older build saved. An open window of that build finds a decision only under its own name, and keeps its card closed while the entry is there. A window of the older build cannot see a decision that a window of this build saved, so both can decide on one proposal. The server counts the first one and refuses the other. This lasts only while both builds are open. After the server accepts something, the outbox hides it in Review until the queue shows it. A decision is never removed because of its age.
+
 ## Skipped cards
 
 The server keeps one skipped list for the owner, and the browser, the desktop app and the iPhone all use it. A skip on one device skips the card on every device, and a card that becomes new again is new on every device. The iPhone skips each of its cards on its own, because it splits a Ticket into cards; see [Review on iOS](../ios/Review.md). The list has no owner part on purpose: Regular Staff has one owner per server.
 
 A device sends the mark from the card to `POST /api/review-skips`. The server keeps each skipped request and the latest proposal and message marks. A retry or a skip from another device cannot undo a skip. Each write discards skips for resolved cards. A temporary block preserves skips for the held items. The owner and Chief can skip cards. The server holds at most 500 skips.
 
-A skip goes into the device's unsent skips first, and the device sends them at once. Unsent skips survive a reload or a relaunch, so a skip made offline is sent when the server answers again. A skip the server clearly refuses is dropped. After a server error, a timeout or a request to slow down, the browser keeps the skip and sends it again. The page shows the server's skipped flags, and an unsent skip hides only the exact mark that it skipped. Browser tabs share unsent skips for each server. The browser saves each Ticket or conversation separately, so a skip in one tab cannot erase another Ticket’s skip. Unsent skips of a server that nobody has used for 30 days are removed. If storage is blocked, unsent skips last for the visit only.
+A skip goes into the device's outbox first, and the device sends it at once. A skip in the outbox survives a reload, a restart of the server, an update and a relaunch. The page shows the server's skipped flags, and a skip in the outbox hides only the exact mark that it skipped. After the server accepts a skip, the outbox holds the card back until the queue shows it as skipped.
+
+The browser and the desktop app send the outbox from every page: on the press, when the live connection returns, when the app opens, and after a wait that grows from 5 to 30 seconds with each failure. A new connection sends at once, and its waits start again at 5 seconds. Skips that go together share one request. Only the server's refusal of one skip ends that skip, and the others go again at once. A server error, a timeout, an ended sign-in or the answer of a proxy keeps it, however often that happens. Each Ticket or conversation has its own line, so one that waits does not hold another. Each also has its own saved entry, so a skip in one tab cannot erase another Ticket’s skip. The entry has the server's `scope` in its name, which stays the same after a restart. The queue read and the sidebar's feed both give it. `installation_id` is new at each start of the server, so it cannot name saved work. Skips that an older build saved are taken over when the page opens. That build did not write the lasting name, so the page cannot tell which server they were for. The desktop app clears its storage at a change of server, and a server ignores a skip for a card that it does not have. Skips of a server that nobody has used for 30 days are removed. If storage is blocked, a skip lasts for the visit only.
 
 Review has two passes. "Review new" shows new cards. "Review skipped" shows skipped cards. The button stands in the top band of each card, with the count. In the skipped pass it reads "Review new". The final page offers both buttons when both kinds wait. Each pass keeps its order while the owner goes through it: a skip hides the card and moves nothing.
 
@@ -72,7 +89,7 @@ A file linked from a card opens over that card, inside Review. Under it stand th
 
 ## How it moves
 
-The web deck slides each finished or skipped card left and fades it out as the next card enters from the right. Review prepares the next card in advance. It reuses each part only if it still matches the queue. If the reader moves on early, the title and available parts appear right away. The rest appear as they arrive. The final screen arrives the same way, and so does the way back from the final screen: every move comes in from the right. Wider than a phone, a file fades in over the whole window and fades out to the card, and the card moves only after it has gone. On a phone a file is a layer on the other axis: it rises to open and drops to close, and a decision that finishes the card sends the file to the left with it. On a Ticket with a proposal and messages, a decided part leaves to the left and the rest of the card closes the gap. The deck moves the original card. The page can measure its position without a pause in that move. Every move runs on the move timing of the [motion engine](design.md#motion). If the reader acts mid-move, the card keeps its position as it changes course. With reduced motion every change is a short fade, and a file appears and goes at once.
+Each card is a whole page: its owner, its scroll and the count of cards left move with it. The next page comes from the right and covers the last one, which moves under it at a slower pace and under a shade. This is the move of the [page swipe](desktop.md#the-page-swipe), with the same values, and every action goes this way. The actions on the top line keep still, so the next press can follow at once in the same place. Review prepares the next card in advance. It reuses each part only if it still matches the queue. If the reader moves on early, the title and available parts appear right away. The rest appear as they arrive. The final screen arrives the same way, and so does the way back from the final screen: every move comes in from the right. Wider than a phone, a file fades in over the whole window and fades out to the card, and the card moves only after it has gone. On a phone a file is a layer on the other axis: it rises to open and drops to close, and a decision that finishes the card sends the file under the next one. On a Ticket with a proposal and messages, a decided part leaves to the left and the rest of the card closes the gap. The deck moves the original card. Every move runs on the move timing of the [motion engine](design.md#motion). If the reader acts while a card still arrives, it goes on from its position and under the next one. With reduced motion every change is a short fade, and a file appears and goes at once.
 
 The Ticket page follows the same rule. A file linked from its proposal opens with the note and decisions in place of the conversation. A file linked from anywhere else keeps the conversation under it.
 
@@ -86,7 +103,8 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 
 - `server/navigation/`: the index, Review membership (`views/review.ts`) and card order (`logic/review_cards.ts`). `views/review_cards.ts` builds the one Review queue read, with skips, marks and counts.
 - `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
+- `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, and `sender.ts` says when both go. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 
-_Last verified: 2026-12-18._
+_Last verified: 2026-12-22._

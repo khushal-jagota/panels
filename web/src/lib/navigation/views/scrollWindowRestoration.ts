@@ -1,6 +1,5 @@
 export interface ScrollWindowRestoration {
   surface: HTMLElement;
-  priority: "parent" | "card";
   eligible(): boolean;
   restore(): void;
   /** Capture movement before layout changes, then suspend until synchronization. */
@@ -13,7 +12,7 @@ export interface ScrollWindowCoordinator {
   register(entry: ScrollWindowRestoration): () => void;
   captureBeforePublication(): void;
   holdNativeAnchoring(surface: HTMLElement): () => void;
-  flush(): boolean;
+  flush(): void;
   dispose(): void;
 }
 
@@ -55,23 +54,10 @@ export function createScrollWindowCoordinator(): ScrollWindowCoordinator {
       };
     },
     flush() {
-      if (disposed) return false;
-      const ready = new Map<HTMLElement, ScrollWindowRestoration[]>();
-      for (const entry of entries) {
-        if (!entry.eligible()) continue;
-        const owners = ready.get(entry.surface) ?? [];
-        owners.push(entry);
-        ready.set(entry.surface, owners);
-      }
-      let deferred = false;
-      for (const owners of ready.values()) {
-        const winner = owners.find(entry => entry.priority === "parent") ?? owners[0];
-        winner.restore();
-        deferred ||= owners.some(entry => entry !== winner && entry.eligible());
-      }
-      // Publication itself can clamp any registered surface, even without a winner.
+      if (disposed) return;
+      for (const entry of entries) if (entry.eligible()) entry.restore();
+      // Publication itself can clamp any registered surface, even one that restores nothing.
       for (const entry of entries) entry.synchronize();
-      return deferred;
     },
     dispose() {
       disposed = true;

@@ -119,11 +119,12 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       expect(new URL(page.url()).hash).not.toContain(String(ticket.id));
       // A press elsewhere ends the wait, so a slow load never opens the menu late at the old
       // place.
-      const detail = `**/api/tickets?detail=full&id=${ticket.id}`;
+      const body = `/api/resource-body?key=${encodeURIComponent(`/api/tickets/${ticket.id}/workspace`)}`;
+      const detail = (url: URL) => url.href.includes(body);
       let release = () => {};
       const held = new Promise<void>((resolve) => { release = resolve; });
       await page.route(detail, async (route) => { await held; await route.continue(); });
-      const loaded = page.waitForResponse(detail);
+      const loaded = page.waitForResponse((response) => response.url().includes(body));
       await row.click({ button: 'right' });
       await page.mouse.click(700, 600);
       release();
@@ -176,7 +177,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await dialog.getByRole('radio', { name: 'Delete it too' }).check();
       const [asked] = await Promise.all([
         page.waitForRequest((request) => request.method() === 'DELETE'),
-        dialog.getByRole('button', { name: 'Delete Manager and 1 Ticket' }).click(),
+        dialog.getByRole('button', { name: 'Delete Manager and 1 Worker' }).click(),
       ]);
       expect(new URL(asked.url()).searchParams.get('confirmation')).toBe(confirmation);
     }

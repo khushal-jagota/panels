@@ -30,7 +30,12 @@ test('an empty model list answer is recorded', () => {
       ORIGINAL_MAC_MACHINE_ID,
       incarnation,
     ]);
-    return insert_model_list_request(tx, { backend_key: 'claude', refresh: false }, 1);
+    return insert_model_list_request(
+      tx,
+      { backend_key: 'claude', refresh: false },
+      1,
+      ORIGINAL_MAC_MACHINE_ID,
+    );
   });
   const result = database.write((tx) =>
     record(
@@ -38,6 +43,7 @@ test('an empty model list answer is recorded', () => {
       incarnation,
       [{ command_id: command.command_id, model_list: null, child_outcome: null }],
       2,
+      ORIGINAL_MAC_MACHINE_ID,
     ),
   );
   expect(result.reply).toEqual({ recorded: [command.command_id], rejected: [] });
@@ -68,13 +74,17 @@ test('a childless move inspection crosses the real mailbox poll and retains its 
     );
   });
   const prepared = await prepare_fetch(
-    database.read((sql) => read_fetch_rows(sql, incarnation, 0)),
+    database.read((sql) => read_fetch_rows(sql, incarnation, 0, ORIGINAL_MAC_MACHINE_ID)),
   );
-  const polled = database.write((tx) => fetch(tx, incarnation, 0, 2, 2, prepared));
+  const polled = database.write((tx) =>
+    fetch(tx, incarnation, 0, 2, 2, prepared, ORIGINAL_MAC_MACHINE_ID),
+  );
   expect(polled?.reply?.commands).toEqual([command]);
   const proof = { published_branch: 'ticket/published', published_revision: 'a'.repeat(40) };
   const outcome = { command_id: command.command_id, work_move_result: { proof, error: null } };
-  const recorded = database.write((tx) => record(tx, incarnation, [outcome], 3));
+  const recorded = database.write((tx) =>
+    record(tx, incarnation, [outcome], 3, ORIGINAL_MAC_MACHINE_ID),
+  );
   expect(recorded.reply).toEqual({ recorded: [command.command_id], rejected: [] });
   expect(
     database.read((sql) => settled_row(sql, command.command_id))?.result?.work_move_result,
@@ -119,20 +129,20 @@ test('the mailbox withdraws obsolete delivery and retains the exact cancellation
       incarnation,
     ]);
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES('submission','conversation','core','core','{}','{}','dispatching','new-attempt')",
+      "INSERT INTO messages(message_order,message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES(1,'submission','conversation','core','core','{}','{}','sending','new-attempt')",
     );
     tx.run(
       "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id) VALUES('stale-command',?,'write_prompt','core','child',1,?,'waiting',1,?)",
       [incarnation, JSON.stringify(command), ORIGINAL_MAC_MACHINE_ID],
     );
-    tx.run(
-      "INSERT INTO recipient_delivery_commands VALUES('stale-command','submission','old-attempt')",
-    );
+    tx.run("INSERT INTO message_commands VALUES('stale-command',1,'old-attempt')");
   });
   const prepared = await prepare_fetch(
-    database.read((sql) => read_fetch_rows(sql, incarnation, 0)),
+    database.read((sql) => read_fetch_rows(sql, incarnation, 0, ORIGINAL_MAC_MACHINE_ID)),
   );
-  const polled = database.write((tx) => fetch(tx, incarnation, 0, 2, 2, prepared));
+  const polled = database.write((tx) =>
+    fetch(tx, incarnation, 0, 2, 2, prepared, ORIGINAL_MAC_MACHINE_ID),
+  );
   expect(polled?.reply?.commands).toEqual([]);
   expect(
     database.read((sql) => settled_row(sql, 'stale-command'))?.result?.child_outcome,
@@ -180,6 +190,7 @@ test('the mailbox withdraws obsolete delivery and retains the exact cancellation
           file_dependencies: [],
         },
         3,
+        ORIGINAL_MAC_MACHINE_ID,
       ),
     );
     expect(placed).toHaveProperty('command_sequence');
@@ -192,11 +203,18 @@ test('the mailbox withdraws obsolete delivery and retains the exact cancellation
   });
   const wrong_child = outcome(a.id, 'succeeded');
   wrong_child.child_outcome.child = { ...child, child_id: 'not-this-child' };
-  expect(database.write((tx) => record(tx, incarnation, [wrong_child], 4)).reply.rejected).toEqual([
-    { command_id: a.id, reason: 'malformed_result' },
-  ]);
+  expect(
+    database.write((tx) => record(tx, incarnation, [wrong_child], 4, ORIGINAL_MAC_MACHINE_ID)).reply
+      .rejected,
+  ).toEqual([{ command_id: a.id, reason: 'malformed_result' }]);
   database.write((tx) =>
-    record(tx, incarnation, [outcome(a.id, 'refused'), outcome(b.id, 'uncertain')], 5),
+    record(
+      tx,
+      incarnation,
+      [outcome(a.id, 'refused'), outcome(b.id, 'uncertain')],
+      5,
+      ORIGINAL_MAC_MACHINE_ID,
+    ),
   );
   const settled = diagnostics();
   expect(settled).toEqual([
@@ -214,7 +232,9 @@ test('the mailbox withdraws obsolete delivery and retains the exact cancellation
     }),
   ]);
   expect(JSON.stringify(settled)).not.toContain('sensitive');
-  database.write((tx) => record(tx, incarnation, [outcome(a.id, 'succeeded')], 6));
+  database.write((tx) =>
+    record(tx, incarnation, [outcome(a.id, 'succeeded')], 6, ORIGINAL_MAC_MACHINE_ID),
+  );
   expect(diagnostics()).toEqual(settled);
 
   const legacy_id = 'legacy-cancel';
@@ -230,9 +250,12 @@ test('the mailbox withdraws obsolete delivery and retains the exact cancellation
         file_dependencies: [],
       },
       7,
+      ORIGINAL_MAC_MACHINE_ID,
     ),
   );
-  database.write((tx) => record(tx, incarnation, [outcome(legacy_id, 'succeeded')], 8));
+  database.write((tx) =>
+    record(tx, incarnation, [outcome(legacy_id, 'succeeded')], 8, ORIGINAL_MAC_MACHINE_ID),
+  );
   expect(diagnostics().find((attempt) => attempt.command_id === legacy_id)).toMatchObject({
     reason: null,
     principal_id: null,

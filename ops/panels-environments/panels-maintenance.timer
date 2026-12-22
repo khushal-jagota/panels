@@ -1,5 +1,5 @@
 [Unit]
-Description=Run Panels local maintenance daily
+Description=Run Regular Staff local maintenance daily
 
 [Timer]
 OnCalendar=*-*-* 03:15:00

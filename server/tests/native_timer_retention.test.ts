@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import {
+  AgentTurnStarted,
   BackendStreamEnded,
   NativeTimersReported,
   TurnEnded,
@@ -42,12 +43,20 @@ async function idle_conversation(f: ReturnType<typeof setup>, conversation_id: s
   }
   const state = f.core.conversations.get(conversation_id)!;
   await expect.poll(() => state.running_turn).not.toBeNull();
-  await f.core.take_local_backend_event(
-    state,
+  await f.core.take_backend_event(
     state.running_turn!.token,
     new TurnEnded({ ending: 'completed' }),
+    { conversation_id: state.record.conversation_id },
   );
   return state;
+}
+
+function start_timer_turn(f: ReturnType<typeof setup>) {
+  return f.core.take_backend_event(
+    null,
+    new AgentTurnStarted({ reason: 'timer', native_timer: true }),
+    { conversation_id: 'core' },
+  );
 }
 
 /** A fifth timer on the same machine must survive the idle sweep like the first. */
@@ -63,19 +72,15 @@ async function retention_and_ticket_rule(): Promise<void> {
     for (const id of ids) {
       const state = await idle_conversation(f, id);
       hosts.push(state);
-      await f.core.take_local_backend_event(
-        state,
-        null,
-        new NativeTimersReported({ timers_can_fire: true }),
-      );
+      await f.core.take_backend_event(null, new NativeTimersReported({ timers_can_fire: true }), {
+        conversation_id: state.record.conversation_id,
+      });
     }
     const core = hosts[0];
     // The backend can report the same timer again.
-    await f.core.take_local_backend_event(
-      core,
-      null,
-      new NativeTimersReported({ timers_can_fire: true }),
-    );
+    await f.core.take_backend_event(null, new NativeTimersReported({ timers_can_fire: true }), {
+      conversation_id: core.record.conversation_id,
+    });
     // Let any queued notices reach the agent before we check its prompts.
     await Promise.all(hosts.flatMap((state) => [...state.settlement_tasks]));
     await f.core.sweep_idle_children();
@@ -87,22 +92,19 @@ async function retention_and_ticket_rule(): Promise<void> {
 
     // The usual idle stop applies as soon as the last timer ends.
     const fifth = hosts[4];
-    await f.core.take_local_backend_event(
-      fifth,
-      null,
-      new NativeTimersReported({ timers_can_fire: false }),
-    );
+    await f.core.take_backend_event(null, new NativeTimersReported({ timers_can_fire: false }), {
+      conversation_id: fifth.record.conversation_id,
+    });
     await f.core.sweep_idle_children();
+    await f.core.wait_until_quiescent();
     expect(fifth.child).toBeNull();
 
     // A timer turn needs the Ticket rule's permission. Without it the slot goes too.
     refusal = 'ticket_is_done';
-    // Through the sink that a home-hosted driver uses.
-    expect(
-      await core.child_event_sink!.start_agent_turn!('timer', undefined, { native_timer: true }),
-    ).toBeNull();
+    expect((await start_timer_turn(f)).result).toMatchObject({ applied: false });
     expect(core.running_turn).toBeNull();
     await f.core.sweep_idle_children();
+    await f.core.wait_until_quiescent();
     expect(slots(f)).toEqual([]);
     expect(core.child).toBeNull();
   } finally {
@@ -118,13 +120,11 @@ async function refusal_by_another_turn(): Promise<void> {
     await f.send();
     const core = f.core.conversations.get('core')!;
     await expect.poll(() => core.running_turn).not.toBeNull();
-    expect(
-      await core.child_event_sink!.start_agent_turn!('timer', undefined, { native_timer: true }),
-    ).toBeNull();
-    await f.core.take_local_backend_event(
-      core,
+    expect((await start_timer_turn(f)).result).toMatchObject({ applied: false });
+    await f.core.take_backend_event(
       core.running_turn!.token,
       new TurnEnded({ ending: 'completed' }),
+      { conversation_id: core.record.conversation_id },
     );
     await expect
       .poll(() =>
@@ -133,7 +133,7 @@ async function refusal_by_another_turn(): Promise<void> {
           .some(
             (row) =>
               row.kind === 'prompt' &&
-              JSON.stringify(row.payload).includes('while Panels was starting another turn'),
+              JSON.stringify(row.payload).includes('while Regular Staff was starting another turn'),
           ),
       )
       .toBe(true);
@@ -147,13 +147,13 @@ async function release_facts(): Promise<void> {
   const f = setup();
   try {
     const core = await idle_conversation(f, 'core');
-    await f.core.take_local_backend_event(
-      core,
-      null,
-      new NativeTimersReported({ timers_can_fire: true }),
-    );
+    await f.core.take_backend_event(null, new NativeTimersReported({ timers_can_fire: true }), {
+      conversation_id: core.record.conversation_id,
+    });
     expect(slots(f)).toEqual(['core']);
-    await f.core.take_local_backend_event(core, null, new BackendStreamEnded());
+    await f.core.take_backend_event(null, new BackendStreamEnded(), {
+      conversation_id: core.record.conversation_id,
+    });
     expect(slots(f)).toEqual([]);
 
     // A slot left by a previous process, with no child here, is freed by the next sweep.
@@ -164,6 +164,7 @@ async function release_facts(): Promise<void> {
       ),
     );
     await f.core.sweep_idle_children();
+    await f.core.wait_until_quiescent();
     expect(slots(f)).toEqual([]);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });

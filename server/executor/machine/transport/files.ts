@@ -1,11 +1,12 @@
 import { counter } from '../../logic/counters.ts';
 /** Streaming HTTP never reopens a transfer path after its worker retains the inode. */
-import type { FileManifest } from '../../wire.generated.ts';
-import { encode_bounded, ExecutorValidationError } from '../../protocol.ts';
+import type { FileManifest, HomeList, UnsentTicketFile } from '../../wire.generated.ts';
+import { decode_bounded, encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import type { FilesService } from '../files.ts';
 import type { TransferHandle } from '../file_worker_contracts.ts';
 import {
   FILE_TRANSFER_STALL_SECONDS,
+  LIVE_READ_TIMEOUT_SECONDS,
   MAX_ENVELOPE_BYTES,
   TRANSFER_CHUNK_BYTES,
 } from '../configuration.ts';
@@ -13,6 +14,14 @@ import { http_error } from './errors.ts';
 import { read_bounded } from './sessions.ts';
 import type { MachineHttpClient } from './http.ts';
 const sha256 = /^[0-9a-f]{64}$/;
+function file_description(manifest: FileManifest): string {
+  return Buffer.from(encode_bounded(manifest, 'FileManifest')).toString('base64url');
+}
+export interface TicketFileList {
+  readonly files: readonly FileManifest[];
+  /** The files that the home holds and cannot send. */
+  readonly unsent: readonly UnsentTicketFile[];
+}
 export class MachineFileTransport {
   private readonly client: MachineHttpClient;
   private readonly files: FilesService;
@@ -41,6 +50,101 @@ export class MachineFileTransport {
       }
     }
   }
+  /** What the home serves for a Ticket that runs here. A list that breaks off fails. */
+  async list_ticket_files(ticket_id: string, signal?: AbortSignal): Promise<TicketFileList> {
+    return this.list_files(`/api/executor/tickets/${encodeURIComponent(ticket_id)}/files`, signal);
+  }
+  /** What the home serves of a Manager whose moved home arrives here. */
+  async list_served_artifacts(manager_id: string, signal?: AbortSignal): Promise<TicketFileList> {
+    return this.list_files(
+      `/api/executor/homes/${encodeURIComponent(manager_id)}/served-artifacts`,
+      signal,
+    );
+  }
+  /** The files of a listed home that the server still needs from this machine. */
+  async list_missing_home_files(
+    owner_id: string,
+    list: HomeList,
+    signal?: AbortSignal,
+  ): Promise<readonly FileManifest[]> {
+    return (
+      await this.list_files(
+        `/api/executor/homes/${encodeURIComponent(owner_id)}/missing/${list.sha256}`,
+        signal,
+      )
+    ).files;
+  }
+  private async list_files(path: string, signal?: AbortSignal): Promise<TicketFileList> {
+    return this.client.sessions.request(
+      {
+        loop: 'downloads',
+        method: 'GET',
+        path,
+        read_timeout: FILE_TRANSFER_STALL_SECONDS,
+        signal,
+      },
+      this.client.headers,
+      async (response) => {
+        if (response.statusCode !== 200)
+          throw http_error(response.statusCode!, await read_bounded(response, MAX_ENVELOPE_BYTES));
+        const files: FileManifest[] = [];
+        const unsent: UnsentTicketFile[] = [];
+        let rest = Buffer.alloc(0);
+        for await (const raw of response) {
+          signal?.throwIfAborted();
+          rest = Buffer.concat([rest, raw as Uint8Array]);
+          for (let end = rest.indexOf(10); end >= 0; end = rest.indexOf(10)) {
+            const line = decode_bounded(rest.subarray(0, end), 'TicketFileListLine');
+            if (line.file) files.push(line.file);
+            if (line.unsent) unsent.push(line.unsent);
+            rest = rest.subarray(end + 1);
+          }
+        }
+        if (rest.length) throw new ExecutorValidationError('the file list is short');
+        return { files, unsent };
+      },
+    );
+  }
+  async confirm_ticket_files(ticket_id: string, signal?: AbortSignal): Promise<void> {
+    await this.confirm(
+      `/api/executor/tickets/${encodeURIComponent(ticket_id)}/files/arrived`,
+      signal,
+    );
+  }
+  async confirm_home(owner_id: string, move_id: string, signal?: AbortSignal): Promise<void> {
+    await this.confirm(
+      `/api/executor/homes/${encodeURIComponent(owner_id)}/arrived/${encodeURIComponent(move_id)}`,
+      signal,
+    );
+  }
+  private async confirm(path: string, signal?: AbortSignal): Promise<void> {
+    await this.client.sessions.request(
+      {
+        loop: 'reads',
+        method: 'POST',
+        path,
+        timeout: LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      this.client.headers,
+      async (response) => {
+        const body = await read_bounded(response, MAX_ENVELOPE_BYTES);
+        if (response.statusCode !== 204) throw http_error(response.statusCode!, body);
+      },
+    );
+  }
+  async download_ticket_file(
+    manifest: FileManifest,
+    target: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.download(
+      `/api/executor/ticket-files/${manifest.sha256}`,
+      target,
+      { 'X-Panels-File-Upload': file_description(manifest) },
+      signal,
+    );
+  }
   /** File sync: the home removes its copy of a file that this machine no longer has. */
   async remove_ticket_file(manifest: FileManifest, signal?: AbortSignal): Promise<void> {
     await this.client.sessions.request(
@@ -49,9 +153,7 @@ export class MachineFileTransport {
         method: 'DELETE',
         path: `/api/executor/ticket-files/${manifest.sha256}`,
         headers: {
-          'X-Panels-File-Upload': Buffer.from(encode_bounded(manifest, 'FileManifest')).toString(
-            'base64url',
-          ),
+          'X-Panels-File-Upload': file_description(manifest),
         },
         timeout: FILE_TRANSFER_STALL_SECONDS,
         signal,
@@ -68,6 +170,9 @@ export class MachineFileTransport {
     manifest: FileManifest,
     source: string,
     signal?: AbortSignal,
+    /** Runs when a part of a longer file left this machine. A short file fits in the socket, so
+     * only the home's answer says that it moved. */
+    moved: () => void = () => {},
   ): Promise<void> {
     const count = manifest.byte_count;
     if (!sha256.test(manifest.sha256) || count < 0)
@@ -79,6 +184,7 @@ export class MachineFileTransport {
       for (;;) {
         signal?.throwIfAborted();
         const remaining = count - sent;
+        if (sent > 0 && remaining > 0) moved();
         const bytes = await files.read_transfer(
           file,
           remaining === 0 ? 1 : Math.min(remaining, TRANSFER_CHUNK_BYTES),
@@ -110,9 +216,7 @@ export class MachineFileTransport {
           headers: {
             'Content-Type': 'application/octet-stream',
             'Content-Length': String(count),
-            'X-Panels-File-Upload': Buffer.from(encode_bounded(manifest, 'FileManifest')).toString(
-              'base64url',
-            ),
+            'X-Panels-File-Upload': file_description(manifest),
           },
           stall_timeout: FILE_TRANSFER_STALL_SECONDS,
           signal,
@@ -129,10 +233,23 @@ export class MachineFileTransport {
       );
     });
   }
-  async download_command_file(
+  download_command_file(
     command_id: string,
     stored_file_id: string,
     target: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    return this.download(
+      `/api/executor/commands/${encodeURIComponent(command_id)}/files/${encodeURIComponent(stored_file_id)}`,
+      target,
+      {},
+      signal,
+    );
+  }
+  private async download(
+    path: string,
+    target: string,
+    headers: Record<string, string>,
     signal?: AbortSignal,
   ): Promise<string> {
     const file = await this.files.open_transfer(target, 'write');
@@ -143,7 +260,8 @@ export class MachineFileTransport {
           {
             loop: 'downloads',
             method: 'GET',
-            path: `/api/executor/commands/${encodeURIComponent(command_id)}/files/${encodeURIComponent(stored_file_id)}`,
+            path,
+            headers,
             read_timeout: FILE_TRANSFER_STALL_SECONDS,
             signal,
           },

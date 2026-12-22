@@ -7,8 +7,7 @@ description: "The shared Panels model for creating a coherent Ticket."
 
 The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
 work with that type.
-Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
-routines or replacement recurring reviews.
+Do not recreate planning routines or replacement recurring reviews.
 
 Existing personal Tickets keep their identity, records, proposals, and ordinary Stage
 gates. Their removal from the catalog does not cancel them, complete them, grant agent

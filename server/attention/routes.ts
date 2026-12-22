@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { integerQuery, QueryIntegerError, scalarQueries } from '../list_reads/http.ts';
@@ -6,7 +7,6 @@ import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { PlannerError } from '../core/contracts.ts';
 import type { SummaryJob, SummaryResult } from './contracts.ts';
-import { DEFAULT_LIMIT } from './configuration.ts';
 import { summary_request } from './contracts.ts';
 import type { GroupBy, ScopeKind } from './contracts.ts';
 interface QueryFailure {
@@ -143,7 +143,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           ctx: { expected },
         });
       }
-    let limit = DEFAULT_LIMIT,
+    let limit = DEFAULT_LIST_LIMIT,
       offset = 0;
     for (const name of ['limit', 'offset'] as const)
       try {

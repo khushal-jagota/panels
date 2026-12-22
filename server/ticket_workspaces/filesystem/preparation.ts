@@ -189,7 +189,7 @@ async function fetch_published_revision(
 
 // Compare with the last move, never with the branch or commit the Worker subsequently checked
 // out.
-function pending_move(
+export function pending_move(
   repository: ProjectRepository | null,
   previous: RecoveredMove & { branch?: string | null },
 ) {
@@ -290,7 +290,7 @@ export async function prepare_workspace(
   await prepare_agent_home(root, 'worker');
   await mkdir(ticket_artifacts_folder(root), { recursive: true });
   const repository_url = repository?.repository_url ?? null;
-  const default_branch = repository?.starting_branch ?? repository?.default_branch ?? null;
+  let default_branch = repository?.starting_branch ?? repository?.default_branch ?? null;
   if (default_branch !== null && repository_url === null)
     throw new Error('Cannot prepare Ticket workspace: default_branch requires repository_url');
   if (marker.worktree !== undefined && marker.worktree !== destination)
@@ -359,7 +359,28 @@ export async function prepare_workspace(
       // Only a first clone can overlap transport startup. Recheck ownership and the empty
       // destination under the workspace lock before touching Git.
       const { defer_clone, ...immediate } = options;
-      if (defer_clone && !restore && !missing_checkout) {
+      if (options.after_move && !marker.after_move) {
+        // A later start does not know about the move.
+        marker.after_move = true;
+        await write_json(marker_path, marker);
+      }
+      let on_default_branch = false;
+      if (marker.after_move && !restore && !missing_checkout && default_branch !== null) {
+        const found = await git(
+          root,
+          ['ls-remote', '--', repository_url, `refs/heads/${default_branch}`],
+          options,
+        );
+        // Only an answer without the branch proves that it is gone. The clone reports the rest.
+        if (!found.returncode && !found.stdout.trim()) {
+          await options.on_default_branch?.(
+            `Branch ${default_branch} is not on origin. The checkout starts from the default branch of origin.`,
+          );
+          default_branch = null;
+          on_default_branch = true;
+        }
+      }
+      if (defer_clone && !restore && !missing_checkout && !on_default_branch) {
         defer_clone(async (signal) => {
           await prepare_workspace(root, ticket_id, repository, { ...immediate, signal });
         });
@@ -376,21 +397,39 @@ export async function prepare_workspace(
           args.push('--', repository_url, temporary);
           return git(root, args, options);
         };
-        const cloned = await with_mirror(repository_url, options, async (mirror) => {
-          const result = await clone(mirror);
-          if (mirror === null || result.returncode) return result;
-          try {
-            await link_mirror_packs(mirror, temporary, options);
-            return result;
-          } catch (error) {
-            options.signal?.throwIfAborted();
-            // Without the links the clone still borrows from the mirror. Clone again from origin
-            // alone: a slim partial clone that needs no mirror.
-            console.warn('Ticket clone cannot link the Project mirror; cloning from origin', error);
-            await rm(temporary, { recursive: true, force: true });
-            return clone(null);
+        const clone_through_mirror = () =>
+          with_mirror(repository_url, options, async (mirror) => {
+            const result = await clone(mirror);
+            if (mirror === null || result.returncode) return result;
+            try {
+              await link_mirror_packs(mirror, temporary, options);
+              return result;
+            } catch (error) {
+              options.signal?.throwIfAborted();
+              // Without the links the clone still borrows from the mirror. Clone again from origin
+              // alone: a slim partial clone that needs no mirror.
+              console.warn(
+                'Ticket clone cannot link the Project mirror; cloning from origin',
+                error,
+              );
+              await rm(temporary, { recursive: true, force: true });
+              return clone(null);
+            }
+          });
+        let cloned = await clone_through_mirror();
+        if (cloned.returncode) {
+          let explained = await options.git_execution?.explain_refused_clone?.(
+            repository_url,
+            cloned.stderr,
+          );
+          if (explained === 'retry') {
+            cloned = await clone_through_mirror();
+            explained = cloned.returncode
+              ? await options.git_execution?.explain_refused_clone?.(repository_url, cloned.stderr)
+              : null;
           }
-        });
+          if (explained != null && explained !== 'retry') throw new Error(explained.sentence);
+        }
         if (cloned.returncode) {
           const detail = cloned.stderr.trim();
           const target =
@@ -445,6 +484,7 @@ export async function prepare_workspace(
           preparing: true,
           checkout_kind: 'clone',
           fresh_copy_notice: fresh || undefined,
+          after_move: undefined,
           recovered_published_revision:
             repository?.published_revision ?? marker.recovered_published_revision,
           recovered_published_branch:

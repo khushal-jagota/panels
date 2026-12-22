@@ -99,7 +99,6 @@ test('managed Mac starts deliver a shared cache through the backend without shar
               expect(configuration).toBeUndefined();
             }
             return () => ({
-              stop_outside_lock: false,
               withdraw_delivery: unexpected,
               detach: unexpected,
               write_prompt: unexpected,

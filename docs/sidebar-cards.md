@@ -37,7 +37,7 @@ Every card shows a felt scene, with its words on the empty wall. The images are 
 | Small step or cleanup | 72 px | 80 px | Rail surface, 56 px tile on web or 62 px on iPhone |
 | Quiet notice | 72 px | 80 px | Rail surface without a picture |
 
-A scene carries its own light, so it looks the same in the dark and light themes. Every problem uses the Can’t reach scene: offline, a failed update and a machine that did not update. Refresh uses the Update scene. On hover, the picture grows to 105%.
+A scene carries its own light, so it looks the same in the dark and light themes. Every large problem uses the Can’t reach scene: offline, a failed update and a machine that did not update. An agent of the setup that did not install is a slim card without a picture. Refresh uses the Update scene. On hover, the picture grows to 105%.
 
 The browser loads the two connection scenes at the start, because a lost server cannot send them. The Mac app carries every picture in its own bundle.
 

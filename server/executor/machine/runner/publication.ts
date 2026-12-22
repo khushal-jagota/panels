@@ -13,7 +13,7 @@ export function create_machine_output_publication(outbox: OutboxStore): MachineO
           : null;
       const child_id =
         is_json_object(child) && typeof child.child_id === 'string' ? child.child_id : '';
-      const payload = Buffer.from(JSON.stringify({ payload: entry.payload, files: [] }));
+      const payload = Buffer.from(JSON.stringify({ payload: entry.payload }));
       outbox.append(
         {
           submission_id: entry.submission_id,

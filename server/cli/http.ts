@@ -59,13 +59,22 @@ export function emit(data: unknown, as_json: boolean, human: string): CommandRes
 export function fail_validation(
   invocation: Invocation,
   message: string,
-  options: { recovery?: string; no_route?: string; detail?: unknown; cause?: unknown } = {},
+  options: {
+    recovery?: string;
+    no_route?: string;
+    detail?: unknown;
+    cause?: unknown;
+    /** The lines of the message show what each problem is about. */
+    keep_lines?: boolean;
+  } = {},
 ): never {
   const payload = { error: { code: 'validation', message, detail: options.detail ?? {} } };
   throw new CliFailure(
     invocation.values.as_json
       ? { exit_code: 1, stdout: '', stderr: json(payload) + '\n' }
-      : human_error(invocation.command, message, 1, options),
+      : options.keep_lines
+        ? { exit_code: 1, stdout: '', stderr: `error: ${message.trimEnd()}\n` }
+        : human_error(invocation.command, message, 1, options),
     { cause: options.cause },
   );
 }
@@ -94,12 +103,24 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
       }),
       { refusal: error },
     );
+  // A decision note in a refusal keeps its own lines.
+  if (String(error.message).includes('\n'))
+    throw new CliFailure(
+      { exit_code: 1, stdout: '', stderr: `error: ${error.message}\n` },
+      { refusal: error },
+    );
   const no_route =
     error.code === 'gateway_offline'
       ? 'No panels call can work until the gateway is available.'
       : error.code === 'http_error'
         ? 'No panels call can recover from this server response.'
         : undefined;
+  // A refusal of several lines is complete, and its lines show which part each problem is in.
+  if (/\n/.test(error.message))
+    throw new CliFailure(
+      { exit_code: 1, stdout: '', stderr: `error: ${error.message.trimEnd()}\n` },
+      { refusal: error },
+    );
   const detail =
     error.detail && Object.keys(error.detail).length ? `\nDetails: ${json(error.detail)}` : '';
   throw new CliFailure(human_error(inv.command, String(error.message) + detail, 1, { no_route }), {

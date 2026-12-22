@@ -7,6 +7,11 @@ export const vibe_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('vibe'),
   client: {
     label: 'Mistral Vibe',
+    account_name: 'Mistral',
+    installed_by_person: {
+      how: 'Install the CLI in a terminal on {machine}. You do not need Vibe Desktop.',
+      page: 'https://docs.mistral.ai/vibe/code/cli',
+    },
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#ef6415',
   },

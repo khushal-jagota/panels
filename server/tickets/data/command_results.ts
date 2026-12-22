@@ -35,9 +35,15 @@ export function receive_command_result(
 ): void {
   if (!step_attempts.is_running_command_attempt(tx, attempt_id)) return;
   const ticket = read_ticket(tx, result.ticket_id);
-  const command = stage_definition(ticket.workflow, ticket.stage).command!;
+  const { command, structure } = stage_definition(ticket.workflow, ticket.stage);
   const links = run_record_links(ticket.id, result.run_record);
-  let judged = judge_command_run(result, command, links);
+  let judged = judge_command_run(result, command!, links);
+  if (judged.kind === 'passed' && structure && result.output_too_large)
+    judged = {
+      kind: 'failed',
+      reason: 'the output is too large, so parts of it are missing',
+      ends: `Output: ${links.output}`,
+    };
   if (judged.kind === 'passed') {
     const body = judged.body;
     try {

@@ -8,9 +8,14 @@ import type {
 import type { BackendSelection } from '../../drivers/core/selection.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { ConversationRecord, RunningTurn } from '../record/contracts.ts';
-import type { ConversationPhase, Message, ReservedTurn, SenderAdmission } from './contracts.ts';
+import type { ConversationPhase, Message, ReservedTurn } from './contracts.ts';
 import { Deferred } from '../../core/deferred.ts';
 import type { AnswerFate } from '../contracts.ts';
+
+/** A message to this conversation goes to a program that is already there. */
+export function has_agent_program(state: ConversationState): boolean {
+  return state.child !== null && !state.child_is_quarantined;
+}
 
 export class FifoLock {
   #locked = false;
@@ -61,6 +66,10 @@ export class FifoLock {
     }
   }
 }
+export interface SavedMessages {
+  queue(): readonly Message[];
+  awaits_steer_answer(): boolean;
+}
 export class ConversationState {
   record: ConversationRecord;
   readonly lock = new FifoLock();
@@ -68,9 +77,8 @@ export class ConversationState {
   preparing_child: BackendChild | null = null;
   phase: ConversationPhase = 'idle';
   phase_settled = new Deferred<void>();
-  readonly held_prompts: Message[] = [];
-  readonly admitted_sender_messages = new Map<string, SenderAdmission>();
-  readonly sender_messages_being_delivered = new Map<string, SenderAdmission>();
+  /** Sends that this process works on now. A repeat waits here, because a row wakes nobody. */
+  readonly sends_running = new Map<string, Deferred<void>>();
   /** Answers with an operation ID that are being written now. A repeat waits for the same fate. */
   readonly answers_in_flight = new Map<string, { content: string; fate: Promise<AnswerFate> }>();
   readonly settlement_tasks = new Set<Promise<unknown>>();
@@ -97,33 +105,50 @@ export class ConversationState {
   retiring_child: BackendChild | null = null;
   child_event_sink: BackendEventSink | null = null;
   readonly steer_settlements = new Set<Deferred<void>>();
-  late_steer_generation = 0;
-  readonly late_steers = new Set<Promise<void>>();
+  /** A cancel whose agent did not yet say which steers it left unread. Each wait has a limit. */
+  readonly unread_answers = new Set<Promise<void>>();
   /** Cancel commands whose answer can name unread steers. A discarded queue discards those too. */
   readonly cancelled_steers = new Map<string, { answered: Deferred<void>; discard: boolean }>();
   readonly background_tasks_stopped_since_the_agent_last_acted = new Map<string, string>();
   child_is_quarantined = false;
+  /** Only the return of the saved session identifier ends 'session_missing'. */
   stop_hold:
-    'pending' | 'publication_failed' | 'load_failed' | { interrupted_turn: number } | null = null;
+    | 'pending'
+    | 'publication_failed'
+    | 'load_failed'
+    | 'session_missing'
+    | { interrupted_turn: number }
+    | null = null;
   interrupted_session: { process_identity?: string } | null = null;
+  /** The saved queue, read again each time. */
+  get held_prompts(): readonly Message[] {
+    return this.#messages.queue();
+  }
+  /** The queue waits for a steer that can still turn out unread, so that no message passes it. */
+  get waits_for_steer(): boolean {
+    return this.unread_answers.size > 0 || this.#messages.awaits_steer_answer();
+  }
   get dispatch_blocked(): boolean {
-    return this.child_is_quarantined || this.stop_hold !== null;
+    return this.moving || this.child_is_quarantined || this.stop_hold !== null;
   }
   recovered_failed_child = false;
   /** The session-load refusal already recorded and logged since a child last started. */
   last_session_load_refusal_detail: string | null = null;
-  local_child_retirement_proven = false;
-  local_preparation_cancelled = false;
-  custody_ready: Promise<void> | null = null;
   delivery_uncertain = false;
   has_delivered_prompt = false;
   being_killed = false;
+  /** From the stop for a move until the move ends. */
+  moving = false;
+  /** A conversation whose start is taken back gives its moved messages to the next one. */
+  keeps_moved_messages = false;
   restart_retired = false;
   /** In memory only: a save gave up, so this conversation refuses new work until a restart. */
   save_failure: unknown = null;
   model_thinking_shown_at_monotonic = 0;
-  constructor(record: ConversationRecord) {
+  readonly #messages: SavedMessages;
+  constructor(record: ConversationRecord, messages: SavedMessages) {
     this.record = record;
+    this.#messages = messages;
     this.phase_settled.resolve();
   }
 }
@@ -139,10 +164,9 @@ export function state_holds_work_in_flight(state: ConversationState): boolean {
     state.reserved_turn ||
     state.running_turn ||
     state.held_prompts.length ||
-    state.admitted_sender_messages.size ||
-    state.sender_messages_being_delivered.size ||
+    state.sends_running.size ||
     state.steer_settlements.size ||
-    state.late_steers.size ||
+    state.waits_for_steer ||
     state.backend_event_pump ||
     state.backend_events.length ||
     state.dispatch_blocked ||

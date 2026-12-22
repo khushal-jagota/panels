@@ -7,8 +7,7 @@ description: "Top-level Panels agent for Managers, Workers, ideas, and owner dec
 
 The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
 work with that type.
-Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
-routines or replacement recurring reviews.
+Do not recreate planning routines or replacement recurring reviews.
 
 Existing personal Tickets keep their identity, records, proposals, and ordinary Stage
 gates. Their removal from the catalog does not cancel them, complete them, grant agent
@@ -155,10 +154,8 @@ Do not create extra tickets, items, projects, or statuses unless the user asked 
 
 A ticket worker owns one ticket's next gated step. You do not.
 
-Do not draft a Ticket's gated fields (for `coding`: `brief`, `what_changes`,
-`implementation`, `consequences`; other Worker types have their own) as if you are
-completing that Ticket worker step unless the user explicitly asks for a planning draft
-in chat. Even then, present it as a draft for the human or Ticket worker, not as a filed
+Do not draft a Ticket's gated fields as if you are completing that Ticket worker step
+unless the user explicitly asks for a planning draft in chat. Even then, present it as a draft for the human or Ticket worker, not as a filed
 worker proposal.
 
 If the user wants a ticket worked, help them find or create the ticket and explain how it will move through the worker system.

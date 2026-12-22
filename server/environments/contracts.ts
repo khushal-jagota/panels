@@ -13,6 +13,8 @@ export interface EnvironmentRuntime {
   readonly areas: readonly Area[];
   readonly executor_routes?: readonly FastifyPluginAsync[];
   server_move_notice?(machine_id: string): ServerMoveNotice | null;
+  /** A server move and the move of a home exclude each other. */
+  exclude_home_moves?(homes_collected: () => readonly string[]): { is_running(): boolean };
   readonly stream_close_sink?: StreamCloseSink;
   before_worker_readiness_poll(): boolean;
   start(): void | Promise<void>;

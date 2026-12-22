@@ -5,15 +5,16 @@ import { observe_promise } from '../../core/promise_observer.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   delivered_steer,
-  require_recipient_target,
+  queue_message,
+  require_message_target_of,
   steers_without_proof_of_reading,
   turn_has_steers,
-} from '../../message_delivery/data/recipient_deliveries.ts';
+} from '../../message_delivery/data/messages.ts';
+import { PromptQueueReason } from '../contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { TurnToken } from '../backends/contracts.ts';
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from './configuration.ts';
 import type { Message } from './contracts.ts';
-import { hold_unread_steer } from './controls.ts';
 import { discarded_row, uncertain_row } from './messages.ts';
 import { own_settlement, type ConversationState } from './state.ts';
 import { acquire_after_steers, type LockLease } from './synchronization.ts';
@@ -31,11 +32,11 @@ export function await_unread_steers(
   if (state.being_killed) return;
   const task = observe_promise(answered.promise, CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000).then(
     () => {
-      if (!state.late_steers.delete(task) || host.shutting_down) return;
+      if (!state.unread_answers.delete(task) || host.shutting_down) return;
       host.schedule_drain(state);
     },
   );
-  state.late_steers.add(task);
+  state.unread_answers.add(task);
 }
 
 export function release_unread_steers(state: ConversationState, command_id: string): void {
@@ -98,23 +99,36 @@ async function return_steer(
   if (!discard)
     try {
       database.read((sql) =>
-        require_recipient_target(
-          sql,
-          `${state.record.conversation_id}:${message.sender_message_id}`,
-        ),
+        require_message_target_of(sql, state.record.conversation_id, message.sender_message_id),
       );
     } catch (error) {
       if (!(error instanceof RecipientDeliveryStale)) throw error;
       discard = true;
     }
+  const { conversation_id } = state.record;
+  const returned = {
+    ...message,
+    recording_receipt: null,
+    queue_reason: PromptQueueReason.steer_refused,
+  };
+  // It waits again in the same write, because a home that stops after the uncertain row alone
+  // never finds it.
   const written = await host.persist(state, () =>
-    host.options.store.append_events(state.record.conversation_id, [
-      uncertain_row(message, 'steer'),
-      ...(discard ? [discarded_row(message)] : []),
-    ]),
+    discard
+      ? host.options.store.append_events(conversation_id, [
+          uncertain_row(message, 'steer'),
+          discarded_row(message),
+        ])
+      : host.options.store.append_events(conversation_id, [uncertain_row(message, 'steer')], {
+          recording_receipt: {
+            sender_id: conversation_id,
+            submission_id: message.sender_message_id!,
+            in_commit: (tx) => queue_message(tx, conversation_id, returned),
+          },
+        }),
   );
   // The chat reads the row after the message waits, so it never shows the uncertain step.
-  if (!discard) hold_unread_steer(host, state, message);
+  if (!discard) host.hold_prompt(state, returned);
   host.note_written(state, written);
 }
 

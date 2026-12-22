@@ -5,7 +5,7 @@ import {isDesktopWindow} from '../../stage/frame.svelte';
 const SCROLL_INPUT_IDLE_MS=200;
 
 export type ScrollWindowOptions={window:ViewWindow|undefined;selector:string;key:(node:HTMLElement)=>string;move:(anchor:string,direction:'before'|'after')=>void;activate?:()=>void;
-  pageRestoration?:{coordinator:ScrollWindowCoordinator;priority:'parent'|'card';publicationId:number|null;members:readonly string[]}};
+  pageRestoration?:{coordinator:ScrollWindowCoordinator;publicationId:number|null;members:readonly string[]}};
 export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOptions) {
   let options=initial;
   let scroll:HTMLElement|null=root;
@@ -173,7 +173,6 @@ export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOpti
   }
   function registerRestoration() {
     return options.pageRestoration?.coordinator.register({surface,
-      get priority(){return options.pageRestoration!.priority;},
       eligible,
       restore,
       captureBeforePublication(){captureMovement();publicationSuspended=true;},

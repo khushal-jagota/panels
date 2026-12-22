@@ -35,16 +35,6 @@ export interface ShutdownOwner {
   /** Actual already-begun work only, without any automatic finalization. */
   readonly shutdown_settled: Promise<void>;
 }
-/** An invocation-created service, independently of its systemd-run wrapper. */
-export interface OwnedWorkerUnit {
-  readonly name: string;
-  /** Fulfillment confirms inactivity/natural completion or proven never launched. */
-  readonly finished: Promise<void>;
-}
-/** Cleanup of one already-retained unit cannot launch new application work. */
-export interface OwnedUnitControl {
-  spawn(action: 'show' | 'stop' | 'reset-failed', extra: readonly string[]): ChildProcess;
-}
 export interface OwnedChildProcesses {
   seal(): void;
   spawn(
@@ -53,9 +43,8 @@ export interface OwnedChildProcesses {
     options: SpawnOptionsWithoutStdio,
   ): ChildProcessWithoutNullStreams;
   spawn(command: string, args: readonly string[], options: SpawnOptions): ChildProcess;
-  retain_worker_unit(unit: OwnedWorkerUnit): OwnedUnitControl;
   settled(): Promise<void>;
-  /** All guarded groups, then one bounded exact-owned unit batch. */
+  /** Kill all guarded groups now. */
   force_kill(force_deadline: number): void;
 }
 /** One invocation-owned scope for short-lived probes, separate from core children. */
@@ -197,17 +186,6 @@ export interface UnitLifecycleContext extends ManagedEntrypointArguments {
   readonly port: number;
   readonly config_path: string;
   readonly config: Config;
-}
-export interface RenderedUnitEnvironment {
-  readonly path: string;
-  readonly contents: string;
-}
-export interface ManagedUnitFiles {
-  readonly service: string;
-  readonly environment_file: RenderedUnitEnvironment;
-}
-export interface WatchdogUnitFiles extends ManagedUnitFiles {
-  readonly timer: string;
 }
 export interface CapabilityCaptureRoots {
   readonly application_root: string;

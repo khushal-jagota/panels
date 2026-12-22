@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { create_database_backup } from './backup/capture.ts';
 import { restore_database_snapshot } from './backup/restore.ts';
+import { remove_home_setup } from '../home_setup/data.ts';
 import { AppManifestValidationFailure } from './command_contracts.ts';
 import { domain_error } from './operator_errors.ts';
 import { is_object } from './updates/codec.ts';
@@ -63,8 +64,6 @@ export async function environment_cleanup(
     const inventory = await collect_cleanup_inventory(config, resources.status_options);
     resources.require_active();
     const payload: Record<string, unknown> = { dry_run: !args.apply, ...inventory_body(inventory) };
-    payload.ticket_workspaces = null;
-    payload.ticket_workspaces_result = null;
     if (args.apply)
       payload.result = await apply_cleanup_inventory(inventory, resources.signal, deps.admit_path);
     resources.require_active();
@@ -166,6 +165,8 @@ export async function environment_restore(
     await restore_database_snapshot(snapshot, destination, {
       live_stopped: args.live_stopped,
     });
+    // An update that goes back restores a snapshot too, and must keep an unfinished setup.
+    remove_home_setup(destination);
     return success(args.destination_db);
   } catch (error) {
     if (!domain_error(error)) throw error;

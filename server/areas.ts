@@ -1,4 +1,5 @@
 import { routes as schedules } from './schedules/routes.ts';
+import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
 import { Runtime as SourceRuntime } from './measure_sources/runtime/supervisor.ts';
@@ -39,6 +40,7 @@ import { routes as workMoves } from './work_moves/routes.ts';
 import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
+import { routes as home_setup } from './home_setup/routes.ts';
 import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
@@ -56,6 +58,7 @@ import { routes as tickets } from './tickets/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
 import type { Config } from './core/config.ts';
 import { initialize_worker_settings } from './worker_settings/startup.ts';
+import { routes as proposalEditor } from './proposal_editor/routes.ts';
 import { routes as workerSettings } from './worker_settings/routes.ts';
 import type { Area } from './core/authority/register.ts';
 import type { Database, CommitStep } from './core/database/index.ts';
@@ -67,7 +70,6 @@ import type { ResourceProvider } from './resource_versions/contracts.ts';
 import { createSignalNavigationRuntime } from './navigation/index.ts';
 import { createConversationRuntime } from './conversation/record/runtime.ts';
 import type { OpenRunTurn, ConversationStoreOptions } from './conversation/record/contracts.ts';
-import type { LocalChildCustodyInspection } from './conversation/local_child_custody_contracts.ts';
 import { deployment_participants } from './conversation/deploy_interruptions/participants.ts';
 import type { SignalPublicationCoordinator } from './conversation/publication/coordinator.ts';
 
@@ -75,14 +77,9 @@ import type { SignalPublicationCoordinator } from './conversation/publication/co
 export function createAreasRuntime(
   additionalResourceProviders: () => readonly ResourceProvider[] = () => [],
 ) {
-  function recordOptions(
-    config: Config,
-    clock: Clock,
-    local_child_custody?: LocalChildCustodyInspection,
-  ): ConversationStoreOptions {
+  function recordOptions(config: Config, clock: Clock): ConversationStoreOptions {
     return {
       ...deployment_participants(config.db_path),
-      ...(local_child_custody === undefined ? {} : { local_child_custody }),
       event_participant(tx, conversation_id, payloads) {
         observe_move_delivery(tx, conversation_id, payloads, clock.now().getTime());
         return observe_credential_requests(tx, conversation_id, payloads);
@@ -147,15 +144,6 @@ export function createAreasRuntime(
     prepare(database: Database, clock: Clock) {
       return database.write((tx) => record_ticket_integrity(tx, clock.nowUnix()));
     },
-    prepareRecord(
-      database: Database,
-      config: Config,
-      clock: Clock,
-      inspection: LocalChildCustodyInspection,
-      open_runs: ReadonlyMap<string, OpenRunTurn>,
-    ): Promise<void> {
-      return conversation.prepare(database, recordOptions(config, clock, inspection), open_runs);
-    },
     initialize(
       database: Database,
       config: Config,
@@ -199,18 +187,21 @@ export function createAreasRuntime(
         { prefix: '/api', routes: credentials },
         { prefix: '/api', routes: managers },
         { prefix: '/api', routes: schedules },
+        { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
         { prefix: '/api', routes: devices },
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
         { prefix: '/api', routes: dangerous_mode },
+        { prefix: '/api', routes: home_setup },
         { prefix: '/api', routes: tickets },
         { prefix: '/api', routes: conversation_routes },
         { prefix: '/api', routes: membership },
         { prefix: '/api', routes: projects },
         { prefix: '/api', routes: reviewSkips },
         { prefix: '/api', routes: workerSettings },
+        { prefix: '/api', routes: proposalEditor },
         {
           prefix: '/api',
           routes: createResourceRoutes([

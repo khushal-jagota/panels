@@ -173,7 +173,7 @@
         "label": "Consequences"
       }
     ],
-    "label": "New Worker",
+    "label": "New Worker type",
     "profile": {
       "default_backend": "codex",
       "default_model": "",
@@ -360,7 +360,7 @@
       },
       {
         "id": "proposed_tickets",
-        "label": "Proposed Tickets"
+        "label": "Proposed Workers"
       },
       {
         "id": "consequences",
@@ -408,7 +408,7 @@
         "gating_field": "proposed_tickets",
         "id": "needs_proposed_tickets",
         "is_terminal": false,
-        "label": "Proposed Tickets",
+        "label": "Proposed Workers",
         "ownership_mode": "worker"
       },
       {

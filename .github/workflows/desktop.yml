@@ -18,9 +18,9 @@ on:
         default: http://127.0.0.1:18769/
         type: string
 concurrency:
-  # Pushes to one branch share a group. A push never cancels the run in progress. Only the
-  # newest run waits: GitHub cancels an older run that still waits.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A new push to a pull request cancels its old run. Each push or manual run has its own
+  # group, so its Linux check never waits for another run. The signed Mac job queues alone.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
@@ -54,9 +54,13 @@ jobs:
           npm --prefix desktop run test:screens
           npm --prefix desktop run test:installation
           npm --prefix desktop run test:links
+          npm --prefix desktop run test:tailscale
+          npm --prefix desktop run test:this-mac
           npm --prefix desktop run test:server-setup
           npm --prefix desktop run test:removal
           npm --prefix desktop run test:last-session
+          npm --prefix desktop run test:home-sharing
+          npm --prefix desktop run test:held-picture
           npm --prefix tests/e2e run check
       - name: Build the screens and the app
         run: |
@@ -92,6 +96,12 @@ jobs:
     # Pull requests skip it: notarization takes minutes, and the Linux job checks the app.
     if: github.event_name != 'pull_request'
     runs-on: macos-15
+    # One group for each branch and build kind, so the builds of a manual run cannot cancel
+    # each other or a release. A Mac job that runs is never cancelled. Only the newest job
+    # waits: GitHub cancels an older one that still waits, and its run shows as cancelled.
+    concurrency:
+      group: ${{ github.workflow }}-mac-${{ github.ref }}-${{ matrix.build }}
+      cancel-in-progress: false
     # Apple's notary service can take long for a team's first submissions.
     timeout-minutes: 120
     strategy:

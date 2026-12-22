@@ -24,6 +24,7 @@ import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { stage_definition } from '../tickets/logic/rules/stages.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import type { JsonObject } from '../executor/wire.generated.ts';
+import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { automatic_ticket_admitted } from './automatic_work.ts';
 import * as conversation_start from './conversation_start.ts';
@@ -129,6 +130,7 @@ export async function start_ready_command_step(
           .time_limit_seconds,
         context: command_run_context(sql, claimed, attempt_id, now),
         workspace_repository: read_ticket_workspace_repository(sql, ticket_id),
+        ...moved_files_request(sql, ticket_id),
       }));
       try {
         await transport.send_command_run(claimed.machine_id, request, {

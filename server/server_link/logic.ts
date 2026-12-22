@@ -19,9 +19,7 @@ export function validate_server_address(value: string): string {
   try {
     url = new URL(value);
   } catch {
-    throw new ExecutorValidationError(
-      'The server address must be an HTTPS origin or a socket path.',
-    );
+    throw new ExecutorValidationError('Use an address such as https://home.example.ts.net.');
   }
   if (
     url.protocol !== 'https:' ||
@@ -32,9 +30,7 @@ export function validate_server_address(value: string): string {
     url.hash ||
     /\s/u.test(value)
   )
-    throw new ExecutorValidationError(
-      'The server address must be an HTTPS origin or a socket path.',
-    );
+    throw new ExecutorValidationError('Use an address such as https://home.example.ts.net.');
   return url.origin;
 }
 export function parse_server_location(value: unknown): ServerLocation {

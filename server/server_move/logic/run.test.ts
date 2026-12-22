@@ -31,6 +31,7 @@ const ready = {
   target_platform: 'darwin',
   server_revision: revision,
   server_active: true,
+  homes_that_move: null,
   requested_url: 'https://new.example',
   own_addresses: ['https://old.example', null],
 };
@@ -40,6 +41,7 @@ test('a move starts only for a present, current, non-server machine while nothin
   for (const [change, refusal] of [
     [{ update_running: true }, /update is running/],
     [{ move_running: true }, /Another server move/],
+    [{ homes_that_move: 'The home of "Roses" is on its way.' }, /"Roses"/],
     [{ target_runs_server: true }, /already runs on this machine/],
     [{ target_present: false }, /away/],
     [{ target_revision: 'b'.repeat(40) }, /out of date/],
@@ -81,6 +83,8 @@ test('the old server commits only on the same identity at N within the pause lim
       revision,
       location,
       trusted_ingress: null,
+      settings: {},
+      local_settings: [],
       now_ms: 0,
     }),
     'copying',

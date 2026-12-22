@@ -2,7 +2,6 @@
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount, onDestroy, untrack } from "svelte";
   import { readPage } from "../lib/pageReads";
@@ -24,6 +23,7 @@
     type DeliveredMessage,
     type OwnerSendBody
   } from "../lib/conversation/wire";
+  import { opensInPlace } from "../lib/workspaceRailInteraction";
   import { restoreManager } from "../lib/managers/restore";
   import { archivedDay } from "../lib/settings/statusText";
   import Button from "./Button.svelte";
@@ -34,8 +34,10 @@
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
+  import PackageDraft from "./packages/PackageDraft.svelte";
   import PageCardRow from "./pageKit/PageCardRow.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
+  import { workspaceAddress, type ManagerPage } from "../lib/workspaceAddress";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
   export type ManagerWorkspaceResource = {
@@ -47,10 +49,12 @@
   let {
     itemId,
     requestedConversationId = null,
+    page,
     workspaceResource = null
   }: {
     itemId: string;
     requestedConversationId?: string | null;
+    page?: ManagerPage;
     workspaceResource?: ManagerWorkspaceResource | null;
   } = $props();
 
@@ -68,10 +72,8 @@
   let displayedView=$state.raw<EffectiveNavigationView | undefined>(undefined);
   $effect(()=>{const view=navigation.selectors.effective;if(view) displayedView=view;});
   let shared=$derived(displayedView ? navigation.presentationFor(displayedView) : undefined);
-  let rawPublicItem=$derived(shared?.managersById.get(itemId));
-  const fullRecap=selectedRecap(()=>rawPublicItem?.recap_reference,()=>true);
-  let publicItem=$derived(rawPublicItem?.recap_reference && fullRecap.body===undefined?undefined:rawPublicItem?{...rawPublicItem,recap:fullRecap.body ?? rawPublicItem.recap}:undefined);
-  let archivedAt=$derived(rawPublicItem?.archived_at ?? null);
+  let publicItem=$derived(shared?.managersById.get(itemId));
+  let archivedAt=$derived(publicItem?.archived_at ?? null);
   let restoring=$state(false);
   let restoreError=$state<unknown>(null);
   async function restore(): Promise<void> {
@@ -82,7 +84,7 @@
   }
   let content=$derived(workspaceResource ?? ownWorkspace);
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
-    error:fullRecap.error ?? content.error,isLoading:content.isLoading || !publicItem});
+    error:content.error,isLoading:content.isLoading || !publicItem});
   let headerElement=$state<HTMLElement | null>(null);
   const body = createPageBody(readPage({ openManagerId: untrack(() => itemId), markedTicketId: null, chiefMarked: false }, navigation), () => workspace.data !== undefined);
   const bodyComesLate = body.comesLate;
@@ -96,6 +98,15 @@
   $effect(()=>navigation.owner.setDemand('manager',{selected:historyOwner,selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('manager',undefined));
   let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
+  // The address says what stands on the page, and the person can still open or close the conversation.
+  $effect(() => {
+    if (page) conversationState = page === "conversation" ? "opened" : "rest";
+  });
+  /** A link in the chat to the page that is under it does not change the address. */
+  function showPageBehind(event: MouseEvent): void {
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    if (page === "package" && link?.hash === window.location.hash && opensInPlace(event)) conversationState = "rest";
+  }
   let requestedConversationApplied: string | null | undefined;
   $effect(() => {
     if (!workspace.data || requestedConversationApplied === requestedConversationId) return;
@@ -146,12 +157,15 @@
 >
     <ResourceState shape="document"
       error={workspace.error}
-      loading={!rawPublicItem}
-      hasData={rawPublicItem !== undefined}
+      loading={!publicItem}
+      hasData={publicItem !== undefined}
       loadingText="Loading manager…"
     >
-      {#if rawPublicItem}
-          {@const head = rawPublicItem}
+      {#if publicItem}
+          {@const head = publicItem}
+          {#if page === "package"}
+            <PackageDraft managerId={itemId} place={[head.project ?? "No project", { label: head.title, href: workspaceAddress({ kind: "manager", id: itemId, page: "conversation" }) }]} />
+          {:else}
           <div bind:this={headerElement}>
           <HolderPageHeader owner={{kind:"manager",id:head.id}} name={head.title} place={head.project ?? "No project"} stateFact={archivedAt !== null ? "Archived" : head.settled ? "Settled" : null}
             machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} archived={archivedAt !== null} recapArrives={bodyComesLate}
@@ -159,9 +173,10 @@
             {#snippet title()}{linkLabels(head.title)}{/snippet}
           </HolderPageHeader>
           </div>
+          {/if}
       {/if}
-      {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading manager…" />{/if}
-      {#if whole && workspace.data}
+      {#if body.placeholder && page !== "package"}<PageBodyPlaceholder loadingText="Loading manager…" />{/if}
+      {#if whole && workspace.data && page !== "package"}
         {@const item = workspace.data}
           <div class:page-arrives={bodyComesLate}>
 
@@ -186,7 +201,8 @@
   {#snippet conversation()}
     {#if whole && content.data && (!content.data.id || content.data.id === itemId)}
       {@const persistenceKey = managerConversationKey(messageDraftKey(historyOwner), content.data.previous_manager_id)}
-      <div class="manager-conversation" class:page-arrives={bodyComesLate}>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="manager-conversation" class:page-arrives={bodyComesLate} onclick={showPageBehind}>
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}
@@ -196,6 +212,7 @@
         readOnlyNotice={selectedPastConversationId === null && archivedAt !== null ? archivedNotice : undefined}
         bind:selectedPastConversationId
         label="Manager"
+        answerShowsOnPage={page === "package"}
         title={workspace.data?.title ?? null}
         composerPlaceholder={workspace.data?.title ? `Message ${linkLabels(workspace.data.title)}…` : "Message this manager…"}
         bind:backends

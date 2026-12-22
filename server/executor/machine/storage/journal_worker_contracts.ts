@@ -1,3 +1,4 @@
+import type { CleanupQuery } from '../cleanup_contracts.ts';
 import type { JournalReportFeedback } from './journal_contracts.ts';
 export interface JournalWorkerData {
   root: string;
@@ -7,8 +8,9 @@ export interface JournalWorkerData {
   health_fence: SharedArrayBuffer;
 }
 export type JournalAction =
+  | { operation: 'cleanup_evidence'; query?: CleanupQuery }
   | {
-      operation: 'open' | 'poll_cursor' | 'cleanup_evidence' | 'unpublished' | 'select_report';
+      operation: 'open' | 'poll_cursor' | 'unpublished' | 'select_report';
     }
   | { operation: 'report_feedback'; selection: number; settled_ids: JournalReportFeedback }
   | { operation: 'lower_poll_cursor'; high: number; cursor_at_lease: number }

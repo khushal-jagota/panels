@@ -202,7 +202,7 @@ function transition(
       now,
       // Preserve the submitted command for retries.
       message: command.message || null,
-      has_attachments: has_revision_attachments(command),
+      has_attachments: Boolean(command.attachments?.length),
       proposal_id: command.proposal_id,
       decision_id: operation_id,
     });

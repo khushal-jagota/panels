@@ -55,6 +55,8 @@ Journal input, on VPS 1 (the Mac has no journal):
 journalctl --user -u panels-live.service --since -24h --no-pager -o short-iso | grep slow_task > $MEASURE_DIR/slow.log
 ```
 
+A `long_turn` line stands for one turn that held the main thread for 200 ms or more. `ms` is the whole turn, `named` is the time of each named work in it, and `not_named` is the rest. Time in which a request waits is in none of them.
+
 `capture.cjs` saves `chiefpage.json`, `readings.json` and `wsframes.json` from the target. Run it again after a change to the charts answer. `urls.cjs` saves `urls.json`.
 
 ## Notes

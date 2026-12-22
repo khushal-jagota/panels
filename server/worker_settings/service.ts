@@ -1,3 +1,4 @@
+import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
@@ -27,6 +28,7 @@ import {
   delete_definition,
   find_definition,
 } from '../worker_types/store.ts';
+import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
 import {
   read_skill,
@@ -42,11 +44,7 @@ import {
   read_skill_source_rows,
   write_skill_source,
 } from '../skills/data.ts';
-import {
-  is_new_skill_name,
-  render_skill_from_existing_frontmatter,
-  render_new_skill,
-} from '../skills/logic.ts';
+import { render_skill_from_existing_frontmatter, render_new_skill } from '../skills/logic.ts';
 import type {
   ManagedChiefSettings,
   ManagedWorkerLaunchDefaults,
@@ -108,12 +106,6 @@ export function read_worker_management_detail(
     settings: read_worker_settings(sql, registry, worker_type),
   };
 }
-export function read_worker_launch_defaults_for_ticket_creation(
-  registry: WorkerTypeRegistry,
-  worker_type: string,
-): ManagedWorkerLaunchDefaults {
-  return launch_defaults(registry.require(worker_type).worker_profile);
-}
 export function update_worker_launch_defaults(
   database: Database,
   worker_type: string,
@@ -149,7 +141,7 @@ export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
     'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap, recap_updated_at, recap_requested_at FROM chief_settings WHERE employee_id = ?',
     [CHIEF_SETTINGS_KEY],
   );
-  if (!row) fail('managed Chief settings are invalid');
+  if (!row) fail('settings for The Boss are invalid');
   return {
     employee_id: CHIEF_SETTINGS_KEY,
     label: row!.label,
@@ -184,7 +176,7 @@ export function update_chief_recap_in_transaction(
     Object.keys(payload).join(',') !== 'recap' ||
     typeof (payload as Record<string, unknown>).recap !== 'string'
   )
-    fail('Chief recap requires exactly one string recap');
+    fail('The Boss recap requires exactly one string recap');
   const recap = (payload as { recap: string }).recap;
   validate_recap(recap);
   tx.run(
@@ -206,17 +198,23 @@ export function update_chief_launch_defaults(
   const d = validate_launch_defaults(payload);
   return database.write((tx) => {
     check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
-    tx.run(
-      'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
-      [
-        d.employee_backend,
-        d.employee_launch_model,
-        d.employee_launch_reasoning_effort,
-        CHIEF_SETTINGS_KEY,
-      ],
-    );
+    write_chief_launch_defaults(tx, d);
     return read_chief_settings(tx);
   });
+}
+export function write_chief_launch_defaults(
+  tx: TransactionSql,
+  defaults: ManagedWorkerLaunchDefaults,
+): void {
+  tx.run(
+    'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
+    [
+      defaults.employee_backend,
+      defaults.employee_launch_model,
+      defaults.employee_launch_reasoning_effort,
+      CHIEF_SETTINGS_KEY,
+    ],
+  );
 }
 export function save_worker_type_definition(
   database: Database,
@@ -224,11 +222,19 @@ export function save_worker_type_definition(
   skill: Record<string, unknown> | null,
   options: { now: number; database_parent: string },
   edited_from: WorkerTypeDefinition | null = null,
+  /** What must be saved together with the Worker type, or not at all. */
+  with_save: (tx: TransactionSql) => void = () => {},
 ): WorkerTypeDefinition {
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
       const stored = find_definition(tx, submitted.worker_type);
-      const definition = resolve_preset_save(stored, edited_from, submitted, skill !== null);
+      const definition = resolve_preset_save(
+        stored,
+        edited_from,
+        // The stored record names each design, so a repeat must name it too.
+        keep_stage_designs(tx, submitted),
+        skill !== null,
+      );
       const profile = definition.worker_profile;
       require_usable_model(
         tx,
@@ -270,7 +276,8 @@ export function save_worker_type_definition(
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
       write_definition(tx, definition, options.now);
-      return { definition, text };
+      with_save(tx);
+      return { definition: read_definition(tx, definition.worker_type), text };
     });
     database.read(load_worker_runtime_definitions);
     try {
