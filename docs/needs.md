@@ -20,6 +20,7 @@ The rule set derives:
 
 Some events write their notices in the same transaction:
 
+- a [Manager schedule](managers.md#schedules) wake or failure, to its Manager or The Boss. A newer due wake replaces an undelivered wake from the same schedule. Delivery checks again before a held message leaves the queue.
 - a [measure source](measures.md) failure, to the Manager or the Chief that is responsible for it;
 - an agent's message that the recipient ledger settles as discarded or refused, to its sender, once. Owner messages and Regular Staff's own notices have no such notice;
 - a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told;
@@ -65,4 +66,4 @@ When a held message leaves the queue, delivery asks the `pre_dispatch_validate` 
 - `server/needs/mover.ts`: the mover.
 - `server/tickets/core/apply.ts`: the observer that runs the diff after each change.
 
-_Last verified: 2026-12-14._
+_Last verified: 2026-12-22._
