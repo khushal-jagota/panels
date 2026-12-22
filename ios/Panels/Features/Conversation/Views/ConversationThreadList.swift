@@ -143,7 +143,10 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             self.view = view
             self.layout = layout
             layout.ids = { [weak self] in self?.order ?? [] }
-            layout.followsBottom = { [weak self] in self?.scroll?.policy.shouldFollowContent ?? true }
+            layout.followsBottom = { [weak self] in
+                guard let self, placeBeforeField == nil else { return false }
+                return scroll?.policy.shouldFollowContent ?? true
+            }
             view.boundsChanged = { [weak self] in self?.visibleHeightChanged() }
             view.laidOut = { [weak self] in self?.laidOut() }
             let registration = UICollectionView.CellRegistration<ConversationThreadCell, String> { [weak self] cell, _, id in
@@ -200,6 +203,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         /// After each layout pass rows may have moved or grown without a scroll.
         private func laidOut() {
             for (id, viewport) in viewports { place(viewport, id: id) }
+            // Typing can add a line to the card and push its buttons down.
+            if placeBeforeField != nil, laidOutSize != view.contentSize, !isMoving { showField() }
             laidOutDistance = distanceFromLatest
             laidOutSize = view.contentSize
             layout.settle()
@@ -311,6 +316,12 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         func visibleHeightChanged() {
             // Short content rests on the composer, so its frames depend on the visible height.
             if layout.restsOnComposer { layout.invalidateLayout() }
+            if showField() { return }
+            if let place = placeBeforeField {
+                placeBeforeField = nil
+                owning { layout.go(to: place) }
+                return
+            }
             let remaining = arrivalEnds - CACurrentMediaTime()
             guard remaining > 0, UIView.inheritedAnimationDuration == 0, layout.followsBottom() else {
                 if scroll?.policy.holdsBottomEdgeOnResize == true { layout.keepBottomEdge(distance: laidOutDistance) } else { layout.keepPlace() }
@@ -324,8 +335,26 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             }
         }
 
+        /// The place to go back to when the keyboard of a field inside the thread closes.
+        private var placeBeforeField: ConversationThreadListLayout.Anchor?
+
+        /// A field inside the thread, such as a key card's, has the keyboard: the thread moves only as
+        /// far as the field and the end of its row, where the card's buttons are, need to stand above it.
+        /// If both do not fit, the field stays. False if no field here has the keyboard.
+        @discardableResult private func showField() -> Bool {
+            for case let cell as ConversationThreadCell in view.visibleCells {
+                guard let id = cell.shows?.id, let field = cell.contentView.editedField else { continue }
+                if placeBeforeField == nil { placeBeforeField = layout.currentAnchor() }
+                let label = field.convert(field.bounds, to: cell).minY - 32
+                owning { layout.show(id, from: label) }
+                return true
+            }
+            return false
+        }
+
         func scrollToLatest(animated: Bool) {
             guard let view else { return }
+            placeBeforeField = nil
             stopReturn()
             othersMove?.cancel()
             othersMove = nil
@@ -432,7 +461,10 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             if !isMoving { publishVisibleRows() }
         }
 
-        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { beginMove() }
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            placeBeforeField = nil
+            beginMove()
+        }
 
         /// The reader moves the thread. It stops following and cancels a move to Latest that has
         /// not landed.
@@ -469,6 +501,14 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             if scroll?.policy.userScrolling == true { scroll?.update { $0.endGesture(distance: distanceFromLatest) } }
             setMoving(false)
         }
+    }
+}
+
+private extension UIView {
+    /// The text field in this view that has the keyboard.
+    var editedField: UITextField? {
+        if let field = self as? UITextField { return field.isFirstResponder ? field : nil }
+        return subviews.lazy.compactMap(\.editedField).first
     }
 }
 
@@ -680,9 +720,25 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
 
     /// The visible height changed: hold the newest line while following.
     func keepPlace() {
-        guard let view = collectionView, followsBottom() else { return }
+        if followsBottom() { go(to: .bottom) }
+    }
+
+    func go(to anchor: Anchor) {
+        guard let view = collectionView else { return }
         build()
-        view.contentOffset.y = offset(for: .bottom)
+        view.contentOffset.y = offset(for: anchor)
+    }
+
+    /// Moves only as far as this row needs to be on screen from `top`, in the row, to its end.
+    /// If that does not fit, `top` stays on screen.
+    func show(_ id: String, from top: CGFloat) {
+        guard let view = collectionView else { return }
+        build()
+        guard let frame = frame(of: id) else { return }
+        let inset = view.adjustedContentInset
+        let end = frame.maxY + inset.bottom - view.bounds.height
+        let y = max(min(max(view.contentOffset.y, end), frame.minY + top - inset.top), -inset.top)
+        if abs(view.contentOffset.y - y) > 0.5 { view.contentOffset.y = y }
     }
 
     // MARK: Updates

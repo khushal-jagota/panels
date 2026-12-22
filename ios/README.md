@@ -1390,6 +1390,10 @@ In chat and Review, inert background taps clear that screen's focus.
 The normal-priority tap gesture lets child text selection, controls, links, and inputs keep their interactions.
 Those scroll areas also support interactive keyboard dismissal.
 
+The message box's keyboard keeps the reader's place in the chat. A field inside the chat, such as a
+key card's, is different: the chat moves only as far as the field and its card's buttons need to
+stand above the keyboard. The place comes back when the keyboard closes.
+
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
 A conversation's own push and pop are the exception: its dock to its full page, Back and
 the edge swipe. While one of its composers holds the keyboard, the composer that arrives
