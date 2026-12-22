@@ -1,77 +1,33 @@
 import SwiftUI
-import Charts
 
 struct VPSView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var latest: VPSLatest?
-    @State private var processes: [VPSProcess] = []
-    @State private var nextOffset: Int?
-    @State private var processSequence: Int?
-    @State private var totalProcesses = 0
-    @State private var history: VPSHistory?
+    @State private var processes: VPSProcesses?
+    @State private var groups: [VPSProcessGroup] = []
+    @State private var shownGroups = VPSView.page
+    @State private var trends: VPSTrends?
     @State private var window: VPSWindow = .minutes
     @State private var error: String?
     @State private var processError: String?
-    @State private var historyError: String?
-    @State private var loadingProcesses = false
+    @State private var trendError: String?
+    @State private var failed = false
+    private static let page = 20
 
     var body: some View {
         List {
             // A failed refresh keeps the readings with no note: the status line already says
             // "No feed". A first read that fails says why in the spinner's place.
             if let latest {
+                Section { heading(latest) }.listRowBackground(Color.clear).listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0)).listRowSeparator(.hidden)
                 if let sample = latest.sample {
-                    Section {
-                        TimelineView(.periodic(from: .now, by: 5)) { context in
-                            HStack {
-                                MoreSelectableText("\(sample.coreCount) cores · \(VPSPresentation.bytes(sample.value("memory_total_bytes"))) memory", style: .footnote)
-                                Spacer()
-                                let stale = error != nil || VPSPresentation.stale(latest, now: context.date.timeIntervalSince1970)
-                                Label {
-                                    MoreSelectableText(stale ? "No feed" : "Current", style: .footnote, color: stale ? PanelsTheme.muted : PanelsTheme.success)
-                                } icon: {
-                                    Image(systemName: stale ? "clock" : "circle.fill")
-                                        .foregroundStyle(stale ? PanelsTheme.muted : PanelsTheme.success)
-                                }
-                            }.font(PanelsTheme.TypeScale.small)
-                        }
-                        MoreSelectableText("Sampled \(Date(timeIntervalSince1970: sample.timestamp).formatted(date: .abbreviated, time: .shortened))", style: .caption2, color: PanelsTheme.faint)
-                    }.listRowBackground(PanelsTheme.raised)
-                    instruments(sample)
-                    Section {
-                        Picker("Window", selection: $window) { ForEach(VPSWindow.allCases, id: \.self) { Text($0.rawValue) } }.accessibleSegmentedPicker()
-                        if let history, !history.points.isEmpty {
-                            Chart(Array(history.points.enumerated()), id: \.offset) { _, point in
-                                // Points remain separate so collection gaps are never drawn as measured activity.
-                                if let value = point.value {
-                                    PointMark(x: .value("Time", Date(timeIntervalSince1970: point.timestamp)), y: .value("CPU", value))
-                                        .foregroundStyle(PanelsTheme.accent).symbolSize(8)
-                                }
-                            }.chartYScale(domain: 0...100).frame(height: 120).accessibilityLabel("Machine CPU history, percent of total capacity")
-                        } else if history == nil, let historyError {
-                            // In the place of "Reading history…"; a chart already shown stays with no note.
-                            RowLoadError(message: historyError) { await loadHistory() }
-                        } else { MoreSelectableText(history == nil ? "Reading history…" : "No samples in this window", color: PanelsTheme.muted) }
-                    } header: { MoreSelectableText("CPU History", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
-                    Section {
-                        ForEach(sample.services) { service in
-                            workload(name: service.name, detail: "\(service.processCount) processes · \(service.state ?? "Unknown")", cpu: service.metrics["cpu_percent"]?.value, memory: service.metrics["memory_bytes"]?.value, cores: sample.coreCount)
-                        }
-                        if sample.services.isEmpty { MoreSelectableText("No service readings", color: PanelsTheme.muted) }
-                    } header: { MoreSelectableText("Services", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
-                    Section {
-                        // In the place of the rows; rows already shown stay with no note.
-                        if processes.isEmpty, let processError { RowLoadError(message: processError) { await loadProcesses(reset: true) } }
-                        ForEach(processes) { process in
-                            workload(name: process.name, detail: "PID \(process.identity.pid)", cpu: process.metrics["cpu_percent"]?.value, memory: process.metrics["rss_bytes"]?.value, cores: sample.coreCount)
-                        }
-                        if nextOffset != nil {
-                            Button { Task { await loadProcesses(reset: false) } } label: {
-                                if loadingProcesses { RingSpinner() } else { Text("Load more processes") }
-                            }.disabled(loadingProcesses)
-                        }
-                    } header: { MoreSelectableText("Processes · \(totalProcesses)", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+                    ForEach(VPSInstrument.all(sample)) { instrument in
+                        Section { VPSInstrumentCard(instrument: instrument, trends: trends, error: trendError) { await loadTrends() } }
+                            .listRowBackground(PanelsTheme.raised)
+                    }
+                    services(sample)
+                    processRows
                 } else {
                     ContentUnavailableView {
                         Label { MoreUnavailableText(text: "No machine readings") } icon: { Image(systemName: "server.rack") }
@@ -81,82 +37,216 @@ struct VPSView: View {
                 }
             } else { ReadPlaceholder(label: "Reading the machine…", error: error) { await load() } }
         }
+        .listSectionSpacing(PanelsTheme.Space.md)
         .panelsNavigationTitle("Diagnostics").panelsScreen()
         .task(id: "\(store.baseURL):\(scenePhase == .active)") {
             guard scenePhase == .active else { return }
-            await load()
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
                 await load()
-                if window == .minutes { await loadHistory() }
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
-        .task(id: "\(window)|\(store.connectionSession)") { await loadHistory() }
-        .onChange(of: window) { _, _ in history = nil; Haptics.play(.selection) }
-        .panelsRefreshable { await load(); await loadHistory() }
+        .task(id: "\(window)|\(store.connectionSession)|\(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                if trendsAreOld { await loadTrends() }
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
+        }
+        .onChange(of: window) { _, _ in trends = nil; trendError = nil; Haptics.play(.selection) }
+        .panelsRefreshable { await load(); await loadTrends() }
     }
-    private func instruments(_ sample: VPSSample) -> some View {
-        Section {
-            MoreSelectableValue("CPU", value: VPSPresentation.percent(sample.value("cpu_percent")), monospacedDigits: true)
-            MoreSelectableValue("Memory", value: VPSPresentation.bytes(VPSPresentation.used(total: sample.value("memory_total_bytes"), available: sample.value("memory_available_bytes"))), monospacedDigits: true)
-            MoreSelectableValue("Available memory", value: VPSPresentation.bytes(sample.value("memory_available_bytes")), monospacedDigits: true)
-            MoreSelectableValue("Load · 1 minute", value: sample.value("load_1")?.formatted(.number.precision(.fractionLength(2))) ?? "—", monospacedDigits: true)
-            MoreSelectableValue("Disk read", value: rate(sample.value("disk.read_bytes_per_second")), monospacedDigits: true)
-            MoreSelectableValue("Disk write", value: rate(sample.value("disk.write_bytes_per_second")), monospacedDigits: true)
-            MoreSelectableValue("Network in", value: rate(sample.value("network.receive_bytes_per_second")), monospacedDigits: true)
-            MoreSelectableValue("Network out", value: rate(sample.value("network.transmit_bytes_per_second")), monospacedDigits: true)
-            MoreSelectableValue("Disk available", value: VPSPresentation.bytes(sample.value("filesystem.available_bytes")), monospacedDigits: true)
-        } header: { MoreSelectableText("Machine", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.monospacedDigit().listRowBackground(PanelsTheme.raised)
+
+    private func heading(_ latest: VPSLatest) -> some View {
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            Picker("Period", selection: $window) { ForEach(VPSWindow.allCases, id: \.self) { Text($0.rawValue) } }.accessibleSegmentedPicker()
+            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                TimelineView(.periodic(from: .now, by: 5)) { context in
+                    let feed = VPSPresentation.freshness(latest, now: context.date, failed: failed)
+                    HStack(spacing: PanelsTheme.Space.sm) {
+                        Image(systemName: feed.stale ? "clock" : "circle.fill").font(feed.stale ? .footnote : .system(size: 6))
+                            .foregroundStyle(feed.stale ? PanelsTheme.PageKit.attention : PanelsTheme.success).accessibilityHidden(true)
+                        MoreSelectableText(feed.text, style: .footnote, color: feed.stale ? PanelsTheme.PageKit.attention : PanelsTheme.muted, monospacedDigits: true)
+                    }
+                }
+                if let sample = latest.sample { MoreSelectableText(VPSPresentation.machine(sample), style: .footnote, color: PanelsTheme.muted) }
+            }
+            // The round corner of the row cuts text at its edge.
+            .padding(.horizontal, PanelsTheme.Space.lg)
+        }.padding(.bottom, PanelsTheme.Space.sm)
     }
-    private func rate(_ value: Double?) -> String { value == nil ? "—" : VPSPresentation.bytes(value) + "/s" }
-    private func workload(name: String, detail: String, cpu: Double?, memory: Double?, cores: Int) -> some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            HStack { MoreSelectableText(name, lineLimit: 2); Spacer(); MoreSelectableText(VPSPresentation.percent(VPSPresentation.cpuShare(cpu, cores: cores)), monospacedDigits: true) }
-            HStack { MoreSelectableText(detail, style: .footnote, color: PanelsTheme.muted); Spacer(); MoreSelectableText(VPSPresentation.bytes(memory), style: .footnote, color: PanelsTheme.muted) }
-        }.padding(.vertical, PanelsTheme.Space.xs)
+
+    private func services(_ sample: VPSSample) -> some View {
+        let total = sample.value("memory_total_bytes") ?? 0
+        return Section {
+            ForEach(sample.services) { service in
+                let memory = service.metrics["memory_bytes"]?.value
+                let cpu = VPSPresentation.percent(VPSPresentation.cpuShare(service.metrics["cpu_percent"]?.value, cores: sample.coreCount))
+                workload(service.name, detail: "\(service.state ?? "Unknown") · \(service.processCount) \(service.processCount == 1 ? "process" : "processes") · \(cpu) CPU",
+                         values: [VPSPresentation.bytes(memory)], share: total > 0 ? (memory ?? 0) / total : 0)
+            }
+            if sample.services.isEmpty { MoreSelectableText("No service readings", color: PanelsTheme.muted).listRowBackground(PanelsTheme.raised) }
+        } header: { SettingsHeading("Services · of the machine’s memory") }
     }
+
+    private var processRows: some View {
+        let busiest = groups.compactMap(\.cpu).max() ?? 0
+        return Section {
+            if groups.isEmpty, let processError { RowLoadError(message: processError) { await loadProcesses() }.listRowBackground(PanelsTheme.raised) }
+            ForEach(groups.prefix(shownGroups)) { group in
+                workload(group.name + (group.count > 1 ? "  ×\(group.count)" : ""), detail: group.partial ? "Some readings are missing" : nil,
+                         values: [group.cpu.map { VPSPresentation.percent($0.rounded()) + " CPU" } ?? "—", VPSPresentation.bytes(group.memory)],
+                         share: busiest > 0 ? (group.cpu ?? 0) / busiest : 0)
+            }
+            if groups.count > shownGroups {
+                Button("Load more processes") { shownGroups += Self.page }.listRowBackground(PanelsTheme.raised)
+            }
+        } header: { SettingsHeading("Processes\(processes.map { " · \($0.total)" } ?? "") · by share of the machine") }
+    }
+
+    private func workload(_ name: String, detail: String?, values: [String], share: Double) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).foregroundStyle(PanelsTheme.text).lineLimit(2)
+                if let detail { Text(detail).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(values.enumerated()), id: \.offset) { Text($1).font(.subheadline).monospacedDigit().foregroundStyle(PanelsTheme.muted).fixedSize() }
+        }
+        .accessibilityElement(children: .combine)
+        .systemCopyText(([name] + values + [detail].compactMap { $0 }).joined(separator: " · "))
+        .listRowBackground(PanelsTheme.raised.overlay(alignment: .leading) {
+            GeometryReader { row in PanelsTheme.text.opacity(0.06).frame(width: row.size.width * min(1, max(0, share))) }
+        })
+    }
+
     @MainActor private func load() async {
         do {
             let result = try await store.client.vpsLatest()
             try Task.checkCancellation()
-            latest = result; error = nil
-            await loadProcesses(reset: true)
-        } catch {
-            if !Task.isCancelled { self.error = Self.note(error) }
-        }
+            latest = result; error = nil; failed = false
+            await loadProcesses()
+        } catch { if !Task.isCancelled { failed = true; self.error = Self.note(error) } }
     }
     /// A home that runs with no readings says so in its own terms, with a 503.
     private static func note(_ error: any Error) -> String? {
         guard let note = ServerReadFailure.note(error) else { return nil }
         return (error as? APIError)?.status == 503 ? "The readings did not load." : note
     }
-    @MainActor private func loadProcesses(reset: Bool) async {
-        guard !loadingProcesses else { return }
-        loadingProcesses = true
-        defer { loadingProcesses = false }
+    @MainActor private func loadProcesses() async {
         do {
-            let loadedCount = processes.count
-            let sequence = reset ? latest?.sequence : processSequence
-            var page = try await store.client.vpsProcesses(sequence: sequence, offset: reset ? 0 : nextOffset ?? 0)
-            var rows = page.processes
-            // Keep the user's loaded window when the next machine sample arrives.
-            while reset, let offset = page.nextOffset, rows.count < loadedCount {
-                page = try await store.client.vpsProcesses(sequence: sequence, offset: offset)
-                rows += page.processes
-            }
+            let result = try await store.client.vpsProcesses()
             try Task.checkCancellation()
-            if reset { processes = rows; processSequence = sequence } else {
-                let existing = Set(processes.map(\.id)); processes += page.processes.filter { !existing.contains($0.id) }
-            }
-            nextOffset = page.nextOffset; totalProcesses = page.total
-            processError = page.availability == "unavailable" ? page.reason ?? "Processes unavailable" : nil
+            processes = result
+            groups = VPSProcessGroup.all(result.processes, cores: latest?.sample?.coreCount ?? 0, shown: groups.map(\.name))
+            processError = result.availability == "unavailable" ? result.reason ?? "Processes unavailable" : nil
         } catch { if !Task.isCancelled { processError = Self.note(error) } }
     }
-    @MainActor private func loadHistory() async {
+    private var trendsAreOld: Bool {
+        trends.map { $0.window != window || Date().timeIntervalSince1970 - $0.end >= window.refreshSeconds } ?? true
+    }
+    @MainActor private func loadTrends() async {
+        let asked = window
         do {
-            let result = try await store.client.vpsHistory(window: window)
-            try Task.checkCancellation()
-            history = result; historyError = nil
-        } catch { if !Task.isCancelled { historyError = Self.note(error) } }
+            let result = try await store.client.vpsTrends(window: asked)
+            guard !Task.isCancelled, asked == window else { return }
+            trends = result; trendError = nil
+        } catch { if !Task.isCancelled, asked == window { trendError = Self.note(error) } }
+    }
+}
+
+private struct VPSInstrumentCard: View {
+    let instrument: VPSInstrument
+    let trends: VPSTrends?
+    let error: String?
+    let retry: () async -> Void
+
+    private var tone: Color {
+        switch instrument.severity {
+        case .normal: PanelsTheme.muted
+        case .raised: PanelsTheme.PageKit.attention
+        case .wrong: PanelsTheme.error
+        }
+    }
+    private var words: String {
+        instrument.detail + (instrument.waiting.map { " · waiting " + VPSPresentation.percent($0) } ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(instrument.kind.rawValue).foregroundStyle(PanelsTheme.muted)
+                    Spacer()
+                    if let warning = instrument.warning { Text(warning).foregroundStyle(tone) }
+                }.font(PanelsTheme.TypeScale.small)
+                if instrument.value == nil { Text(instrument.text).foregroundStyle(PanelsTheme.muted) } else {
+                    (Text(instrument.text).font(.title.weight(.semibold)).foregroundStyle(PanelsTheme.strong)
+                        + Text(instrument.unit.isEmpty ? "" : " " + instrument.unit).foregroundStyle(PanelsTheme.muted)).monospacedDigit()
+                }
+                Text(words).font(PanelsTheme.TypeScale.small).monospacedDigit().foregroundStyle(PanelsTheme.muted)
+            }
+            .accessibilityElement(children: .combine)
+            .systemCopyText([instrument.kind.rawValue, instrument.text + " " + instrument.unit, words].joined(separator: "\n"))
+            // The space stays while a trend loads, so the cards below do not move.
+            Group {
+                if let trends, let trend = trends[instrument.kind] { chart(trend, in: trends) }
+                else if trends == nil, let error, instrument.kind == .cpu { RowLoadError(message: error, retry: retry) }
+                else { Color.clear }
+            }.frame(minHeight: 84)
+        }.padding(.vertical, PanelsTheme.Space.xs)
+    }
+
+    @ViewBuilder private func chart(_ trend: VPSTrend, in trends: VPSTrends) -> some View {
+        if trend.primary.isEmpty && trend.secondary.isEmpty {
+            Text("No samples in this period").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity, minHeight: 84)
+        } else {
+            let top = instrument.top(trend)
+            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                HStack(spacing: PanelsTheme.Space.sm) {
+                    ZStack {
+                        VStack(spacing: 0) { grid; Spacer(); grid; Spacer(); grid }
+                        VPSTrendShape(pieces: trend.primary, top: top, filled: true).fill(tone.opacity(0.08))
+                        VPSTrendShape(pieces: trend.secondary, top: top).stroke(PanelsTheme.faint, style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round, dash: [4, 3]))
+                        VPSTrendShape(pieces: trend.primary, top: top).stroke(tone, style: .init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    }.frame(height: 64)
+                    VStack(alignment: .trailing) {
+                        Text(instrument.axis(top)); Spacer(); Text(instrument.axis(top / 2)); Spacer(); Text(instrument.axis(0))
+                    }.frame(height: 72).fixedSize(horizontal: true, vertical: false)
+                }
+                HStack {
+                    Text(time(trends.start, in: trends)); Spacer()
+                    if !trend.secondary.isEmpty { Text(instrument.kind == .io ? "Read is the broken line" : "Out is the broken line"); Spacer() }
+                    Text(time(trends.end, in: trends))
+                }
+            }.font(.caption2).monospacedDigit().foregroundStyle(PanelsTheme.faint).accessibilityHidden(true)
+        }
+    }
+
+    private var grid: some View { Rectangle().fill(PanelsTheme.text.opacity(0.08)).frame(height: 1) }
+
+    private func time(_ at: Double, in trends: VPSTrends) -> String {
+        let date = Date(timeIntervalSince1970: at)
+        return trends.window == .month ? date.formatted(.dateTime.month(.abbreviated).day()) : date.formatted(date: .omitted, time: .shortened)
+    }
+}
+
+/// The pieces of a trend in the space that it gets. A piece with one sample is a dot.
+private struct VPSTrendShape: Shape {
+    let pieces: [[VPSTrend.Point]]
+    let top: Double
+    var filled = false
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for piece in pieces {
+            let points = piece.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.maxY - min(1, max(0, $0.value / top)) * rect.height) }
+            guard let first = points.first, let last = points.last else { continue }
+            if filled {
+                path.move(to: .init(x: first.x, y: rect.maxY)); path.addLines([.init(x: first.x, y: rect.maxY)] + points + [.init(x: last.x, y: rect.maxY)]); path.closeSubpath()
+            } else if points.count == 1 {
+                path.move(to: first); path.addLine(to: .init(x: first.x + 0.1, y: first.y))
+            } else { path.addLines(points) }
+        }
+        return path
     }
 }
