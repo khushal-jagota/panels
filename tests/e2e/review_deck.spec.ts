@@ -213,6 +213,13 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
       }
     }).observe(document.querySelector('[data-review-root]')!, { childList: true, subtree: true });
   });
+  // The Ticket read catches up first. The card must request the queue again without another change.
+  const beforeDecision = await api.get(server, '/api/review/queue');
+  const queueRead = (url: URL) => url.searchParams.get('key') === '/api/review/queue';
+  await page.route(queueRead, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), body: beforeDecision } });
+  }, { times: 1 });
   await decide(server, next.id, `decided-elsewhere-${next.id}`, {
     decision: 'approve', field: 'what_changes',
     next_ceiling: 'needs_implementation', next_holder: { kind: 'owner', id: 'owner' },

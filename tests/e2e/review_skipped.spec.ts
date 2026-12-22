@@ -191,9 +191,13 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   const final = reviewFront(page).locator('[data-review-final-status]');
 
   // Mark read under the file covers the shown messages, and the unseen one stays new.
-  await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question one?');
-  await expect(page.locator(FRONT).getByText('Unseen question one?')).toHaveCount(0);
   await page.locator('a[href*="unseen.md"]').first().click();
+  const file = page.locator('[data-review-artifact]');
+  await expect(file).toBeVisible();
+  await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question one?');
+  await expect(file).toBeVisible();
+  await expect(reviewFront(page).locator('[data-review-ticket-card]')).toHaveAttribute('data-ticket-id', ticket);
+  await expect(page.locator(FRONT).getByText('Unseen question one?')).toHaveCount(0);
   await page.locator('[data-artifact-bar] [data-review-mark-read]').click();
   await expect(final).toHaveText('1 new. Ready to review.');
 
