@@ -50,7 +50,7 @@
   async function sendLink(link: string): Promise<void> {
     const bridge = desktopBridge();
     try {
-      if (typeof bridge?.shareLink === "function") { await bridge.shareLink(link); return; }
+      if (typeof bridge?.shareLink === "function") { await bridge.shareLink(); return; }
       if (typeof navigator.share === "function") {
         try { await navigator.share({ url: link }); } catch { /* The person closed the share sheet. */ }
         return;

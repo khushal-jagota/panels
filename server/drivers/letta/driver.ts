@@ -28,7 +28,7 @@ export const letta_driver: AgentDriver<null> = {
         'Install Letta Code and put `letta` on PATH or set PLAN_LETTA_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
-      registry_package_name: null,
+      registry_package_name: '@letta-ai/letta-code',
       native_path_marker: null,
       native_update_command: null,
       manual_only_detail: 'Update Letta Code on the machine that runs it.',

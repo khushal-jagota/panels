@@ -9,8 +9,9 @@
  * place survive a restart. Only real restarts can prove the last session: the screens'
  * storage on the app's own scheme survives them, and a server change drops it.
  */
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
@@ -116,6 +117,7 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
     const fetchFromServer = net.fetch.bind(net);
     net.fetch = (input: string | Request, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/decision-operations/')) state.sent.push(url);
       if (init?.method === 'POST' && /\/conversation\/send$/.test(url)) {
         state.sent.push(url);
         if (url.startsWith(old)) return new Promise(() => {});
@@ -125,6 +127,49 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
   }, oldServer);
 }
 const NOTHING_KEPT = { session: [], local: [], databases: [], caches: [] };
+
+/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. The refused
+ *  and put back places are not in this build yet. Returns what each place then holds. */
+async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
+  return page.evaluate(async (id) => {
+    const identity = JSON.stringify([id, 7]);
+    const saved = JSON.stringify({ version: 1, ticketId: id, operationId: 'old-decision',
+      command: { decision: 'approve', field: 'brief', proposal_id: 7 } });
+    const places = [`panels:decision-operation:v1:${identity}`, `panels:decision-returned:v1:${identity}`];
+    for (const place of places) localStorage.setItem(place, saved);
+    const putBack = `panels:decision-put-back:${identity}`;
+    sessionStorage.setItem(putBack, saved);
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('panels-conversation-outgoing', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('messages');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const files = `panels.conversation.outgoing.review-draft:decision:${identity}`;
+    await new Promise<void>((resolve, reject) => {
+      const write = database.transaction('messages', 'readwrite');
+      write.objectStore('messages').put([{ kind: 'text', text: 'File of the old decision' }], files);
+      write.oncomplete = () => resolve();
+      write.onabort = () => reject(write.error);
+    });
+    const keys = await new Promise<IDBValidKey[]>((resolve) => {
+      const read = database.transaction('messages').objectStore('messages').getAllKeys();
+      read.onsuccess = () => resolve(read.result);
+    });
+    database.close();
+    return [...places.filter((place) => localStorage.getItem(place)),
+      ...[putBack].filter((place) => sessionStorage.getItem(place)), ...keys.map(String).filter((key) => key === files)];
+  }, ticketId);
+}
+
+/** Leave a failure log for a server, under the name that the app gives it. */
+function keepFailureLog(desktop: DesktopApp, address: string): string {
+  const id = appFile(desktop, 'client-identity.json').device_id;
+  const name = `failures-${createHash('sha256').update(JSON.stringify([address, id])).digest('hex')}.json`;
+  writeFileSync(join(desktop.userData, name), JSON.stringify({ entries: [{ cause: 'crash', count: 1, at: 1 }] }));
+  return name;
+}
+const failureLogs = (desktop: DesktopApp) => readdirSync(desktop.userData).filter((name) => name.startsWith('failures-'));
 
 function appFile(desktop: DesktopApp, name: string): any {
   const path = join(desktop.userData, name);
@@ -308,6 +353,47 @@ test('the screens reach the server through the app, and links leave it', async (
     expect(await page.evaluate(() => (window as unknown as { panels: { storedServerAddress(): Promise<string> } }).panels.storedServerAddress())).toBe(server.base);
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
 
+    await test.step('only the app itself, and no artifact, sets the address of the home', async () => {
+      const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+      const config = server.environment.PLAN_CONFIG_PATH!;
+      const before = readFileSync(config, 'utf8');
+      const post = async ({ url, body }: { url: string; body: unknown }) => {
+        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        return (await response.json() as { error?: { message: string } }).error?.message;
+      };
+      const artifact = page.frame({ name: 'artifact' })!;
+      // Each spelling is the same path to the server. The request after them skips the app's forward.
+      for (const path of ['/api/machines/home-address', '/api/machines/%68ome-address', '/api/machines\\home-address'])
+        expect(await artifact.evaluate(post, { url: path, body: settings })).toBe('Only the Mac app itself can set the home address');
+      await artifact.evaluate(([url, body]) => fetch(url!, { method: 'POST', mode: 'no-cors', body }).then(() => undefined, () => undefined),
+        [`${server.base}/api/machines/home-address`, JSON.stringify(settings)]);
+      const browser = await (await newContext()).newPage();
+      await browser.goto(`${server.base}/files/tickets/${ticketId}/artifacts/bridge.html`);
+      await expect(browser.getByRole('heading', { name: 'Artifact' })).toBeVisible({ timeout: WAIT_MS });
+      expect(await browser.evaluate(post, { url: '/api/machines/home-address', body: settings })).toBe('A page cannot set the address of this home');
+      await browser.close();
+      expect(readFileSync(config, 'utf8')).toBe(before);
+
+      // The app's own call works on a new home, and on one that took the same address before.
+      const shared = await serverFactory({ appRoot, environment: {
+        PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+        PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: settings.login,
+        PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: settings.origin,
+      } });
+      for (const home of [server.base, shared.base]) {
+        const answer = await desktop.app.evaluate(async ({ app }, [address, plan]) => {
+          const load = process.getBuiltinModule('node:module').createRequire(`${app.getAppPath()}/build/main.js`);
+          return load('./home_sharing_mac.js').macSharingSteps(address, 'iphone', async () => {}).setHome(plan);
+        }, [home, settings] as const);
+        expect(answer).toEqual({ kind: 'taken' });
+      }
+      expect(readFileSync(config, 'utf8')).toContain(settings.origin);
+      // The home received the artifact's direct write and the app's own call, and nothing from the forward.
+      const sent = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
+      expect(sent.filter(({ path, method }) => method === 'POST' && decodeURIComponent(path) === '/api/machines/home-address').map(({ origin }) => origin))
+        .toEqual(['panels://app', null]);
+    });
+
     await test.step('closed page streams release native upstream requests', async () => {
       const started = performance.now();
       for (let index = 0; index < 8; index++) {
@@ -420,7 +506,9 @@ test('the screens reach the server through the app, and links leave it', async (
     });
 
     await test.step('forwarded requests share identity and the server retains it', async () => {
-      const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
+      const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? [])
+        // The artifact step above sent its write to the server directly.
+        .then((requests) => requests.filter(({ path }) => path !== '/api/machines/home-address'));
       for (const path of ['/api/meta', '/api/tickets', '/files/missing-client-identity-proof', '/api/notifications/desktop'])
         expect(forwarded.some((request) => request.path === path)).toBe(true);
       const identities = forwarded.map((request) => {
@@ -721,6 +809,8 @@ test('the app reopens with the last session, marks it until the server replaces 
     // The old Chief's draft and waiting message came along, so they are there to be dropped.
     await expect.poll(sessionText(page), { timeout: WAIT_MS }).toContain('Waiting for the old Chief');
     expect(await sessionText(page)()).toContain('Draft for the old Chief');
+    expect(await keepDecision(page, ticketId)).toHaveLength(4);
+    const oldFailures = keepFailureLog(third, server.base);
 
     await page.getByRole('button', { name: "Can't reach Regular Staff" }).click();
     await expect(page.getByRole('dialog')).toContainText(server.base);
@@ -736,7 +826,8 @@ test('the app reopens with the last session, marks it until the server replaces 
     const identity = appFile(third, 'client-identity.json').device_id;
     expect(appFile(third, 'connection-events.json')).toHaveLength(1);
 
-    // The first clean-up fails. The second holds after it cleared, before the address is stored.
+    // The first clean-up fails. The second holds after it cleared, before the address
+    // is stored. The third is Remove, and holds too.
     await third.app.evaluate(({ session }) => {
       const state = (globalThis as unknown as { serverChange: ServerChange }).serverChange;
       const clear = session.defaultSession.clearStorageData.bind(session.defaultSession);
@@ -746,7 +837,7 @@ test('the app reopens with the last session, marks it until the server replaces 
         if (calls === 1) throw new Error('The disk is full');
         await clear(options);
         state.cleared += 1;
-        if (calls === 2) await new Promise<void>((release) => { state.release = release; });
+        if (calls === 2 || calls === 3) await new Promise<void>((release) => { state.release = release; });
       };
     });
     const cleared = () => third.app.evaluate(() =>
@@ -757,6 +848,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect(page.locator('#address-form')).toContainText('could not clear the data', { timeout: WAIT_MS });
     expect(appFile(third, 'server.json').address).toBe(server.base);
     expect(appFile(third, 'connection-events.json')).toHaveLength(1);
+    expect(failureLogs(third)).toContain(oldFailures);
 
     const sentBefore = await sent();
     await page.click('#connect');
@@ -774,6 +866,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     expect(appFile(third, 'server.json').address).toBe(other.base);
     expect(appFile(third, 'connection-events.json')).toBeNull();
     expect(appFile(third, 'client-identity.json').device_id).toBe(identity);
+    expect(failureLogs(third)).not.toContain(oldFailures);
     expect(await pageUrl(page)).not.toContain(ticketId);
     await expect(railRow(page)).toHaveCount(0);
     expect(await savedSession(page)).not.toContain('Saved ticket');
@@ -787,6 +880,8 @@ test('the app reopens with the last session, marks it until the server replaces 
 
     // Remove on this Mac: the open page writes as it leaves, and that goes too.
     await words.fill('Draft before Remove');
+    expect(await keepDecision(page, ticketId)).toHaveLength(4);
+    keepFailureLog(third, other.base);
     await page.evaluate(() => addEventListener('pagehide', () => {
       sessionStorage.setItem('written-on-leave', 'x');
       localStorage.setItem('written-on-leave', 'x');
@@ -797,7 +892,16 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect.poll(cleared, { timeout: WAIT_MS * 2 }).toBe(2);
     await page.waitForURL('panels://setup/#removed');
     await expect(page.locator('body')).toContainText('removed');
+    // The same old notification cannot open the screens while Remove erases the app.
+    await third.app.evaluate(() =>
+      (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications![0]!.emit('click'));
+    await page.waitForTimeout(1_000);
+    expect(await pageUrl(page)).toBe('panels://setup/#removed');
     expect(await keptByScreens(third)).toEqual(NOTHING_KEPT);
+    await third.app.evaluate(() => (globalThis as unknown as { serverChange: ServerChange }).serverChange.release());
+    // The app shows its own page last. A load by this test before that would cut it off.
+    await page.waitForURL('panels://setup/#removed');
+    await expect.poll(() => failureLogs(third), { timeout: WAIT_MS }).toEqual([]);
     for (const name of ['server.json', 'last_session.json', 'connection-events.json'])
       expect(appFile(third, name), name).toBeNull();
     expect(appFile(third, 'client-identity.json')?.device_id).not.toBe(identity);

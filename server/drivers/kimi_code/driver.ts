@@ -31,9 +31,9 @@ export const kimi_code_driver: AgentDriver<null> = {
         'Install Kimi Code CLI 2.9.0 or later and put `kimi` on PATH or set PLAN_KIMI_EXECUTABLE.',
       identity_arguments: null,
       login_command: 'kimi login',
-      registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      registry_package_name: '@moonshot-ai/kimi-code',
+      native_path_marker: '/.local/bin/kimi',
+      native_update_command: ['kimi', 'upgrade', '-y'],
       manual_only_detail: 'Update Kimi Code CLI on the machine that runs it.',
     },
     sign_in: {

@@ -14,7 +14,7 @@ import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark"
 /** Only fields the workspace presentation reads, independent of detail/config responses. */
 export type WorkspaceTicket = WorkItemTicketFacts & Pick<BoardCard, 'manager' | 'manager_id' | 'manager_title'>;
 export type WorkspaceManager = Pick<BoardManager,
-  'id' | 'title' | 'created_at' | 'updated_at' | 'settled' | 'project_id' | 'project' | 'recap' | 'recap_preview' | 'conversation_id'>
+  'id' | 'title' | 'created_at' | 'updated_at' | 'settled' | 'archived_at' | 'project_id' | 'project' | 'recap' | 'recap_preview' | 'conversation_id'>
   & WorkItemAttentionFacts & {recap_updated_at?: number | null; recap_reference?:import("./navigation/contracts").ViewContentReference|null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>; tickets: readonly WorkItemTicketFacts[]};
 /** Settled-only membership never fabricates full recap or Project facts. */
 export type WorkspaceSettledManager = Pick<WorkspaceManager,

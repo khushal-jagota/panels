@@ -19,6 +19,7 @@ import {
   type NoticeRecipient,
 } from './contracts.ts';
 import { derive_ticket_needs, step_opener_key, type TicketNeedFacts } from './logic/derive.ts';
+import { questions_for_review, review_questions_text } from '../tickets/logic/review_questions.ts';
 import { same_principal, type ReviewHandoff } from '../tickets/logic/review_transfer.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
@@ -214,10 +215,18 @@ export function reconcile_ticket_needs(
     if (need.kind !== 'step_opener') {
       if (state === undefined) {
         const handoff = options.handoff;
-        const summary =
+        let summary =
           need.kind === 'review_notice' && handoff && facts
             ? `${new_review_holder_text(tx, facts.title, handoff)} ${need.summary}`
             : need.summary;
+        if (need.kind === 'review_notice') {
+          const ticket = tx.get<{ stage: string; workflow_json: string }>(
+            'SELECT stage,workflow_json FROM tickets WHERE id=?',
+            [ticket_id],
+          )!;
+          const questions = questions_for_review(JSON.parse(ticket.workflow_json), ticket.stage);
+          if (questions.length) summary += '\n' + review_questions_text(questions, '  ');
+        }
         insert(tx, { ...need, ticket_id, summary }, now);
       }
       // The occasion came back while its notice was still in delivery: it is wanted again.
@@ -291,6 +300,43 @@ export function turn_is_stopping(sql: ReadSql, ticket_id: string): boolean {
 /** The turn has stopped, or was not running: the stop is done. */
 export function turn_stopped(tx: TransactionSql, need_key: string): void {
   tx.run("DELETE FROM needs WHERE need_key=? AND state='stopping'", [need_key]);
+}
+
+/** Invalidate a held batch through the same pre-dispatch check as a withdrawn review. */
+function withdraw_schedule_notice(tx: TransactionSql, key: string) {
+  const removed = tx.run("DELETE FROM needs WHERE need_key=? AND state='open'", [key]);
+  const stopped = tx.run(
+    "UPDATE needs SET state='stopping',need_key=need_key||':stopping:'||submission_id WHERE need_key=? AND state='in_flight'",
+    [key],
+  );
+  return removed.changes + stopped.changes > 0;
+}
+
+export function withdraw_schedule_wake(tx: TransactionSql, id: string) {
+  return withdraw_schedule_notice(tx, 'schedule_wake:' + id);
+}
+
+export function write_schedule_notice(
+  tx: TransactionSql,
+  id: string,
+  recipient: Principal,
+  summary: string,
+  now: number,
+  kind: 'schedule_failure' | 'schedule_wake',
+) {
+  const key = kind + ':' + id;
+  withdraw_schedule_notice(tx, key);
+  insert(
+    tx,
+    {
+      need_key: key,
+      kind,
+      recipient,
+      ticket_id: null,
+      summary,
+    },
+    now,
+  );
 }
 
 /** A measure source failed. Its responsible Manager or the Chief hears of each episode once. */
@@ -485,10 +531,19 @@ const TICKET_PAUSED =
 /** Open notices the mover may offer now. Backlog pauses reviews, but not former-holder notices. */
 const OFFERABLE =
   "n.state='open' AND (n.not_before IS NULL OR n.not_before<=?) " +
+  // While a superseded schedule notice is in delivery, keep only the latest replacement open.
+  "AND (n.kind NOT IN ('schedule_wake','schedule_failure') OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
   `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
   `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))`;
+
+/** A Manager that is archived or deleted no longer hears of waiting events. */
+export function drop_notices_to_manager(tx: TransactionSql, manager_id: string): void {
+  tx.run("DELETE FROM needs WHERE recipient_kind='manager' AND recipient_id=? AND state='open'", [
+    manager_id,
+  ]);
+}
 
 /** A Done Ticket's Worker no longer hears of its undelivered messages. */
 function drop_notices_to_done_tickets(tx: TransactionSql): void {
@@ -502,6 +557,18 @@ function cutoff_filter(cutoff: number | undefined): string {
   return cutoff === undefined
     ? ''
     : ' AND EXISTS (SELECT 1 FROM tickets s WHERE s.id=n.ticket_id AND s.created_at>=?)';
+}
+
+// A restart can put the mover ahead of the clock. Never deliver yesterday's
+// wake when its replacement is already due, even in a held batch.
+function wake_expired(sql: ReadSql, row: NeedRow, now: number) {
+  return (
+    row.kind === 'schedule_wake' &&
+    !sql.get('SELECT 1 FROM manager_schedules WHERE id=? AND (next_at IS NULL OR next_at>?)', [
+      row.need_key.slice('schedule_wake:'.length),
+      now,
+    ])
+  );
 }
 
 /** The recipients with open notices, oldest first. */
@@ -550,7 +617,11 @@ export function claim_notice_submission(
     [options.now, ...(cutoff === undefined ? [] : [cutoff]), recipient.kind, recipient.id],
   );
   const current = rows.filter((row) => {
-    if (row.kind !== 'source_failure_notice' || source_notice_is_current(tx, row)) return true;
+    if (
+      !wake_expired(tx, row, options.now) &&
+      (row.kind !== 'source_failure_notice' || source_notice_is_current(tx, row))
+    )
+      return true;
     tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
     return false;
   });
@@ -658,7 +729,10 @@ export function admit_notice_submission(
   if (rows.length === 0) reasons.add('notice_needs_ended');
   for (const row of rows) {
     if (row.state === 'stopping') reasons.add('notice_occasion_ended');
-    else if (row.kind === 'source_failure_notice' && !source_notice_is_current(tx, row)) {
+    else if (wake_expired(tx, row, now)) {
+      tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
+      reasons.add('notice_occasion_ended');
+    } else if (row.kind === 'source_failure_notice' && !source_notice_is_current(tx, row)) {
       tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
       reasons.add('source_failure_changed');
     } else if (

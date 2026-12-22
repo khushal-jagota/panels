@@ -28,7 +28,7 @@ export const mastracode_driver: AgentDriver<null> = {
         'Install MastraCode and put `mastracode` on PATH or set PLAN_MASTRACODE_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
-      registry_package_name: null,
+      registry_package_name: 'mastracode',
       native_path_marker: null,
       native_update_command: null,
       manual_only_detail: 'Update MastraCode on the machine that runs it.',

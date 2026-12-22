@@ -32,7 +32,7 @@ Every chat uses one column for its transcript. Spinners, status dots, tool glyph
 ```
 The backend's own session id is internal and can be rebound without anything outside the system noticing.
 
-The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. The web and desktop pickers show all eligible agents even after a conversation starts. A different agent needs a new conversation. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates on the home or Refresh on another machine.
+The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. The web and desktop pickers show all eligible agents even after a conversation starts. A different agent needs a new conversation. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates.
 
 OpenCode manages its own connections and sign-in. The web picker shows the provider icon beside its name on the left. The compact pill pairs that icon with the selected model name.
 
@@ -84,7 +84,25 @@ Each machine’s executor asks its installed tools for model choices in the same
 
 The picker uses the tool’s names. A new choice outside the last list triggers a fresh check on that machine. Staff start with the selected model or the machine’s last reported default. If neither exists, the tool chooses its default at session start. Regular Staff checks the reported model before the first prompt and records it with that prompt. A start never requests a model list. If the list lacks the model, the tool decides whether it works. Claude can resolve a saved choice outside its menu. Disabled choices stay unavailable.
 
-Settings → Backends shows installed versions. The User and The Boss can update Claude and Codex on the selected machine. Antigravity uses the machine’s own `agy` installation. New processes use the installed tools. A CLI upgrade or a new model needs no Panels release.
+### Update a backend
+
+In Settings → Backends, select a machine. Choose Update beside the tool. The User and The Boss can update one tool at a time on the home or a connected machine.
+
+The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools in the sealed release or a read-only global npm folder, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits.
+
+When an update changes files in place, the machine queues it and holds new starts for that installation. Settings shows how many Workers still use it. The last exit starts the update. Other tools stay available.
+
+To release new starts without an update, choose Cancel update before the write starts. An update that already writes files must finish. The queue stays on the machine when Settings closes. If the executor stops before the write, it drops the queued request.
+
+The machine checks the version after each attempt. It also checks the affected tool when its files change or a new process starts. When the version changes, open model pickers receive fresh choices without a restart.
+
+If a custom installation hides its installer, the machine administrator can set its documented command in `/etc/panels/backend-updates.json`. Use the absolute launcher path as the key. Use a list with the absolute updater path and each argument as separate entries.
+
+```json
+{"/opt/example/bin/agent":["/opt/example/bin/agent","update"]}
+```
+
+Root must own this file and its directory. Only root can write to them. Do not use symbolic links or put secrets in arguments. The command runs as the machine account.
 
 ### Sign-in and sign-out
 
@@ -107,6 +125,8 @@ Each machine can offer one extra agent that speaks ACP over standard input and o
 4. Restart the executor on that machine after each change.
 5. Choose the machine and select the agent by name in the model picker.
 
+For updates, add `update_command` to the same file. If the tool does not support `--version`, add `version_command`. Each command is a list with the absolute executable path and separate arguments. The version command must report the installed version.
+
 Use a trusted executable and fixed arguments. Keep credentials out of the arguments. Regular Staff starts the program directly in the workspace. The agent itself can read project files and use its account permissions.
 
 Only the machine reads the command. Regular Staff saves a choice tied to the machine and agent name. A second machine cannot use that choice, even with the same name. If the agent disappears, select another agent or restore the original configuration.
@@ -118,6 +138,10 @@ The web has one composer, `Composer.svelte`. The conversation, a Review reply, t
 ## Attachments in composers
 
 Every web composer accepts files through one picker, file paste, and a drop onto the whole composer. Conversation, Review, approval, and artifact views share one file-size policy. File type does not determine which composer accepts it. Images, videos, and other files use the same streamed upload service.
+
+Each file can be up to 250 MiB. Files that are not sent yet can hold 10 GiB in total, and a sent file leaves that total. The server always keeps 5 GiB of disk free. When an upload would pass that, it is refused and says that the disk is full.
+
+When the conversation refuses a message, it keeps the files. **Try again** and **Edit** use those stored files: the server copies each one into a new upload, so any file that went once can go again. The server also still accepts small files inside a message, because the installed iPhone app sends them that way.
 
 Claude receives each picture inline with its local file path, even during a turn. Regular Staff keeps the path out of the chat record.
 
@@ -155,7 +179,7 @@ A model change or a refused steer waits in the queue with a visible reason. A he
 
 Regular Staff saves who requested a turn cancellation and why before it acts. The record names the exact turn, the child when known, and the executor command when present. The home keeps the record and command outcome across restarts and machine journal compaction. The owner and Chief can read it with `panels conversation cancellations CONVERSATION_ID`. A waiting or delivered command is pending until the executor settles it. Older commands without attribution show an unknown origin and reason.
 
-Review finishes the card when home accepts its message. The send button keeps the plain arrow throughout the send. Delivery can come much later when the agent is busy. A refusal after acceptance appears in the conversation with Try again and Edit when available. On iPhone, the local outbox saves the message and clears its draft before delivery, even offline.
+Review finishes the card when home accepts its message. The send button keeps the plain arrow throughout the send. Delivery can come much later when the agent is busy. A refusal after acceptance appears in the conversation with Try again and Edit when available. Try again repeats the choice the message was first sent with, which Regular Staff saves with the refusal. A refusal without a saved choice uses Steer. On iPhone, the local outbox saves the message and clears its draft before delivery, even offline.
 
 Every send returns a fate. An accepted message's ID also names its later outcome, which home reads from stored rows alone: pending, delivered, refused, discarded, or uncertain. A sender without an ID still waits for the delivery fate. The fate is about delivery, not about whether the model agreed or obeyed. A proven failure before a native send is a refusal. A failure after a possible native send retains uncertainty and never authorizes a replay. An owner message refused before acceptance stores its cause and the sentence that explains it: `recipient_unavailable` for a deleted recipient, `machine_unavailable` for a machine that can never join, `refused_before_acceptance` for a lifecycle fence or an invalid choice, `conversation_save_failed`, `home_restarted_before_acceptance`, or `recipient_conversation_replaced`.
 
@@ -316,7 +340,7 @@ When an agent sends a message with `panels send-message`, Regular Staff writes a
 
 Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goal and [notices](needs.md), the Chief a recap request, and any interrupted conversation its recovery notice, all through the ordinary send path.
 
-The notebook feeds attention: messages to the owner, open asks, and failures become the marks the rail, [Review](review.md), and [notifications](notifications.md) read. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn notifies the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
+Each conversation publishes one status: its unread message mark, its open questions and whether its last turn failed. The rail, the open conversation, [Review](review.md) and [notifications](notifications.md) all read it, so they agree. A question stays open until its own answer is accepted, it fails, or its turn ends. If the home restarts while an answer is on its way, the question stays open until its turn ends and takes no second answer. A permission that Dangerous mode is answering is not open. If several questions wait, a screen shows one, and the next one follows its answer. A failure clears when work starts again, also when the agent starts it alone. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn notifies the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
 
 After each application save, Regular Staff updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
@@ -332,7 +356,7 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 
 ## Code
 
-- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachments and video uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
+- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachment uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
 - `server/message_delivery/`: Send Message.
 - `server/runtime/conversation_start.ts`: starting a conversation and choosing its folder.
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.

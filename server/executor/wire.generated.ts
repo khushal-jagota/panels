@@ -90,11 +90,13 @@ export type BackendPermissionAsk = {
   withheld_options?: PermissionAskOption[];
 };
 export type BackendRequest = {
+  allow_queue?: boolean;
   backend_key: string;
   operation:
     | 'capabilities'
     | 'refresh_usage'
     | 'update_backend'
+    | 'cancel_update'
     | 'sign_in_read'
     | 'sign_in_start'
     | 'sign_in_cancel'
@@ -103,6 +105,7 @@ export type BackendRequest = {
     | 'read_usage_summary';
   secret_id?: string;
   session_id?: string;
+  update_id?: string;
   usage_summary_input?: UsageSummaryRequest;
 };
 export type BackendSnapshot = {

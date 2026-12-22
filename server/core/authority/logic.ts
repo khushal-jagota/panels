@@ -97,6 +97,7 @@ export function commandTarget(
   const fallback = read ? null : panels;
   const ticket = (id: string): Target => ({ kind: 'ticket', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
+  if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (read) return route.includes('/decision-operations/') ? ticket(id) : null;
@@ -152,7 +153,7 @@ export function commandTarget(
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);
     if (route.endsWith('/sign-in')) return panels;
-    if (section === 'video-uploads') {
+    if (section === 'attachment-uploads' || section === 'video-uploads') {
       const upload = params.upload_id ? facts.upload(params.upload_id) : undefined;
       const dest = params.upload_id ? upload?.destination : body.destination;
       const target =

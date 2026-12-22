@@ -6,9 +6,9 @@
 // home under launchd. The home keeps running when the app quits.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, lstatSync } from 'node:fs';
+import { createReadStream, createWriteStream, lstatSync, readFileSync } from 'node:fs';
 import { access, constants, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { homedir, release as kernelRelease, tmpdir } from 'node:os';
+import { homedir, release as kernelRelease, tmpdir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
@@ -21,6 +21,8 @@ const DEFAULT_SERVICE = 'com.panels.home';
 /** Machine code that a join installed for another home. */
 const JOINED_MACHINE_ROOT = join(homedir(), 'Library/Application Support/Panels/executor-typescript');
 const COMMAND_LINK = join(homedir(), '.local/bin/panels');
+/** The mark that `server/installation/unfinished.ts` keeps in a folder until its home can start. */
+const UNFINISHED_FILE = 'installation-unfinished.json';
 const MAX_REDIRECTS = 5;
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
@@ -65,6 +67,8 @@ export class ThisMacSetup {
   private running: Promise<void> | null = null;
   private abort: AbortController | null = null;
   private installer: ChildProcess | null = null;
+  /** The last run told the person that the next try removes what an unfinished setup left. */
+  private removalOffered = false;
 
   constructor(private readonly host: ThisMacSetupHost) {}
 
@@ -102,6 +106,9 @@ export class ThisMacSetup {
   }
 
   private async run(signal: AbortSignal): Promise<void> {
+    // An offer holds for the next press only: after that, the folder can be another one.
+    const offered = this.removalOffered;
+    this.removalOffered = false;
     this.state = { ...idle(), phase: 'running' };
     this.set({});
     const address = new URL(this.host.localAddress()).origin;
@@ -117,7 +124,14 @@ export class ThisMacSetup {
       // Two machine codes in one account would both claim the agents' account skill links.
       if (!target.test && present(JOINED_MACHINE_ROOT))
         throw new Error('This Mac already does work for another Regular Staff home. One macOS account can serve one home. Use another macOS account for this one.');
-      if (present(target.root))
+      const unfinished = holdsUnfinishedSetup(target.root);
+      if (unfinished && installerRuns(target.root))
+        throw new Error('The last setup is still running. Wait for it to finish, then try again.');
+      if (unfinished && !offered) {
+        this.removalOffered = true;
+        throw new Error('The last setup did not finish. Try again to remove what it left and start again.');
+      }
+      if (present(target.root) && !unfinished)
         throw new Error(`Regular Staff is already installed at ${target.root}, but it does not answer at ${address}.`);
       // The installer resolves the folder's parent, so measure the path it will use.
       const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
@@ -150,6 +164,8 @@ export class ThisMacSetup {
         archive,
         archive_sha256: release.archiveSha256,
         revision: release.revision,
+        // The installer checks the folder again, and keeps one that holds work.
+        ...(unfinished && { remove_unfinished: true }),
       }, environment, work);
       this.set({ phase: 'done', address });
     } catch (error) {
@@ -239,6 +255,34 @@ export class ThisMacSetup {
       });
       child.stdin.end(JSON.stringify(request));
     });
+  }
+}
+
+/** True for a real folder with the installer's own mark in it. No link counts as either. */
+function holdsUnfinishedSetup(root: string): boolean {
+  try { return lstatSync(root).isDirectory() && lstatSync(join(root, UNFINISHED_FILE)).isFile(); } catch { return false; }
+}
+
+/**
+ * True while the installer that wrote the mark still works. The app can go while it goes on. A mark
+ * from before this start of the Mac has none. The same rule as `installer_runs` in
+ * server/installation/unfinished.ts, which checks again.
+ */
+function installerRuns(root: string): boolean {
+  const mark = join(root, UNFINISHED_FILE);
+  let installer: number;
+  try {
+    if (lstatSync(mark).mtimeMs < Date.now() - uptime() * 1000) return false;
+    installer = Number((JSON.parse(readFileSync(mark, 'utf8')) as { installer_pid?: unknown } | null)?.installer_pid);
+  } catch {
+    return false;
+  }
+  if (!Number.isSafeInteger(installer) || installer <= 0) return false;
+  try {
+    process.kill(installer, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 

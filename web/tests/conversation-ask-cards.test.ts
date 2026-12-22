@@ -202,7 +202,7 @@ describe("the credential request", () => {
     expect(pastedKeyNote("Bearer sk_1", false)).toEqual({ text: "11 characters", removes: false });
   });
 
-  it("has a title saying what the key is for, labelled fields and a worded help toggle", () => {
+  it("has a title saying what the key is for, labelled fields, a worded help toggle, and Save held until there is a key", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toContain("Sentry API key");
     expect(body).toContain(request.use);
@@ -213,11 +213,6 @@ describe("the credential request", () => {
     // The open card's row: the ring and "Needs a key", in the accent, before the form.
     expect(body).toMatch(/class="key-request[^"]*is-open[^"]*is-waiting/);
     expect(body).toMatch(/aria-expanded="true"[^>]*>[^]*data-conversation-live-mark[^]*>Needs a key<\/span>/);
-    expect(body).toMatch(/class="k-btn prim[^"]*"[^>]*>Save key</);
-  });
-
-  it("holds Save until there is a key, as a question holds Next until there is an answer", () => {
-    const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toMatch(/<button[^>]*class="k-btn prim[^"]*"[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
   });
 
@@ -363,16 +358,16 @@ it("restores later-question file references to their own question and refuses a 
   const fresh = initialUserInputDraft({...request, requestId:"fresh"}, null, "Keep my current draft", [{piece:"attachment_upload",upload_id:"current-file"}]);
   expect(fresh.draft.other.first).toBe("Keep my current draft");
   expect(fresh.attachmentsByQuestion.first).toEqual([{piece:"attachment_upload",upload_id:"current-file"}]);
-  const { rememberDraftVideo, recallDraftVideo } = await import("../src/lib/conversation/videoUploads/localSends");
-  const { restoredPendingUploads } = await import("../src/lib/conversation/videoUploads/pieces");
+  const { rememberDraftUploads, recallDraftUploads } = await import("../src/lib/conversation/attachmentUploads/localSends");
+  const { restoredPendingUploads } = await import("../src/lib/conversation/attachmentUploads/pieces");
   const destination = {kind:"conversation" as const,id:"conversation-one",expected_conversation_id:"conversation-one"};
-  rememberDraftVideo(userInputUploadDraftKey("composer", "conversation-one", request.requestId, "later"), [{id:2,fileName:"interrupted-later.bin",byteCount:33,mediaType:"application/octet-stream",destination,phase:"uploading",receivedBytes:12,uploadId:"pending-later"}]);
+  rememberDraftUploads(userInputUploadDraftKey("composer", "conversation-one", request.requestId, "later"), [{id:2,fileName:"interrupted-later.bin",byteCount:33,mediaType:"application/octet-stream",destination,phase:"uploading",receivedBytes:12,uploadId:"pending-later"}]);
   const activeId = request.questions[initialized.step].question_id;
-  const recovered = restoredPendingUploads(initialized.attachmentsByQuestion[activeId], destination, recallDraftVideo(userInputUploadDraftKey("composer", "conversation-one", request.requestId, activeId)));
+  const recovered = restoredPendingUploads(initialized.attachmentsByQuestion[activeId], destination, recallDraftUploads(userInputUploadDraftKey("composer", "conversation-one", request.requestId, activeId)));
   expect(activeId).toBe("later");
   expect(recovered.find((file) => file.fileName === "interrupted-later.bin")).toMatchObject({phase:"interrupted",uploadId:"pending-later"});
-  expect(recallDraftVideo(userInputUploadDraftKey("composer", "conversation-one", "replacement", activeId))).toEqual([]);
-  expect(recallDraftVideo(userInputUploadDraftKey("composer", "conversation-one", request.requestId, "first"))).toEqual([]);
+  expect(recallDraftUploads(userInputUploadDraftKey("composer", "conversation-one", "replacement", activeId))).toEqual([]);
+  expect(recallDraftUploads(userInputUploadDraftKey("composer", "conversation-one", request.requestId, "first"))).toEqual([]);
   expect(restored.step).toBe(1);
   expect(restored.attachmentsByQuestion.first).toEqual([]);
   expect(restored.attachmentsByQuestion.later).toEqual([{piece:"attachment_upload",upload_id:"later-file"}]);
@@ -380,7 +375,7 @@ it("restores later-question file references to their own question and refuses a 
   expect([...stored.values()].join("")).not.toContain("legacy-bytes");
   expect(recallUserInputDraft("conversation-one", {...request, requestId:"replacement"})).toBeNull();
   expect(recallUserInputDraft("replacement-conversation", request)).toBeNull();
-  expect(recallDraftVideo(userInputUploadDraftKey("composer", "replacement-conversation", request.requestId, activeId))).toEqual([]);
+  expect(recallDraftUploads(userInputUploadDraftKey("composer", "replacement-conversation", request.requestId, activeId))).toEqual([]);
   clearUserInputDraft("conversation-one", request.requestId);
   expect(recallUserInputDraft("conversation-one", request)).toBeNull();
 });

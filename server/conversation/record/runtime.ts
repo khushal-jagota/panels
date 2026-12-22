@@ -66,7 +66,7 @@ export function createConversationRuntime() {
         async runtime_facts(conversation_id) {
           // Stored requests never recreate process-local callbacks after a restart.
           const retained = database.read((sql) => retained_run_is_unresolved(sql, conversation_id));
-          return { running: retained ? null : false, permissions: [], inputs: [] };
+          return { running: retained ? null : false };
         },
       };
     },

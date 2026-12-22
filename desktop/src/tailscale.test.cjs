@@ -3,17 +3,10 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 
-const { statusSaysRunning, isTailscaleAddress, hasTailscaleAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale.js'));
-
-test('only a Running backend counts as on', () => {
-  assert.equal(statusSaysRunning('{"BackendState":"Running","Self":{}}'), true);
-  for (const state of ['NeedsLogin', 'Stopped', 'Starting', 'NoState', 'NeedsMachineAuth']) {
-    assert.equal(statusSaysRunning(JSON.stringify({ BackendState: state })), false, state);
-  }
-  assert.equal(statusSaysRunning(''), false);
-  assert.equal(statusSaysRunning('The Tailscale CLI failed to start'), false);
-});
+const { tailscaleIsOn, askTools, isTailscaleAddress, hasTailscaleAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale.js'));
 
 test('Tailscale addresses are 100.64.0.0/10 and fd7a:115c:a1e0::/48 only', () => {
   for (const address of ['100.64.0.1', '100.118.172.84', '100.127.255.254', 'fd7a:115c:a1e0::5e36:ac55', 'FD7A:115C:A1E0:ab12::1']) {
@@ -29,6 +22,29 @@ test('any interface with a Tailscale address counts as on', () => {
   assert.equal(hasTailscaleAddress({ lo0: [entry('127.0.0.1')], en0: [entry('192.168.1.20')] }), false);
   assert.equal(hasTailscaleAddress({ en0: [entry('192.168.1.20')], utun4: [entry('fe80::1', 'IPv6'), entry('100.101.1.2')] }), true);
   assert.equal(hasTailscaleAddress({}), false);
+});
+
+test("Tailscale's own tool decides, and an address counts only when no tool answers", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'panels-tailscale-tools-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const tool = (name, output) => {
+    const path = join(folder, name);
+    writeFileSync(path, `#!/bin/sh\nprintf '%s' '${output}'\nexit 1\n`, { mode: 0o700 });
+    return path;
+  };
+  const running = tool('running', '{"BackendState":"Running"}');
+  const broken = tool('broken', 'The Tailscale CLI failed to start');
+  const missing = join(folder, 'missing');
+  // Another VPN holds an address in the same range.
+  const vpn = { utun4: [{ address: '100.101.1.2' }] };
+  for (const state of ['NeedsLogin', 'Stopped', 'Starting', 'NoState', 'NeedsMachineAuth']) {
+    const off = tool('off', JSON.stringify({ BackendState: state }));
+    assert.equal(await tailscaleIsOn([off, missing], vpn), false, state);
+    assert.equal((await askTools([off, running])).tool, running, 'commands go to the tool that runs');
+  }
+  assert.equal(await tailscaleIsOn([missing, running], {}), true, 'the Homebrew tool alone');
+  assert.equal(await tailscaleIsOn([broken, missing], vpn), true, 'no tool answers');
+  assert.equal(await tailscaleIsOn([broken, missing], {}), false);
 });
 
 // Finding a home. A wrong answer either offers another person's device as "your" home or never
@@ -80,36 +96,42 @@ const running = {
   CurrentTailnet: { MagicDNSEnabled: true },
 };
 const plan = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+const reading = (config) => ({ config });
 const servingHome = { TCP: { 443: { HTTPS: true } }, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: home } } } } };
 
 test('the plan takes the login and address from Tailscale, and says what must change first', () => {
-  assert.deepEqual(sharingPlan(running, {}, home), plan);
-  assert.deepEqual(sharingPlan(running, servingHome, home), plan);
-  assert.deepEqual(sharingPlan({ ...running, CertDomains: null }, {}, home), { kind: 'https-off', settings: TAILSCALE_DNS_SETTINGS });
-  assert.deepEqual(sharingPlan({ ...running, CurrentTailnet: { MagicDNSEnabled: false } }, {}, home).kind, 'https-off');
+  assert.deepEqual(sharingPlan(running, reading({}), home), plan);
+  assert.deepEqual(sharingPlan(running, reading(servingHome), home), plan);
+  assert.deepEqual(sharingPlan({ ...running, CertDomains: null }, reading({}), home), { kind: 'https-off', settings: TAILSCALE_DNS_SETTINGS });
+  assert.deepEqual(sharingPlan({ ...running, CurrentTailnet: { MagicDNSEnabled: false } }, reading({}), home).kind, 'https-off');
   for (const status of [null, { ...running, BackendState: 'NeedsLogin' }, { ...running, Self: { ...running.Self, Tags: ['tag:server'] } }, { ...running, User: {} }])
-    assert.equal(sharingPlan(status, {}, home).kind, 'problem', JSON.stringify(status));
+    assert.equal(sharingPlan(status, reading({}), home).kind, 'problem', JSON.stringify(status));
   const otherProxy = { ...servingHome, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } } };
   const extraPath = { ...servingHome, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: home }, '/files': { Path: '/tmp' } } } } };
-  for (const serve of [otherProxy, extraPath]) assert.equal(sharingPlan(running, serve, home).kind, 'problem');
+  const open = { ...servingHome, AllowFunnel: { 'mira-air.tail3f9c2.ts.net:443': true } };
+  for (const serve of [otherProxy, extraPath, open, { Foreground: { session: servingHome } }]) assert.equal(sharingPlan(running, reading(serve), home).kind, 'problem');
+  assert.equal(sharingPlan(running, null, home).kind, 'problem');
 });
 
 function fakeSteps(overrides = {}) {
   const calls = [];
   let pending = null;
   let restarted = false;
+  let clock = 0;
   const steps = {
     home,
     status: async () => running,
-    serveStatus: async () => ({}),
+    inUse: () => true,
+    serveStatus: async () => reading({}),
     pending: () => pending,
     remember: (value) => { calls.push(value ? 'remember' : 'forget'); pending = value; },
-    setHome: async () => { calls.push('setHome'); restarted = true; return null; },
+    setHome: async () => { calls.push('setHome'); restarted = true; return { kind: 'taken' }; },
     loopbackOwner: async () => { calls.push('owner?'); return restarted ? 'refused' : 'owner'; },
     serve: async () => { calls.push('serve'); return null; },
     ownerAnswersAt: async (origin) => { calls.push(`answers ${origin}`); return true; },
     switchTo: async (origin) => { calls.push(`switch ${origin}`); },
-    wait: async () => {},
+    wait: async (ms) => { clock += ms; },
+    now: () => clock,
     ...overrides,
   };
   return { steps, calls, pendingNow: () => pending, setPending: (value) => { pending = value; } };
@@ -127,10 +149,16 @@ test('Serve starts only after loopback stops being the owner, and the app moves 
   assert.equal(result.changed, true);
   assert.ok(!stuck.calls.includes('serve'));
   assert.deepEqual(stuck.pendingNow(), plan);
+
+  // A home that takes ten seconds for each answer does not make the wait ten times as long.
+  let [clock, asked] = [0, 0];
+  const slow = fakeSteps({ now: () => clock, loopbackOwner: async () => { clock += 10_000; asked += 1; return null; } });
+  await shareHome(slow.steps);
+  assert.ok(asked <= 10, `asked ${asked} times`);
 });
 
 test('a home that refuses keeps nothing, and a stopped run continues without asking the home again', async () => {
-  const refused = fakeSteps({ setHome: async () => 'This home already trusts a Tailscale login.' });
+  const refused = fakeSteps({ setHome: async () => ({ kind: 'refused', problem: 'This home already trusts a Tailscale login.' }) });
   assert.deepEqual(await shareHome(refused.steps), { kind: 'problem', problem: 'This home already trusts a Tailscale login.' });
   assert.equal(refused.pendingNow(), null);
 
@@ -144,5 +172,5 @@ test('a home that refuses keeps nothing, and a stopped run continues without ask
   const reinstalled = fakeSteps();
   reinstalled.setPending(plan);
   assert.equal((await shareHome(reinstalled.steps)).kind, 'shared');
-  assert.deepEqual(reinstalled.calls.slice(0, 4), ['owner?', 'forget', 'remember', 'setHome']);
+  assert.deepEqual(reinstalled.calls.slice(0, 4), ['owner?', 'remember', 'setHome', 'owner?']);
 });

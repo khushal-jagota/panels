@@ -4,10 +4,10 @@ import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
  * Reuse the synthetic Ticket database and Fastify injection, with no listener or provider.
  */
 import { seed_machine_lease } from './fixture.ts';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { advance, create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
-import { loadConfig } from '../core/config.ts';
+import { loadConfig, type Config } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { OWNER, CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
@@ -21,7 +21,71 @@ import { request_control } from '../lifecycle/control.ts';
 
 vi.mock('../lifecycle/control.ts', () => ({ request_control: vi.fn(async () => ({})) }));
 
-test('join command refuses invalid admission before issuance and registers after the grant commits', async () => {
+/* A wrong write here stops the home from starting again under its supervisor, or trusts the
+   wrong login. The config file and the supervisor's socket are fictional; nothing restarts. */
+async function check_home_address_write(app: FastifyInstance, config: Config): Promise<void> {
+  const folder = mkdtempSync(join(tmpdir(), 'home-address-'));
+  const config_path = join(folder, 'config.yaml');
+  writeFileSync(config_path, JSON.stringify({ port: 8790, update_repository: 'example/home' }));
+  vi.stubEnv('PLAN_CONFIG_PATH', config_path);
+  vi.stubEnv('PLAN_SERVER_CONTROL_SOCKET', join(folder, 'control.sock'));
+  const restart = vi.mocked(request_control);
+  restart.mockClear();
+  const send = (payload: Record<string, unknown>, headers = {}) =>
+    app.inject({ method: 'POST', url: '/machines/home-address', payload, headers });
+  const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+  for (const payload of [
+    {},
+    { ...settings, extra: 1 },
+    { ...settings, login: 'mira @example.com' },
+    { ...settings, origin: 'http://mira-air.tail3f9c2.ts.net' },
+    { ...settings, origin: 'https://mira-air.tail3f9c2.ts.net/path' },
+    { ...settings, origin: 'https://panels.example.com' },
+  ])
+    expect((await send(payload)).statusCode, JSON.stringify(payload)).toBe(400);
+  // An artifact is a page too, at this home's own origin, in the app or in a browser.
+  for (const headers of [
+    { origin: 'http://127.0.0.1:8790' },
+    { origin: 'panels://app' },
+    { origin: 'null' },
+    { 'sec-fetch-site': 'same-origin' },
+  ])
+    expect((await send(settings, headers)).json().error.code, JSON.stringify(headers)).toBe(
+      'agent_forbidden',
+    );
+  expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
+    port: 8790,
+    update_repository: 'example/home',
+  });
+  expect(restart).not.toHaveBeenCalled();
+
+  const reply = await send(settings, { 'sec-fetch-site': 'none' });
+  expect(reply.statusCode).toBe(200);
+  expect(reply.json()).toEqual({ restarting: true });
+  expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
+    port: 8790,
+    update_repository: 'example/home',
+    trusted_ingress_provider: 'tailscale',
+    trusted_ingress_allowed_login: settings.login,
+    trusted_ingress_canonical_origin: settings.origin,
+  });
+  // The new file loads, so the home starts again with it.
+  expect(loadConfig(config_path, {}).trusted_ingress_allowed_login).toBe(settings.login);
+  expect(restart).toHaveBeenCalledExactlyOnceWith(join(folder, 'control.sock'), {
+    version: 1,
+    operation: 'restart',
+  });
+
+  // A home that already trusts a login keeps it.
+  config.trusted_ingress_provider = 'tailscale';
+  expect((await send({ ...settings, login: 'other@example.com' })).statusCode).toBe(400);
+  expect(JSON.parse(readFileSync(config_path, 'utf8')).trusted_ingress_allowed_login).toBe(
+    settings.login,
+  );
+  expect(restart).toHaveBeenCalledOnce();
+}
+
+test('a home takes its address from the Mac app, and gives a join command only after valid admission', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
@@ -29,7 +93,6 @@ test('join command refuses invalid admission before issuance and registers after
   });
   const home = 'https://panels.example';
   const revision = 'a'.repeat(40);
-  config.trusted_ingress_canonical_origin = home;
   config.app_sha = revision;
   let principal: Principal = OWNER;
   const app = Fastify();
@@ -71,6 +134,11 @@ test('join command refuses invalid admission before issuance and registers after
   const request = (payload: Record<string, unknown> = { name: 'Build Mac' }) =>
     app.inject({ method: 'POST', url: '/machines/join-command', payload });
   try {
+    // Without an address, the home gives no join command. The Mac app sets one.
+    expect((await request()).statusCode).toBe(400);
+    await check_home_address_write(app, config);
+    config.trusted_ingress_provider = null;
+    config.trusted_ingress_canonical_origin = home;
     principal = { kind: 'manager', id: 'm' };
     const forbidden = await request();
     expect(forbidden.statusCode).toBe(400);
@@ -104,6 +172,7 @@ test('join command refuses invalid admission before issuance and registers after
     expect(ensure).toHaveBeenCalledExactlyOnceWith(result.machine_id);
     expect(count()).toBe(before + 1);
   } finally {
+    vi.unstubAllEnvs();
     await app.close();
   }
 });
@@ -187,81 +256,6 @@ test('machine list counts only live Tickets: a done or backlogged Ticket adds to
     expect(mac.available).toBe(false);
     expect(mac.waiting_tickets).toBe(1);
   } finally {
-    await app.close();
-  }
-});
-
-/* A wrong write here stops the home from starting again under its supervisor, or trusts the
-   wrong login. The config file and the supervisor's socket are fictional; nothing restarts. */
-test('the home writes its Tailscale settings, keeps its other settings, and restarts after it answers', async () => {
-  const database = fixture();
-  const folder = mkdtempSync(join(tmpdir(), 'home-address-'));
-  const config_path = join(folder, 'config.yaml');
-  writeFileSync(config_path, JSON.stringify({ port: 8790, update_repository: 'example/home' }));
-  const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
-  });
-  vi.stubEnv('PLAN_CONFIG_PATH', config_path);
-  vi.stubEnv('PLAN_SERVER_CONTROL_SOCKET', join(folder, 'control.sock'));
-  const restart = vi.mocked(request_control);
-  restart.mockClear();
-  const app = Fastify();
-  app.setErrorHandler((error, _request, reply) => {
-    if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
-    else reply.send(error);
-  });
-  await app.register(routes, {
-    database,
-    config,
-    clock: buildClock(config),
-    identity: () => ({ principal: OWNER, conversationId: null }),
-  });
-  const send = (payload: Record<string, unknown>) =>
-    app.inject({ method: 'POST', url: '/machines/home-address', payload });
-  const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
-  try {
-    for (const payload of [
-      {},
-      { ...settings, extra: 1 },
-      { ...settings, login: 'mira @example.com' },
-      { ...settings, origin: 'http://mira-air.tail3f9c2.ts.net' },
-      { ...settings, origin: 'https://mira-air.tail3f9c2.ts.net/path' },
-      { ...settings, origin: 'https://panels.example.com' },
-    ])
-      expect((await send(payload)).statusCode, JSON.stringify(payload)).toBe(400);
-    expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
-      port: 8790,
-      update_repository: 'example/home',
-    });
-    expect(restart).not.toHaveBeenCalled();
-
-    const reply = await send(settings);
-    expect(reply.statusCode).toBe(200);
-    expect(reply.json()).toEqual({ restarting: true });
-    expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
-      port: 8790,
-      update_repository: 'example/home',
-      trusted_ingress_provider: 'tailscale',
-      trusted_ingress_allowed_login: settings.login,
-      trusted_ingress_canonical_origin: settings.origin,
-    });
-    // The new file loads, so the home starts again with it.
-    expect(loadConfig(config_path, {}).trusted_ingress_allowed_login).toBe(settings.login);
-    expect(restart).toHaveBeenCalledExactlyOnceWith(join(folder, 'control.sock'), {
-      version: 1,
-      operation: 'restart',
-    });
-
-    // A home that already trusts a login keeps it.
-    config.trusted_ingress_provider = 'tailscale';
-    expect((await send({ ...settings, login: 'other@example.com' })).statusCode).toBe(400);
-    expect(JSON.parse(readFileSync(config_path, 'utf8')).trusted_ingress_allowed_login).toBe(
-      settings.login,
-    );
-    expect(restart).toHaveBeenCalledOnce();
-  } finally {
-    vi.unstubAllEnvs();
     await app.close();
   }
 });

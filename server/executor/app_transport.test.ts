@@ -1,7 +1,7 @@
 import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
 import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
 import { routes as messages } from '../message_delivery/routes.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import {
   attachment_test_core,
   prove_message_attachment_delivery,
@@ -294,6 +294,32 @@ test('a machine saves and removes files for its own Ticket only', async () => {
     });
   try {
     expect((await lease(PROTOCOL_VERSION)).statusCode).toBe(200);
+    // A changed executable can only invalidate its own machine's card. No models cross this route.
+    const notification = (selected: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/executor/backends/example/changed',
+        remoteAddress: '127.0.0.1',
+        headers: selected,
+      });
+    expect(
+      (await notification({ ...headers, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+    ).toBe(403);
+    expect((await notification(headers)).statusCode).toBe(404);
+    const catalog = registry.get(ORIGINAL_MAC_MACHINE_ID)!.catalog;
+    const reread = vi.spyOn(catalog, 'snapshot').mockResolvedValueOnce({} as never);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/executor/backends/antigravity/changed',
+          remoteAddress: '127.0.0.1',
+          headers,
+        })
+      ).statusCode,
+    ).toBe(202);
+    expect(reread).toHaveBeenCalledWith('antigravity', { refresh: true, after_change: true });
+    reread.mockRestore();
     // The authenticated endpoint owns this transient provider code, not its durable mailbox.
     const controls = registry.get(ORIGINAL_MAC_MACHINE_ID)!.backend_controls;
     let secret_id = '';
@@ -411,7 +437,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     executor: registry,
     previews,
     conversationSystem: attachment_core,
-    uploads: new VideoUploadService(database, path),
+    uploads: new AttachmentUploadService(database, path),
     areas: [
       { prefix: '', routes: previews.routes },
       { prefix: '/api', routes: messages },

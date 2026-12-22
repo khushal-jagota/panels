@@ -406,22 +406,31 @@ test('recap writes the caller record for each role and refuses without an identi
 // A separate title edit would survive a refused Brief approval.
 // A Chief can approve a Manager's Ticket without being eligible to hold its next review.
 const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: null } };
-test('approve respects the review assignment, refuses me, and send-back sends its guidance', async () => {
+test('ticket show and approve respect the review assignment, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
   const assigned = { kind: 'manager', id: 'si_me' };
   const chief = { ...SERVER, PLAN_ACTOR: 'chief' };
+  const question = 'Do the columns match?';
   const detail = (field: string, supervisor = assigned) => ({
     id: 't_cli',
+    recap: '',
+    needs: 'agent_approval',
     stage: 'needs_' + field,
     manager: supervisor,
     manager_id: supervisor.kind === 'manager' ? supervisor.id : null,
     ceiling_holder: assigned,
     pending_proposal: { field, proposal_id: 2 },
     workflow: {
+      fields: [],
       stages: [
-        { id: 'needs_brief', gating_field: 'brief' },
+        { id: 'needs_brief', gating_field: 'brief', review_questions: ['Other stage?'] },
         { id: 'needs_what_changes', gating_field: 'what_changes' },
-        { id: 'needs_implementation', gating_field: 'implementation' },
+        {
+          id: 'needs_implementation',
+          gating_field: 'implementation',
+          instructions: 'Export the report.',
+          review_questions: [question],
+        },
         { id: 'needs_consequences', gating_field: 'consequences' },
         { id: 'done', is_terminal: true },
       ],
@@ -545,6 +554,25 @@ test('approve respects the review assignment, refuses me, and send-back sends it
         message: 'Exact stdin guidance.',
       },
     });
+
+    // A Ticket read carries the full workflow. The Reviewer sees just the current questions.
+    const pending = detail('implementation');
+    request.mockResolvedValue(pending);
+    const show = ['ticket', 'show'];
+    const summary = await run([...show, 't_cli'], manager);
+    expect(summary.exit_code, summary.stderr).toBe(0);
+    expect(summary.stdout).toMatch(/\n\nReview questions\n1. Do the columns match\?\n$/);
+    const result = await run([...show, 't_cli', 'proposal', '--json'], manager);
+    const projection = JSON.parse(result.stdout);
+    expect(projection.review_questions).toEqual([question]);
+    expect(projection.parts.proposal.value).toEqual(pending.pending_proposal);
+    expect((await run([...show, 't_cli'], chief)).stdout).not.toContain(question);
+    const ownWorker = { ...worker, PLAN_TICKET_ID: 't_cli' };
+    for (const args of [['workflow'], ['t_cli', 'workflow', 'proposal', '--json']]) {
+      const own = (await run([...show, ...args], ownWorker)).stdout;
+      expect(own).toContain('Export the report.');
+      expect(own).not.toMatch(/review_questions|Review questions|Do the columns|Other stage/);
+    }
   } finally {
     request.mockRestore();
   }

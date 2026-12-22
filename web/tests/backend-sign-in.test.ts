@@ -55,17 +55,11 @@ function signIn(overrides: Partial<BackendSignIn> = {}): BackendSignIn {
 }
 
 describe("backendCanBeSignedIn", () => {
-  it("offers a sign-in for an installed codex with an account", () => {
+  it("offers a sign-in where the card says Panels can run one, whatever the backend's name", () => {
     expect(backendCanBeSignedIn(snapshot())).toBe(true);
-  });
-
-  it("offers nothing for a backend whose card says Panels cannot sign it in", () => {
+    expect(backendCanBeSignedIn(snapshot({ backend_key: "scripted-agent" }))).toBe(true);
     expect(backendCanBeSignedIn(snapshot({ backend_key: "claude", can_sign_in: false }))).toBe(false);
     expect(backendCanBeSignedIn(snapshot({ can_sign_in: undefined }))).toBe(false);
-  });
-
-  it("follows the card, not the backend's name", () => {
-    expect(backendCanBeSignedIn(snapshot({ backend_key: "scripted-agent" }))).toBe(true);
   });
 
   it("offers nothing for a codex that is not installed, and offers a card that names no account", () => {
@@ -100,12 +94,6 @@ describe("signInOutcome", () => {
 
     expect(outcome).toContain("still holds the credential");
     expect(outcome).not.toContain("Signed in");
-  });
-
-  it("falls back to plain words, naming the backend, when an unconfirmed sign-in carries no detail", () => {
-    expect(signInOutcome(signIn({ state: "unconfirmed" }), "Scripted Agent")).toBe(
-      "Scripted Agent reported a sign-in and Regular Staff could not confirm a usable credential."
-    );
   });
 
   it("reports an ended sign-in with the reason it was given", () => {

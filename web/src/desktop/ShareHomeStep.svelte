@@ -21,20 +21,26 @@
   let result = $state.raw<HomeSharingResult | null>(null);
   const devices = $derived(purpose === "iphone" ? "your iPhone" : "your other computers");
 
-  async function share(): Promise<void> {
+  // A stopped run that never changed the home waits for the person again.
+  const continuing = $derived(resuming && result?.kind !== "ask");
+
+  async function share(asked = true): Promise<void> {
     if (running) return;
     running = true;
     started = true;
     result = null;
-    try { result = await desktopBridge().shareThisHome!(); }
+    try {
+      result = await desktopBridge().shareThisHome!(asked);
+      if (result.kind === "ask") started = false;
+    }
     catch (error) { result = { kind: "problem", problem: (error as Error).message || "The app could not share Regular Staff. Try again." }; }
     finally { running = false; }
   }
 
   $effect(() => {
-    action = { label: started ? "Try again" : "Turn on sharing", busy: running, changed: resuming || (result?.kind === "problem" && result.changed === true), run: () => void share() };
+    action = { label: started ? "Try again" : "Turn on sharing", busy: running, changed: continuing || (result !== null && "changed" in result && result.changed === true), run: () => void share() };
   });
-  onMount(() => { if (resuming) void share(); });
+  onMount(() => { if (resuming) void share(false); });
   onDestroy(() => { action = null; });
 </script>
 

@@ -1,3 +1,6 @@
+import { BackendUpdates } from './backend_updates.ts';
+import { VersionWatch } from './version_watch.ts';
+import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { run_backend_request } from '../../backend_controls.ts';
 /** Standalone machine catalogs reuse each driver's probes without a VPS database or login service. */
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
@@ -22,6 +25,8 @@ import { SignInEngine, type SignInReading } from '../../../drivers/sign_in/engin
 import type { UsageService } from '../../../conversation/usage/UsageService.ts';
 export function create_machine_catalog(options: {
   readonly host: MachineAdapterHost;
+  readonly backend_launch_guard?: import('../runner/backend_launch_guard.ts').BackendLaunchGuard;
+  readonly version_changed?: (key: BackendInstanceId, signal: AbortSignal) => Promise<void>;
   readonly resolve_backend_secret?: (id: string) => Promise<string>;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
@@ -108,7 +113,12 @@ export function create_machine_catalog(options: {
     instance_id: BackendInstanceId,
     signal: AbortSignal,
   ): Promise<SignInReading> => {
-    const card: BackendSnapshot = await snapshots.snapshot(instance_id, { refresh: true, signal });
+    // The read that holds the card can end without an answer. Its older card says nothing here.
+    const card: BackendSnapshot = await snapshots.snapshot(instance_id, {
+      refresh: true,
+      after_change: true,
+      signal,
+    });
     const identity = card.identity;
     // An ACP agent's card names no account. A clean model list is the sign that its login works.
     const works = card.available_models.length > 0 && card.diagnoses.length === 0;
@@ -139,7 +149,23 @@ export function create_machine_catalog(options: {
       engine,
     };
   });
+  const changed = options.version_changed;
+  const versions: VersionWatch | undefined = changed
+    ? new VersionWatch(async (key, signal) => {
+        if (await snapshots.version_changed(key, signal)) await changed(key, signal);
+      })
+    : undefined;
+  const guard = options.backend_launch_guard;
+  for (const { instance_id, executable_name, source } of sources)
+    guard?.register(instance_id, () => {
+      const file = source.status.local_executable ?? environment.executable_path(executable_name);
+      return file && environment.real_path(file);
+    });
+  const updates = guard ? new BackendUpdates(guard, changed) : undefined;
   const snapshots = new BackendSnapshotService({
+    write_when_idle: updates?.write_when_idle.bind(updates),
+    observed: (source, card) =>
+      versions?.observe(source, card, (path) => environment.real_path(path)),
     environment,
     now: options.now,
     machine_catalog: true,
@@ -159,6 +185,7 @@ export function create_machine_catalog(options: {
     }
   }
   const catalog = new MachineCatalog({
+    launched: (backend) => versions?.schedule(parse_backend_instance_id(backend)),
     snapshots,
     backend_request: (request, signal) =>
       run_backend_request(
@@ -168,6 +195,7 @@ export function create_machine_catalog(options: {
           signal,
           resolve_secret: options.resolve_backend_secret,
           snapshots,
+          updates,
           recorded_usage: options.recorded_usage,
         },
       ),
@@ -193,6 +221,8 @@ export function create_machine_catalog(options: {
         Promise.resolve().then(() => environment.shutdown?.()),
       ]);
       const shutdowns = [
+        updates?.settled(),
+        versions?.stop(),
         ...sources.map(({ instance_id, source }) =>
           release(instance_id, () => source.shutdown?.()),
         ),

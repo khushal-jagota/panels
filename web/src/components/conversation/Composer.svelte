@@ -20,7 +20,7 @@
   import ComposerSend from "./composer/ComposerSend.svelte";
   import type { ComposerAttachment } from "./composer/attachments";
   import { createComposerTextareaMeasurement } from "./composer/textareaMeasurement";
-  import type { PendingVideo } from "../../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment } from "../../lib/conversation/attachmentUploads/contracts";
   import { formatVoiceTime, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
   import { isDesktopWindow } from "../../lib/stage/frame.svelte";
 
@@ -90,14 +90,14 @@
     sentText?: string | null;
     sentAttachmentNames?: readonly string[];
     attachments: readonly ComposerAttachment[];
-    attachmentProgress: (video: PendingVideo) => string;
+    attachmentProgress: (upload: PendingAttachment) => string;
     /** Files are refused for now, while the words stay usable. */
     attachmentsDisabled?: boolean;
     /** This place takes no files at all, so the + is not drawn. */
     addHidden?: boolean;
     onFiles: (files: File[]) => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
-    onRetryAttachment: (video: PendingVideo) => void;
+    onRetryAttachment: (upload: PendingAttachment) => void;
     /** Voice: the microphone, and while a take runs, its line, Cancel and Stop. */
     voice?: {
       state: VoiceCaptureState;
@@ -442,7 +442,7 @@
     </div>
   {/if}
   {#if sentText !== null && sentAttachmentNames.length}<div class="sending-attachments" aria-label="Attachments being sent">{#each sentAttachmentNames as name}<span>{name}</span>{/each}</div>{/if}
-  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} videoProgress={attachmentProgress}
+  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
     onChooseAgain={() => fileInput?.click()}
     onRetry={onRetryAttachment}
     onRemove={onRemoveAttachment}

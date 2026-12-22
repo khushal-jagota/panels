@@ -20,6 +20,8 @@
   let local = $state("http://127.0.0.1:8767");
   let address = $state("");
   let problem = $state("");
+  // The home on this Mac answered, but its sharing did not finish. The main button continues it.
+  let canContinueSharing = $state(false);
   let busy = $state(false);
   let copied = $state(false);
   let copyProblem = $state("");
@@ -75,12 +77,16 @@
   async function show(value: Step, back = false): Promise<void> {
     reverse = back;
     step = value;
-    problem = "";
+    clearProblem();
     if (value === "connect" && !back) address = place === "local" ? local : stored?.startsWith("https:") ? stored : "";
     await tick();
     body?.scrollTo({ top: 0 });
     if (value === "connect") { input?.focus(); input?.select(); }
     else (body?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? body?.querySelector<HTMLElement>('[role="radio"], a.button, .disclose'))?.focus({ preventScroll: true });
+  }
+  function clearProblem(): void {
+    problem = "";
+    canContinueSharing = false;
   }
   function forward(): void {
     if (!canContinue) return;
@@ -113,13 +119,13 @@
     void show("connect");
   }
   async function setUpThisMac(): Promise<void> {
-    if (thisMac?.phase === "found" && thisMac.address) {
+    // After a problem the server that answered may have gone, so the next press checks again.
+    if (thisMac?.phase === "found" && thisMac.address && (!problem || canContinueSharing)) {
       address = thisMac.address;
       await connect();
-      // The server that answered may have gone. The next press checks again.
-      if (problem) thisMac = { ...thisMac, phase: "idle" };
       return;
     }
+    clearProblem();
     try { thisMac = await desktopBridge().setUpThisMac!(); }
     catch (error) { thisMac = { downloaded: 0, size: null, detail: null, address: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
   }
@@ -149,13 +155,17 @@
   async function connect(): Promise<void> {
     if (busy || !address.trim()) return;
     busy = true;
-    problem = "";
+    const continueSharing = canContinueSharing;
+    clearProblem();
     try {
       if (place === "remote" && !/^https:\/\//i.test(address.trim())) {
         problem = "Enter the Tailscale HTTPS address, including https://.";
       } else {
-        const result = await desktopBridge().useServerAddress(address);
-        if (!result.ok) problem = result.problem;
+        const result = await desktopBridge().useServerAddress(address, continueSharing);
+        if (!result.ok) {
+          problem = result.problem;
+          canContinueSharing = result.canContinueSharing === true;
+        }
       }
     } catch { problem = "The app could not connect. Try again."; }
     finally {
@@ -288,7 +298,7 @@
             <p class="lead">{#if have === "no"}{#if place === "local"}Use the address the installer printed.{:else}Use the address from <code>tailscale serve status</code>.{/if}{:else}{place === "local" ? "This is the default address for a server on this Mac." : "Use the server’s Tailscale HTTPS address."}{/if}</p>
             <form id="address-form" onsubmit={event => { event.preventDefault(); void connect(); }}>
               <label for="address">{place === "local" ? "Local server address" : "Tailscale HTTPS address"}</label>
-              <input id="address" bind:this={input} bind:value={address} oninput={() => problem = ""} placeholder={place === "local" ? local : "https://machine.tailnet.ts.net"} spellcheck="false" autocomplete="url" disabled={busy} aria-invalid={problem ? "true" : undefined} aria-describedby={problem ? "problem" : undefined} />
+              <input id="address" bind:this={input} bind:value={address} oninput={clearProblem} placeholder={place === "local" ? local : "https://machine.tailnet.ts.net"} spellcheck="false" autocomplete="url" disabled={busy} aria-invalid={problem ? "true" : undefined} aria-describedby={problem ? "problem" : undefined} />
               <p id="problem" class="problem" role="alert">{#if problem}<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.25" /><path d="M8 4.75v3.75M8 11h.01" /></svg><span>{problem}</span>{/if}</p>
             </form>
           {/if}
@@ -304,7 +314,7 @@
     {:else if step !== "where" && step !== "share-tailscale"}<button type="button" class="button button--secondary button--main" disabled={busy || settingUp || findAction?.busy} onclick={back}>Back</button>{/if}
     {#if step === "find"}
       {#if findAction}<button type="button" class="button button--primary button--main" disabled={findAction.busy} onclick={findAction.run}>{#if findAction.busy}<i class="spinner" aria-hidden="true"></i>{/if}{findAction.busy ? "Connecting…" : findAction.label}</button>{/if}
-    {:else if !["tailscale", "join-tailscale", "share-tailscale", "share"].includes(step)}<button id={step === "connect" ? "connect" : setsUpHere ? "set-up-this-mac" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy || settingUp}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : settingUp ? "Setting up…" : step === "connect" || (setsUpHere && thisMac?.phase === "found") ? "Connect" : setsUpHere ? (thisMac?.phase === "failed" ? "Try again" : "Set up") : "Continue"}</button>{/if}
+    {:else if !["tailscale", "join-tailscale", "share-tailscale", "share"].includes(step)}<button id={step === "connect" ? "connect" : setsUpHere ? "set-up-this-mac" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy || settingUp}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : settingUp ? "Setting up…" : canContinueSharing ? "Continue sharing" : step === "connect" || (setsUpHere && thisMac?.phase === "found" && !problem) ? "Connect" : setsUpHere ? (thisMac?.phase === "failed" || problem ? "Try again" : "Set up") : "Continue"}</button>{/if}
   </footer>
 </main>
 

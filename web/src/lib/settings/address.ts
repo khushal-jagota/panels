@@ -2,7 +2,7 @@ import { parseUsageSelection } from "../usageAddress";
 
 /** Where a Settings page can be, and the address of each.
  *
- * Settings has nine sections in three groups. Agents, Workers and Devices also have a detail
+ * Settings has eleven sections in three groups. Agents, Workers and Devices also have a detail
  * page for one row, and Usage one for each of its tabs. Every other place reads this one list,
  * so the section list and the router cannot disagree about which sections exist.
  */
@@ -12,6 +12,8 @@ export type SettingsSection =
   | "notifications"
   | "agents"
   | "workers"
+  | "schedules"
+  | "archived"
   | "usage"
   | "devices"
   | "machines"
@@ -22,7 +24,7 @@ export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 
 export const SETTINGS_GROUPS: readonly { label: string; sections: readonly SettingsSectionDefinition[] }[] = [
   { label: "Regular Staff", sections: [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }] },
-  { label: "Staff", sections: [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }] },
+  { label: "Staff", sections: [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }] },
   { label: "System", sections: [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "diagnostics", label: "Diagnostics" }] }
 ];
 

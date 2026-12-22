@@ -33,11 +33,20 @@ import {
   rename_relative,
   rmdir_relative,
   symlink_relative,
+  sync_volume,
   unlink_relative,
 } from '../executor/machine/platform.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
 import { home_install_request, validate_home_host } from './logic/home.ts';
+import {
+  NEW_DATABASE,
+  UNFINISHED_FILE,
+  admit_new_database,
+  mark_unfinished,
+  remove_unfinished_home,
+  remove_unfinished_mark,
+} from './unfinished.ts';
 import {
   HOME_CLEANUP_TIMEOUT_SECONDS,
   HOME_COMMAND,
@@ -311,11 +320,14 @@ export class InstallationFiles {
       unlink_relative(proof.parent.fd, basename(proof.path));
     }
   }
-  remove_tree(proof: DirectoryProof, execution: ReleaseExecution): void {
+  /** `last` names an entry of this directory that outlives all the others. */
+  remove_tree(proof: DirectoryProof, execution: ReleaseExecution, last?: string): void {
     assert_release_execution(execution);
     current_directory(proof);
     fchmodSync(proof.fd, fstatSync(proof.fd).mode | 0o700);
-    for (const name of read_directory_names(proof.fd)) {
+    const names = [...read_directory_names(proof.fd)];
+    names.sort((left, right) => Number(left === last) - Number(right === last));
+    for (const name of names) {
       assert_release_execution(execution);
       current_directory(proof);
       let fd: number;
@@ -394,7 +406,7 @@ async function cleanup(
       if (files.entries.size) await service?.finish_cleanup?.(execution);
       assert_release_execution(execution);
       restore?.(execution);
-      if (root) files.remove_tree(root, execution);
+      if (root) files.remove_tree(root, execution, UNFINISHED_FILE);
       if (temporary) files.remove_tree(temporary, execution);
       files.remove_empty_parents(root?.path ?? '', execution);
     } finally {
@@ -518,7 +530,16 @@ export async function write_service_files(
       await files.replace_file(file.path, converted.stdout);
     }
   }
+}
+/** The links that start the home at the next login. They are on the disk when this returns. */
+export async function write_start_links(
+  service: HomeServicePlan,
+  files: InstallationFiles,
+): Promise<void> {
   for (const link of service.links) await files.link(link.path, link.target);
+  // The first link can also have made its folder, so force the volume, not only the folder.
+  const last = service.links.at(-1);
+  if (last) sync_volume((await files.ensure_directory(dirname(last.path))).fd);
 }
 /** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
 export function home_command_wrapper(root_path: string): string {
@@ -529,12 +550,14 @@ export async function install_home(
   input: HomeInstallSubmission,
   deps: HomeInstallDependencies,
 ): Promise<string> {
-  const { update_token, ...validated } = home_install_request(input);
+  const { update_token, remove_unfinished, ...validated } = home_install_request(input);
   let request: HomeInstallRequest = validated;
   validate_home_host(request, deps);
   const command_link = join(deps.account_home, HOME_COMMAND);
   assert_release_execution(deps.execution);
-  const root_path = await canonical_new_root(request.root, deps.account_home);
+  const { path: root_path, exists } = await canonical_root(request.root, deps.account_home);
+  if (exists && !remove_unfinished)
+    throw new Error(`The installation root already exists: ${root_path}`);
   assert_installer_path(root_path, deps.environment);
   assert_installer_path(request.archive, deps.environment);
   request = { ...request, root: root_path };
@@ -546,10 +569,12 @@ export async function install_home(
     if (!request.skip_command_link) await require_absent_command(command_link);
     await check_home_port(request.port);
     assert_release_execution(deps.execution);
+    if (exists) remove_unfinished_home(root_path, request.service, deps.execution);
     deps.report_step?.('Checking the release.');
     const temporary = (attempt.temporary = await admission_directory(files, root_path));
     await admit_release(request, temporary, deps);
     const root = (attempt.root = await files.create_root(root_path));
+    mark_unfinished(root, request.service);
     current_directory(root);
     current_directory(temporary);
     assert_release_execution(deps.execution);
@@ -567,18 +592,17 @@ export async function install_home(
     if (update_token !== undefined)
       await files.file(join(root_path, HOME_UPDATE_TOKEN_FILE), update_token + '\n', 0o600);
     await write_service_files(service, files, deps);
-    if (!request.skip_command_link)
-      await files.file(command_link, home_command_wrapper(root_path), 0o755);
     current_directory(root);
     const data = files.directory(join(root_path, 'data'));
     deps.report_step?.('Preparing the database.');
     await deps.initialize_database(
       join(root_path, 'app'),
-      join(root_path, 'data/planner.db'),
+      join(root_path, 'data', NEW_DATABASE),
       deps.execution,
       join(root_path, 'machine/data'),
       request.owner_time_zone,
     );
+    admit_new_database(root, data, request.service);
     deps.report_step?.('Preparing the machine code.');
     await deps.prepare_machine(
       join(root_path, 'app'),
@@ -589,6 +613,13 @@ export async function install_home(
     current_directory(data);
     assert_release_execution(deps.execution);
     deps.report_step?.('Starting the server.');
+    // The mark is the only sign that a power loss left a home that cannot start. So the whole home
+    // is on the disk before the mark goes, and the links that start it follow at once.
+    sync_volume(root.fd);
+    remove_unfinished_mark(root);
+    await write_start_links(service, files);
+    if (!request.skip_command_link)
+      await files.file(command_link, home_command_wrapper(root_path), 0o755);
     await service.start_home(deps.execution);
     if (!(await deps.healthy(request.port, request.revision, deps.execution.signal)))
       throw new Error(`The home did not report ready release ${request.revision}`);

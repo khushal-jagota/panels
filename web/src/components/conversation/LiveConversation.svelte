@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
@@ -29,7 +29,7 @@
   import {ConversationViewReader,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
-  import { ATTACHMENT_NOT_READ_BACK, editablePiecesFromRecorded, RESEND_RECORDED_MESSAGE, sentPiecesFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
+  import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
   import type { SendOwner } from "../../lib/conversation/ownerSend";
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from "../../lib/conversation/heldPrompts";
   import {
@@ -101,6 +101,7 @@
     sendMessage,
     onNewConversation,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     selectedPastConversationId = $bindable(null),
@@ -151,6 +152,8 @@
     onNewConversation?: () => Promise<void | boolean>;
     /** One display boundary for historical transcripts. The pane removes every action. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, handed straight to the pane. The caller says
      *  which ones are past, because only it knows which conversation is the current one. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -298,15 +301,17 @@
   const ledger = $derived<SentMessageLedger>(sendOwner
     ? sentMessageLedger(sentMessageLedgerKey(sendOwner), sendOwner) : sentMessageLedger(persistenceKey));
   // Resend on a message the conversation turned away: the same words and kept files, read
-  // back from the conversation, as a new message. Queued behind a running turn, started
-  // otherwise, as the composer would send it.
+  // back from the conversation, as a new message with the choice it was first sent with.
   setContext<MachineWaitingReason>(MACHINE_WAITING_REASON, () => view?.machine_waiting_reason ?? null);
   setContext<ResendRecordedMessage>(RESEND_RECORDED_MESSAGE, {
     available: () => !readOnly,
     edit: async (recordedIn, content) => {
       if (readOnly || recordedIn !== openedId) return false;
-      const {pieces, needsReattachment} = await editablePiecesFromRecorded(recordedIn, content);
-      return !readOnly && recordedIn === openedId && editUnsentMessage(pieces, needsReattachment);
+      const {uploads, failure} = await editableUploadsFromRecorded(recordedIn, content, destinationNow(recordedIn));
+      const edited = !readOnly && recordedIn === openedId
+        && editUnsentMessage(content.filter(piece => piece.piece === "text"), uploads, failure);
+      if (!edited) dropUploads(uploads);
+      return edited;
     },
     editLocal: async messageId => {
       const candidate = ledger.find(messageId);
@@ -315,23 +320,31 @@
       if (!edited) errorNote = "Finish the current draft before editing this message.";
       return edited ?? false;
     },
-    resend: async (recordedIn, content, refusedSequence) => {
+    resend: async (recordedIn, content, mode, refusedSequence) => {
       if (readOnly || recordedIn !== openedId) return false;
-      let pieces: SentMessagePiece[];
+      const destination = destinationNow(recordedIn);
+      let uploads: PendingAttachment[];
       try {
-        pieces = await sentPiecesFromRecorded(recordedIn, content);
+        uploads = await uploadsFromRecorded(recordedIn, content, destination);
       } catch (error) {
-        errorNote = error instanceof Error ? error.message : ATTACHMENT_NOT_READ_BACK;
+        errorNote = "An attachment could not be sent again, so nothing was sent. " + sentenceFor(error);
         return false;
       }
-      if (readOnly || recordedIn !== openedId) return false;
-      return (await send(pieces, running ? "queue" : "steer", composerSelection, undefined, undefined, refusedSequence)) !== "refused";
+      const sent = !readOnly && recordedIn === openedId && (await send(content.filter(piece => piece.piece === "text"),
+        mode, composerSelection, undefined,
+        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads }, refusedSequence)) !== "refused";
+      if (!sent) dropUploads(uploads);
+      return sent;
     }
   });
-  function editUnsentMessage(content: readonly SentMessagePiece[], reattachFile: boolean): boolean {
-    const edited = pane?.takeBackUnsentMessage(content) ?? false;
+  /** Where a message from this page goes: its owner, or this conversation when it has none. */
+  function destinationNow(conversation: string): UploadDestination {
+    return { ...(uploadOwner ?? { kind: "conversation" as const, id: conversation }), expected_conversation_id: conversation };
+  }
+  function editUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[], failure: unknown): boolean {
+    const edited = pane?.takeBackUnsentMessage(content, uploads) ?? false;
     if (!edited) errorNote = "Finish the current draft before editing this message.";
-    else errorNote = reattachFile ? "Attach any missing files again before sending." : null;
+    else errorNote = failure === null ? null : "An attachment could not be brought back. " + sentenceFor(failure);
     return edited;
   }
 
@@ -1064,6 +1077,7 @@
   errorNote={errorNote ?? pickerReadError}
   {connectionTrouble}
   {readOnly}
+  {readOnlyNotice}
   {historyOwner}
   {pastConversations}
   pastConversationsLabel={`${label} conversation`}

@@ -146,9 +146,8 @@ The first Approve tap reserves the action and captures the displayed proposal an
 note. A final proposal shows progress immediately. For other proposals the tap
 opens the shared approval sheet. Approve keeps the saved plan unless the User selects
 a shortcut. The shortcut sets the next review and preserves all choices after it.
-No further review clears all later choices. Confirming the sheet shows progress while the
-phone prepares and saves the decision off the main actor. If the save fails, the
-draft stays and the error appears inline.
+Confirming the sheet shows progress while the phone prepares and saves the decision
+off the main actor. If the save fails, the draft stays and the error appears inline.
 
 Review advances after the local save, as soon as any confirmation sheet finishes
 dismissing. Delivery and receipt lookup continue in the background.
