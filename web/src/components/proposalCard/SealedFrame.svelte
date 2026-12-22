@@ -44,14 +44,28 @@
   let opener: HTMLElement | null = null;
   const cut = $derived(part && !whole && height !== null && height > PART_HEIGHT * 1.25);
 
-  /** While the pointer is in the column of the card, the place of the HTML does not get shorter, so
-   *  the buttons under it stay where they are. */
+  /** While a person points at the column of the card or has just pressed in the HTML, its place does
+   *  not get shorter, so the buttons under it stay where they are. */
   let kept = $state(0);
+  let freeing: ReturnType<typeof setTimeout> | undefined;
+  /** When a person last pressed in the HTML. */
+  let heardAt = -Infinity;
   const column = () => place?.closest("[data-page-scroll]") ?? place;
-  const pointed = () => column()?.matches(":hover") ?? false;
+  // A touch screen has no pointer that rests, and its :hover can come late.
+  const pointed = () => matchMedia("(hover: hover)").matches && (column()?.matches(":hover") ?? false);
+  function freeLater(): void {
+    clearTimeout(freeing);
+    freeing = setTimeout(() => {
+      if (full || pointed()) return;
+      if (within(1000, heardAt)) freeLater();
+      else kept = 0;
+    }, 1000);
+  }
   /** Call this before each change that can make the place shorter. */
   function keepPlace(): void {
-    if (place && !full) kept = pointed() ? place.offsetHeight : 0;
+    if (!place || full) return;
+    kept = place.offsetHeight;
+    freeLater();
   }
   $effect(() => {
     const around = column();
@@ -101,7 +115,7 @@
     if (didStop) stopped = "did not answer";
     else void run();
   }));
-  onDestroy(() => { gone = true; endRun(); });
+  onDestroy(() => { gone = true; clearTimeout(freeing); endRun(); });
 
   const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
   $effect(() => {
@@ -121,6 +135,7 @@
         if (navigator.userActivation?.isActive === false) return;
         // A press counts only if it is newer than the last focus in the page.
         const at = performance.now() - data.age;
+        heardAt = at;
         if (at > backAt) pressedAt = at;
         if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files);
       };
@@ -187,7 +202,7 @@
     box?.hidePopover();
     box?.removeAttribute("popover");
     opener?.focus();
-    if (!pointed()) kept = 0;
+    freeLater();
   }
   onDestroy(() => stopEscape());
   /** The buttons of the card must not act while the HTML covers it. */
@@ -200,7 +215,7 @@
 </script>
 
 <svelte:window onmessage={hear} onblur={onBlur} onfocusin={onFocusin} onfocusout={(event) => { left = { from: event.target as HTMLElement, at: performance.now() }; }}
-  onkeydowncapture={(event) => { if (event.key === "Tab") tabbedAt = performance.now(); }} />
+  onkeydown={(event) => { if (event.key === "Tab" && !event.defaultPrevented) tabbedAt = performance.now(); }} />
 
 <div bind:this={place} style:min-height={kept ? `${kept}px` : undefined}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions -->
