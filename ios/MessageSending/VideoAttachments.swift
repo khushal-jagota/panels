@@ -6,43 +6,33 @@ enum VideoAttachments {
 
     /// The export boundary lets host tests prove the size policy without a large video fixture.
     static func prepareFile(_ url: URL, fileName: String, directory: URL,
-                            maximumBytes: Int64 = VideoAttachmentPolicy.maximumBytes,
+                            maximumBytes: Int64 = FileAttachments.maximumBytes,
                             progress: @escaping @Sendable (Double) -> Void,
-                            export: @escaping Export) async throws -> SavedVideo {
+                            export: @escaping Export) async throws -> SavedFile {
         let work = Task.detached(priority: .userInitiated) {
             let manager = FileManager.default
-            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-            let id = UUID().uuidString
-            let suffix = (fileName as NSString).pathExtension
-            let original = directory.appendingPathComponent(id + (suffix.isEmpty ? "" : "." + suffix))
-            let byteCount: Int64
-            do {
-                try manager.copyItem(at: url, to: original)
-                byteCount = try size(original)
-            } catch {
-                try? manager.removeItem(at: original)
-                throw error
-            }
-            guard byteCount > maximumBytes else {
+            var saved = try FileAttachments.save(url, fileName: fileName, in: directory)
+            guard saved.byteCount > maximumBytes else {
                 progress(1)
-                return SavedVideo(id: id, fileName: fileName, filePath: directory.lastPathComponent + "/" + original.lastPathComponent, byteCount: byteCount)
+                return saved
             }
-            let compressed = directory.appendingPathComponent(id + "-compressed.mp4")
+            let original = saved.fileURL(in: directory.deletingLastPathComponent())
+            let compressed = directory.appendingPathComponent(saved.id + "-compressed.mp4")
             do {
                 progress(0)
                 try await export(original, compressed, progress)
-                let compressedBytes = try size(compressed)
+                let compressedBytes = try FileAttachments.size(compressed)
                 guard compressedBytes > 0, compressedBytes <= maximumBytes else {
                     throw APIError(status: 413, message: "This video is still larger than 250 MiB after compression. Choose a shorter clip.")
                 }
                 try manager.removeItem(at: original)
                 progress(1)
-                let name = (fileName as NSString).deletingPathExtension + ".mp4"
-                return SavedVideo(id: id, fileName: name, filePath: directory.lastPathComponent + "/" + compressed.lastPathComponent, byteCount: compressedBytes)
+                let name = (saved.fileName as NSString).deletingPathExtension + ".mp4"
+                return SavedFile(id: saved.id, fileName: name, filePath: directory.lastPathComponent + "/" + compressed.lastPathComponent, byteCount: compressedBytes)
             } catch {
                 try? manager.removeItem(at: compressed)
-                return SavedVideo(id: id, fileName: fileName, filePath: directory.lastPathComponent + "/" + original.lastPathComponent,
-                                  byteCount: byteCount, preparationError: error.localizedDescription)
+                saved.preparationError = FileAttachments.explained(error).localizedDescription
+                return saved
             }
         }
         // Remove on a video in preparation stops its compression.
@@ -57,12 +47,6 @@ enum VideoAttachments {
         let shown = natural.applying(transform)
         let width = Int(abs(shown.width).rounded()), height = Int(abs(shown.height).rounded())
         return width > 0 && height > 0 ? (width, height) : nil
-    }
-
-    private static func size(_ url: URL) throws -> Int64 {
-        let values = try url.resourceValues(forKeys: [.fileSizeKey])
-        guard let count = values.fileSize else { throw CocoaError(.fileReadUnknown) }
-        return Int64(count)
     }
 
     /// Compress a video that is over the size limit to 1080p.

@@ -33,9 +33,7 @@ import os
     /// enough to ride out a server restart, short enough that the lane soon moves on.
     nonisolated static let unsettledAttemptBound = 5
     nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
-    nonisolated static let missingVideoNote = "Not sent · the video file is gone."
-    /// The saved video file is no longer on the phone, so no attempt can upload it.
-    private struct MissingVideoBytes: Error {}
+    nonisolated static let missingFileNote = "Not sent · the file is gone."
     /// Foreground memory only: a relaunch or a regained network path tries again at once.
     @ObservationIgnored private var backoff: [String: [String: Backoff]] = [:]
     init(store: LocalStore, now: @escaping () -> Date = { .now }) { self.store = store; self.now = now }
@@ -138,7 +136,7 @@ import os
                 usesProposalRevision: proposal.usesProposalRevision, message: work.guidance, attachments: work.decisionAttachments)
         } else { throw OutgoingStore.StoreError.invalidTransition }
         var frozen = work
-        if command.attachments?.contains(where: { $0.localVideo != nil }) == true {
+        if command.attachments?.contains(where: { $0.savedFile != nil }) == true {
             frozen.decisionIntent = command
         } else {
             frozen.protectedDecisionBody = try APIClient.encodeReviewDecision(command)
@@ -291,7 +289,8 @@ import os
             let replacementContent: [ConversationSend.Piece]
             if let content { replacementContent = content }
             else {
-                replacementContent = try await ConversationImagePreparation.prepare(message.content, imageWorkStarted: imageWorkStarted)
+                await store.waitForVideoStartupSweep()
+                replacementContent = try await ConversationImagePreparation.prepare(message.content, in: LocalStore.directory, imageWorkStarted: imageWorkStarted)
                 guard try store.outgoing.summary(server: server, id: id) == original else { return nil }
             }
             let nextID = UUID().uuidString
@@ -383,7 +382,8 @@ import os
         case updateRequired
     }
     private static func isRefusal(_ error: APIError) -> Bool {
-        !error.isUpdateRequired && (400..<500).contains(error.status) && ![408, 429].contains(error.status)
+        // 507 comes only from an upload: the home has no space for the file.
+        !error.isUpdateRequired && ((400..<500).contains(error.status) || error.status == 507) && ![408, 429].contains(error.status)
     }
     private static func classify(_ error: Error) -> Failure {
         if let error = error as? APIError {
@@ -391,7 +391,7 @@ import os
             if isRefusal(error) { return .refused("Not sent · " + error.message) }
             return error.status == 0 ? .refused(error.message) : .unsettled("Not sent · " + error.message)
         }
-        if error is MissingVideoBytes { return .refused(missingVideoNote) }
+        if error is MissingSavedFile { return .refused(missingFileNote) }
         if error is DecisionResponseError { return .refused("The server returned an invalid decision response. Refresh and review again.") }
         if error is DecodingError { return .unreadable }
         if ServerReadFailure.isPassing(error) { return .later }
@@ -400,9 +400,8 @@ import os
     /// A connection that drops or times out while a file travels counts toward the bound,
     /// so a file that keeps dropping steps out of its line. No network, an unreachable
     /// server and a cancel still wait without limit: nothing behind it could go either.
-    private static func classifyMessageFailure(_ error: Error, original: ConversationSend?) -> Failure {
-        let carriesFile = original?.content.contains { $0.localVideo != nil || $0.piece == "image" } == true
-        if carriesFile, let code = (error as? URLError)?.code, [.networkConnectionLost, .timedOut].contains(code) {
+    private static func classify(_ error: Error, sending pieces: [ConversationSend.Piece]) -> Failure {
+        if pieces.contains(where: { $0.piece != "text" }), let code = (error as? URLError)?.code, [.networkConnectionLost, .timedOut].contains(code) {
             return .unsettled(droppedUploadNote)
         }
         return classify(error)
@@ -470,7 +469,7 @@ import os
     private func processMessage(_ work: PendingWork, api: APIClient, server: String) async {
         guard var message = work.message, let owner = work.owner else { return }
         do {
-            if message.content.contains(where: { $0.localVideo != nil }) {
+            if message.content.contains(where: { $0.savedFile != nil }) {
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
                 if delivery.frozenContent != nil, try await expiredUnadmittedVideos(delivery, api: api) {
                     delivery.frozenContent = nil
@@ -479,7 +478,7 @@ import os
                 let content: [ConversationSend.Piece]
                 if let frozen = delivery.frozenContent { content = frozen }
                 else {
-                    content = try await resolveVideos(message.content, workID: work.id, owner: owner,
+                    content = try await uploadFiles(message.content, workID: work.id, owner: owner,
                         conversationID: message.conversationId, delivery: &delivery, api: api, server: server)
                     delivery.frozenContent = content
                     try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: work.id) }
@@ -511,7 +510,7 @@ import os
                     conversationID: result.conversationId) }
             }
         } catch {
-            await settleFailure(Self.classifyMessageFailure(error, original: work.message), id: work.id, server: server,
+            await settleFailure(Self.classify(error, sending: message.content), id: work.id, server: server,
                 restoreMessageDraft: true)
         }
     }
@@ -519,10 +518,12 @@ import os
     /// Admission pins all uploads atomically. An expired or cancelled token cannot
     /// belong to an accepted or uncertain send. Admitted/linked tokens never expire.
     private func expiredUnadmittedVideos(_ delivery: VideoDeliveryState, api: APIClient) async throws -> Bool {
+        // An older home answers 404 here for an upload that it holds.
+        guard try await api.takesAttachmentUploads() else { return false }
         var expired = false
         for uploadID in delivery.uploads.values {
             do {
-                let status = try await api.videoUploadStatus(uploadID)
+                let status = try await api.uploadStatus(uploadID)
                 if ["admitted", "linked"].contains(status.state) { return false }
                 if ["failed", "cancelled"].contains(status.state) || status.expiresAt <= now().timeIntervalSince1970 { expired = true }
             } catch let error as APIError where error.status == 404 { expired = true }
@@ -532,50 +533,22 @@ import os
 
     /// Only an unfinished transfer or proof of expired, unadmitted uploads reaches
     /// this resolver. A ready token for accepted or uncertain delivery stays unchanged.
-    private func resolveVideos(_ pieces: [ConversationSend.Piece], workID: String, owner: ConversationOwner,
-                               conversationID: String?, delivery: inout VideoDeliveryState,
-                               api: APIClient, server: String) async throws -> [ConversationSend.Piece] {
+    private func uploadFiles(_ pieces: [ConversationSend.Piece], workID: String, owner: ConversationOwner,
+                             conversationID: String?, delivery: inout VideoDeliveryState,
+                             api: APIClient, server: String) async throws -> [ConversationSend.Piece] {
         let kind: String, destinationID: String
         switch owner {
         case .chief: kind = "chief"; destinationID = "chief"
         case .manager(let id): kind = "manager"; destinationID = id
         case .ticket(let id): kind = "ticket"; destinationID = id
         }
-        let destination = VideoUploadDestination(kind: kind, id: destinationID, expectedConversationId: conversationID)
-        var resolved: [ConversationSend.Piece] = []
-        for piece in pieces {
-            guard let video = piece.localVideo else { resolved.append(piece); continue }
-            if let error = video.preparationError { throw APIError(status: 0, message: error) }
-            var status: VideoUploadStatus?
-            if let uploadID = delivery.uploads[video.id] {
-                do { status = try await api.videoUploadStatus(uploadID) }
-                catch let error as APIError where error.status == 404 { status = nil }
+        return try await api.uploadFiles(pieces, in: LocalStore.directory,
+            destination: UploadDestination(kind: kind, id: destinationID, expectedConversationId: conversationID),
+            uploads: &delivery.uploads, now: now()) { [store] uploads in
+            try await store.writeOutgoing(server: server) {
+                try $0.saveVideoDelivery(VideoDeliveryState(uploads: uploads), server: server, id: workID)
             }
-            if let previous = status, previous.destination != destination {
-                throw APIError(status: 0, message: "This video's destination changed. Remove it and attach it again.")
-            }
-            // The service cannot resume bytes. A transferring row belongs to a lost PUT.
-            if let previous = status,
-               !["reserved", "ready"].contains(previous.state) || previous.expiresAt <= now().timeIntervalSince1970 {
-                if !["failed", "cancelled"].contains(previous.state) { try await api.cancelVideoUpload(previous.uploadId) }
-                status = nil
-            }
-            if status?.state != "ready", !FileManager.default.fileExists(atPath: video.fileURL.path) { throw MissingVideoBytes() }
-            if status == nil {
-                status = try await api.reserveVideoUpload(video, destination: destination)
-                delivery.uploads[video.id] = status!.uploadId
-                try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: workID) }
-            }
-            if status!.state == "reserved" {
-                status = try await api.uploadVideo(video.fileURL, uploadID: status!.uploadId)
-            }
-            guard let ready = status, ready.state == "ready" else {
-                throw APIError(status: 0, message: status?.error ?? "The video upload did not finish. Try again.")
-            }
-            let size = await VideoAttachments.displaySize(video.fileURL)
-            resolved.append(.init(piece: "attachment_upload", uploadId: ready.uploadId, width: size?.width, height: size?.height))
         }
-        return resolved
     }
 
     private func processVoice(_ work: PendingWork, api: APIClient, server: String) async {
@@ -610,14 +583,14 @@ import os
     /// answer can become a late message once its request is gone.
     private func processAskAnswer(_ row: OutgoingStore.Summary, work: PendingWork, api: APIClient, server: String) async {
         guard let answer = work.askAnswer else { return }
+        let pieces = answer.questions.flatMap { $0.attachments ?? [] }
         do {
             if row.attempted, try await api.askAnswerReceipt(conversationID: answer.conversationID, operationID: work.id) != nil {
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
                 return
             }
             var submission = answer
-            let pieces = answer.questions.flatMap { $0.attachments ?? [] }
-            if pieces.contains(where: { $0.localVideo != nil }) {
+            if pieces.contains(where: { $0.savedFile != nil }) {
                 guard let owner = work.owner else { throw OutgoingStore.StoreError.invalidTransition }
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
                 if delivery.frozenContent != nil, try await expiredUnadmittedVideos(delivery, api: api) {
@@ -625,7 +598,7 @@ import os
                     try await store.writeOutgoing(server: server) { [delivery] in try $0.restartUnadmittedVideos(delivery, server: server, id: work.id) }
                 }
                 if delivery.frozenContent == nil {
-                    let ready = try await resolveVideos(pieces, workID: work.id, owner: owner,
+                    let ready = try await uploadFiles(pieces, workID: work.id, owner: owner,
                         conversationID: answer.conversationID, delivery: &delivery, api: api, server: server)
                     delivery.frozenContent = ready
                     try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: work.id) }
@@ -678,7 +651,7 @@ import os
             try await store.writeOutgoing(server: server) { try $0.convertLateAnswer(server: server, id: work.id, message: late) }
             drainWakes[server]?.yield(.changed)
         } catch is OutgoingStore.StoreError {
-        } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
+        } catch { await settleFailure(Self.classify(error, sending: pieces), id: work.id, server: server) }
     }
 
     /// Whether the conversation may still wait for this ask. An unknown reading counts as
@@ -731,7 +704,7 @@ import os
                     body = frozen
                     command = try APIClient.decoder().decode(DecisionCommand.self, from: frozen)
                 } else {
-                    let attachments = try await resolveVideos(captured.attachments ?? [], workID: fact.id,
+                    let attachments = try await uploadFiles(captured.attachments ?? [], workID: fact.id,
                         owner: .ticket(ticketID), conversationID: work.decisionConversationID, delivery: &delivery, api: api, server: server)
                     command = DecisionCommand(decision: captured.decision, field: captured.field,
                         proposalID: captured.proposalID, usesProposalRevision: captured.usesProposalRevision,

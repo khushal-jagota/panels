@@ -581,7 +581,6 @@ struct ConversationAttachmentTile: View {
                                            width: piece.width, height: piece.height)
         return image.mediaBoxHeight(width: PanelsTheme.Focus.pictureWidth)
     }
-    private var byteCount: Int64 { piece.localVideo?.byteCount ?? Int64((piece.data?.utf8.count ?? 0) / 4 * 3) }
     var body: some View {
         Group {
             if piece.piece == "image" {
@@ -598,9 +597,9 @@ struct ConversationAttachmentTile: View {
                         .frame(width: 40, height: 40).background(PanelsTheme.track, in: RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
-                        Text(ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)).textSelection(.enabled)
+                        Text(ByteCountFormatter.string(fromByteCount: piece.byteCount, countStyle: .file)).textSelection(.enabled)
                             .font(PanelsTheme.TypeScale.caption).foregroundStyle(PanelsTheme.faint)
-                        if let error = piece.preparationError ?? piece.localVideo?.preparationError {
+                        if let error = piece.preparationError ?? piece.savedFile?.preparationError {
                             PanelsSelectableText(error, font: .preferredFont(forTextStyle: .caption2), color: UIColor(PanelsTheme.muted))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("conversation-video-error")
@@ -623,10 +622,10 @@ struct ConversationAttachmentTile: View {
         .accessibilityLabel(name)
         .accessibilityIdentifier("conversation-attachment")
         .task(id: piece) {
-            guard piece.piece == "image", let encoded = piece.data else { return }
+            guard piece.piece == "image" else { return }
             let target = CGSize(width: side * 3, height: side * 3)
             thumbnail = await Task.detached(priority: .userInitiated) {
-                guard let data = Data(base64Encoded: encoded), let image = UIImage(data: data) else { return nil }
+                guard let data = piece.photoData, let image = UIImage(data: data) else { return nil }
                 return await image.byPreparingThumbnail(ofSize: target) ?? image
             }.value
         }

@@ -5,10 +5,10 @@ Uses one HTTP stub and one existing UI-test host. No live server or simulator
 lifecycle changes. Capture files and build output belong in the supplied directory.
 """
 
-import base64
 import hashlib
 import http.server
 import json
+import mimetypes
 import os
 import signal
 import struct
@@ -819,7 +819,7 @@ def main() -> int:
                 else:
                     self.respond({}, 404)
                 return
-            if path.startswith("/api/conversation/video-uploads/"):
+            if path.startswith("/api/conversation/attachment-uploads/"):
                 identity = path.rsplit("/", 1)[-1]
                 self.respond(stub.uploads.get(identity, {}), 200 if identity in stub.uploads else 404)
                 return
@@ -827,6 +827,9 @@ def main() -> int:
                 self.respond(
                     {"error": {"message": "Connection unavailable. Your words are saved."}}, 503
                 )
+                return
+            if path == "/api/meta":
+                self.respond({"ios_home_compatibility_level": 2})
                 return
             if driver_review and path == "/api/drivers":
                 self.respond(REVIEW_DRIVERS)
@@ -906,14 +909,19 @@ def main() -> int:
             if stub.offline:
                 self.respond({"error": {"message": "Connection unavailable"}}, 503)
                 return
-            (stub.output / "uploaded-video.mp4").write_bytes(body)
             upload = stub.uploads[identity]
-            upload.update(state="ready", received_bytes=len(body), media_type="video/mp4")
+            media_type = mimetypes.guess_type(upload["filename"])[0] or "video/mp4"
+            if media_type.startswith("image/"):
+                stub.sent_images[identity] = (body, media_type)
+            else:
+                media_type = "video/mp4"
+                (stub.output / "uploaded-video.mp4").write_bytes(body)
+            upload.update(state="ready", received_bytes=len(body), media_type=media_type)
             self.respond(upload)
 
         def do_DELETE(self) -> None:
             path = urlparse(self.path).path
-            if path.startswith("/api/conversation/video-uploads/"):
+            if path.startswith("/api/conversation/attachment-uploads/"):
                 identity = path.rsplit("/", 1)[-1]
                 if identity in stub.uploads: stub.uploads[identity]["state"] = "cancelled"
                 self.respond({})
@@ -973,11 +981,11 @@ def main() -> int:
                 self.respond({})
                 return
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            if path == "/api/conversation/video-uploads":
+            if path == "/api/conversation/attachment-uploads":
                 if stub.offline:
                     self.respond({"error": {"message": "Connection unavailable"}}, 503)
                     return
-                identity = "video-" + str(len(stub.uploads) + 1)
+                identity = "upload-" + str(len(stub.uploads) + 1)
                 upload = {"upload_id": identity, **data, "received_bytes": 0, "state": "reserved", "media_type": None, "expires_at": time.time() + 86400, "error": None}
                 stub.uploads[identity] = upload
                 self.respond(upload)
@@ -1029,13 +1037,12 @@ def main() -> int:
                 delivered_content = None
                 if video:
                     delivered_content = []
-                    for index, piece in enumerate(data["content"]):
-                        if piece["piece"] == "image":
-                            stored_id = f"{sender}-{index}"
-                            stub.sent_images[stored_id] = (base64.b64decode(piece["data"]), piece["media_type"])
+                    for piece in data["content"]:
+                        if piece.get("upload_id") in stub.sent_images:
+                            upload = stub.uploads[piece["upload_id"]]
                             delivered_content.append({
-                                "piece": "image", "file_name": piece["file_name"],
-                                "media_type": piece["media_type"], "stored_file_id": stored_id,
+                                "piece": "image", "file_name": upload["filename"],
+                                "media_type": upload["media_type"], "stored_file_id": upload["upload_id"],
                             })
                         elif piece["piece"] == "attachment_upload":
                             delivered_content.append({

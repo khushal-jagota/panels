@@ -71,19 +71,19 @@ enum ServerConnectionFailure {
 /// What a message send needs from a connection to the server.
 protocol MessageTransport: Sendable {
     var baseURL: URL { get }
+    var session: URLSession { get }
+    var homeCompatibility: HomeCompatibility { get }
     func data(for request: URLRequest, navigation: Bool) async throws -> (Data, URLResponse)
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse)
 }
 
 struct ConversationSendBody: Sendable {
     let data: Data
-    let containsImages: Bool
 
     init(_ message: ConversationSend) throws {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         data = try encoder.encode(message)
-        containsImages = message.content.contains { $0.piece == "image" }
     }
 }
 
@@ -157,52 +157,46 @@ extension MessageTransport {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body.data
         let (data, response) = try await self.data(for: request, navigation: false)
-        do { try Self.validate(response, data: data) }
-        catch let error as APIError where error.status == 422 && body.containsImages {
-            // FastAPI admission errors use `detail`; other requests keep ordinary error handling.
-            let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"] as? String
-            let reason = detail.map { " " + $0 + "." } ?? ""
-            throw APIError(status: 422, message: "The server could not accept these photos." + reason + " Your draft is kept. Remove a photo or choose another photo, then try again.")
-        }
+        try Self.validate(response, data: data)
         return try Self.decoder().decode(ConversationDelivery.self, from: data)
     }
 
-    func reserveVideoUpload(_ video: SavedVideo, destination: VideoUploadDestination) async throws -> VideoUploadStatus {
-        var request = try self.request(try url("/api/conversation/video-uploads"))
+    func reserveUpload(fileName: String, byteCount: Int64, destination: UploadDestination) async throws -> UploadStatus {
+        var request = try self.request(try url("/api/conversation/attachment-uploads"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
-        request.httpBody = try encoder.encode(VideoUploadReservation(destination: destination, filename: video.fileName, byteCount: video.byteCount))
+        request.httpBody = try encoder.encode(UploadReservation(destination: destination, filename: fileName, byteCount: byteCount))
         let (data, response) = try await self.data(for: request, navigation: false)
         try Self.validate(response, data: data)
-        return try Self.decoder().decode(VideoUploadStatus.self, from: data)
+        return try Self.decoder().decode(UploadStatus.self, from: data)
     }
 
-    func videoUploadStatus(_ id: String) async throws -> VideoUploadStatus {
-        var request = try self.request(try url("/api/conversation/video-uploads/\(id)"))
+    func uploadStatus(_ id: String) async throws -> UploadStatus {
+        var request = try self.request(try url("/api/conversation/attachment-uploads/\(id)"))
         request.timeoutInterval = 25
         let (data, response) = try await self.data(for: request, navigation: false)
         try Self.validate(response, data: data)
-        return try Self.decoder().decode(VideoUploadStatus.self, from: data)
+        return try Self.decoder().decode(UploadStatus.self, from: data)
     }
 
-    func cancelVideoUpload(_ id: String) async throws {
-        var request = try self.request(try url("/api/conversation/video-uploads/\(id)"))
+    func cancelUpload(_ id: String) async throws {
+        var request = try self.request(try url("/api/conversation/attachment-uploads/\(id)"))
         request.httpMethod = "DELETE"
         let (data, response) = try await self.data(for: request, navigation: false)
         try Self.validate(response, data: data)
     }
 
-    /// Sends the video's bytes from its file, so a large video never sits in memory.
-    func uploadVideo(_ file: URL, uploadID: String) async throws -> VideoUploadStatus {
-        var request = try self.request(try url("/api/conversation/video-uploads/\(uploadID)/bytes"))
+    /// Sends the bytes from the file, so a large file never sits in memory.
+    func upload(_ file: URL, uploadID: String) async throws -> UploadStatus {
+        var request = try self.request(try url("/api/conversation/attachment-uploads/\(uploadID)/bytes"))
         request.httpMethod = "PUT"
         request.timeoutInterval = 300
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let (data, response) = try await self.upload(for: request, fromFile: file)
         try Self.validate(response, data: data)
-        return try Self.decoder().decode(VideoUploadStatus.self, from: data)
+        return try Self.decoder().decode(UploadStatus.self, from: data)
     }
 }
 
@@ -212,8 +206,8 @@ private struct ErrorEnvelope: Decodable {
     let error: Detail
 }
 private struct PlainDetail: Decodable { let detail: String }
-private struct VideoUploadReservation: Encodable {
-    let destination: VideoUploadDestination
+private struct UploadReservation: Encodable {
+    let destination: UploadDestination
     let filename: String
     let byteCount: Int64
 }
@@ -244,6 +238,8 @@ enum HomeNeed: Equatable, Sendable {
 
     /// The home's level in `/api/meta`, which `HomeCompatibility.level` holds.
     case level(Int)
+    /// Home level 2 added one upload address for every kind of file.
+    static let attachmentUploads = HomeNeed.level(2)
     /// Something that each newer home sends, for a change that raised no level.
     case sent(Bool)
 

@@ -42,17 +42,17 @@ import XCTest
         try FileManager.default.createDirectory(at: videos, withIntermediateDirectories: true)
         let store = LocalStore(url: directory.appendingPathComponent("phone.store"))
         func piece(_ name: String) -> ConversationSend.Piece {
-            .init(piece: "attachment_upload", localVideo: SavedVideo(id: name, fileName: name,
-                filePath: "videos/" + name, byteCount: 1))
+            .init(piece: name.hasSuffix(".jpg") ? "image" : name.hasSuffix(".pdf") ? "file" : "attachment_upload",
+                savedFile: SavedFile(id: name, fileName: name, filePath: "videos/" + name, byteCount: 1))
         }
-        for name in ["draft.mov", "outbox.mov", "orphan.mov"] {
+        for name in ["draft.mov", "draft.jpg", "outbox.mov", "outbox.pdf", "orphan.mov"] {
             try Data([1]).write(to: videos.appendingPathComponent(name))
         }
-        try store.put(server: "a", kind: "attachments", id: "note", data: JSONEncoder().encode([piece("draft.mov")]))
+        try store.put(server: "a", kind: "attachments", id: "note", data: JSONEncoder().encode([piece("draft.mov"), piece("draft.jpg")]))
         let work = PendingWork(id: "video", created: .now, kind: .message, owner: .ticket("ticket"),
-            message: ConversationSend(conversationId: nil, content: [piece("outbox.mov")], senderMessageId: "video", sentAtUnixMilliseconds: 1))
+            message: ConversationSend(conversationId: nil, content: [piece("outbox.mov"), piece("outbox.pdf")], senderMessageId: "video", sentAtUnixMilliseconds: 1))
         try store.outgoing.enqueue(work, server: "b")
-        let allFiles: Set<String> = ["draft.mov", "outbox.mov", "orphan.mov"]
+        let allFiles: Set<String> = ["draft.mov", "draft.jpg", "outbox.mov", "outbox.pdf", "orphan.mov"]
         try store.put(server: "a", kind: "attachments", id: "malformed", data: Data("broken".utf8))
         try await store.sweepUnownedVideoFiles(in: directory)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), allFiles,
@@ -67,8 +67,20 @@ import XCTest
 
         try replaceOutgoingPayload(originalPayload, storeURL: storeURL, server: "b", id: "video")
         try await store.sweepUnownedVideoFiles(in: directory)
-        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), ["draft.mov", "outbox.mov"])
+        let owned: Set<String> = ["draft.mov", "draft.jpg", "outbox.mov", "outbox.pdf"]
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), owned)
 
+        // Risk: a phone that is low on space loses a file that a page still shows, or keeps a
+        // sent file that no page needs.
+        try store.outgoing.settle(server: "b", id: "video", state: .sent)
+        try await store.sweepUnownedVideoFiles(in: directory, phoneIsLowOnSpace: true)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), owned,
+                       "The chat still shows the sent message from this phone")
+        try store.put(server: "b", kind: OutgoingStore.settledMessagesKind, id: "conversation", data: JSONEncoder().encode(["video": 1.0]))
+        try await store.sweepUnownedVideoFiles(in: directory)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), owned, "With space, sent files keep their day")
+        try await store.sweepUnownedVideoFiles(in: directory, phoneIsLowOnSpace: true)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), ["draft.mov", "draft.jpg"])
     }
 
     func testBackgroundCacheRefreshesIdenticalPayloadAndReadsLatestAcrossContexts() async throws {
@@ -816,18 +828,27 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.writes, ["unsent"])
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["unsent"])
     }
-    /// File-backed uploads are not covered by the embedded-photo cases: a lost PUT
-    /// needs a new reservation, while a lost send reply must retain its ready token.
+    /// A lost PUT needs a new reservation, while a lost send reply must retain its ready token.
+    /// It holds for each kind of file.
     func testVideoRestartsInterruptedUploadAndResendsFrozenReferenceOnceAfterRelaunch() async throws {
-        let relativePath = UUID().uuidString + "-clip.mov"
+        for (piece, name) in [("attachment_upload", "clip.mov"), ("image", "photo.jpg"), ("file", "note.pdf")] {
+            OfflineProtocol.state.reset(ticket: OfflineProtocol.state.ticket)
+            store = LocalStore(url: directory.appendingPathComponent(name + ".store"))
+            try await restartInterruptedUpload(piece, name)
+        }
+    }
+    private func restartInterruptedUpload(_ piece: String, _ name: String) async throws {
+        let relativePath = UUID().uuidString + "-" + name
         try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
         let file = LocalStore.directory.appendingPathComponent(relativePath)
         defer { try? FileManager.default.removeItem(at: file) }
         try Data("video fixture bytes".utf8).write(to: file)
-        let video = SavedVideo(id: "clip", fileName: "clip.mov", filePath: relativePath, byteCount: 19)
+        let saved = SavedFile(id: "clip", fileName: name, filePath: relativePath, byteCount: 19)
+        let size: Int? = piece == "image" ? 40 : nil
         let original = PendingWork(id: "with-video", created: .now, kind: .message, owner: .ticket("ticket"),
-            message: ConversationSend(conversationId: "conversation", content: [.init(piece: "local_video", localVideo: video)],
+            message: ConversationSend(conversationId: "conversation", content: [.init(piece: piece, savedFile: saved, width: size, height: size)],
                 senderMessageId: "with-video", sentAtUnixMilliseconds: 1))
+        func relaunch() -> Outbox { store = LocalStore(url: directory.appendingPathComponent(name + ".store")); return Outbox(store: store) }
         try store.outgoing.enqueue(original, server: server)
         var outbox = Outbox(store: store)
         OfflineProtocol.state.offline = true
@@ -850,10 +871,9 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: original.id)?.state, .waiting)
         let firstBody = try XCTUnwrap(OfflineProtocol.state.messageBodies.first?.1)
         let content = try XCTUnwrap(try json(firstBody)["content"] as? [[String: Any]])
-        XCTAssertEqual(content.first?["piece"] as? String, "attachment_upload")
-        XCTAssertEqual(content.first?["upload_id"] as? String, "upload-2")
-        XCTAssertNil(content.first?["local_video"])
-        XCTAssertNil(content.first?["data"])
+        var expected: [String: Any] = ["piece": "attachment_upload", "upload_id": "upload-2"]
+        if piece == "image" { expected["width"] = 40; expected["height"] = 40 }
+        XCTAssertEqual(content as NSArray, [expected] as NSArray, name)
 
         outbox = relaunch()
         await outbox.drain(api: api)
@@ -868,9 +888,9 @@ import XCTest
         let relativePath = UUID().uuidString + "-" + name
         let file = LocalStore.directory.appendingPathComponent(relativePath)
         if writeBytes { try Data("video fixture bytes".utf8).write(to: file) }
-        let video = SavedVideo(id: id + "-clip", fileName: name, filePath: relativePath, byteCount: 19)
+        let video = SavedFile(id: id + "-clip", fileName: name, filePath: relativePath, byteCount: 19)
         let work = PendingWork(id: id, created: Date(timeIntervalSinceNow: -60), kind: .message, owner: .ticket("ticket"),
-            message: ConversationSend(conversationId: "conversation", content: [.init(text: "Watch this"), .init(piece: "local_video", localVideo: video)],
+            message: ConversationSend(conversationId: "conversation", content: [.init(text: "Watch this"), .init(piece: "local_video", savedFile: video)],
                 senderMessageId: id, sentAtUnixMilliseconds: 1))
         return (work, file)
     }
@@ -922,10 +942,147 @@ import XCTest
         await outbox.drain(api: api)
         let failed = try XCTUnwrap(outbox.work(server, id: video.id))
         XCTAssertEqual(failed.state, .failed)
-        XCTAssertEqual(failed.note, Outbox.missingVideoNote)
+        XCTAssertEqual(failed.note, Outbox.missingFileNote)
         XCTAssertEqual(OfflineProtocol.state.uploadReservations, 0)
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent)
+    }
+
+    /// Risk: a message goes out without the file that failed, or Try Again uploads each file again.
+    func testAFileThatFailsHoldsItsMessageAndTheOtherFileUploadsOnce() async throws {
+        var files: [URL] = []
+        defer { for file in files { try? FileManager.default.removeItem(at: file) } }
+        var pieces: [ConversationSend.Piece] = []
+        for name in ["good.txt", "bad.txt"] {
+            let piece = try FileAttachments.piece(Data(name.utf8), type: .plainText, fileName: name, in: LocalStore.directory)
+            files.append(try XCTUnwrap(piece.savedFile).fileURL); pieces.append(piece)
+        }
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        var work = message("two-files")
+        work.message?.content = pieces
+        try store.outgoing.enqueue(work, server: server)
+        OfflineProtocol.state.droppedFile = "bad.txt"
+        for _ in 0..<Outbox.unsettledAttemptBound { await outbox.drain(api: api); clock += 60 }
+        XCTAssertEqual(outbox.work(server, id: work.id)?.note, Outbox.droppedUploadNote)
+        XCTAssertTrue(OfflineProtocol.state.messageBodies.isEmpty)
+        OfflineProtocol.state.droppedFile = nil
+        let retried = await outbox.retry(work.id, api: api)
+        XCTAssertEqual(retried, work.id)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: work.id)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.reservedFiles.filter { $0 == "good.txt 8" }.count, 1)
+        let content = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))["content"] as? [[String: Any]]
+        XCTAssertEqual(content?.map { $0["upload_id"] as? String }, ["upload-1", "upload-\(OfflineProtocol.state.uploadReservations)"])
+    }
+
+    /// Risk: a home without space, or an old home, holds the line for five tries, or gives no reason.
+    func testAFileThatTheHomeCannotTakeFailsAtOnceWithTheReason() async throws {
+        let (first, file) = try savedVideoMessage("full", file: "large.pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let outbox = Outbox(store: store)
+        try store.outgoing.enqueue(first, server: server)
+        try store.outgoing.enqueue(message("behind", at: 2), server: server)
+        OfflineProtocol.state.refusedFile = ("large.pdf", 507, "The disk is full. Free some disk space, then try again.")
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "full")?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: "full")?.note, "Not sent · The disk is full. Free some disk space, then try again.")
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent)
+
+        // Each home has its own level.
+        OfflineProtocol.state.homeLevel = 1
+        let old = APIClient(baseURL: api.baseURL, session: api.session)
+        let (second, other) = try savedVideoMessage("old-home", file: "small.pdf")
+        defer { try? FileManager.default.removeItem(at: other) }
+        try store.outgoing.enqueue(second, server: server)
+        await outbox.drain(api: old)
+        XCTAssertEqual(outbox.work(server, id: "old-home")?.note, "Not sent · " + HomeNeed.message)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 0)
+        let model = ConversationModel(outbox: outbox)
+        model.restore(owner: .ticket("ticket"), api: old)
+        let attached = await model.attach(Data("Map".utf8), type: .plainText, fileName: "map.txt")
+        XCTAssertFalse(attached)
+        XCTAssertEqual(model.composerError, HomeNeed.message)
+
+        // The home is updated since, and the app stayed open.
+        OfflineProtocol.state.homeLevel = 2
+        let nextID = await outbox.retry("old-home", api: old)
+        await outbox.drain(api: old)
+        XCTAssertEqual(outbox.work(server, id: try XCTUnwrap(nextID))?.state, .sent)
+    }
+
+    // MARK: Saves of older builds
+
+    private var oldNote: ConversationSend.Piece { .init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt") }
+
+    /// Risk: a message that an older build saved with its files inside stays behind after the
+    /// update. Or a message that the home can hold already goes out with other content, and
+    /// the home refuses it.
+    func testFilesInsideAnOldSaveMoveToDiskUnlessTheHomeCanHoldThem() async throws {
+        var untried = message("untried"), tried = message("tried", at: 2)
+        untried.message?.content += [tinyPhoto, oldNote, oldNote]
+        tried.message?.content += [oldNote]
+        var answer = question
+        answer.questions[0].attachments = [oldNote]
+        for work in [untried, tried] { try store.outgoing.enqueue(work, server: server) }
+        try store.outgoing.enqueue(PendingWork(id: "answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: answer), server: server)
+        try store.outgoing.beginAttempt(server: server, id: "tried")
+        try store.put(server: server, kind: "attachments", id: "note", data: JSONEncoder().encode([tinyPhoto, oldNote]))
+        let before = try XCTUnwrap(store.record(server: server, kind: "outbox", id: "tried")?.payload)
+        let draftDate = try store.record(server: server, kind: "attachments", id: "note")?.updated
+
+        let outbox = relaunch()
+        XCTAssertEqual(try store.record(server: server, kind: "outbox", id: "tried")?.payload, before)
+        XCTAssertEqual(try store.record(server: server, kind: "attachments", id: "note")?.updated, draftDate)
+        let draft = try JSONDecoder().decode([ConversationSend.Piece].self,
+            from: XCTUnwrap(store.record(server: server, kind: "attachments", id: "note")?.payload))
+        let sent = try XCTUnwrap(outbox.work(server, id: "untried")?.message?.content)
+        let answered = try XCTUnwrap(outbox.work(server, id: "answer")?.askAnswer?.questions[0].attachments)
+        defer { for file in (draft + sent + answered).compactMap(\.savedFile) { try? FileManager.default.removeItem(at: file.fileURL) } }
+        XCTAssertEqual(sent.map(\.fileName), [nil, "photo.png", "note.txt", "note.txt"])
+        XCTAssertTrue((draft + sent + answered).allSatisfy { $0.data == nil })
+        XCTAssertEqual(sent.map(\.savedBytes), [nil, Data(base64Encoded: tinyPhoto.data!), Data("abc".utf8), Data("abc".utf8)])
+        XCTAssertEqual(Set(sent.compactMap { $0.savedFile?.id }).count, 3, "Two equal files stay two uploads")
+        XCTAssertEqual(draft.map(\.savedBytes), [Data(base64Encoded: tinyPhoto.data!), Data("abc".utf8)])
+        XCTAssertEqual(answered.map(\.savedBytes), [Data("abc".utf8)])
+
+        await outbox.drain(api: api)
+        XCTAssertEqual(["untried", "tried", "answer"].map { outbox.work(server, id: $0)?.state }, [.sent, .sent, .sent])
+        let bodies = try OfflineProtocol.state.messageBodies.map { try json($0.1)["content"] as? [[String: Any]] }
+        XCTAssertEqual(bodies.first??.dropFirst().map { $0["piece"] as? String }, ["attachment_upload", "attachment_upload", "attachment_upload"])
+        XCTAssertEqual(bodies.last??.last as NSDictionary?, ["piece": "file", "data": "YWJj", "media_type": "text/plain", "file_name": "note.txt"])
+    }
+
+    /// Risk: the app stops while it moves an old file, or the disk is full, and the file is lost.
+    func testAStopWhileOldFilesMoveLeavesTheOldSave() throws {
+        try store.put(server: server, kind: "attachments", id: "note", data: JSONEncoder().encode([oldNote]))
+        var work = message("untried")
+        work.message?.content += [oldNote]
+        try store.outgoing.enqueue(work, server: server)
+        let payloads = { (store: LocalStore) in
+            [try store.record(server: self.server, kind: "attachments", id: "note")?.payload,
+             try store.record(server: self.server, kind: "outbox", id: "untried")?.payload]
+        }
+        let before = try payloads(store)
+
+        // The files are on disk, and the records are not changed yet.
+        store = LocalStore(url: storeURL, beforeSave: { throw CocoaError(.fileWriteUnknown) })
+        XCTAssertEqual(try payloads(store), before)
+
+        // The files cannot be written.
+        let root = directory.appendingPathComponent("full")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data().write(to: FileAttachments.folder(in: root))
+        let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+                                           configurations: [ModelConfiguration(url: storeURL)])
+        OutgoingStore.moveInlineFiles(in: container, root: root)
+        XCTAssertEqual(try payloads(LocalStore(url: storeURL, beforeSave: { throw CocoaError(.fileWriteUnknown) })), before)
+
+        store = LocalStore(url: storeURL)
+        let moved = try XCTUnwrap(store.outgoing.work(server: server, id: "untried")?.message?.content.last)
+        defer { try? FileManager.default.removeItem(at: moved.savedFile!.fileURL) }
+        XCTAssertEqual(moved.savedBytes, Data("abc".utf8))
     }
 
     /// A request lost before admission must not strand its local file behind an
@@ -936,8 +1093,8 @@ import XCTest
         let file = LocalStore.directory.appendingPathComponent(relativePath)
         defer { try? FileManager.default.removeItem(at: file) }
         try Data("expiry video".utf8).write(to: file)
-        let video = SavedVideo(id: "expiry-clip", fileName: "expiry.mov", filePath: relativePath, byteCount: 12)
-        let piece = ConversationSend.Piece(piece: "local_video", localVideo: video)
+        let video = SavedFile(id: "expiry-clip", fileName: "expiry.mov", filePath: relativePath, byteCount: 12)
+        let piece = ConversationSend.Piece(piece: "local_video", savedFile: video)
         let message = PendingWork(id: "expiry-message", created: .now, kind: .message, owner: .ticket("ticket"),
             message: ConversationSend(conversationId: "conversation", content: [piece],
                 senderMessageId: "expiry-message", sentAtUnixMilliseconds: 1))
@@ -946,6 +1103,7 @@ import XCTest
         OfflineProtocol.state.loseMessageBeforeCommit = true
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: message.id)?.state, .waiting)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
         OfflineProtocol.state.expireReadyUploads()
         outbox = relaunch()
         await outbox.drain(api: api)
@@ -1124,7 +1282,7 @@ import XCTest
         XCTAssertEqual(model.latestMessage?.text, "Hello")
     }
 
-    func testRetryKeepsAttachmentBytesWithoutDuplicatingFilenameInText() async throws {
+    func testRetryUploadsTheFileAgainWithoutDuplicatingFilenameInText() async throws {
         let (model, _) = chat()
         model.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
         OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
@@ -1137,7 +1295,8 @@ import XCTest
         let content = try XCTUnwrap(body["content"] as? [[String: Any]])
         XCTAssertEqual(content.count, 2)
         XCTAssertEqual(content.first?["text"] as? String, "Read this")
-        XCTAssertEqual(content.last?["data"] as? String, "YQ==")
+        XCTAssertEqual(content.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-2"])
+        XCTAssertEqual(OfflineProtocol.state.reservedFiles, ["note.txt 1", "note.txt 1"])
         XCTAssertTrue(model.attachments.isEmpty)
     }
 
@@ -1327,8 +1486,8 @@ import XCTest
             else {
                 let started = expectation(description: "Another file is in preparation")
                 pick = Task {
-                    await model.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
-                        started.fulfill(); _ = release.wait(timeout: .now() + 5); return Data("Late".utf8)
+                    await model.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, copy: { _, copy in
+                        started.fulfill(); _ = release.wait(timeout: .now() + 5); try Data("Late".utf8).write(to: copy)
                     })
                 }
                 await fulfillment(of: [started], timeout: 5)
@@ -1491,7 +1650,7 @@ import XCTest
         await model.attach(Data("First".utf8), type: .plainText, fileName: "first.txt")
         XCTAssertNotNil(model.composerError)
         store.acceptWrites()
-        let added = await model.attachFile(URL(fileURLWithPath: "/second.txt"), type: .plainText, fileSize: { _ in 6 }, read: { _ in Data("Second".utf8) })
+        let added = await model.attachFile(URL(fileURLWithPath: "/second.txt"), type: .plainText, fileSize: { _ in 6 }, copy: { try Data("Second".utf8).write(to: $1) })
         XCTAssertTrue(added)
         XCTAssertEqual(model.attachments.map(\.fileName), ["first.txt", "second.txt"])
     }
@@ -1502,8 +1661,8 @@ import XCTest
         model.draft = "Without the file"
         let started = expectation(description: "The file is in preparation"), release = DispatchSemaphore(value: 0)
         let pick = Task {
-            await model.attachFile(URL(fileURLWithPath: "/slow.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
-                started.fulfill(); _ = release.wait(timeout: .now() + 5); return Data("Slow".utf8)
+            await model.attachFile(URL(fileURLWithPath: "/slow.txt"), type: .plainText, fileSize: { _ in 4 }, copy: { _, copy in
+                started.fulfill(); _ = release.wait(timeout: .now() + 5); try Data("Slow".utf8).write(to: copy)
             })
         }
         await fulfillment(of: [started], timeout: 5)
@@ -1766,6 +1925,8 @@ import XCTest
         XCTAssertNil(restart["conversation_id"], "The retry does not target the retired conversation")
         XCTAssertEqual(restart["backend_key"] as? String, "codex", "It keeps the settings it was composed with")
     }
+    /// The message is from an older build, with its photo inside. The home refuses it after the
+    /// update, and the next launch moves the photo of the draft and of the message to disk.
     func testPhoto422RestoresDraftAndRetryClearsOnlyThatDraft() async throws {
         store.saveDraft("  Original words  ", server: server, id: "photo-draft")
         try store.put(server: server, kind: "attachments", id: "photo-draft", data: JSONEncoder().encode([tinyPhoto]))
@@ -1774,13 +1935,15 @@ import XCTest
         try store.outgoing.enqueue(original, server: server, capturedDraft: store.outgoing.captureDraft(server: server, id: "photo-draft"))
         XCTAssertEqual(store.draft(server: server, id: "photo-draft"), "")
         OfflineProtocol.state.messageStatus = 422
-        let outbox = Outbox(store: store)
-        await outbox.drain(api: api)
-        let reopened = LocalStore(url: storeURL)
-        XCTAssertEqual(try reopened.outgoing.work(server: server, id: "photo")?.state, .failed)
-        XCTAssertEqual(reopened.draft(server: server, id: "photo-draft"), "  Original words  ")
-        let restored = try XCTUnwrap(reopened.record(server: server, kind: "attachments", id: "photo-draft")?.payload)
-        XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: restored), [tinyPhoto])
+        await Outbox(store: store).drain(api: api)
+        let outbox = relaunch()
+        let refused = try XCTUnwrap(outbox.work(server, id: "photo"))
+        XCTAssertEqual(refused.state, .failed)
+        XCTAssertEqual(store.draft(server: server, id: "photo-draft"), "  Original words  ")
+        let restored = try JSONDecoder().decode([ConversationSend.Piece].self,
+            from: XCTUnwrap(store.record(server: server, kind: "attachments", id: "photo-draft")?.payload))
+        XCTAssertEqual(restored, refused.message?.content.filter { $0.piece != "text" })
+        XCTAssertEqual(restored.map(\.savedBytes), [Data(base64Encoded: tinyPhoto.data!)])
         OfflineProtocol.state.messageStatus = 200
         let retried = await outbox.retry("photo", api: api)
         let nextID = try XCTUnwrap(retried)
@@ -1789,6 +1952,7 @@ import XCTest
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: nextID)?.state, .sent)
         XCTAssertEqual(OfflineProtocol.state.writes, ["photo", nextID])
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
     }
     /// A message can wait offline while its Manager is archived. The server refuses it, and the
     /// words stay in the composer until the person sends them again after Restore.
@@ -1993,8 +2157,8 @@ import XCTest
         let file = LocalStore.directory.appendingPathComponent(relativePath)
         defer { try? FileManager.default.removeItem(at: file) }
         try Data("decision video".utf8).write(to: file)
-        let video = SavedVideo(id: "decision-clip", fileName: "decision.mov", filePath: relativePath, byteCount: 14)
-        let piece = ConversationSend.Piece(piece: "local_video", localVideo: video)
+        let video = SavedFile(id: "decision-clip", fileName: "decision.mov", filePath: relativePath, byteCount: 14)
+        let piece = ConversationSend.Piece(piece: "local_video", savedFile: video)
         var original = try decision("video-decision", guidance: "Exact video note")
         original.draftID = "video-guidance"
         original.decisionConversationID = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket).conversationId
@@ -2120,6 +2284,26 @@ import XCTest
             XCTAssertEqual(fields["sample"]?["attachments"] as? [[String: String]],
                            [["piece": "attachment_upload", "upload_id": "upload-1"]])
         }
+    }
+
+    /// Risk: a file in an answer that drops again and again holds the line of its agent for good.
+    func testAnAnswerWhoseFileKeepsDroppingFailsAfterTheBound() async throws {
+        let (message, file) = try savedVideoMessage("answer", file: "sample.pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var answer = question
+        answer.questions[0].attachments = [try XCTUnwrap(message.message?.content.last)]
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        let operation = "answer"
+        try store.outgoing.enqueue(PendingWork(id: operation, created: .now, kind: .askAnswer, owner: .ticket("ticket"), askAnswer: answer), server: server)
+        OfflineProtocol.state.dropEveryUpload = true
+        for _ in 0..<Outbox.unsettledAttemptBound {
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, .waiting)
+            await outbox.drain(api: api); clock += 60
+        }
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, Outbox.droppedUploadNote)
+        XCTAssertTrue(OfflineProtocol.state.answers.isEmpty)
     }
 
     func testExpiredGrantsAndFilesNeverBecomeChatMessages() async throws {
@@ -2317,7 +2501,15 @@ private final class OfflineState: @unchecked Sendable {
         /// Holds a transcription request open until the test signals it.
         var voiceGate: DispatchSemaphore?
         var uploadStatuses: [String: [String: Any]] = [:]
+        var homeLevel = 2
         var uploadReservations = 0
+        /// The name and size of each reservation.
+        var reservedFiles: [String] = []
+        /// The home refuses to reserve this file: its name, the HTTP status and the reason.
+        var refusedFile: (name: String, status: Int, message: String)?
+        var reservationStatus = 200
+        /// Every transfer of this file drops.
+        var droppedFile: String?
         var uploadTransfers: [String] = []
         var interruptUpload = false
         /// Every transfer of file bytes drops partway.
@@ -2352,6 +2544,10 @@ private final class OfflineState: @unchecked Sendable {
     var interruptUpload: Bool { get { value(\.interruptUpload) } set { store(\.interruptUpload, newValue) } }
     var dropEveryUpload: Bool { get { value(\.dropEveryUpload) } set { store(\.dropEveryUpload, newValue) } }
     var loseMessageBeforeCommit: Bool { get { value(\.loseMessageBeforeCommit) } set { store(\.loseMessageBeforeCommit, newValue) } }
+    var homeLevel: Int { get { value(\.homeLevel) } set { store(\.homeLevel, newValue) } }
+    var refusedFile: (name: String, status: Int, message: String)? { get { value(\.refusedFile) } set { store(\.refusedFile, newValue) } }
+    var droppedFile: String? { get { value(\.droppedFile) } set { store(\.droppedFile, newValue) } }
+    var reservedFiles: [String] { value(\.reservedFiles) }
     var uploadReservations: Int { value(\.uploadReservations) }
     var uploadTransfers: [String] { value(\.uploadTransfers) }
     var ticket: Data { value(\.ticket) }
@@ -2391,6 +2587,7 @@ private final class OfflineState: @unchecked Sendable {
     func status(_ request: URLRequest) -> Int {
         lock.withLock {
             let path = request.url!.path
+            if path.hasSuffix("/attachment-uploads") { return values.reservationStatus }
             return path.hasSuffix("/send") ? values.messageStatus : path.hasSuffix("-answers") ? values.answerStatus : 200
         }
     }
@@ -2413,9 +2610,16 @@ private final class OfflineState: @unchecked Sendable {
             let path = request.url!.path
             values.requests.append("\(request.httpMethod ?? "GET") \(path)")
             if values.offline { throw URLError(.notConnectedToInternet) }
-            if path.contains("/video-uploads") {
+            if path == "/api/meta" { return Data(#"{"ios_home_compatibility_level":\#(values.homeLevel)}"#.utf8) }
+            if path.contains("/attachment-uploads") {
                 if request.httpMethod == "POST" {
                     let body = try JSONSerialization.jsonObject(with: requestBody(request)) as! [String: Any]
+                    values.reservationStatus = 200
+                    if let refused = values.refusedFile, refused.name == body["filename"] as? String {
+                        values.reservationStatus = refused.status
+                        return try JSONSerialization.data(withJSONObject: ["error": ["code": "refused", "message": refused.message]])
+                    }
+                    values.reservedFiles.append("\(body["filename"]!) \(body["byte_count"]!)")
                     values.uploadReservations += 1
                     let id = "upload-\(values.uploadReservations)"
                     let status: [String: Any] = ["upload_id": id, "destination": body["destination"]!,
@@ -2431,7 +2635,7 @@ private final class OfflineState: @unchecked Sendable {
                     values.uploadTransfers.append(id)
                     status["state"] = "transferring"; values.uploadStatuses[id] = status
                     if values.interruptUpload { values.interruptUpload = false; throw URLError(.networkConnectionLost) }
-                    if values.dropEveryUpload { throw URLError(.networkConnectionLost) }
+                    if values.dropEveryUpload || values.droppedFile == status["filename"] as? String { throw URLError(.networkConnectionLost) }
                     status["state"] = "ready"; status["media_type"] = "video/quicktime"
                     status["received_bytes"] = status["byte_count"]
                 } else if request.httpMethod == "DELETE" { status["state"] = "cancelled" }

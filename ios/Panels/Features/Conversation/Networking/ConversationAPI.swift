@@ -120,11 +120,11 @@ extension APIClient {
             for question in answer.questions {
                 var entry: [String: Any] = ["answers": question.answers]
                 if let attachments = question.attachments, !attachments.isEmpty {
-                    guard attachments.allSatisfy({ $0.localVideo == nil && $0.preparationError == nil }) else {
+                    guard attachments.allSatisfy({ $0.savedFile == nil && $0.preparationError == nil }) else {
                         throw APIError(status: 0, message: "An attachment is not ready.")
                     }
-                    // The answer route takes only these four fields on a picture or file, so
-                    // a photo's size stays on the phone. Uploads carry theirs.
+                    // The answer route takes no size on a photo with its bytes inside. An older
+                    // build saved such answers. Uploads carry theirs.
                     let wire = attachments.map { piece in
                         var piece = piece
                         if piece.uploadId == nil { piece.width = nil; piece.height = nil }

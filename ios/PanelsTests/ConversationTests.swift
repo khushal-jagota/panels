@@ -4,24 +4,58 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import Panels
 
+extension ConversationSend.Piece {
+    /// What is in its file on the phone.
+    var savedBytes: Data? { savedFile.flatMap { try? Data(contentsOf: $0.fileURL) } }
+}
+
+/// The uploads of a stub home at level 2. It takes each file at once.
+struct StubUploads {
+    private(set) var fileNames: [String] = []
+    private var saved: [String: [String: Any]] = [:]
+    /// Nil for a request that is not about uploads or the level.
+    mutating func answer(_ request: URLRequest) throws -> Data? {
+        let path = request.url!.path
+        if path == "/api/meta" { return Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
+        guard path.hasPrefix("/api/conversation/attachment-uploads") else { return nil }
+        let id: String
+        if request.httpMethod == "POST" {
+            var data = request.httpBody ?? Data()
+            if let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable { let count = stream.read(&buffer, maxLength: buffer.count); if count <= 0 { break }; data.append(buffer, count: count) }
+            }
+            let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            fileNames.append(body["filename"] as! String)
+            id = "upload-\(fileNames.count)"
+            saved[id] = body.merging(["upload_id": id, "state": "reserved", "received_bytes": 0, "media_type": NSNull(),
+                                      "expires_at": 4_102_444_800, "error": NSNull()]) { $1 }
+        } else { id = String(path.split(separator: "/")[3]) }
+        if request.httpMethod == "PUT" { saved[id]?["state"] = "ready" }
+        return try JSONSerialization.data(withJSONObject: saved[id]!)
+    }
+}
+
 @MainActor final class ConversationTests: XCTestCase {
+    /// The file has the largest size plus one byte. The one at the largest size is in
+    /// `testAFileAtTheLargestSizeIsTakenAndOneByteMoreIsNot`.
     func testOversizedFilesPickShowsItemErrorWithoutReadingBytes() async throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bin")
         defer { try? FileManager.default.removeItem(at: source) }
         FileManager.default.createFile(atPath: source.path, contents: nil)
         let handle = try FileHandle(forWritingTo: source)
-        try handle.truncate(atOffset: 20_000_001)
+        try handle.truncate(atOffset: UInt64(FileAttachments.maximumBytes) + 1)
         try handle.close()
         let model = ConversationModel()
-        let attached = await model.attachFile(source, type: .data, read: { _ in
+        let attached = await model.attachFile(source, type: .data, copy: { _, _ in
             XCTFail("An oversized Files pick must be refused before reading its bytes")
-            return Data()
         })
         XCTAssertFalse(attached)
         XCTAssertEqual(model.attachments.count, 1)
         XCTAssertEqual(model.attachments.first?.fileName, source.lastPathComponent)
-        XCTAssertNotNil(model.attachments.first?.preparationError)
-        XCTAssertNil(model.attachments.first?.data)
+        XCTAssertEqual(model.attachments.first?.preparationError, FileAttachments.tooLarge)
+        XCTAssertNil(model.attachments.first?.savedFile)
         do { _ = try await model.preparedContent(); XCTFail("Failed item must block sending") }
         catch { XCTAssertNotNil(model.failedAttachment) }
     }
@@ -34,15 +68,13 @@ import UniformTypeIdentifiers
         try handle.truncate(atOffset: 20_000_001)
         try handle.close()
         let model = ConversationModel()
-        let attached = await model.attachFile(source, type: .jpeg, read: { _ in
-            XCTFail("Files images must use ImageIO's URL path, not the whole-file reader")
-            return Data()
+        let attached = await model.attachFile(source, type: .jpeg, copy: { _, _ in
+            XCTFail("Files images must use ImageIO's URL path, not a copy of the whole file")
         })
-        XCTAssertTrue(attached, "The 20 MB non-image limit does not refuse a Files photo")
+        XCTAssertTrue(attached, "A large photo is made smaller, not refused")
         let piece = try XCTUnwrap(model.attachments.first)
         XCTAssertEqual(piece.piece, "image")
-        XCTAssertLessThanOrEqual(try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(piece.data))).count,
-                                 ConversationImagePreparation.maximumImageBytes)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(piece.savedBytes).count, ConversationImagePreparation.maximumImageBytes)
         XCTAssertNotNil(try Self.readJPEG(piece))
     }
 
@@ -53,7 +85,7 @@ import UniformTypeIdentifiers
         let model = ConversationModel()
         let attached = await model.attachFile(source, type: .plainText, fileSize: { _ in nil })
         XCTAssertTrue(attached)
-        XCTAssertEqual(model.attachments.first?.data, Data("note".utf8).base64EncodedString())
+        XCTAssertEqual(model.attachments.first?.savedBytes, Data("note".utf8))
         XCTAssertNil(model.failedAttachment)
     }
 
@@ -73,7 +105,7 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.attachments.isEmpty, "Completion must not join the new draft")
         model.restore(owner: .ticket("starting-ticket"), api: api, draftID: "starting-note")
         XCTAssertEqual(model.draft, "Keep my note")
-        let video = try XCTUnwrap(model.attachments.first?.localVideo)
+        let video = try XCTUnwrap(model.attachments.first?.savedFile)
         XCTAssertEqual(try Data(contentsOf: video.fileURL), Data([1, 2, 3]))
         try? FileManager.default.removeItem(at: video.fileURL)
     }
@@ -89,16 +121,16 @@ import UniformTypeIdentifiers
         XCTAssertTrue(attached)
         let ticket = ConversationModel()
         ticket.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
-        let video = try XCTUnwrap(ticket.attachments.first?.localVideo)
+        let video = try XCTUnwrap(ticket.attachments.first?.savedFile)
         defer { try? FileManager.default.removeItem(at: video.fileURL) }
         review.attachments = []
-        XCTAssertNotNil(ticket.attachments.first?.localVideo)
+        XCTAssertNotNil(ticket.attachments.first?.savedFile)
         XCTAssertEqual(try Data(contentsOf: video.fileURL), Data([4, 5, 6]),
                        "Saving removal in Review must not invalidate the Ticket page's live reference")
         ticket.attachments.append(.init(piece: "file", data: "YQ==", fileName: "another.txt"))
         let restored = ConversationModel()
         restored.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
-        XCTAssertEqual(restored.attachments.first?.localVideo, video)
+        XCTAssertEqual(restored.attachments.first?.savedFile, video)
     }
 
     /// Risk: Review prepares a file for a note that the Ticket page shows too. The Ticket page does
@@ -113,8 +145,8 @@ import UniformTypeIdentifiers
         let review = page(), ticket = page()
         let started = expectation(description: "The file is in preparation"), release = DispatchSemaphore(value: 0)
         let late = Task {
-            await review.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
-                started.fulfill(); release.wait(); return Data("Late".utf8)
+            await review.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, copy: { _, copy in
+                started.fulfill(); release.wait(); try Data("Late".utf8).write(to: copy)
             })
         }
         await fulfillment(of: [started], timeout: 5)
@@ -134,12 +166,12 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         let photo = ConversationSend.Piece(piece: "image", data: "YQ==", mediaType: "image/png", fileName: "photo.png")
         let gone = ConversationSend.Piece(piece: "local_video",
-            localVideo: SavedVideo(id: "gone", fileName: "gone.mov", filePath: UUID().uuidString + "-gone.mov", byteCount: 1))
+            savedFile: SavedFile(id: "gone", fileName: "gone.mov", filePath: UUID().uuidString + "-gone.mov", byteCount: 1))
         func failed(_ id: String, _ content: [ConversationSend.Piece]) throws {
             let work = PendingWork(id: id, created: .now, kind: .message, owner: .ticket("ticket"),
                 message: ConversationSend(conversationId: "conversation", content: content, senderMessageId: id, sentAtUnixMilliseconds: 1))
             try LocalStore.shared.outgoing.enqueue(work, server: server)
-            try LocalStore.shared.outgoing.settle(server: server, id: id, state: .failed, note: Outbox.missingVideoNote)
+            try LocalStore.shared.outgoing.settle(server: server, id: id, state: .failed, note: Outbox.missingFileNote)
         }
         try failed("edit-me", [.init(text: "Words to keep"), photo, gone])
         try failed("remove-me", [.init(text: "Drop this")])
@@ -991,10 +1023,8 @@ import UniformTypeIdentifiers
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
-        let content = try await ConversationImagePreparation.prepare([
-            .init(text: "Hello"),
-            .init(piece: "image", data: try Self.heicPhoto().base64EncodedString(), mediaType: "image/heic", fileName: "Picture.heic")
-        ])
+        let content: [ConversationSend.Piece] = [.init(text: "Hello"),
+            .init(piece: "attachment_upload", uploadId: "upload-1", width: 40, height: 20)]
         let message = ConversationSend(conversationId: "conv_1", content: content, senderMessageId: "message-1", sentAtUnixMilliseconds: 123)
         let delivery = try await api.sendConversation(.manager("si_1"), message: message)
         XCTAssertEqual(delivery.fate, "queued")
@@ -1012,13 +1042,8 @@ import UniformTypeIdentifiers
         XCTAssertEqual(json["sent_at_unix_milliseconds"] as? Int, 123)
         let sent = try XCTUnwrap(json["content"] as? [[String: Any]])
         XCTAssertEqual(sent.first as? [String: String], ["piece": "text", "text": "Hello"])
-        XCTAssertEqual(sent.last?["media_type"] as? String, "image/jpeg")
-        XCTAssertEqual(sent.last?["file_name"] as? String, "Picture.jpg")
-        XCTAssertEqual(sent.last?["data"] as? String, content.last?.data)
-        XCTAssertNil(sent.last?["mediaType"])
         // The size lets the chat draw the photo's box before the stored copy loads.
-        XCTAssertEqual(sent.last?["width"] as? Int, 1)
-        XCTAssertEqual(sent.last?["height"] as? Int, 1)
+        XCTAssertEqual(sent.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-1", "width": 40, "height": 20])
     }
 
     // A phone photo is often stored sideways with an orientation mark. Its sent size is the
@@ -1032,7 +1057,7 @@ import UniformTypeIdentifiers
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         let prepared = try await ConversationImagePreparation.prepare([
             .init(piece: "image", data: (encoded as Data).base64EncodedString(), mediaType: "image/jpeg", fileName: "Sideways.jpg")
-        ])
+        ], in: LocalStore.directory)
         XCTAssertEqual(prepared.first?.width, 20)
         XCTAssertEqual(prepared.first?.height, 40)
     }
@@ -1056,7 +1081,7 @@ import UniformTypeIdentifiers
         let picture = try XCTUnwrap(model.attachments.first)
         XCTAssertEqual(picture.mediaType, "image/jpeg")
         XCTAssertEqual(picture.fileName, "Picture.jpg")
-        XCTAssertNotEqual(picture.data, source.base64EncodedString())
+        XCTAssertNotEqual(picture.savedBytes, source)
         _ = try Self.readJPEG(picture)
         model.draft = "Keep these words with the prepared photo"
         let prepared = model.attachments
@@ -1077,7 +1102,7 @@ import UniformTypeIdentifiers
             value["coverage"] = ["through_sequence": sequence]
             return try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: value))
         }
-        let attached = await model.attach(Data(count: FileAttachments.maximumBytes + 1), type: .data, fileName: "large.bin")
+        let attached = await model.attach(Data(count: Int(FileAttachments.maximumBytes) + 1), type: .data, fileName: "large.bin")
         XCTAssertFalse(attached)
         XCTAssertNil(model.error, "The status line reads this as a failed read")
         model.beginTail()
@@ -1123,7 +1148,7 @@ import UniformTypeIdentifiers
         let attached3 = await model.attach(original, type: .jpeg, fileName: "Large.jpg")
         XCTAssertTrue(attached3)
         let first = try XCTUnwrap(model.attachments.first)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(first.data))).count, limit)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(first.savedBytes).count, limit)
         _ = try Self.readJPEG(first)
 
         let attached4 = await model.attach(original, type: .jpeg, fileName: "Another.jpg")
@@ -1131,7 +1156,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.attachments.count, 2)
         let bytes = try model.attachments.map { piece in
             _ = try Self.readJPEG(piece)
-            return try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(piece.data))).count
+            return try XCTUnwrap(piece.savedBytes).count
         }
         XCTAssertLessThanOrEqual(bytes.reduce(0, +), limit, "The server limits the whole message, not each photo")
     }
@@ -1192,8 +1217,9 @@ import UniformTypeIdentifiers
         try png.write(to: file)
         let photo = try await ConversationImagePreparation.readSharedPhoto(file)
         try FileManager.default.removeItem(at: file)
-        let shared = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo])
-        let composer = try await ConversationImagePreparation.prepare([photo.piece, photo.piece])
+        let shared = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo], in: LocalStore.directory)
+        let composer = try await ConversationImagePreparation.prepare(
+            [photo.piece(in: LocalStore.directory), photo.piece(in: LocalStore.directory)], in: LocalStore.directory)
         XCTAssertEqual(shared.count, 2)
         let result = try Self.readJPEG(XCTUnwrap(shared.first))
         XCTAssertEqual(result.width, 4096)
@@ -1228,7 +1254,7 @@ import UniformTypeIdentifiers
         let sent = try await model.preparedContent()
         XCTAssertEqual(sent.count, expected.count)
         for (piece, bytes) in zip(sent, expected) {
-            XCTAssertEqual(Data(base64Encoded: try XCTUnwrap(piece.data)), bytes, piece.fileName ?? "Photo")
+            XCTAssertEqual(piece.savedBytes, bytes, piece.fileName ?? "Photo")
         }
     }
 
@@ -1238,7 +1264,7 @@ import UniformTypeIdentifiers
         let attached5 = await model.attach(original, type: .jpeg, fileName: "Normal.jpg")
         XCTAssertTrue(attached5)
         let picture = try XCTUnwrap(model.attachments.first)
-        XCTAssertEqual(picture.data, original.base64EncodedString())
+        XCTAssertEqual(picture.savedBytes, original)
         XCTAssertEqual(picture.mediaType, "image/jpeg")
         XCTAssertEqual(picture.fileName, "Normal.jpg")
         _ = try Self.readJPEG(picture)
@@ -1275,7 +1301,7 @@ import UniformTypeIdentifiers
     }
 
     private static func readJPEG(_ piece: ConversationSend.Piece) throws -> CGImage {
-        let data = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(piece.data)))
+        let data = try XCTUnwrap(piece.savedBytes)
         let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
         XCTAssertEqual(try XCTUnwrap(CGImageSourceGetType(source)) as String, UTType.jpeg.identifier)
         let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))

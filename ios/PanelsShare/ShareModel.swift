@@ -26,7 +26,7 @@ import Observation
     /// One identity for this message at this destination, so Try Again cannot send it twice.
     private var senderMessageID = UUID().uuidString
     private var sentAt = Date()
-    /// Finished video uploads, kept when a later upload fails.
+    /// The uploads of this message by file, kept when a later upload fails.
     private var uploads: [String: String] = [:]
     /// Try Again reuses the first POST body, because the server can already hold the message.
     private var frozenBody: ConversationSendBody?
@@ -151,8 +151,8 @@ import Observation
                 var finished = uploads
                 let pieces: [ConversationSend.Piece]
                 do {
-                    pieces = try await client.resolveVideos(included.compactMap(\.piece),
-                        destination: VideoUploadDestination(kind: owner == .chief ? "chief" : "manager", id: destinationID, expectedConversationId: nil),
+                    pieces = try await client.uploadFiles(included.compactMap(\.piece), in: ShareFiles.directory,
+                        destination: UploadDestination(kind: owner == .chief ? "chief" : "manager", id: destinationID, expectedConversationId: nil),
                         uploads: &finished)
                     uploads = finished
                 } catch { uploads = finished; throw error }

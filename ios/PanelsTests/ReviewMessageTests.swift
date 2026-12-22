@@ -228,7 +228,7 @@ import XCTest
         XCTAssertTrue(saved, "The reply counts at once")
         try await waitForReply(decision, state: .failed, api: api)
         XCTAssertEqual(decision.attempt?.state, .failed)
-        XCTAssertTrue(decision.attempt?.note.lowercased().contains("photo") == true)
+        XCTAssertEqual(decision.attempt?.note, "Not sent · Server returned HTTP 422.")
         XCTAssertEqual(decision.attempt?.message?.content.last?.mediaType, "image/jpeg")
         let preparedPhoto = decision.composer.attachments.first
         let originalID = try XCTUnwrap(decision.attemptID)
@@ -539,7 +539,6 @@ import XCTest
         XCTAssertNil(chat.askDecision)
         XCTAssertEqual(chat.draft, "Unsent follow-up")
         XCTAssertFalse(decision.complete)
-        // The answer route takes four fields on a picture, so a photo's size stays on the phone.
         decision.editors["file"]?.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt"),
                                                  .init(piece: "image", data: Self.pixel, mediaType: "image/png", fileName: "photo.png")]
         XCTAssertTrue(decision.complete)
@@ -572,9 +571,10 @@ import XCTest
         XCTAssertEqual(answers["colours"]?["answers"] as? [String], ["Blue", "Ochre"])
         XCTAssertNil(answers["colours"]?["attachments"])
         XCTAssertEqual(answers["file"]?["answers"] as? [String], [])
-        let files = try XCTUnwrap(answers["file"]?["attachments"] as? [[String: String]])
-        XCTAssertEqual(files, [["piece": "file", "data": "YWJj", "media_type": "text/plain", "file_name": "sample.txt"],
-                               ["piece": "image", "data": Self.pixel, "media_type": "image/png", "file_name": "photo.png"]])
+        XCTAssertEqual(answers["file"]?["attachments"] as? NSArray, [
+            ["piece": "attachment_upload", "upload_id": "upload-1"],
+            ["piece": "attachment_upload", "upload_id": "upload-2", "width": 1, "height": 1]])
+        XCTAssertEqual(ReviewMessageProtocol.state.uploads.fileNames, ["sample.txt", "photo.png"])
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.count, 1)
     }
 
@@ -860,6 +860,8 @@ import XCTest
 private final class ReviewMessageState: @unchecked Sendable {
     private let lock = NSLock()
     private var _bodies: [[String: Any]] = []
+    private var stubUploads = StubUploads()
+    var uploads: StubUploads { lock.withLock { stubUploads } }
     private var _refuse = false
     private var _newMessage = false
     private var _loseResponse = false
@@ -888,7 +890,7 @@ private final class ReviewMessageState: @unchecked Sendable {
     }
     /// The next message gets an unreadable reply, which gives up at once.
     var garble: Bool { get { lock.withLock { _garble } } set { lock.withLock { _garble = newValue } } }
-    /// Reads fail as they do without a network; writes still land when it returns.
+    /// Reads fail as they do without a network; writes and uploads still land when it returns.
     var offline: Bool { get { readFailure != nil } set { readFailure = newValue ? .notConnectedToInternet : nil } }
     var readFailure: URLError.Code? { get { lock.withLock { _readFailure } } set { lock.withLock { _readFailure = newValue } } }
     var ask: Bool { get { lock.withLock { _ask } } set { lock.withLock { _ask = newValue } } }
@@ -900,10 +902,11 @@ private final class ReviewMessageState: @unchecked Sendable {
     var eventReads: Int { lock.withLock { _eventReads } }
     var refuse: Bool { get { lock.withLock { _refuse } } set { lock.withLock { _refuse = newValue } } }
     var newMessage: Bool { get { lock.withLock { _newMessage } } set { lock.withLock { _newMessage = newValue } } }
-    func reset() { lock.withLock { _bodies = []; _refuse = false; _newMessage = false; _loseResponse = false; _eventReads = 0; _postStatus = 200; held = []; _garble = false; _readFailure = nil; _ask = false; heldRead = nil; heldSend = nil } }
+    func reset() { lock.withLock { _bodies = []; stubUploads = StubUploads(); _refuse = false; _newMessage = false; _loseResponse = false; _eventReads = 0; _postStatus = 200; held = []; _garble = false; _readFailure = nil; _ask = false; heldRead = nil; heldSend = nil } }
     func response(_ request: URLRequest) throws -> Data {
         try lock.withLock {
             let path = request.url!.path
+            if let answer = try stubUploads.answer(request) { return answer }
             if let _readFailure, request.httpMethod != "POST" { throw URLError(_readFailure) }
             if request.httpMethod == "POST" {
                 var data = request.httpBody ?? Data()

@@ -445,7 +445,7 @@ import UniformTypeIdentifiers
         clearedMessageDrafts[next] = (composerRevision, draftKey)
     }
     /// A failed saved message goes back to the composer, words and files, and leaves the
-    /// outbox. A video whose file is gone stays out. The composer keeps what it held.
+    /// outbox. A file that is gone stays out. The composer keeps what it held.
     func editFailed(_ id: String) {
         guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
               let work = outbox.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
@@ -458,7 +458,7 @@ import UniformTypeIdentifiers
         let text = message.content.compactMap(\.text).joined(separator: "\n")
         if !text.isEmpty { draft = draft.isEmpty ? text : draft + "\n" + text }
         attachments += message.content.filter { piece in
-            piece.piece != "text" && (piece.localVideo.map { FileManager.default.fileExists(atPath: $0.fileURL.path) } ?? true)
+            piece.piece != "text" && (piece.savedFile?.isOnPhone ?? true)
         }
         removeFailed(id)
     }
@@ -488,7 +488,7 @@ import UniformTypeIdentifiers
         return newestPageStart > sequence
     }
     static let settledMessageLifetime = 2 * OutgoingStore.finishedLifetime
-    private static let settledKind = "settled-messages"
+    private static let settledKind = OutgoingStore.settledMessagesKind
     private static func readSettled(_ store: LocalStore, server: String, now: Date = .now) -> [String: Date] {
         guard let data = try? store.record(server: server, kind: settledKind, id: "conversation")?.payload,
               let stored = try? JSONDecoder().decode([String: Double].self, from: data) else { return [:] }
@@ -538,8 +538,8 @@ import UniformTypeIdentifiers
             var row = row
             let failed = state == PendingWork.State.failed.rawValue
             row.note = failed || (state == PendingWork.State.sent.rawValue && !note.isEmpty) ? note : nil
-            // Try Again cannot upload a video whose file is gone; Edit and Remove still can act.
-            row.retryable = failed && !row.attachments.contains { $0.localVideo.map { !FileManager.default.fileExists(atPath: $0.fileURL.path) } ?? false }
+            // Try Again cannot upload a file that is gone; Edit and Remove still can act.
+            row.retryable = failed && !row.attachments.contains { $0.savedFile?.isOnPhone == false }
             row.savedFailure = failed
             // A message whose send went out and never settled may already be on the server.
             // Only Try Again keeps its identity, so Edit, which sends it as new, stays off.
@@ -749,7 +749,9 @@ import UniformTypeIdentifiers
     }
     /// This draft's files that are not ready yet, whichever page started them.
     var filesInPreparation: [LocalStore.FilePreparation] { store.filesInPreparation(for: filesDraft) }
-    var failedAttachment: String? { attachments.compactMap { $0.preparationError ?? $0.localVideo?.preparationError }.first }
+    var failedAttachment: String? { attachments.compactMap { $0.preparationError ?? $0.savedFile?.preparationError }.first }
+    /// Why this draft takes no files. Nil while the home's level is not known.
+    var filesOff: String? { HomeNeed.attachmentUploads.reason(homeLevel: persistenceAPI?.homeCompatibility.level) }
     private var draftPreparationID: UUID?
     var preparingDraftPhotos: Bool { draftPreparationID != nil }
     private(set) var preparingOutgoingID: String?
@@ -806,7 +808,7 @@ import UniformTypeIdentifiers
             return try await self.photo(bytes, type: type, fileName: fileName)
         } != nil
     }
-    /// The source stays alive until its file is copied into the persistent video store.
+    /// The source stays alive until its file is copied into the phone store.
     @discardableResult func attachVideo(fileName: String, load: @escaping @MainActor () async throws -> URL,
                                        release: @escaping @MainActor (URL) -> Void = { _ in }) async -> Bool {
         let store = self.store
@@ -819,44 +821,49 @@ import UniformTypeIdentifiers
             }
             return .init(piece: "attachment_upload",
                          mediaType: UTType(filenameExtension: (video.fileName as NSString).pathExtension)?.preferredMIMEType ?? "video/mp4",
-                         fileName: video.fileName, localVideo: video)
+                         fileName: video.fileName, savedFile: video)
         }
-        return added?.localVideo.map { $0.preparationError == nil } ?? false
+        return added?.savedFile.map { $0.preparationError == nil } ?? false
     }
-    /// Non-image Files picks inspect metadata before allocating their contents.
-    /// Images use ImageIO's file-backed downsampling and the existing photo budget.
+    /// A Files pick goes from disk to disk. Images use ImageIO's file-backed downsampling and
+    /// the existing photo budget.
     @discardableResult func attachFile(_ url: URL, type: UTType?,
         fileSize: @escaping @Sendable (URL) throws -> Int? = { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize },
-        read: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }) async -> Bool {
+        copy: @escaping @Sendable (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }) async -> Bool {
         let image = type?.conforms(to: .image) == true
         return await addFile(url.lastPathComponent, kind: image ? .photo : .file) { _ in
-            if image { return try await ConversationImagePreparation.prepareFile(url, imageWorkStarted: self.imageWorkStarted) }
+            if image { return try await ConversationImagePreparation.prepareFile(url, in: LocalStore.directory, imageWorkStarted: self.imageWorkStarted) }
             return try await Task.detached(priority: .userInitiated) {
-                try FileAttachments.piece(url, type: type, fileSize: fileSize, read: read)
+                try FileAttachments.piece(url, type: type, in: LocalStore.directory, fileSize: fileSize, copy: copy)
             }.value
         } != nil
     }
     /// Pasted bytes.
     @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
         guard type?.conforms(to: .image) == true else {
-            guard data.count <= FileAttachments.maximumBytes else { composerError = FileAttachments.tooLarge; return false }
-            attachments.append(.init(piece: "file", data: data.base64EncodedString(),
-                mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: fileName))
-            return true
+            return await addFile(fileName, kind: .file, tileOnFailure: false) { _ in
+                try await Task.detached(priority: .userInitiated) {
+                    try FileAttachments.piece(data, type: type, fileName: fileName, in: LocalStore.directory)
+                }.value
+            } != nil
         }
         return await attachPhoto(fileName: fileName, type: .image, tileOnFailure: false) { data }
     }
     /// `UTType.image` names no format, so the bytes name it.
     private func photo(_ data: Data, type: UTType, fileName: String) async throws -> ConversationSend.Piece {
-        let piece = await Task.detached(priority: .userInitiated) {
+        let original = try await Task.detached(priority: .userInitiated) {
             let format = type != .image ? type
                 : CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap { UTType($0 as String) } ?? .png
             let name = (fileName as NSString).pathExtension.isEmpty ? fileName + "." + (format.preferredFilenameExtension ?? "png") : fileName
-            return ConversationSend.Piece(piece: "image", data: data.base64EncodedString(), mediaType: format.preferredMIMEType ?? "image/jpeg", fileName: name)
+            let saved = try FileAttachments.save(data, fileName: name, in: FileAttachments.folder(in: LocalStore.directory))
+            return ConversationSend.Piece(piece: "image", mediaType: format.preferredMIMEType ?? "image/jpeg", fileName: saved.fileName, savedFile: saved)
         }.value
-        guard let prepared = try await ConversationImagePreparation.prepare([piece], imageWorkStarted: imageWorkStarted).first else {
+        var kept: SavedFile?
+        defer { if let saved = original.savedFile, saved != kept { try? FileManager.default.removeItem(at: saved.fileURL) } }
+        guard let prepared = try await ConversationImagePreparation.prepare([original], in: LocalStore.directory, imageWorkStarted: imageWorkStarted).first else {
             throw ConversationImagePreparation.Failure.unreadable
         }
+        kept = prepared.savedFile
         return prepared
     }
     /// The one way that a file enters a draft after some preparation. The file belongs to the
@@ -864,11 +871,14 @@ import UniformTypeIdentifiers
     /// Nil when the file failed, or when the User removed it first.
     private func addFile(_ fileName: String, kind: LocalStore.FilePreparation.Kind, tileOnFailure: Bool = true,
                          prepare: @escaping @MainActor (UUID) async throws -> ConversationSend.Piece) async -> ConversationSend.Piece? {
+        if let filesOff { composerError = filesOff; return nil }
         let origin = filesDraft
         let identity = UUID()
+        let store = self.store
         let (results, result) = AsyncThrowingStream<ConversationSend.Piece, Error>.makeStream()
         let work = Task {
             do {
+                await store.waitForVideoStartupSweep()
                 result.yield(try await prepare(identity))
                 result.finish()
             } catch { result.finish(throwing: error) }
@@ -895,7 +905,7 @@ import UniformTypeIdentifiers
     private struct DraftFiles: Equatable {
         let page: [ConversationSend.Piece]?
         let saved: Data?
-        /// The list holds the bytes of each file, so it is read off the main actor.
+        /// A list from an older build holds the bytes of each file, so it is read off the main actor.
         func pieces() async throws -> [ConversationSend.Piece] {
             if let page { return page }
             guard let saved else { return [] }
@@ -916,7 +926,7 @@ import UniformTypeIdentifiers
             if piece.piece == "image" {
                 // The photos of one message share a budget. Photos that are already prepared skip ImageIO.
                 next = try await ConversationImagePreparation.prepare(next,
-                    alreadyPrepared: preparedAttachments + [piece], imageWorkStarted: imageWorkStarted)
+                    alreadyPrepared: preparedAttachments + [piece], in: LocalStore.directory, imageWorkStarted: imageWorkStarted)
             }
             // Another file can arrive, or leave, during this work, and so can this one.
             guard store.isInPreparation(identity), store.currentDraft(origin) == draft, try files(of: draft) == list else { continue }
@@ -951,8 +961,9 @@ import UniformTypeIdentifiers
         defer { if draftPreparationID == identity { draftPreparationID = nil } }
         let prepared: [ConversationSend.Piece]
         do {
+            await store.waitForVideoStartupSweep()
             prepared = try await ConversationImagePreparation.prepare(captured,
-                alreadyPrepared: preparedAttachments, imageWorkStarted: imageWorkStarted)
+                alreadyPrepared: preparedAttachments, in: LocalStore.directory, imageWorkStarted: imageWorkStarted)
         } catch {
             guard revision == composerRevision, generation == composerConfigurationGeneration else { throw CancellationError() }
             throw error

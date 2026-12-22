@@ -98,7 +98,8 @@ struct RejectedMessageDraft: Codable, Sendable {
     let clearedAttachmentsUpdatedAt: Date?
 }
 
-/// Upload checkpoints and final wire references for one immutable outgoing action.
+/// Upload checkpoints and final wire references for one immutable outgoing action. The name is
+/// from builds that uploaded only videos.
 struct VideoDeliveryState: Codable, Sendable {
     var uploads: [String: String] = [:]
     var frozenContent: [ConversationSend.Piece]?

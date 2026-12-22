@@ -44,10 +44,6 @@ struct ShareItem: Identifiable, Sendable {
 /// Item providers are not Sendable, so they stay on the main actor. The heavy work runs
 /// off it: photo and video preparation in their own tasks, and file reads in a detached task.
 @MainActor enum ShareItems {
-    /// The total bytes of file pieces in one share. File pieces travel base64-encoded in the
-    /// message body, which the server limits to 20 MiB. Base64 adds a third, and photos can
-    /// take 4 MiB of it, so 12 MB of files fits. It also bounds the extension's memory.
-    static let combinedFileBytes = 12_000_000
     /// The longest side of a preview, in pixels: one item shows 176 pt tall, and a grid tile
     /// about 90 pt, at 3x. Small grid previews keep fourteen items inside the memory limit.
     nonisolated static func previewPixels(mediaCount: Int) -> Int { mediaCount > 1 ? 270 : 528 }
@@ -62,24 +58,15 @@ struct ShareItem: Identifiable, Sendable {
     }
 
     /// Reads and prepares each item with the composer's preparation, and hands each one back
-    /// as it changes: photos use the photo budget, videos stay file-backed, and other files
-    /// become file pieces. A preview arrives before its item is ready to send.
+    /// as it changes. Every photo, video and file ends as a file on disk, because the extension
+    /// has little memory. A preview arrives before its item is ready to send.
     static func prepare(_ providers: [NSItemProvider], as placeholders: [ShareItem], titles: [String?] = [],
                         update: @escaping @MainActor (Int, ShareItem) -> Void) async {
         var items = placeholders
-        var fileBytes = 0
         let pixels = previewPixels(mediaCount: items.filter(\.isMedia).count)
         func prepareItem(_ index: Int) async {
             var item = await load(providers[index], as: items[index], previewPixels: pixels) { update(index, $0) }
             if item.kind == .link, item.title == nil, index < titles.count { item.title = titles[index] }
-            if let data = item.piece?.data, item.kind == .file {
-                let bytes = data.utf8.count / 4 * 3
-                if fileBytes + bytes > combinedFileBytes {
-                    item.piece = nil
-                    item.tooLarge = true
-                    item.error = "Too large to share with the other files. Share it on its own."
-                } else { fileBytes += bytes }
-            }
             // Several photos share one photo budget, so each waits for the others.
             if item.photo == nil { item.preparing = false }
             items[index] = item
@@ -102,7 +89,7 @@ struct ShareItem: Identifiable, Sendable {
         let photos = items.indices.filter { items[$0].photo != nil }
         if !photos.isEmpty {
             do {
-                let prepared = try await ConversationImagePreparation.prepareSharedPhotos(photos.map { items[$0].photo! })
+                let prepared = try await ConversationImagePreparation.prepareSharedPhotos(photos.map { items[$0].photo! }, in: ShareFiles.directory)
                 for (index, piece) in zip(photos, prepared) { items[index].piece = piece }
             } catch {
                 for index in photos {
@@ -165,7 +152,7 @@ struct ShareItem: Identifiable, Sendable {
                 item.detail = Self.fileDetail(copy, type: type)
                 return item
             } prepare: { item, url, type in
-                item.piece = try await Task.detached(priority: .userInitiated) { try FileAttachments.piece(url, type: type) }.value
+                item.piece = try await Task.detached(priority: .userInitiated) { try FileAttachments.piece(url, type: type, in: ShareFiles.directory) }.value
             }
         }
     }
@@ -178,14 +165,14 @@ struct ShareItem: Identifiable, Sendable {
             (item.preview, item.duration) = await Self.frame(copy, pixels: previewPixels)
             shown(item)
             let video = try await VideoAttachments.prepareFile(copy, fileName: copy.lastPathComponent,
-                directory: ShareFiles.directory.appendingPathComponent("videos", isDirectory: true),
+                directory: FileAttachments.folder(in: ShareFiles.directory),
                 progress: { _ in }, export: VideoAttachments.exportVideo)
             try? FileManager.default.removeItem(at: copy)
             item.name = video.fileName
             // A video fails preparation only when it is over the size limit and cannot be made to fit.
             if let error = video.preparationError { item.error = error; item.tooLarge = true; return item }
             let mediaType = UTType(filenameExtension: (video.fileName as NSString).pathExtension)?.preferredMIMEType ?? "video/mp4"
-            item.piece = .init(piece: "attachment_upload", mediaType: mediaType, fileName: video.fileName, localVideo: video)
+            item.piece = .init(piece: "attachment_upload", mediaType: mediaType, fileName: video.fileName, savedFile: video)
         } catch { item.error = error.localizedDescription }
         return item
     }
@@ -195,7 +182,7 @@ struct ShareItem: Identifiable, Sendable {
                                  prepare: (inout ShareItem, URL, UTType) async throws -> Void) async -> ShareItem {
         var item = placeholder
         do {
-            let copy = try await copyFile(provider, type: type)
+            let copy = try await copyFile(provider, type: type, maximumBytes: placeholder.kind == .file ? FileAttachments.maximumBytes : nil)
             defer { try? FileManager.default.removeItem(at: copy) }
             item = await copied(copy)
             item.name = copy.lastPathComponent
@@ -257,17 +244,20 @@ struct ShareItem: Identifiable, Sendable {
     }
 
     /// The provider's file lives only during its callback, so the copy is made there.
-    private static func copyFile(_ provider: NSItemProvider, type: UTType) async throws -> URL {
+    private static func copyFile(_ provider: NSItemProvider, type: UTType, maximumBytes: Int64? = nil) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadFileRepresentation(for: type, openInPlace: false) { url, _, error in
                 guard let url else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)); return }
                 do {
+                    if let maximumBytes, try FileAttachments.size(url) > maximumBytes {
+                        throw APIError(status: 413, message: FileAttachments.tooLarge)
+                    }
                     let folder = ShareFiles.directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     let copy = folder.appendingPathComponent(url.lastPathComponent)
                     try FileManager.default.copyItem(at: url, to: copy)
                     continuation.resume(returning: copy)
-                } catch { continuation.resume(throwing: error) }
+                } catch { continuation.resume(throwing: FileAttachments.explained(error)) }
             }
         }
     }

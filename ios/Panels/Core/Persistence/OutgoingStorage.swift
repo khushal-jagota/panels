@@ -186,6 +186,64 @@ final class OutgoingStore {
         if context.hasChanges { try context.save() }
     }
 
+    /// Older builds saved the bytes of a photo or file inside the record. The files are complete on
+    /// disk before one save makes a record name them, so a stop at any point leaves the old
+    /// save. A record that fails stays as it is, and the next launch tries it again.
+    static func moveInlineFiles(in container: ModelContainer, root: URL, beforeSave: (() throws -> Void)? = nil) {
+        let kinds = ["attachments", "outbox"], inline = Data(#""data":""#.utf8)
+        guard let records = try? makeContext(container).fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { kinds.contains($0.kind) })) else { return }
+        for key in records.filter({ $0.payload.range(of: inline) != nil }).map(\.key) {
+            try? {
+                let context = makeContext(container)
+                guard let record = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first,
+                      let payload = try withFilesMoved(record, in: context, root: root) else { return }
+                // The date stays, because it tells a send if the draft changed.
+                record.payload = payload
+                try beforeSave?()
+                try context.save()
+            }()
+        }
+    }
+    /// Nil when the record must stay as it is.
+    private static func withFilesMoved(_ record: LocalRecord, in context: ModelContext, root: URL) throws -> Data? {
+        let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+        let server = record.server, key = record.key
+        if record.kind == "attachments" {
+            // A waiting decision clears its note only while both hold the same files.
+            let decisions = ["approval", "sendBack"]
+            let waiting = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
+                $0.server == server && $0.state == "waiting" && decisions.contains($0.kind)
+            }))
+            guard !waiting.contains(where: { $0.draftID.map { LocalStore.key(server, "attachments", $0) } == key }) else { return nil }
+            let pieces = try JSONDecoder().decode([ConversationSend.Piece].self, from: record.payload)
+            return try encoder.encode(FileAttachments.moveInlineBytes(pieces, in: root))
+        }
+        guard let row = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.key == key })).first else { return nil }
+        var work = try JSONDecoder().decode(PendingWork.self, from: record.payload)
+        if let message = work.message {
+            // The home can hold a message that got no clear reply, and it refuses a repeat with
+            // other content. A refused message goes out with a new ID.
+            let refused = row.state == PendingWork.State.failed.rawValue && row.unsettledAttempts == 0
+            guard row.state != PendingWork.State.sent.rawValue, !row.attempted || refused else { return nil }
+            work.message?.content = try FileAttachments.moveInlineBytes(message.content, in: root)
+        } else if let answer = work.askAnswer {
+            // Try Again on an answer keeps its ID.
+            guard !row.attempted else { return nil }
+            for index in answer.questions.indices {
+                work.askAnswer?.questions[index].attachments = try answer.questions[index].attachments.map {
+                    try FileAttachments.moveInlineBytes($0, question: index, in: root)
+                }
+            }
+        } else { return nil }
+        if let saved = row.videoDelivery {
+            // The content that was ready to send still has the bytes inside.
+            var delivery = try JSONDecoder().decode(VideoDeliveryState.self, from: saved)
+            delivery.frozenContent = nil
+            row.videoDelivery = try encoder.encode(delivery)
+        }
+        return try encoder.encode(work)
+    }
+
     @discardableResult
     private func transaction<T>(_ server: String, _ body: () throws -> T) throws -> T {
         do {
@@ -325,17 +383,30 @@ final class OutgoingStore {
     }
 
     /// A background sweep owns its own context; no model rows cross actor boundaries.
-    nonisolated static func videoOwnershipPayloads(in context: ModelContext) throws -> [(String, Data)] {
+    nonisolated static func videoOwnershipPayloads(in context: ModelContext, phoneIsLowOnSpace: Bool = false) throws -> [(String, Data)] {
         let kinds = ["attachments", "outbox"]
+        let unused = phoneIsLowOnSpace ? try sentWorkOnNoPage(in: context) : []
         return try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { kinds.contains($0.kind) }))
-            .map { ($0.kind, $0.payload) }
+            .filter { !unused.contains($0.key) }.map { ($0.kind, $0.payload) }
+    }
+    /// The conversation pages keep the IDs of the messages that they show from the server here.
+    nonisolated static let settledMessagesKind = "settled-messages"
+    /// The keys of sent work. A page still shows a sent message from this phone until it is settled.
+    nonisolated private static func sentWorkOnNoPage(in context: ModelContext) throws -> Set<String> {
+        let kind = settledMessagesKind
+        var settled: [String: Set<String>] = [:]
+        for record in try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == kind })) {
+            settled[record.server] = (try? JSONDecoder().decode([String: Double].self, from: record.payload)).map { Set($0.keys) }
+        }
+        let sent = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.state == "sent" }))
+        return Set(sent.filter { $0.kind != "message" || settled[$0.server]?.contains($0.identity) == true }.map(\.key))
     }
     nonisolated static func ownedVideoFiles(_ records: [(String, Data)]) -> Set<String>? {
         var files = Set<String>()
         for (kind, payload) in records {
             if kind == "attachments" {
                 guard let pieces = try? JSONDecoder().decode([ConversationSend.Piece].self, from: payload) else { return nil }
-                files.formUnion(pieces.compactMap { $0.localVideo?.filePath })
+                files.formUnion(pieces.compactMap { $0.savedFile?.filePath })
             } else {
                 guard let work = try? JSONDecoder().decode(PendingWork.self, from: payload) else { return nil }
                 files.formUnion(Self.videoFiles(work))
@@ -346,7 +417,7 @@ final class OutgoingStore {
     nonisolated private static func videoFiles(_ work: PendingWork) -> Set<String> {
         let pieces = (work.message?.content ?? []) + (work.decisionIntent?.attachments ?? []) + (work.decisionAttachments ?? [])
         let answers = work.askAnswer?.questions.flatMap { $0.attachments ?? [] } ?? []
-        return Set((pieces + answers).compactMap { $0.localVideo?.filePath })
+        return Set((pieces + answers).compactMap { $0.savedFile?.filePath })
     }
 
     // MARK: Drafts

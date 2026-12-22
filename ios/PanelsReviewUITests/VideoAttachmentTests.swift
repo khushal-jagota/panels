@@ -75,13 +75,8 @@ final class VideoAttachmentTests: XCTestCase {
         }
         XCTAssertEqual(sends.count, 1)
         let content = try XCTUnwrap(sends.first?["content"] as? [[String: Any]])
-        let videoPieces = content.filter { $0["piece"] as? String == "attachment_upload" }
-        XCTAssertEqual(videoPieces.count, 1)
-        XCTAssertNil(videoPieces.first?["data"])
-        let imagePieces = content.filter { $0["piece"] as? String == "image" }
-        XCTAssertEqual(imagePieces.count, 1)
-        let imageData = try XCTUnwrap(imagePieces.first?["data"] as? String)
-        XCTAssertGreaterThan(Data(base64Encoded: imageData)?.count ?? 0, 0)
+        XCTAssertEqual(content.filter { $0["piece"] as? String == "attachment_upload" }.count, 2)
+        XCTAssertTrue(content.allSatisfy { $0["data"] == nil })
         // The stub turns the accepted send into the conversation's own row; wait for that row.
         var landed: [String: Any] = [:]
         for _ in 0..<40 {

@@ -14,7 +14,7 @@ enum ConversationOwner: Codable, Hashable, Sendable {
 }
 struct ConversationSend: Codable, Sendable {
     let conversationId: String?
-    let content: [Piece]
+    var content: [Piece]
     var senderLabel = "You"
     var mode = "steer"
     var backendKey: String? = nil
@@ -30,16 +30,22 @@ struct ConversationSend: Codable, Sendable {
     struct Piece: Codable, Equatable, Sendable {
         var piece = "text"
         var text: String? = nil
+        /// The bytes of a photo or file. Only work that an older build saved has them.
         var data: String? = nil
         var mediaType: String? = nil
         var fileName: String? = nil
-        var localVideo: SavedVideo? = nil
+        var savedFile: SavedFile? = nil
         var uploadId: String? = nil
         var preparationError: String? = nil
         /// A photo's or video's shown size in pixels. The chat draws its box at this size
         /// before the stored copy loads.
         var width: Int? = nil
         var height: Int? = nil
+
+        /// `localVideo` is the name in saved drafts and messages. With another name they lose their files.
+        enum CodingKeys: String, CodingKey {
+            case piece, text, data, mediaType, fileName, savedFile = "localVideo", uploadId, preparationError, width, height
+        }
     }
 }
 extension ConversationSend {

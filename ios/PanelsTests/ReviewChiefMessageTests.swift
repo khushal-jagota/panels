@@ -64,16 +64,16 @@ import XCTest
         page.refreshAttempt()
         let first = try XCTUnwrap(page.attempt?.id)
         XCTAssertEqual(page.attempt?.state, "failed")
-        XCTAssertTrue(page.attempt?.note.lowercased().contains("photo") == true)
+        XCTAssertEqual(page.attempt?.note, "Not sent · Server returned HTTP 422.")
         XCTAssertEqual(page.note, page.attempt?.note)
         XCTAssertFalse(page.sendBlocked)
         page.composer.reloadDraft()
         XCTAssertEqual(page.composer.draft, "Keep refused words")
         XCTAssertEqual(page.composer.attachments.count, 1)
         let submitted = try XCTUnwrap(ReviewChiefProtocol.state.posts.first?["content"] as? [[String: Any]])
-        XCTAssertEqual(submitted.last?["media_type"] as? String, "image/jpeg")
-        XCTAssertEqual(submitted.last?["file_name"] as? String, "Saved.jpg")
-        XCTAssertNotEqual(submitted.last?["data"] as? String, heic.base64EncodedString())
+        XCTAssertEqual(submitted.last?["upload_id"] as? String, "upload-1")
+        XCTAssertNil(submitted.last?["data"])
+        XCTAssertEqual(ReviewChiefProtocol.state.uploads.fileNames, ["Saved.jpg"], "The photo goes out as a JPEG")
         let restored = ReviewChiefMessageModel()
         restored.restore(api: api)
         XCTAssertEqual(restored.attempt?.id, first)
@@ -225,7 +225,9 @@ import XCTest
         let server = LocalStore.server(api.baseURL), reopened = LocalStore(url: url)
         let draft = try reopened.outgoing.captureDraft(server: server, id: ReviewChiefMessageModel.chiefDraftID)
         XCTAssertEqual(draft.text?.payload, Data("Keep these words".utf8))
-        XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(draft.attachments?.payload)), [file])
+        let files = try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(draft.attachments?.payload))
+        XCTAssertEqual(files.map(\.fileName), ["note.txt"])
+        XCTAssertEqual(files.map(\.savedBytes), [Data("abc".utf8)])
         XCTAssertTrue(try reopened.outgoing.allSummaries(server: server).isEmpty)
         XCTAssertTrue(ReviewChiefProtocol.state.posts.isEmpty)
     }
@@ -285,6 +287,8 @@ private final class ReviewChiefState: @unchecked Sendable {
     private var pointers = 0
     private var pointerDelivery: (@Sendable () -> Void)?
     private var status = 200
+    private var stubUploads = StubUploads()
+    var uploads: StubUploads { lock.withLock { stubUploads } }
     var pointerSuspended: Bool { lock.withLock { pointerDelivery != nil } }
     func holdPointer(_ delivery: @escaping @Sendable () -> Void) { lock.withLock { pointerDelivery = delivery } }
     func releasePointer() {
@@ -300,9 +304,10 @@ private final class ReviewChiefState: @unchecked Sendable {
     var posts: [[String: Any]] { lock.withLock { sent } }
     var receiptPaths: [String] { lock.withLock { reads } }
     var postStatus: Int { get { lock.withLock { status } } set { lock.withLock { status = newValue } } }
-    func reset(pointer: String?) { lock.withLock { current = pointer; outcome = "uncertain"; received = nil; queued = false; sent = []; reads = []; delay = false; pointers = 0; pointerDelivery = nil; status = 200 } }
+    func reset(pointer: String?) { lock.withLock { current = pointer; outcome = "uncertain"; received = nil; queued = false; sent = []; reads = []; delay = false; pointers = 0; pointerDelivery = nil; status = 200; stubUploads = StubUploads() } }
     func response(_ request: URLRequest) throws -> Data {
         try lock.withLock {
+            if let answer = try stubUploads.answer(request) { return answer }
             let path = request.url!.path
             let value: [String: Any]
             if request.httpMethod == "POST" {
@@ -348,7 +353,7 @@ private final class ReviewChiefProtocol: URLProtocol, @unchecked Sendable {
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
     private func deliver(_ data: Data) {
-        let status = request.httpMethod == "POST" ? Self.state.postStatus : 200
+        let status = request.url?.path.hasSuffix("/send") == true ? Self.state.postStatus : 200
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)

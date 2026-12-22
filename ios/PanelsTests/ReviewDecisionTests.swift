@@ -492,8 +492,8 @@ import UniformTypeIdentifiers
         XCTAssertTrue(attached)
         let started = expectation(description: "The second file is in preparation"), release = DispatchSemaphore(value: 0)
         let late = Task {
-            await decision.noteAttachments.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
-                started.fulfill(); release.wait(); return Data("Late".utf8)
+            await decision.noteAttachments.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, copy: { _, copy in
+                started.fulfill(); release.wait(); try Data("Late".utf8).write(to: copy)
             })
         }
         await fulfillment(of: [started], timeout: 5)
@@ -544,7 +544,7 @@ import UniformTypeIdentifiers
         XCTAssertTrue(keptVideo)
         XCTAssertFalse(note.preparingPhoto)
         XCTAssertEqual(Set(note.attachments.map(\.fileName)), ["Picture.jpg", "clip.mov"])
-        for file in note.attachments.compactMap(\.localVideo) { try? FileManager.default.removeItem(at: file.fileURL) }
+        for file in note.attachments.compactMap(\.savedFile) { try? FileManager.default.removeItem(at: file.fileURL) }
     }
 
     /// Risk: one dictation leaves its finished row beside the note for a day. Read as work that
@@ -799,7 +799,8 @@ import UniformTypeIdentifiers
         let request = try XCTUnwrap(ReviewStub.state.protectedWrites.first)
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(request.httpBody))
         XCTAssertEqual(command.decision, "send_back")
-        XCTAssertEqual(command.attachments?.map(\.fileName), ["map.txt"])
+        XCTAssertEqual(command.attachments?.map(\.uploadId), ["upload-1"])
+        XCTAssertEqual(ReviewStub.state.uploads.fileNames, ["map.txt"])
     }
 
     func testRefusedDecisionBringsBackItsNoteAndAttachments() async throws {
@@ -815,7 +816,7 @@ import UniformTypeIdentifiers
         let work = try XCTUnwrap(Outbox.shared.entries("https://review.invalid").last)
         XCTAssertEqual(work.state, .failed)
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(work.protectedDecisionBody))
-        XCTAssertEqual(command.attachments?.map(\.fileName), ["notes.txt"], "The pictures and files travel in the frozen decision")
+        XCTAssertEqual(command.attachments?.map(\.uploadId), ["upload-1"], "The pictures and files travel in the frozen decision")
         // The refused card, rebuilt from the refusal alone.
         let refused = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
                                  waitingSince: proposal.createdAt, proposalID: proposal.proposalID)
@@ -1306,6 +1307,8 @@ private final class ReviewStubState: @unchecked Sendable {
     private var ticket = Data()
     private var manifest = Data()
     private var recorded: [URLRequest] = []
+    private var stubUploads = StubUploads()
+    var uploads: StubUploads { lock.withLock { stubUploads } }
     private var failing = false
     private var operationResponse: (Int, Data)?
     private var operationRequests: [URLRequest] = []
@@ -1336,7 +1339,7 @@ private final class ReviewStubState: @unchecked Sendable {
         set { lock.withLock { failing = newValue } }
     }
     func reset(ticket: Data, manifest: Data) {
-        lock.withLock { self.ticket = ticket; self.manifest = manifest; olderHome = nil; recorded = []; failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; nextTicketReadFailure = nil; ticketReadRequests = [] }
+        lock.withLock { self.ticket = ticket; self.manifest = manifest; olderHome = nil; recorded = []; stubUploads = StubUploads(); failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; nextTicketReadFailure = nil; ticketReadRequests = [] }
     }
     /// Answers as the home before review plans, which gives and takes no plan.
     private var olderHome: (ticket: Data, takesPlainApproval: Bool)?
@@ -1390,6 +1393,7 @@ private final class ReviewStubState: @unchecked Sendable {
     }
     func response(_ input: URLRequest) -> (Int, Data) {
         lock.withLock {
+            if let answer = try! stubUploads.answer(input) { return (200, answer) }
             var request = input
             if request.httpMethod == "POST" || request.httpMethod == "PATCH" {
                 if request.httpBody == nil, let stream = request.httpBodyStream {

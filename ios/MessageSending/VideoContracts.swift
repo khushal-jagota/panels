@@ -1,7 +1,7 @@
 import Foundation
 
-/// Bytes stay in the phone store. Drafts and outgoing work contain only this reference.
-struct SavedVideo: Codable, Equatable, Sendable {
+/// A photo, video or file on disk. Drafts and outgoing work contain only this reference.
+struct SavedFile: Codable, Equatable, Sendable {
     let id: String
     let fileName: String
     /// Relative to the directory that holds it: the phone store in the app, whose
@@ -12,7 +12,7 @@ struct SavedVideo: Codable, Equatable, Sendable {
     func fileURL(in directory: URL) -> URL { directory.appendingPathComponent(filePath) }
 }
 
-struct VideoUploadDestination: Codable, Equatable, Sendable {
+struct UploadDestination: Codable, Equatable, Sendable {
     let kind: String
     let id: String
     let expectedConversationId: String?
@@ -26,9 +26,9 @@ struct VideoUploadDestination: Codable, Equatable, Sendable {
     }
 }
 
-struct VideoUploadStatus: Codable, Sendable {
+struct UploadStatus: Codable, Sendable {
     let uploadId: String
-    let destination: VideoUploadDestination
+    let destination: UploadDestination
     let filename: String
     let byteCount: Int64
     let receivedBytes: Int64
@@ -36,8 +36,4 @@ struct VideoUploadStatus: Codable, Sendable {
     let mediaType: String?
     let expiresAt: Double
     let error: String?
-}
-
-enum VideoAttachmentPolicy {
-    static let maximumBytes: Int64 = 250 * 1024 * 1024
 }

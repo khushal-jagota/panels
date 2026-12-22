@@ -75,30 +75,39 @@ import SwiftData
         if let container {
             do { try OutgoingStore.backfillAskIDs(in: container) }
             catch { outgoingFailed(error) }
+            // It ends before the first page or send reads a record, and before the sweep below.
+            OutgoingStore.moveInlineFiles(in: container, root: Self.directory, beforeSave: beforeSave)
         }
         // Cleanup is optional and must never make an already-open store unavailable.
         if url == nil, let container {
             let directory = Self.directory
             videoStartupSweep = Task.detached(priority: .utility) {
-                try? Self.sweepVideoFiles(in: directory, container: container)
+                try? Self.sweepVideoFiles(in: directory, container: container, phoneIsLowOnSpace: Self.isLowOnSpace(directory))
             }
         }
     }
-    /// Imports wait for this launch-only sweep, so an in-flight new copy cannot be swept.
+    /// 1 GiB: room for four files of the largest size.
+    nonisolated static let lowSpace: Int64 = 1024 * 1024 * 1024
+    nonisolated private static func isLowOnSpace(_ directory: URL) -> Bool {
+        guard let free = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage else { return false }
+        return free < lowSpace
+    }
+    /// Each writer of a new file waits for this launch-only sweep, so the sweep cannot remove a
+    /// file that no record names yet.
     func waitForVideoStartupSweep() async { await videoStartupSweep?.value }
 
-    func sweepUnownedVideoFiles(in directory: URL) async throws {
+    func sweepUnownedVideoFiles(in directory: URL, phoneIsLowOnSpace: Bool = false) async throws {
         guard let container else { throw startupError ?? CocoaError(.fileReadUnknown) }
         try await Task.detached(priority: .utility) {
-            try Self.sweepVideoFiles(in: directory, container: container)
+            try Self.sweepVideoFiles(in: directory, container: container, phoneIsLowOnSpace: phoneIsLowOnSpace)
         }.value
     }
-    nonisolated private static func sweepVideoFiles(in directory: URL, container: ModelContainer) throws {
-        let videos = directory.appendingPathComponent("videos", isDirectory: true)
+    nonisolated private static func sweepVideoFiles(in directory: URL, container: ModelContainer, phoneIsLowOnSpace: Bool) throws {
+        let videos = FileAttachments.folder(in: directory)
         guard FileManager.default.fileExists(atPath: videos.path) else { return }
         let context = ModelContext(container)
         context.autosaveEnabled = false
-        let payloads = try OutgoingStore.videoOwnershipPayloads(in: context)
+        let payloads = try OutgoingStore.videoOwnershipPayloads(in: context, phoneIsLowOnSpace: phoneIsLowOnSpace)
         // An unreadable record may own any file. Preserve everything until it is readable.
         guard let owned = OutgoingStore.ownedVideoFiles(payloads) else { return }
         for file in try FileManager.default.contentsOfDirectory(at: videos, includingPropertiesForKeys: nil) {

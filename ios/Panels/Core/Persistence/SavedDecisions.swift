@@ -97,8 +97,9 @@ struct ReturnedDecision: Equatable, Sendable {
     /// The reason as the outbox saved it.
     let note: String
     private(set) var text: String
-    /// The home was too old for the decision. The words leave with that home.
-    var homeTooOld: Bool { text == HomeNeed.message }
+    /// The home was too old for the decision. The words leave with that home. A home too old for
+    /// a file saves the same words in the note itself, and the Ticket cannot show its update.
+    var homeTooOld: Bool { text == HomeNeed.message && note != Self.prefix + HomeNeed.message }
     /// One refusal of one decision.
     let attempt: String
     private let gaveUp: Bool
@@ -134,7 +135,7 @@ struct ReturnedDecision: Equatable, Sendable {
     /// The same words on a Ticket. Nil only when they are about a home that is updated since.
     func reason(_ settled: String?, on ticket: TicketDetail?) -> String? {
         let words = reason(settled)
-        return words == HomeNeed.message ? shown(on: ticket)?.text : words
+        return words == HomeNeed.message && homeTooOld ? shown(on: ticket)?.text : words
     }
     func title(ends: Bool) -> String { approval ? ApprovalWords(ends: ends).returned : "Not sent back" }
     private static let prefix = "Not sent · "

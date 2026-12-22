@@ -249,9 +249,9 @@ private struct ConversationMediaLoad: View {
         error = nil
         let client = store.client
         do {
-            if thumbnail == nil, cached == nil, let encoded = item.sent?.data {
+            if thumbnail == nil, cached == nil, let sent = item.sent {
                 let sentThumbnail = await Task.detached(priority: .userInitiated) {
-                    guard let data = Data(base64Encoded: encoded) else { return nil as UIImage? }
+                    guard let data = sent.photoData else { return nil as UIImage? }
                     return Self.imageThumbnail(data: data)
                 }.value
                 try Task.checkCancellation()

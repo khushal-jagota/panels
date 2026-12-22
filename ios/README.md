@@ -1338,31 +1338,37 @@ them into the decision body. An approval with pictures but no words still carrie
 the note's draft identity. An applied receipt clears them unless they changed since;
 a refusal keeps them with the note.
 
-## Video attachments
+## Photo, video and file attachments
 
 The plus button opens a menu with Photos, Camera, and Files in conversations and
 Review and Ticket notes. Photos opens the system picker for both photos and videos.
 Camera can capture either on supported devices. Files opens the system file browser.
 The conversation composer also offers Command below a divider. The pickers belong to the
 composer, not to the plus button, so a question that arrives does not close them. The phone copies the source into its
-persistent store before the picker releases it. Drafts and outgoing work keep file
-references instead of base64 video bytes.
+persistent store before the picker releases it. Drafts and outgoing work keep a
+reference to the file, never its bytes. A photo is prepared first, within 3 MiB for the photos
+of one message. The phone cleans a file name that the home refuses.
+
+A file has up to 250 MiB (`FileAttachments.maximumBytes`). The phone refuses a larger one before
+it copies it.
 
 Clips up to 250 MiB keep their original encoding. Larger clips use the system video
 export at 1080p with HEVC, or H.264 when HEVC export is unavailable. The attachment
 shows preparation progress. A failed export or an output above 250 MiB leaves an
 error on the attachment and retains the draft. Remove or replace it before Send.
 
-The outbox streams the saved file through the same upload service as the web.
+The outbox streams each saved file through the same upload service as the web. That needs
+home level 2. Below it, the attachment menu says to update the home, and text still goes out.
 A relaunch retains local files and upload checkpoints. Interrupted transfers start
 again with a fresh reservation. Once a message or decision submits, retries retain
 its identity and final upload references. Decision notes save their captured intent
 before upload, then freeze the request before submission. An applied receipt clears
-only the captured note. Finished-work expiry releases unowned local files.
+only the captured note. Finished-work expiry releases unowned local files. If the
+phone has less than 1 GiB free, a sent file that no page shows leaves at the next launch.
 
-Host coverage reuses the offline transport fixture for interrupted transfer and lost
-reply recovery. `VideoPreparationTests` covers original preservation, compression,
-and an output that still exceeds the limit. The one-off `VideoAttachmentTests` walk
+Host coverage reuses the offline transport fixture for interrupted transfer, lost
+reply recovery and the saves of older builds. `VideoPreparationTests` covers the size limit, file
+names, original preservation, compression, and an output that still exceeds the limit. The one-off `VideoAttachmentTests` walk
 uses the existing conversation fixture and `PanelsReview` scheme. It picks a photo
 and a short video from the owned Simulator library and verifies offline Send, relaunch,
 and one delivery with both attachments after reconnect. Physical camera capture
@@ -1402,16 +1408,15 @@ targets list the access group `$(AppIdentifierPrefix)com.khushaljagota.panels` a
 it in `PanelsKeychainGroup` in their Info.plist. Open the updated app once before the
 first share.
 
-Code in `ios/MessageSending/` builds into both targets: the message and video contracts,
-the requests that send a message and upload a video (`MessageTransport`), photo
-preparation, video preparation and the file piece. So a share is prepared and sent as the
-composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
-through a video upload, other files as file pieces, and a link, with any text that comes
-with it, in the message text. File pieces travel base64-encoded inside the message, which
-the server limits to 20 MiB, so one share carries at most 12 MB of files.
+Code in `ios/MessageSending/` builds into both targets: the message and upload contracts,
+the requests that send a message and upload a file (`MessageTransport`), photo
+preparation, video preparation and the upload of saved files (`FileAttachments`). So a share is
+prepared and sent as the composer's message is: photos within the 3 MiB photo budget, each
+photo, video and file streamed from disk through an upload, and a link, with any text that
+comes with it, in the message text.
 
 The extension counts compressed photo bytes before it builds the message. It maps
-small files when possible and encodes only the final photos as base64. For a resize
+small files when possible and writes only the final photos to disk. For a resize
 or rotation it draws strips of the source into one image to limit peak memory.
 It uses the same size limit and JPEG quality choices as the composer. An item that
 cannot be prepared shows a warning and stays out; the rest still send.
@@ -1426,7 +1431,8 @@ The extension keeps its own client identity and update latch, so the server list
 second iPhone client.
 
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
-and covers the Try Again rule. The one-off `ShareTargetTests` walk in `PanelsReview`
+and covers the Try Again rule. `ShareMemoryTests` in the same file proves that memory does not
+grow with the size of a file. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
 the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
 video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES

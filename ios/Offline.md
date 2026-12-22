@@ -209,8 +209,8 @@ Every message, approval, send-back, mark read, Review recording and ask answer g
 through one outbox. It saves the action first and shows it as done at once. It then
 sends it while the app is in the foreground and again by itself: without limit while
 the network is down, five times when the server answers 5xx, 408 or 429, then it
-fails. A message with a video or photo whose connection drops or times out also fails
-after five attempts ("the upload kept dropping"). An unreadable reply fails at once. Activation, a new item and a network
+fails. A message or an ask answer with a file whose connection drops or times out also fails
+after five attempts ("the upload kept dropping"). If the home has no space for the file, it fails at once. An unreadable reply fails at once. Activation, a new item and a network
 change wake it. After a failed attempt an item
 waits 5 seconds, doubling up to 30; that delay lives only in memory, so a relaunch or
 a regained network tries again at once. Outside the foreground nothing is sent,
@@ -268,8 +268,8 @@ the server directly and do not enter the outbox.
 
 ## Messages
 
-A message keeps its sender message ID, timestamp, owner, conversation and attachment
-bytes. A lost connection or a lost response sends it again with the same ID, and the
+A message keeps its sender message ID, timestamp, owner, conversation and the uploads of its
+files. A lost connection or a lost response sends it again with the same ID, and the
 server drops the repeat. This holds for a first message too: it has no conversation
 ID, the server starts the conversation once, and a server test proves that for
 Chief, Ticket and Manager. If that conversation is reset between attempts, the
@@ -283,25 +283,32 @@ The server can hold a message, for example one that names a model, until the tur
 ends. The conversation shows held messages above the composer with the server's
 reason, Steer in and removal.
 
-## Video attachments
+## Photo, video and file attachments
 
-Videos save as files beside the phone store before they enter the outbox. Their
+Photos, videos and files save as files beside the phone store before they enter the outbox. Their
 saved references are relative to that store, so a changed app-container path does
-not break a queued video. A launch sweep removes copies that no saved draft or
+not break a queued file. A launch sweep removes copies that no saved draft or
 outbox item names. Removing an attachment leaves its file until that sweep, so
 another open composer can still use it. A file that finishes its preparation joins
 the draft's saved list and each open view of that draft, so a later edit from
-either view keeps it. Until then the file is in memory only: if iOS ends the app, the
+either view keeps it. Until then no draft names the file: if iOS ends the app, the
 file is lost, and the User picks it again. Remove on a file in preparation stops its
 load, and the message can leave without it.
 
 Clips over 250 MiB receive a system 1080p export on the phone before upload.
 An export that fails or remains too large stays on the attachment with its draft.
 
-A cancelled or timed-out upload restarts from zero. If the saved video file is gone,
+A cancelled or timed-out upload restarts from zero. If the saved file is gone,
 the message fails at once without Try Again, and Edit brings back the rest of it. An upload still marked
 `transferring` after a lost response is sent again. The final message and decision
 keep their identities across these retries.
+
+Older builds saved a photo or file inside the draft or message. The first launch moves each one
+to a file, before the sweep. The file is complete on disk before one save changes the record, so
+a stop leaves the old save, and the next launch tries it again. Three kinds of saved work keep their bytes
+and go out exactly as saved, because the home can hold them already: a message that was tried with no clear reply, an
+ask answer that was tried, and a decision. If the home refuses such a message, Try Again uses
+an upload.
 
 ## Reads
 
