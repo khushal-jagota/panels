@@ -11,7 +11,7 @@ struct ReviewMessageCard: View {
     let refusal: String?
     let motion: ReviewCardMotion
     let onSkip: (CGFloat?) -> Void
-    let onResolve: (_ replyThrough: Int?, _ afterExit: (() -> Void)?) -> Void
+    let onResolve: ReviewMessageActions.Resolution
     @Environment(AppStore.self) private var store
     @State private var actions = ReviewMessageActions()
     private var live: ReviewItem { store.reviewMessageFacts(item) }
@@ -26,12 +26,12 @@ struct ReviewMessageCard: View {
                 if decision.loaded {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Message").textSelection(.enabled).panelsScaledFont(size: 13, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
-                        ForEach(decision.events) { event in
-                            if event.id != decision.events.first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
-                            ReviewMessageContent(pieces: event.payload.pieces, conversationID: item.conversationId ?? "")
-                                .accessibilityIdentifier("review.message.\(event.sequence)")
+                        ForEach(decision.messages) { message in
+                            if message.id != decision.messages.first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
+                            ReviewMessageContent(pieces: message.pieces, conversationID: item.conversationId ?? "")
+                                .accessibilityIdentifier("review.message.\(message.sequence)")
                         }
-                        if decision.events.isEmpty { Text("These messages have been read.").textSelection(.enabled).foregroundStyle(PanelsTheme.Web.tertiary) }
+                        if decision.messages.isEmpty { Text("These messages have been read.").textSelection(.enabled).foregroundStyle(PanelsTheme.Web.tertiary) }
                         if !live.addressCurrent {
                             Text("Historical conversation · read only").textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
                         }
@@ -51,17 +51,17 @@ struct ReviewMessageCard: View {
         }
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
         .onChange(of: isActive && decision.loaded ? decision.through : nil, initial: true) { _, through in
-            if let through { decision.present(through: through) }
+            if let through, through > 0 { decision.present(through: through) }
         }
         // Read again as the card is shown. A reply can only cover the run that was
         // on screen when the owner tapped Send.
         .task(id: "\(isActive):\(store.connectionSession)") {
             guard isActive else { return }
             await decision.load(item: live, api: store.client, shownAt: .now)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, decision.error == nil else { return }
             if let through = decision.acceptedReplyThrough {
                 actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
-            } else if decision.loaded, decision.events.isEmpty, decision.composer.draft.isEmpty,
+            } else if decision.loaded, decision.messages.isEmpty, decision.composer.draft.isEmpty,
                       decision.composer.attachments.isEmpty, decision.attempt?.state != .failed {
                 actions.finish(onResolve: onResolve)
             }
@@ -82,24 +82,17 @@ extension AppStore {
     }
 }
 
-/// One screen's reply and Mark read on a message card. The card and an artifact opened from
-/// it each own one on the card's shared ReviewMessageDecision, so a covered card never
-/// finishes for the screen on top.
-@MainActor @Observable final class ReviewMessageActions {
-    var capturing = false
-    private(set) var finished = false
-    func locks(_ decision: ReviewMessageDecision) -> Bool { decision.busy || capturing || finished }
-
-    func markRead(_ decision: ReviewMessageDecision, onResolve: @escaping (Int?, (() -> Void)?) -> Void) {
+extension ReviewMessageActions {
+    func markReadWithFeedback(_ decision: ReviewMessageDecision, onResolve: @escaping Resolution) {
         Haptics.play(.press); Haptics.prepare(.success)
         let shown = decision.error
-        Task {
-            if await decision.markRead() { Haptics.play(.success); finish(onResolve: onResolve) }
+        markRead(decision, onResolve: onResolve) { saved in
+            if saved { Haptics.play(.success) }
             else { Haptics.playError(shown: shown, now: decision.error) }
         }
     }
     func send(_ decision: ReviewMessageDecision, destinationIsCurrent: @escaping () -> Bool,
-              onResolve: @escaping (Int?, (() -> Void)?) -> Void) {
+              onResolve: @escaping ReviewMessageActions.Resolution) {
         guard !finished else { return }
         decision.send(destinationIsCurrent: destinationIsCurrent) { through in
             self.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
@@ -107,15 +100,10 @@ extension AppStore {
     }
     /// A reply is saved. `clearDraft` runs once the exit completes, so the composer keeps
     /// its geometry until then.
-    func finishReply(through: Int, onResolve: (Int?, (() -> Void)?) -> Void, clearDraft: @escaping () -> Void) {
+    func finishReply(through: Int, onResolve: ReviewMessageActions.Resolution, clearDraft: @escaping () -> Void) {
         guard !finished else { return }
         Haptics.play(.success)
-        finish(onResolve: onResolve, replyThrough: through, afterExit: clearDraft)
-    }
-    func finish(onResolve: (Int?, (() -> Void)?) -> Void, replyThrough: Int? = nil, afterExit: (() -> Void)? = nil) {
-        guard !finished else { return }
-        finished = true
-        onResolve(replyThrough, afterExit)
+        finish(onResolve: onResolve, coverage: .reply(through: through), afterExit: clearDraft)
     }
 }
 
@@ -130,7 +118,7 @@ struct ReviewMessageDock: View {
     /// Off where the run on screen is one that no screen showed.
     var markReadAllowed = true
     let onSkip: () -> Void
-    let onResolve: (Int?, (() -> Void)?) -> Void
+    let onResolve: ReviewMessageActions.Resolution
     @Environment(AppStore.self) private var store
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
@@ -146,11 +134,11 @@ struct ReviewMessageDock: View {
                                          }, onResolve: onResolve)
                                      }, replySendError: decision.sendError, statusNote: attempt?.state == .failed ? attempt?.note : nil,
                                      retryReply: attempt?.state == .failed, onCaptureChanged: { actions.capturing = $0 })
-                    .disabled(!decision.loaded || decision.events.isEmpty || decision.busy || actions.finished
+                    .disabled(!decision.loaded || decision.messages.isEmpty || decision.busy || actions.finished
                               || decision.accepted)
                 ReviewButtonRow {
                     skipButton
-                    Button("Mark read") { actions.markRead(decision, onResolve: onResolve) }
+                    Button("Mark read") { actions.markReadWithFeedback(decision, onResolve: onResolve) }
                         .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.markRead")
                         .disabled(!markReadAllowed || decision.markReadThrough == 0 || decision.busy || actions.capturing || actions.finished)
                 }
@@ -179,7 +167,7 @@ struct ReviewMessageDock: View {
 }
 
 private struct ReviewMessageContent: View {
-    let pieces: [ReviewMessageEvent.Piece]
+    let pieces: [ReviewUnreadMessage.Piece]
     let conversationID: String
     @Environment(AppStore.self) private var store
     var body: some View {
@@ -198,7 +186,7 @@ private struct ReviewMessageContent: View {
 private struct ReviewAttachment: View {
     let conversationID: String
     let id: String
-    let piece: ReviewMessageEvent.Piece
+    let piece: ReviewUnreadMessage.Piece
     @Environment(AppStore.self) private var store
     @State private var showing = false
     @State private var retry = 0

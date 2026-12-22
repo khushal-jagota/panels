@@ -40,6 +40,43 @@ final class ReviewQueueTests: XCTestCase {
         queue.reconcile(live, refusals: refusals, moved: { moved[$0.id] }, freshSession: fresh, holding: holding)
     }
 
+    func testMarkReadHidesOldQueueThroughRepeatedOfflineReads() {
+        var queue = ReviewQueue()
+        var card = chiefMessage
+        card.latestOwnerMessageSequence = 67
+        queue.startPass(.new, in: [card])
+        reconcile(&queue, [card])
+        queue.resolve(card, coverage: .markRead(through: 66))
+        queue.finishExit(card)
+        for _ in 0..<2 {
+            reconcile(&queue, [card])
+            XCTAssertTrue(queue.cards([card], refusals: []).isEmpty)
+        }
+        let refusal = ReviewRefusal(item: card, note: "Refused", refusalID: "refused")
+        reconcile(&queue, [card], refusals: [refusal])
+        XCTAssertEqual(queue.cards([card], refusals: [refusal]), [card])
+    }
+
+    func testMarkReadReleasesSameSecondMessageWhenQueueCatchesUp() {
+        var queue = ReviewQueue()
+        var card = chiefMessage
+        card.latestOwnerMessageSequence = 66
+        queue.startPass(.new, in: [card])
+        reconcile(&queue, [card])
+        queue.resolve(card, coverage: .markRead(through: 66))
+        queue.finishExit(card)
+        // Saved work hides the completed run before the server receives the mark.
+        queue.reconcile([], refusals: [], moved: { _ in nil }, freshSession: nil, window: [card])
+        card.latestOwnerMessageSequence = 67
+        card.ownerReadThroughSequence = 65
+        reconcile(&queue, [card])
+        XCTAssertTrue(queue.cards([card], refusals: []).isEmpty)
+        card.ownerReadThroughSequence = 66
+        XCTAssertEqual(card.id, chiefMessage.id)
+        reconcile(&queue, [card])
+        XCTAssertEqual(queue.cards([card], refusals: []), [card])
+    }
+
     /// Risk: a card read or handled elsewhere stays on screen, as the held-card rule let it.
     /// The shown card is always in the latest window; only its own exit holds it.
     func testShownCardFollowsTheLatestWindow() {

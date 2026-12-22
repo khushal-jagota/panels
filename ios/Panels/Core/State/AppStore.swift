@@ -48,6 +48,8 @@ import SwiftUI
         serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) || homeCompatibility.requiresUpdate ||
             updateActions.cover(updateStatus, connected: updateConnected) != nil
     }
+    // Review sessions end on a server switch. A skip send can outlive its session.
+    @ObservationIgnored var reviewSkipStores: [String: ReviewSkipStore] = [:]
     var client: APIClient { APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, live: live, homeCompatibility: homeCompatibility) }
     /// Workspace rows from the last view that carried the rail windows. A scope
     /// without them, such as Review alone, keeps the last coherent Workspace.
