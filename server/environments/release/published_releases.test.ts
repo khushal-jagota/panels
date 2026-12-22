@@ -2,9 +2,10 @@
  * No other test compares the four parts that choose a release. The installer script and the Mac
  * app read the same cases in their own tests.
  */
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import { GitHubReleaseServerPackages } from '../../server_move/packages/github_releases.ts';
 import { GitHubUpdateProvider } from '../updates/provider.ts';
@@ -12,7 +13,6 @@ import { LINUX_HOME, MAC_HOME } from './contracts.ts';
 import { find_trusted_publication } from './published_releases.ts';
 import { RELEASE_REPOSITORY, UntrustedRelease } from './source.ts';
 import { fictional_release, release_cases } from './testing/published_releases.ts';
-import type { ReleaseTarget } from './testing/published_releases.ts';
 
 const TARGETS = {
   linux_home: { system: 'linux', role: 'home' },
@@ -29,11 +29,7 @@ const answer = (choice: Promise<{ artifact_id: number } | null>) =>
     },
   );
 
-test.each(release_cases)('the server answers the shared case: $name', async (item) => {
-  const read = {
-    read_page: async (page: number) => item.read_page(page),
-    read_proof: async (id: number) => item.read_proof(id),
-  };
+async function server_answers(item: (typeof release_cases)[number]) {
   const found: Record<string, unknown> = {};
   for (const [name, target] of Object.entries(TARGETS))
     found[name] = await answer(
@@ -41,14 +37,15 @@ test.each(release_cases)('the server answers the shared case: $name', async (ite
         repository: RELEASE_REPOSITORY,
         package: target,
         revision: item.revision,
-        ...read,
+        read_page: async (page) => item.read_page(page),
+        read_proof: async (id) => item.read_proof(id),
       }),
     );
-  expect(found).toEqual(item.answers);
-
-  if (item.revision !== undefined) return;
+  return found;
+}
+async function updater_answers(item: (typeof release_cases)[number]) {
   const api = 'https://api.github.com/repositories/1308911820/';
-  const fetcher = vi.fn<typeof fetch>(async (input) => {
+  const fetcher: typeof fetch = async (input) => {
     const url = new URL(String(input));
     expect(url.href.startsWith(api)).toBe(true);
     return Response.json(
@@ -56,13 +53,28 @@ test.each(release_cases)('the server answers the shared case: $name', async (ite
         ? item.read_page(Number(url.searchParams.get('page')))
         : item.read_proof(Number(url.pathname.split('/').at(-1))),
     );
-  });
+  };
+  const found: Record<string, unknown> = {};
   for (const target of [LINUX_HOME, MAC_HOME]) {
     const updater = new GitHubUpdateProvider(RELEASE_REPOSITORY, null, { target, fetch: fetcher });
-    expect(await answer(updater.available())).toBe(
-      item.answers[`${target.system}_home` as ReleaseTarget],
-    );
+    found[`${target.system}_home`] = await answer(updater.available());
   }
+  return found;
+}
+
+test('the server and its updater give the answer of each shared case', async () => {
+  const wrong: unknown[] = [];
+  for (const item of release_cases) {
+    const { linux_home, darwin_home } = item.answers;
+    const server = await server_answers(item);
+    if (!isDeepStrictEqual(server, item.answers)) wrong.push([item.name, 'server', server]);
+    if (item.revision !== undefined) continue;
+    const updater = await updater_answers(item);
+    if (!isDeepStrictEqual(updater, { linux_home, darwin_home }))
+      wrong.push([item.name, 'updater', updater]);
+  }
+  expect(release_cases.length).toBeGreaterThan(0);
+  expect(wrong).toEqual([]);
 });
 
 test('a redirect to HTTP is refused, and one to another host gets no token', async () => {
