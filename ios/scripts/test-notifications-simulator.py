@@ -63,6 +63,12 @@ def main():
         fail_preference=False,
         dropped_reply_id=None,
         hide_receipts=False,
+        # Fictional apps on the Devices list. The phone under test is added as This iPhone.
+        devices=[
+            dict(kind="desktop", device_id="fern-mac", name="Fern's Mac", added_at=1779706800,
+                 last_used_at=1783162800, this_device=False),
+        ],
+        removed_devices=[],
     )
     chief = dict(
         employee_id="chief",
@@ -298,12 +304,33 @@ def main():
                     )
                 elif path == "/api/native-push/device-registration":
                     value = {}
+                elif path == "/api/devices":
+                    phone = json.loads(self.headers.get("X-Panels-Client") or "{}")
+                    value = dict(
+                        home=dict(name="Studio Mac mini", icon="desktop"),
+                        devices=[
+                            dict(kind="ios", device_id=phone.get("device_id", "phone"), name=phone.get("name"),
+                                 added_at=1783162800, last_used_at=1783162800, this_device=True),
+                            *state["devices"],
+                        ],
+                    )
                 else:
                     self.respond(
                         dict(error=dict(message="Unexpected local fixture route " + path)), 404
                     )
                     return
                 self.respond(value)
+
+        def do_DELETE(self):
+            parts = urlparse(self.path).path.split("/")
+            if len(parts) != 5 or parts[1:3] != ["api", "devices"]:
+                self.respond({}, 404)
+                return
+            with lock:
+                state["devices"] = [d for d in state["devices"] if [d["kind"], d["device_id"]] != parts[3:]]
+                state["removed_devices"].append("/".join(parts[3:]))
+                record()
+            self.respond(dict(removed=True))
 
         def do_PUT(self):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")

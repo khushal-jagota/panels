@@ -39,7 +39,11 @@ import Observation
         self.client = client
         self.saved = saved
         self.finish = finish
-        guard let client else { return }
+        guard let client else {
+            // No home address: the app was never set up, or the home removed this iPhone.
+            for key in saved.dictionaryRepresentation().keys where key.hasPrefix(Self.managersPrefix) { saved.removeObject(forKey: key) }
+            return
+        }
         if let suggestion, suggestion != ShareSuggestion.identifier(home: client.baseURL, owner: .chief) {
             // A cached row cannot establish that a suggested Manager is still active.
             destination = .choose
@@ -184,7 +188,8 @@ import Observation
         frozenBody = nil
     }
 
-    private static func managersKey(_ home: URL) -> String { "panels.share.managers." + home.absoluteString }
+    private static let managersPrefix = "panels.share.managers."
+    private static func managersKey(_ home: URL) -> String { managersPrefix + home.absoluteString }
     private static func savedManagers(_ home: URL, in saved: UserDefaults) -> [ShareManager] {
         saved.data(forKey: managersKey(home)).flatMap { try? JSONDecoder().decode([ShareManager].self, from: $0) } ?? []
     }
