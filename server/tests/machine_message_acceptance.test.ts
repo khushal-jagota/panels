@@ -365,9 +365,13 @@ test('an owner message to an absent machine is accepted, shown waiting, and deli
         sender_label: 'You',
         mode: 'queue',
         sender_message_id: message_id,
+        proposal_stage: { worker_type: 'coding', stage: 'needs_implementation' },
       }),
     }),
   ).toEqual({ conversation_id: chief_conversation, fate: 'accepted', message_id });
+  // The proposal editor sends through this route too, so its message also waits for The Boss.
+  const asked = async () => (await http('/api/worker-types/coding/proposal-messages')).messages[0];
+  expect(await asked()).toMatchObject({ message_id, words: '[CASE:plain]', state: 'waiting' });
   expect(await outcome()).toMatchObject({ outcome: 'pending' });
   const waiting = await http(`/api/conversation/conversations/${chief_conversation}`);
   expect(waiting.machine_waiting_reason).toBe(`Waiting for ${mac}`);
@@ -377,6 +381,13 @@ test('an owner message to an absent machine is accepted, shown waiting, and deli
   await until(calls, (value) => value.prompts === 1);
   await until(outcome, (value) => value?.outcome === 'delivered');
   expect(events_for(chief_conversation, message_id)).toEqual([{ kind: 'prompt', mode: 'queue' }]);
+  const prompt = server!.context.database.read((sql) =>
+    sql.get<{ payload: string }>(
+      "SELECT payload FROM conversation_events WHERE kind='prompt' AND json_extract(payload,'$.sender_message_id')=?",
+      [message_id],
+    ),
+  )!.payload;
+  expect(prompt).toContain(`Answer with: panels structure answer ${message_id}`);
   expect(
     (await http(`/api/conversation/conversations/${chief_conversation}`)).machine_waiting_reason,
   ).toBeNull();

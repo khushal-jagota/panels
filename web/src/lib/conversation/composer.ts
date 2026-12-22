@@ -91,14 +91,6 @@ export function modelDisplayName(
   return model_name(value, match?.resolved_display_name ?? match?.display_name);
 }
 
-export function modelDetail(
-  models: readonly { model_id: string; detail?: string | null }[],
-  value: string | null
-): string | null {
-  if (value === null) return null;
-  return models.find((model) => model.model_id === value)?.detail ?? null;
-}
-
 export function preselectedValue(
   currentValue: string | null,
   whatItWouldStartOn: string | null | undefined
@@ -164,21 +156,6 @@ export function askChoiceForDigit(
 
 export type ConversationSendOutcome = "accepted" | "refused" | "uncertain";
 
-export function conversationSendOutcomeOfFate(fate: PromptDeliveryFate): ConversationSendOutcome {
-  switch (fate.fate) {
-    case "accepted":
-    case "started":
-    case "queued":
-    case "injected":
-      return "accepted";
-    case "refused":
-    case "suppressed":
-      return "refused";
-    case "uncertain":
-      return "uncertain";
-  }
-}
-
 export function fateSentence(fate: PromptDeliveryFate): string | null {
   switch (fate.fate) {
     case "accepted":
@@ -194,20 +171,6 @@ export function fateSentence(fate: PromptDeliveryFate): string | null {
       return "delivery uncertain · do not resend";
     case "suppressed":
       return `not sent · ${fate.reason}`;
-  }
-}
-
-export function recordedMessageFateSentence(
-  events: readonly ConversationEvent[], messageId: string | null, fallback: string | null
-): string | null {
-  const outcome = messageId === null ? undefined : latestMessageOutcomes(events).get(messageId);
-  switch (outcome?.kind) {
-    case "prompt":
-    case "prompt_discarded": return null;
-    case "prompt_delivery_refused":
-      return messageNotDelivered(refusalSentence(outcome.payload.refusal_reason));
-    case "prompt_delivery_uncertain": return "delivery uncertain · do not resend";
-    default: return fallback;
   }
 }
 

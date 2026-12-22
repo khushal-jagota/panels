@@ -18,7 +18,7 @@ async function request(
   init: RequestInit = {},
   max_bytes = ANSWER_MAX_BYTES,
 ): Promise<unknown> {
-  if (!base) throw unavailable('This Panels has no list of packages.');
+  if (!base) throw unavailable('This Regular Staff installation has no list of packages.');
   let response: Response;
   let text: string | null;
   try {

@@ -8,6 +8,8 @@ export function darwin_control_socket_path(path: string, runtime_directory: stri
   const digest = createHash('sha256').update(path).digest('hex').slice(0, 24);
   const short = join(runtime_directory, `s-${digest}.sock`);
   if (Buffer.byteLength(short) >= 104)
-    throw new ServerLifecycleError('Panels runtime folder is too long for macOS Unix sockets');
+    throw new ServerLifecycleError(
+      'Regular Staff runtime folder is too long for macOS Unix sockets',
+    );
   return short;
 }

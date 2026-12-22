@@ -43,14 +43,14 @@ import type { MessageAdmission, MessageDeliveryResult } from './contracts.ts';
 export function sender_label(ctx: RequestContext, detail?: ReadSql): string {
   const sender = ctx.principal;
   if (sender.kind === 'owner') return 'owner';
-  if (sender.kind === 'chief') return 'Chief';
+  if (sender.kind === 'chief') return 'The Boss';
   if (sender.kind === 'unidentified') return 'External sender';
   if (sender.kind === 'ticket') {
     if (!detail) return `Ticket ${sender.id}`;
     const ticket = read_ticket(detail, sender.id);
     const under =
       ticket.manager_kind === 'chief'
-        ? 'Chief'
+        ? 'The Boss'
         : `Manager "${ticket.manager_title}" (manager ${ticket.manager_id})`;
     return `Worker on "${ticket.title}" (ticket ${sender.id}), under ${under}`;
   }
@@ -128,7 +128,7 @@ export function send_message(
   ctx: RequestContext,
   recipient: Principal,
   message: string | ConversationMessageContent,
-  mode: PromptDeliveryMode = 'queue',
+  mode: PromptDeliveryMode | undefined = undefined,
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   return own_recipient_delivery(conversations, () =>
@@ -142,7 +142,7 @@ async function send_message_owned(
   ctx: RequestContext,
   recipient: Principal,
   message: string | ConversationMessageContent,
-  mode: PromptDeliveryMode = 'queue',
+  mode: PromptDeliveryMode | undefined = undefined,
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   const caller = ctx.principal;
@@ -157,7 +157,7 @@ async function send_message_owned(
   if (recipient.kind !== 'owner')
     database.read((sql) => require_recipient_available(sql, recipient));
   const label = system_message
-    ? 'Panels'
+    ? 'Regular Staff'
     : recipient.kind === 'owner'
       ? sender_label(ctx)
       : database.read((sql) => sender_label(ctx, sql));

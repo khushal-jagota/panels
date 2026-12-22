@@ -1,3 +1,4 @@
+import { conversations_with_queues } from '../message_delivery/data/messages.ts';
 import type { WorkspaceStates } from './contracts.ts';
 import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import { report_move_setup } from '../work_moves/operations.ts';
@@ -15,7 +16,6 @@ import { ConversationMessageFiles } from '../conversation/record/message_files.t
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendEventValue } from '../conversation/backends/contracts.ts';
 import { retained_open_runs } from '../conversation/runtime/remote.ts';
-import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
 import { agent_machine_id, conversation_machine_id } from '../machines/conversation_machine.ts';
@@ -48,7 +48,7 @@ import { FileStaging, HomeFiles } from './home_files.ts';
 import { HomeCatalogRelay } from './catalog_relay.ts';
 import { HomeBackendControlRelay } from './backend_control_relay.ts';
 import { observe_promise } from '../core/promise_observer.ts';
-import { as_object, decode_event_arguments } from './protocol.ts';
+import { as_object } from './protocol.ts';
 import {
   busy_workspace_tickets,
   can_clean_workspace,
@@ -66,15 +66,8 @@ import {
   COMMAND_OUTCOME_SERVER_LIMIT_SECONDS,
   MAX_COMMAND_OUTCOMES_PER_REPORT,
   LIVE_READ_SERVER_LIMIT_SECONDS,
-  LIVE_EVENT_SERVER_LIMIT_SECONDS,
-  MAX_LIVE_EVENTS_PER_BATCH,
 } from './configuration.ts';
 
-const LIVE_METHODS = new Set([
-  'agent_message_delta',
-  'model_thinking_happened',
-  'tool_call_progress',
-]);
 export interface HomeExecutorOptions {
   readonly db_path: string;
   readonly changes: ChangeSignal;
@@ -181,12 +174,9 @@ export class HomeExecutor {
   /** Messages accepted while this machine was away wait in order. Its return delivers them. */
   private deliver_held_messages(conversations: SqliteProcessConversationSystem): void {
     const conversation_ids = this.database.read((sql) =>
-      sql
-        .all<{ conversation_id: string }>(
-          'SELECT DISTINCT conversation_id FROM conversation_held_prompts',
-        )
-        .map((row) => row.conversation_id)
-        .filter((id) => conversation_machine_id(sql, id) === this.machine_id),
+      conversations_with_queues(sql).filter(
+        (id) => conversation_machine_id(sql, id) === this.machine_id,
+      ),
     );
     for (const conversation_id of conversation_ids) {
       const state = conversations.conversation_state(conversation_id);
@@ -512,9 +502,6 @@ export class HomeExecutor {
     );
     return owned !== undefined;
   }
-  refuse_old_websocket(): Promise<void> {
-    return this.owned_work(() => this.presence.refuse_old_websocket());
-  }
   async poll(
     identity: ExecutorIdentity,
     after: WireValue<'WaitingConversation'>['oldest_sequence'],
@@ -554,19 +541,6 @@ export class HomeExecutor {
     );
     if (reply.receipts.length) this.presence.note_conversation_activity(conversation_id);
     return reply;
-  }
-  upload(
-    identity: ExecutorIdentity,
-    sha256: string,
-    upload: WireValue<'FileUploadRequest'>,
-    content_length: WireValue<'FileManifest'>['byte_count'] | null,
-    chunks: UploadSource,
-  ): Promise<void> {
-    return this.owned_work(
-      () => this.files.upload(identity, sha256, upload, content_length, chunks),
-      undefined,
-      true,
-    );
   }
   private ticket_file_authority(
     identity: ExecutorIdentity,
@@ -820,6 +794,7 @@ export class HomeExecutor {
     read: WireValue<'LiveReadRequest'>,
   ): Promise<WireValue<'JsonObject'>> {
     this.require_agent_request(identity, read.child);
+    // Machine code updates after the home. Until then it still asks this before each command.
     if (read.path === '/api/executor/capabilities') {
       return { ticket_send_back: true, cli_request: true };
     }
@@ -862,46 +837,6 @@ export class HomeExecutor {
       throw new PlannerError('retry_later', 'the read took too long');
     }
     return agent_response_json(answer.value.statusCode, answer.value.body, answer.value.headers);
-  }
-  async live(
-    identity: ExecutorIdentity,
-    conversation_id: string,
-    batch: WireValue<'LiveEventBatch'>,
-  ): Promise<void> {
-    this.admit();
-    if (
-      batch.events.length > MAX_LIVE_EVENTS_PER_BATCH ||
-      batch.events.some((event) => !LIVE_METHODS.has(event.method))
-    )
-      throw new PlannerError('validation', 'a live batch carries only live events');
-    let expired = false;
-    const report = async () => {
-      for (const event of batch.events) {
-        if (expired || this.closed) return;
-        if (
-          event.child.executor_incarnation !== identity.executor_incarnation ||
-          event.child.conversation_id !== conversation_id
-        )
-          continue;
-        const child = this.runs.children.get(event.child.child_id);
-        if (
-          !child ||
-          child.reference.executor_incarnation !== event.child.executor_incarnation ||
-          child.reference.conversation_id !== event.child.conversation_id ||
-          child.event_sink === null
-        )
-          continue;
-        const turn = event.turn === null ? null : admit_remote_turn(event.turn);
-        await child.event_sink.report(turn, decode_event_arguments(event) as never);
-      }
-    };
-    const task = this.owned_work(report);
-    const answer = await observe_promise(task, LIVE_EVENT_SERVER_LIMIT_SECONDS * 1000);
-    if (!answer.completed) {
-      expired = true;
-      return;
-    }
-    if (batch.events.length) this.presence.note_conversation_activity(conversation_id);
   }
   stop(options: StopOptions): Promise<void> {
     if (this.actual_stop === null) {

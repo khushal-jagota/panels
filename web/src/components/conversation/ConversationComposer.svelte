@@ -479,7 +479,7 @@
     askWaiting
   });
   let runControlsView = $derived(resolveComposerRunControls(runControlsInput));
-  let shownPlaceholder = $derived(composerPlaceholderFor({ askWaiting, mode: runControlsView.deliveryMode, running, base: placeholder }));
+  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting));
   $effect(() => {
     const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));

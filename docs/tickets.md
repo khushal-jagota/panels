@@ -6,7 +6,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 
 ## What a Ticket is made of
 
-- **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow. Both can include review questions.
+- **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow. Both can include review questions. The stages that the Ticket has not reached [can change](#change-the-stages-ahead).
 - **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the intake: the original ask, its boundaries, and advice that should stay readable beside the later stages.
 - **A Reviewer for each unfinished stage.** None accepts the proposal automatically. The User or the direct supervisor can review it.
 - **An assignment** to Chief or one ordinary Manager. This is who the work sits under.
@@ -59,6 +59,14 @@ The web draws the parts as a card in Review and on the Ticket page. Each kind of
 
 Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
+## Change the stages ahead
+
+The User asks a Manager or The Boss for a new stage, or to drop one. They add and remove stages with `ticket edit`, on that Ticket only. Finished stages, the current stage and Done stay as they are. A new stage can be anything that a stage of a new Ticket can be. A stage that is removed and added again in one edit moves or changes, and keeps the settings that the edit does not name. The Ticket page shows the stages as they are now.
+
+The direct supervisor reviews a new stage, unless the edit names someone else. The review of a removed stage moves to the next stage. It goes to the current stage if no other is left. A review by the User replaces another Reviewer there.
+
+The Worker cannot change its own stages. Its guide sends such a request to its supervisor. It hears of a change [with the next message](worker-steps.md#when-the-stages-change).
+
 ## The core door
 
 Every change to a Ticket goes through `apply()` in one SQLite transaction: create, propose, decide, edit, backlog, block, move, restart, the step and recovery outcomes, the Worker setup that a machine reports, and the startup integrity audit. The writers behind it live in `server/tickets/data/`. A test refuses any other production file that writes a Ticket table or imports a write function. Records of other systems keyed by a Ticket, its workspace and artifact links, are the named exceptions. A proposal body passes the sync checks inside `apply(propose)`; a failed check files nothing and tells the Worker why.
@@ -72,6 +80,10 @@ The assignment identifies the Manager or The Boss responsible for the Ticket. Th
 Only a pending proposal requests review. The User sees it in [Review](review.md). The Manager or The Boss receives a request in the conversation. A transfer keeps the proposal and changes its revision. A row edit cannot skip a pending proposal. After reassignment the User takes each ineligible review unless the move specifies a replacement. See [Who may act](authority.md).
 
 ## How status is read
+
+The server puts Errored after all groups waiting on the User, then Needs Manager review, Staff owned, Empty, Blocked, Backlogged and Done. The CLI sorts before it divides the list into pages. Lists default to 30 rows.
+
+Saved approvals and sender labels keep their original values. Screens and search show User and The Boss. Completion and failed delivery notices quote up to 160 characters, including the final ellipsis.
 
 The server derives status from the open Step Attempt, proposals and blockers. A proposal with no open blocker takes precedence over an error. When a blocker clears, the proposal returns to Review, the sidebar and notifications.
 
@@ -148,7 +160,7 @@ The Workspace rail and each Manager page list Tickets by the attention they need
 
 - `server/tickets/core/apply.ts`: the door. `server/tickets/core/decide.ts`: the decide command.
 - `server/tickets/data/`: the writers behind the door, and the Ticket reads.
-- `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `review_plan.ts` holds the stage choices and `review.ts` checks the shortcut, `decisions.ts` holds the resolver, `blockers.ts` the blocker rules, `proposal_checks.ts` the sync checks for free text, `workflow.ts` what makes a workflow valid, and `turns.ts` the turn rules.
+- `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `stage_changes.ts` adds and removes stages, `review_plan.ts` holds the stage choices and `review.ts` checks the shortcut, `decisions.ts` holds the resolver, `blockers.ts` the blocker rules, `proposal_checks.ts` the sync checks for free text, `workflow.ts` what makes a workflow valid, and `turns.ts` the turn rules.
 - `server/tickets/logic/proposal_parts/`: the text format, the checks and the plain text of a proposal in parts. `server/tickets/data/filed_texts.ts` keeps them, and `server/tickets/proposal_files.ts` keeps the files. `web/src/components/proposalCard/` draws the card, and its sealed frame is in `web/src/lib/proposalCard/frame.ts`.
 - `web/src/routes/TicketRoute.svelte` and `web/src/components/WorkerProposalCard.svelte`: the Ticket page and its gate.
 

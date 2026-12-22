@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { PlannerError } from './contracts.ts';
 import { copy_environment } from './environment.ts';
+import { current_release_repository } from '../environments/release/source.ts';
+import { settings_to_move, VOICE_KEY_FILE, type SettingsToMove } from './moved_settings.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 export { executor_client_settings } from './environment.ts';
 export const HOST = '127.0.0.1';
-export const DB_BUSY_TIMEOUT_MS = 5000;
 export { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 export const MAX_CONVERSATION_SEND_REQUEST_BYTES = 20 * 1024 * 1024;
 /** Only these explicit host inputs cross the installed application launcher boundary. */
@@ -85,6 +86,8 @@ export interface Config {
   voice_transcription_base_url: string;
   voice_transcription_model: string;
   voice_transcription_api_key: string | null;
+  /** What a server move takes along. */
+  moved_settings: SettingsToMove;
   test_mode: boolean;
   fake_now: string | null;
   executor_id: string | null;
@@ -135,8 +138,8 @@ export function update_repository_configuration(
   environment: Readonly<NodeJS.ProcessEnv>,
   server_root?: string,
 ): { readonly repository: string; readonly token_file: string | null } | null {
-  const repository = environment.PLAN_UPDATE_REPOSITORY;
-  if (!repository) return null;
+  if (!environment.PLAN_UPDATE_REPOSITORY) return null;
+  const repository = current_release_repository(environment.PLAN_UPDATE_REPOSITORY);
   const default_file = server_root ? resolve(server_root, 'secrets/update-token') : null;
   const setting = environment.PLAN_UPDATE_TOKEN_FILE ?? default_file;
   const token_file = setting && server_root ? resolve(server_root, setting) : setting || null;
@@ -233,6 +236,11 @@ export function installer_unit_environment(env: Readonly<NodeJS.ProcessEnv>): {
 /** Application evidence selects its root through the environment. */
 export function applicationRootFromEnvironment(env: NodeJS.ProcessEnv = process.env): string {
   return env.PLAN_APP_ROOT ?? fileURLToPath(new URL('../../', import.meta.url));
+}
+/** A server move brings the key as this private file, because the new service has no such variable. */
+function saved_voice_key(state_root: string): string | null {
+  const path = join(state_root, VOICE_KEY_FILE);
+  return existsSync(path) ? readFileSync(path, 'utf8').trim() || null : null;
 }
 export function loadConfig(
   path: string | undefined = undefined,
@@ -365,7 +373,8 @@ export function loadConfig(
       `measure_source_timeout_seconds must be greater than zero: ${timeout}`,
     );
   return {
-    apns: load_apns_config(env, state_root),
+    apns: load_apns_config(env, state_root, values),
+    moved_settings: settings_to_move(env, values),
     db_path,
     automatic_tickets_created_after,
     port: integer('port', 'PLAN_PORT', 8767),
@@ -415,7 +424,7 @@ export function loadConfig(
       'PLAN_VOICE_TRANSCRIPTION_MODEL',
       'whisper-large-v3-turbo',
     ),
-    voice_transcription_api_key: env.PLAN_GROQ_API_KEY || null,
+    voice_transcription_api_key: env.PLAN_GROQ_API_KEY || saved_voice_key(state_root),
     test_mode,
     fake_now: test_mode ? env.PLAN_FAKE_NOW || null : null,
     executor_id,

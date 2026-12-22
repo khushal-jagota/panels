@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
@@ -91,7 +92,7 @@
     finally { creating = false; }
   }
   async function copy(label: string, text: string) {
-    await navigator.clipboard.writeText(text);
+    if (!await copyToClipboard(text)) return;
     copied = label;
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, COPIED_MARK_MS);
@@ -189,6 +190,13 @@
                 <div class="machine-move" class:machine-move--failed={move.phase === "failed"} role="status"
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
               {/if}
+              {#if machine.server_address_command}
+                <details class="machine-address">
+                  <summary>Does Regular Staff have a new address?</summary>
+                  <p>Then {machine.name} needs it too. Run this line there, in the account that runs Regular Staff:</p>
+                  <pre class="settings-code">{machine.server_address_command}<Button variant="ghost" onclick={() => copy(machine.machine_id, machine.server_address_command!)} aria-label="Copy address command">{copied === machine.machine_id ? "Copied" : "Copy"}</Button></pre>
+                </details>
+              {/if}
               {#if !machine.is_home || health?.cleanup_uncertainties?.length}<MachineStatus machineId={machine.machine_id} {health} problemsOnly />{/if}
             {/if}
           {/snippet}
@@ -244,6 +252,9 @@
   .machine-mark { display:flex; color:var(--machine-color); }
   .machine-away { color:var(--accent-attention); }
   .machine-move { font-size:var(--type-row); color:var(--tone-secondary); overflow-wrap:anywhere; }
+  .machine-address { font-size:var(--type-small); color:var(--tone-secondary); }
+  .machine-address summary { cursor:pointer; }
+  .machine-address p { margin:var(--space-2) 0; }
   .machine-move--failed, .machine-error { color:var(--accent-error); }
   .machine-error { font-size:var(--type-small); line-height:1.45; }
   .machine-edit { max-width:360px; }

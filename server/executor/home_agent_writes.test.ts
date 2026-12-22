@@ -11,6 +11,7 @@ import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { AgentGateway } from './machine/ipc/gateway.ts';
 import { GatewayOutbox } from './machine/ipc/outbox.ts';
 import { OutboxStore } from './machine/storage/outbox.ts';
+import { stored_payload } from './machine/storage/delivery.ts';
 import { decode_json, encode_bounded } from './protocol.ts';
 import type { MachineRunningChild } from './machine/runner/contracts.ts';
 import type { GatewayOptions } from './machine/ipc/contracts.ts';
@@ -36,6 +37,9 @@ import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { InboxStore } from './data/inbox.ts';
 import { revoke_agents } from './data/agent_revocation.ts';
+import { MAX_PENDING_AGENT_MESSAGES } from '../message_delivery/configuration.ts';
+import { repeated_agent_receipt } from '../message_delivery/data/agent_receipts.ts';
+import { require_room_for_agent_message } from '../message_delivery/data/messages.ts';
 import { MachineInbox } from './home_inbox.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
@@ -102,7 +106,7 @@ function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MA
     submission_id: `submission-${sequence}`,
     file_dependencies: [],
   });
-  const send = (item: QueuedEnvelope) => writes.accept(item, identity, async () => null);
+  const send = (item: QueuedEnvelope) => writes.accept(item, identity);
   return { database, child, owner, writes, envelope, send };
 }
 
@@ -161,8 +165,15 @@ test('an agent request runs its route once as the child and keeps that one recei
       },
     });
 
+    // Risk: the home judges a newer command as a Ticket change, and its refusal says nothing
+    // that the agent can use.
+    expect(await send(made.envelope(4, 'newer.command', { method: 'POST' }))).toMatchObject({
+      disposition: 'refused',
+      result: { error: { code: 'validation', message: expect.stringContaining('Update Home') } },
+    });
+
     // The home loses the answer after it reserved the position: nothing runs the route again.
-    const lost = envelope(4, probe);
+    const lost = envelope(5, probe);
     writes.app = {
       inject: () => Promise.reject(new Error('home stopped')),
     } as unknown as FastifyInstance;
@@ -189,7 +200,7 @@ test('an agent request runs its route once as the child and keeps that one recei
       route_started = resolve;
     });
     answer = { status: 200, body: { continued: true } };
-    const continuation = send(envelope(5, probe));
+    const continuation = send(envelope(6, probe));
     await started;
     let settled = false;
     const settlement = scope.settled().then(() => {
@@ -211,7 +222,7 @@ test('an agent request runs its route once as the child and keeps that one recei
         child.child_id,
       ]),
     );
-    await expect(send(envelope(6, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
+    await expect(send(envelope(7, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
     expect(seen).toHaveLength(4);
   } finally {
     await app.close();
@@ -426,9 +437,11 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       throw error;
     },
   );
+  const relayed_at: (number | undefined)[] = [];
   class ConnectedOutbox extends GatewayOutbox {
     override async add(...args: Parameters<GatewayOutbox['add']>) {
       const envelope = await super.add(...args);
+      relayed_at.push(stored_payload(store.lookup(envelope.submission_id)!).relayed_at_ms);
       const receipt = await made.send(
         decode_json(encode_bounded(envelope, 'QueuedEnvelope'), 'QueuedEnvelope'),
       );
@@ -460,7 +473,6 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     presence: {} as GatewayOptions['presence'],
     client: {
       async read(request) {
-        if (request.path === '/api/executor/capabilities') return { cli_request: true };
         expect(request.path).toBe('/api/schedules');
         return agent_response_json(200, JSON.stringify(rows), {
           'content-type': 'application/json',
@@ -493,6 +505,8 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       }),
     ).toEqual({ ok: true });
     expect(seen).toEqual([JSON.parse(source)]);
+    // The age limit of a relayed command counts from this saved time.
+    expect(relayed_at).toEqual([expect.any(Number)]);
     const list = (...flags: string[]) =>
       run_schedule_command({
         ...invocation,
@@ -604,10 +618,9 @@ test('recipient custody releases the sender before a native receipt and survives
     await vi.waitFor(() =>
       expect(
         w.database.read((sql) =>
-          sql.get<{ state: string }>(
-            'SELECT state FROM recipient_deliveries WHERE submission_id=?',
-            ['core:' + first.submission_id],
-          ),
+          sql.get<{ state: string }>('SELECT state FROM messages WHERE message_id=?', [
+            first.submission_id,
+          ]),
         )?.state,
       ).toBe('delivered'),
     );
@@ -684,7 +697,11 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     await holder;
     await lock.run(async () => {});
     expect(
-      w.database.read((sql) => sql.all('SELECT submission_id FROM recipient_deliveries')),
+      w.database.read((sql) =>
+        sql.all(
+          "SELECT message_id FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+        ),
+      ),
     ).toEqual([]);
     const fresh = await accept({ ...first, sequence: 3, submission_id: 'fresh-send' });
     expect(fresh).toMatchObject({ stop: null, receipts: [{ disposition: 'accepted' }] });
@@ -692,9 +709,49 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     expect(await accept({ ...first, sequence: 3, submission_id: 'fresh-send' })).toEqual(fresh);
     await vi.waitFor(() =>
       expect(
-        w.database.read((sql) => sql.all('SELECT submission_id, state FROM recipient_deliveries')),
-      ).toEqual([{ submission_id: 'core:fresh-send', state: 'delivered' }]),
+        w.database.read((sql) =>
+          sql.all(
+            "SELECT message_id, state FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+          ),
+        ),
+      ).toEqual([{ message_id: 'fresh-send', state: 'delivered' }]),
     );
+    // An ID never lets a changed message, another machine or another agent read a receipt.
+    const repeat = { ...first, sequence: 4, submission_id: 'fresh-send' };
+    const changed = structuredClone(repeat) as typeof repeat & {
+      payload: { arguments: { body: { message: string } } };
+    };
+    changed.payload.arguments.body.message = 'other words';
+    expect(() => w.writes.store.preflight(changed, { identity })).toThrow('conflicts');
+    for (const [machine, source] of [
+      ['other-machine', w.owner as Principal],
+      [HOME_MACHINE_ID, { kind: 'chief', id: 'chief' }],
+    ] as const)
+      expect(() =>
+        w.database.read((sql) => repeated_agent_receipt(sql, repeat, machine, source)),
+      ).toThrow('conflicts');
+    // A recipient that takes nothing fills up alone, and the sender hears it at once.
+    w.database.write((tx) =>
+      tx.run(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${MAX_PENDING_AGENT_MESSAGES})
+          INSERT INTO messages(message_id,recipient_kind,recipient_id,target,payload,state,attempt_id,receipt)
+          SELECT 'full-'||i,'chief','chief','','{}','waiting','a','{}' FROM n`,
+      ),
+    );
+    const one_more = { ...first, sequence: 4, submission_id: 'one-more' };
+    expect(await accept(one_more)).toMatchObject({
+      stop: null,
+      receipts: [
+        {
+          disposition: 'refused',
+          result: { error: { message: expect.stringContaining('cannot retain') } },
+        },
+      ],
+    });
+    expect(
+      w.database.read((sql) => sql.get("SELECT 1 FROM messages WHERE message_id='one-more'")),
+    ).toBeUndefined();
+    w.database.read((sql) => require_room_for_agent_message(sql, w.owner as Principal));
   } finally {
     held.resolve();
     await holder;
@@ -734,7 +791,11 @@ test('an expired pre-custody send cannot enter the recipient journal later', asy
     release.resolve();
     await fenced;
     expect(
-      w.database.read((sql) => sql.all('SELECT submission_id FROM recipient_deliveries')),
+      w.database.read((sql) =>
+        sql.all(
+          "SELECT message_id FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+        ),
+      ),
     ).toEqual([]);
   } finally {
     release.resolve();

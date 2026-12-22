@@ -80,14 +80,14 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
       try {
         writeSync(
           2,
-          `Panels application exceeded the ${SUPERVISOR_APP_STOP_SECONDS}-second supervisor stop bound; forcing its owned group: ${String(error)}\n`,
+          `Regular Staff application exceeded the ${SUPERVISOR_APP_STOP_SECONDS}-second supervisor stop bound; forcing its owned group: ${String(error)}\n`,
         );
       } catch {}
       try {
         signal_child(owned.process, 'SIGKILL', detached);
       } catch (error) {
         try {
-          writeSync(2, `Panels application force was not confirmed: ${String(error)}\n`);
+          writeSync(2, `Regular Staff application force was not confirmed: ${String(error)}\n`);
         } catch {}
       } finally {
         process.exit(1);
@@ -98,7 +98,7 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
     } catch (error) {
       signal_failed = true;
       try {
-        console.error(`Panels application stop signal failed: ${String(error)}`);
+        console.error(`Regular Staff application stop signal failed: ${String(error)}`);
       } catch {}
     }
     return flight;
@@ -130,7 +130,7 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
       stop();
     else
       console.error(
-        `Panels supervisor refused ${name} without a current authenticated stop intent.`,
+        `Regular Staff supervisor refused ${name} without a current authenticated stop intent.`,
       );
   };
   const interrupt = () => signal('SIGINT'),
@@ -181,7 +181,7 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
       })
       .catch((error: unknown) => {
         try {
-          writeSync(2, `Panels supervisor restart failed: ${String(error)}\n`);
+          writeSync(2, `Regular Staff supervisor restart failed: ${String(error)}\n`);
         } catch {
           /* Log failure cannot prevent the terminal exit. */
         }
@@ -228,7 +228,7 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
     throw error instanceof ServerLifecycleError
       ? error
       : new ServerLifecycleError(
-          `Panels supervisor failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+          `Regular Staff supervisor failed: ${error instanceof Error ? error.message : 'unknown error'}`,
         );
   } finally {
     stopping = true;

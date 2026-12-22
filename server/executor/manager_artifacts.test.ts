@@ -38,7 +38,6 @@ import { routes as file_routes } from '../files/routes.ts';
 import { routes as machine_routes } from '../machines/routes.ts';
 import { delete_manager_rows } from '../managers/data.ts';
 import { write_credential } from './credential_file.ts';
-import { verified_version } from './files.ts';
 import { ExecutorPaths } from './machine/configuration.ts';
 import { FilesService } from './machine/files.ts';
 import { DeletedManagerFolders } from './machine/runner/deleted_manager_folders.ts';
@@ -196,8 +195,6 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
         registry.get(grant.machine_id)!.runs.conversations = {
           emit_answer: unexpected,
           retire_replaced_remote_child: unexpected,
-          resume_undelivered_prompt: unexpected,
-          await_late_steer: unexpected,
           confirm_remote_child_termination: unexpected,
           confirm_remote_prompt_accepted: unexpected,
           reconcile_remote_command: unexpected,
@@ -293,9 +290,7 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
       }
       await upload(current_id, 'preserved');
       const target = join(root, 'files/managers', current_id, 'artifacts');
-      expect(
-        await verified_version(join(target, report), manifest(current_id, 'preserved')),
-      ).not.toBeNull();
+      await assert_bytes(report, 'preserved');
       await symlink(join(root, 'files/managers', current_id), join(target, 'linked'));
       await expect(
         transfer.upload_ticket_file(

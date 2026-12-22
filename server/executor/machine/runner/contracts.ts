@@ -96,7 +96,7 @@ export interface MachineNativeChildrenOptions {
   /** Ticket starts only. */
   readonly worker_cleanup: {
     refresh(ticket_id: string): Promise<void>;
-    uncertain(ticket_id: string): boolean;
+    uncertainty(ticket_id: string): string | undefined;
   };
   /** True once the system accepted the kill of this child's processes. */
   readonly kill_accepted?: (child_id: string) => boolean;

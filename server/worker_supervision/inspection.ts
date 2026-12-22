@@ -1,6 +1,6 @@
 import { stringify_python_json } from '../core/http/numeric_json.ts';
 /** Journal inspection and bounded cleanup share the same locked source evidence. */
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { LocalChildIdentity } from '../conversation/local_child_contracts.ts';
@@ -13,7 +13,13 @@ import type {
   ReconciliationResult,
   WorkerProcessRecord,
 } from './contracts.ts';
-import { INSPECTION_SECONDS, KILL_PROOF_SECONDS, STOP_SECONDS, TERM_SECONDS } from './config.ts';
+import {
+  FINISHED_RECORD_SECONDS,
+  INSPECTION_SECONDS,
+  KILL_PROOF_SECONDS,
+  STOP_SECONDS,
+  TERM_SECONDS,
+} from './config.ts';
 import {
   alive,
   leaderless_session,
@@ -454,12 +460,67 @@ async function paths(root: string): Promise<string[]> {
     throw error;
   }
 }
+interface RecordSource {
+  readonly executor_incarnation: string;
+  readonly child_id: string;
+  readonly conversation_id: string;
+}
+/**
+ * Deletes old finished records, each with its lock. `ended` names the agents whose stop or refused
+ * start the journal proves. For any other agent, the record is the only proof that it ended, and
+ * its Ticket cannot start again without it.
+ */
+export function delete_finished_records(
+  root: string,
+  options: {
+    runtime: WorkerSupervisionRuntime;
+    ended: readonly RecordSource[];
+    now_ms: number;
+  },
+): Promise<number> {
+  const { runtime, now_ms } = options;
+  const key = (incarnation?: string | null, child?: string | null, conversation?: string | null) =>
+    JSON.stringify([incarnation, child, conversation]);
+  const ended = new Set(
+    options.ended.map((source) =>
+      key(source.executor_incarnation, source.child_id, source.conversation_id),
+    ),
+  );
+  return runtime.operation(async () => {
+    let deleted = 0;
+    for (const path of await paths(root)) {
+      try {
+        const age_ms = now_ms - (await stat(path)).mtimeMs;
+        if (age_ms < FINISHED_RECORD_SECONDS * 1000) continue;
+        const record = await records.read(path);
+        const { source_incarnation, source_child_id, conversation_id } = record;
+        if (
+          record.state !== 'complete' ||
+          !ended.has(key(source_incarnation, source_child_id, conversation_id))
+        )
+          continue;
+        await records.locked(
+          path,
+          runtime.clock() + INSPECTION_SECONDS,
+          () => records.remove(path),
+          { clock: runtime.clock, wait: false },
+        );
+        runtime.record_tickets.delete(path);
+        deleted++;
+      } catch (error) {
+        console.warn('A finished process record was not deleted', path, error);
+      }
+    }
+    return deleted;
+  });
+}
 export function cleanup_uncertainties(
   root: string,
   options: {
     runtime: WorkerSupervisionRuntime;
     revoke_pending?: boolean;
     ticket_id?: string;
+    observed?: (record: WorkerProcessRecord) => void;
     /** A command run has no source incarnation. */
     live?: (source: { executor_incarnation: string | null; child_id: string }) => boolean;
   },
@@ -467,51 +528,64 @@ export function cleanup_uncertainties(
   return options.runtime.operation(async () => {
     const uncertain: CleanupUncertainty[] = [];
     let context: InspectionContext | undefined, context_error: string | undefined;
-    for (const path of await paths(root)) {
-      let record: WorkerProcessRecord;
-      try {
-        record = await records.read(path);
-      } catch (error) {
-        uncertain.push({
-          ticket_id: null,
-          conversation_id: null,
-          record_path: path,
-          reason: failure_message(error),
-        });
-        continue;
+    // Bound open files while preserving the order of inspections and live checks.
+    const files = await paths(root);
+    const batch_size = 16;
+    for (let i = 0; i < files.length; i += batch_size) {
+      const batch = files.slice(i, i + batch_size);
+      const results = await Promise.allSettled(
+        batch.map((path) => records.read_for_cleanup(path, options.runtime, options.ticket_id)),
+      );
+      for (const [index, read] of results.entries()) {
+        const path = batch[index]!;
+        if (read.status === 'rejected') {
+          const error: unknown = read.reason;
+          uncertain.push({
+            ticket_id:
+              error instanceof records.InvalidProcessRecord ? (error.ticket_id ?? null) : null,
+            conversation_id: null,
+            record_path: path,
+            reason: failure_message(error),
+          });
+          continue;
+        }
+        const record = read.value;
+        if (!record) continue;
+        options.observed?.(record);
+        if (
+          record.source_child_id &&
+          options.live?.({
+            executor_incarnation: record.source_incarnation ?? null,
+            child_id: record.source_child_id,
+          })
+        )
+          continue;
+        let result: CleanupResult;
+        try {
+          validate_pending_shape(record);
+          if (record.state === 'complete' || record.killed) continue;
+          if (!context && !context_error)
+            try {
+              context = await options.runtime.context(options.runtime.clock() + INSPECTION_SECONDS);
+            } catch (error) {
+              context_error = `Worker host evidence unavailable: ${failure_message(error)}`;
+            }
+          result = context_error
+            ? cleanup_result(false, context_error)
+            : await inspect_record(path, { ...options, context });
+        } catch (error) {
+          const reason = `Cannot inspect Worker process record ${path}. ${failure_message(error)}`;
+          console.warn(reason);
+          result = cleanup_result(false, reason);
+        }
+        if (!result.complete)
+          uncertain.push({
+            ticket_id: record.ticket_id,
+            conversation_id: record.conversation_id ?? null,
+            record_path: path,
+            reason: result.reason,
+          });
       }
-      if (options.ticket_id !== undefined && record.ticket_id !== options.ticket_id) continue;
-      if (
-        record.source_child_id &&
-        options.live?.({
-          executor_incarnation: record.source_incarnation ?? null,
-          child_id: record.source_child_id,
-        })
-      )
-        continue;
-      let result: CleanupResult;
-      try {
-        validate_pending_shape(record);
-        if (record.state === 'complete' || record.killed) continue;
-        if (!context && !context_error)
-          try {
-            context = await options.runtime.context(options.runtime.clock() + INSPECTION_SECONDS);
-          } catch (error) {
-            context_error = `Worker host evidence unavailable: ${failure_message(error)}`;
-          }
-        result = context_error
-          ? cleanup_result(false, context_error)
-          : await inspect_record(path, { ...options, context });
-      } catch (error) {
-        result = cleanup_result(false, failure_message(error));
-      }
-      if (!result.complete)
-        uncertain.push({
-          ticket_id: record.ticket_id,
-          conversation_id: record.conversation_id ?? null,
-          record_path: path,
-          reason: result.reason,
-        });
     }
     return uncertain;
   });
@@ -583,6 +657,7 @@ export function reconcile(
       try {
         record = await records.read(path);
       } catch (error) {
+        if (records.is_missing(error)) continue;
         results.push({
           ticket_id: null,
           conversation_id: null,

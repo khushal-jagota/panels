@@ -2,6 +2,7 @@ import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
 import { queryClient } from "../queryClient";
 import { queries } from "../queryCatalogue";
+import { utf8ByteLength } from "../encoding";
 import type { WorkerTypeRecord } from "../types";
 import { editBody } from "./saveEdit";
 import { WorkflowSaves } from "./workflowSaves.svelte";
@@ -14,7 +15,7 @@ let closing = false;
 const CLOSING_LIMIT_BYTES = 64 * 1024;
 
 const sizeOf = (record: WorkerTypeRecord, editedFrom: WorkerTypeRecord): number =>
-  new TextEncoder().encode(JSON.stringify(editBody(record, editedFrom))).byteLength;
+  utf8ByteLength(JSON.stringify(editBody(record, editedFrom)));
 
 async function post(record: WorkerTypeRecord, editedFrom: WorkerTypeRecord): Promise<WorkerTypeRecord> {
   return mutateJson<WorkerTypeRecord>("/api/worker-types", {

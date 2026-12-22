@@ -22,14 +22,16 @@ import {
   expand_path,
   resolved_path,
   is_symlink,
-  is_directory,
   is_file,
   relative_manifest,
   managed_files_valid,
   sha256_file,
   SNAPSHOT_FORMAT,
-  is_verified_snapshot,
-  verified_snapshot_retention_plan,
+  check_snapshot,
+  apply_retention,
+  file_version,
+  snapshot_version,
+  type CheckedSnapshot,
   verified_snapshots,
   missing,
 } from './evidence.ts';
@@ -268,6 +270,7 @@ export async function create_database_backup(
   try {
     const image = join(temporary, 'database.sqlite');
     let sha256: string;
+    let imageVersion: string | undefined;
     if (stagedCopy === undefined) {
       await onlineBackup(source, image);
       try {
@@ -276,6 +279,7 @@ export async function create_database_backup(
         await (options.integrity_alarm ?? alarm_backup_integrity_failure)(source);
         throw error;
       }
+      imageVersion = await file_version(image);
       sha256 = await sha256_file(image);
     } else {
       if (
@@ -299,13 +303,19 @@ export async function create_database_backup(
       verified: true,
     };
     const managed = await capture_managed_files(source, join(temporary, 'files'));
-    if (managed !== undefined && !(await managed_files_valid(join(temporary, 'files'), managed)))
-      throw new Error('managed file capture failed verification');
     await fs.writeFile(
       join(temporary, 'metadata.json'),
       JSON.stringify({ ...metadata, ...(managed ? { managed_files: managed } : {}) }, null, 2) +
         '\n',
     );
+    const version =
+      stagedCopy === undefined
+        ? await snapshot_version(temporary, managed !== undefined)
+        : undefined;
+    if (imageVersion !== undefined && imageVersion !== (await file_version(image)))
+      throw new Error('backup image changed during capture');
+    if (managed !== undefined && !(await managed_files_valid(join(temporary, 'files'), managed)))
+      throw new Error('managed file capture failed verification');
     const timestamp = new Date()
       .toISOString()
       .replace(/[-:]/g, '')
@@ -315,8 +325,10 @@ export async function create_database_backup(
       `snapshot-${timestamp}-${randomUUID().replaceAll('-', '').slice(0, 8)}`,
     );
     await fs.rename(temporary, snapshot);
-    if (stagedCopy === undefined)
-      await apply_verified_snapshot_retention(root, await verified_snapshot_retention_plan(root));
+    if (version !== undefined) {
+      const current = { path: snapshot, created: metadata.created_at, managed, version };
+      await apply_retention(root, await verified_snapshots(root, { current }));
+    }
     return snapshot;
   } catch (error) {
     await remove_temporary(temporary);
@@ -345,6 +357,7 @@ export async function verify_update_snapshot(
   const started = performance.now();
   const path = expand_path(snapshot);
   const root = expand_path(backupDirectory);
+  let current: CheckedSnapshot | undefined;
   try {
     if (
       !basename(path).startsWith('snapshot-') ||
@@ -353,7 +366,8 @@ export async function verify_update_snapshot(
       (await resolved_path(dirname(path))) !== (await resolved_path(root))
     )
       throw new UpdateSnapshotCheckFailure('unexpected update snapshot path');
-    if (!(await is_verified_snapshot(path, options.expected_sha256))) {
+    current = await check_snapshot(path, options.expected_sha256);
+    if (!current) {
       // A replacement can carry its own consistent metadata. Do not select it for restore.
       const metadata_path = join(path, 'metadata.json');
       if ((await is_file(metadata_path)) && !(await is_symlink(metadata_path))) {
@@ -371,11 +385,13 @@ export async function verify_update_snapshot(
       );
     }
   } catch (error) {
-    const points = await verified_snapshots(root).catch((cause: unknown) => {
-      console.warn('Could not identify an earlier restore point', cause);
-      return [];
-    });
-    const restore_point = points.find((item) => basename(item) !== basename(path));
+    const points = await verified_snapshots(root, { exclude: basename(path) }).catch(
+      (cause: unknown) => {
+        console.warn('Could not identify an earlier restore point', cause);
+        return [];
+      },
+    );
+    const restore_point = points[0]?.path;
     await (options.integrity_alarm ?? alarm_update_snapshot_failure)(
       options.database,
       restore_point === undefined ? null : basename(restore_point),
@@ -387,32 +403,6 @@ export async function verify_update_snapshot(
     timed('late_check', (performance.now() - started) / 1000);
   }
   const retention = performance.now();
-  await apply_verified_snapshot_retention(root, await verified_snapshot_retention_plan(root));
+  await apply_retention(root, await verified_snapshots(root, { current }));
   timed('retention', (performance.now() - retention) / 1000);
-}
-
-export async function apply_verified_snapshot_retention(
-  backupDirectory: string,
-  candidates: readonly string[],
-): Promise<void> {
-  const configured = expand_path(backupDirectory);
-  if ((await is_symlink(configured)) || !(await is_directory(configured)))
-    throw new Error('backup retention root is no longer a regular directory');
-  const root = await resolved_path(configured);
-  const plan = new Set(
-    await Promise.all(
-      (await verified_snapshot_retention_plan(configured)).map((path) => resolved_path(path)),
-    ),
-  );
-  for (const candidate of candidates) {
-    const path = await resolved_path(candidate);
-    if (
-      (await is_symlink(candidate)) ||
-      dirname(path) !== root ||
-      !plan.has(path) ||
-      !(await is_verified_snapshot(path))
-    )
-      throw new Error('backup retention target is no longer verified');
-    await fs.rm(path, { recursive: true });
-  }
 }

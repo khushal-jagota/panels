@@ -51,7 +51,13 @@ function indexed_fixture() {
       ('ticket','t','ticket-old'),('ticket','t','ticket-new'),('ticket','deleted','ticket-deleted');
   `);
   const append = setup.prepare('INSERT INTO conversation_events VALUES (?,?,?,?,?)');
-  append.run('chief-old', 1, 'prompt', stored_prompt('needle Chief old'), DAY);
+  append.run(
+    'chief-old',
+    1,
+    'prompt',
+    stored_prompt('needle Chief old', 'Owner', { kind: 'owner', id: 'owner' }),
+    DAY,
+  );
   append.run('manager-old', 1, 'prompt', stored_prompt('needle manager old'), DAY);
   append.run('manager-new', 1, 'prompt', stored_prompt('needle manager new'), DAY);
   append.run(
@@ -211,6 +217,11 @@ test('search resolves current scope before filtering and pages equal timestamps 
     expect(references((await f.search({}, options)).json<SearchResults>())).toEqual(
       references(chief),
     );
+    expect(chief.messages.at(-1)).toMatchObject({
+      title: 'The Boss',
+      sender_label: 'User',
+      excerpt: '⟦needle⟧ Chief old',
+    });
     expect(references(chief)).toEqual([
       'ticket-other:1',
       'ticket-old:1',
@@ -240,7 +251,7 @@ test('both orders page the same exact and stemmed hits with original words in ex
         'ticket-old',
         2,
         'prompt',
-        stored_prompt('Database repair repair reference'),
+        stored_prompt('Database repair repair reference', 'Chief', { kind: 'chief', id: 'chief' }),
         DAY,
       ]);
       tx.run(insert, [
@@ -254,11 +265,12 @@ test('both orders page the same exact and stemmed hits with original words in ex
         'ticket-new',
         5,
         'prompt',
-        stored_prompt('Database repairs guide reference'),
+        stored_prompt('Database repairs guide reference', 'Panels deployment recovery'),
         DAY + 2,
       ]);
     });
 
+    expect(search({ from: 'chief' }).messages).toMatchObject([{ sender_label: 'The Boss' }]);
     expect(references(search({ query: 'repair' }))).toEqual([
       'ticket-old:2',
       'ticket-new:4',
@@ -275,6 +287,7 @@ test('both orders page the same exact and stemmed hits with original words in ex
       expect(third.next_cursor).toBeNull();
       const stemmed = sort === 'newest' ? first : third;
       expect(stemmed.messages[0]?.excerpt).toContain('repairs⟧');
+      expect(stemmed.messages[0]?.sender_label).toBe('Regular Staff deployment recovery');
     }
 
     expect(references(search({ query: '"database repair"' }))).toEqual(['ticket-old:2']);

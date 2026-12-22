@@ -10,6 +10,7 @@
    * action's outcome stays shown. */
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
+  import { copyToClipboard } from "../lib/clipboard";
   import { panelsOrigin } from "../lib/appPreview";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
   import TicketLifecycleControls from "./TicketLifecycleControls.svelte";
@@ -32,8 +33,9 @@
 
   async function copyLink(href: string): Promise<void> {
     error = null;
-    try { await navigator.clipboard.writeText(new URL(href, `${panelsOrigin()}/`).href); }
-    catch { error = new Error("The link could not be copied."); }
+    if (!await copyToClipboard(new URL(href, `${panelsOrigin()}/`).href)) {
+      error = new Error("The link could not be copied.");
+    }
   }
   const lead = $derived<PageMenuEntry[]>([
     ...(location.protocol === "panels:" ? [] : [{ id: "open-new-tab", label: "Open in new tab", run: () => void window.open(target.href, "_blank", "noopener") }]),

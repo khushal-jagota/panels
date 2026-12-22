@@ -29,7 +29,7 @@ export async function request_recap(
   if (!['ticket', 'manager', 'chief'].includes(recipient.kind)) {
     throw new PlannerError(
       'validation',
-      'a recap can be asked of a ticket, a Manager, or the Chief',
+      'a recap can be asked of a ticket, a Manager, or The Boss',
       {
         kind: recipient.kind,
       },

@@ -1,7 +1,7 @@
 import {
-  link_recipient_command,
-  recipient_command_is_current,
-} from '../../message_delivery/data/recipient_deliveries.ts';
+  link_message_command,
+  message_command_is_current,
+} from '../../message_delivery/data/messages.ts';
 /**
  * Scoped mailbox SQL assumes an authorized caller and a caller-owned SQL capability.
  * Poll/result callers require transport ingress, protocol and current-identity admission.
@@ -15,9 +15,6 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
 import type { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { read_facts } from '../../conversation/record/data/lifecycle.ts';
-import { conversation_event_payload_from_canonical_json } from '../../conversation/record/codec.ts';
-import { message_content_text } from '../../conversation/message_content.ts';
-import type { PromptDeliveryUncertainEventPayload } from '../../conversation/events.ts';
 import type { StallSource, TrackedWait } from '../../stalls/contracts.ts';
 import type {
   CommandSettlementReason,
@@ -26,15 +23,12 @@ import type {
   MailboxRow,
   MailboxSettlement,
   MailboxSettlements,
-  PromptWrittenAgain,
-  LateSteerAfterRestart,
   WireValue,
 } from '../contracts.ts';
 import {
   HELD_POLL_EVIDENCE_MS,
   MAX_MAILBOX_POLL_BYTES,
   MAX_MAILBOX_POLL_COMMANDS,
-  STEER_DELIVERY_LIMIT_SECONDS,
 } from '../configuration.ts';
 import {
   as_object,
@@ -162,7 +156,7 @@ function insert(
     Buffer.from(body).toString('utf8'),
     counter(sequence),
   ]);
-  link_recipient_command(tx, command.command_id, operation(command));
+  link_message_command(tx, command.command_id, operation(command));
   return decode_json(body, 'MailboxCommand');
 }
 export function insert_child_command(
@@ -815,6 +809,28 @@ export function read_fetch_rows(
   );
   return { replaced, candidates, presence };
 }
+/** The machine sent no lease while this poll was held, so its answer can reach nobody. */
+function held_poll_is_dead(
+  presence: FetchPresence | null,
+  now: number,
+  arrived_at: number,
+): boolean {
+  if (now - arrived_at <= HELD_POLL_EVIDENCE_MS) return false;
+  const last = presence?.last_lease_at_ms;
+  return last == null || now - last > HELD_POLL_EVIDENCE_MS;
+}
+/** The answer of a poll that has no command to give or settle. Null when it has one. */
+export function idle_fetch(
+  rows: FetchRows,
+  now: number,
+  arrived_at: number,
+): MailboxFetchResult | null {
+  if (rows.replaced.length || rows.candidates.length) return null;
+  return {
+    reply: held_poll_is_dead(rows.presence, now, arrived_at) ? null : { commands: [] },
+    settled: [],
+  };
+}
 /** Never call this while a transaction is open. Errors stay deferred until source visitation. */
 export async function prepare_fetch(
   rows: FetchRows,
@@ -959,8 +975,7 @@ export function fetch(
   }
   if (stale) {
     prepared_value(prepared.presence_parse);
-    const last = rows.presence?.last_lease_at_ms;
-    if (last == null || now - last > HELD_POLL_EVIDENCE_MS) {
+    if (held_poll_is_dead(rows.presence, now, arrived_at)) {
       close_setups_of_settled_starts(tx, settled, now);
       return { reply: null, settled };
     }
@@ -1003,7 +1018,7 @@ export function fetch(
     }
     if (row.state === 'waiting') {
       if (
-        !recipient_command_is_current(
+        !message_command_is_current(
           tx,
           command.command_id,
           command.child_command?.operation === 'prepare_steer_files',
@@ -1014,6 +1029,9 @@ export function fetch(
           "UPDATE executor_commands SET state='withdrawn',outcome_json=?,finished_at_ms=? WHERE command_sequence=?",
           [outcome.text, now, counter(row.sequence)],
         );
+        // The machine never had this prompt, so nothing about its agent is in doubt.
+        if (child != null)
+          record_prompt_outcome_in_transaction(tx, child, outcome.result.child_outcome!);
         settled.push([command, outcome.result]);
         continue;
       }
@@ -1312,7 +1330,7 @@ export function command_for_input(
   const command = row.command.child_command ?? null;
   if (
     command?.operation === 'prepare_steer_files' &&
-    !recipient_command_is_current(sql, command_id, true)
+    !message_command_is_current(sql, command_id, true)
   )
     return null;
   return command;
@@ -1329,133 +1347,6 @@ export function start_command(
   return command != null && equivalent(command.child, child) && command.arguments.kind === 'start'
     ? command
     : null;
-}
-export function prompt_withdrawn_at_replacement(
-  sql: ReadSql,
-  child: ChildReference,
-  turn: number,
-): WireValue<'WritePrompt'> | null {
-  const row = sql.get<{ command_json: string }>(
-    'SELECT command_json FROM executor_commands WHERE conversation_id=? AND executor_incarnation=? AND child_id=? ' +
-      "AND operation='write_prompt' AND turn_number=? AND state='withdrawn' AND json_extract(outcome_json,'$.child_outcome.result.reason')=? " +
-      "AND NOT EXISTS (SELECT 1 FROM executor_commands WHERE conversation_id=? AND executor_incarnation=? AND child_id=? AND operation='cancel_running_turn')",
-    [
-      child.conversation_id,
-      child.executor_incarnation,
-      child.child_id,
-      turn,
-      'executor_process_replaced',
-      child.conversation_id,
-      child.executor_incarnation,
-      child.child_id,
-    ],
-  );
-  const command = row ? decode_json(row.command_json, 'MailboxCommand').child_command : null;
-  return command?.arguments.kind === 'write_prompt' ? command.arguments : null;
-}
-export function prompts_written_again(
-  sql: ReadSql,
-  machine_id: string,
-): readonly PromptWrittenAgain[] {
-  const rows = sql.all<{
-    executor_incarnation: string;
-    child_id: string;
-    conversation_id: string;
-    turn_number: string;
-    command_json: string;
-  }>(
-    'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,c.command_json FROM machine_runs AS r ' +
-      'JOIN machine_presence AS p ON p.machine_id=? AND p.executor_incarnation=r.executor_incarnation ' +
-      "JOIN executor_commands AS c ON c.conversation_id=r.conversation_id AND c.turn_number=r.turn_number AND c.operation='write_prompt' " +
-      "AND c.child_id<>r.child_id AND c.state='withdrawn' AND json_extract(c.outcome_json,'$.child_outcome.result.reason')=? WHERE r.machine_id=? AND r.stop_state='open'",
-    [machine_id, 'executor_process_replaced', machine_id],
-  );
-  const found: PromptWrittenAgain[] = [];
-  for (const row of rows) {
-    const command = decode_json(row.command_json, 'MailboxCommand').child_command;
-    if (command?.arguments.kind !== 'write_prompt') continue;
-    const written = sql.get(
-      "SELECT 1 FROM executor_commands WHERE executor_incarnation=? AND child_id=? AND operation='write_prompt' AND turn_number=?",
-      [row.executor_incarnation, row.child_id, counter(row.turn_number)],
-    );
-    const started = sql.get(
-      "SELECT 1 FROM executor_commands WHERE executor_incarnation=? AND child_id=? AND operation='start'",
-      [row.executor_incarnation, row.child_id],
-    );
-    found.push([
-      {
-        executor_incarnation: row.executor_incarnation,
-        child_id: row.child_id,
-        conversation_id: row.conversation_id,
-      },
-      counter(row.turn_number),
-      command.arguments,
-      written !== undefined,
-      started !== undefined,
-    ]);
-  }
-  return found;
-}
-export function late_steers_left_by_a_restart(
-  sql: ReadSql,
-  machine_id: string,
-): readonly LateSteerAfterRestart[] {
-  const uncertain = sql.all<{ conversation_id: string; sequence: string; payload: string }>(
-    "SELECT e.conversation_id,CAST(e.sequence AS TEXT) AS sequence,e.payload FROM conversation_events AS e WHERE e.kind='prompt_delivery_uncertain' " +
-      // LIMIT keeps SQLite from moving the machine check after both receipt lookups.
-      'AND EXISTS(SELECT 1 FROM executor_commands own INDEXED BY executor_commands_conversation WHERE own.conversation_id=e.conversation_id AND own.machine_id=? LIMIT 1) ' +
-      "AND NOT EXISTS (SELECT 1 FROM recipient_deliveries r WHERE r.submission_id=e.conversation_id||':'||json_extract(e.payload,'$.sender_message_id')) AND json_extract(e.payload,'$.mode')='steer' AND NOT EXISTS (SELECT 1 FROM conversation_events AS later WHERE later.conversation_id=e.conversation_id " +
-      "AND later.sequence>e.sequence AND later.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') " +
-      "AND json_extract(later.payload,'$.sender_message_id')=json_extract(e.payload,'$.sender_message_id')) ORDER BY e.conversation_id,e.sequence",
-    [machine_id],
-  );
-  const found: LateSteerAfterRestart[] = [];
-  const used = new Set<string>();
-  for (const row of uncertain) {
-    const payload = conversation_event_payload_from_canonical_json(
-      'prompt_delivery_uncertain',
-      row.payload,
-    ) as PromptDeliveryUncertainEventPayload;
-    const text = message_content_text(payload.content),
-      label = payload.sender_label;
-    for (const candidate of sql.all<{
-      command_id: string;
-      command_json: string;
-      state: string;
-      outcome_json: string | null;
-      created: string;
-      finished: string | null;
-    }>(
-      'SELECT command_id,command_json,state,outcome_json,CAST(created_at_ms AS TEXT) AS created,CAST(finished_at_ms AS TEXT) AS finished ' +
-        "FROM executor_commands WHERE conversation_id=? AND operation='steer' AND state<>'waiting' ORDER BY command_sequence",
-      [row.conversation_id],
-    )) {
-      if (used.has(candidate.command_id)) continue;
-      const late =
-        candidate.state === 'delivered' ||
-        (candidate.finished !== null &&
-          counter(candidate.finished) - counter(candidate.created) >=
-            STEER_DELIVERY_LIMIT_SECONDS * 1000);
-      const child = decode_json(candidate.command_json, 'MailboxCommand').child_command;
-      const args = child?.arguments;
-      if (!late || args?.kind !== 'steer' || args.sender_label !== label) continue;
-      const command_text = args.content
-        .filter((piece) => 'text' in piece)
-        .map((piece) => piece.text)
-        .join('\n\n');
-      if (command_text !== text) continue;
-      used.add(candidate.command_id);
-      const outcome = result(candidate.outcome_json)?.child_outcome ?? null;
-      found.push([
-        row.conversation_id,
-        counter(row.sequence),
-        candidate.command_id,
-        candidate.state === 'delivered' ? null : steer_never_arrived(outcome),
-      ]);
-      break;
-    }
-  }
-  return found;
 }
 export function tracked_waits(
   sql: ReadSql,
