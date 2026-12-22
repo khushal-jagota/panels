@@ -1,5 +1,5 @@
 import { appPreview, panelsOrigin } from "../appPreview";
-import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type ManagedFileTarget } from "../filePreview";
+import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type ViewerFile } from "../filePreview";
 import { linkLabels } from "../markdownLinks";
 import { settingsSectionLabel, type SettingsSection } from "../settings/address";
 import { parseShellDestination } from "../shellDestination";
@@ -57,7 +57,7 @@ export function goneRow(name: string, what: "file" | "Ticket" | "Manager"): Link
   return { object: "gone", title: name, line: `This ${what} is not available`, gone: true };
 }
 
-function fileRow(file: ManagedFileTarget, { openPage }: LinkContext): LinkPreview {
+function fileRow(file: ViewerFile, { openPage }: LinkContext): LinkPreview {
   const { kind, label: name, href: address } = resolvePreview(file);
   const href = address.replace(/[?#].*$/, "");
   const extension = /\.([^.]+)$/.exec(name)?.[1].toLowerCase() ?? "";
@@ -72,7 +72,7 @@ function fileRow(file: ManagedFileTarget, { openPage }: LinkContext): LinkPrevie
   if (kind === "audio") return row({ object: "sound", title: name, line: "Sound" }, presence);
   const object = extension === "csv" || extension === "tsv" ? "table" : extension === "pdf" ? "pdf" : extension === "zip" ? "zip" : "doc";
   const line = extension === "pdf" ? "PDF" : extension ? `${extension.toUpperCase()} file` : "File";
-  return row({ object, title: name, line, out: OPENS_IN_BROWSER }, presence);
+  return row({ object, title: name, line, ...(kind === "download" ? { out: OPENS_IN_BROWSER } : {}) }, presence);
 }
 
 function appRow(href: string, context: LinkContext): LinkPreview {

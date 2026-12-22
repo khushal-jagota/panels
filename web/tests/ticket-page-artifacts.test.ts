@@ -38,7 +38,7 @@ it("resolves Markdown links and chat previews on the same Panels server", () => 
   const base = "/files/tickets/t_staff000/artifacts/notes/consequences.md";
   for (const [href, path, kind] of [
     ["implementation-evidence.md", "artifacts/notes/implementation-evidence.md", "markdown"],
-    ["merge-result.json", "artifacts/notes/merge-result.json", "download"],
+    ["merge-result.json", "artifacts/notes/merge-result.json", "text"],
     ["../field%20guide.md", "artifacts/field guide.md", "markdown"]
   ]) {
     const target = targetFromHref(resolveMarkdownHref(href, base));

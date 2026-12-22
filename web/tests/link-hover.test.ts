@@ -19,8 +19,8 @@ const IN_BROWSER = "Opens the file in the browser";
 
 describe("describeLink", () => {
   it.each([
-    ["opens-by-day.csv", { object: "table", title: "opens-by-day.csv", line: "CSV file", out: IN_BROWSER }],
-    ["plan.pdf", { object: "pdf", title: "plan.pdf", line: "PDF", out: IN_BROWSER }],
+    ["opens-by-day.csv", { object: "table", title: "opens-by-day.csv", line: "CSV file" }],
+    ["plan.pdf", { object: "pdf", title: "plan.pdf", line: "PDF" }],
     ["icons.zip", { object: "zip", title: "icons.zip", line: "ZIP file", out: IN_BROWSER }],
     ["LICENSE", { object: "doc", title: "LICENSE", line: "File", out: IN_BROWSER }],
     ["knock.mp3", { object: "sound", title: "knock.mp3", line: "Sound" }],

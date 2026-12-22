@@ -27,10 +27,10 @@ describe("the press that opens an artifact where it was named", () => {
     expect(artifactForPressedLink(link("/files/managers/si_1/archive.zip"), press)).toBeNull();
   });
 
-  it("takes a preview address even for a file the viewer can only offer", () => {
+  it("takes a preview address even for a file the viewer can only offer as a download", () => {
     expect(
-      artifactForPressedLink(link("#/preview?source=ticket&ticket=t_00000001&path=receipt.json"), press)
-    ).toEqual({ kind: "ticket-file", ticketId: "t_00000001", path: "receipt.json" });
+      artifactForPressedLink(link("#/preview?source=ticket&ticket=t_00000001&path=receipt.zip"), press)
+    ).toEqual({ kind: "ticket-file", ticketId: "t_00000001", path: "receipt.zip" });
   });
 
   it("leaves a link the writer marked as a download", () => {

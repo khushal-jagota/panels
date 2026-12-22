@@ -563,7 +563,7 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
   writeFileSync(join(root, 'artifacts', 'source.md'),
     '# Source\n\n[Sibling](sibling.md)\n\n[JSON](receipt.json)\n\n[Missing](missing.md)\n\n[Private](../worktree/secret.md)\n\n[Refused](..%252fsecret.md)\n\n[HTML](page.html)');
   writeFileSync(join(root, 'artifacts', 'sibling.md'), '# Sibling evidence');
-  writeFileSync(join(root, 'artifacts', 'receipt.json'), '{}');
+  writeFileSync(join(root, 'artifacts', 'receipt.json'), '{"receipt":1}');
   writeFileSync(join(root, 'artifacts', 'page.html'), '<base target="_top"><h1>HTML source</h1><a href="missing.html">Missing HTML</a>');
   const context = await newContext();
   const page = await openPage(context, server,
@@ -571,7 +571,7 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
   const location = page.url();
   const viewer = page.locator('[data-ticket-artifact]');
   const file = viewer.locator(CURRENT_FILE);
-  for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
+  for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', '{"receipt":1}'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
     await file.getByRole('link', { name: label, exact: true }).click();
     await expect(file).toContainText(text);
     expect(page.url()).toBe(location);
