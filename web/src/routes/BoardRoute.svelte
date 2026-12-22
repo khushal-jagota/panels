@@ -605,7 +605,8 @@
   .page-copies > :global([data-page-copy]) { position:absolute; inset:0; }
   /* A copy is still: an entrance must not play again in it. */
   .page-copies :global([data-page-copy] *), .page-copies :global([data-page-copy] *::before), .page-copies :global([data-page-copy] *::after) { animation:none !important; transition:none !important; }
-  .page-copies > :global(.page-swipe-shade) { position:absolute; inset:0; background:var(--page-swipe-shade); }
+  /* Review's cards move under the same shade (lib/review/deckMotion). */
+  :global(.page-swipe-shade) { position:absolute; inset:0; background:var(--page-swipe-shade); pointer-events:none; }
   /* A size container, so the bottom card can limit an open drawer to the sidebar's height. */
   .approved-rail { container-type:size; display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
   @media(min-width:721px) {

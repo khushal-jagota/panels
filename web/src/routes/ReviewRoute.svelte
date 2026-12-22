@@ -127,7 +127,6 @@
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
   setContext(DECK_CONTEXT, deck);
-  let deckItemElement = $state<HTMLElement | null>(null);
   let finalPage = $state<HTMLElement | null>(null);
   let layerElement = $state<HTMLElement | null>(null);
   let coverEpoch = $state(0);
@@ -287,7 +286,7 @@
 
   // A decision, reply or Skip made under a file. The file fades back to the card first and the
   // card holds still for a moment, so the reader sees what they decided on.
-  async function afterTheFile(apply: () => void, phoneExit: 'left' | 'drop'): Promise<void> {
+  async function afterTheFile(apply: () => void, phoneExit: 'under' | 'drop'): Promise<void> {
     if (!heldFile) { apply(); return; }
     if (!viewerFades() || !currentItem) { deck.layerExit = phoneExit; void artifact.close(); apply(); return; }
     landingCard = currentItem;
@@ -312,7 +311,7 @@
       if (skipScope !== null && target) reviewSkips.skip(skipScope, target);
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
-    }, 'left');
+    }, 'under');
   }
 
   function openTicket(item: ReviewItem): void {
@@ -340,7 +339,7 @@
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [conversationId]: false };
       void reviewQueueQuery.refetch();
-    }, leaves ? 'left' : 'drop');
+    }, leaves ? 'under' : 'drop');
   }
 
   // Drop local optimistic masks once the server queue no longer holds the covered item.
@@ -386,7 +385,7 @@
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [ask.conversation_id]: false };
       void reviewQueueQuery.refetch();
-    }, leaves ? 'left' : 'drop');
+    }, leaves ? 'under' : 'drop');
   }
 
   function messageBusyChanged(busy: boolean, conversationId: string): void {
@@ -409,7 +408,7 @@
       )
         chooseNext(itemKey(item));
       if (!waits) void reviewQueueQuery.refetch();
-    }, item?.review_item_type === 'ticket' && item.messages.length === 0 && !item.ask ? 'left' : 'drop');
+    }, item?.review_item_type === 'ticket' && item.messages.length === 0 && !item.ask ? 'under' : 'drop');
   }
 
   let heldFile = $state<ViewerTarget | null>(null);
@@ -449,20 +448,12 @@
   $effect(() => () => onTicket?.(null));
 
   const viewKey = $derived(showFinal ? FINAL_VIEW : currentItem ? itemKey(currentItem) : 'none');
-  const partsKey = $derived(
-    currentItem?.review_item_type === 'ticket'
-      ? JSON.stringify([Boolean(currentItem.proposal), currentItem.messages.map((message) => message.conversation_id), currentItem.ask?.conversation_id ?? null])
-      : '',
-  );
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
   // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
-  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page's
-  // cut-out square lands with the page after a move within Review.
-  // A fast return can overlap the last square's fade. Never resume that visit.
-  const squareVisits = $derived(opened && showFinal ? [Symbol()] : []);
-  const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
+  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page has a cut-out
+  // square.
   const avatars = createQuery(() => queries.avatars());
   const seams = $derived.by<ReviewSeamView>(() => {
     if (viewKey === "none") return null;
@@ -470,26 +461,11 @@
     const card = cardsByKey.get(viewKey);
     return { card: viewKey, colour: card ? seamColourOf(card.manager_id, avatars.data) : null };
   });
-  let moved = $state(false);
-  let seenView: string | null = null;
   $effect(() => {
-    const view = viewKey;
     const next = seams;
-    if (!opened || !next) return;
-    untrack(() => {
-      reviewSeams.show(next);
-      if (seenView !== null && view !== seenView) moved = true;
-      seenView = view;
-    });
+    if (opened && next) reviewSeams.show(next);
   });
   $effect(() => () => { reviewSeams.show(null); });
-  $effect.pre(() => {
-    const view = viewKey;
-    if (!opened) return;
-    void partsKey;
-    void artifact.shown;
-    untrack(() => deck.beforeChange(view, deckItemElement));
-  });
   let wasCovered = false;
   $effect.pre(() => {
     const isCovered = Boolean(artifact.shown);
@@ -682,19 +658,16 @@
 {/each}
 
 <div class="review-root" data-review-root>
-  <div class="review-character" aria-hidden="true">
-    {#if opened}<ReviewCount left={countLeft} view={seams} />{/if}
-    {#each squareVisits as visit (visit)}
-      <ReviewFinalSquare animate={moved} avatars={avatars.data} {finalPage} />
-    {/each}
-  </div>
-  <div class="review-scroll" data-deck-scroll data-page-scroll>
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <section class="review-screen" class:review-screen--final={showFinal} data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
-      <ResourceState shape="block" layout={showFinal ? "fill" : "flow"} loading={!opened} hasData={opened} loadingText="Loading review...">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
+      <ResourceState shape="block" layout="fill" loading={!opened} hasData={opened} loadingText="Loading review...">
         {#if opened}
-        <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>
+        <ReviewDeck {deck} view={viewKey} final={showFinal}>
+          {#snippet character()}
+            {#if showFinal}<ReviewFinalSquare avatars={avatars.data} {finalPage} />
+            {:else if currentCard}<ReviewCount left={waitingCards.length} view={seams} />{/if}
+          {/snippet}
           {#key coverEpoch}
           {#if showFinal}
             <ReviewFinalState bind:element={finalPage} summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} bind:messageBusy={chiefMessageBusy} />
@@ -744,8 +717,7 @@
         </ReviewDeck>
         {/if}
       </ResourceState>
-    </section>
-  </div>
+  </section>
   {#key layerOpening}
   {#if artifact.shown && currentItem && !showFinal}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -761,16 +733,10 @@
 </div>
 
 <style>
-  .review-root { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
-  .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
-  /* Behind the page (just over the panel's own fill), and cut by the panel's edges. A phone has
-     no room for it. */
-  .review-character { position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
-  @media (max-width:720px) { .review-character { display:none; } }
-  /* Put the usual card wash over a solid page color so the count cannot show through the card. */
-  .review-screen { --page-card-fill:linear-gradient(var(--page-card-wash) 0 0), var(--surface-1); }
-  .review-scroll:has(:global([data-review-empty])) { container-type:size; }
-  .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }
+  .review-root { position:relative; isolation:isolate; flex:1; min-height:0; display:flex; flex-direction:column; }
+  /* The pages of the deck. What moves past the edges is cut, and nothing can scroll it into view. */
+  .review-pages { position:absolute; inset:0; overflow:clip; }
+  .review-pages > :global(.resource) { height:100%; }
   .review-layer { position:absolute; inset:0; z-index:1; }
   .review-layer:has(> :global([data-artifact-waiting])) { pointer-events:none; }
 </style>

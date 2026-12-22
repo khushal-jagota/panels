@@ -10,8 +10,7 @@
    *  and reduced motion show at once. */
   import { onMount, untrack } from "svelte";
   import { move } from "../../lib/motion/engine";
-  import { ARRIVAL_DELAY_MS } from "../../lib/review/deckMotion";
-  import { colourStep, pulseKeyframes, pulseTiming, reducedMotion, reviewCardLanded, reviewSeams, SEAM_PULSE_STEP, seamTarget, type ReviewSeamView, type SeamTarget } from "../../lib/stage/seams";
+  import { colourStep, PULSE_DELAY_MS, pulseKeyframes, pulseTiming, reducedMotion, reviewCardLanded, reviewSeams, SEAM_PULSE_STEP, seamTarget, type ReviewSeamView, type SeamTarget } from "../../lib/stage/seams";
 
   let { colour }: {
     /** The colour of where you are; null for a page that leaves the ground as it is. */
@@ -64,11 +63,11 @@
   function pulse(colour: string): void {
     if (!pulseLayer || reducedMotion()) return;
     const timing = pulseTiming(host!);
-    for (const old of pulseSheets) setTimeout(() => old.remove(), ARRIVAL_DELAY_MS + timing.in);
+    for (const old of pulseSheets) setTimeout(() => old.remove(), PULSE_DELAY_MS + timing.in);
     const node = sheet(pulseLayer, colourStep(colour, SEAM_PULSE_STEP), 0);
     pulseSheets = [node];
     const done = () => { node.remove(); pulseSheets = pulseSheets.filter((sheet) => sheet !== node); };
-    node.animate(pulseKeyframes(timing), { duration: timing.total, delay: ARRIVAL_DELAY_MS, fill: "both" }).finished.then(done, done);
+    node.animate(pulseKeyframes(timing), { duration: timing.total, delay: PULSE_DELAY_MS, fill: "both" }).finished.then(done, done);
   }
 
   let shownReview: ReviewSeamView = reviewSeams.current();

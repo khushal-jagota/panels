@@ -20,6 +20,9 @@ export function colourStep(colour: string, step: ColourStep): string {
 /** The step Review's pulse rises to as a card lands, from the card's deep step and back. */
 export const SEAM_PULSE_STEP: ColourStep = "rest";
 
+/** The pulse starts this long after its card starts to arrive. */
+export const PULSE_DELAY_MS = 60;
+
 export type PulseTiming = { in: number; hold: number; out: number; total: number };
 
 function milliseconds(value: string): number {
