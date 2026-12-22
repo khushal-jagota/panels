@@ -96,6 +96,7 @@ export type BackendRequest = {
     | 'capabilities'
     | 'refresh_usage'
     | 'update_backend'
+    | 'install_backend'
     | 'cancel_update'
     | 'sign_in_read'
     | 'sign_in_start'
@@ -347,6 +348,7 @@ export type LeaseReply = {
 export type LeaseRequest = {
   admission_stopped: boolean;
   backend_controls?: boolean;
+  backend_installs?: boolean;
   brings_ticket_files?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;

@@ -86,6 +86,16 @@ The picker uses the tool’s names. A tool’s list can be short: Claude can sho
 
 If Claude or Codex itself answers that it cannot use the model, the agent continues in the same session with the newest model of the same line in the picker’s list. It never goes to an older version. Two models are of one line if their IDs differ only in the version, a release date or a variant in brackets. The chat shows the change, and the new model becomes the saved choice. A Worker’s step stays open and follows the next turn. If the list has no newer model of that line, the failed turn says so and the agent waits for a choice. Other tools show their own error.
 
+### Install an agent
+
+Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User can start an install. The request names an agent and a machine. It also carries a number that the page makes for this install, so a page that loses its connection can ask for the same install again.
+
+An agent's manifest says where it comes from: its npm package, an archive that its vendor publishes, or the vendor's install script. Everything comes over HTTPS. npm checks its packages, and Regular Staff checks an archive against the vendor's checksum. A script runs with a new, empty folder as its home, so it cannot change the person's shell files or settings. Hermes Agent, Mistral Vibe, Letta Code and your own ACP agent have no install here. Their rows say what to do.
+
+The copy goes under `~/.local/share/panels/backends/`, and it is the last place that a machine looks. A copy that the person has, or adds later, always wins. The person's own terminal does not find ours. No version is fixed: an install takes the current one, and Update later does the same again.
+
+Closing the sheet does not stop an install, but no sign-in starts after it. The row in Settings then shows the install. If an install fails, the machine remembers why until it restarts. An install, its downloads included, ends after 10 minutes. What a vendor's script leaves running ends with the script, except a process that opened its own session: that one can stay.
+
 ### Update a backend
 
 In Settings → Backends, select a machine. Choose Update beside the tool. The User and The Boss can update one tool at a time on the home or a connected machine.
@@ -177,7 +187,11 @@ A busy agent is not a refusal. The sender picks how a busy agent meets the messa
 
 The recipient's machine prepares and verifies all attachments before the steer deadline starts. Text steers and turn completion can proceed during the transfer. If the same turn still accepts the message, it receives the original text and attachments. If the turn changes, the same message waits for the next eligible prompt. Older machines hold attachment messages until the turn ends.
 
-A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn. For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay.
+A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn.
+
+An agent can take a steer and not read it before an interrupt. Claude and Codex then name the steers that they did not read. Each one waits in the queue again, in its old place, and goes out one time. After **Send now**, the new message goes first. A new conversation or a Worker restart discards them with the rest of the queue. If the agent gives no such answer, for example because it crashed, nothing goes out again. A steer then counts as read only if a tool call ended after it and the agent wrote a message after that. The record of each other steer says uncertain, and the note of a decision in it counts as not received.
+
+For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay.
 
 Regular Staff saves who requested a turn cancellation and why before it acts. The record names the exact turn, the child when known, and the executor command when present. The home keeps the record and command outcome across restarts and machine journal compaction. The owner and Chief can read it with `panels conversation cancellations CONVERSATION_ID`. A waiting or delivered command is pending until the executor settles it. Older commands without attribution show an unknown origin and reason.
 
@@ -190,7 +204,7 @@ Every send returns a fate. An accepted message's ID also names its later outcome
 | accepted | Home holds the message and owns its delivery. Its outcome comes later. |
 | started | The prompt reached a live backend. |
 | queued | Regular Staff is holding it until the agent is free. |
-| injected | A steer was admitted into the running turn. |
+| injected | The running turn took the steer. If an interrupt drops it unread, it returns to the queue. |
 | refused | Delivery did not happen, and the reason says why. |
 | uncertain | The prompt may have crossed the wire. Regular Staff does not retry it. |
 | suppressed | Dropped on purpose before the wire, usually because a notice went stale. |

@@ -239,7 +239,7 @@ export class ReviewReplyComposer {
           const view = await readConversation(id);
           if (scope.signal.aborted) return;
           // The queue tells the ledger which replies the agent's queue holds.
-          void this.#ledger.apply({ kind: 'view', conversationId: id, held: view.held_prompts, pending: view.pending_messages,
+          void this.#ledger.apply({ kind: 'view', conversationId: id, drawn: new Set(), held: view.held_prompts, pending: view.pending_messages,
             shownInLenses: prompt => heldPromptLenses(prompt, 'owner') });
           closeTail ??= openConversationTail(id, view.latest_sequence, {
             onLiveFrame: frame => { if (frame.frame === 'held_prompts_changed') void refresh(); },

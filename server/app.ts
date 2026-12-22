@@ -12,6 +12,7 @@ import { resolve, join } from 'node:path';
 import { homedir } from 'node:os';
 import type { Config } from './core/config.ts';
 import type { Clock } from './core/clock.ts';
+import type { DatabaseReaders } from './database_readers/index.ts';
 import { buildClock } from './core/clock.ts';
 import { ChangeSignal } from './core/changes/index.ts';
 import type { Database } from './core/database/index.ts';
@@ -59,6 +60,7 @@ export interface AppServices {
   chatPreviews?: ChatPreviews;
   signalAuthority?: SignalNavigationAuthority;
   database: Database;
+  readers?: DatabaseReaders;
   clock?: Clock;
   changes?: Changes;
   areas?: readonly Area[];
@@ -206,6 +208,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
   for (const area of services.areas ?? [])
     registerArea(app, area, {
       database: services.database,
+      readers: services.readers,
       config,
       clock,
       conversationSystem: services.conversationSystem,
