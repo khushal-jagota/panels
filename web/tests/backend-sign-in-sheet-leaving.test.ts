@@ -36,7 +36,7 @@ it("removing the sheet during a switch leaves the next machine signed in", async
       submitReturnUrl: async () => ({ sign_in: signIn(id) })
     }),
     signOut: async (_key, id) => { calls.push(`sign out ${id}`); },
-    reloadCards: async () => {},
+    reloadCards: async id => { calls.push(`reload ${id}`); },
     setTimer: run => { timers.set(++armed, run); return armed; },
     clearTimer: handle => { timers.delete(handle as number); }
   };

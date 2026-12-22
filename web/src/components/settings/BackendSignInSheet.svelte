@@ -56,12 +56,12 @@
     void sheet.run();
   }
 
-  function stop(): void {
-    sheet?.leave();
+  function stop(pageGone = false): void {
+    sheet?.leave(pageGone);
     sheet = null;
   }
   // Back in the browser and a change of page remove the sheet without a press on Close.
-  onDestroy(stop);
+  onDestroy(() => stop(true));
 
   function close(): void {
     stop();
