@@ -24,7 +24,7 @@ function workflow(command: Partial<typeof CHECKS> = {}) {
         label: 'Brief',
         gating_field: 'brief',
         is_terminal: false,
-        ownership_mode: 'agent',
+        ownership_mode: 'worker',
         instructions: '',
       },
       {
@@ -32,7 +32,7 @@ function workflow(command: Partial<typeof CHECKS> = {}) {
         label: 'Work',
         gating_field: 'work',
         is_terminal: false,
-        ownership_mode: 'agent',
+        ownership_mode: 'worker',
         instructions: '',
       },
       {
@@ -49,7 +49,7 @@ function workflow(command: Partial<typeof CHECKS> = {}) {
         label: 'Review',
         gating_field: 'review',
         is_terminal: false,
-        ownership_mode: 'agent',
+        ownership_mode: 'worker',
         instructions: '',
       },
       {

@@ -63,7 +63,7 @@ export function validate_workflow(definition: WorkflowDefinition): void {
       fail('terminal stage may not declare ownership', { worker_type, stage: stage.id });
     if (
       stage.ownership_mode !== null &&
-      !['agent', 'paired', 'command'].includes(stage.ownership_mode)
+      !['worker', 'user', 'paired', 'command'].includes(stage.ownership_mode)
     )
       fail('stage ownership must be a known mode', { worker_type, stage: stage.id });
     if ((stage.ownership_mode === 'command') !== (stage.command !== undefined))
@@ -94,7 +94,10 @@ export function validate_completion_stage(definition: WorkflowDefinition): void 
   const completion = definition.stages.find((stage) => stage.gating_field === 'consequences');
   if (
     completion &&
-    (completion !== definition.stages.at(-2) || completion.ownership_mode !== 'agent')
+    (completion !== definition.stages.at(-2) || completion.ownership_mode !== 'worker')
   )
-    throw new PlannerError('validation', 'Consequences must be the final agent stage before Done');
+    throw new PlannerError(
+      'validation',
+      'Consequences must be the final worker-owned stage before Done',
+    );
 }

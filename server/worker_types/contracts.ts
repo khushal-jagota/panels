@@ -1,10 +1,10 @@
 /** Immutable, validated workflow declarations. Runtime helpers do not modify these records. */
 /**
- * An agent stage runs on its own. A paired stage is a discussion with a person that files after
+ * A worker stage runs on its own. A user stage is a discussion with a person that files after
  * agreement. A command stage is one shell command that Panels runs on the Ticket's machine: its
  * output is the stage's proposal.
  */
-export type StageOwnershipMode = 'agent' | 'paired' | 'command';
+export type StageOwnershipMode = 'worker' | 'user' | 'paired' | 'command';
 /** What a command stage runs. A Ticket's workflow is fixed at creation, so this never changes. */
 export interface CommandStageDeclaration {
   /** Shell command text. Keep it short: the logic lives in a repository script or a ready command. */

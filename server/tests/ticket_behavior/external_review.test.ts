@@ -19,7 +19,7 @@ const stage = (id: string, label: string, gating_field: string | null) => ({
   label,
   gating_field,
   is_terminal: gating_field === null,
-  ownership_mode: gating_field === null ? null : 'agent',
+  ownership_mode: gating_field === null ? null : 'worker',
   instructions: '',
 });
 /** Brief, then the Worker's work, then the external review. */

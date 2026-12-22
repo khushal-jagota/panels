@@ -11,7 +11,7 @@ const workflow = {
       label: 'Work',
       gating_field: 'work',
       is_terminal: false,
-      ownership_mode: 'agent',
+      ownership_mode: 'worker',
       instructions: '',
     },
     {

@@ -43,7 +43,7 @@ async function setup() {
           is_backlogged: false,
           terminal: false,
           blocked: false,
-          stage_ownership: 'agent',
+          stage_ownership: 'worker',
           created_at: value.updated_at,
           ...value,
         }),

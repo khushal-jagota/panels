@@ -149,7 +149,7 @@
 
   /** How far open this page's conversation is.
    *
-   * The state a conversation opens in belongs to the page that shows it. A paired Ticket
+   * The state a conversation opens in belongs to the page that shows it. A user-owned Ticket
    * opens full, and every other Ticket opens at rest. The person moves it from there and
    * the conversation writes back here when they do.
    */

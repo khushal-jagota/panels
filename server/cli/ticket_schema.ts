@@ -58,7 +58,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
           label: 'Brief',
           gating_field: 'brief',
           is_terminal: false,
-          ownership_mode: 'agent',
+          ownership_mode: 'worker',
           instructions: 'Describe the job.',
         },
         {
@@ -66,7 +66,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
           label: 'Work',
           gating_field: 'work',
           is_terminal: false,
-          ownership_mode: 'agent',
+          ownership_mode: 'worker',
           instructions: 'Do the work.',
         },
         {

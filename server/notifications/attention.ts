@@ -513,7 +513,7 @@ export function ticket_attention_flags(
       !row.is_backlogged,
     assigned:
       !row.is_backlogged &&
-      workflow_from_row(row).stages.find((s) => s.id === row.stage)?.ownership_mode === 'paired',
+      workflow_from_row(row).stages.find((s) => s.id === row.stage)?.ownership_mode === 'user',
     errored: row.step_attempt_state === 'errored' || conversation.errored,
   };
 }

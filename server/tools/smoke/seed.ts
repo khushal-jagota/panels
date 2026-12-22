@@ -56,7 +56,7 @@ const workflow = (title: string, project_id: string, with_input: boolean, extra:
               label: 'Input',
               gating_field: 'input',
               is_terminal: false,
-              ownership_mode: 'paired',
+              ownership_mode: 'user',
               instructions: '',
             },
           ]
@@ -66,7 +66,7 @@ const workflow = (title: string, project_id: string, with_input: boolean, extra:
         label: 'Consequences',
         gating_field: 'consequences',
         is_terminal: false,
-        ownership_mode: 'agent',
+        ownership_mode: 'worker',
         instructions: '',
       },
       {

@@ -47,7 +47,7 @@ export function compose_worker_step_prompt(
       workflow: options.worker_type_definition,
     }) !== null;
   let instruction =
-    field === 'consequences' && ownership !== 'paired'
+    field === 'consequences' && ownership !== 'user'
       ? `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
         'complete the authorized Consequences work and submit its verified report. ' +
         (waits_for_review
@@ -56,7 +56,7 @@ export function compose_worker_step_prompt(
         'Preserve actual blockers and required human work. ' +
         'Do not repeat completed side effects. ' +
         `Stage owner: ${ownership_wire}.`
-      : ownership === 'paired'
+      : ownership === 'user'
         ? `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
           `open the collaborative discussion for the '${field}' field. ` +
           'Ask bounded questions or resume the Stage conversation, and do not file a ' +

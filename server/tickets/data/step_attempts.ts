@@ -328,7 +328,7 @@ export function opener_dispatched(
 }
 
 function is_paired_stage(tx: ReadSql, row: AttemptRow): boolean {
-  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'paired';
+  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'user';
 }
 
 function is_command_stage(tx: ReadSql, row: AttemptRow): boolean {
@@ -439,7 +439,7 @@ export function release_for_move(
 }
 
 /**
- * A turn started in the Ticket's conversation while this attempt is open on an agent stage:
+ * A turn started in the Ticket's conversation while this attempt is open on a Worker-owned stage:
  * the opener's own turn, or a later one, such as a person's message to a Worker that waits. The
  * attempt is active and follows that turn. A queued or errored attempt is not the turn's.
  */
