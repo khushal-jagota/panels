@@ -404,20 +404,20 @@ test('recap writes the caller record for each role and refuses without an identi
 });
 
 // A separate title edit would survive a refused Brief approval.
-// A Chief can approve a Manager's Ticket without being eligible to hold its next review.
+// An approval that names no Reviewer must leave the choice to the server.
 const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: null } };
 test('ticket show and approve respect the review assignment, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
   const assigned = { kind: 'manager', id: 'si_me' };
   const chief = { ...SERVER, PLAN_ACTOR: 'chief' };
   const question = 'Do the columns match?';
-  const detail = (field: string, supervisor = assigned) => ({
+  const detail = (field: string) => ({
     id: 't_cli',
     recap: '',
     needs: 'agent_approval',
     stage: 'needs_' + field,
-    manager: supervisor,
-    manager_id: supervisor.kind === 'manager' ? supervisor.id : null,
+    manager: assigned,
+    manager_id: assigned.id,
     ceiling_holder: assigned,
     pending_proposal: { field, proposal_id: 2 },
     review_note: 'Is the total right?',
@@ -488,12 +488,6 @@ test('ticket show and approve respect the review assignment, and send-back sends
       '--kickoff-title',
       'New title',
     ];
-    request.mockResolvedValueOnce(detail('brief'));
-    const missing = await run(onward, chief);
-    expect(missing.exit_code).toBe(1);
-    expect(missing.stderr).toContain('--holder owner or --holder si_me');
-    expect(request.mock.lastCall?.[1]).toBe('GET');
-    // No further review has no new assignee, even on a Manager's Ticket.
     request
       .mockResolvedValueOnce(detail('brief'))
       .mockResolvedValueOnce(APPLIED)
@@ -502,27 +496,26 @@ test('ticket show and approve respect the review assignment, and send-back sends
       0,
     );
     expect(post()[3]?.json_body).toMatchObject({ next_ceiling: 'done' });
-    for (const [caller, supervisor] of [
-      [manager, assigned],
-      [chief, { kind: 'chief', id: 'chief' }],
+    // Without --holder, the server picks the Reviewer. The caller never replaces it.
+    for (const [holder, sent] of [
+      [[], {}],
+      [['--holder', 'si_me'], { next_holder: assigned }],
     ] as const) {
       request
-        .mockResolvedValueOnce({
-          ...detail('brief', supervisor),
-          ceiling_holder: { kind: 'owner', id: 'owner' },
-        })
+        .mockResolvedValueOnce(detail('brief'))
         .mockResolvedValueOnce(APPLIED)
         .mockResolvedValueOnce({ id: 't_cli' });
-      expect((await run(onward, caller)).exit_code).toBe(0);
-      expect(post()[3]?.json_body).toMatchObject({
+      expect((await run([...onward, ...holder], manager)).exit_code).toBe(0);
+      expect(post()[3]?.json_body).toEqual({
+        decision: 'approve',
+        field: 'brief',
+        proposal_id: 2,
         kickoff_title: 'New title',
-        next_holder: supervisor,
+        next_ceiling: 'needs_implementation',
+        ...sent,
       });
     }
     expect(request.mock.calls.some((call) => call[1] === 'PATCH')).toBe(false);
-    request.mockResolvedValueOnce(detail('brief'));
-    const worker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' };
-    expect((await run(onward, worker)).exit_code).toBe(1);
     request
       .mockResolvedValueOnce(detail('consequences'))
       .mockResolvedValueOnce(APPLIED)
@@ -570,7 +563,7 @@ test('ticket show and approve respect the review assignment, and send-back sends
     expect(projection.review_questions).toEqual([question, 'Is the total right? (from the User)']);
     expect(projection.parts.proposal.value).toEqual(pending.pending_proposal);
     expect((await run([...show, 't_cli'], chief)).stdout).not.toContain(question);
-    const ownWorker = { ...worker, PLAN_TICKET_ID: 't_cli' };
+    const ownWorker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_cli' };
     for (const args of [['workflow'], ['t_cli', 'workflow', 'proposal', '--json']]) {
       const own = (await run([...show, ...args], ownWorker)).stdout;
       expect(own).toContain('Export the report.');
