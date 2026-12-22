@@ -1,3 +1,4 @@
+/* Khushal chose that every spinner in the app turns in step. */
 export const SPIN_KEYFRAMES = "panels-spin";
 
 function spins(element: Element): Animation[] {

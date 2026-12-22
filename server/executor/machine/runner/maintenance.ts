@@ -1,4 +1,3 @@
-/** Cancelable maintenance exposes its actual operation join to the complete runner. */
 import { same_reference } from '../../child_reference.ts';
 import {
   ConversationStartAborted,
@@ -184,8 +183,8 @@ export class MachineMaintenance
     return this.finishing;
   }
   private async join_operations(): Promise<readonly unknown[]> {
-    // Capture before releasing any continuation. Lifetime calls this synchronously
-    // before it schedules native stop, which can make an owned operation reject.
+    // Capture before releasing any continuation. The native stop that follows can make an owned
+    // operation reject.
     let pending = [...this.operations];
     this.replaying = false;
     this.release_replay?.();

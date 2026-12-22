@@ -1,9 +1,3 @@
-/**
- * Offer rules the behavior suite does not reach: a backlog pauses review notices but not error
- * alerts, automatic work limited to new Tickets offers nothing older, and a restart reopens a
- * notice that never reached delivery. The fixture writes Tickets without the door, so each case
- * derives its needs by hand, as `apply()` does after each write.
- */
 import { expect, test, vi } from 'vitest';
 import { ConversationStartRequest, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
@@ -52,12 +46,10 @@ test('a backlog pauses a review notice, and a queued one is dropped until resume
   db.write((tx) =>
     tickets.set_ticket_backlog(tx, ticket.id, { is_backlogged: true, principal: OWNER, now }),
   );
-  // The queued message leaves delivery's queue: it is dropped, and the notice waits.
   expect(db.write((tx) => needs.admit_notice_submission(tx, queued.submission_id, now + 1))).toBe(
     'ticket_backlogged',
   );
   expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 2 }))).toEqual([]);
-  // An error alert still reaches the Manager while the Ticket is backlogged.
   fail_step(db, ticket.id, 'actual failure', now + 3);
   db.write((tx) => needs.reconcile_ticket_needs(tx, ticket.id, now + 3));
   const alert = db.write((tx) => needs.claim_notice_submission(tx, holder, { now: now + 4 }))!;
@@ -108,7 +100,6 @@ test('a queued review that returns to the same holder names the latest mover', (
   expect(current.message.split(question)).toHaveLength(2);
   expect(current.message).not.toContain('from the User');
 
-  // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
   edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
   expect(db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))).toBeNull();
 
@@ -211,7 +202,6 @@ test('the mover reopens unsent notices and reaches online Managers while offline
           'schedule_failure',
         );
       }
-      // A stopped process took these notices but never handed them to delivery.
       const claimed = needs.claim_notice_submission(
         tx,
         { kind: 'manager', id },
@@ -372,7 +362,6 @@ test('a recipient that fails waits longer each time and hears soon after the cau
   }
 });
 
-/** A send back needs the Worker's conversation. */
 function with_conversation<T extends { id: string }>(db: ReturnType<typeof fixture>, ticket: T): T {
   db.write((tx) =>
     tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', ['c_' + ticket.id, ticket.id]),
@@ -391,7 +380,6 @@ test('a stranded send-back reason does not follow a Ticket past its approved sta
   const reason = send_back(first.proposal_id, 'op-revision', 'Revise this stage.');
   db.write((tx) => {
     apply(tx, 'decide', ticket.id, reason.operation_id, reason.command, OWNER, now);
-    // The old server let a replacement park while that reason was still waiting.
     tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
       JSON.stringify(first.pending_proposal),
       ticket.id,

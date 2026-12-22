@@ -40,7 +40,6 @@
     onChooseBackend,
     onChooseModel
   }: {
-    /** Scoped transport failure; it supplies no canonical launch judgment. */
     readError?: string | null;
     onRetry?: () => Promise<void>;
     view: ModelPickerView;
@@ -50,12 +49,8 @@
     models: readonly BackendModel[];
     backendEffortOptions: readonly string[];
     disabled?: boolean;
-    /** Which chevron the trigger draws. The composer asks for the drawn one so its rail
-     *  matches the icons beside it; the setup screens keep the typed caret they had. */
     chevron?: "typed" | "drawn" | "none";
-    /** Usage belongs only beside the run choice in the conversation composer. */
     showUsage?: boolean;
-    /** The composer draws the provider mark in its chip's text tone rather than its colours. */
     tonedMark?: boolean;
     below?: boolean;
     align?: "left" | "right";
@@ -87,11 +82,8 @@
   let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
   let chosenValue = $derived(showing === "models" ? displayed.model : currentEffort ?? "");
   let triggerFace = $derived(triggerView.face);
-  // The Usage page's refresh. It spins while this picker asked, or while any account it shows
-  // is being checked by a refresh started anywhere.
   let usageChecking = $derived(showUsage && snapshots.some((snapshot) => snapshot.cached_usage?.checking === true));
   let usageBusy = $derived(refreshing || usageChecking);
-  /** An account whose refresh failed keeps its figures, and the foot names it. */
   let usageFailures = $derived(showUsage
     ? view.backends.flatMap((backend) => {
         const usage = snapshotFor(backend.key)?.cached_usage;
@@ -166,7 +158,6 @@
     refreshing = true;
     feedback = null;
     try {
-      // The one refresh: every machine's cards and every account's figures.
       await refreshUsageAccounts();
       if (onRetry) await onRetry();
       else snapshots = await readBackends();
@@ -207,8 +198,6 @@
   }}
 >
   {#snippet triggerContent(open)}
-    <!-- A face that comes after the composer drew (its page's read came later) fades in on the
-         state timing. One that is known when the composer draws shows at once. -->
     {#if triggerView.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, timing: "state" }}>
     {#if triggerView.backendMark}<BackendMark mark={triggerView.backendMark} toned={tonedMark} />{/if}
     {#if triggerFace}<span class="model-picker-face">{triggerView.modelFace}{#if triggerView.effortFace}{" "}<span class="model-picker-effort">{triggerView.effortFace}</span>{/if}</span>{/if}
@@ -282,7 +271,6 @@
   :global(.picker-rail-row[data-conversation-backend]) { color: var(--text-strong); }
   .model-picker-trigger-face { display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
-  /* A real space between the model and its effort, so the words read and copy as two. */
   .model-picker-effort { color: var(--text-faint); }
   .model-picker-tools { padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
   .model-picker-tools svg { width: 13px; height: 13px; }

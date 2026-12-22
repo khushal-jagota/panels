@@ -1,4 +1,3 @@
-/** How long one request waits for the server, shared by the fetch boundary and tests. */
 export const REQUEST_LIMIT_MS = 25_000;
 /** A message send: a cold backend starts, or a running turn confirms that it stopped. */
 export const SEND_REQUEST_LIMIT_MS = 30_000;
@@ -23,8 +22,8 @@ export const VOICE_TRANSCRIPTION_LIMIT_MS = 25_000;
 /** The server waits up to 30 s for the Ticket's machine before it answers. */
 export const WORKER_CLEANUP_RECHECK_LIMIT_MS = 60_000;
 /**
- * A work move stops the source conversation, waits up to 60 s for the source machine
- * to prove that the work stopped, and starts a conversation on the destination.
+ * A work move stops the source conversation, waits up to 60 s for the source machine to prove
+ * that the work stopped.
  */
 export const WORK_MOVE_LIMIT_MS = 120_000;
 /** Move everything moves one owner after another, and the server sets no limit for it. */
@@ -34,5 +33,4 @@ export const WORK_MOVE_EVERYTHING_LIMIT_MS = 600_000;
 export const FILE_READ_LIMIT_MS = 120_000;
 /** The server copies a kept file of up to 250 MiB, to send it again. */
 export const ATTACHMENT_COPY_LIMIT_MS = 120_000;
-/** How long a control that closes on save waits for its screen to show the saved value. */
 export const SCREEN_REFRESH_WAIT_MS = 2_000;

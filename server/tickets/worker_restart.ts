@@ -37,8 +37,7 @@ export function require_restartable(
   const target = { kind: 'ticket' as const, id: ticket_id };
   requireAbove(sql, principal, rerun_command ? owned(target) : target);
   const ticket = tickets_data.read_ticket(sql, ticket_id);
-  // A Worker that is setting up is alive. A setup that has outlived the bound may be stuck,
-  // so restart stays available as the way out.
+  // A setup that has outlived the bound may be stuck, so restart stays available as the way out.
   const setup = read_worker_setup(sql, ticket_id);
   if (setup !== null && now_ms() / 1000 - setup.began_at < WORKER_SETUP_RESTART_REFUSAL_SECONDS)
     throw new PlannerError('validation', still_setting_up(setup), {
@@ -192,8 +191,8 @@ export async function restart_worker(
     } catch (error) {
       // A delete does not wait for a restart. Then the Ticket is gone, and there is nothing to write.
       database.read((sql) => tickets_data.read_deletion_subject(sql, ticket_id));
-      // A failed restart must not close message admission indefinitely. Keep the
-      // old source and an errored claim so cleanup still gates its replacement.
+      // A failed restart must not close message admission indefinitely, so keep the old source
+      // and an errored claim.
       database.write((sql) => {
         finish_recipient_lifecycle(sql, target, generation);
         // The kill may have moved the attempt already: a stop leaves it waiting, and a lost
@@ -259,10 +258,6 @@ export function _unlink_give_back_the_claim_and_write_configuration(
     });
   options.write_employee_configuration?.(sql, options.now);
 }
-/**
- * The restart's reply. `step_queued` says whether the restart queued a fresh step for the mover.
- * While that step still waits, `step_waits_for` names what holds it.
- */
 export function _restart_result(
   sql: ReadSql,
   ticket_id: string,

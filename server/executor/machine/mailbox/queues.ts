@@ -1,5 +1,4 @@
 import { failure_reason } from '../runner/logic/failure_reason.ts';
-/** Native work belongs to the runner. These queues own ordering and durable retries. */
 import { constants } from 'node:os';
 import * as protocol from '../../protocol.ts';
 import type { CommandResult, MailboxCommand } from '../../wire.generated.ts';
