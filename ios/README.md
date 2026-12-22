@@ -407,7 +407,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Usage, Devices, Machines, Diagnostics and Updates |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -497,14 +497,29 @@ Opening the screen only reads stored values. Cost estimates are not bills.
 Settings is one list. The Regular Staff server row at its top shows what the home runs and
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
-Below are three groups: Appearance and Notifications, then Staff and Worker types, then
-Usage, Devices, Machines and Diagnostics. Each row opens its page through
+Below are three groups: Appearance and Notifications, then Staff, Worker types and
+Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 
 An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
 Machine failures have one retry action that uses each machine’s own target.
 Update actions run once and never enter the message outbox.
+
+Schedules reads `/api/schedules`: each Manager's saved schedules, with the next run and the
+last one in the time zone of the schedule. It changes nothing.
+
+Machines shows each machine of the home with its work, its update and a refused connection.
+The "…" of a machine offers Edit, Move the server here, Move everything and Move the Boss
+here, each under the conditions of its button on the web (`MachineAction.offered`). While the
+home moves or a machine updates, the open page asks every three seconds, because no change
+signal comes. A new machine joins from the web or the Mac app.
+
+Backends shows the versions and the updates of the machine chosen at its top, and the logins
+on every machine. The machine owns the queue of updates, so the page only reads it.
+`BackendSignInRun` signs in, out, or in with another account on one machine after the other.
+When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
+A code and a return address stay in the sheet and go into no log and no error.
 
 Diagnostics, the VPS page, reads machine measurements, CPU history, services and paged processes. Its
 15-second foreground poll preserves the loaded process window. CPU history offers
@@ -1137,7 +1152,7 @@ Tailscale identity, microphone permissions, and actual APNs delivery.
 Ticket detail and Review identify the Ticket's machine. Navigation preserves that identity through generated Ticket wire fields and the native presentation adapter. Ticket and conversation labels use the stored machine name from the shared machines read. A rename reaches open screens through the ordinary resource refresh. Missing names retain the legacy locale label. Historical conversations use their own machine identity before the Ticket's current destination. An unknown or missing machine identity cannot authorize a working mark. Worker rows on Manager pages
 use the machine catalogue for identity and scoped health for current activity. A disconnected or
 reconciling Mac retains unread messages but shows activity as unknown. The full
-conversation and Settings show the last measured contact, rather than treating a
+conversation shows the last measured contact, rather than treating a
 saved running state as proof the Mac is still working. Ticket setup and conversation
 model pickers read the Ticket-scoped catalogue, including the server's last offline
 copy; Chief and Manager model pickers continue to read the VPS catalogue.

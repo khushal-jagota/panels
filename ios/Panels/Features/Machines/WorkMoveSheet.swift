@@ -43,6 +43,7 @@ private struct WorkMoveWatch: ViewModifier {
 struct WorkMoveSheet: View {
     let owner: WorkMoveOwner
     let currentMachineID: String?
+    var targetMachineID: String? = nil
     /// The server accepted a move.
     var started: () -> Void = {}
     @Environment(AppStore.self) private var store
@@ -58,7 +59,7 @@ struct WorkMoveSheet: View {
         guard let progress = lookup.progress else { return nil }
         return progress.active || progress.error != nil || progress.operation.operationId == followed ? progress : nil
     }
-    private var choices: [MachineCatalog.Machine] { store.machines.filter { $0.machineId != currentMachineID } }
+    private var choices: [MachineCatalog.Machine] { store.machines.filter { targetMachineID == nil ? $0.machineId != currentMachineID : $0.machineId == targetMachineID } }
     private var selected: String? { destination ?? (choices.first { $0.available != false } ?? choices.first)?.machineId }
 
     var body: some View {

@@ -42,6 +42,11 @@ struct DeviceEntry: Decodable, Sendable, Hashable, Identifiable {
     func line(now: Date = .now) -> String {
         (thisDevice ? "This device" : "Last used \(AgeText.ago(lastUsed, now: now))") + " · " + kindLabel
     }
+    var lastUsedLabel: String {
+        if thisDevice { return "Now, on this device" }
+        let age = AgeText.ago(lastUsed)
+        return age.prefix(1).uppercased() + age.dropFirst()
+    }
     var added: Date { Date(timeIntervalSince1970: addedAt) }
     var lastUsed: Date { Date(timeIntervalSince1970: lastUsedAt) }
 }

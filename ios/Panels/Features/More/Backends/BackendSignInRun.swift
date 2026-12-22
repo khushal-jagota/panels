@@ -1,0 +1,159 @@
+import Foundation
+import Observation
+
+struct BackendSignInRequests: Sendable {
+    var start: @Sendable (_ machineID: String) async throws -> BackendSignIn
+    var read: @Sendable (_ machineID: String) async throws -> BackendSignIn?
+    var cancel: @Sendable (_ machineID: String, _ session: String) async throws -> BackendSignIn?
+    var answer: @Sendable (_ machineID: String, _ session: String, _ text: String) async throws -> BackendSignIn?
+    var signOut: @Sendable (_ machineID: String) async throws -> Void
+    var pause: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+
+    static func live(_ client: APIClient, backend key: String) -> Self {
+        .init(start: { try await client.startBackendSignIn(key, machineID: $0) },
+              read: { try await client.backendSignIn(key, machineID: $0) },
+              cancel: { try await client.cancelBackendSignIn(key, machineID: $0, session: $1) },
+              answer: { try await client.answerBackendSignIn(key, machineID: $0, session: $1, text: $2) },
+              signOut: { try await client.signOutBackend(key, machineID: $0) })
+    }
+}
+
+@MainActor @Observable final class BackendSignInRun {
+    enum Status: Equatable { case queued, signingOut, signingIn, done, failed }
+    struct Step: Identifiable, Equatable {
+        let id: String
+        let name: String
+        var status = Status.queued
+        var detail: String?
+    }
+    private(set) var steps: [Step]
+    private(set) var current: Int?
+    private(set) var signIn: BackendSignIn?
+    private(set) var busy = false
+    private(set) var error: String?
+    private(set) var finished = false
+
+    private let backend: String
+    private let action: BackendSignInAction
+    private let requests: BackendSignInRequests
+    private let reload: (String) async -> Void
+    private var left = false
+    /// A change by the person is newer than a read that was on its way.
+    private var generation = 0
+
+    init(backend: String, action: BackendSignInAction, machines: [BackendMachine], requests: BackendSignInRequests, reload: @escaping (String) async -> Void) {
+        self.backend = backend; self.action = action; self.requests = requests; self.reload = reload
+        steps = machines.map { Step(id: $0.machineID, name: $0.name) }
+    }
+
+    func run() async {
+        for index in steps.indices {
+            if left { return }
+            await runStep(index)
+        }
+        if !left { finished = true }
+    }
+
+    private func runStep(_ index: Int) async {
+        let machine = steps[index].id
+        if action != .signIn {
+            steps[index].status = .signingOut
+            do { try await requests.signOut(machine) } catch {
+                let reason = ServerActionFailure.message(error)
+                let lost = [ServerActionFailure.notDone, ServerActionFailure.notConfirmed].contains(reason)
+                steps[index].status = .failed; steps[index].detail = lost ? reason : "Not signed out. " + reason
+                return await reload(machine)
+            }
+            if action == .signOut { steps[index].status = .done; steps[index].detail = "Signed out." }
+            if action == .signOut || left { return await reload(machine) }
+        }
+        steps[index].status = .signingIn
+        current = index
+        let result = await signIn(on: machine)
+        signIn = nil; error = nil; busy = false; current = nil
+        if let result, !left { steps[index].status = result.done ? .done : .failed; steps[index].detail = result.detail }
+        await reload(machine)
+    }
+
+    private func signIn(on machine: String) async -> (done: Bool, detail: String)? {
+        do { signIn = try await start(on: machine) } catch { return (false, ServerActionFailure.message(error)) }
+        while !left, let shown = signIn, shown.isPending {
+            let began = generation
+            for _ in 0..<8 where !left && (busy || began == generation) { await requests.pause(.milliseconds(250)) }
+            guard !left, !busy, signIn?.isPending == true else { continue }
+            let asked = generation
+            do {
+                let read = try await requests.read(machine)
+                guard !left, asked == generation else { continue }
+                // The home restarted without it. An old code must not stay on the screen.
+                signIn = read ?? .init(sessionId: shown.sessionId, state: "ended", accountLabel: nil)
+            } catch { continue } // No answer is no news: go on asking.
+        }
+        guard !left, let signIn else { return nil }
+        return (signIn.state == "confirmed", signIn.outcome)
+    }
+
+    func cancel() { change { try await $0.cancel($1, $2) } }
+
+    func submit(_ text: String) {
+        guard signIn?.state == "awaiting_return_url" else { return }
+        change { try await $0.answer($1, $2, text) }
+    }
+
+    private func change(_ send: @escaping @Sendable (BackendSignInRequests, String, String) async throws -> BackendSignIn?) {
+        guard !busy, let current, let shown = signIn, shown.isPending else { return }
+        busy = true; error = nil; generation += 1
+        let machine = steps[current].id, requests = requests
+        Task {
+            do {
+                let answer = try await send(requests, machine, shown.sessionId)
+                if !left, signIn?.sessionId == shown.sessionId { signIn = answer ?? .init(sessionId: shown.sessionId, state: "ended", accountLabel: nil) }
+            } catch { if !left { self.error = ServerActionFailure.message(error) } }
+            generation += 1; busy = false
+        }
+    }
+
+    /// The sign-in page in the browser does not close the sheet, so approving there cancels nothing.
+    func leave() {
+        guard !left else { return }
+        left = true
+        guard let current, let signIn, signIn.isPending else { return }
+        let machine = steps[current].id
+        self.signIn = nil
+        Task { try? await inTurn(machine) { await self.cancelUnseen(machine, signIn.sessionId) } }
+    }
+
+
+    /// The home answers a start with the sign-in that already runs there, and another device can
+    /// show that one. So this reads first, and a late answer cancels only a sign-in that is new.
+    private func start(on machine: String) async throws -> BackendSignIn {
+        try await inTurn(machine) { [self] in
+            var before: String?, known = true
+            do { before = try await requests.read(machine)?.sessionId } catch { known = false }
+            if left { throw CancellationError() }
+            let answer = try await requests.start(machine)
+            if left, known, before != answer.sessionId, answer.isPending { await cancelUnseen(machine, answer.sessionId) }
+            return answer
+        }
+    }
+
+    /// Tries again when the cancel is lost. The home ends a sign-in by itself if none arrives.
+    private func cancelUnseen(_ machine: String, _ session: String) async {
+        for wait in [0, 2, 10, 20] {
+            if wait > 0 { await requests.pause(.seconds(wait)) }
+            do { _ = try await requests.cancel(machine, session); return }
+            catch let error as APIError where (400..<500).contains(error.status) { return }
+            catch { continue }
+        }
+    }
+
+    /// One start or late cancel at a time for a backend on a machine, across sheets. The late
+    /// cancel of an old sheet cannot end the sign-in of a new one.
+    private static var turns: [String: Task<Void, Never>] = [:]
+    private func inTurn<Value: Sendable>(_ machine: String, _ work: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        let key = machine + "|" + backend, before = Self.turns[key]
+        let turn = Task { @MainActor in await before?.value; return try await work() }
+        Self.turns[key] = Task { _ = try? await turn.value }
+        return try await turn.value
+    }
+}
