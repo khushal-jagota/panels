@@ -23,12 +23,28 @@ export function worker_stage({
   ownership_mode,
   instructions,
   command,
+  structure,
 }: StageDefinition): Pick<
   StageDefinition,
-  'id' | 'label' | 'gating_field' | 'is_terminal' | 'ownership_mode' | 'instructions' | 'command'
+  | 'id'
+  | 'label'
+  | 'gating_field'
+  | 'is_terminal'
+  | 'ownership_mode'
+  | 'instructions'
+  | 'command'
+  | 'structure'
 > {
-  const stage = { id, label, gating_field, is_terminal, ownership_mode, instructions };
-  return command === undefined ? stage : { ...stage, command };
+  return {
+    id,
+    label,
+    gating_field,
+    is_terminal,
+    ownership_mode,
+    instructions,
+    ...(command === undefined ? {} : { command }),
+    ...(structure ? { structure } : {}),
+  };
 }
 
 export function render_workflow_guide(definition: WorkflowDefinition): string {
@@ -43,6 +59,10 @@ export function render_workflow_guide(definition: WorkflowDefinition): string {
         `Panels runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
       );
     if (stage.instructions) sections.push(stage.instructions);
+    if (stage.structure)
+      sections.push(
+        `This result has parts: ${stage.structure.map((part) => (part as { id: string }).id).join(', ')}. The rules for each part come with the step.`,
+      );
   }
   return sections.join('\n\n') + '\n';
 }

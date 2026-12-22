@@ -7,7 +7,7 @@ It is a Cloudflare Worker with one D1 database, in the Cloudflare account that a
 - `GET /packages`: the cards. `GET /packages/ID`: one whole package.
 - `PUT /packages/ID`: publish, or replace with the same key. A Panels makes the ID and the key. The list keeps only a hash of the key.
 - The official packages come from `server/packages/official.ts`. Only that file gives the mark.
-- It accepts at most 256 KB for a package, and 10 publishes a day from one network address. It does not check the content.
+- It accepts at most 256 KB for a package, and 10 publishes a day from one network address. It refuses a package that a home cannot read, with the same check. It does not judge the text. When a package gets a new part, deploy the list before a release of Panels that publishes it.
 - It keeps the address of a sender for that count only. A daily job at 00:05 UTC deletes the addresses of earlier days. The restore history of D1 (Time Travel) can hold them for 7 days on the free plan and 30 days on the paid plan, and nobody can turn it off.
 
 ## First setup
