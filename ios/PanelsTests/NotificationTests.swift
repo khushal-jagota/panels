@@ -13,7 +13,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(NotificationRouting.destination("/#/agents/chief-of-staff"), .chief)
         XCTAssertEqual(NotificationRouting.destination("/#/review?ticket=t_42"), .review(ticketID: "t_42"))
         XCTAssertEqual(NotificationRouting.destination("/#/review"), .review(ticketID: nil))
-        for route in ["https://evil.example/#/workspace/t_42", "//#/workspace/t_42", "/#/workspace/a%2Fb", "/#/workspace/..", "/#/workspace/", "/#/review?ticket=", "/#/unknown", "/#/workspace/t_42?redirect=evil"] {
+        for route in ["https://evil.example/#/workspace/t_42", "//#/workspace/t_42", "/#/workspace/a%2Fb", "/#/workspace/..", "/#/workspace/", "/#/review?ticket=", "/#/unknown", "/#/workspace/t_42?redirect=evil", "/#/workspace/manager/m_9/t_42"] {
             XCTAssertNil(NotificationRouting.destination(route), route)
         }
     }

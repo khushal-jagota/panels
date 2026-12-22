@@ -42,6 +42,13 @@ final class ArtifactLogicTests: XCTestCase {
             ("#/agents/chief-of-staff", .chief),
             ("/#/review", .review),
             ("\(base)/#/review?ticket=t_linked", .ticket("t_linked")),
+            // The web's own forms: a Ticket opened from a Manager, an open file, a conversation.
+            ("/#/workspace/manager/m_9/t_linked", .ticket("t_linked")),
+            ("#/workspace/item/m_9/t_linked", .ticket("t_linked")),
+            ("\(base)/#/workspace/t_linked?source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/manager/m_9/t_linked?conversation=c_1&view=tickets", .ticket("t_linked")),
+            ("/#/workspace/manager/m_9?conversation=c_1", .orchestrator("m_9")),
+            ("/#/workspace/chief-of-staff?conversation=c_1", .chief),
         ]
         for (address, expected) in links {
             let url = try XCTUnwrap(URL(string: address))
@@ -58,7 +65,8 @@ final class ArtifactLogicTests: XCTestCase {
 
         for address in ["https://other.example/#/workspace/item/si_saved",
                         "https://other.example/files/tickets/t_other/artifacts/proof.html",
-                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings"] {
+                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings",
+                        "/#/workspace/manager/a%2Fb", "/#/workspace/manager/m_9/t_a/extra"] {
             let external = try XCTUnwrap(URL(string: address))
             XCTAssertNil(AppRoute.proseLink(external, baseURL: base, dock: .conversation(owner)), address)
         }
@@ -78,6 +86,9 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(previewTarget.owner.id, "t_linked")
         XCTAssertEqual(previewTarget.path, "artifacts/Plan #1.md")
         XCTAssertNil(ArtifactTarget.from(URL(string: "https://elsewhere.example/files/tickets/t_a/file.md")!, baseURL: base))
+        XCTAssertEqual(ArtifactTarget.from(URL(string: "https://PANELS.example:443/files/tickets/t_a/file.md")!, baseURL: base)?.path, "file.md")
+        XCTAssertNil(ArtifactTarget.from(URL(string: "https://panels.example:8443/files/tickets/t_a/file.md")!, baseURL: base))
+        XCTAssertEqual(ConversationFileLink(URL(string: "https://panels.example:443/api/conversation/conversations/c_1/files/f_1")!, baseURL: base, label: "")?.file, "f_1")
     }
 
     /// The viewer keeps Panels pages and hands every other link on, and a Markdown link to a
