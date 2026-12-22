@@ -1,4 +1,4 @@
-import type { Continuity, NavigationRecord, SnapshotResponse, ViewRecord, ViewWindow, ViewCounts } from './contracts';
+import type { Continuity, NavigationRecord, SnapshotResponse, ViewRecord, ViewWindow, ViewCounts, ViewWorkingTicket } from './contracts';
 
 export interface NavigationPublication {
   readonly publicationId: number;
@@ -8,5 +8,5 @@ export interface NavigationPublication {
   readonly mode: SnapshotResponse['mode'];
   readonly authority: SnapshotResponse['authority'];
   readonly records: readonly (NavigationRecord | ViewRecord)[];
-  readonly view?: { readonly id: string; readonly scopeGeneration: number; readonly contentVersion: string; readonly orderingGeneration: string; readonly windows: readonly ViewWindow[]; readonly counts: ViewCounts };
+  readonly view?: { readonly id: string; readonly scopeGeneration: number; readonly contentVersion: string; readonly orderingGeneration: string; readonly windows: readonly ViewWindow[]; readonly counts: ViewCounts; readonly workingTickets: readonly ViewWorkingTicket[] };
 }

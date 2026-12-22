@@ -1,4 +1,3 @@
-/** The rules of one server move, free of files, HTTP and the database. */
 import type { ServerLocation } from '../../server_link/contracts.ts';
 import type {
   ServerMoveAttempt,
@@ -17,13 +16,11 @@ import {
 } from '../configuration.ts';
 import { SERVER_MOVE_ACTIVE_PHASES, SERVER_MOVE_PAUSE_LIMIT_SECONDS } from '../contracts.ts';
 
-/** The phases a failure can still end: everything before the point of no return. */
 export const SERVER_MOVE_FAILABLE_PHASES: ReadonlySet<ServerMovePhase> = new Set([
   'preparing',
   'copying',
   'paused',
 ]);
-/** The phases in which the old server holds its normal work. */
 export const SERVER_MOVE_HOLDING_PHASES: ReadonlySet<ServerMovePhase> = new Set([
   'paused',
   'committing',
@@ -41,7 +38,6 @@ export function old_command_note(command: string): string {
   return `The command ${command} on this machine still opens the old server.`;
 }
 
-/** What the old server knows when the owner asks for a move. */
 export interface ServerMoveStartFacts {
   readonly update_running: boolean;
   readonly move_running: boolean;
@@ -49,13 +45,10 @@ export interface ServerMoveStartFacts {
   /** The target has the home mark. */
   readonly target_runs_server: boolean;
   readonly target_present: boolean;
-  /** The application revision of the target's last lease, or null without one. */
   readonly target_revision: string | null;
   readonly target_platform: string | null;
-  /** The running server's released revision, or null for a source checkout. */
   readonly server_revision: string | null;
   readonly server_active: boolean;
-  /** The requested new address, and this server's own addresses: its link and canonical origin. */
   readonly requested_url: string;
   readonly own_addresses: readonly (string | null)[];
 }
@@ -78,10 +71,7 @@ export function start_refusal(facts: ServerMoveStartFacts): string | null {
   return null;
 }
 
-/**
- * The owner's request, checked. `validate_address` is the server link's own address rule; the
- * move also requires HTTPS, because the other machines reach the new server over it.
- */
+/** A move also requires HTTPS, because the other machines reach the new server over it. */
 export function parse_move_request(
   body: unknown,
   validate_address: (value: string) => string,
@@ -201,7 +191,6 @@ export function instruction_of(attempt: ServerMoveAttempt): ServerMoveInstructio
   };
 }
 
-/** A target learns of the run from its lease while the run is active. */
 export function notice_applies(attempt: ServerMoveAttempt | null, machine_id: string): boolean {
   return (
     attempt !== null &&
@@ -243,9 +232,8 @@ export function awake_ms(last_check_ms: number, now_ms: number): number {
 }
 
 /**
- * The decision on a 'checked' report: commit only when the new address answers for this
- * server at the same move number, still active, names this move as its held move, and the
- * pause is within its limit.
+ * Commit only when the new address answers for this server at the same move number, still active,
+ * names this move as its held move, and the pause is within its limit.
  */
 export function report_decision(
   attempt: ServerMoveAttempt,
@@ -267,8 +255,8 @@ export function report_decision(
       commit: false,
       reason: `The new address ${attempt.server_url} does not answer for this server.`,
     };
-  // The old server answers its own server link the same way, so only the held identity
-  // proves that the address reaches the new server.
+  // The old server answers its own server link the same way, so only the held identity proves
+  // that the address reaches the new server.
   if (held?.move_id !== attempt.move_id)
     return {
       commit: false,
@@ -277,7 +265,6 @@ export function report_decision(
   return { commit: true };
 }
 
-/** In committing, the new server has taken over once its address shows the next number. */
 export function new_server_took_over(
   attempt: ServerMoveAttempt,
   answer: ServerLocation | null,
@@ -290,17 +277,12 @@ export function new_server_took_over(
   );
 }
 
-/** What a restart of the old server does with the run it finds. */
 export function startup_recovery(attempt: ServerMoveAttempt | null): 'fail' | 'probe' | 'none' {
   if (attempt === null) return 'none';
   if (SERVER_MOVE_FAILABLE_PHASES.has(attempt.phase)) return 'fail';
   return attempt.phase === 'committing' ? 'probe' : 'none';
 }
 
-/**
- * The held server's commit. It answers 'commit' for the copied record at number N, 'done'
- * when an interrupted commit already wrote N + 1, and refuses anything else.
- */
 export function held_commit_state(
   marker: ServerMoveHeldMarker,
   location: ServerLocation | null,

@@ -32,8 +32,8 @@ const SOCKET_PATH_BYTES = 104;
 
 /**
  * The install folder check: the machine code reaches the server through a socket inside the
- * folder, and a path that macOS cannot hold fails only at the end of the install, after about
- * ten minutes. Give it the folder as the installer will resolve it. A refusal in plain words, or null.
+ * folder, and a path that macOS cannot hold fails only at the end of the install, after the
+ * whole download. Give it the folder as the installer will resolve it. A refusal in plain words, or null.
  */
 export function installFolderPathTooLong(root: string): string | null {
   const socket = join(root, 'data/executor-link/server.sock');

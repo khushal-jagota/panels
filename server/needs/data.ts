@@ -386,6 +386,25 @@ export function write_schedule_notice(
   );
 }
 
+export function write_first_message(
+  tx: TransactionSql,
+  manager_id: string,
+  message: string,
+  now: number,
+): void {
+  insert(
+    tx,
+    {
+      need_key: `first_message:${manager_id}`,
+      kind: 'first_message',
+      recipient: { kind: 'manager', id: manager_id },
+      ticket_id: null,
+      summary: message,
+    },
+    now,
+  );
+}
+
 /** A measure source failed. Its responsible Manager or the Chief hears of each episode once. */
 export function write_source_failure_notice(
   tx: TransactionSql,
@@ -675,17 +694,18 @@ export function claim_notice_submission(
     return false;
   });
   if (current.length === 0) return null;
+  const first = current.find((row) => row.kind === 'first_message');
+  const taken = first ? [first] : current;
   const submission_id = NOTICE_SUBMISSION_PREFIX + randomUUID().replaceAll('-', '');
-  for (const row of current)
+  for (const row of taken)
     tx.run("UPDATE needs SET state='in_flight',submission_id=? WHERE need_key=?", [
       submission_id,
       row.need_key,
     ]);
-  const summaries = current.map((row) => row.summary!);
   return {
     submission_id,
     recipient,
-    message: compose_message(summaries),
+    message: first ? first.summary! : compose_message(taken.map((row) => row.summary!)),
   };
 }
 
@@ -824,9 +844,32 @@ function settle_step_opener(
     );
 }
 
+export function doubt_step_opener(
+  tx: TransactionSql,
+  sender_message_id: string,
+  now: number,
+): void {
+  const step = tx.get<{ attempt_id: number }>(
+    'SELECT attempt_id FROM ticket_step_attempts WHERE opener_message_id=?',
+    [sender_message_id],
+  );
+  if (step !== undefined)
+    apply(tx, 'opener_outcome', Number(step.attempt_id), { kind: 'doubted' }, now);
+}
+
 /** Delivery recognises a notice by its submission id. */
 export function is_notice_submission(sender_message_id: string | null): boolean {
   return sender_message_id !== null && sender_message_id.startsWith(NOTICE_SUBMISSION_PREFIX);
+}
+
+function once_delivered(sql: ReadSql, sender_message_id: string): boolean {
+  return (
+    sql.get(
+      "SELECT 1 FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND kind='prompt' " +
+        "AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') LIMIT 1",
+      [sender_message_id],
+    ) !== undefined
+  );
 }
 
 /**
@@ -841,7 +884,9 @@ export function admit_notice_submission(
 ): string | null {
   const rows = tx.all<NeedRow>('SELECT * FROM needs WHERE submission_id=?', [sender_message_id]);
   const reasons = new Set<string>();
-  if (rows.length === 0) reasons.add('notice_needs_ended');
+  // An interrupt can return a notice whose delivery already ended its needs.
+  if (rows.length === 0 && !once_delivered(tx, sender_message_id))
+    reasons.add('notice_needs_ended');
   for (const row of rows) {
     if (row.state === 'stopping') reasons.add('notice_occasion_ended');
     else if (wake_expired(tx, row, now)) {

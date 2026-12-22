@@ -1,5 +1,4 @@
 import { work_move_runtime } from '../work_moves/operations.ts';
-/** Production loop factories remain explicit until the production core composes them. */
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { composeAreaLoops } from '../areas.ts';
@@ -51,8 +50,6 @@ export const production_notification_delivery: BackgroundServiceFactory = (conte
       context.database.write((sql) =>
         reconcile_live_activity_attempts(sql, context.clock.nowUnix()),
       );
-      // Only a commit that changed attention, a Review skip or a phone's Live Activity can make a
-      // push due. The timer retries the rest.
       unsubscribe = context.changes.attention.subscribe(() => loop.wake());
       loop.start(context.config.tick_seconds);
     },
@@ -183,8 +180,6 @@ export function compose_background_services(
   if (notifications) {
     if (options.notificationDelivery) own(() => options.notificationDelivery!(factoryContext));
   }
-  // The production constructor supplies the real checker by default. Explicit test
-  // factories remain allowed; dispatch and the polling lock do not gate diagnostics.
   if (options.stallChecker) own(() => options.stallChecker!(factoryContext));
   if (dispatch) {
     own(() => {

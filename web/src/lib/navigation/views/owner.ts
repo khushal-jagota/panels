@@ -40,7 +40,7 @@ export function windowIdentity(window:ViewWindowRequest):string {
 export function defaultViewRequest(locale='en-US'):ViewRequest {
   return {projection_version:VIEW_PROJECTION_VERSION,scope_generation:0,locale,selected:null,selected_conversation_id:null,windows:[
     viewWindow('rail_parents',null,{limit:60}),
-    viewWindow('rail_tickets',{kind:'chief',id:'chief'}),
+    viewWindow('active_tickets',null,{limit:0}),
     viewWindow('unread',null,{limit:20}),
   ]};
 }
@@ -71,7 +71,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   if(options.saved){knowledge.accept(options.saved);state={...state,publication:options.saved,effective:knowledge.loseRuntime()};}
   function emit(){for(const listener of listeners)listener(state);}
   function publication(value:ViewSnapshot):NavigationPublication {
-    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts)})});
+    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts),workingTickets:Object.freeze(value.content.working_tickets)})});
   }
   function rememberAuthority(authority:CurrentAuthority) {
     if(lastAuthority && lastAuthority.delivery_session_id!==authority.delivery_session_id) {
@@ -251,16 +251,12 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
       for(const window of entry.windows)windows.set(windowIdentity(window),{...window});
     }
     base.windows=[...windows.values()];
-    // Keep parent and sidebar windows independent of the selected page, so a rescope keeps the
-    // same rail rows.
+    // A page change must not alter these windows, or cards leave the sidebar.
     const parents=base.windows.filter(window=>window.section==='rail_parents'||window.section==='settled');
-    const sidebar=base.windows.filter(window=>window.section==='rail_tickets');
     const page=base.windows.filter(window=>window.section==='children'||window.section==='unread');
     const priority=(a:ViewWindowRequest,b:ViewWindowRequest)=>
       Number(windowIdentity(b)===priorityWindow)-Number(windowIdentity(a)===priorityWindow);
-    const remaining=VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET);
-    const sidebarRows=allocateRows(sidebar,Math.ceil(remaining/2));
-    allocateRows(page.sort(priority),remaining-sidebarRows);
+    allocateRows(page.sort(priority),VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET));
     if(priorityWindow)base.windows.sort(priority);
     if(JSON.stringify({...base,scope_generation:0})===JSON.stringify({...request,scope_generation:0}))return;
     const next={...base,scope_generation:request.scope_generation+1};

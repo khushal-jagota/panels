@@ -25,9 +25,18 @@ export async function startHomeSharing(purpose: HomeSharingPurpose): Promise<voi
   if (!await bridge?.openHomeSharing?.(purpose).catch(() => false)) sessionStorage.removeItem(REOPEN_KEY);
 }
 
-/** Whether the workspace just returned from sharing for `purpose`. Answers true once. */
-export function returnedFromHomeSharing(purpose: HomeSharingPurpose): boolean {
+/** Whether sharing for `purpose` just ended with a shared home. After Cancel the home is still
+ *  not shared, so nothing opens. */
+export async function homeSharedFor(purpose: HomeSharingPurpose): Promise<boolean> {
   if (sessionStorage.getItem(REOPEN_KEY) !== purpose) return false;
+  if (!await canShareHomeHere()) return true;
+  sessionStorage.removeItem(REOPEN_KEY);
+  return false;
+}
+
+/** The same question from the part that opens `purpose` again. Answers true once. */
+export async function returnedFromHomeSharing(purpose: HomeSharingPurpose): Promise<boolean> {
+  if (!await homeSharedFor(purpose)) return false;
   sessionStorage.removeItem(REOPEN_KEY);
   return true;
 }

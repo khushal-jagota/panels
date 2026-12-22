@@ -9,7 +9,7 @@ import { requestAdmission } from './intake.ts';
 import type { AdmissionDependencies } from './intake.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
-import type { SignalNavigationAuthority } from '../../conversation/publication/authority.ts';
+import type { NavigationAuthority } from '../../navigation/contracts.ts';
 import type { ChatPreviews } from '../../files/chat_previews.ts';
 import type { LiveSubscriptions } from '../../live_updates/registry.ts';
 export interface AreaServices {
@@ -19,7 +19,7 @@ export interface AreaServices {
   conversationSystem?: ConversationSystem;
   uploads?: AttachmentUploadService;
   chatPreviews?: ChatPreviews;
-  signalAuthority?: SignalNavigationAuthority;
+  signalAuthority?: NavigationAuthority;
   /** Where each feed registers how the live socket opens it. */
   live_subscriptions?: LiveSubscriptions;
   allowsResourceKey?: (key: string) => boolean;

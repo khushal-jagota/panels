@@ -4751,7 +4751,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
    * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
   :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
-  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-artifact])) { padding-top: var(--stage-card-height); }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-root])) { padding-top: var(--stage-card-height); }
+  /* A Review card is a whole page under a clear line: it draws its own (ReviewTopLine). */
+  .board-workspace-right:has([data-review-root]) > .stage-top-line { background: none; pointer-events: none; }
+  .board-workspace-right:has([data-review-root]) > .stage-top-line::after { display: none; }
+  .board-workspace-right:has([data-review-root]) > .stage-top-line .page-line-controls { pointer-events: auto; }
   .destination-pane--document { padding-top: 0; }
   /* The line above each title has moved onto the top line, so the title is the page's first line. */
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
@@ -4763,7 +4767,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* Put the viewer's own toolbar in the top row. The document underneath keeps
      its scroll area and the sidebar button keeps its place beside the toolbar. */
   .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting])):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
-  [data-review-root]:has([data-review-artifact]) > [data-deck-scroll] { margin-top: var(--stage-card-height); }
   :is(.ticket-reading, .manager-reading) > .ticket-artifact { top: calc(-1 * var(--stage-card-height)); }
   .ticket-artifact-bar {
     flex: none;
@@ -4858,7 +4861,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
       /* sidebar */
       .identity, .worker-row, .settled-row, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
       /* pages */
-      .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .file-wait-again, .pick, button.tile, button.join, button.home, .usage-card-refresh, .clear[data-clear],
+      .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .machine-swatches button, .sign-in-machine, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, button.join, button.home, .usage-card-refresh, .clear[data-clear],
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
       .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
       /* conversation */
@@ -4899,7 +4902,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .command-row.current):hover { background:none; }
 
   /* Selected, or its menu is open: held down. */
-  :is(#key, .settings-sections-item[aria-current], .chat-foot .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], button.home[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
+  :is(#key, .settings-sections-item[aria-current], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], button.home[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
     .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
     background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); transition:var(--key-motion);
   }
@@ -4941,20 +4944,19 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .c2-rest):is(:active, [data-key="down"]):not(:has(.c2-rest-lens:hover)) .c2-rest-control { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
   .c2-rest[data-key="up"] .c2-rest-control { transition-duration:var(--timing-move-duration); }
 
-  /* The key of a Settings row is a layer that is wider than the row, under its words. An archived
-     Manager's row is lit by its link, which covers it. The hairlines that touch the key step back. */
+  /* A layer, because the card clips its rows. An archived Manager's row is lit by the link that covers it. */
   :is(#key, .settings-row--link):is(:hover, :active, [data-key]) { box-shadow:none; }
-  .settings-row:has(.archived-open) { isolation:isolate; transition:var(--key-motion); }
-  .settings-row:has(.archived-open)::before { content:""; position:absolute; inset:2px calc(-1 * var(--page-row-outset)); border-radius:var(--radius-md); pointer-events:none; }
-  .settings-row:has(.archived-open:hover) { translate:0 var(--key-lift); }
-  .settings-row:has(.archived-open:is(:active, [data-key="down"])) { translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
-  .archived-open:hover::before { content:""; position:absolute; inset:1px calc(-1 * var(--page-row-outset)) -1px; }
-  .archived-open:is(:active, [data-key]):hover::before { top:calc(2px + var(--key-press-reach)); }
-  :is(#key, .settings-row--link, .settings-row:has(.archived-open))::before { z-index:-1; transition:var(--key-motion); }
-  :is(#key, .settings-row--link:hover, .settings-row:has(.archived-open:hover))::before { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; }
-  :is(#key, .settings-row--link:is(:active, [data-key="down"]), .settings-row:has(.archived-open:is(:active, [data-key="down"])))::before { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); transition-duration:var(--motion-fast); }
-  .settings-item, .settings-list { transition:border-color var(--timing-state-duration) var(--timing-ease); }
-  :is(#key, .settings-item:has(> .settings-row--link:hover, .archived-open:hover), .settings-item:has(> .settings-row--link:hover, .archived-open:hover) + *, .settings-list:has(> .settings-item:first-child :is(.settings-row--link, .archived-open):hover)) { border-top-color:transparent; }
+  .settings-row:is(.settings-row--link, .settings-row--open) { isolation:isolate; }
+  .settings-row--open { transition:var(--key-motion); }
+  .settings-row--open:has(> .settings-row-open:hover) { translate:0 var(--key-lift); }
+  .settings-row--open:has(> .settings-row-open:is(:active, [data-key="down"])) { translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
+  .settings-row-open:hover::before { content:""; position:absolute; inset:-1px 0 -3px; }
+  .settings-row-open:is(:active, [data-key]):hover::before { top:var(--key-press-reach); }
+  .settings-row:is(.settings-row--link, .settings-row--open)::before { content:""; position:absolute; z-index:-1; inset:2px var(--space-1); border-radius:var(--radius-md); pointer-events:none; transition:var(--key-motion); }
+  :is(#key, .settings-row--link:hover, .settings-row--open:has(> .settings-row-open:hover))::before { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; }
+  :is(#key, .settings-row--link:is(:active, [data-key="down"]), .settings-row--open:has(> .settings-row-open:is(:active, [data-key="down"])))::before { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); transition-duration:var(--motion-fast); }
+  .settings-item::before { transition:opacity var(--timing-state-duration) var(--timing-ease); }
+  .settings-item:is(:has(> .settings-row--link:hover, > .settings-row--open > .settings-row-open:hover), :has(> .settings-row--link:hover, > .settings-row--open > .settings-row-open:hover) + *)::before { opacity:0; }
 
   /* The checklist's button fills its header, and the header is the key, so the button has the reach. */
   .checklist-header:hover > .header-toggle::after { content:""; position:absolute; inset:-1px 0 -3px; }

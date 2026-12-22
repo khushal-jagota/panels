@@ -14,7 +14,6 @@ export async function check_published_mac(publication_root: string): Promise<str
   const receipt = JSON.parse(
     await readFile(join(publication_root, 'receipt', PUBLICATION_RECEIPT_NAME), 'utf8'),
   );
-  // The home's provider adds the identity of the publication asset in the same way.
   const release = parse_release({ ...receipt, proof_artifact_id: 1 });
   const zip = join(publication_root, 'inputs', 'mac.zip');
   if (release.mac === null) throw new Error('The publication receipt has no Mac package');

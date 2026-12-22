@@ -1,10 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { move } from "../lib/motion/engine";
   import { leave } from "../lib/motion/presence";
-  import { ARRIVAL_DELAY_MS } from "../lib/review/deckMotion";
 
-  let { animate, ink, reach: scale = 1, faint = false }: { animate: boolean; ink?: string | null; reach?: number; faint?: boolean } = $props();
+  let { ink, reach: scale = 1, faint = false }: { ink?: string | null; reach?: number; faint?: boolean } = $props();
   let canvas = $state<HTMLCanvasElement | null>(null);
 
   function draw(target: HTMLCanvasElement, scaleReach: number, weak: boolean) {
@@ -42,7 +40,6 @@
     const target = canvas;
     const resize = new ResizeObserver(() => draw(target, scale, faint));
     resize.observe(target);
-    if (animate) move(target, { opacity: 1 }, "move", { from: { opacity: 0 }, delay: ARRIVAL_DELAY_MS });
     return () => resize.disconnect();
   });
   $effect(() => {

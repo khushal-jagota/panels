@@ -91,8 +91,6 @@
 {/if}
 
 <style>
-  /* Pending files and pictures: 76px tiles on the Surface, a picture filling its tile under a
-     light edge and a top shade for its remove button, a file its icon, name and size. */
   .chat-attachments { padding-block-start: 0; padding-inline-end: 0; }
   .chat-att {
     height: 76px;
