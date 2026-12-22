@@ -29,14 +29,12 @@ async function call(method, path, { build = null, body, query } = {}) {
 }
 const keys = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value).sort() : null);
 
-// Setup as a headerless local owner.
 const project = (await call('POST', '/api/projects', { body: { name: 'Native live probe' } })).json;
 const manager = (await call('POST', '/api/managers', { body: { title: 'Probe Manager', project_id: project.id } })).json;
 const sent = await call('POST', '/api/chief/conversation/send', {
   body: { content: [{ piece: 'text', text: 'Probe' }], sender_label: 'You', mode: 'steer', sender_message_id: randomUUID(), sent_at_unix_milliseconds: Date.now() },
 });
 const chief_conversation = sent.json?.conversation_id ?? null;
-// A chart on each page, so that a request with `part` has charts to split.
 const measure = await call('POST', '/api/measures', { body: { project_id: project.id, name: 'Probe hours', unit: 'h', origin: 'manual',
   kind: 'reading', timezone: 'UTC', period: null, source_id: null, formula: null } });
 const page = { kind: 'headroom.page', version: 1, title: 'Probe', summary: '',
@@ -47,7 +45,6 @@ record('setup', { chief_send: sent.status, chief_conversation: chief_conversatio
   measure: measure.status, chief_page: chief_page.status, manager_page: manager_page.status,
   page_error: chief_page.status >= 400 ? JSON.stringify(chief_page.json).slice(0, 300) : null });
 
-// Chart readings.
 for (const [owner, path] of [['chief', '/api/chief/page/readings'], ['manager', `/api/managers/${manager.id}/page/readings`]]) {
   const plain = await call('GET', path, { build: 16 });
   record(`readings:${owner}:build16`, { status: plain.status, keys: keys(plain.json), code: plain.json?.error?.code ?? null });
@@ -57,7 +54,6 @@ for (const [owner, path] of [['chief', '/api/chief/page/readings'], ['manager', 
   record(`readings:${owner}:build17_part1`, { status: part1.status, keys: keys(part1.json), parts: part1.json?.parts ?? null, code: part1.json?.error?.code ?? null });
 }
 
-// The live socket.
 const view = JSON.stringify({ projection_version: 7, scope_generation: 0, locale: 'en-US', selected: null, selected_conversation_id: null,
   review_conversation_ids: [], review_skipped_keys: [], review_priority_keys: [],
   windows: [{ section: 'rail_parents', owner: null, group: 'all', child_filter: 'all', anchor: null, direction: 'after', limit: 30 }] });

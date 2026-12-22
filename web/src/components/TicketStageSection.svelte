@@ -46,17 +46,13 @@
   const approvedBy = $derived(approval?.method === "auto_accept" ? "None" : approval?.principal ? reviewerLabel(approval.principal) : approval ? "Unknown" : null);
   const current = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
   const passed = $derived(stageState === "completed" || fieldIsPassedFor(lifecycle, name, ticketStage));
-  // Only a change to this step's current state resets the reader's choice.
   let open = $derived(current);
   const bodyId = $props.id();
 
-  // The fold already clips and fades its contents. Keep only the prose in place
-  // for the state change, so the new work never shows through the old text.
   function keepProse(_node: HTMLElement) {
     return { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : timingProgress("state").duration };
   }
 
-  // Mount field editors on first use and keep them through the closing animation.
   let visited = $state(false);
   $effect(() => { if (open && !current) visited = true; });
 </script>
@@ -117,14 +113,10 @@
 <style>
   :global(.list-card) + .list-card { margin-top:var(--cv-s1); }
   .list-card.review.open { background:var(--cv-surface); }
-  /* The picker has an external trigger. Its empty line must take no height. */
   [data-approval-block] > :global(div:has(> [data-ceiling-picker])) { display:flex; }
   .step-heading { display:flex; gap:var(--rail-bubble-gap); }
-  /* Include the last child's margin in the height that the fold measures. */
   .step-body { display:flow-root; position:relative; }
   .proposal-prose { padding:var(--section-pad) calc(var(--page-card-pad) + var(--border-hairline)) 0 var(--list-inset); }
-  /* Svelte makes the outgoing prose inert. Keep it above the new work without
-     including it in the height that the fold measures. */
   .proposal-prose:global([inert]) { position:absolute; inset:0 0 auto; }
   .proposal-prose:global([inert]) ~ .work { visibility:hidden; }
   .step-body:has(> .detail) .proposal-prose:global([inert]) { display:none; }

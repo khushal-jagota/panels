@@ -8,8 +8,6 @@
   let { block, identity }: { block: ChartBlock; identity: string } = $props();
   let host: HTMLDivElement;
   let narrow = $state(false);
-  // React draws the chart after this mounts. Until its first drawing is in place the chart
-  // is busy, so an opening conversation waits for its height instead of jumping after it.
   let drawn = $state(false);
   // Chat snapshots never inherit a surrounding page's values or projection.
   setContext(PAGE_CONTEXT, undefined);
@@ -24,7 +22,6 @@
     let height = -1;
     const settle = (): void => {
       frame = 0;
-      // Nothing is drawn yet: the drawing's own mutation starts the wait again.
       if (host.querySelector('.chart-host > *') === null) { height = -1; return; }
       const next = host.getBoundingClientRect().height;
       if (next === height) {

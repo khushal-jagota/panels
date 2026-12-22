@@ -1,4 +1,3 @@
-/** One machine-initiated channel carries bounded, backpressured application connections. */
 import { Duplex } from 'node:stream';
 import { once } from 'node:events';
 import WebSocket, { type RawData } from 'ws';
@@ -20,7 +19,6 @@ export function preview_end_reason(code: number, reason: Buffer): string | undef
   return code === PREVIEW_ENDED && reason.length ? reason.toString() : undefined;
 }
 
-/** Send the end reason in a close frame. The socket is cut if the peer does not answer. */
 export function close_preview_channel(socket: WebSocket, reason: string): void {
   if (socket.readyState === WebSocket.CLOSED) return;
   if (socket.readyState === WebSocket.CONNECTING) {
@@ -30,7 +28,6 @@ export function close_preview_channel(socket: WebSocket, reason: string): void {
   const timeout = setTimeout(() => socket.terminate(), CLOSE_SECONDS * 1000);
   timeout.unref();
   socket.once('close', () => clearTimeout(timeout));
-  // A channel already closing keeps the reason it was given, under the same deadline.
   if (socket.readyState === WebSocket.CLOSING) return;
   // A close reason must fit in one WebSocket control frame and contain valid UTF-8.
   const bytes = Buffer.from(reason);
@@ -91,7 +88,6 @@ export class PreviewRelay {
   readonly streams = new Map<number, RelayStream>();
   private next = 0;
   private closed = false;
-  /** Why this side ended the channel, when it did. The peer may never hear it. */
   local_reason?: string;
   private heartbeat: ReturnType<typeof setInterval>;
   private alive = true;
@@ -191,7 +187,6 @@ export class PreviewRelay {
     else if (value.type === 'close') stream.destroy();
     else throw new Error('Invalid preview control');
   }
-  /** Close with a reason the peer receives, or cut the socket without one. */
   close(reason?: string): void {
     if (this.closed) return;
     this.closed = true;
@@ -202,7 +197,6 @@ export class PreviewRelay {
       close_preview_channel(this.socket, reason);
     else this.socket.terminate();
   }
-  /** A broken channel is cut at once. Its cause stays on this side for the end reason. */
   private fail(cause: string): void {
     if (!this.closed) this.local_reason = cause;
     this.close();

@@ -1,11 +1,15 @@
-/** node-tar owns TAR decoding. This layer owns admission policy and inspection. */
 import { posix } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { is_record } from '../../../core/records.ts';
 import { Parser } from 'tar';
 import type { ReadEntry } from 'tar';
-import { AppValidationError, MacArchiveInspectionError, LINUX_EXECUTOR } from '../contracts.ts';
+import {
+  AppValidationError,
+  MacArchiveInspectionError,
+  LINUX_EXECUTOR,
+  package_system,
+} from '../contracts.ts';
 import type { MacArchiveInspection } from '../contracts.ts';
 import { manifest_identity, require_runtime_target } from './manifest.ts';
 import { parse_optional_runtime_contract } from '../../updates/logic/runtime_contract.ts';
@@ -35,15 +39,19 @@ const ordinary = new Set<ReadEntry['type']>([...files, 'Directory', 'Link', 'Sym
 function refuse(message: string): never {
   throw new AppValidationError(message);
 }
-function normalized(path: string, inspection: boolean): string {
+/** `inspected` names the system of an inspected machine package. */
+function normalized(path: string, inspected: string | null): string {
   const parts = path.split('/');
   if (posix.isAbsolute(path) || path.includes('\0') || parts.includes('..')) {
-    if (inspection)
-      throw new MacArchiveInspectionError('refusal', 'The Mac runtime contains an invalid path.');
+    if (inspected !== null)
+      throw new MacArchiveInspectionError(
+        'refusal',
+        `The ${inspected} runtime contains an invalid path.`,
+      );
     refuse('app archive contains unsafe or duplicate paths');
   }
   const clean = parts.filter((part) => part && part !== '.');
-  if (!inspection && clean.length > ARCHIVE_MAX_DEPTH)
+  if (inspected === null && clean.length > ARCHIVE_MAX_DEPTH)
     refuse('app archive path exceeds depth limit');
   return clean.join('/');
 }
@@ -91,7 +99,6 @@ export class ArchiveMembers {
     this.#parser.on('meta', (data: string) => {
       this.#count();
       this.#account(Buffer.byteLength(data));
-      // Sparse maps alter the meaning of the body. They are not an admitted payload.
       if (/(?:^|\n)\d+ (?:GNU\.sparse\.|SCHILY\.filetype=sparse)/.test(data))
         refuse('app archive contains sparse metadata');
     });
@@ -103,10 +110,16 @@ export class ArchiveMembers {
       const member = this.#inspect(entry);
       if (this.#platform === 'linux') this.#linux_entry(entry, member);
       if (member.path === 'mac-runtime.json')
-        throw new MacArchiveInspectionError('refusal', 'The Mac runtime manifest is invalid.');
+        throw new MacArchiveInspectionError(
+          'refusal',
+          `The ${this.#system} runtime manifest is invalid.`,
+        );
       if (member.path === 'node/bin/node') this.node = false;
       if (member.path === 'server/executor/mac/entrypoint.ts') this.entrypoint = false;
     });
+  }
+  get #system(): string {
+    return package_system(this.#platform);
   }
   #count(): void {
     if (++this.#entries > ARCHIVE_MAX_ENTRIES) refuse('app archive exceeds member count limit');
@@ -124,7 +137,7 @@ export class ArchiveMembers {
     )
       refuse('app archive exceeds member size limit');
     const member: ArchiveMember = {
-      path: normalized(entry.path, this.purpose === 'mac-inspection'),
+      path: normalized(entry.path, this.purpose === 'mac-inspection' ? this.#system : null),
       type: entry.type,
       mode: entry.mode ?? 0,
       size: entry.size,
@@ -136,7 +149,7 @@ export class ArchiveMembers {
     if (this.purpose === 'mac-inspection' && this.#logicalSize > MAX_MAC_RUNTIME_EXPANDED_BYTES)
       throw new MacArchiveInspectionError(
         'refusal',
-        'The expanded Mac runtime exceeds its size limit.',
+        `The expanded ${this.#system} runtime exceeds its size limit.`,
       );
     return member;
   }
@@ -164,7 +177,10 @@ export class ArchiveMembers {
           !files.has(member.type) ||
           member.size > MAX_MAC_RUNTIME_MANIFEST_BYTES
         )
-          throw new MacArchiveInspectionError('refusal', 'The Mac runtime manifest is invalid.');
+          throw new MacArchiveInspectionError(
+            'refusal',
+            `The ${this.#system} runtime manifest is invalid.`,
+          );
         this.#manifest = true;
         const chunks: Buffer[] = [];
         entry.on('data', (bytes: Buffer) => chunks.push(bytes));
@@ -228,7 +244,6 @@ export class ArchiveMembers {
         'refusal',
         'The Linux runtime lacks its native Node metadata or executable.',
       );
-    // Decode failures retain the existing strict JSON/encoding error categories.
     const app = decode_mac_manifest(document),
       actual = decode_mac_manifest(payload);
     try {
@@ -269,7 +284,6 @@ export class ArchiveMembers {
         return;
       }
       chunk = prefix;
-      // The caller already inflated and counted raw TAR bytes. Do not inflate twice.
       if (chunk[0] === 0x1f && chunk[1] === 0x8b) refuse('app archive contains nested gzip data');
       this.#started = true;
       this.#prefix = Buffer.alloc(0);

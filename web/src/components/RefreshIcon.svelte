@@ -1,5 +1,4 @@
 <script lang="ts">
-  // The one refresh mark. It spins while its refresh runs.
   let { spinning = false, size = 14 }: { spinning?: boolean; size?: number } = $props();
 </script>
 

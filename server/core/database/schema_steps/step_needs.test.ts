@@ -1,7 +1,6 @@
 /**
- * The step-needs step on live attempt and note shapes. The risk is the cutover: a note that has
- * not reached the Worker must ride its Ticket's open attempt, a delivered one must not travel
- * again, and each open attempt needs its step opener in the state its runner is in.
+ * Cutover risk: undelivered notes must ride the open attempt, delivered ones must not travel
+ * again, and each opener must match its runner's state.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -51,11 +50,8 @@ it('moves undelivered notes onto the open attempt and gives each open attempt it
   const note = db.prepare(
     "INSERT INTO ticket_decision_messages(decision_id,ticket_id,action,field,proposal_id,sender_kind,sender_id,request_json,model_text,created_at,conversation_id,travel_state,sender_message_id) VALUES (?,?,'sent back','plan',1,'owner','owner','{}',?,?,?,?,?)",
   );
-  // Waiting for the next opener.
   note.run('d_waiting', 't_queued', 'Waiting note.', 2, null, 'waiting', 'd_waiting');
-  // Sent in an opener whose ledger outcome is refused: it did not arrive.
   note.run('d_refused', 't_queued', 'Refused note.', 1, 'c', 'sent', 'opener_1|decision|d_refused');
-  // Sent in an opener the ledger holds as delivered.
   note.run(
     'd_delivered',
     't_active',

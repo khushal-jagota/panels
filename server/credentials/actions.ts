@@ -41,7 +41,6 @@ export interface CredentialWriteOptions {
   now: number;
   key_path: string;
 }
-/** Caller supplies the write-door transaction; this function never commits or saves. */
 export function create_credential_in_transaction(
   tx: TransactionSql,
   write: CredentialWrite,
@@ -144,7 +143,6 @@ export function rename_credential(
   );
   return metadata;
 }
-/** DELETE authority belongs to shared HTTP admission, as in Python. */
 export function delete_credential(tx: TransactionSql, id: string): void {
   data.read_metadata(tx, id);
   tx.run('DELETE FROM credentials WHERE id=?', [id]);

@@ -105,7 +105,6 @@ const setup = test.extend<{ mac: Awaited<ReturnType<typeof fixture>> }>({
   },
 });
 
-// The normal end pass must leave a handed-off device alone across executor restarts.
 setup('only the creator can exempt its exact clone from automatic cleanup', async ({ mac }) => {
   const { store, create, devices, clone, actions, pass } = mac;
   const kept = await create();
@@ -252,13 +251,11 @@ setup(
     approve.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
     await pass(deleted);
     expect(actions).toHaveLength(2);
-    // A Mac can reconnect after the normal seven-day folder cleanup.
     await pass(deleted, 100 + 8 * 24 * 60 * 60);
     expect(actions.slice(2)).toEqual([['delete', target.udid]]);
     expect(await store.ticket_ids()).toEqual([ticket_id]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      // Loss of the issuer key must not keep an expired record alive.
       const savedKeys = new Map(mac.keys);
       mac.keys.clear();
       mac.lookup.mockClear();
@@ -271,7 +268,6 @@ setup(
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(unavailable.udid));
       const path = join(mac.paths.root, 'simulator-clones', unavailable.udid + '.json');
       await rename(path + '.expired', path);
-      // Replaying the file with a missing machine marker must still expire it.
       for (const [id, key] of savedKeys) mac.keys.set(id, key);
       await rm(workspace_machine_marker(mac.paths.ticket_folders));
       unavailable.isAvailable = true;

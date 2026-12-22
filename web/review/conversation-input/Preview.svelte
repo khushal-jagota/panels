@@ -101,8 +101,6 @@
     await tick();
     if(operation !== positionOperation)return;
     resetTransport();
-    // Start each scenario from the same finite text, then capture the actual
-    // viewport anchor. Only setup scrolls. Recovery placement belongs to production.
     probes().__backlog(-((window as unknown as {__previewBacklog?: number}).__previewBacklog ?? 0));
     (window as unknown as {__previewBacklog?: number}).__previewBacklog = 0;
     capturedAnchor = null;
@@ -120,11 +118,8 @@
       },operation)) return;
       const thread = previewHost.querySelector<HTMLElement>('[data-conversation-thread]');
       if (!thread) throw new Error('Preview thread is absent');
-      // This earlier position is scenario input, never its final outcome.
       if (position === 'normal') { scenarioPhase = 'ready'; return; }
       scenarioPhase = 'prepare-anchor';
-      // Choose the saved INPUT inside this real row. End-layout growth cannot
-      // change which row this position selects. Recovery never uses this placement.
       const targetRow = previewHost.querySelector<HTMLElement>('[data-conversation-view-key="e2000"]');
       if(!targetRow)throw new Error('The synthetic target row is absent');
       if(!await waitFor(()=>targetRow.getBoundingClientRect().height > thread.clientHeight+400,operation))return;

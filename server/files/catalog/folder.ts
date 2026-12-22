@@ -1,6 +1,6 @@
 /**
- * The file catalog lists one folder per call. Its cost follows the size of that folder,
- * not of the whole owner folder, so a large Ticket folder cannot stall the server.
+ * The cost follows the size of this folder, not of the whole owner folder, so a large Ticket
+ * folder cannot stall the server.
  */
 import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
@@ -16,7 +16,6 @@ export function unsafe_root(root: string): boolean {
     if (dirname(path) === path) return false;
   }
 }
-/** Real files and folders in one folder. Symlinks never list. */
 async function visible(path: string, excluded: (name: string) => boolean): Promise<Dirent[]> {
   const entries = await readdir(path, { withFileTypes: true }).catch(absent(path, [] as Dirent[]));
   return entries.filter(
@@ -24,7 +23,6 @@ async function visible(path: string, excluded: (name: string) => boolean): Promi
       !entry.isSymbolicLink() && (entry.isFile() || entry.isDirectory()) && !excluded(entry.name),
   );
 }
-/** A folder with its own index.html opens as one page and does not list its contents. */
 async function page(path: string): Promise<boolean> {
   const index = join(path, 'index.html');
   return Boolean((await lstat(index).catch(absent(index, null)))?.isFile());
@@ -32,7 +30,6 @@ async function page(path: string): Promise<boolean> {
 export function private_name(ticket: boolean, name: string): boolean {
   return ticket && is_private_ticket_name(name);
 }
-/** The named folder exists through real folders only, outside private names and pages. */
 async function reachable(root: string, directory: string, ticket: boolean): Promise<boolean> {
   if (!directory) return true;
   const parts = directory.split('/');
@@ -101,16 +98,12 @@ export async function list_folder(
       child_count: item.count,
     };
   });
-  // Modified times enter the revision, so an edit to a listed file or folder changes it.
   return {
     rows,
     revision: createHash('sha256').update(JSON.stringify(entries)).digest('hex'),
   };
 }
-/**
- * Linked targets that some folder of the owner already lists, so the root does not show them
- * twice. A file deep inside can change this set without changing the root folder's rows.
- */
+/** A file deep inside can change this set without changing the root folder's rows. */
 export async function listed_targets(
   root: string,
   prefix: string,
@@ -136,7 +129,6 @@ export async function listed_targets(
         if (info?.isFile()) result.add(target);
       } else if (!info?.isDirectory()) break;
       else if (await page(path)) {
-        // A page lists as its index.html alone.
         if (index === parts.length - 2 && parts.at(-1) === 'index.html') result.add(target);
         break;
       }

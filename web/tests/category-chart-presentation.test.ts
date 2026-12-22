@@ -111,7 +111,6 @@ describe('category chart projection adapters', () => {
     expect([...countMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '1', '2']);
     source.dataset_results[0].output.fields[0].kind = 'amount';
     expect(hasCountAxis(countChart, source)).toBe(false);
-    // An amount whose readings on show are all whole still reads in whole steps.
     const wholeAmountMarkup = renderToStaticMarkup(createElement(ChartView, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'whole-amount-axis' }));
     expect([...wholeAmountMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '1', '2']);
     source.ranges[0].series[0].points[1].actual = reading(1.5);
@@ -187,7 +186,6 @@ it('passes the resolved suffix to headline counters, supporting counters, and th
     const markup = renderToStaticMarkup(createElement(ChartView, {
       block: { ...block, placement }, values: [], narrow: true, preferenceKey: `unit-${placement}`,
     }));
-    // Counter accessibility text and the separate visible suffix receive the same separator.
     expect(markup).toMatch(/<span[^>]*>7 exception events<\/span>/);
     expect(markup).toMatch(/<span[^>]*> exception events<\/span>/);
   }
@@ -224,8 +222,6 @@ it('keeps indicator counters, legends, and accessible readings consistent withou
   expect(literal).toMatch(/<span[^>]*>7h<\/span>/);
 });
 
-// The switch offers what each chart can draw, in one place: the title row. A weekly
-// dataset offers no Daily, and hand-written points with no ranges have no switch at all.
 describe('chart units', () => {
   const stacked: ChartBlock = { ...chart, kind: 'bar', stacked: true };
   const weekly: CategoryChartRange = { ...dateRange, id: 'weekly', label: 'Weekly', series: dateRange.series.map(item => ({ ...item, points: item.points.map((point, index) => ({ ...point, key: ['2026-10-19', '2026-10-26'][index]!, date: ['2026-10-19', '2026-10-26'][index]! })) })), point_summaries: [] };

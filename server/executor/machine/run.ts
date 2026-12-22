@@ -1,4 +1,3 @@
-/** CLI ownership around the fixed supervisor or its versioned Mac host child. */
 import { MachineServerLink } from '../../server_link/machine.ts';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
@@ -34,8 +33,6 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
       invocation.values.panels_server_url as string,
     ).current_url;
     validate_executor_launch(executor_id, revision, panels_server_url);
-    // Only the server's own machine code, with the home identity, works in the server's
-    // folder. The choice is saved, so it keeps those folders after the server moves away.
     const server_folders = launch_server_folders(paths.root, executor_id, panels_server_url);
     if (server_folders !== null) paths = new ExecutorPaths(paths.root, server_folders);
   } catch (error) {
@@ -71,8 +68,8 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
         );
       } catch (error) {
         if (!(error instanceof MacLauncherRecoveryBlocked)) throw error;
-        // This supervised runtime cannot safely start Workers. A successful stop keeps
-        // the permanent launchd job from respawning it on the same retained error.
+        // This supervised runtime cannot safely start Workers, and a successful stop keeps
+        // launchd from respawning it on the same retained error.
         return { exit_code: 0, stdout: '', stderr: error.message + '\n' };
       }
     }

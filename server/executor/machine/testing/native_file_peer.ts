@@ -1,4 +1,3 @@
-/** Only the peer's file byte routes are simulated; the home owns all other routes. */
 import assert from 'node:assert/strict';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 import { createHash } from 'node:crypto';

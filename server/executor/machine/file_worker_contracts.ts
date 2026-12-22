@@ -1,4 +1,3 @@
-/** Private thread messages. These are not executor wire or file-manifest types. */
 import type { FileVersion } from './file_metadata.ts';
 import type { RuntimeTarget } from '../../environments/release/contracts.ts';
 export interface DirectoryHandle {

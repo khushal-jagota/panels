@@ -1,4 +1,3 @@
-/** The app is fixed; the Node and entrypoint belong to this Worker's release. */
 import { access, readFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { WORKER_LAUNCHER_MODE, WORKER_LAUNCHER_FALLBACK_NOTICE } from './configuration.ts';
@@ -25,8 +24,6 @@ export async function start_worker_job<T>(options: WorkerJobStart<T>): Promise<T
   }
   try {
     options.notice(WORKER_LAUNCHER_FALLBACK_NOTICE);
-  } catch {
-    /* A warning cannot prevent bare Node startup. */
-  }
+  } catch {}
   return options.attempt(options.command);
 }

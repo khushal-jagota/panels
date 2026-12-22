@@ -414,6 +414,31 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270113_manager_packages(tx) {
+    // An older step can rename Manager IDs, so the titles are compared.
+    const before = tx.all('SELECT title FROM managers ORDER BY title');
+    const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    if (present)
+      tx.run(
+        "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at) VALUES('moss-pending','review_notice','chief','chief','Moss','in_flight','moss-offer',12,10,11)",
+      );
+    return {
+      read: (sql) => ({
+        managers: sql.all('SELECT title FROM managers ORDER BY title'),
+        packages: sql.all('SELECT manager_id FROM manager_packages'),
+        notices: sql.all(
+          "SELECT summary,state,submission_id,not_before FROM needs WHERE need_key='moss-pending'",
+        ),
+      }),
+      expected: {
+        managers: before,
+        packages: [],
+        notices: present
+          ? [{ summary: 'Moss', state: 'in_flight', submission_id: 'moss-offer', not_before: 12 }]
+          : [],
+      },
+    };
+  },
   ts_20270109_ticket_list_index(tx) {
     // The index is new and every Ticket survives. A list reads the index and never the Ticket row.
     tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
@@ -438,6 +463,35 @@ const assertions: Record<string, UpgradeAssertion> = {
           { id: 'sorrel', title: 'sorrel', stage: 'done', updated_at: 30 },
         ],
         plan: 'SEARCH tickets USING COVERING INDEX idx_tickets_list (manager_id=?)',
+      },
+    };
+  },
+  ts_20270111_structured_proposals(tx) {
+    // Settled text and a waiting proposal stay in the Ticket. No Ticket gets a filed text.
+    const workflow = JSON.stringify({ stages: ['a', 'b', 'done'].map((id) => ({ id })) });
+    const settled = '{"a":"Plant ferns"}';
+    const waiting = '{"field":"b","body":"Water them"}';
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,
+        workflow_json,ceiling_holder,pending_proposal)
+      VALUES('parts','Ferns','codex','b','b',?,1,12,?,'{"kind":"chief","id":"chief"}',?)`,
+      [settled, workflow, waiting],
+    );
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT stage,field_values,pending_proposal,updated_at FROM tickets WHERE id='parts'",
+        ),
+        filed: [
+          'ticket_filed_texts',
+          'ticket_filed_html',
+          'ticket_filed_files',
+          'stage_designs',
+        ].map((table) => sql.all(`SELECT * FROM ${table}`)),
+      }),
+      expected: {
+        ticket: { stage: 'b', field_values: settled, pending_proposal: waiting, updated_at: 12 },
+        filed: [[], [], [], []],
       },
     };
   },
@@ -551,6 +605,25 @@ const assertions: Record<string, UpgradeAssertion> = {
           "SELECT child_id,principal_kind,principal_id,closed_at_ms,revoked_at_ms FROM executor_child_assignments WHERE executor_incarnation='beds' ORDER BY child_id",
         ),
       expected: agents.map((agent) => ({ ...agent, revoked_at_ms: null })),
+    };
+  },
+  ts_20270112_command_runs(tx) {
+    // The new table starts empty, so no finished step gains a run.
+    assert.equal(tx.get("SELECT 1 FROM sqlite_schema WHERE name='command_runs'"), undefined);
+    // Attempts survive, and none from before the step is a rerun that a Worker asked for. A release
+    // from before Step Attempts has none to compare.
+    const attempts = tx.get("SELECT 1 FROM sqlite_schema WHERE name='ticket_step_attempts'")
+      ? tx.all<object>('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1')
+      : null;
+    return {
+      read: (sql) => ({
+        runs: sql.all('SELECT * FROM command_runs'),
+        marked: sql.all('SELECT * FROM ticket_step_attempts WHERE rerun_by_worker!=0'),
+        attempts:
+          attempts &&
+          sql.all('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1'),
+      }),
+      expected: { runs: [], marked: [], attempts },
     };
   },
 };

@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The recap under a page title, with its age and the ask for a new one. While a recap
-   *  that was asked for is awaited, its place says so. */
   import type { Snippet } from "svelte";
   import Button from "../Button.svelte";
   import ClampedText from "../ClampedText.svelte";
@@ -20,11 +18,8 @@
     recap: string;
     times: RecapTimes;
     stageChanged?: boolean;
-    /** False when nobody can write a new recap, as for an archived Manager. */
     canAsk?: boolean;
-    /** A recap that the owner can write here. Without it, the recap is only read. */
     onSave?: (raw: string) => Promise<unknown>;
-    /** What became of the page's own actions, under the recap. */
     outcomes?: Snippet;
   } = $props();
 
@@ -37,13 +32,10 @@
   const written = $derived(Boolean(recap.trim()));
   const awaitedUntil = $derived(recapAwaitedUntil(recap, times.requestedAt, RECAP_AWAIT_LIMIT_MS));
   const awaited = $derived(awaitedUntil !== null && now < awaitedUntil);
-  // A recap being typed here stays in place, even when a new one is asked for elsewhere.
   let typing = $state(false);
-  // A recap that replaces the wait arrives softly. One that was already there does not move.
   let waited = $state(false);
   $effect(() => { if (awaited) waited = true; });
 
-  // Nothing is written when a wait runs out or a recap grows older, so the page reads the clock.
   $effect(() => {
     const until = awaitedUntil;
     const aging = times.updatedAt !== null;
@@ -94,7 +86,6 @@
 
 <style>
   .page-recap { max-width:var(--page-prose-measure); margin-top:var(--page-sub-gap); overflow-wrap:anywhere; }
-  /* A long recap ends in an ellipsis. Editing shows the whole text again. */
   .page-recap :global(.ticket-recap--clamped:not(:focus-within)) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--clamp-lines); line-clamp:var(--clamp-lines); }
   .page-recap-pending { min-height:calc(var(--type-body) * var(--leading-body)); color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-body); line-height:var(--leading-body); animation:page-recap-in var(--motion-base) var(--motion-ease); }
   .page-recap-arrived { animation:page-recap-in var(--motion-enter) var(--motion-ease); }
@@ -102,7 +93,6 @@
   .page-recap-meta { display:flex; flex-wrap:wrap; align-items:center; min-height:24px; margin-top:var(--space-1); color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-small); font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
   .page-recap-meta > span { display:inline-flex; align-items:center; }
   .page-recap-meta > span + span::before { content:"·"; content:"·" / ""; padding-inline:6px; }
-  /* The shared button as a text control in the meta row. */
   .page-recap-meta :global(.button) { height:auto; min-height:24px; margin:0 calc(-1 * var(--space-1)); padding:0 var(--space-1); border-radius:var(--radius-sm); color:var(--tone-tertiary); font-size:inherit; font-weight:inherit; }
   .page-recap-meta :global(.request-recap-action) { color:var(--tone-secondary); }
   .page-recap-meta :global(.button:hover:not(:disabled)) { color:var(--tone-strong); }

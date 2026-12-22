@@ -1,23 +1,12 @@
 /** Adapted from T3 Code 75e4ceb96489a2fe92c710c79dbea59778cccfd1.
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: ./T3-LICENSE.
  */
-/**
- * Model rate lookup and cost arithmetic.
- *
- * Rates come from LiteLLM's `model_prices_and_context_window.json`, the same
- * table `ccusage` prices against. Everything here is pure: fetching and caching
- * the table lives in `UsageService`.
- *
- * @module usagePricing
- */
 import type { UsageCostSource, UsageModelPriceOverride, UsageTokenTotals } from './contracts.ts';
 import { is_record } from '../../core/records.ts';
 
 /**
- * The subset of a LiteLLM entry we price against. All values are USD per token.
- *
- * Long-context rates apply per request, using its complete prompt token count.
- * Other service tiers retain the published base rate.
+ * Long-context rates apply per request, using its complete prompt token count; other service
+ * tiers keep the base rate.
  */
 export interface ModelRate {
   readonly inputCostPerToken: number;
@@ -48,7 +37,6 @@ const EXTENDED_RATE_KEYS: readonly ExtendedRateKey[] = [
   'cacheCreation1hCostPerToken',
 ];
 
-/** Custom IDs keep their case, provider prefix, and variant suffix. */
 export function createOverrideRateTable(
   overrides: Readonly<Record<string, UsageModelPriceOverride>>,
 ): RateTable {
@@ -67,7 +55,6 @@ export function createOverrideRateTable(
   );
 }
 
-/** Raw shape of one LiteLLM entry, narrowed to the fields we read. */
 interface LiteLlmEntry {
   readonly input_cost_per_token?: unknown;
   readonly output_cost_per_token?: unknown;
@@ -80,14 +67,8 @@ function finiteNumber(value: unknown): number | null {
 }
 
 /**
- * Projects the LiteLLM document into a rate table.
- *
- * Entries without both an input and an output rate are dropped: a half-priced
- * model would silently under-report cost, which is worse than reporting the
- * model as unpriced.
- *
- * Entries keep their full normalized key; a bare name is aliased only when no
- * canonical entry exists and every qualified entry has the same rate.
+ * Entries lacking an input or output rate are dropped, because a half-priced model would silently
+ * under-report cost, worse than reporting it unpriced.
  */
 export function parseRateTable(document: unknown): RateTable {
   const table = new Map<string, ModelRate>();
@@ -113,15 +94,11 @@ export function parseRateTable(document: unknown): RateTable {
       ...extended,
       inputCostPerToken: input,
       outputCostPerToken: output,
-      // Anthropic bills cache reads at a discount and cache writes at a
-      // premium. When a model omits them, cached input is priced as plain
-      // input rather than as free.
       cacheReadCostPerToken: finiteNumber(entry.cache_read_input_token_cost) ?? input,
       cacheCreationCostPerToken: finiteNumber(entry.cache_creation_input_token_cost) ?? input,
     });
   }
 
-  // `null` marks a bare name claimed at conflicting rates: no alias for it.
   const aliasCandidates = new Map<string, ModelRate | null>();
   for (const [key, rate] of table) {
     const alias = bareModelName(key);
@@ -154,16 +131,14 @@ function bareModelName(key: string): string {
 }
 
 /**
- * Drops a bracketed variant suffix which
- * Claude Code writes for the 1M context tier. The rate table only knows the
- * base name. Prompt token counts select its context tier separately.
+ * Claude Code writes a bracketed variant suffix for the 1M context tier, which the rate table
+ * does not know.
  */
 function stripVariantSuffix(key: string): string {
   const bracket = key.indexOf('[');
   return bracket === -1 ? key : key.slice(0, bracket);
 }
 
-// These local transcript markers never represent a billed request.
 const UNPRICEABLE_MODELS = new Set(['<synthetic>', 'synthetic']);
 
 export function lookupRate(table: RateTable, model: string): ModelRate | null {
@@ -233,10 +208,6 @@ export function priceUsage(
   return { costUsd, costSource: 'modelPriced' };
 }
 
-/**
- * What the cached input would have cost at full input rates, minus what it
- * actually cost. Drives the "cache savings" figure.
- */
 export function cacheSavingsUsd(
   table: RateTable,
   model: string,

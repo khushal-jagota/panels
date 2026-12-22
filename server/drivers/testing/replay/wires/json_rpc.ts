@@ -1,8 +1,6 @@
-/** Codex app-server lines: one JSON-RPC message per line, ids chosen by the sender. */
 import { is_record } from '../../../../core/records.ts';
 import type { ReplayWireRules } from '../transcript.ts';
 
-/** A request carries a method and an id. A notification has no id, a response no method. */
 function request_id(frame: unknown): string | number | null {
   if (!is_record(frame) || typeof frame.method !== 'string') return null;
   return typeof frame.id === 'string' || typeof frame.id === 'number' ? frame.id : null;
@@ -15,7 +13,6 @@ export const JSON_RPC_WIRE: ReplayWireRules = {
     ...(reply as Record<string, unknown>),
     id: request_id(request),
   }),
-  // The driver numbers its own requests. Ids the peer chose stay literal.
   generated_values: (frame) => {
     const id = request_id(frame);
     return id === null ? [] : [id];

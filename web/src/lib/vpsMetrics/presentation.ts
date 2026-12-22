@@ -61,7 +61,6 @@ export function serviceRows(sample: Sample, previousIds: string[] = []): Workloa
     const memory = reading(service.metrics, 'memory_bytes'), total = reading(sample.metrics, 'memory_total_bytes');
     return { id: service.identity, name: service.name, count: service.process_count, cpu: cpuShare(reading(service.metrics, 'cpu_percent'), sample.core_count), memory, waiting: reading(service.metrics, 'pressure.cpu.some.avg10'), share: memory.value !== null && total.value !== null && total.value > 0 ? memory.value / total.value : null, partial: false, state: service.state };
   });
-  // Services retain source order initially, then retain their existing positions.
   const order = [...previousIds, ...rows.map(row => row.id).filter(id => !previousIds.includes(id))];
   return stable(rows, order);
 }

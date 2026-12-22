@@ -15,7 +15,6 @@ it('bounds active time even without layout progress and pauses the remaining bud
   vi.advanceTimersByTime(60_000);
   expect(expire).not.toHaveBeenCalled();
   wait.active(true);
-  // Repeated layout notifications do not restart an attempt's budget.
   wait.active(true);
   vi.advanceTimersByTime(2_999);
   expect(expire).not.toHaveBeenCalled();

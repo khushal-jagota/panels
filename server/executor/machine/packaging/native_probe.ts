@@ -1,4 +1,3 @@
-/** Executed only from the relocated release archive by its bundled Node. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';

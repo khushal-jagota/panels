@@ -94,7 +94,6 @@ export function dismissRecoveredDraft(id: string): void {
     return next;
   });
 }
-/** New screens own recovery. Existing callers keep their live promises and resume themselves. */
 export function recoverUpdateWrites(appSha: string): Promise<void> {
   if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
@@ -159,11 +158,11 @@ function locator(element: HTMLElement): string {
   }
   return `${current?.id === 'app' ? '#app' : 'body'} > ${segments.join(' > ')}`;
 }
-/** Keep a readable copy through replacement. Never synthesize input/change: some fields save on change. */
+/** Never synthesize input or change events: some fields save on change. */
 export function startUpdateHandoff(): () => void {
   const edits = new Map<HTMLElement, { id: string; route: string; selector: string; label: string }>();
   const retained = readFields();
-  try { for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value); } catch { /* Existing entered text remains in its original storage. */ }
+  try { for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value); } catch {}
   for (const field of retained) addRecovery(field);
   const snapshot = (): void => {
     const fields = new Map(readFields().map(field => [field.id, field]));
@@ -195,7 +194,7 @@ export function startUpdateHandoff(): () => void {
   };
   return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__panelsPrepareScreenReplacement; delete window.__panelsCancelScreenReplacement; };
 }
-/** `restart`: the Mac app restarts next, and session storage does not survive that. */
+/** The Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
   replacingScreens.set(true);
   noteUpdateRefusal('screens_outdated');
@@ -210,7 +209,6 @@ export async function prepareUpdateScreenReplacement(restart = false): Promise<v
 
 /** Restore files before their composer mounts; admission reconciliation runs later. */
 export async function restoreUpdateHandoff(): Promise<void> {
-  // A Mac app restart left its session's edits here. They return before anything reads them.
   if (typeof indexedDB !== 'undefined')
     await restoreAfterRestart(sessionStorage, indexedRestartCopies, serverScope()).catch(error =>
       console.warn('Panels could not restore edits after the restart', error));

@@ -1,4 +1,3 @@
-/** Read only what a failed turn establishes about its own Codex login. */
 export const CodexAuthReading = {
   login_is_rejected: 'login_is_rejected',
   authorization_was_refused: 'authorization_was_refused',

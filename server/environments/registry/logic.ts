@@ -13,7 +13,6 @@ import type {
   PathAdmission,
 } from './contracts.ts';
 
-/** Panels' own variables, and each driver's own. Never stored per environment. */
 const RESERVED_PREFIXES = [
   'PLAN_',
   ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.reserved_environment_prefixes ?? []),

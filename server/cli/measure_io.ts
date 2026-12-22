@@ -1,4 +1,3 @@
-/** Shared output contract for bounded measure-family commands. */
 import type { CommandResult, Invocation } from './contracts.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { emit as emit_text, json } from './http.ts';

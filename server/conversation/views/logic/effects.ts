@@ -1,13 +1,7 @@
-/** Classify a source event without storage or framework dependencies. */
 import type { ConversationEventPayload } from '../../events.ts';
 import { in_focus, in_team } from './bodies.ts';
 import type { EventEffect } from '../projection_contracts.ts';
-export function event_effect(
-  payload: ConversationEventPayload,
-  /** Whether this tool call or background task starts a subagent (recognized_tool_calls.ts). */
-  subagent = false,
-): EventEffect {
-  // A kind that names its visibility below is shown or hidden the same in Focus and Team.
+export function event_effect(payload: ConversationEventPayload, subagent = false): EventEffect {
   const effect = (
     row_kind: EventEffect['row_kind'],
     visible?: boolean,
@@ -35,8 +29,6 @@ export function event_effect(
       return effect('agent_turn_started', undefined, { opens_turn: true });
     case 'background_task_started':
     case 'background_task_ended':
-      // A task is one row: its ending settles the row its start drew. An ending whose
-      // start is not in the record draws its own row.
       return effect(payload.kind, undefined, {
         lookup_kind: 'background_task',
         lookup_id: JSON.stringify([payload.task_id, payload.run_id ?? null]),
@@ -55,8 +47,6 @@ export function event_effect(
         sender_message_id: payload.sender_message_id,
       });
     case 'prompt_discarded':
-      // A message taken back to be edited is not a discarded message: its words are in the
-      // composer, so it leaves the transcript with no row, in either lens.
       if (payload.withdrawn_for_edit) return effect(null, false);
       return effect('prompt_discarded', undefined, {
         sender_message_id: payload.sender_message_id,

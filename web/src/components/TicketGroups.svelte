@@ -1,8 +1,5 @@
 <script lang="ts">
-  /* The Tickets of a Manager or the Chief in the sidebar card (owner): one list, ordered by the
-     mark each row shows, with no headings. It owns the Focus rule, the rows and the rows' preview
-     input. The Tickets card of a Manager or Chief page has its own component (ManagerChildren)
-     and never follows Focus. It draws no wrapper, so each group stays a direct child of its host. */
+  /* Khushal chose one list, ordered by the mark that each row shows, with no headings. */
   import { onDestroy } from "svelte";
   import { slide } from "svelte/transition";
   import { timingProgress } from "../lib/motion/timings";
@@ -15,14 +12,13 @@
   let { groups, selectedTicketId = null, ticketHref, onTicket = undefined, onWorkerHover, onLeave }: {
     groups: Group[];
     selectedTicketId?: string | null;
-    /** The address of a Ticket's page. Each row is a link to it. */
     ticketHref: (id: string) => string;
     onTicket?: (id: string) => void;
     onWorkerHover?: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void;
     onLeave: () => void;
   } = $props();
 
-  // Hidden rails have no measurable height. Svelte's slide reads "auto" as NaN there.
+  // Hidden rails have no measurable height, and Svelte's slide reads "auto" as NaN there.
   function rowSlide(node: HTMLElement) {
     const duration = focusSlideMs();
     if (!duration || !node.getClientRects().length || !Number.isFinite(parseFloat(getComputedStyle(node).height))) return { duration: 0 };
@@ -48,10 +44,8 @@
 </script>
 
 {#each focusVisibleGroups(groups, railFocus.setting) as group (group.key)}
-  <!-- The rows that show one mark. It has no heading and no gap: the card reads as one list. -->
   <div class="bucket" data-bucket-key={group.key}>
     {#each group.cards as ticket (ticket.id)}
-      <!-- Focus can remove one Ticket while another with the same mark stays. -->
       <div class="workspace-ticket-bucket" transition:rowSlide|global>
         <WorkerRow {ticket} class="worker-row" active={ticket.id === selectedTicketId}
           data-ticket-id={ticket.id} data-terminal={ticket.terminal} data-machine-id={ticket.machine_id} data-locale={ticket.locale}
@@ -64,8 +58,6 @@
   </div>
 {/each}
 <style>
-  /* Rows sit above the rail's selection and hover fills. */
   .bucket :global(.worker-row) { position:relative; z-index:1; }
-  /* A held row shows its preview, not the phone browser's own link popup. */
   .bucket :global(.worker-row) { -webkit-touch-callout:none; }
 </style>

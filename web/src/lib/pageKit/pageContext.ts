@@ -2,7 +2,6 @@ import type {PageContext} from './context';
 import type {HeadlineStatus,PageReadingsResponse} from './contracts';
 import type {createPageRequestSessions} from './requestSessions';
 
-/** Keep accepted values live while each host retains its identity and capabilities. */
 export function createPageContext(source:{
  pageId:()=>string;
  page:()=>{revision:number;completed:boolean;status:HeadlineStatus;status_date?:string}|null|undefined;

@@ -1,7 +1,6 @@
 /**
- * The memory-notices step on live shapes. The risk is the cutover from the old Ticket scan: a
- * Worker compacted mid-step and not yet told must still hear once, and one already told must not
- * hear again.
+ * Cutover risk: a Worker compacted mid-step and not yet told must still hear once, and one
+ * already told must not hear again.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -40,8 +39,6 @@ it('opens a memory notice for a Worker compacted mid-step and not yet told', () 
   const prompt = db.prepare(
     "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES(?,?,'prompt',json_object('sender_message_id',?),0)",
   );
-  // Each Worker's opener is at 2 and the compaction at 5. 'told' had its notice at 6, with an
-  // uncertain delivery, which may have arrived.
   for (const [id, backlogged] of [
     ['owed', 0],
     ['told', 0],
@@ -82,7 +79,6 @@ it('opens a memory notice for a Worker compacted mid-step and not yet told', () 
       { ticket_id: 'told', compacted_through_sequence: null },
     ],
   );
-  // The backlogged Ticket's notice opens too; the mover holds it until the backlog ends.
   assert.deepEqual(after.prepare('SELECT need_key,state FROM needs ORDER BY need_key').all(), [
     { need_key: 'memory_notice:owed:1:5', state: 'open' },
     { need_key: 'memory_notice:paused:3:5', state: 'open' },

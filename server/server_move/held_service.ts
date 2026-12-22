@@ -1,13 +1,10 @@
-/**
- * The new server's side of a move. It starts held by its marker, answers the target's test
- * job over the local executor link, and on commit takes the next move number in one write.
- */
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { closeSync, fsyncSync, openSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
+import { now_ms } from '../executor/clock.ts';
 import { read_server_location } from '../server_link/data.ts';
 import type {
   ServerMoveCommitReply,
@@ -15,18 +12,39 @@ import type {
   ServerMoveHeldMarker,
   ServerMoveProbeAnswer,
   ServerMoveProbeJob,
+  ServerMoveView,
 } from './contracts.ts';
 import { SERVER_MOVE_HELD_FILE } from './contracts.ts';
 import { SERVER_MOVE_KEPT_PROBE_JOBS } from './configuration.ts';
 import { read_held_marker } from './hold.ts';
-import { held_commit_state } from './logic/run.ts';
+import { held_commit_state, old_command_note } from './logic/run.ts';
 
 export interface HeldServerMoveOptions {
   readonly database: Database;
   readonly data_directory: string;
   readonly write_admission: WriteAdmission;
+  /** The loopback port of this server. */
+  readonly port: number;
 }
 
+function finished_view(
+  marker: ServerMoveHeldMarker,
+  port: number,
+  command: string,
+): ServerMoveView {
+  const now = now_ms();
+  return {
+    move_id: marker.move_id,
+    target_machine_id: marker.target_machine_id,
+    server_url: marker.server_url,
+    port,
+    phase: 'moved',
+    failure: null,
+    note: old_command_note(command),
+    started_at_ms: now,
+    updated_at_ms: now,
+  };
+}
 function conflict(text: string): PlannerError {
   return new PlannerError('revision_conflict', text);
 }
@@ -35,6 +53,7 @@ export class HeldServerMove {
   private readonly options: HeldServerMoveOptions;
   private marker: ServerMoveHeldMarker | null;
   private readonly jobs = new Map<string, string>();
+  private finished: ServerMoveView | null = null;
 
   constructor(options: HeldServerMoveOptions) {
     this.options = options;
@@ -58,13 +77,19 @@ export class HeldServerMove {
     if (state === 'done') this.release(marker);
   }
 
-  /** `GET /api/server-move/held`: which move holds this server. */
   identity(): ServerMoveHeldIdentity {
     if (this.marker === null) throw new PlannerError('not_found', 'No move holds this server.');
     return { move_id: this.marker.move_id };
   }
 
-  /** The routes ask this with the authenticated machine of a local executor link request. */
+  /**
+   * The end of the move that brought this server here, when the person still has something to do.
+   * It stays until the next restart.
+   */
+  result(): ServerMoveView | null {
+    return this.finished;
+  }
+
   require_target(machine_id: string): ServerMoveHeldMarker {
     const marker = this.marker;
     if (marker === null) throw new PlannerError('not_found', 'No move holds this server.');
@@ -102,7 +127,11 @@ export class HeldServerMove {
     return { answered: true };
   }
 
-  /** One database write takes the server: the next move number, its address and the home mark. */
+  /**
+   * One database write takes the server: the next move number, its address and the home mark. The
+   * old server cannot go back any more, so nothing else belongs in this write. The labels of the
+   * Tickets follow in `tickets/core/home_labels.ts`.
+   */
   commit(machine_id: string, body: unknown): ServerMoveCommitReply {
     const marker = this.require_target(machine_id);
     if ((body as { move_id?: unknown } | null)?.move_id !== marker.move_id)
@@ -128,13 +157,13 @@ export class HeldServerMove {
       return read_server_location(tx)!;
     });
     this.release(marker);
+    const command = (body as { old_command?: unknown }).old_command;
+    if (typeof command === 'string')
+      this.finished = finished_view(marker, this.options.port, command);
     return { server_id: next.server_id, move_number: next.move_number };
   }
 
-  /**
-   * Remove the marker, then reopen writes. The normal work timer of the server services starts
-   * normal work once writes are open.
-   */
+  /** Remove the marker, then reopen writes. */
   private release(marker: ServerMoveHeldMarker): void {
     const { data_directory, write_admission } = this.options;
     try {

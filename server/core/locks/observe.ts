@@ -1,4 +1,3 @@
-/** Read kernel authority without creating a file or acquiring its lock. */
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import koffi from 'koffi';
 
@@ -7,8 +6,7 @@ function observe_darwin(descriptor: number): 'free' | 'held' {
   if (!darwin_query) {
     if (!['arm64', 'x64'].includes(process.arch))
       throw new Error('Non-acquiring runtime lock observation has no supported Darwin ABI');
-    // XNU bsd/sys/fcntl.h: F_GETLK=7; whole-file F_WRLCK=3, SEEK_SET=0.
-    // Koffi lays out the documented fields, without an inferred byte-size constant.
+    // XNU's fcntl.h defines F_GETLK as 7, whole-file F_WRLCK as 3 and SEEK_SET as 0.
     const layout = koffi.struct({
       l_start: 'int64_t',
       l_len: 'int64_t',
@@ -17,7 +15,7 @@ function observe_darwin(descriptor: number): 'free' | 'held' {
       l_whence: 'short',
     });
     const libc = koffi.load('/usr/lib/libSystem.B.dylib');
-    // fcntl is variadic, including on arm64. Koffi requires a type/value pair per vararg.
+    // fcntl is variadic, including on arm64, and Koffi requires a type and value pair per vararg.
     const query = libc.func('fcntl', 'int', ['int', 'int', '...']);
     const argument = koffi.inout(koffi.pointer(layout));
     darwin_query = (fd) => {
@@ -55,7 +53,7 @@ export function observe_existing_flock(path: string): 'free' | 'held' {
     for (const line of readFileSync('/proc/locks', 'utf8').split('\n')) {
       if (!line.trim()) continue;
       const columns = line.trim().split(/\s+/);
-      if (columns[1] !== 'FLOCK') continue; // Blocked waiters have not acquired authority.
+      if (columns[1] !== 'FLOCK') continue;
       const identity = /^([0-9a-f]+):([0-9a-f]+):(\d+)$/.exec(columns[5] ?? '');
       if (
         !/^\d+:$/.test(columns[0] ?? '') ||

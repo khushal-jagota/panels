@@ -6,7 +6,6 @@ import { isManagedFile, targetFromHref } from "./filePreview";
 export const messageMedia = Symbol("message media");
 export type MessageMedia = () => LinkedMedia | undefined;
 
-/** Use the same file addresses as the viewer, including the desktop app's custom scheme. */
 export function chatMediaPreviewHref(href: string): string | null {
   const target = targetFromHref(href);
   if (target.kind === "external-link") return null;
@@ -16,7 +15,6 @@ export function chatMediaPreviewHref(href: string): string | null {
     : path + "/chat-preview";
 }
 
-/** A pasted conversation address carries an opaque ID, without the attachment's file name. */
 export async function readLinkedMedia(href: string, signal: AbortSignal): Promise<LinkedMedia[string]> {
   const response = await clientFetch(href, { method: "HEAD", redirect: "error", signal });
   if (!response.ok) return null;

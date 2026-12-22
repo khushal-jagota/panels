@@ -1,4 +1,3 @@
-/** Bind the exact publication receipt before an app becomes the retained stage. */
 import { createWriteStream } from 'node:fs';
 import { lstat, mkdtemp, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
