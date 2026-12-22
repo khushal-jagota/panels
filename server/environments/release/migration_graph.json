@@ -303,8 +303,11 @@
     "ts_20270110_agent_revocation": [
       "ts_20270109_ticket_list_index"
     ],
-    "ts_20270120_ticket_files_await_machine": [
+    "ts_20270111_structured_proposals": [
       "ts_20270110_agent_revocation"
+    ],
+    "ts_20270120_ticket_files_await_machine": [
+      "ts_20270111_structured_proposals"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

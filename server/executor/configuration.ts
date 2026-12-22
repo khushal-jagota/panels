@@ -44,7 +44,7 @@ export const BACKEND_CONTROL_LIMIT_SECONDS = 60;
 /** The Ticket's machine fetches the request, finds the listener and opens the relay. This
  * stays under the CLI's 30-second limits, so the Chief hears the outcome. */
 export const PREVIEW_REGISTRATION_LIMIT_SECONDS = 20;
-/** A machine's first transcript scan builds its cache. It stays within the browser's 120 s scan limit. */
+/** A machine's first transcript scan builds its cache. A page does not wait for it. */
 export const USAGE_SUMMARY_LIMIT_SECONDS = 110;
 export const CATALOG_CLEANUP_SECONDS = 2;
 export const MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS = 10;
