@@ -184,6 +184,89 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(input).toHaveValue(followUp);
   await ready();
   await captureSuccess(page, 'typed-question-choice-keeps-follow-up.png');
+
+  // A question that takes words only never borrows the file. It waits out of the box and comes back.
+  const replies: string[] = [];
+  page.on('request', (sent) => {
+    const reply = /\/user-input-(answers|declines)$/.exec(sent.url());
+    if (reply && sent.method() === 'POST') replies.push(reply[1]!);
+  });
+  const raise = async (requestId: string, questions: JsonObject[]) => {
+    await post(server, `/api/test/signals/${conversationId}/backend-news`, {
+      events: [{ kind: 'UserInputRequested', values: { request: { request_id: requestId, can_decline: true, questions } } }],
+    });
+    await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
+    await expect(file).toHaveCount(0);
+  };
+  const place = {
+    question_id: 'place', header: 'Place', question: 'Where does it go first?',
+    options: [{ label: 'Staging', description: 'The shared copy' }, { label: 'Preview', description: 'A private copy' }],
+    multi_select: false, allow_other: true, text_only: true,
+  };
+  await raise('words-1', [place]);
+  await input.fill('A third place.');
+  const wordsAnswered = page.waitForResponse(
+    (response) => response.url().endsWith('/user-input-answers') && response.request().method() === 'POST',
+  );
+  await input.press('Enter');
+  const wordsResponse = await wordsAnswered;
+  expect(wordsResponse.request().postDataJSON().answers).toEqual({ place: { answers: ['A third place.'] } });
+  expect(await wordsResponse.json()).toEqual({ fate: 'applied' });
+  await expect(page.locator('[data-user-input-panel]')).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  await ready();
+  await page.reload();
+  await openConversationLayer(page);
+  await expect(input).toHaveValue(followUp, { timeout: WAIT_MS });
+  await ready();
+  expect(replies).toEqual(['answers']);
+
+  // A slow decline that is refused changes nothing, even when a choice is pressed meanwhile.
+  const panel = page.locator('[data-user-input-panel]');
+  const option = (label: string) => panel.locator(`[data-user-input-option="${label}"]`);
+  const decline = panel.locator('[data-user-input-decline]');
+  await raise('decline-1', [place, {
+    ...place, question_id: 'time', header: 'Time', question: 'When does it go?',
+    options: [{ label: 'Now', description: 'Today' }, { label: 'Later', description: 'Next week' }],
+  }]);
+  await option('Staging').click();
+  await expect(option('Now')).toBeVisible();
+  await input.fill('After the review.');
+  const refuse = Promise.withResolvers<void>();
+  await page.route('**/user-input-declines', async (route) => {
+    await refuse.promise;
+    await route.fulfill({ json: { fate: 'refused' } });
+  }, { times: 1 });
+  await decline.click();
+  for (const control of [option('Now'), decline, panel.locator('[data-user-input-back]'), input])
+    await expect(control).toBeDisabled();
+  // Real presses at the controls' places. A locator click waits until the control unlocks.
+  for (const control of [option('Now'), decline]) {
+    const at = (await control.boundingBox())!;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  }
+  await page.keyboard.press('1');
+  await captureSuccess(page, 'decline-pending.png');
+  refuse.resolve();
+  await expect(panel).toContainText('The backend did not take that decline', { timeout: WAIT_MS });
+  await expect(option('Now')).toBeEnabled();
+  await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
+  await expect(input).toHaveValue('After the review.');
+  expect(replies).toEqual(['answers', 'declines']);
+  // The same controls work again, and the earlier choice is still there.
+  await panel.locator('[data-user-input-back]').click();
+  await expect(option('Staging')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('2');
+  await expect(option('Now')).toBeVisible();
+  await expect(input).toHaveValue('After the review.');
+  const declined = page.waitForResponse((response) => response.url().endsWith('/user-input-declines'));
+  await decline.click();
+  expect(await (await declined).json()).toEqual({ fate: 'applied' });
+  await expect(panel).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  await ready();
+  expect(replies).toEqual(['answers', 'declines', 'declines']);
+  await captureSuccess(page, 'decline-keeps-follow-up.png');
 });
 
 test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServer, newContext }) => {
