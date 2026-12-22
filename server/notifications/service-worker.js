@@ -21,7 +21,6 @@ function notificationPayload(event) {
       return value;
     }
   } catch {
-    // A malformed remote payload receives a generic, safe notification.
   }
   return {
     title: "Regular Staff",

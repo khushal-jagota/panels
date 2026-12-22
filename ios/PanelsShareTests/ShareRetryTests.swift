@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Panels
 
@@ -73,13 +74,14 @@ import XCTest
         // A shared video: once the server records the message, its upload is linked, not ready.
         let folder = ShareFiles.directory.appendingPathComponent("videos", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data("clip".utf8).write(to: folder.appendingPathComponent("clip.mp4"))
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("clip.mp4"))
+        try await writeClip(to: folder.appendingPathComponent("clip.mp4"), width: 64, height: 48)
         let video = SavedVideo(id: "video", fileName: "clip.mp4", filePath: "videos/clip.mp4", byteCount: 4)
         model.items = [ShareItem(kind: .video, name: "clip.mp4",
             piece: .init(piece: "attachment_upload", mediaType: "video/mp4", fileName: "clip.mp4", localVideo: video))]
         model.message = "Look at this"
         // The server records the first send, but its reply is lost.
-        ShareRequestStub.loseNextSendReply = true
+        ShareRequestStub.nextSendFailure = .timedOut
         await model.send()
         guard case .failed = model.phase else { return XCTFail("A lost reply must show a failure") }
         await model.send()
@@ -87,6 +89,60 @@ import XCTest
         XCTAssertEqual(ShareRequestStub.sends.count, 2)
         XCTAssertEqual(ShareRequestStub.sends[0], ShareRequestStub.sends[1], "Try Again must send the same body")
         XCTAssertEqual(ShareRequestStub.reservations, 1, "Try Again must not upload the video again")
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: ShareRequestStub.sends[0]) as? [String: Any])
+        let clip = try XCTUnwrap((sent["content"] as? [[String: Any]])?.first { $0["upload_id"] != nil })
+        XCTAssertEqual([clip["width"] as? Int, clip["height"] as? Int], [64, 48], "The chat keeps the video's place before it loads")
+    }
+
+    /// One black frame.
+    private func writeClip(to url: URL, width: Int, height: Int) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var frame: CVPixelBuffer?
+        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &frame)
+        XCTAssertTrue(frames.append(try XCTUnwrap(frame), withPresentationTime: .zero))
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+    }
+
+    /// Risk: "Not sent" after a lost reply makes the person send the message a second time.
+    /// A bad certificate must not look like a home that is away.
+    func testAFailureSaysIfTheMessageCanBeThere() async throws {
+        let (model, session) = await model { XCTFail("Nothing was delivered") }
+        defer { session.invalidateAndCancel() }
+        func words(after failure: URLError.Code) async -> String? {
+            ShareRequestStub.nextSendFailure = failure
+            await model.send()
+            guard case .failed(let text) = model.phase else { return nil }
+            return text
+        }
+        model.message = "Look at this"
+        let away = await words(after: .notConnectedToInternet)
+        XCTAssertEqual(away, "Not sent. Your home could not be reached.")
+        let refused = await words(after: .serverCertificateUntrusted)
+        XCTAssertEqual(refused, "Not sent. " + URLError(.serverCertificateUntrusted).localizedDescription)
+        let lost = await words(after: .timedOut)
+        XCTAssertEqual(lost, "Delivery unconfirmed.")
+        let awayAgain = await words(after: .notConnectedToInternet)
+        XCTAssertEqual(awayAgain, "Delivery unconfirmed.", "No network now does not unsend the first try")
+        model.message = "Look at this instead"
+        let new = await words(after: .notConnectedToInternet)
+        XCTAssertEqual(new, "Not sent. Your home could not be reached.", "New text is a new message")
+
+        // A lost upload never carried the message.
+        let video = SavedVideo(id: "video", fileName: "clip.mp4", filePath: "videos/clip.mp4", byteCount: 4)
+        model.items = [ShareItem(kind: .video, name: "clip.mp4",
+            piece: .init(piece: "attachment_upload", mediaType: "video/mp4", fileName: "clip.mp4", localVideo: video))]
+        model.message = "With a clip"
+        ShareRequestStub.loseUploads = true
+        let upload = await words(after: .badURL)
+        XCTAssertEqual(upload, "Not sent. Your home could not be reached.")
     }
 
     func testNewTextAfterAFailureIsANewMessage() async throws {
@@ -94,7 +150,7 @@ import XCTest
         let (model, session) = await model { finished = true }
         defer { session.invalidateAndCancel() }
         model.message = "Look at this"
-        ShareRequestStub.loseNextSendReply = true
+        ShareRequestStub.nextSendFailure = .timedOut
         await model.send()
         model.message = "Look at this instead"
         await model.send()
@@ -115,10 +171,11 @@ private extension SavedShareManagers {
 
 private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var sends: [Data] = []
-    nonisolated(unsafe) static var loseNextSendReply = false
+    nonisolated(unsafe) static var nextSendFailure: URLError.Code?
+    nonisolated(unsafe) static var loseUploads = false
     nonisolated(unsafe) static var reservations = 0
     nonisolated(unsafe) static var active: [ShareManager] = []
-    static func reset() { active = []; sends = []; loseNextSendReply = false; reservations = 0 }
+    static func reset() { active = []; sends = []; nextSendFailure = nil; loseUploads = false; reservations = 0 }
 
     private static func upload(_ id: String, state: String) -> Data {
         Data("""
@@ -134,12 +191,15 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
         let body: Data
         if path == "/api/chief/conversation/send" {
             Self.sends.append(Self.body(of: request))
-            if Self.loseNextSendReply {
-                Self.loseNextSendReply = false
-                client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+            if let failure = Self.nextSendFailure {
+                Self.nextSendFailure = nil
+                client?.urlProtocol(self, didFailWithError: URLError(failure))
                 return
             }
             body = Data(#"{"conversation_id":"conv_share","fate":"accepted"}"#.utf8)
+        } else if path == "/api/conversation/video-uploads", Self.loseUploads {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
         } else if path == "/api/conversation/video-uploads" {
             Self.reservations += 1
             body = Self.upload("upload_\(Self.reservations)", state: "reserved")

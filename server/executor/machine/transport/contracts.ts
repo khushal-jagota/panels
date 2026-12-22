@@ -1,4 +1,3 @@
-/** HTTP custody ports. Wire values remain with the generated shared contract. */
 import type { ConnectionOptions } from 'node:tls';
 import type { IncomingMessage } from 'node:http';
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';

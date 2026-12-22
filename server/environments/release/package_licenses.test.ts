@@ -1,6 +1,3 @@
-/** Gaps: installer copy tests do not enumerate package ownership or interpret SEE
- * declarations. Two filesystem cases reuse this fixture and the existing Vitest host.
- */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

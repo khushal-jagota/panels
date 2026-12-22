@@ -3,7 +3,6 @@ import type { Collector, MetricsErrorWire } from '../contracts.ts';
 import type { StreamCloseRecord } from '../../../core/http/live_streams/records.ts';
 import type { ClientEventRecord } from '../connection_records.ts';
 
-/** The explicit composition factory runs inside the sampler, never on the app loop. */
 export interface CollectorFactory {
   module_url: string;
   export_name: string;

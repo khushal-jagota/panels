@@ -1,4 +1,3 @@
-/** Function-only environment commands. No argv parser, installed wrapper or process IO. */
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { create_database_backup } from './backup/capture.ts';
@@ -113,7 +112,6 @@ export async function environment_backup_current(
       manifest_path = deps.admit_path(literal);
       source = await readFile(manifest_path);
     } catch (error) {
-      // Checked paths own I/O. Python reports the original Click path on read failure.
       if (error instanceof Error && 'path' in error) Object.assign(error, { path: manifest_input });
       throw error;
     }
@@ -140,7 +138,6 @@ export async function environment_backup_current(
         await deps.write_warning(output);
       }
     }
-    // Backup failures do not become manifest warnings.
     try {
       const data = join(dirname(resolve(args.current_app)), 'data');
       const source = deps.admit_path(deps.expand_path(args.source_db ?? join(data, 'planner.db'))),

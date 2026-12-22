@@ -1,7 +1,3 @@
-/**
- * The move's HTTP doors. Owner routes are an ordinary area. Executor routes authenticate the
- * machine like the update routes and admit only the move's target machine.
- */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -32,7 +28,6 @@ export function create_server_move_owner_routes(
       '/machines/:machine_id/move',
       async (request, reply) => {
         const body = request.body as Record<string, unknown> | null;
-        // The JSON intake keeps exact numbers; the port is a plain integer.
         const port = body?.port instanceof JsonNumber ? body.port.value : body?.port;
         const view = coordinator.start(
           request.params.machine_id,
@@ -42,9 +37,10 @@ export function create_server_move_owner_routes(
       },
     );
     app.get('/server-move', async (request) => {
-      return { move: coordinator.view() };
+      return { move: coordinator.view() ?? held.result() };
     });
-    // Any caller over HTTPS: the old server's commit check tells the held server from itself.
+    // Any caller over HTTPS may read this: the old server's commit check uses it to tell the held
+    // server from itself.
     app.get(SERVER_MOVE_HELD_IDENTITY_PATH.slice('/api'.length), async () => held.identity());
   };
 }
@@ -70,7 +66,6 @@ async function body(request: FastifyRequest): Promise<unknown> {
   }
 }
 
-/** Stream one listed file. Without a listed digest, the digest covers exactly the bytes sent. */
 async function send_state_file(
   reply: FastifyReply,
   data_directory: string,
@@ -149,16 +144,20 @@ export function create_server_move_executor_routes(
     app.get(prefix, async (request) => coordinator.instruction(machine(request)));
     app.get<Move>(`${prefix}/:move_id/package`, uncompressed, async (request, reply) => {
       const path = coordinator.package_path(machine(request), request.params.move_id);
+      coordinator.follow_answer(reply.raw, true);
       await sendFile(request, reply, path, { mime: 'application/gzip' });
       return reply;
     });
-    app.get<Move>(`${prefix}/:move_id/files`, async (request) =>
-      coordinator.files(machine(request), request.params.move_id),
-    );
+    app.get<Move>(`${prefix}/:move_id/files`, async (request, reply) => {
+      const machine_id = machine(request);
+      coordinator.follow_answer(reply.raw, false);
+      return coordinator.files(machine_id, request.params.move_id);
+    });
     app.get<Move>(`${prefix}/:move_id/file`, uncompressed, async (request, reply) => {
       const relative = new URL(request.url, 'http://executor').searchParams.get('path') ?? '';
       const move_id = request.params.move_id;
       const source = coordinator.file(machine(request), move_id, relative);
+      coordinator.follow_answer(reply.raw, true);
       try {
         return await send_state_file(reply, services.data_directory, source, (sha256) => {
           if (source.served) coordinator.served_file_sent(move_id, relative, sha256);

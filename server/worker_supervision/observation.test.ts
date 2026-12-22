@@ -1,4 +1,3 @@
-/** Shared observation tests need no filesystem, process, or provider host. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { Deferred } from '../core/deferred.ts';
 import { WorkerSupervisionRuntime } from './runtime.ts';

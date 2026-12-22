@@ -3,7 +3,7 @@ import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { check_edited_from } from '../core/stale_save.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
@@ -59,11 +59,10 @@ export const CHIEF_SKILL_NAME = 'panels-chief-of-staff';
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
-/** The model is checked on `machine_id`: the Chief's machine for the Chief, else the home. */
 export function resolve_launch_defaults(
   sql: ReadSql,
   raw: unknown,
-  machine_id = HOME_MACHINE_ID,
+  machine_id = home_machine_id(sql),
 ): ManagedWorkerLaunchDefaults {
   const defaults = validate_launch_defaults(raw);
   require_usable_model(
@@ -132,7 +131,6 @@ export function update_worker_launch_defaults(
     read_worker_settings(sql, configured_worker_type_registry(), worker_type),
   );
 }
-/** `GET /api/workers`: the supported Workers and the Chief with its conversation signals. */
 export function read_worker_roster(sql: ReadSql) {
   return {
     workers: read_worker_management_index(configured_worker_type_registry()),
@@ -236,7 +234,7 @@ export function save_worker_type_definition(
         tx,
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
-        HOME_MACHINE_ID,
+        home_machine_id(tx),
       );
       const name = profile.specialist_skill;
       if (stored?.worker_profile.specialist_skill !== name) {

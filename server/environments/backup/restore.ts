@@ -1,4 +1,3 @@
-/** Stopped-destination restore, with independent database and managed-root rollback. */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -55,7 +54,6 @@ async function restore_managed_files(
   try {
     for (const name of recorded.roots) {
       const target = roots[name as ManagedRootName];
-      // Only names in the fixed managed-root map may be restored.
       if (target === undefined) throw new Error(`unknown managed root: ${name}`);
       await fs.mkdir(dirname(target), { recursive: true });
       const staged = sibling(target, 'tmp');

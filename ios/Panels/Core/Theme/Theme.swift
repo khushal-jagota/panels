@@ -30,19 +30,16 @@ extension PanelsTheme {
         hex == 0xe6e6e6 || hex == 0xffffff ? Color(dark: Color(hex: hex), light: Color(hex: 0x1f1e1c)) : Color(hex: hex)
     }
     static let raised = Color(dark: 0x1c1c1c, light: Paper.card)
-    /// A chip or an attachment on a card, and the plane behind a picture.
     static let chip = Color(dark: 0x1c1c1c, light: Paper.well)
-    /// The docked conversation under a page. Its line parts it from the page.
     static let dock = Color(dark: 0x1c1c1c, light: Paper.page)
     static let recessed = Color(dark: 0x111111, light: Paper.well)
-    /// The track of a meter, and a file's kind on its chip.
     static let track = Color(dark: 0x111111, light: Paper.control)
     static let strong = Color(dark: 0xf2f2f2, light: Paper.strong)
     static let text = Color(dark: 0xd8d8d8, light: Paper.text)
     static let muted = Color(dark: 0xbfbfbf, light: Paper.secondary)
-    /// Quiet text. It keeps 4.5:1 on every level but the ground.
+    /// 4.47:1 on the ground, so words there take a darker tone.
     static let faint = Color(dark: 0x8e8e8e, light: Paper.tertiary)
-    /// Apple's own gray for a list's headers and values is too faint on paper. Dark keeps it.
+    /// Apple's gray is 3.4:1 on paper.
     static let quietLabel = Color(dark: Color(uiColor: .secondaryLabel), light: Color(hex: Paper.tertiary))
     static let placeholder = Color(dark: Color(uiColor: .placeholderText), light: Color(hex: 0x736c5e)) // --cv-placeholder
     static let accentSurface = Color(dark: 0x222a38, light: 0xe3e8f3)
@@ -166,8 +163,7 @@ struct PanelsScreen: ViewModifier {
 }
 extension View { func panelsScreen() -> some View { modifier(PanelsScreen()) } }
 
-/// For quiet words that Apple colors itself. Its gray is too faint on paper, so light takes our
-/// quiet text color. Dark keeps Apple's.
+/// Dark sets no style, because Apple picks its own gray for each place.
 private struct QuietOnPaper: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
@@ -176,7 +172,6 @@ private struct QuietOnPaper: ViewModifier {
 }
 extension View { func quietOnPaper() -> some View { modifier(QuietOnPaper()) } }
 
-/// A section's title in Apple's lists.
 struct PanelsSectionTitle: View {
     let title: String
     init(_ title: String) { self.title = title }
@@ -188,7 +183,6 @@ extension Section where Parent == PanelsSectionTitle, Content: View, Footer == E
     }
 }
 extension Text {
-    /// A field's prompt, readable on paper.
     static func panelsPrompt(_ words: String) -> Text { Text(words).foregroundStyle(PanelsTheme.placeholder) }
 }
 
@@ -359,14 +353,10 @@ extension PanelsTheme {
 extension PanelsTheme.Web {
     static let reviewerPressed = Color(hex: 0x1f46e0)
     static let raised = Color(dark: 0x242424, light: Paper.page)
-    /// The track of an allowance in the Sidebar's Usage card.
     static let recessed = Color(dark: 0x0e0e0e, light: Paper.control)
-    /// Behind the Sidebar's cards.
     static let ground = Color(dark: 0x121212, light: Paper.ground)
     static let rail = Color(dark: 0x1b1b1b, light: Paper.page)
-    /// An answer or a permission's detail inside a card.
     static let answer = Color(dark: 0x1a1a1a, light: Paper.well)
-    /// A secondary button, and the summary's pass buttons.
     static let button = Color(dark: 0x2a2a2a, light: Paper.control)
     static let quietButton = Color(dark: 0x272727, light: Paper.control)
     static let selected = Color(dark: 0x353535, light: Paper.selected)

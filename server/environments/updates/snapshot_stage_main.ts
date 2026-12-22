@@ -1,4 +1,3 @@
-/** Update-only entry, run by the serving home before the stop. Prints the staged copy. */
 import { stage_database_copy } from '../backup/capture.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { expand_path } from '../paths.ts';

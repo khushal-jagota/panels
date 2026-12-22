@@ -5,6 +5,8 @@ import { StoredTicketIntegrityError, type DecisionCommand } from '../contracts.t
 import * as data from '../data/index.ts';
 import { apply, lookup, parse_command } from './decide.ts';
 import {
+  accept,
+  advance,
   fixture,
   create,
   propose,
@@ -34,7 +36,6 @@ function command(revision: number, decision: DecisionCommand['decision']): Decis
   };
 }
 
-// Existing transition coverage does not prove immutable receipt recovery after later work.
 test.each(['approve', 'send_back'] as const)(
   '%s replay preserves its original outcome and feedback',
   (decision) => {
@@ -65,7 +66,6 @@ test.each(['approve', 'send_back'] as const)(
     );
     unavailable.mockRestore();
     expect(state(db)).toEqual(saved);
-    // The decision's note went on the attempt it opened, once.
     expect(
       db.read((sql) =>
         sql.all(
@@ -76,12 +76,23 @@ test.each(['approve', 'send_back'] as const)(
     ).toHaveLength(1);
     const refused = db.write((tx) => apply(tx, next.id, 'stale', body, OWNER, now + 2));
     expect(refused.receipt?.outcome).toBe('refused');
-    propose(db, next, 'Another proposal');
+    const another = propose(db, next, 'Another proposal');
     expect(db.write((tx) => apply(tx, next.id, 'stale', body, OWNER, now + 3))).toEqual(refused);
+
+    // The Ticket ends on another device. A decision that waited is refused, and keeps its note.
+    const accepted = accept(db, another, another.pending_proposal!.field, 'needs_consequences');
+    const last = propose(db, advance(db, accepted, 'needs_consequences'), 'The last report');
+    const ticket = accept(db, last, 'consequences', null);
+    expect(ticket.stage).toBe('done');
+    const late = { ...command(last.proposal_id, decision), field: 'consequences' };
+    const ended = state(db);
+    expect(
+      db.write((tx) => apply(tx, ticket.id, 'after-done', late, OWNER, now + 5)).receipt,
+    ).toMatchObject({ outcome: 'refused', message: late.message });
+    expect(state(db)).toEqual(ended);
   },
 );
 
-// Receipt identity must not reveal another actor's saved decision or merge null with omission.
 test('private receipt identity preserves submitted keys and global ownership', () => {
   const db = fixture(),
     original = propose(db, create(db), 'Original');
@@ -107,7 +118,6 @@ test('private receipt identity preserves submitted keys and global ownership', (
   );
 });
 
-// A receipt failure must roll back canonical writes; a retained refusal needs a savepoint.
 test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
   '%s failure retains only admitted durable effects',
   (failure) => {
@@ -137,7 +147,6 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
     if (failure === 'business') expect(run().receipt?.outcome).toBe('refused');
     else expect(run).toThrow();
     expect(state(db)).toEqual(before);
-    // The fixture's own approval of the Brief keeps its receipt too.
     expect(
       db.read((sql) => sql.all("SELECT * FROM api_operations WHERE operation_id='atomic'")),
     ).toHaveLength(failure === 'business' ? 1 : 0);
@@ -147,7 +156,6 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
   },
 );
 
-// Exact JSON numeric kinds precede every write and retry.
 test('command admission preserves integer digits and holder kinds', () => {
   const base = command(1, 'approve');
   for (const proposal_id of [true, null, '1', 0, new JsonNumber('1.0')])
@@ -180,7 +188,6 @@ test('command admission preserves integer digits and holder kinds', () => {
   expect(db.read((sql) => lookup(sql, original.id, 'large', OWNER))).toEqual(result);
 });
 
-// The command body reads whole numbers as JsonNumber, so a video's size must still pass admission.
 test('command admission accepts an upload piece with a size and refuses a half size', () => {
   const base = { ...command(1, 'send_back'), message: '' };
   const piece = { piece: 'attachment_upload', upload_id: 'vu_1' };

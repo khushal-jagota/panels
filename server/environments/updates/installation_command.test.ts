@@ -1,4 +1,6 @@
-/** A service receives manager environment properties, not its client's inherited map. */
+/**
+ * A service receives manager environment properties, not its client's inherited environment map.
+ */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +15,6 @@ import {
 } from './installation_command.ts';
 
 it('keeps literal paths and production variables without forwarding test-runner markers', () => {
-  // No existing command proof crosses the detached service environment boundary.
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-command-'));
   try {
     const environment = {

@@ -7,7 +7,8 @@ function appRegionAtCenter(locator: Locator): Promise<string> {
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
     let effectiveRegion = 'none';
-    // Electron applies the regions in document order. The last region at this point wins.
+    // Electron applies drag regions in document order, so the last matching region at a point
+    // wins.
     for (const candidate of document.querySelectorAll('*')) {
       const style = getComputedStyle(candidate);
       const region = style.getPropertyValue('app-region');

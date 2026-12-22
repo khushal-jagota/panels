@@ -244,12 +244,58 @@ xcrun simctl io "$PANELS_DEVICE" recordVideo "$PANELS_PROOF/walkthrough.mp4"
 xcrun simctl terminate "$PANELS_DEVICE" com.khushaljagota.panels
 ```
 
-Do not open Simulator.app or take over the user's screen. If the assigned simulator
-is shut down, run `xcrun simctl boot "$PANELS_DEVICE"` before `bootstatus`.
+Do not open Simulator.app or take over the user's screen.
 
-For a shared Mac, reuse your assigned simulator. To reset it, terminate your app.
-Shut down only your assigned device, erase it with `xcrun simctl erase "$PANELS_DEVICE"`,
-and boot it headless again. Use the exact UDID for every operation.
+### One simulator start for each job
+
+A start runs all of iOS. It costs minutes of processor time and slows other work on the
+Mac. Give your job one start, and run all its test groups inside it:
+
+```sh
+ios/scripts/with-simulator.sh "$PANELS_DEVICE" ./all-my-test-groups.sh
+```
+
+The script starts the simulator and shuts it down at the end, also after a failure. If the
+simulator is already booted, the script uses it and leaves it booted. The one that starts a
+simulator shuts it down. Nothing can shut it down after `kill -9`.
+
+Between test groups, remove the app and clear the keychain. The keychain stays after the
+app is gone. Use the exact UDID for every operation:
+
+```sh
+xcrun simctl uninstall "$PANELS_DEVICE" "$BUNDLE_ID"
+xcrun simctl keychain "$PANELS_DEVICE" reset
+```
+
+If a group changed one of these settings, put it back:
+
+```sh
+xcrun simctl ui "$PANELS_DEVICE" appearance light
+xcrun simctl ui "$PANELS_DEVICE" content_size large
+xcrun simctl ui "$PANELS_DEVICE" increase_contrast disabled
+xcrun simctl spawn "$PANELS_DEVICE" defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
+xcrun simctl status_bar "$PANELS_DEVICE" clear
+```
+
+Keep your simulator and use it again. Do not make a new one or erase it for each job. The
+first start after an erase takes more than two times the processor time. Erase it only if
+the run needs the first start of a new iPhone.
+
+These runs need their own simulator, because the commands above do not undo what they change:
+
+- the share walk, and any run that adds photos or videos to the library
+- a run that changes the language of the system
+- a run for another iPhone size or iOS version
+
+Put a walk that needs the notification permission question last in the job. iOS can start
+its notification service minutes after the simulator starts, and until then it does not
+answer. Check it first with a push to Reminders, which shows nothing:
+
+```sh
+echo '{"aps":{"alert":"Ready?"}}' | xcrun simctl push "$PANELS_DEVICE" com.apple.reminders -
+```
+
+If the command does not return in 15 seconds, iOS is not ready. Stop it and try again.
 
 For the conversation and offline proof scripts, set the matching
 `PANELS_CONVERSATION_DEVICE` or `PANELS_OFFLINE_DEVICE` to your simulator's UDID.
@@ -366,7 +412,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings, Usage, VPS and the Settings places section |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Usage, Devices, Machines, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -453,24 +499,34 @@ unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
 The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
-The Regular Staff server row at the top of Settings displays deployment status without
-opening a page. The Updates row opens the software update page. Its detail names
-an offer or a failure. An update starts after the native confirmation alert.
+Settings is one list. The Regular Staff server row at its top shows what the home runs and
+its address. A tap opens the address form, and a long press copies the address. The Updates
+row opens the software update page. It says "Up to date", or names an offer or a failure.
+Below are three groups: Appearance and Notifications, then Staff and Worker types, then
+Usage, Devices, Machines and Diagnostics. Each row opens its page through
+`AppRoute.settingsPage`, or through the route that the page already had.
+
+An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
 Machine failures have one retry action that uses each machine’s own target.
 Update actions run once and never enter the message outbox.
-VPS has its own navigation row.
 
-VPS reads machine measurements, CPU history, services and paged processes. Its
+Diagnostics, the VPS page, reads machine measurements, CPU history, services and paged processes. Its
 15-second foreground poll preserves the loaded process window. CPU history offers
 5 minutes, 24 hours and 30 days; points do not connect across missing samples.
 The app never renews the server's activity lease. Stale readings keep their sample
 time and show “No feed”. Pull-to-refresh also reloads history.
 
-Settings reads agent launch defaults, role skills, machine status and notification
-preferences. Notification switches change the same server preferences as the web.
-A failed save retains the confirmed value and offers Retry. Other configuration
-remains read-only; management stays on the web.
+`SettingsRows.swift` holds the parts that every settings page uses: the row, its icon, the
+link that copies its words, the switch that saves on the server, and a model in words. A
+failed save keeps the confirmed value. The reason takes the place of the description, with
+Try again beside it, so the row keeps its height. Staff shows The Boss, the Managers and the
+Worker skill, with the model that each one starts with, and holds the Dangerous mode switch.
+Worker types shows each type with its number of stages and its model, and a search. A model
+or a reasoning level that is not set has no word. Models and skills are read-only here.
+Notification switches change the same server preferences as the web. Every age in these pages
+comes from `AgeText.ago`, the web's rule: "just now", "12 min ago", "3 h ago", "1 d ago",
+rounded down.
 The Server sheet changes only this app's stored HTTPS address, after the new home answers.
 Its save closure returns why it did not, and a stub can replace it. Native notification permission, APNs token handling and tap routing are implemented.
 Server delivery remains disabled until the APNs endpoint and Apple signing are

@@ -1,4 +1,3 @@
-/** One hosted Darwin installation, real remote transport, scripted provider executables. */
 import assert from 'node:assert/strict';
 import { lstat, mkdir, readFile, writeFile, cp } from 'node:fs/promises';
 import { createServer } from 'node:https';
@@ -52,12 +51,10 @@ const run = async (args: string[], environment = process.env) => {
   return result;
 };
 await mkdir(evidence, { recursive: true });
-// Providers get a private HOME. The signed launcher finds its runtime below the account's
-// real home, which the disposable runner owns. Darwin Unix sockets have a short path limit,
-// so the state uses the supported explicit root.
+// Darwin Unix socket paths have a short length limit, so the state uses the supported explicit
+// root.
 const home = join(root, 'executor-home');
 const paths = { ...mac_installation_paths(userInfo().homedir), state: join(root, 'state') };
-// Only a disposable hosted runner may receive these fixed paths. A live machine keeps its own.
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Run this rehearsal only on a hosted runner');
 for (const path of [paths.install, paths.app])
   await assert.rejects(lstat(path), { code: 'ENOENT' });
@@ -242,7 +239,6 @@ try {
   for (const path of [environment.CODEX_HOME!, environment.CLAUDE_CONFIG_DIR!])
     await mkdir(join(path, 'skills'), { recursive: true });
   await mkdir(paths.state, { recursive: true, mode: 0o700 });
-  // Only this isolated server grants this credential. Nothing reads account credentials.
   await write_credential(credential_path(paths.state), server.credential);
   app = owner.spawn(
     paths.app_executable,
@@ -265,8 +261,6 @@ try {
   const command = async (args: string[]) => run([paths.console, ...args], environment);
   await server.wait_for_presence();
   steps.current_protocol_presence = 'passed';
-  // A missing checkout fails before any listener opens. Exercise the packaged sender,
-  // authenticated HTTPS route and UTC log on the same isolated Mac as the ordinary turns.
   await server.endpoint.mailbox.put_preview_request({
     ticket_id: 't_absent',
     generation: 'a'.repeat(32),
@@ -303,7 +297,6 @@ try {
   const codex = await server.create_turn('codex');
   await server.turn_result(codex.conversation_id);
 
-  // The source-tree transport test never executes the CLI from a relocated archive.
   const attachment_started = performance.now();
   const claude_trace = join(evidence, 'claude.jsonl');
   const launch = (await readFile(claude_trace, 'utf8'))

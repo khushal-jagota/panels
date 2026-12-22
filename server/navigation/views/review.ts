@@ -13,12 +13,10 @@ export function record(sql: ReadSql, key: Key): Fact | null {
   );
   return row ? (JSON.parse(row.value) as Fact) : null;
 }
-/** True when a Ticket belongs to a Manager that is settled. */
 export function parentManagerSettled(sql: ReadSql, ticket: Fact): boolean {
   if (ticket.manager_kind !== 'manager' || !ticket.manager_id) return false;
   return Boolean(record(sql, ['manager', String(ticket.manager_id)])?.settled);
 }
-/** Only messages are deferred while a Ticket is blocked. */
 export function reviewOwnerIsLive(
   sql: ReadSql,
   kind: string,
@@ -41,7 +39,6 @@ export function canonicalReviewAddress(sql: ReadSql, conversationId: string): st
     )?.id ?? null
   );
 }
-/** History keeps its unread marks, but only the Ticket's current conversation accepts a reply. */
 function ticketUnreadMessage(sql: ReadSql, ticketId: string, ticket: Fact): ReviewMessage | null {
   const conversationId = ticket.conversation_id;
   if (!conversationId) return null;
@@ -71,10 +68,6 @@ export function ticketReviewMessage(
     : null;
 }
 
-/**
- * The row that can hold a skip, including work temporarily held by a blocker. A
- * conversation is held by its Ticket's row, or by its own address. `locale` null accepts any locale.
- */
 export function reviewQueueKey(
   sql: ReadSql,
   item: ReviewSkipTarget,
@@ -100,7 +93,6 @@ export function reviewQueueKey(
     [sectionKey('review', null), ...key, ...(locale === null ? [] : [locale])],
   );
   if (member) return key;
-  // A block can temporarily hide the entire card. Keep its marks through other skip writes.
   if (key[0] !== 'ticket') return null;
   const ticket = record(sql, key);
   if (!ticket) return null;

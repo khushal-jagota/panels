@@ -7,7 +7,6 @@ import { noteNavigationView, savedNavigationView } from '../savedSession';
 
 const applicationContext = Symbol('navigation application');
 
-/** One bounded view belongs to the application, above every route and conversation pane. */
 export function provideNavigationApplication() {
   const owner = createScopedNavigationOwner({ saved: savedNavigationView() });
   let state = $state.raw<ScopedNavigationOwnerState>(owner.getState());
@@ -37,7 +36,6 @@ export function provideNavigationApplication() {
 
 export type NavigationApplication = ReturnType<typeof provideNavigationApplication>;
 
-/** Legacy isolated component hosts have no replica. Never create a fallback owner. */
 export function navigationApplication(): NavigationApplication | undefined {
   return getContext<NavigationApplication | undefined>(applicationContext);
 }

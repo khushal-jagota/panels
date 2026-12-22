@@ -1,8 +1,3 @@
-/**
- * The server package from the permanent GitHub Release of one revision: `app.zip` for Linux,
- * `mac-home.zip` for Apple Silicon. The trust checks are those of the update provider's
- * release reader. Credentials stay outside records and errors.
- */
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, open, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -83,7 +78,6 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
       throw new Error(REFUSED, { cause: error });
     }
   }
-  /** The checked publication of this revision, with its server archive asset. */
   private async publication(
     platform: ServerMovePlatform,
     revision: string,

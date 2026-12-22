@@ -1,4 +1,3 @@
-/** Failure text uses native whitespace rules and retains credential redaction. */
 import { expect, test } from 'vitest';
 import { normalized_failure_summary as backend_failure_summary } from '../conversation/backends/failure_summary.ts';
 import {
@@ -25,8 +24,6 @@ test('failure summaries normalize whitespace without weakening Unicode credentia
   for (const [input, expected] of cases) {
     expect(normalized_failure_summary(input)).toBe(expected);
   }
-  // The backend runtimes' summary also redacts native objects, keeps the authentication
-  // policy, and cuts by code point.
   expect(backend_failure_summary({ api_key: 'private', Authorization: 'Bearer secret' })).toBe(
     '{"api_key":[redacted],"Authorization":[redacted]}',
   );

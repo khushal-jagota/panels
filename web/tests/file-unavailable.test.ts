@@ -6,17 +6,18 @@ import FileWait from "../src/components/FileWait.svelte";
 import { FILE_ANSWER_LIMIT_MS } from "../src/lib/fileWait";
 import { FileLoad } from "./fixtures/fileLoad.svelte";
 import { unavailableFrameFile } from "../src/lib/fileUnavailable";
+import { watchFileReady } from "../src/lib/artifactViewer.svelte";
 import { watchFramePage, type FramePage } from "../src/lib/framePage";
 
 /** What the viewer hears of a frame whose document is `page`, before and after its load event. */
-async function heard(page: Record<string, unknown> | null, navigation: Record<string, unknown> = {}): Promise<(FramePage | undefined)[]> {
+async function heard(page: Record<string, unknown> | null, navigation: Record<string, unknown> = {}, later: Record<string, unknown>[] = []): Promise<(FramePage | undefined)[]> {
   let load = () => {};
   const said: FramePage[] = [];
   const frame = {
     src: "https://panels.test/files/tickets/t_1/page.html",
     contentDocument: page && { URL: "https://panels.test/files/tickets/t_1/page.html", readyState: "interactive",
       contentType: "text/html", querySelector: () => null, querySelectorAll: () => [], ...page },
-    contentWindow: { performance: { getEntriesByType: () => [{ domContentLoadedEventEnd: 0, responseStatus: 200, ...navigation }] } },
+    contentWindow: { innerHeight: 800, innerWidth: 1100, addEventListener: () => {}, removeEventListener: () => {}, performance: { getEntriesByType: () => [{ domContentLoadedEventEnd: 0, responseStatus: 200, ...navigation }] } },
     addEventListener: (_name: string, listener: () => void) => { load = listener; },
     removeEventListener: () => { load = () => {}; },
   };
@@ -25,7 +26,8 @@ async function heard(page: Record<string, unknown> | null, navigation: Record<st
   load();
   await new Promise((done) => setTimeout(done));
   expect(said.length).toBeLessThan(2);
-  return [before, said[0]];
+  for (const next of later) { Object.assign(frame, { contentDocument: { ...frame.contentDocument, ...next } }); load(); load(); }
+  return [before, ...(later.length ? said : [said[0]])];
 }
 
 it("shows a framed page once its text is in, and says so when the file is missing, late or never came", async () => {
@@ -58,12 +60,43 @@ it("shows a framed page once its text is in, and says so when the file is missin
   await unmount(wait);
   vi.useRealTimers();
 
+  // An opening fades in from the moment its frame is there. A file that replaces another waits for the page.
+  const content = document.createElement("div");
+  const opening = vi.fn(), replacing = vi.fn();
+  watchFileReady(content, "html", true, opening);
+  watchFileReady(content, "html", false, replacing);
+  await Promise.resolve();
+  expect(opening).not.toHaveBeenCalled();
+  content.innerHTML = "<div><iframe data-file-preview-html></iframe></div>";
+  await vi.waitFor(() => expect(opening).toHaveBeenCalledTimes(1));
+  expect(replacing).not.toHaveBeenCalled();
+  content.firstElementChild!.setAttribute("data-file-ready", "");
+  await vi.waitFor(() => expect(replacing).toHaveBeenCalledTimes(1));
+
   vi.stubGlobal("window", { location: { origin: "https://panels.test", href: "https://panels.test/" } });
   vi.stubGlobal("requestAnimationFrame", () => 1);
   vi.stubGlobal("cancelAnimationFrame", () => {});
   // A page shows when its text is in: a picture still on its way does not hold it back.
   expect(await heard({}, { domContentLoadedEventEnd: 40 })).toEqual([{ state: "ready" }, { state: "ready" }]);
   expect((await heard({ readyState: "loading" }))[0]).toBeUndefined();
+  // A dead link inside the page says so too, and Back shows the page again.
+  const dead = { URL: href, contentType: "application/json", body: { textContent: body } };
+  expect(await heard({}, { domContentLoadedEventEnd: 40 }, [dead, { URL: "https://panels.test/files/tickets/t_1/page.html", contentType: "text/html" }]))
+    .toEqual([{ state: "ready" }, { state: "ready" }, { state: "unavailable", name: "missing<file>.html" }, { state: "ready" }]);
+  // It shows earlier once words or a picture stand in its first screen, with its styles there.
+  const started = (at: Record<string, unknown>, more: Record<string, unknown> = {}) => {
+    const words = { tagName: "P", getBoundingClientRect: () => new DOMRect(20, 40, 300, 20), checkVisibility: () => true, ...at };
+    const nodes = [{ nodeType: 3, textContent: "First words", parentElement: words }];
+    return heard({ readyState: "loading", body: { textContent: "First words" }, createTreeWalker: () => ({ nextNode: () => nodes.shift() ?? null }), ...more });
+  };
+  expect((await started({}))[0]).toEqual({ state: "ready" });
+  const at = (left: number, top: number) => ({ getBoundingClientRect: () => new DOMRect(left, top, 300, 20) });
+  // Below, above and beside the screen, as a "Skip to content" link stands, and hidden until the page is built.
+  for (const hidden of [{ tagName: "SCRIPT" }, { checkVisibility: () => false }, at(20, 5000), at(20, -60), at(-9999, 40), at(1200, 40),
+    { checkVisibility: (asked?: CheckVisibilityOptions) => !asked?.visibilityProperty }])
+    expect((await started(hidden))[0]).toBeUndefined();
+  expect((await started({}, { querySelectorAll: () => [{ sheet: null }] }))[0]).toBeUndefined();
+  expect((await started({}, { contentType: "application/json" }))[0]).toBeUndefined();
   // A lost connection leaves the browser's own page, which is closed to Panels. A page of another
   // site that a Panels address led to is closed too, and is no failure.
   vi.stubGlobal("fetch", async () => ({ type: "opaqueredirect" }));

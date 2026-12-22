@@ -38,9 +38,7 @@ extension Color {
     }
 }
 
-/// The light theme's levels and inks, written once, as in assets/tokens.css. Nearer is lighter:
-/// the ground is the darkest, the page stands on it, a card stands on the page, and a well goes
-/// back down. Every light surface takes one of these.
+/// The light theme's levels and inks, as in assets/tokens.css. Nearer is lighter.
 enum Paper {
     static let card: UInt32 = 0xfffefd // --paper-card
     static let page: UInt32 = 0xfbf8f3 // --paper-page
@@ -51,7 +49,6 @@ enum Paper {
     static let controlHover: UInt32 = 0xe2ddd2 // --paper-control-hover
     static let ground: UInt32 = 0xe5e0d6 // --paper-ground
     static let edge: UInt32 = 0xd7d1c5 // --paper-edge
-    /// Every line, lift and shadow is this ink at an alpha.
     static let lift: UInt32 = 0x2a2318 // --lift-rgb
 
     static let strong: UInt32 = 0x1b1812 // --tone-strong
@@ -82,13 +79,12 @@ enum PanelsTheme {
         static let accent = PanelsTheme.accent
     }
 
-    /// The thin edge that every card wears on paper (--page-card-lift). Dark cards have none.
+    // --page-card-lift
     static let cardEdge = Color(dark: .clear, light: lift.opacity(0.08))
     static let cardShadow = Color(dark: .clear, light: lift.opacity(0.05))
 }
 
 extension View {
-    /// A card's fill and its edge. A card inside a card has no edge of its own.
     func panelsCard(_ fill: Color, radius: CGFloat, style: RoundedCornerStyle = .continuous, edge: Color = PanelsTheme.cardEdge) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: style)
         return background { shape.fill(fill).shadow(color: PanelsTheme.cardShadow, radius: 1, y: 1) }

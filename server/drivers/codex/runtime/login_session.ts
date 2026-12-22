@@ -1,4 +1,3 @@
-/** One process-owned device-code sign-in. Evidence is drained before the final login read. */
 import { randomBytes } from 'node:crypto';
 import { observe_promise } from '../../../core/promise_observer.ts';
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
@@ -310,7 +309,7 @@ export class CodexSignInService implements DriverSignInController {
   }
 
   private enqueue(session: Session, delivered: Delivered): void {
-    // Never take the service lock from the reader that also delivers RPC responses.
+    // Never take the service lock from the reader that delivers RPC responses; it deadlocks.
     session.delivered.push(delivered);
     if (session.consume_enabled) this.schedule_consumer(session);
   }
@@ -357,9 +356,7 @@ export class CodexSignInService implements DriverSignInController {
         session.client.request(CANCEL_METHOD, { loginId: session.login_id }),
         this.bounds.cancel_seconds * 1000,
       );
-    } catch {
-      // A timeout or answer does not establish saved credential state.
-    }
+    } catch {}
   }
 
   private stop_consumers(session: Session): void {
@@ -371,9 +368,7 @@ export class CodexSignInService implements DriverSignInController {
   private async stop_child(session: Session): Promise<void> {
     try {
       await session.client.stop();
-    } catch {
-      /* Python also suppresses stop errors. */
-    }
+    } catch {}
   }
 
   private async settle(session: Session, success_was_reported: boolean): Promise<SignInSession> {

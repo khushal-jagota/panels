@@ -8,7 +8,6 @@ export function applyFrame(previous:ViewSnapshot | undefined,frame:ViewFrame):Vi
   if(frame.event==='reset') throw new Error('View reset required');
   if(frame.event==='snapshot') return frame;
   if(frame.event==='rescope') {
-    // A scope change on the same subscription. View and scope move; rows patch what this stream holds.
     if(!previous || previous.mode!=='current' || !sameAuthority(previous.authority,frame.authority)
       || previous.ordering_generation!==frame.ordering_generation || !sameDomain(previous.coverage,frame.coverage)
       || previous.coverage.revision!==frame.previous_coverage.revision
@@ -33,10 +32,9 @@ function patched(previous:ViewSnapshot,frame:ViewPatch|ViewRescope):ViewSnapshot
   for(const row of frame.upserts) records.set(recordKey(row),row);
   let windows=frame.windows;
   if(frame.window_order) {
-    // Unchanged windows stay as the page holds them.
     const sent=new Map(frame.windows.map(window=>[window.window_id,window]));
     const held=new Map(previous.content.windows.map(window=>[window.window_id,window]));
     windows=frame.window_order.map(id=>{const window=sent.get(id)??held.get(id);if(!window)throw new Error('View window gap');return window;});
   }
-  return {records:[...records.values()],windows,counts:frame.counts};
+  return {records:[...records.values()],windows,counts:frame.counts,working_tickets:frame.working_tickets ?? previous.content.working_tickets};
 }

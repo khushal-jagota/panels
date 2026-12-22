@@ -13,9 +13,36 @@ struct SettingsWorker: Decodable, Sendable, Identifiable {
     let launchDefaults: EmployeeConfiguration
 }
 struct SettingsSkills: Decodable, Sendable { let skills: [ManagedSkill] }
-enum SettingsTab: String, CaseIterable {
-    case config = "Config"
-    case notifications = "Notifications"
+/// The Worker types that this home can start, for the number of stages of each.
+struct SettingsWorkerTypes: Decodable, Sendable {
+    struct Manifest: Decodable, Sendable {
+        struct Stage: Decodable, Sendable {}
+        let workerType: String
+        let stages: [Stage]
+    }
+    let workerTypes: [Manifest]
+}
+/// What a launch uses, in words: the model, or its backend when none is set, and the reasoning
+/// level. Nothing stands in for a level that is not set, or that the model does not have.
+struct SettingsModelWords: Equatable {
+    let model: String
+    let effort: String?
+
+    init(_ configuration: EmployeeConfiguration, in backend: TicketBackend?, backendLabel: String) {
+        func set(_ value: String?) -> String? { value.flatMap { $0.isEmpty ? nil : $0 } }
+        let id = set(configuration.employeeLaunchModel)
+        model = ModelName.display(id, in: backend) ?? backendLabel
+        let hasLevels = backend.map { !$0.efforts(for: id ?? $0.defaultModelId ?? "").isEmpty } ?? true
+        effort = hasLevels ? set(configuration.employeeLaunchReasoningEffort) : nil
+    }
+
+    var text: String { [model, effort].compactMap { $0 }.joined(separator: " ") }
+
+    /// The web's search: each word must be in the name, the model or the level.
+    static func matches(_ search: String, in values: [String]) -> Bool {
+        let text = values.joined(separator: " ").lowercased()
+        return search.lowercased().split(whereSeparator: \.isWhitespace).allSatisfy { text.contains($0) }
+    }
 }
 struct SettingsNotifications: Codable, Sendable {
     struct Subject: Codable, Sendable {
@@ -63,7 +90,7 @@ extension APIClient {
     }
 }
 enum SettingsServerAddress {
-    private static let key = "panels.baseURL"
+    static let key = "panels.baseURL"
 
     static func saved(in defaults: UserDefaults = .standard) -> URL? {
         guard let address = defaults.string(forKey: key) else { return nil }
@@ -81,6 +108,16 @@ enum SettingsServerAddress {
     /// After Remove: the app opens at first launch.
     static func forget(in defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key)
+    }
+
+    /// What a person typed, pasted or scanned. A bare name means HTTPS, as a Tailscale address
+    /// is. The saved server keeps its saved spelling, and a new one gets one spelling.
+    static func typed(_ text: String, in defaults: UserDefaults = .standard) -> URL? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = validated(text.contains("://") ? text : "https://" + text) else { return nil }
+        let server = LocalStore.server(url)
+        if let saved = saved(in: defaults), LocalStore.server(saved) == server { return saved }
+        return URL(string: server)
     }
 
     static func validated(_ text: String) -> URL? {
@@ -108,6 +145,8 @@ enum SettingsServerAddress {
 
 enum SettingsResources {
     static let workers = ResourceRegistration<SettingsWorkers>(key: "/api/workers")
+    static let workerTypes = ResourceRegistration<SettingsWorkerTypes>(key: "/api/worker-types?supported=true")
+    static let managerDefaults = ResourceRegistration<EmployeeConfiguration>(key: "/api/managers/launch-defaults", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let skills = ResourceRegistration<SettingsSkills>(key: "/api/skills")
     static let notifications = ResourceRegistration<SettingsNotifications>(key: "/api/notifications/settings", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let dangerousMode = ResourceRegistration<SettingsDangerousMode>(key: "/api/dangerous-mode", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)

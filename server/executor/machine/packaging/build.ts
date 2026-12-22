@@ -1,4 +1,3 @@
-/** Assemble caller-supplied native inputs. Never download, execute, sign or install them. */
 import {
   cp,
   lstat,
@@ -36,7 +35,6 @@ export interface MacPackageOptions {
   readonly production_node_modules: string;
   readonly output: string;
   readonly revision: string;
-  /** The signed `Panels TypeScript.app`. It travels in the archive, covered by its digest. */
   readonly launcher_app: string;
 }
 export async function macho_arm64(path: string, executable = false): Promise<void> {
@@ -57,7 +55,10 @@ export async function macho_arm64(path: string, executable = false): Promise<voi
     await file.close();
   }
 }
-/** A launcher app is checked for its shape here. Its signature is checked where code may run. */
+/**
+ * The launcher app is checked for shape here, and its signature is checked only where code may
+ * run.
+ */
 async function mac_launcher_app(app: string): Promise<void> {
   if (basename(app) !== 'Panels TypeScript.app' || !(await lstat(app)).isDirectory())
     throw new Error('The launcher input must be a Panels TypeScript.app directory.');
@@ -146,7 +147,6 @@ export async function assemble_mac_runtime(options: MacPackageOptions) {
     verbatimSymlinks: true,
     filter: (path) => !PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES.includes(relative(modules, path)),
   });
-  // Each driver names the packages the Mac executor never loads, such as a bundled CLI.
   for (const path of BUILT_IN_MANIFESTS.flatMap(
     ({ manifest }) => manifest.install?.darwin_executor_pruned_paths ?? [],
   ))
@@ -221,8 +221,6 @@ export async function assemble_mac_runtime(options: MacPackageOptions) {
 export async function build_mac_package(options: MacPackageOptions) {
   const { output, runtime, version, build_id } = await assemble_mac_runtime(options);
   const archive = join(output, MAC_RUNTIME_ARCHIVE_NAME);
-  // Every top-level entry of the assembled runtime: a driver's release files
-  // may add one beside server/, and with none there is no src/ to archive.
   await create_tar(
     {
       cwd: runtime,

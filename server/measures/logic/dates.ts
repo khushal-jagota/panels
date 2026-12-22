@@ -44,7 +44,6 @@ export function calendar_date(value: unknown): Date {
     throw invalid('invalid measure date');
   return parsed;
 }
-// A process keeps the zone files and Intl data that it started with, so each answer holds.
 const zones = new Map<string, string>();
 const day_formats = new Map<string, Intl.DateTimeFormat>();
 const time_formats = new Map<string, Intl.DateTimeFormat>();

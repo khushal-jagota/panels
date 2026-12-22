@@ -2,7 +2,6 @@
 import { createInterface } from 'node:readline';
 import { dangerous_mode_policy } from './dangerous_mode_policy.ts';
 const [entry, resource, choice, saved, access] = process.argv.slice(2);
-// Dangerous mode: MastraCode's own full access. Otherwise it denies every tool that asks.
 const dangerous_mode = access === 'dangerous_mode';
 function emit(value: object) {
   process.stdout.write(JSON.stringify(value) + '\n');

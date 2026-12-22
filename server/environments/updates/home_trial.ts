@@ -3,10 +3,6 @@ import type { WriteAdmission } from '../write_admission.ts';
 import { next_recovery_action } from './logic/recovery.ts';
 import { read_update_files } from './recovery.ts';
 
-/** A trial only observes fresh leases on the enrolled machine's local socket.
- * The first reply tells the machine to retry, without admitting any ordinary work.
- * Its next compatible lease from the same process proves it is still exchanging messages.
- */
 export class HomeUpdateTrial {
   private replied_to: string | null = null;
 

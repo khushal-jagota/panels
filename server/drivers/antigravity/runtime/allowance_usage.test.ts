@@ -1,4 +1,3 @@
-/** The usage adapter reads agy's `/usage` JSON and the account email from agy's own log. */
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +20,6 @@ const bucket = (id: string, window: string, remaining_fraction: number, reset_ti
   remaining_fraction,
   reset_time,
 });
-/** What `agy -p "/usage" --output-format json` printed on Mac 1 (agy 1.5.18), with Gemini used. */
 const USAGE_OUTPUT = JSON.stringify({
   status: 'SUCCESS',
   response: 'ignored table text',
@@ -58,8 +56,8 @@ afterEach(() => {
 const adapter = (run_usage: () => Promise<string>) =>
   new AntigravityUsageAdapter({ run_usage, now: () => NOW });
 
-// Risk: the `/usage` JSON maps to the wrong windows, ids or labels, or an untouched bucket's
-// 1970-01-01 reset shows as a real reset time (a countdown to the Unix epoch).
+// Risk: the /usage JSON maps to the wrong windows, ids or labels, or an untouched bucket's
+// 1970-01-01 reset shows as a real reset time.
 test('the /usage output maps to Gemini and Claude and GPT windows; the epoch reset is no reset', async () => {
   const result = await adapter(async () => USAGE_OUTPUT).refresh();
   expect(result).toMatchObject({ outcome: 'succeeded', detail: null, observed_at: NOW });
@@ -80,8 +78,8 @@ test('the /usage output maps to Gemini and Claude and GPT windows; the epoch res
   ]);
 });
 
-// Risk: output that is not a usage table reads as a success with no windows, or as a failure that
-// hides the difference between agy not running and agy answering without limits.
+// Risk: non-table output reads as success with no windows, or a failure hides agy not running
+// versus agy answering without limits.
 test('a failed run is failed and an answer without limits is unavailable', async () => {
   expect(
     await adapter(async () => {
@@ -99,9 +97,8 @@ test('a failed run is failed and an answer without limits is unavailable', async
   ).toMatchObject({ outcome: 'unavailable', windows: [] });
 });
 
-// Risk: the runner starts agy with other arguments or another home than the usage command on
-// agy's own login, or a missing agy escapes as an exception instead of a failed reading. A real
-// child runs here, because the spawn boundary is what this proves.
+// Risk: the runner starts agy with other arguments or another home than the usage command, or a
+// missing agy escapes as an exception.
 test('the runner runs agy -p /usage on the agy home, and a missing agy fails', async () => {
   const folder = scratch();
   const agy = join(folder, 'agy');
@@ -129,8 +126,8 @@ function acp_log(directory: string, name: string, text: string) {
 const SIGNED_IN = (email: string) =>
   `I1126 21:11:59.935010 44 server_oauth.go:226] OAuth: authenticated successfully as ${email}\n`;
 
-// Risk: the card names no account (Usage cannot merge the account across machines), names a
-// stale account from an older log, or reads an unbounded file. A missing or changed line is null.
+// Risk: the card names no account (Usage cannot merge accounts across machines), a stale one from
+// an older log, or reads an unbounded file.
 test('the account email is the newest ACP log’s sign-in line, or null', () => {
   const logs = join(scratch(), 'log');
   expect(read_antigravity_account_email(logs)).toBeNull();

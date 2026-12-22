@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { TicketDetail } from "../lib/types";
   import { holderFromValue, reviewerLabel, holderOptionsFor, holderValue } from "../lib/ceilingHolder";
+  import { linkLabels } from "../lib/markdownLinks";
   import ReviewMovePopover from "./ReviewMovePopover.svelte";
+  import ReviewerName from "./ReviewerName.svelte";
   import ListboxPicker, { type ListboxPickerController } from "./conversation/ListboxPicker.svelte";
 
   let { stage, stageLabel, detail, pending, save }: {
@@ -22,6 +24,7 @@
     {value:"none",name:"None"},
     ...holderOptionsFor(manager).reverse().map(option=>({value:option.value,name:option.label}))
   ]);
+  const managerTitle = (value:string) => value === manager?.id ? linkLabels(manager.title) : undefined;
   let original: TicketDetail["stage_reviewers"];
   async function choose(value:string) {
     picker.close();
@@ -29,7 +32,7 @@
     saving=true;
     try {
       await save({stage_reviewers:{[stage]:value==="none" ? null : holderFromValue(value)},expected_stage_reviewers:original});
-    } catch { /* The Ticket shows the server error beside its heading. */ }
+    } catch {}
     finally { saving=false; }
   }
 </script>
@@ -39,12 +42,12 @@
     {#if pending}<ReviewMovePopover {stage} {stageLabel} {detail} {save} />{:else}
     <ListboxPicker {items} selectedValue={selected} bind:controller={picker} chevron="none" disabled={saving}
       align="right" below label={stageLabel+" · Reviewer "+name} listLabel="Reviewer"
-      triggerAttributes={{"data-reviewer-heading":stage}}
+      triggerAttributes={{"data-reviewer-heading":stage,title:managerTitle(selected)}}
       panelAttributes={{"data-ceiling-picker-panel":""}}
-      optionAttributes={(choice)=>({"data-scope-holder":choice.value})}
+      optionAttributes={(choice)=>({"data-scope-holder":choice.value,title:managerTitle(choice.value)})}
       onOpen={()=>{original=detail.stage_reviewers}} onChoose={choose}>
-      {#snippet triggerContent()}<span class="label">Reviewer</span>{name}{/snippet}
-      {#snippet optionContent(choice)}{choice.name}{/snippet}
+      {#snippet triggerContent()}<span class="label">Reviewer</span>{#if reviewer}<ReviewerName value={selected} {name} close />{:else}{name}{/if}{/snippet}
+      {#snippet optionContent(choice)}<ReviewerName value={choice.value} name={choice.name} />{/snippet}
     </ListboxPicker>
     {/if}
   </div>
@@ -54,7 +57,7 @@
   /* A Ticket step and the Review card use this one key. */
   .stage-reviewer { display:flex; flex:none; }
   .stage-reviewer :global(:is(.listbox-picker-trigger,.reviewer-key)) {
-    font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font); gap:var(--cv-s1); padding:0 var(--list-pad,var(--cv-s3)) 0 var(--cv-s3);
+    font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font); gap:var(--cv-s2); padding:0 var(--list-pad,var(--cv-s3)) 0 var(--cv-s3);
     color:var(--cv-narration-ink); border:0; border-radius:var(--cv-r-lg); transition:background-color var(--cv-dur-fast) var(--cv-ease-out),color var(--cv-dur-fast) var(--cv-ease-out);
   }
   .stage-reviewer :global(:is(.listbox-picker-trigger,.reviewer-key) .label) { color:var(--cv-system-ink); }

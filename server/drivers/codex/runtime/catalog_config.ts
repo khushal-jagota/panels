@@ -1,4 +1,3 @@
-/** Bounds for background composer catalogue work, in seconds. */
 export const CATALOG_REFRESH_COALESCE_SECONDS = 0.05;
 export const CATALOG_REQUEST_TIMEOUT_SECONDS = 60;
 export const APP_HINT_COOLDOWN_SECONDS = 1;

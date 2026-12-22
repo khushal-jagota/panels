@@ -1,4 +1,3 @@
-/** Existing advisory lease bytes and names, shared with the future supervisor. */
 import { chmodSync, closeSync, constants, mkdirSync, openSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { getSystemErrorMessage } from 'node:util';
@@ -17,7 +16,7 @@ export function acquire_server_lifecycle_lease(path: string, port: number): Life
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     chmodSync(dirname(path), 0o700);
   }
-  // Staging's parent is prepared by materialization. Do not silently create a missing run root.
+  // Do not silently create a missing run root; materialization prepares its parent.
   const descriptor = openSync(path, constants.O_RDWR | constants.O_CREAT, 0o600);
   const error = flock(descriptor, 'try-exclusive');
   if (error !== 0) {

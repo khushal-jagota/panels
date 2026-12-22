@@ -1,4 +1,3 @@
-/** Shared callback state and admission facts. Event and lifecycle owners decide transitions. */
 import type { AskReference, ChildReference } from '../../wire.generated.ts';
 import type { MachineChildStateContract } from './command_contracts.ts';
 

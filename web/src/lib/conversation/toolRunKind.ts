@@ -1,11 +1,8 @@
-/** What kind of work a tool call did, read from the call alone.
- *
- * The browser and the server both read this one rule: the browser to draw a call and to
- * say a run of calls in one line, the server to count a closed run's calls by kind without
- * sending them. It imports nothing, so the server can load it as it is.
+/**
+ * The browser and the server both read this rule, and it imports nothing so the server can load
+ * it as it is.
  */
 
-/** The fields of a tool call that say what kind of work it did. */
 export type ToolRunCall = {
   title: string;
   toolKind: string;
@@ -42,14 +39,10 @@ export const TOOL_GLYPH_KINDS: readonly ToolGlyphKind[] = [
   "other"
 ];
 
-/** What a tool did, read from what it is called.
- *
- * Backends do not agree on this field: one sends protocol kinds and another sends the
- * tool's name. Both are interpreted by meaning rather than by which backend sent them.
- * An unrecognised word gets the neutral glyph instead of a guess.
- */
+/** Backends disagree on this field: one sends protocol kinds, another sends the tool's name. */
 export const TOOL_NAME_HINTS: readonly (readonly [ToolGlyphKind, readonly string[]])[] = [
-  // First, because a to-do tool's name also says what it does to the list ("TodoWrite").
+  // The to-do hint comes first because a to-do tool's name also says what it does to the list
+  // ("TodoWrite").
   ["todo", ["todo"]],
   ["execute", ["bash", "shell", "exec", "command", "terminal", "process"]],
   ["search", ["search", "grep", "glob", "find", "list", "ls"]],
@@ -61,11 +54,6 @@ export const TOOL_NAME_HINTS: readonly (readonly [ToolGlyphKind, readonly string
   ["think", ["think", "plan", "task", "reason"]]
 ];
 
-/** Shells a command arrives wrapped in, each up to the flag that carries it.
- *
- * The wrapper is how the command was carried. The command inside it is what the person
- * needs to read, so Codex's repeated login-shell prefix does not become every row's title.
- */
 export const SHELL_INVOCATIONS: readonly RegExp[] = [
   /^(?:\S*\/)?(?:bash|sh|zsh)\s+-[a-z]*c\s+([\s\S]+)$/,
   /^(?:\S*[/\\])?cmd(?:\.exe)?\s+\/c\s+([\s\S]+)$/i,
@@ -116,11 +104,9 @@ export function callArguments(trimmed: string): Record<string, unknown> | null {
   }
 }
 
-/** A backend that sends a call's arguments as its detail titles the row with the tool's own name. */
 export const TOOL_NAME_TITLE = /^[A-Za-z][\w-]*$/;
 
-/** The word that names the tool: its own name when the call's arguments came as detail,
- *  otherwise the kind. Claude sends a normalized kind with the raw name as the title. */
+/** Claude sends a normalized kind with the raw tool name as the title. */
 export function namedTool(row: ToolRunCall, inputObject?: boolean): string {
   const title = row.title.trim();
   if (title.toLowerCase() === row.toolKind.trim().toLowerCase()) return row.toolKind;
@@ -130,15 +116,11 @@ export function namedTool(row: ToolRunCall, inputObject?: boolean): string {
     : row.toolKind;
 }
 
-/** Search programs that report "nothing found" with exit status 1 and no output. */
 export const SEARCH_PROGRAMS = /^(?:\S*\/)?(?:rg|grep|egrep|fgrep|ag|ack)$/;
 
-/** Whether a failed call is really a search that found nothing.
- *
- * rg and grep exit 1 when nothing matches, and a backend that reports exit status as
- * success or failure turns that into a failed call. A real search error says what went
- * wrong on stderr, so a failure with no output at all from a command whose last step is
- * a search is the empty result, not a fault.
+/**
+ * rg and grep exit 1 on no match, which some backends report as failure; a real search error says
+ * what went wrong on stderr.
  */
 export function searchFoundNothing(row: ToolRunCall): boolean {
   if (row.status !== "failed" || toolGlyphKind(namedTool(row)) !== "execute") return false;
@@ -157,8 +139,6 @@ export function searchFoundNothing(row: ToolRunCall): boolean {
   return SEARCH_PROGRAMS.test(program);
 }
 
-/** The last step of a shell line: what follows its final unquoted `;`, `&&`, `||` or `|`,
- *  which is the step whose exit status the whole line reports. */
 export function lastStep(command: string): string {
   let quote: string | null = null;
   let from = 0;
@@ -179,8 +159,6 @@ export function lastStep(command: string): string {
   return command.slice(from).trim();
 }
 
-/** A run's calls counted by kind, in the order each kind first appears, and the calls
- *  that failed. A search that found nothing is not a failure. */
 export type ToolRunCounts = {
   kinds: Array<{ kind: ToolGlyphKind; count: number }>;
   failedCount: number;

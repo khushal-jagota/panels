@@ -1,13 +1,12 @@
 <script lang="ts">
-  /** The composer (Composer.svelte) for a draft that is not a conversation message: a Review
-   *  reply, the Chief box on Review, a proposal note, an ask's own answer.
-   *
-   * It draws nothing of its own. It keeps the draft's files in the shared upload drafts under
-   * `draftKey`, so a reply keeps its uploads when its card is drawn again, and starts each
-   * upload as a file arrives. The caller owns the words and what a send does. */
+  /**
+   * It keeps the draft's files under `draftKey`, so a reply keeps its uploads when its card is
+   * drawn again.
+   */
   import { untrack } from "svelte";
   import Composer from "./Composer.svelte";
-  import { attachmentByteLabel, type ComposerAttachment } from "./composer/attachments";
+  import type { ComposerAttachment } from "./composer/attachments";
+  import { byteSizeText } from "../../lib/byteSize";
   import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
   import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft } from "../../lib/conversation/attachmentUploads/uploads";
   import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
@@ -46,25 +45,20 @@
     placeholder: string;
     label?: string;
     disabled?: boolean;
-    /** The words on their way, greyed until the send answers. */
     sentText?: string | null;
     sentAttachmentNames?: readonly string[];
     held?: { box: number; input: number } | null;
     inputAttributes?: Attributes;
     onkeydown?: (event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => void;
-    /** Enter. Without it Enter adds nothing and sends nothing; Shift+Enter adds a line. */
     onsubmit?: () => void;
     draftKey?: string;
     uploadDestination: UploadDestination;
     uploads?: PendingAttachment[];
     images?: PendingConversationImage[];
     files?: PendingConversationFile[];
-    /** A send or decision waits until the files are read. */
     intakeBusy?: boolean;
     onError?: (error: unknown) => void;
-    /** Only an exact backend restriction removes the +, with this reason under the box. */
     attachmentUnavailable?: string;
-    /** A caller can suspend file intake while keeping the words usable. */
     attachmentDisabled?: boolean;
     voice?: {
       state: VoiceCaptureState;
@@ -80,7 +74,6 @@
       ready: boolean;
       sending?: boolean;
       disabled?: boolean;
-      /** The send goes even while files are still being read; it waits for them itself. */
       allowWhileIntake?: boolean;
       attributes?: Attributes;
       onclick: () => void;
@@ -141,7 +134,6 @@
       publishAttachmentDraft(registryKey, uploads.filter((entry) => entry !== attachment.value));
     }
   }
-  /** The send round, unavailable while files are read unless it waits for them itself. */
   let sendRound = $derived.by(() => {
     if (!send) return undefined;
     const { allowWhileIntake, ...round } = send;
@@ -149,7 +141,7 @@
   });
   function uploadProgress(attachment: PendingAttachment): string {
     return attachment.phase === "uploading" ? `Uploading ${Math.floor(attachment.receivedBytes / Math.max(1, attachment.byteCount) * 100)}%`
-      : attachment.phase === "validating" ? "Checking file…" : attachment.phase === "ready" ? attachmentByteLabel(attachment.byteCount)
+      : attachment.phase === "validating" ? "Checking file…" : attachment.phase === "ready" ? byteSizeText(attachment.byteCount)
       : attachment.error || "Select the file again.";
   }
 </script>

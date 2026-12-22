@@ -1,4 +1,3 @@
-/** HTTP validation errors retain FastAPI's detail envelope. */
 export class HttpError extends Error {
   readonly statusCode: number;
   readonly detail: unknown;
@@ -8,9 +7,7 @@ export class HttpError extends Error {
     this.detail = detail;
   }
 }
-/** A response-depth refusal leaves an already committed write intact. */
 export class ResponseDepthError extends Error {}
-/** Fastify runs with `logger: false`, so every 5xx answer logs its real error and cause here. */
 export function log_server_error(
   request: { method: string; url: string },
   status: number,

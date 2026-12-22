@@ -11,13 +11,11 @@ import type { ChartInput } from '../category_contracts.ts';
 export function checklist_completed(checklist: ChecklistBlock): boolean {
   return checklist.items.length > 0 && checklist.items.every((item) => item.state === 'done');
 }
-/** A checklist headline's status. Without a deadline it has none. */
 export function checklist_headline_status(page: PageDocument, today: string): Tone {
   const block = headline_block(page);
   if (block?.type !== 'checklist') return 'neutral';
   return deadline_status(checklist_completed(block), page.headline?.deadline ?? null, today);
 }
-/** A checklist with a deadline: done is good, open before the deadline is neutral. */
 export function deadline_status(completed: boolean, deadline: string | null, today: string): Tone {
   if (deadline === null) return 'neutral';
   if (completed) return 'good';

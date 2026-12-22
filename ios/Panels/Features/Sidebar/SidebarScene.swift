@@ -24,8 +24,7 @@ struct SidebarScene: View {
     }
 }
 
-/// The print by day, as WorkspaceRailCard draws an open card: a clear sky, and every shade the
-/// Manager's fill at a set lightness, so each picture has the same weight.
+/// The light shades of an open card in web/src/components/WorkspaceRailCard.svelte.
 struct SceneByDay: Equatable, Sendable {
     let sky, depth, dusk, ink, gleam, cream: String
     let strength = 0.8, grain = 0.10

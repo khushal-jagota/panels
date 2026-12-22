@@ -363,7 +363,8 @@ export class Store implements MetricsStore {
     this.write((sql) => {
       for (const { at, kind, ...detail } of events) {
         if (Object.hasOwn(FAILURE_NAMES, kind)) {
-          // A lost response can repeat the same cumulative count. Only a higher count advances it.
+          // A lost response can repeat the same cumulative count, so only a higher count may
+          // advance it.
           const minute = at - (at % FAILURE_GROUP_MS);
           const previous = sql.get<{ id: number; detail: string }>(
             "SELECT id,detail FROM client_events WHERE at>=? AND at<? AND device_id=? AND client_kind=? AND kind=? AND json_extract(detail,'$.reason')=?",
@@ -392,7 +393,6 @@ export class Store implements MetricsStore {
       }
     });
   }
-  /** The newest rows in the window, oldest first, so a reader sees what happened in order. */
   connection_records(
     sql: ReadSql,
     query: ConnectionRecordQuery,

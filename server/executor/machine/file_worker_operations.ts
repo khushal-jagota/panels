@@ -1,5 +1,4 @@
 import { counter } from '../logic/counters.ts';
-/** Immutable snapshots and bounded byte transfers, relative to retained directory inodes. */
 import { constants, fstatSync, readSync, writeSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
@@ -64,7 +63,6 @@ export function copy_hashed(
     }
   }
 }
-/** Copy into the held destination parent. The source is opened without ancestor symlinks. */
 export function copy_verified_at(
   source: string,
   parent: number,

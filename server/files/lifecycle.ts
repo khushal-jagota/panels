@@ -1,4 +1,3 @@
-/** Recoverable managed-file quarantine for Manager deletion. */
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';

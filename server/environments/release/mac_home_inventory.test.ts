@@ -3,7 +3,6 @@ import { test } from 'vitest';
 import { mac_home_minimum_versions, parse_mac_home_inventory } from './mac_home_inventory.ts';
 
 test('Mac home inventory refuses cross-platform binaries, external providers, and inactive provider substitutions', () => {
-  // Existing ELF and target tests cannot prove Mach-O platform or dyld provider policy.
   const load = 'cmd LC_BUILD_VERSION\ncmdsize 32\nplatform MACOS\nminos 15.0\nsdk 15.5\n';
   assert.deepEqual(mac_home_minimum_versions(load), ['15.0']);
   assert.throws(() => mac_home_minimum_versions(load.replace('MACOS', '2')), /non-macOS/);

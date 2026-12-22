@@ -33,8 +33,8 @@ export const letta_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Letta Code on the machine that runs it.',
     },
-    // No sign-in recipe. Regular Staff runs Letta in local mode with Ollama, and its card cannot
-    // say whether a Letta account is signed in, so a sign-in could never be confirmed.
+    // No sign-in recipe: Regular Staff runs Letta in local mode with Ollama, and its card cannot
+    // say whether an account is signed in.
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

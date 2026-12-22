@@ -28,7 +28,7 @@ struct UsageView: View {
     private var checkingNow: [String: Bool] {
         Dictionary((accounts?.accounts ?? []).map { ($0.accountKey, $0.checking) }, uniquingKeysWith: { first, _ in first })
     }
-    private let metrics = ["Limits", "Tokens", "Cost"]
+    private let metrics = ["Tokens", "Cost", "Limits"]
     private var selectedMetrics: UsageMetrics? {
         provider == "All" ? summary?.totals : summary?.providers.first { $0.provider == provider }
     }

@@ -9,10 +9,6 @@ import { is_object } from '../codec.ts';
 import { assert_installer_path } from './configuration.ts';
 import type { InstallerRequest } from './contracts.ts';
 
-/**
- * Seconds for each part of an update snapshot: `staged_copy` and `late_check` and
- * `retention` while the home serves, `catch_up` or `stopped_copy` in the stopped window.
- */
 export type SnapshotSeconds = Readonly<Record<string, number>>;
 function snapshot_seconds(current: Record<string, unknown>): Record<string, unknown> {
   return is_object(current.snapshot_seconds) ? current.snapshot_seconds : {};
@@ -54,7 +50,6 @@ export class InstallationRecord {
         current.state = state;
         current.detail = detail;
       }
-      // The installer unit's journal keeps the reason when no app returns to report it.
       if (state === 'failed') console.error(`Update failed: ${detail ?? 'no reason was recorded'}`);
       this.write_step(current, step);
     });
@@ -72,7 +67,6 @@ export class InstallationRecord {
       this.write_step(current, 'backup');
     });
   }
-  /** Each part of the snapshot's work, so the record shows the real stopped window. */
   snapshot_timed(seconds: SnapshotSeconds): void {
     assert_installer_path(this.lock_path);
     exclusive_existing_lock(this.lock_path, () => {
@@ -91,7 +85,7 @@ export class InstallationRecord {
       if (current.attempt_id !== this.request.attempt_id || current.state !== 'installing')
         return null;
       this.write_step(current, 'installer_started');
-      return current; // The caller needs to know whether this step existed before the claim.
+      return current;
     });
   }
 }

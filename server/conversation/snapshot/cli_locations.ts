@@ -1,10 +1,5 @@
 /**
- * Where an owner's own Node tools keep global commands, when the service PATH misses them.
- *
- * The service PATH is fixed at install time, so a CLI installed with nvm, fnm, volta, mise,
- * bun, pnpm or a custom npm prefix is not on it. Panels does not ask a login shell for the
- * owner's PATH: that runs the owner's rc files at every lookup. It reads file names in
- * known folders under the account's home and runs nothing.
+ * Do not ask a login shell for the owner's PATH: that runs the owner's rc files at every lookup.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
@@ -40,7 +35,6 @@ function list(path: string): string[] {
     return [];
   }
 }
-/** The `prefix=` an owner set in ~/.npmrc, as the folder that holds its commands. */
 function npmrc_prefix_folder(home: string): string[] {
   let text: string;
   try {
@@ -51,7 +45,6 @@ function npmrc_prefix_folder(home: string): string[] {
   const value = /^\s*prefix\s*=\s*(.+?)\s*$/m.exec(text)?.[1]?.replace(/^~(?=\/)/, home);
   return value !== undefined && isAbsolute(value) ? [join(value, 'bin')] : [];
 }
-/** Candidate command folders under `home`, most likely first. Folders may not exist. */
 export function cli_search_folders(home: string): string[] {
   const versioned = VERSIONED_MANAGER_FOLDERS.flatMap((parts) => {
     const root = join(home, ...parts);

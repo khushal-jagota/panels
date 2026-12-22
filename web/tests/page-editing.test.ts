@@ -4,7 +4,6 @@ import { createPageEditor } from '../src/lib/pageKit/pageEditor';
 import { createPageRequestSessions } from '../src/lib/pageKit/requestSessions';
 import type { ChecklistBlock, ManualWriteBody, PageDocument } from '../src/lib/pageKit/contracts';
 
-/** A document that holds a page, with one other field that a patch can name. */
 type Doc = { id: string; revision: number; page: PageDocument; completed?: boolean };
 type Body = { page?: PageDocument; completed?: boolean; expected_revision?: number };
 function doc(id: string): Doc {
@@ -22,7 +21,6 @@ function deferred<T>() { let resolve!: (value: T) => void, reject!: (error: unkn
 const done = (itemId: string) => (block: ChecklistBlock): ChecklistBlock => ({ ...block, items: block.items.map(item => item.id === itemId ? { ...item, state: 'done' } : item) });
 
 describe('page writes across control lifetimes', () => {
-  /** A server that admits a write only at the current revision, as the real one does. */
   function server(...ids: string[]) {
     const saved = new Map(ids.map(id => [id, doc(id)]));
     const writes: Array<[string, Body]> = [];
@@ -36,7 +34,6 @@ describe('page writes across control lifetimes', () => {
         const accepted = { ...current, ...body, revision: current.revision + 1 };
         saved.set(id, accepted); return accepted;
       },
-      /** A change from another tab, an agent or the CLI. */
       changeElsewhere(id: string) { saved.set(id, { ...saved.get(id)!, revision: saved.get(id)!.revision + 1 }); },
     };
   }
@@ -47,12 +44,10 @@ describe('page writes across control lifetimes', () => {
     let firstHeld = false;
     const io = {
       read: world.read,
-      // The server holds its answer to the first write until the gate opens.
       write: async (id: string, body: Body) => {
         if (!firstHeld) { firstHeld = true; firstStarted.resolve(); await gate.promise; }
         return world.write(id, body);
       },
-      // The screen of the first page does not show the accepted writes until the gate opens.
       refresh: async () => { if (writes.at(-1)![0] === 'first') await screenGate.promise; },
     };
     const first = createEditor('first', io), reopened = createEditor('first', io);
@@ -66,17 +61,14 @@ describe('page writes across control lifetimes', () => {
     expect(writing).toEqual([false, true]);
     expect(reopenedWriting).toEqual(writing);
     expect(otherWriting).toEqual([false]);
-    // A control that still shows revision 1 sends the second edit.
     const two = reopened.updateBlock('steps', block => done('two')(block as ChecklistBlock), 1);
     await firstStarted.promise;
     await second.write({ completed: true });
     await vi.waitFor(() => expect(otherWriting).toEqual([false, true, false]));
     expect(writing.at(-1)).toBe(true);
     expect(writes.map(([id]) => id)).toEqual(['second']);
-    // The queued edit starts at the server's answer. It does not wait for the screen.
     gate.resolve();
     await vi.waitFor(() => expect(writes.map(([id]) => id)).toEqual(['second', 'first', 'first']));
-    // It is built on the document that holds the first edit, at that document's revision.
     expect(writes[2][1]).toHaveProperty('expected_revision', 2);
     expect((writes[2][1].page!.blocks[0] as ChecklistBlock).items.map(item => item.state)).toEqual(['done', 'done']);
     // The caller and the writing mark wait until the screen shows the accepted document,
@@ -89,27 +81,25 @@ describe('page writes across control lifetimes', () => {
     expect(reopenedWriting).toEqual(writing);
     unsubscribe(); unsubscribeReopened(); unsubscribeOther();
     const afterUnsubscribe = [...writing];
-    // A field edit from a control that still shows revision 1 is admitted at the newest revision.
     await first.write({ completed: true, expected_revision: 1 });
     await tick();
     expect(writing).toEqual(afterUnsubscribe);
     expect(writes[3][1]).toHaveProperty('expected_revision', 3);
   });
 
-  // Risk: the editor sends a control's old revision at the newest one. That is correct
-  // only for this browser's own edits. It must never carry an edit past a change from elsewhere.
+  // Risk: the editor sends a control's old revision at the newest one. It must never carry an
+  // edit past a change from elsewhere.
   it('admits an old revision only along its own edits, and never past a change from elsewhere', async () => {
     const world = server('chain'), { writes } = world;
     const editor = createEditor('chain', { read: world.read, write: world.write, refresh: async () => undefined });
     await editor.write({ completed: true, expected_revision: 1 });
-    // The document changed elsewhere after this browser's edit. A control at 1 or 2 is refused.
     world.changeElsewhere('chain');
     await expect(editor.write({ completed: false, expected_revision: 1 })).rejects.toThrow('this document changed');
     expect(writes.at(-1)![1]).toHaveProperty('expected_revision', 2);
-    // The refusal ended the chain, so nothing is admitted forward until an edit is accepted again.
+    // The refusal ended the chain, so nothing is admitted forward until an edit is accepted
+    // again.
     await expect(editor.write({ completed: false, expected_revision: 2 })).rejects.toThrow('this document changed');
     expect(writes.at(-1)![1]).toHaveProperty('expected_revision', 2);
-    // An edit at the revision that the screen now shows is accepted and starts a new chain.
     await editor.write({ completed: false, expected_revision: 3 });
     await editor.write({ completed: true, expected_revision: 3 });
     expect(writes.at(-1)![1]).toHaveProperty('expected_revision', 4);
@@ -118,8 +108,7 @@ describe('page writes across control lifetimes', () => {
     expect(writes.at(-1)![1]).toHaveProperty('expected_revision', 2);
   });
 
-  // Risk: a block edit sends the whole page. Built on a document that is older than this
-  // browser's own edit, or older than what the control showed, it would undo those edits.
+  // Risk: a block edit sends the whole page. Built on an older document, it would undo edits.
   it('builds a block edit only on a document that holds what came before it', async () => {
     const world = server('basis'), { writes } = world;
     const old = structuredClone(world.saved.get('basis')!);
@@ -129,11 +118,9 @@ describe('page writes across control lifetimes', () => {
       write: world.write, refresh: async () => undefined,
     });
     await editor.updateBlock('steps', block => done('one')(block as ChecklistBlock));
-    // One read is older than this browser's own edit. The editor reads once more.
     staleReads = 1;
     await editor.updateBlock('steps', block => done('two')(block as ChecklistBlock), 1);
     expect((writes.at(-1)![1].page!.blocks[0] as ChecklistBlock).items.map(item => item.state)).toEqual(['done', 'done']);
-    // Both reads are older than what the control showed. Nothing is sent.
     staleReads = 2;
     const sent = writes.length;
     await expect(editor.updateBlock('steps', block => block, 3)).rejects.toThrow('not up to date');
@@ -222,7 +209,6 @@ describe('checklist date drafts and receipts',()=>{
   date.discard();
   other.begin('',1);other.update('2026-11-02');
   expect(other.draft).toMatchObject({value:'2026-11-02',revision:1,error:null});
-  // The evicted old handle must regain admission before it accepts a new dirty draft.
   expect(()=>date.begin('2026-10-30',9)).toThrow('Resolve or discard');
   other.discard();
   date.begin('2026-10-30',9);

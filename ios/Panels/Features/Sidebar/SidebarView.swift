@@ -548,7 +548,6 @@ private struct SidebarPortraitStyle: ButtonStyle {
     private var colours: ColourSteps {
         PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
-    /// What a picture card shows by day, at rest too: a phone has no pointer to bring the color.
     private var day: SceneByDay? { scheme == .light ? SceneByDay(fill: colours.css[3]) : nil }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -673,7 +672,6 @@ private struct SpeechBubble: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // By day the bubble is the Manager's own color.
             Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
             if message {
                 Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))

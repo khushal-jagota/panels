@@ -1,4 +1,3 @@
-/** Real filesystem checks protect races that a value-only Python comparison cannot prove. */
 import {
   closeSync,
   constants,
@@ -84,7 +83,6 @@ describe('retained executor file capabilities', () => {
         service.copy_verified_at(source, parent, 'bad', '0'.repeat(64), count),
       ).rejects.toThrow('incomplete or corrupt file');
       await service.install_verified_at(source, parent, 'target', sha, count);
-      // The worker owns the opaque parent; a main-thread path cannot replace its inode.
       await expect(
         service.install_verified_at(source, parent, '../escape', sha, count),
       ).rejects.toThrow('unsafe directory component');
@@ -99,7 +97,6 @@ describe('retained executor file capabilities', () => {
     } finally {
       await service.close_directory(parent);
     }
-    // Exercise the deletion capability through a directly held test descriptor.
     const descriptor = openSync(held, directory_open_flags);
     try {
       unlink_relative(descriptor, 'copy');
@@ -192,13 +189,12 @@ describe('retained executor file capabilities', () => {
       source = join(root, 'source'),
       service = files();
     writeFileSync(source, Buffer.alloc(1024 * 1024, 7));
-    // Both operations enter a cold worker before stop seals admission.
     const retained = service.open_directory(root);
     const admitted = service.file_digest(source);
     const stopped = service.stop({ deadline: performance.now() / 1000 - 1 });
     await expect(service.file_digest(source)).rejects.toThrow();
     await expect(stopped).rejects.toBeInstanceOf(ServerLifecycleError);
-    await retained; // The service closes this deliberately unreturned handle at real settlement.
+    await retained;
     expect((await admitted)[1]).toBe(1024 * 1024);
     await service.stop({ deadline: performance.now() / 1000 + 10 });
     await service.settled();
@@ -223,7 +219,6 @@ describe('retained executor file capabilities', () => {
         });
       }
       expect(descriptor_targets()).toContain(root);
-      // Attach handlers before a later postMessage fails and rejects every pending request.
       const admitted = service.file_digest(source).then(
         () => null,
         (error: unknown) => error,

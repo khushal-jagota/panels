@@ -1,4 +1,3 @@
-/** Installation records bind a login account and its server Node, never a Python probe. */
 import { accessSync, constants, fstatSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { is_record } from '../../../core/records.ts';
@@ -23,8 +22,6 @@ function home_node(root: string, path: string): string {
   )
     throw new Error('Installer Node must be the bundled server Node or an external executable');
   accessSync(actual, constants.X_OK);
-  // The configured command is part of the home identity. Revalidate its selected
-  // executable on every read, including immediately after a switch.
   return path;
 }
 export function read_owned_home_file(path: string, uid: number): Buffer {

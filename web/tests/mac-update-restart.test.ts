@@ -1,5 +1,4 @@
-/** The Mac app restart that finishes an update. Session storage does not survive it, and a failed
- *  bridge call must not send the press to the web install, which leaves the Mac app behind. */
+/** Session storage does not survive the Mac app restart that finishes an update. */
 import { describe, expect, it } from "vitest";
 import { discardRestartCopy, keepForRestart, restoreAfterRestart, type RestartCopy, type RestartCopyStore } from "../src/lib/updates/restartHandoff";
 import { updateRoute } from "../src/lib/updates/route";
@@ -58,7 +57,6 @@ describe("Mac app restart handoff", () => {
     expect(session.getItem("panels:composer-draft:owner:chief")).toBeNull();
     expect(copies.copies.size).toBe(0);
 
-    // The update stopped without a restart. A later launch must not bring back the old draft.
     await keepForRestart(session, copies, "https://home", 1_000);
     await discardRestartCopy(session, copies, "https://home");
     expect(await restoreAfterRestart(new MemorySession(), copies, "https://home", 2_000)).toBe(0);

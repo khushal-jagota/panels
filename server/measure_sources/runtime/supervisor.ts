@@ -1,4 +1,3 @@
-/** One filtered-environment child per trusted script. Only the parent accepts provisional output. */
 import { ChildProcesses, child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
 import type { ChildProcess } from 'node:child_process';
 import type { Duplex } from 'node:stream';
@@ -177,7 +176,6 @@ export class Runtime {
             const line = pending.subarray(0, boundary).toString('utf8');
             pending = pending.subarray(boundary + 1);
             try {
-              // Candidate validation below projects readings and datasets to finite doubles.
               const raw = plain(JSON.parse(line));
               if (raw.op === 'done') {
                 for (const [key, wire] of [
@@ -345,8 +343,8 @@ export class Runtime {
           finish(failure('runtime_failure'));
         });
         process!.on('exit', () => {
-          // Allow already-readable diagnostics one poll turn, without waiting
-          // for EOF from a detached descendant that inherited the pipes.
+          // Read already-readable diagnostics after one poll turn, not after EOF, because a
+          // detached descendant can hold the pipes open.
           setImmediate(() =>
             finish(
               fatalHeap
@@ -386,7 +384,8 @@ export class Runtime {
       if (timer) clearTimeout(timer);
       kill();
       await childExited;
-      // Drain already-readable bytes once; descendant-held EOF is not a gate.
+      // Drain readable bytes once and do not wait for EOF, since a detached descendant can keep
+      // the pipes open.
       await new Promise<void>((resolve) => setImmediate(resolve));
       process?.stdio.forEach((stream) => stream?.destroy());
       await children.settled();

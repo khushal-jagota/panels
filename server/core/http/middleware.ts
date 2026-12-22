@@ -2,6 +2,7 @@ import { is_body_read } from './body_reads.ts';
 import type { WriteAdmission } from '../../environments/write_admission.ts';
 import { Transform } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
+import { isIP } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config.ts';
 import { PlannerError } from '../contracts.ts';
@@ -49,9 +50,25 @@ const rawHeaders = (request: FastifyRequest) => raw_header_map(request.raw);
 function reject(reply: FastifyReply, message: string): void {
   reply.code(403).send({ error: { code: 'agent_forbidden', message, detail: {} } });
 }
+/** The name in a `Host`, without its port, letter case or final full stop. */
+function host_name(host: string): string | null {
+  const url = `http://${host}`;
+  return URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, '') : null;
+}
+/** Panels answers only to its own names. An IP address and `localhost` need no setup. */
+function is_own_name(config: Config, name: string | null): boolean {
+  if (config.answers_to_any_name) return true;
+  if (name === null) return false;
+  if (name === 'localhost' || isIP(name.replace(/^\[|\]$/g, ''))) return true;
+  const own = config.trusted_ingress_provider
+    ? new URL(config.trusted_ingress_canonical_origin!).host
+    : config.home_name;
+  return own !== null && name === host_name(own);
+}
 /**
- * HTTP and raw WebSocket upgrades share this gate. On every home, a write or an upgrade from a
- * web page must come from the server's own address or the desktop app. A request with no Origin
+ * HTTP and raw WebSocket upgrades share this gate. Every request must use one of the home's own
+ * names. On every home, a write or an upgrade from a web page must come from the server's own
+ * address or the desktop app, and its browser must not name another site. A request with no Origin
  * is not a web page. The Tailscale login applies only where trusted ingress is configured.
  */
 export function trusted_ingress_login(
@@ -64,18 +81,27 @@ export function trusted_ingress_login(
   };
   if ([...securityHeaders].some((name) => (raw.get(name)?.length ?? 0) > 1))
     refuse('duplicate security header is not allowed');
+  const host = raw.get('host')?.[0] ?? '';
+  const name = host_name(host);
+  if (!is_own_name(config, name)) {
+    if (name === null) refuse('This request does not give a name that the home can read.');
+    refuse(
+      `This home does not answer to the name ${name}. ` +
+        (config.trusted_ingress_provider
+          ? 'Use its Tailscale address. If that changed, set trusted_ingress_canonical_origin'
+          : `To allow it, set home_name to ${name}`) +
+        ' in the config.yaml of the home, then restart the home.',
+    );
+  }
   const origin = raw.get('origin')?.[0]?.trim();
   // A home without trusted ingress has no configured address, so the page must match the Host.
-  const host = raw.get('host')?.[0];
   const own_origins = config.trusted_ingress_provider
     ? [config.trusted_ingress_canonical_origin]
     : [`http://${host}`, `https://${host}`];
-  if (
-    origin !== undefined &&
-    !safe.has(method) &&
-    !own_origins.includes(origin) &&
-    origin !== DESKTOP_APP_ORIGIN
-  )
+  const own_page =
+    (origin === undefined || own_origins.includes(origin)) &&
+    !['cross-site', 'same-site'].includes(raw.get('sec-fetch-site')?.[0] ?? '');
+  if (!safe.has(method) && !own_page && origin !== DESKTOP_APP_ORIGIN)
     refuse('request origin is not allowed');
   if (!config.trusted_ingress_provider) return null;
   const login = raw.get('tailscale-user-login')?.[0]?.trim();
