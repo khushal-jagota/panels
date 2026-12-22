@@ -3,7 +3,7 @@
 // answers in its place. The workflow "First server and machine installation" runs the real one.
 const assert = require('node:assert/strict');
 const { generateKeyPairSync, createHash } = require('node:crypto');
-const { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { after, test } = require('node:test');
@@ -117,8 +117,8 @@ test('the app understands every line and every refusal of the setup script', () 
   const addresses = [...script.matchAll(/^\s*wait_for_address (\S+) /gm)].map((match) => match[1]);
   assert.deepEqual(steps, ['checking', 'installing', 'tailscale', 'serve']);
   assert.deepEqual([...new Set(addresses)], ['sign-in', 'https']);
-  assert.match(script, /report open "\$kind" "\$address"/);
-  assert.match(script, /echo "open \$kind \$address"/);
+  assert.match(script, /report open "\$1" "\$address"/);
+  assert.match(script, /echo "open \$1 \$address"/);
   assert.match(script, /(report|leave_result) done "\$origin"/);
   assert.match(script, /report home "\$\{account#ok \}"/);
   for (const step of steps)
@@ -402,4 +402,29 @@ test('no password goes out while this Mac has no Tailscale', async (t) => {
   const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
   assert.equal((await setUp(port, { tailscaleCommand: ['/bin/false'] })).result.name, 'no-tailscale');
   assert.deepEqual(seen.names, []);
+});
+
+test("without a password, the Mac's own key signs in, or has its own refusal", async (t) => {
+  const before = { HOME: process.env.HOME, SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK };
+  t.after(() => {
+    for (const [name, value] of Object.entries(before))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  });
+  delete process.env.SSH_AUTH_SOCK;
+  process.env.HOME = folder;
+  mkdirSync(join(folder, '.ssh'), { recursive: true });
+  writeFileSync(join(folder, '.ssh/id_rsa'), secondKey, { mode: 0o600 });
+  let accepted = publicPart(secondKey);
+  const { port, seen } = await server(t, {
+    authenticate: (attempt) =>
+      attempt.method === 'publickey' && attempt.username === 'ubuntu' && attempt.key.data.equals(accepted)
+        ? attempt.accept()
+        : attempt.reject(['publickey']),
+    setup: succeeds,
+  });
+  assert.equal((await setUp(port, { password: undefined })).result.name, 'done');
+  assert.deepEqual(seen.names, ['root', 'ubuntu']);
+  accepted = publicPart(thirdKey);
+  assert.equal((await setUp(port, { password: undefined })).result.name, 'key-refused');
 });
