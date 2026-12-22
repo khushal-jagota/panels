@@ -80,7 +80,7 @@ struct ConversationComposer: View {
         if let sendError = replySendError ?? model.sendFailure {
             Text(sendError)
                 .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
         }
         if answeringQuestion, let chatTurn {
             if let error = chatTurn.error {
