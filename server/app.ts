@@ -152,21 +152,20 @@ export async function createApp(config: Config, services: AppServices): Promise<
     for (const routes of services.executorRoutes ?? []) app.register(routes);
   }
   app.get('/api/executor/health', async (request, reply) => {
-    const machine_id =
-      new URL(request.url, 'http://executor').searchParams.getAll('machine_id').at(-1) ||
-      ORIGINAL_MAC_MACHINE_ID;
+    const named = new URL(request.url, 'http://executor').searchParams.getAll('machine_id').at(-1);
+    // The iPhone app names no machine here and expects Mac 1. This exception can go only when a
+    // build that sends `machine_id` is on Khushal's phone and is the oldest supported build in
+    // `server/ios_compatibility/review.json`.
+    const machine_id = named || ORIGINAL_MAC_MACHINE_ID;
     const endpoint = services.executor?.get(machine_id);
     if (!endpoint) {
-      if (
-        machine_id !== ORIGINAL_MAC_MACHINE_ID &&
-        machine_id !== services.database.read(home_machine_id)
-      )
+      if (named && named !== services.database.read(home_machine_id))
         throw new PlannerError('not_found', 'Unknown executor destination');
       return { mode: 'local', connection_state: 'disconnected' };
     }
     const health = endpoint.health_payload();
     const present = health.presence === 'present';
-    if (machine_id !== ORIGINAL_MAC_MACHINE_ID)
+    if (named)
       return reply.type('application/json').send(
         JSON.stringify({
           mode: 'remote',

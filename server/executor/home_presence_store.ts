@@ -1,6 +1,6 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
+import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { AcceptedLease, ExecutorRefusal, PresenceRecord, WireValue } from './contracts.ts';
 import { as_object, decode_json, decode_value, ExecutorValidationError } from './protocol.ts';
 import { continuous_since_after_lease } from './logic/presence.ts';
@@ -28,10 +28,7 @@ function parse_lease(text: string | null): WireValue<'LeaseRequest'> | null {
     throw error;
   }
 }
-export function read_presence(
-  sql: ReadSql,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
-): PresenceRecord | null {
+export function read_presence(sql: ReadSql, machine_id: string): PresenceRecord | null {
   const row = sql.get<{
     executor_incarnation: string | null;
     identity_json: string | null;
@@ -87,10 +84,7 @@ export function not_current(executor_incarnation: string): PlannerError {
     { executor_incarnation },
   );
 }
-export function current_incarnation(
-  sql: ReadSql,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
-): string | null {
+export function current_incarnation(sql: ReadSql, machine_id: string): string | null {
   return (
     sql.get<{ executor_incarnation: string | null }>(
       'SELECT executor_incarnation FROM machine_presence WHERE machine_id=?',
@@ -102,7 +96,7 @@ export function current_incarnation(
 export function require_current_incarnation_in_transaction(
   sql: ReadSql,
   executor_incarnation: string,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): void {
   if (current_incarnation(sql, machine_id) !== executor_incarnation)
     throw not_current(executor_incarnation);
@@ -112,7 +106,7 @@ export function accept_lease_in_transaction(
   tx: TransactionSql,
   request: WireValue<'LeaseRequest'>,
   now_ms: number,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): AcceptedLease {
   request = decode_value(request, 'LeaseRequest');
   const incarnation = request.identity.executor_incarnation;
@@ -203,7 +197,7 @@ export function same_identity(
 export function record_refusal(
   tx: TransactionSql,
   value: ExecutorRefusal,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): boolean {
   value = refusal(decode_value(value, 'ExecutorRefusal'));
   const stored = read_presence(tx, machine_id)?.refusal ?? null;
@@ -219,11 +213,7 @@ export function record_refusal(
   );
   return true;
 }
-export function record_contact(
-  tx: TransactionSql,
-  at_ms: number,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
-): void {
+export function record_contact(tx: TransactionSql, at_ms: number, machine_id: string): void {
   tx.run(
     'INSERT INTO machine_presence(machine_id,last_contact_at_ms) VALUES (?,?) ON CONFLICT(machine_id) DO UPDATE SET last_contact_at_ms=MAX(COALESCE(last_contact_at_ms,0),excluded.last_contact_at_ms)',
     [machine_id, at_ms],
@@ -233,7 +223,7 @@ export function record_contact(
 export function require_incarnation_owner(
   sql: ReadSql,
   incarnation: string,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): void {
   const row = sql.get<{ machine_id: string }>(
     'SELECT machine_id FROM executor_incarnations WHERE executor_incarnation=?',

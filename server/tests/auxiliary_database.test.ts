@@ -21,6 +21,7 @@ import type {
   AuxiliaryTransactionSql,
   ReadAccess,
 } from '../core/database/contracts.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -289,7 +290,7 @@ test('a whole-transaction storage failure inside savepoints remains retryable at
       );
     }
   }
-  const store = new InboxStore(database, new FileStaging(filename));
+  const store = new InboxStore(database, new FileStaging(filename, ORIGINAL_MAC_MACHINE_ID));
   store.require_envelope = () => {};
   const inbox = new FullInbox(
     store,
