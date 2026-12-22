@@ -4,6 +4,7 @@
    *  them in the gap under the message. The pointer shows them from
    *  the message or from the row's own area; keyboard focus on the copy button shows it too. */
   import { messageCopyText, messageTimeLabel } from "../../lib/conversation/transcript";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   let { content, createdAt = null }: {
     content: readonly { piece: string; text?: string }[];
     /** Unix seconds, as the record keeps them. Null for a message not yet recorded. */
@@ -21,7 +22,7 @@
       copied = "failed";
     }
     if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; copied = "idle"; }, 1600);
+    timer = setTimeout(() => { timer = null; copied = "idle"; }, COPIED_MARK_MS);
   }
   $effect(() => () => { if (timer !== null) clearTimeout(timer); });
 
@@ -146,7 +147,7 @@
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .message-action:hover { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .message-action:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .message-action:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
   .message-action-glyph {
     flex: none;

@@ -112,6 +112,15 @@ test('conversion accounts for exact prose and stage instructions', () => {
   expect(same).toContain(source);
   expect(same.split('Do exactly this.')).toHaveLength(2);
   expect(same).toContain('Stage: `needs_brief`');
+  // Older skills have one more blank line and no display name for the owner. A changed owner still counts.
+  const older = render_new_skill('probe-worker', 'Probe', '\n' + guide).replaceAll(
+    / \((?:display name [^)]*|saved mode)\)/g,
+    '',
+  );
+  expect(older).toContain('Owner: user. Result: `beta`.');
+  expect(render_worker_guide(converted, older).split('Do exactly this.')).toHaveLength(2);
+  const other_owner = older.replace('Owner: user.', 'Owner: worker.');
+  expect(render_worker_guide(converted, other_owner)).toContain(guide);
   const different = render_worker_guide(changed, source);
   expect(different).toContain(source);
   expect(different).toContain(render_workflow_guide(changed));

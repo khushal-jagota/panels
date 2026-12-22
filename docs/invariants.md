@@ -52,4 +52,4 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 
 ## A fact behind the structure
 
-This is not a decision. The server answers every request on one event loop, so slow work in one request holds up all others. For that reason, a route does its database writes and its heavy reads on a worker thread.
+This is not a decision. The server answers every request on one event loop, so slow work in one request holds up all others. See [The product](product.md).

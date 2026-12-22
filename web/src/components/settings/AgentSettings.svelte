@@ -10,6 +10,7 @@
   import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
+  import { queryClient } from "../../lib/queryClient";
   import { resourceStateForQueries } from "../../lib/resourceStateForQueries";
   import { settingsHref, type SettingsAgentId } from "../../lib/settings/address";
   import { launchModelText } from "../../lib/settings/launchModel";
@@ -53,17 +54,21 @@
     return value ? launchModelText(value, backends.data ?? [], drivers.data?.drivers) : "";
   }
 
-  function saveChiefLaunchDefaults(next: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
-    return mutateJson<ChiefManagementSettings>("/api/workers/chief-of-staff/launch-defaults", { method: "PUT", body: next })
-      .then((saved) => saved.launch_defaults);
+  // An earlier refresh can still carry the previous model after a save, so each save cancels it.
+  async function saveChiefLaunchDefaults(next: EmployeeConfigurationSnapshot, original: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
+    const saved = await mutateJson<ChiefManagementSettings>("/api/workers/chief-of-staff/launch-defaults", { method: "PUT", body: { ...next, edited_from: original } });
+    await queryClient.cancelQueries({ queryKey: queries.workers().queryKey, exact: true });
+    return saved.launch_defaults;
   }
 
   function saveDangerousMode(enabled: boolean): Promise<unknown> {
     return mutateJson("/api/dangerous-mode", { method: "PUT", body: { enabled } });
   }
 
-  function saveManagerLaunchDefaults(next: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
-    return mutateJson<EmployeeConfigurationSnapshot>("/api/managers/launch-defaults", { method: "PUT", body: next });
+  async function saveManagerLaunchDefaults(next: EmployeeConfigurationSnapshot, original: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
+    const saved = await mutateJson<EmployeeConfigurationSnapshot>("/api/managers/launch-defaults", { method: "PUT", body: { ...next, edited_from: original } });
+    await queryClient.cancelQueries({ queryKey: queries.managerLaunchDefaults().queryKey, exact: true });
+    return saved;
   }
 </script>
 
@@ -107,7 +112,7 @@
         <SettingsSkillSections skill={chief.skill} rowIdPrefix="agents:chief-of-staff"
           descriptionAriaLabel="The Boss’s skill description" bodyAriaLabel="The Boss’s skill Markdown body"
           bodyPlaceholder="Write the complete skill body for the Boss..."
-          onSave={(field, raw) => saveSkillField(chief.skill.name, field, raw)} />
+          onSave={(field, raw, original) => saveSkillField(chief.skill.name, field, raw, original)} />
       {/if}
     </ResourceState>
   {:else}
@@ -132,7 +137,7 @@
           <SettingsSkillSections {skill} first={id !== "manager"} rowIdPrefix={`agents:${id}`}
             descriptionAriaLabel={profile.descriptionAriaLabel} bodyAriaLabel={profile.bodyAriaLabel}
             bodyPlaceholder={profile.bodyPlaceholder}
-            onSave={(field, raw) => saveSkillField(skill.name, field, raw)} />
+            onSave={(field, raw, original) => saveSkillField(skill.name, field, raw, original)} />
         {/if}
       </ResourceState>
     {/key}

@@ -5,6 +5,7 @@ import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
 import { is_record as record } from '../core/records.ts';
 import type { AreaServices } from '../core/authority/register.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -26,7 +27,7 @@ import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { resolve_destination } from '../machines/data.ts';
 import { TICKET_LIST_SCOPES, TICKET_NEEDS, TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit, TicketListFilters, TicketListScope, TicketNeed } from './contracts.ts';
-import type { WorkflowDefinition } from '../worker_types/contracts.ts';
+import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
 import {
   ticket_json,
   ticket_creation_json,
@@ -136,12 +137,12 @@ function validate_field(workflow: WorkflowDefinition, field: string): void {
       workflow: workflow.label,
     });
 }
-export function write_create_ticket(
-  sql: TransactionSql,
+export function ticket_creation_options(
+  sql: ReadSql,
   raw: Json,
   principal: Principal,
   now: number,
-): Json {
+): Parameters<typeof data.resolve_ticket_creation_context>[1] {
   if (Object.keys(raw).some((k) => ['sprint_id', 'manager_id', 'day', 'day_id'].includes(k)))
     throw new PlannerError('validation', 'use manager assignment instead of calendar placement');
   for (const field of Object.keys(raw))
@@ -184,7 +185,7 @@ export function write_create_ticket(
         ? parse_manager(raw.manager)
         : defaultSupervisor(principal, (id) => supervisor(sql, id)),
     project = resolveProject(sql, project_id, project_name);
-  const ticket = apply(sql, 'create', {
+  return {
     title,
     principal,
     now,
@@ -209,6 +210,19 @@ export function write_create_ticket(
     stage_reviewers: 'stage_reviewers' in raw ? parse_reviewers(raw.stage_reviewers) : undefined,
     stated_ceiling,
     stated_holder: parse_principal(raw.ceiling_holder, 'ceiling_holder'),
+  };
+}
+
+export function write_create_ticket(
+  sql: TransactionSql,
+  raw: Json,
+  principal: Principal,
+  now: number,
+  saved_preset?: TicketWorkflowDefinition,
+): Json {
+  const ticket = apply(sql, 'create', {
+    ...ticket_creation_options(sql, raw, principal, now),
+    saved_preset,
   });
   return ticket_creation_json(sql, ticket, now);
 }
@@ -246,6 +260,7 @@ export function write_patch_ticket(
   if ('ceiling' in body) edit.ceiling = body_str(body, 'ceiling');
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');
+  if ('review_note' in body) edit.review_note = body_str(body, 'review_note').trim();
   if ('field_values' in body) {
     const raw = body.field_values;
     if (!record(raw) || !Object.keys(raw).length)
@@ -302,39 +317,40 @@ class QueryBooleanError extends Error {
     };
   }
 }
+/** Both direct creation and schedule setup discover the machine's current model choices. */
+export async function discover_ticket_model(database: AreaServices['database'], raw: Json) {
+  const type = body_opt_str(raw, 'worker_type');
+  const registry = configured_worker_type_registry();
+  const profile =
+    type && registry.supported_worker_types().includes(type)
+      ? registry.require(type).worker_profile
+      : undefined;
+  const key = body_opt_str(raw, 'employee_backend') ?? profile?.default_backend;
+  const preference =
+    'employee_launch_model' in raw
+      ? body_str(raw, 'employee_launch_model')
+      : key === profile?.default_backend
+        ? profile?.default_model
+        : undefined;
+  let body = raw;
+  if (key && preference !== undefined) {
+    const backend = require_conversation_backend_key(key);
+    const destination = database.read((sql) =>
+      resolve_destination(sql, body_opt_str(raw, 'machine_id'), backend),
+    );
+    const model = await discover_model(database, destination.machine_id, backend, preference);
+    if (!preference && model) body = { ...raw, employee_launch_model: model };
+  }
+  return body;
+}
+
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   await app.register(decision_routes, services);
   app.post('/tickets', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
     const { principal, conversationId } = services.identity(request);
-    const type = body_opt_str(raw, 'worker_type');
-    const registry = configured_worker_type_registry();
-    const profile =
-      type && registry.supported_worker_types().includes(type)
-        ? registry.require(type).worker_profile
-        : undefined;
-    const key = body_opt_str(raw, 'employee_backend') ?? profile?.default_backend;
-    const preference =
-      'employee_launch_model' in raw
-        ? body_str(raw, 'employee_launch_model')
-        : key === profile?.default_backend
-          ? profile?.default_model
-          : undefined;
-    let body = raw;
-    if (key && preference !== undefined) {
-      const backend = require_conversation_backend_key(key);
-      const destination = services.database.read((sql) =>
-        resolve_destination(sql, body_opt_str(raw, 'machine_id'), backend),
-      );
-      const model = await discover_model(
-        services.database,
-        destination.machine_id,
-        backend,
-        preference,
-      );
-      if (!preference && model) body = { ...raw, employee_launch_model: model };
-    }
+    const body = await discover_ticket_model(services.database, raw);
     const create = (tx: TransactionSql) =>
       write_create_ticket(tx, body, principal, services.clock.nowUnix());
     return write_with_chat_rows(
@@ -441,7 +457,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (id !== null) {
         requireFullForOne(level);
         rejectParameters('id', given);
-        const one = ticket_detail(sql, id, services.clock.nowUnix());
+        const one = ticket_detail(
+          sql,
+          id,
+          services.clock.nowUnix(),
+          requestContext(request, sql).principal,
+        );
         return { rows: [one], body: one };
       }
       const resolved = resolveProject(sql, project_id, project);
@@ -591,7 +612,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             { ticket_id: t.id, conversation_id: t.conversation_id, owner_ticket_id: owner.id },
           );
       }
-      return ticket_detail(sql, t.id, services.clock.nowUnix());
+      return ticket_detail(
+        sql,
+        t.id,
+        services.clock.nowUnix(),
+        requestContext(request, sql).principal,
+      );
     });
     await add_work_attention(services.database, [body]);
     return body;
@@ -653,14 +679,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         if (!dictionaryBody(request.body, reply)) return;
         const id = request.params.ticket_id,
           now = services.clock.nowUnix();
+        const { principal } = services.identity(request);
         services.database.write((tx) =>
-          apply(tx, 'backlog', id, {
-            is_backlogged,
-            principal: services.identity(request).principal,
-            now,
-          }),
+          apply(tx, 'backlog', id, { is_backlogged, principal, now }),
         );
-        return services.database.read((sql) => ticket_detail(sql, id, now));
+        return services.database.read((sql) => ticket_detail(sql, id, now, principal));
       },
     );
   app.get<{ Params: { ticket_id: string } }>(
@@ -674,7 +697,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/review/queue', async () => services.database.read(read_review_queue));
   app.get<{ Params: { ticket_id: string } }>('/tickets/:ticket_id/workspace', async (request) => {
     const response = services.database.read((sql) =>
-      workspace_ticket(sql, request.params.ticket_id),
+      workspace_ticket(sql, request.params.ticket_id, requestContext(request, sql).principal),
     ) as unknown as Json;
     // Valid HTTP responses omit these fields. Resource bodies retain them.
     if (!('integrity_error' in response)) {

@@ -111,6 +111,9 @@ it('compares manual daily records in both target directions while preserving unk
  const bars = (markup: string) => [...markup.matchAll(/<button[^>]*class="bar-pick"[^>]*>[\s\S]*?<\/button>/g)].map(match => match[0]);
  const dailyBars = bars(render());
  expect(dailyBars).toHaveLength(7);
+ // These tests run in en-US, where the month comes first: a bar names only its day.
+ expect(dailyBars[0]).toContain('aria-label="Oct 22,');
+ expect(dailyBars[0]).toContain('class="bar-date">22</span>');
  expect(dailyBars[0]).toContain('background-color:var(--chart-good)');
  expect(dailyBars[1]).toContain('background-color:var(--chart-good)');
  expect(dailyBars[2]).toContain('background-color:var(--chart-bad)');
@@ -122,7 +125,7 @@ it('compares manual daily records in both target directions while preserving unk
  expect(lowerBars[2]).toContain('background-color:var(--chart-good)');
  const corrected = examples.values.map(item => item.measure_id === daily.measure_id && item.date === '2026-10-28' ? { ...item, value: 0 } : item);
  const zeroBar = bars(render({ ...daily, direction: 'atmost' }, corrected)).at(-1)!;
- expect(zeroBar).toContain('28 Oct, 0 messages sent, target 20');
+ expect(zeroBar).toContain('Oct 28, 0 messages sent, target 20');
  expect(zeroBar).toContain('background-color:var(--chart-good)');
  expect(zeroBar).not.toContain('bar missing');
  const dated = bars(render({ ...daily, reference: [{ date: '2026-10-22', value: 30 }, { date: '2026-10-28', value: 10 }] }));
@@ -130,7 +133,7 @@ it('compares manual daily records in both target directions while preserving unk
  expect(dated.at(-1)).toContain('background-color:var(--chart-good)');
  expect(render()).not.toContain('class="comparison"');
  expect(render()).not.toContain('selected-date');
- expect(render()).toContain('aria-label="Messages sent for 28 Oct"');
+ expect(render()).toContain('aria-label="Messages sent for Oct 28"');
  const supporting = renderToStaticMarkup(createElement(ManualMeasurement, {
   block: { ...daily, placement: 'supporting' }, values: examples.values,
   adapter: examples.adapters.get(daily.measure_id!), preferenceKey: 'manual-supporting', narrow: true,

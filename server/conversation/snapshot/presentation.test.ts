@@ -37,17 +37,20 @@ function card_models(backend_key: string, models: BackendModel[]) {
   }));
 }
 // The same model can arrive with a local handle and a distinct provider label.
-it.each([
-  ['local', 'vendor/custom', 'Ocean 9', 'Ocean 9'],
-  ['local', 'vendor/custom', null, 'Vendor Custom'],
-  ['local', null, 'Ocean 9', null],
-])(
-  'uses the reported title for %s and %s',
-  (model_id, resolved_model_id, display_name, expected) => {
-    const entry = model({ model_id: model_id!, display_name, resolved_model_id });
-    expect(card_models('claude', [entry])[0]!.resolved_display_name).toBe(expected);
-  },
-);
+it('titles a model with a provider ID by its reported name or by that ID, and one without an ID by nothing', () => {
+  const rows: [string | null, string | null, string | null][] = [
+    ['vendor/custom', 'Ocean 9', 'Ocean 9'],
+    ['vendor/custom', null, 'Vendor Custom'],
+    [null, 'Ocean 9', null],
+  ];
+  expect(
+    rows.map(([resolved_model_id, display_name]) => {
+      const entry = model({ model_id: 'local', display_name, resolved_model_id });
+      const title = card_models('claude', [entry])[0]!.resolved_display_name;
+      return [resolved_model_id, display_name, title];
+    }),
+  ).toEqual(rows);
+});
 
 it("offers a reasoning select from the model's own efforts, and none for a model without efforts", () => {
   expect(

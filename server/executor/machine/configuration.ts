@@ -37,6 +37,8 @@ export const REQUEST_TIMEOUT_SECONDS = 30;
 export const HTTP_CONNECT_TIMEOUT_SECONDS = 10;
 export const HTTP_CLOSE_TIMEOUT_SECONDS = 5;
 export const MAX_OUTBOX_SENDERS = 4;
+/** The home waits 60 seconds for a move's source check, and the Git check needs the rest. */
+export const MOVE_FILES_SENT_LIMIT_SECONDS = 30;
 export const MAX_ARTIFACT_UPLOADS = 2;
 // Contact with the home that one bad item can use before later items pass it.
 export const OUTBOX_ITEM_DELIVERY_SECONDS = 420;
@@ -62,7 +64,6 @@ export const MAX_COMMAND_OUTCOMES_PER_REPORT = 32;
 export const MAX_COMMAND_OUTCOME_REPORT_BYTES = 4 * 1024 * 1024;
 export const COMMAND_OUTCOME_TIMEOUT_SECONDS = 10;
 export const STEER_DELIVERY_LIMIT_SECONDS = 10;
-export const MODEL_LIST_LIMIT_SECONDS = 35;
 export const MAX_ITEM_BATCH_ITEMS = 32;
 export const MAX_ITEM_BATCH_BYTES = 4 * 1024 * 1024;
 export const ITEM_BATCH_TIMEOUT_SECONDS = 30;

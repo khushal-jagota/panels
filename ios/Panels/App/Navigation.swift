@@ -50,7 +50,8 @@ struct RouteStack<Root: View>: View {
     var body: some View {
         NavigationStack(path: $path) {
             root()
-                .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0) }
+                .modifier(ServerConnectionBannerInset())
+                .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0).modifier(ServerConnectionBannerInset()) }
         }
         .environment(\.openRoute, OpenRouteAction { path.append($0) })
         .environment(\.closeArtifacts, CloseArtifactsAction {
@@ -88,6 +89,7 @@ struct RouteDestination: View {
         case .usage: UsageView()
         case .vps: VPSView()
         case .updates: UpdatesView()
+        case .devices: DevicesView()
         case .settings: SettingsView()
         }
     }

@@ -18,9 +18,10 @@ export function read_codex_identity(
   if (outcome.exit_code !== 0 || reported.toLowerCase().includes('not logged in'))
     return identity('unauthenticated');
   if (standing === null)
-    return reported ? identity('authenticated', cli_line) : identity('unknown');
+    return reported ? identity('authenticated', null, cli_line) : identity('unknown');
   const stored = standing.stored;
-  const label = stored.account_label || cli_line;
+  // Only an email names an account. Two accounts can share the CLI's status line.
+  const label = stored.account_label || null;
   if (!stored.present) return identity('unauthenticated');
   if (standing.rejected)
     return identity(
@@ -41,13 +42,13 @@ export function read_codex_identity(
       'This saved login expired and codex has not refreshed it yet. Regular Staff cannot confirm it works until a turn runs.',
     );
   if (!reported) return identity('unknown', label);
-  return identity('authenticated', label);
+  return identity('authenticated', label, label === null ? cli_line : null);
 }
 export function codex_catalog_reader(source: CodexModelCatalogSource | null): CatalogReader {
   return async (request) => {
     try {
       if (source === null) throw new CodexModelCatalogUnavailable();
-      const catalog = await source(request.executable_path);
+      const catalog = await source(request.executable_path, request.signal);
       return answer({
         complete: catalog.complete,
         models: catalog.models.map((value) =>
