@@ -39,7 +39,7 @@ The Manager can edit its own page directly. A captured document revision protect
 
 A package is a ready Manager for one kind of work: its name, look, goal and instructions, the questions that it asks a new person, and its [types of Ticket](worker-types.md). It is text only. It never holds chats, logs, Tickets, keys or the shared skills.
 
-**Add** saves the types through the same path as Settings, creates the Manager, and writes its instructions in its home. The Manager speaks first: it says how it works and asks its questions. After that it is an ordinary Manager, and no updates arrive. If a type name is taken, the person keeps their own type and the new one gets another name, also in the instructions that mention it. A model is only a suggestion. If this home cannot run it, the default model for Managers takes its place. A part that this version does not know stops Add with its name, and nothing changes.
+**Add** saves the types through the same path as Settings, creates the Manager, and writes its instructions in its home. The Manager speaks first: it says how it works and asks its questions. After that it is an ordinary Manager, and no updates arrive. If a type name is taken, the person keeps their own type and the new one gets another name, also in the instructions that mention it. A model is only a suggestion. If this home cannot run it, the default model for Managers takes its place. A part that this version does not know stops Add with its name, and nothing changes. A type that an earlier Add left here is used again. The Manager, its files and its first message are saved together, and the [mover](needs.md) sends that message, so a restart cannot lose it.
 
 **Make** starts when the User tells a Manager to turn itself into a package. `panels package guide` tells it how: write the lessons again for a stranger, and do not copy files. The draft stays in this home. Only the User can publish it, and only the exact draft that they read.
 
@@ -51,7 +51,7 @@ A package is a ready Manager for one kind of work: its name, look, goal and inst
                  the same key replaces it ────┘
 ```
 
-The packages of other people come from one list service, at `packages.regularstaff.com`. An author needs no account. The service limits size and number. It does not check content. The official packages also ship inside each release, so a new home can add them when the service is away. Only that shipped list gives the official mark. The key that lets a home replace its package is in the database, so [backups](backups.md) and server moves carry it. A delete of the Manager removes the key, and the published package stays in the list.
+The packages of other people come from one list service, at `packages.regularstaff.com`. An author needs no account. The service limits size and number. It does not check content. The official packages also ship inside each release, so a new home can add them when the service is away. Only that shipped list gives the official mark. The key that lets a home replace its package is in the database, so [backups](backups.md) and server moves carry it. A delete of the Manager removes the key, and the published package stays in the list. After the User removes a package from the list, its Manager cannot publish it again.
 
 ## Schedules
 

@@ -416,13 +416,28 @@ const assertions: Record<string, UpgradeAssertion> = {
   },
   ts_20270110_manager_packages(tx) {
     // Existing Managers stay, and none of them gets a package. An older step can rename their IDs.
+    // A notice that waits keeps its text, its state and the submission that already went out.
     const before = tx.all('SELECT title FROM managers ORDER BY title');
+    const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    if (present)
+      tx.run(
+        "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at) VALUES('moss-pending','review_notice','chief','chief','Moss','in_flight','moss-offer',12,10,11)",
+      );
     return {
       read: (sql) => ({
         managers: sql.all('SELECT title FROM managers ORDER BY title'),
         packages: sql.all('SELECT manager_id FROM manager_packages'),
+        notices: sql.all(
+          "SELECT summary,state,submission_id,not_before FROM needs WHERE need_key='moss-pending'",
+        ),
       }),
-      expected: { managers: before, packages: [] },
+      expected: {
+        managers: before,
+        packages: [],
+        notices: present
+          ? [{ summary: 'Moss', state: 'in_flight', submission_id: 'moss-offer', not_before: 12 }]
+          : [],
+      },
     };
   },
   ts_20270109_ticket_list_index(tx) {

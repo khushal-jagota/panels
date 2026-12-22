@@ -17,7 +17,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.post<Listed>('/packages/:package_id/add', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    return add_package(services, services.identity(request), request.params.package_id, {
+    return add_package(services, request.params.package_id, {
       id: body_opt_str(request.body, 'project_id'),
       name: body_opt_str(request.body, 'project'),
     });

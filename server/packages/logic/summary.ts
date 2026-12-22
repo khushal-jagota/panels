@@ -1,17 +1,6 @@
 /** Shared by Panels and the list service, so it imports no server code. */
 import type { PackageSummary } from '../contracts.ts';
-
-/** The one size limit, checked here before Publish and again by the service. */
-export const PACKAGE_MAX_BYTES = 256 * 1024;
-/** Titles and lines have little room on a card and on the page. */
-export const TEXT_LIMITS = {
-  title: 40,
-  line: 100,
-  how_it_works: 200,
-  responsible_for: 200,
-  ticket_type_line: 100,
-  instruction_title: 40,
-} as const;
+import { PACKAGE_MAX_TICKET_TYPES, TEXT_LIMITS } from './limits.ts';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -31,7 +20,8 @@ export function package_summary(value: unknown): PackageSummary | null {
     !short(avatar.character, 40) ||
     !short(avatar.eyes, 40) ||
     !short(colour, 40) ||
-    !labels.every((label) => short(label, 80))
+    labels.length > PACKAGE_MAX_TICKET_TYPES ||
+    !labels.every((label) => short(label, TEXT_LIMITS.ticket_type_label))
   )
     return null;
   return {

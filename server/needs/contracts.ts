@@ -27,7 +27,9 @@ export type NeedKind =
    * the new assignee and the time. Written by the needs observer of `apply()`. */
   | 'assignment_notice'
   /** A Ticket entered its terminal Stage. Keyed by the Ticket. */
-  | 'completion_notice';
+  | 'completion_notice'
+  /** What a new Manager from a package reads first. Written with the Manager, and sent alone. */
+  | 'first_message';
 
 /**
  * `open`: wanted, not started. `in_flight`: handed to a runner. `done`: the runner reported

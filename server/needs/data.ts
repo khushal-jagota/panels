@@ -373,6 +373,26 @@ export function write_schedule_notice(
   );
 }
 
+/** The new Manager exists only together with its first message, so a restart cannot lose it. */
+export function write_first_message(
+  tx: TransactionSql,
+  manager_id: string,
+  message: string,
+  now: number,
+): void {
+  insert(
+    tx,
+    {
+      need_key: `first_message:${manager_id}`,
+      kind: 'first_message',
+      recipient: { kind: 'manager', id: manager_id },
+      ticket_id: null,
+      summary: message,
+    },
+    now,
+  );
+}
+
 /** A measure source failed. Its responsible Manager or the Chief hears of each episode once. */
 export function write_source_failure_notice(
   tx: TransactionSql,
@@ -661,17 +681,19 @@ export function claim_notice_submission(
     return false;
   });
   if (current.length === 0) return null;
+  // The first message starts the Manager's work, so other notices wait for the next submission.
+  const first = current.find((row) => row.kind === 'first_message');
+  const taken = first ? [first] : current;
   const submission_id = NOTICE_SUBMISSION_PREFIX + randomUUID().replaceAll('-', '');
-  for (const row of current)
+  for (const row of taken)
     tx.run("UPDATE needs SET state='in_flight',submission_id=? WHERE need_key=?", [
       submission_id,
       row.need_key,
     ]);
-  const summaries = current.map((row) => row.summary!);
   return {
     submission_id,
     recipient,
-    message: compose_message(summaries),
+    message: first ? first.summary! : compose_message(taken.map((row) => row.summary!)),
   };
 }
 

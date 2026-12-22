@@ -1,5 +1,10 @@
 /** What `panels package guide` prints. The User approves every change to this text. */
-import { PACKAGE_MAX_BYTES, TEXT_LIMITS } from './logic/summary.ts';
+import {
+  NAME_MAX_LENGTH,
+  PACKAGE_MAX_BYTES,
+  PACKAGE_MAX_TICKET_TYPES,
+  TEXT_LIMITS,
+} from './logic/limits.ts';
 
 export const PACKAGE_GUIDE = `# Turn yourself into a package
 
@@ -26,7 +31,7 @@ package/
   types/FILE.json   one type of Ticket
 \`\`\`
 
-File names use lowercase letters, digits and hyphens. \`package.json\` names every other file, in \`instructions\` or in \`ticket_types\`:
+File names use lowercase letters, digits and hyphens. A file name, and the name of a type or its skill, has at most ${NAME_MAX_LENGTH} characters. \`package.json\` names every other file, in \`instructions\` or in \`ticket_types\`:
 
 \`\`\`json
 {
@@ -43,7 +48,9 @@ File names use lowercase letters, digits and hyphens. \`package.json\` names eve
 
 - \`title\` has at most ${TEXT_LIMITS.title} characters, and \`line\` has at most ${TEXT_LIMITS.line}. They stand on the card. \`goal\` has no limit.
 - \`how_it_works\` and \`responsible_for\` are one sentence each, with at most ${TEXT_LIMITS.how_it_works} characters.
-- Each instruction needs a title of at most ${TEXT_LIMITS.instruction_title} characters. Each type of Ticket needs a line of at most ${TEXT_LIMITS.ticket_type_line}.
+- Each instruction needs a title of at most ${TEXT_LIMITS.instruction_title} characters.
+- A package has at most ${PACKAGE_MAX_TICKET_TYPES} types of Ticket. Each one needs a line of at most ${TEXT_LIMITS.ticket_type_line} characters. The \`label\` in its file has at most ${TEXT_LIMITS.ticket_type_label}.
+- Each title, line and sentence with a limit is one line of text.
 - In \`rules/\`, say when to read each file in \`howto/\`. Only \`rules/\` is read at every start.
 - Ask only the questions that the new Manager needs before it can start.
 - Your character, eyes and color go with the package. The complete package can have ${PACKAGE_MAX_BYTES / 1024} KB.

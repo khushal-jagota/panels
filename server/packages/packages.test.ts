@@ -1,32 +1,34 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import Sqlite from 'better-sqlite3';
 import Fastify, { type InjectOptions } from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
 import { forget_senders, respond, type PackageDatabase } from '../../package_list/service.ts';
-import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { TestClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ownerRoot } from '../files/managed_files.ts';
+import { claim_notice_submission } from '../needs/data.ts';
 import {
   create_manager,
   delete_manager_rows,
   manager_agent_key,
   update_manager,
 } from '../managers/data.ts';
-import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import { fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
 import { routes as worker_settings } from '../worker_settings/routes.ts';
-import { PACKAGE_MAX_BYTES } from './logic/summary.ts';
+import { PACKAGE_MAX_BYTES } from './logic/limits.ts';
 import { routes } from './routes.ts';
 
 const LIST = 'https://packages.example';
 const clock = new TestClock(new Date(now * 1000).toISOString());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 /** The real service and its real schema. Only Cloudflare's binding is played here. */
 function list_service() {
@@ -39,10 +41,13 @@ function list_service() {
     run: async () => sqlite.prepare(sql).run(...values),
   });
   const database: PackageDatabase = { prepare };
-  const online = { now: Date.parse('2026-12-22T10:00:00Z'), up: true };
+  const online = { now: Date.parse('2026-12-22T10:00:00Z'), up: true, answers: true, reads: 0 };
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (!online.up) throw new Error('offline');
-    return respond(new Request(url, init), database, online.now);
+    if (url.endsWith('/packages')) online.reads++;
+    const response = await respond(new Request(url, init), database, online.now);
+    if (!online.answers) throw new Error('timed out');
+    return response;
   });
   return { database, online, sqlite };
 }
@@ -54,7 +59,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
   const service = list_service();
   const database = fixture();
   const db_path = fixture_path(database);
-  configure_conversation_start(database, { db_path, workspace_root: '/synthetic' });
   database.write((tx) => {
     tx.run(
       "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary','medium')",
@@ -76,7 +80,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const { id } = create_manager(tx, { title: 'Private name', project_id: 'project_vylo', clock });
     return update_manager(tx, id, { edits: {}, clock, ...look }).id;
   });
-  const conversationSystem = new InMemoryConversationSystem();
   const app = Fastify();
   installCompatibility(app);
   const config = {
@@ -84,11 +87,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     package_list_url: LIST,
   };
   for (const area of [routes, worker_settings])
-    registerArea(
-      app,
-      { prefix: '/api', routes: area },
-      { database, config, clock, conversationSystem },
-    );
+    registerArea(app, { prefix: '/api', routes: area }, { database, config, clock });
   const call = async (method: InjectOptions['method'], url: string, payload?: object, as = {}) => {
     const response = await app.inject({ method, url: '/api' + url, payload, headers: as });
     return { status: response.statusCode, body: response.json() };
@@ -149,6 +148,30 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect(await refused({ instructions: [{ title: 'A', path: 'AGENTS.md', text: 'B' }] })).toMatch(
       'must be rules/NAME.md',
     );
+
+    // The save would refuse these too, but only after the first type is saved.
+    const second = (change: object, profile = {}) =>
+      refused({
+        ticket_types: [
+          text.ticket_types[1],
+          {
+            line: 'B',
+            definition: { ...trip, ...change, profile: { ...trip.profile, ...profile } },
+          },
+        ],
+      });
+    expect(await second({}, { toolset_profile: 'other' })).toContain('unknown toolset profile');
+    expect(await second({}, { specialist_skill: 's'.repeat(65) })).toContain('at most 64');
+    expect(
+      await refused({
+        instructions: [{ title: 'A', path: `rules/${'n'.repeat(65)}.md`, text: 'B' }],
+      }),
+    ).toContain('at most 64');
+    const deep = JSON.parse('['.repeat(40) + ']'.repeat(40));
+    expect(await refused({ goal: deep })).toContain('too many levels');
+    expect(
+      await refused({ ticket_types: Array.from({ length: 21 }, () => text.ticket_types[1]) }),
+    ).toContain('The limit is 20');
 
     // Only a person publishes, and only the draft that they read.
     expect((await call('PUT', own, text, manager)).body).toMatchObject({
@@ -216,20 +239,51 @@ test('a Manager becomes a package, and another person gets it beside their own t
       '- Where do you want to go?',
     );
     expect(existsSync(join(home, 'package'))).toBe(false);
-    expect(added.startup.fate).not.toBe('failed');
-    const prompts = JSON.stringify(
-      conversationSystem.backend_prompt_writes(added.startup.conversation_id),
-    );
-    expect(prompts).toContain('Plan trips with `coding-2` Tickets.');
-    expect(prompts).toContain('you speak first');
+    // The first message waits in the database, word for word and alone.
+    const next = database.write((tx) =>
+      claim_notice_submission(tx, { kind: 'manager', id: added.manager.id }, { now }),
+    )!;
+    expect(next.message).toMatch(/^The User added you from the package "Trips"\./);
+    expect(next.message).toContain('Plan trips with `coding-2` Tickets.');
     expect((await call('GET', `/packages/${id}`)).body.added_manager_id).toBe(added.manager.id);
     expect((await call('POST', `/packages/${id}/add`, {})).status).toBe(400);
 
-    // Without the service, Panels says so. A deleted Manager takes its draft and its key along.
+    // A file that cannot be written leaves no Manager. The next Add uses the types that are here.
+    const remove = (manager_id: string) =>
+      database.write((tx) => delete_manager_rows(tx, manager_id));
+    remove(added.manager.id);
+    const managers = () => database.read((sql) => sql.all('SELECT id FROM managers'));
+    const before = managers();
+    const homes = dirname(home);
+    chmodSync(homes, 0o555);
+    try {
+      const failed = { method: 'POST', url: `/api/packages/${id}/add`, payload: {} } as const;
+      expect((await app.inject(failed)).statusCode).toBe(500);
+    } finally {
+      chmodSync(homes, 0o755);
+    }
+    expect(managers()).toEqual(before);
+    const again = (await call('POST', `/packages/${id}/add`, {})).body;
+    expect(again.worker_types).toEqual(['coding-2', 'research']);
+
+    // Pages share one read of the list for a minute. After it, Panels says what is missing.
+    const reads = service.online.reads;
     service.online.up = false;
+    expect((await call('GET', '/packages')).body.list_error).toBe(null);
+    expect(service.online.reads).toBe(reads);
+    const later = performance.now() + 61_000;
+    vi.spyOn(performance, 'now').mockReturnValue(later);
     expect((await call('GET', '/packages')).body.list_error).toContain('did not answer');
     service.online.up = true;
-    database.write((tx) => delete_manager_rows(tx, author));
+    // The service saved it and the answer was lost. The same key makes the repeat safe.
+    service.online.answers = false;
+    expect((await publish(3)).body.error.message).toContain('Publish it again. That is safe');
+    service.online.answers = true;
+    expect((await publish(3)).status).toBe(200);
+    service.sqlite.prepare('UPDATE packages SET removed = 1 WHERE id = ?').run(id);
+    expect((await publish(3)).body.error.message).toContain('was removed from the list');
+    // A deleted Manager takes its draft and its key along.
+    remove(author);
     expect(
       database.read((sql) => sql.all('SELECT added_package_id FROM manager_packages')),
     ).toEqual([{ added_package_id: id }]);
@@ -249,12 +303,14 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const body = JSON.stringify({ ...text, ...look, official: true });
     expect((await put(id, body, '192.0.2.1')).status).toBe(403);
     expect((await put(fake, ' '.repeat(PACKAGE_MAX_BYTES + 1), '192.0.2.1')).status).toBe(413);
+    const nested = body.replace('{', `{"x":${'['.repeat(100_000)}${']'.repeat(100_000)},`);
+    expect((await put(fake, nested, '192.0.2.1')).status).toBe(400);
     for (let sent = 0; sent < 10; sent++)
       expect((await put(fake, body, `2001:db8:0:1::${sent}`)).status).toBe(200);
     expect((await put(fake, body, '2001:db8::1:5:0:0:9')).status).toBe(429);
     expect((await put(fake, body, '2001:db8:0:2::1')).status).toBe(200);
     const { packages } = (await call('GET', '/packages')).body;
-    expect(packages.map((entry: { official: boolean }) => entry.official)).toEqual([false, false]);
+    expect(packages.map((entry: { official: boolean }) => entry.official)).toEqual([false]);
     await forget_senders(service.database, service.online.now + 86_400_000);
     expect(service.sqlite.prepare('SELECT COUNT(*) AS n FROM senders').get()).toEqual({ n: 0 });
   } finally {

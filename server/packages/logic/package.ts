@@ -1,14 +1,20 @@
-/** What a package can hold, and the names that its types get in another home. */
+/** What a package can hold. Add saves nothing before this accepts all of it. */
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import { parse_avatar_choice, parse_colour } from '../../managers/avatars.ts';
 import { is_new_skill_name } from '../../skills/logic.ts';
-import { validate_workflow } from '../../tickets/logic/rules/workflow.ts';
 import type { WorkerTypeDefinition } from '../../worker_types/contracts.ts';
+import { validate_definition } from '../../worker_types/registry.ts';
 import { definition_from_json, definition_to_json } from '../../worker_types/store.ts';
 import type { Package, PackageText, PackageTicketType, PackageWorkerType } from '../contracts.ts';
 import { SETUP_FILE } from './home.ts';
-import { PACKAGE_MAX_BYTES, TEXT_LIMITS } from './summary.ts';
+import {
+  is_nested_too_deep,
+  NAME_MAX_LENGTH,
+  PACKAGE_MAX_BYTES,
+  PACKAGE_MAX_TICKET_TYPES,
+  TEXT_LIMITS,
+} from './limits.ts';
 
 const TEXT_KEYS = [
   'title',
@@ -21,7 +27,7 @@ const TEXT_KEYS = [
   'ticket_types',
 ] as const;
 // Lowercase names in two folders cannot replace the files that Panels writes in a home.
-const INSTRUCTION_PATH = /^(rules|howto)\/[a-z0-9][a-z0-9-]*\.md$/;
+const INSTRUCTION_PATH = /^(?:rules|howto)\/([a-z0-9][a-z0-9-]*)\.md$/;
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
@@ -43,6 +49,8 @@ function text(value: unknown, place: string, limit?: number): string {
   const length = [...clean].length;
   if (limit !== undefined && length > limit)
     fail(`${place} has ${length} characters. The limit is ${limit}.`);
+  // A text with a limit stands in one row on a card or in the first lines of a skill.
+  if (limit !== undefined && /[\r\n]/.test(clean)) fail(`${place} must be one line.`);
   return clean;
 }
 function list(value: unknown, place: string): unknown[] {
@@ -56,7 +64,8 @@ function worker_type(raw: unknown): PackageWorkerType {
   let definition: WorkerTypeDefinition;
   try {
     definition = definition_from_json(JSON.stringify(raw) ?? 'null');
-    validate_workflow(definition, 'new');
+    // The save checks the same things. Its skill does not exist yet, so it counts as known here.
+    validate_definition(definition, 'new', new Set([definition.worker_profile.specialist_skill]));
   } catch (error) {
     if (!(error instanceof PlannerError)) throw error;
     const [part] = Array.isArray(error.detail.unknown) ? error.detail.unknown : [];
@@ -66,10 +75,11 @@ function worker_type(raw: unknown): PackageWorkerType {
     });
   }
   for (const name of [definition.worker_type, definition.worker_profile.specialist_skill])
-    if (!is_new_skill_name(name))
+    if (!is_new_skill_name(name) || name.length > NAME_MAX_LENGTH)
       fail(
-        `In ${place}: the name "${name}" can hold only a to z, digits, hyphens and underscores.`,
+        `In ${place}: the name "${name}" can hold only a to z, digits, hyphens and underscores, and at most ${NAME_MAX_LENGTH} characters.`,
       );
+  text(definition.label, `The label of ${place}`, TEXT_LIMITS.ticket_type_label);
   return JSON.parse(definition_to_json(definition));
 }
 function ticket_type(raw: unknown, index: number): PackageTicketType {
@@ -89,15 +99,23 @@ function text_parts(value: Record<string, unknown>): PackageText {
     const place = `Instruction ${index + 1}`;
     const part = parts(raw, ['title', 'path', 'text'], place);
     const path = text(part.path, `The path of ${place}`);
-    if (!INSTRUCTION_PATH.test(path))
-      fail(`The path "${path}" must be rules/NAME.md or howto/NAME.md, with a lowercase name.`);
+    const name = INSTRUCTION_PATH.exec(path)?.[1];
+    if (!name || name.length > NAME_MAX_LENGTH)
+      fail(
+        `The path "${path}" must be rules/NAME.md or howto/NAME.md, with a lowercase name of at most ${NAME_MAX_LENGTH} characters.`,
+      );
     return {
       title: text(part.title, `The title of ${place}`, TEXT_LIMITS.instruction_title),
       path,
       text: text(part.text, `The text of ${place}`),
     };
   });
-  const ticket_types = list(value.ticket_types, 'ticket_types').map(ticket_type);
+  const types = list(value.ticket_types, 'ticket_types');
+  if (types.length > PACKAGE_MAX_TICKET_TYPES)
+    fail(
+      `The package has ${types.length} types of Ticket. The limit is ${PACKAGE_MAX_TICKET_TYPES}.`,
+    );
+  const ticket_types = types.map(ticket_type);
   // Panels writes the questions in that file.
   if (instructions.some((part) => part.path === SETUP_FILE))
     fail(`The path "${SETUP_FILE}" is for the questions. Use another name.`);
@@ -127,6 +145,7 @@ function text_parts(value: Record<string, unknown>): PackageText {
   };
 }
 function require_size(value: unknown): void {
+  if (is_nested_too_deep(value)) fail('The package has too many levels inside each other.');
   const bytes = Buffer.byteLength(JSON.stringify(value) ?? '');
   if (bytes > PACKAGE_MAX_BYTES)
     fail(
@@ -145,59 +164,4 @@ export function parse_package(raw: unknown): Package {
   const colour = parse_colour(value.colour);
   if (!avatar || !colour) return fail('The package needs an avatar and a colour.');
   return { ...text_parts(value), avatar, colour };
-}
-
-/** The first free name after `name`: `coding`, `coding-2`, `coding-3`. */
-function free_name(name: string, taken: ReadonlySet<string>): { name: string; number: number } {
-  let number = 1;
-  let candidate = name;
-  while (taken.has(candidate)) candidate = `${name}-${++number}`;
-  return { name: candidate, number };
-}
-/**
- * The person keeps their own types. A type of the package whose name is taken gets a free name,
- * and every mention of it in backticks changes too, so the new Manager uses its own type.
- */
-export function with_free_names(
-  source: Package,
-  taken: { worker_types: ReadonlySet<string>; skills: ReadonlySet<string> },
-): Package {
-  const definitions = source.ticket_types.map((type) => type.definition);
-  const worker_types = new Set([
-    ...taken.worker_types,
-    ...definitions.map((definition) => definition.worker_type),
-  ]);
-  const skills = new Set([
-    ...taken.skills,
-    ...definitions.map((definition) => definition.profile.specialist_skill),
-  ]);
-  const renamed = new Map<string, string>();
-  const labels = new Map<string, string>();
-  for (const { worker_type: name, label, profile } of definitions) {
-    if (taken.worker_types.has(name)) {
-      const free = free_name(name, worker_types);
-      worker_types.add(free.name);
-      renamed.set(name, free.name);
-      labels.set(name, `${label} ${free.number}`);
-    }
-    if (taken.skills.has(profile.specialist_skill)) {
-      const free = free_name(profile.specialist_skill, skills);
-      skills.add(free.name);
-      renamed.set(profile.specialist_skill, free.name);
-    }
-  }
-  if (!renamed.size) return source;
-  // Names hold no character that JSON escapes, so the text of the whole package changes at once.
-  const result = JSON.parse(
-    JSON.stringify(source).replace(/`([a-z0-9_-]+)`/g, (mention, name: string) =>
-      renamed.has(name) ? `\`${renamed.get(name)}\`` : mention,
-    ),
-  ) as Package;
-  for (const { definition } of result.ticket_types) {
-    const { worker_type: name, profile } = definition;
-    definition.label = labels.get(name) ?? definition.label;
-    definition.worker_type = renamed.get(name) ?? name;
-    profile.specialist_skill = renamed.get(profile.specialist_skill) ?? profile.specialist_skill;
-  }
-  return result;
 }

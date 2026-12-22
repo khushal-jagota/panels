@@ -1,7 +1,7 @@
-import { isDeepStrictEqual } from 'node:util';
+import { rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError, type RequestContext } from '../core/contracts.ts';
+import { PlannerError } from '../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import {
   backend_is_ready,
@@ -13,7 +13,7 @@ import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ownerRoot, writeText } from '../files/managed_files.ts';
 import { create_manager, read_launch_defaults, update_manager } from '../managers/data.ts';
 import type { Manager } from '../managers/contracts.ts';
-import { start_new_manager } from '../managers/first_message.ts';
+import { write_first_message } from '../needs/data.ts';
 import { createProject, listProjects, resolveProject } from '../projects/data/index.ts';
 import type { Project } from '../projects/contracts.ts';
 import { read_skill_source_rows } from '../skills/data.ts';
@@ -27,7 +27,8 @@ import {
 import { packages_here, prepare_publish, record_added_package, record_published } from './data.ts';
 import { publish_to_list, read_list, read_listed } from './list_client.ts';
 import { first_message, home_files } from './logic/home.ts';
-import { parse_package, with_free_names } from './logic/package.ts';
+import { fit_names, type HomeNames } from './logic/names.ts';
+import { parse_package } from './logic/package.ts';
 import { package_summary } from './logic/summary.ts';
 import { OFFICIAL_PACKAGES } from './official.ts';
 import type {
@@ -80,46 +81,20 @@ export async function read_package(services: AreaServices, id: string): Promise<
 
 const as_definition = (record: PackageWorkerType): WorkerTypeDefinition =>
   definition_from_json(JSON.stringify(record));
-/** The model is only a suggestion, so it does not make two types different. */
-function without_model(definition: WorkerTypeDefinition) {
-  const { profile, ...record } = JSON.parse(definition_to_json(definition));
-  const { specialist_skill, toolset_profile } = profile;
-  return { ...record, profile: { specialist_skill, toolset_profile } };
-}
-/** The types that the package needs saved, under names that are free here. */
-function fit_types(sql: ReadSql, source: Package) {
-  const existing = new Map(read_definitions(sql).map((type) => [type.worker_type, type]));
-  const already_here = (record: PackageWorkerType) => {
-    const own = existing.get(record.worker_type);
-    return !!own && isDeepStrictEqual(without_model(own), without_model(as_definition(record)));
-  };
-  const same = source.ticket_types.map(({ definition }) => definition).filter(already_here);
-  const taken_types = new Set([...existing.keys(), ...RETIRED_WORKER_TYPES]);
-  const taken_skills = new Set(
-    read_skill_source_rows(sql).map((row) => row.skill_name.toLowerCase()),
+function home_names(sql: ReadSql): HomeNames {
+  const types = read_definitions(sql).map(
+    (type) => JSON.parse(definition_to_json(type)) as PackageWorkerType,
   );
-  for (const { worker_type, profile } of same) {
-    taken_types.delete(worker_type);
-    taken_skills.delete(profile.specialist_skill);
-  }
-  const kept = new Set(same.map((definition) => definition.worker_type));
-  const fitted = with_free_names(source, { worker_types: taken_types, skills: taken_skills });
-  const defaults = read_launch_defaults(sql);
   return {
-    fitted,
-    to_save: fitted.ticket_types.filter((type) => !kept.has(type.definition.worker_type)),
-    default_model: {
-      default_backend: defaults.employee_backend,
-      default_model: defaults.employee_launch_model,
-      default_reasoning_effort: defaults.employee_launch_reasoning_effort,
-    },
+    types: new Map(types.map((type) => [type.worker_type, type])),
+    taken_types: new Set([...types.map((type) => type.worker_type), ...RETIRED_WORKER_TYPES]),
+    taken_skills: new Set(read_skill_source_rows(sql).map((row) => row.skill_name.toLowerCase())),
   };
 }
 /** Keep the suggested model if this home can run it. */
 async function with_usable_model(
   database: Database,
   definition: WorkerTypeDefinition,
-  default_model: ReturnType<typeof fit_types>['default_model'],
 ): Promise<WorkerTypeDefinition> {
   const profile = definition.worker_profile;
   try {
@@ -133,7 +108,20 @@ async function with_usable_model(
   } catch (error) {
     if (!(error instanceof PlannerError)) throw error;
   }
-  return { ...definition, worker_profile: { ...profile, ...default_model } };
+  return database.read((sql) => {
+    const own = read_launch_defaults(sql);
+    // The save refuses a disabled model too. Here nothing is saved yet.
+    require_usable_model(sql, own.employee_backend, own.employee_launch_model, HOME_MACHINE_ID);
+    return {
+      ...definition,
+      worker_profile: {
+        ...profile,
+        default_backend: own.employee_backend,
+        default_model: own.employee_launch_model,
+        default_reasoning_effort: own.employee_launch_reasoning_effort,
+      },
+    };
+  });
 }
 /** Add asks no question, so without a choice the Manager joins the oldest project. */
 function project_for(
@@ -148,63 +136,75 @@ function project_for(
     createProject(tx, { name: FIRST_PROJECT_NAME, summary: '' }, now)
   );
 }
-const adding = new Set<string>();
-/** Everything that can refuse the package runs before the first save. */
-export async function add_package(
+/** One Add at a time, because each one looks for free names and then saves them. */
+let last_add: Promise<unknown> = Promise.resolve();
+export function add_package(...input: Parameters<typeof add_one>): ReturnType<typeof add_one> {
+  const added = last_add.then(() => add_one(...input));
+  last_add = added.catch(() => undefined);
+  return added;
+}
+/**
+ * Everything that can refuse the package runs before the first save. The Manager, its files and its
+ * first message then come together or not at all, so a second Add starts clean.
+ */
+async function add_one(
   services: AreaServices,
-  caller: RequestContext,
   id: string,
   project: { id: string | null; name: string | null },
-): Promise<{ manager: Manager; worker_types: string[]; startup: Record<string, unknown> }> {
+): Promise<{ manager: Manager; worker_types: string[] }> {
   const { database, clock, config } = services;
-  if (adding.has(id)) throw new PlannerError('already_running', 'Panels adds this package now.');
-  adding.add(id);
-  try {
-    const { package: source, added_manager_id } = await read_package(services, id);
-    if (added_manager_id !== null)
-      throw new PlannerError('validation', 'You already have the Manager of this package.', {
-        manager_id: added_manager_id,
-      });
-    database.read((sql) => resolveProject(sql, project.id, project.name));
-    const { fitted, to_save, default_model } = database.read((sql) => fit_types(sql, source));
-    const definitions = await Promise.all(
-      to_save.map(async ({ line, definition }) => ({
-        line,
-        definition: await with_usable_model(database, as_definition(definition), default_model),
-      })),
-    );
-    for (const { line, definition } of definitions)
-      save_worker_type_definition(
-        database,
-        definition,
-        { description: line },
-        { now: clock.nowUnix(), database_parent: dirname(resolve(config.db_path)) },
-      );
-    const manager = database.write((tx) => {
-      const created = create_manager(tx, {
-        title: fitted.title,
-        goal: fitted.goal,
-        project_id: project_for(tx, project, clock.nowUnix()).id,
-        clock,
-      });
-      record_added_package(tx, created.id, id);
-      return update_manager(tx, created.id, {
-        edits: {},
-        clock,
-        avatar: fitted.avatar,
-        colour: fitted.colour,
-      });
+  const { package: source, added_manager_id } = await read_package(services, id);
+  if (added_manager_id !== null)
+    throw new PlannerError('validation', 'You already have the Manager of this package.', {
+      manager_id: added_manager_id,
     });
-    const home = ownerRoot(config.db_path, 'manager', manager.id, true)!;
-    for (const file of home_files(fitted)) writeText(home, file.path, file.text, 'Manager');
-    return {
-      manager,
-      worker_types: fitted.ticket_types.map((type) => type.definition.worker_type),
-      startup: await start_new_manager(services, caller, manager, first_message(fitted)),
-    };
-  } finally {
-    adding.delete(id);
-  }
+  const { fitted, reused } = database.read((sql) => {
+    resolveProject(sql, project.id, project.name);
+    return fit_names(source, home_names(sql));
+  });
+  const definitions = await Promise.all(
+    fitted.ticket_types
+      .filter((type) => !reused.has(type.definition.worker_type))
+      .map(async ({ line, definition }) => ({
+        line,
+        definition: await with_usable_model(database, as_definition(definition)),
+      })),
+  );
+  for (const { line, definition } of definitions)
+    save_worker_type_definition(
+      database,
+      definition,
+      { description: line },
+      { now: clock.nowUnix(), database_parent: dirname(resolve(config.db_path)) },
+    );
+  const manager = database.write((tx) => {
+    const now = clock.nowUnix();
+    const created = create_manager(tx, {
+      title: fitted.title,
+      goal: fitted.goal,
+      project_id: project_for(tx, project, now).id,
+      clock,
+    });
+    record_added_package(tx, created.id, id);
+    write_first_message(tx, created.id, first_message(fitted), now);
+    const home = ownerRoot(config.db_path, 'manager', created.id, true)!;
+    try {
+      for (const file of home_files(fitted)) writeText(home, file.path, file.text, 'Manager');
+    } catch (error) {
+      rmSync(home, { recursive: true, force: true });
+      throw error;
+    }
+    return update_manager(tx, created.id, {
+      edits: {},
+      clock,
+      avatar: fitted.avatar,
+      colour: fitted.colour,
+    });
+  });
+  return {
+    manager,
+    worker_types: fitted.ticket_types.map((type) => type.definition.worker_type),
+  };
 }
 /** Send out exactly the draft that the User read. */
 export async function publish_package(
