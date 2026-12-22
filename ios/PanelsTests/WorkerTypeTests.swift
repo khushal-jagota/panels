@@ -174,6 +174,19 @@ import XCTest
         editor.showSaved(part); home.change(.stage("needs_plan"), .null); editor.received(home.record)
         XCTAssertEqual(text(editor.shown), "Mine"); XCTAssertEqual(editor.problem(part), .removed)
 
+        // Undo brings the stage back with the text of somebody else. That does not make it an own one.
+        editor.type(new, .string("Mine")); home.change(new, .string("Theirs")); editor.commit(new); await editor.finish()
+        editor.remove(id); await editor.finish(); editor.undoRemove(); await editor.finish()
+        XCTAssertEqual(text(home.record, id), "Theirs"); XCTAssertEqual(text(editor.shown, id), "Mine"); XCTAssertEqual(editor.problem(new), .changed)
+        editor.saveMine(new); await editor.finish(); XCTAssertEqual(text(home.record, id), "Mine")
+
+        // A move while the first save of a new stage fails.
+        let other = try XCTUnwrap(editor.add())
+        home.answers = [.refused]; home.onSave = { editor.move(other, to: 1) }
+        editor.type(.name(other), .string("Early")); editor.commit(.name(other)); await editor.finish()
+        editor.tryAgain(.stage(other)); await editor.finish()
+        XCTAssertEqual(home.record.stages[1].name, "Early")
+
         // Text over a newer one that nobody saw: the removal must not take that one away.
         editor.type(.guidance("needs_brief"), .string("B")); editor.type(.guidance(id), .string("Go on")); home.change(new, .string("Newer"))
         editor.received(home.record); editor.remove(id); await editor.finish()
