@@ -304,17 +304,20 @@ import UserNotifications
 
     private func reportUnsentReply(_ error: String, notificationID: String) async {
         routingError = error
+        await postLocalNotification(Self.replyNotSent(notificationID: notificationID, server: selectedServer()))
+    }
+
+    static func replyNotSent(notificationID: String, server: URL?) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "Reply not sent"
         content.body = "Your reply was not sent. Open Regular Staff to reply."
         content.sound = .default
         // A tap opens the selected server's Review. Do not reuse an invalid or
         // different-server payload, and never place reply text or errors here.
-        if let selected = selectedServer() {
+        if let selected = server {
             content.userInfo = ["server_url": selected.absoluteString, "route": "/#/review"]
         }
-        let request = UNNotificationRequest(identifier: notificationID + ".reply-not-sent", content: content, trigger: nil)
-        await postLocalNotification(request)
+        return UNNotificationRequest(identifier: notificationID + ".reply-not-sent", content: content, trigger: nil)
     }
 
     func consumeOpen(for serverURL: URL) -> NotificationDestination? {
@@ -401,11 +404,18 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
             options: [.authenticationRequired], textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
         center.setNotificationCategories([UNNotificationCategory(identifier: NotificationActions.messageCategory,
             actions: [reply], intentIdentifiers: [])])
+        // iOS can prepare the process before the first unlock and launch it after.
+        OpenedApp.start.openIfReadable(unlocked: application.isProtectedDataAvailable)
         // A push-to-start can launch the app with no scene. The tokens must reach the server then too.
-        NotificationController.shared.refreshInventory = { ReviewLiveActivityController.shared.refreshInventory(minimumGeneration: $0) }
-        ReviewLiveActivityController.shared.watch { NotificationController.shared.liveActivityTokensChanged($0) }
-        Task { await NotificationController.shared.resumeWithoutScene() }
+        OpenedApp.start.whenOpen { _ in
+            NotificationController.shared.refreshInventory = { ReviewLiveActivityController.shared.refreshInventory(minimumGeneration: $0) }
+            ReviewLiveActivityController.shared.watch { NotificationController.shared.liveActivityTokensChanged($0) }
+            Task { await NotificationController.shared.resumeWithoutScene() }
+        }
         return true
+    }
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        OpenedApp.start.openIfReadable(unlocked: true)
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         NotificationController.shared.receivedDeviceToken(deviceToken)
@@ -429,8 +439,17 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         let reply = text == nil ? nil : NotificationRouting.reply(userInfo)
         let notificationID = response.notification.request.identifier
         Task { @MainActor in
-            if isDefaultTap { NotificationController.shared.receivedTap(open, notificationID: notificationID) }
-            if let text { await NotificationController.shared.receivedReply(reply, text: text, notificationID: notificationID) }
+            let start = OpenedApp.start
+            start.openIfReadable(unlocked: UIApplication.shared.isProtectedDataAvailable)
+            if isDefaultTap { start.whenOpen { _ in NotificationController.shared.receivedTap(open, notificationID: notificationID) } }
+            if let text {
+                if start.opened != nil {
+                    await NotificationController.shared.receivedReply(reply, text: text, notificationID: notificationID)
+                } else {
+                    // Before the first unlock the outbox cannot save the reply, so the person hears it.
+                    try? await UNUserNotificationCenter.current().add(NotificationController.replyNotSent(notificationID: notificationID, server: nil))
+                }
+            }
             completionHandler()
         }
     }
