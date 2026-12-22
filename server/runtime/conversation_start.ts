@@ -375,7 +375,7 @@ export async function start_ticket_conversation(
     linked = database.write((tx) => {
       ensure_started_conversation_record(tx, resolve_conversation_start_request(request), {
         created_at: options.now,
-        machine_id: request.machine_id,
+        machine_id: values.machine_id,
       });
       const actual = tx.get<{ model: string | null; reasoning_effort: string | null }>(
         'SELECT model,reasoning_effort FROM conversations WHERE conversation_id=?',

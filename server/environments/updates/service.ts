@@ -8,7 +8,8 @@ import { next_recovery_action } from './logic/recovery.ts';
 import { read_recovery_facts } from './recovery.ts';
 import { request_control } from '../../lifecycle/control.ts';
 import { assert_installer_path } from './installer/configuration.ts';
-import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
+import { home_machine_id } from '../../machines/home.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -433,7 +434,7 @@ export class UpdateService {
     // Until the server and its machine run separately, a server restart stops home work.
     const machine_ids = [
       ...new Set([
-        HOME_MACHINE_ID,
+        this.options.runtime.database.read(home_machine_id),
         ...machines.filter((machine) => machine.changed).map((machine) => machine.machine_id),
       ]),
     ];

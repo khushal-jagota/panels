@@ -729,9 +729,10 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
       tickets[3]!.id,
     ]);
   });
-  Object.assign(system, {
-    start_admission: new AutomaticStartAdmission({ limit: 2, clock: () => 0 }),
-  });
+  const start_admission = new AutomaticStartAdmission({ limit: 2, clock: () => 0 });
+  // The other machine is away, so its Ticket waits.
+  start_admission.configure_destinations((destination) => destination === HOME_MACHINE_ID);
+  Object.assign(system, { start_admission });
   vi.spyOn(readiness, 'is_ready_for_worker_step').mockReturnValue(true);
   const gate = new Deferred<void>();
   const running = vi.spyOn(system, 'is_running').mockImplementation(async () => {

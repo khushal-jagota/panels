@@ -17,7 +17,7 @@ export function serverMovePhaseText(move: ServerMoveView): string {
     case "copying": return "Copying the server's state";
     case "paused": return "Paused: checking the new server";
     case "committing": return "Switching";
-    case "moved": return `Moved to ${move.server_url}`;
+    case "moved": return `Moved to ${move.server_url}${move.note ? `. ${move.note}` : ""}`;
     case "failed": return `The move failed: ${move.failure ?? "no reason was given."}`;
   }
 }

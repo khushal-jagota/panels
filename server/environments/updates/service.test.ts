@@ -61,7 +61,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     now: () => now,
     attempts,
     runtime: {
-      database: {} as Database,
+      database: { read: () => HOME_MACHINE_ID } as unknown as Database,
       conversation: () =>
         ({
           write_admission: admission,
