@@ -21,6 +21,7 @@ import { list_manager_summaries, list_managers } from '../managers/views.ts';
 import { parse_manager } from '../tickets/logic/principals.ts';
 import { unfinished_work } from '../work_moves/data.ts';
 import { supervisor_agent_key } from '../managers/supervisors.ts';
+import { activity_roles } from '../measure_sources/activity_sql.ts';
 import { read_work_activity } from '../measure_sources/work_activity.ts';
 import { sender_label } from '../message_delivery/service.ts';
 import { waiting_recipients } from '../needs/data.ts';
@@ -206,6 +207,13 @@ test('The Boss and a Manager are found from their own chats, and each sender has
         destination: { kind: owner.kind, id: owner.id },
       });
     }
+    // The Boss counts as one agent, also when an earlier chat still names it only by its role.
+    expect(
+      sql.all(
+        `WITH ${activity_roles('all')} SELECT agent FROM tracked WHERE worker IS NULL ORDER BY agent`,
+        [20],
+      ),
+    ).toEqual([{ agent: 'chief' }, { agent: `manager:${manager.id}` }]);
     const [day] = read_work_activity(sql, { start: 0, end: 86400, now: 20 }).days;
     expect(day!.projects).toMatchObject([
       { agent_runs: 0 },
