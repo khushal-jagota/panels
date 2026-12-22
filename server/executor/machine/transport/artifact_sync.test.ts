@@ -476,16 +476,20 @@ test('an item is queued while an upload still runs, and a failed or refused file
   await vi.waitFor(() =>
     expect(f.warnings.some((line) => line.includes('home is full'))).toBe(true),
   );
+  const third = Promise.withResolvers<void>();
+  uploading = false;
   f.transfer.upload_ticket_file = async (_manifest, _source, _signal, moved) => {
     moved?.();
-    throw new Error('home is full');
+    uploading = true;
+    await third.promise;
   };
-  const always_fails = f.sync.send_before_move('ticket');
-  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+  const fails_twice = f.sync.send_before_move('ticket');
+  await vi.waitFor(() => expect(uploading).toBe(true));
   await vi.advanceTimersByTimeAsync(30_000);
-  const answer = await always_fails;
+  const answer = await fails_twice;
   expect(answer.problem).toMatch(/could not send "artifacts\/late\.txt".*home is full/);
   expect(answer.sending).toBeUndefined();
+  third.reject(new Error('home is full'));
   f.transfer.upload_ticket_file = scripted;
   // Nothing moves the timers now, so only the new request can end the pause.
   await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
