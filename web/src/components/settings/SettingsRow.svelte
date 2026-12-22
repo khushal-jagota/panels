@@ -70,7 +70,7 @@
   .settings-row { position:relative; display:flex; align-items:center; gap:var(--space-4); min-height:54px; padding:var(--space-3) var(--page-card-pad); color:inherit; text-decoration:none; }
   /* The whole width of the card takes the hover color, and the focus ring stays inside it. */
   .settings-row--link, .settings-row-open { --focus-offset:calc(-1 * var(--focus-width)); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease); }
-  .settings-row--link:hover, .settings-row-open:hover { background:var(--wash-context); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .settings-row--link:hover, .settings-row-open:hover { background:var(--wash-context); } }
   .settings-row--link:focus-visible, .settings-row-open:focus-visible { border-radius:var(--page-card-radius); }
   .settings-row-open { position:absolute; inset:0; }
   .settings-row--open > :not(.settings-row-open, .settings-row-actions, .settings-row-control) { position:relative; pointer-events:none; }

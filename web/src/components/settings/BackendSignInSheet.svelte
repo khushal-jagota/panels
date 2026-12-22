@@ -148,7 +148,7 @@
     <ul class="machines">
       {#each choices as choice (choice.machineId)}
         <li>
-          <label class:away={!choice.available}>
+          <label class="sign-in-machine" class:dim={!choice.available}>
             <input type="checkbox" bind:checked={ticked[choice.machineId]} disabled={!choice.available}
               data-backend-sign-in-machine={choice.machineId} />
             <span>{choice.name}</span>
@@ -191,8 +191,8 @@
   .machines, .steps { list-style:none; margin:0; padding:0; display:grid; }
   .machines { margin:0 -10px; }
   .machines label { display:flex; align-items:center; gap:var(--space-3); min-height:36px; padding:var(--space-1) 10px; border-radius:var(--radius-md); font-size:var(--type-body); cursor:pointer; }
-  .machines label:not(.away):hover { background:var(--state-step); }
-  .machines label.away { color:var(--tone-faint); cursor:default; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .machines label:not(.dim):hover { background:var(--state-step); } }
+  .machines label.dim { color:var(--tone-faint); cursor:default; }
   .machines small { margin-left:auto; font-size:var(--type-small); color:var(--tone-tertiary); }
   .machines input { appearance:none; flex:none; width:16px; height:16px; margin:0; border:1.5px solid var(--tone-tertiary); border-radius:var(--radius-sm); cursor:inherit; }
   .machines input:checked { border-color:transparent; background:var(--button-primary-fill); }

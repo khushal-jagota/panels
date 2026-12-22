@@ -27,9 +27,9 @@
   /* Machines: one row per machine with its mark, name and status, one "…" menu for what can be
      done with it, an inline edit form, and the Add a machine sheet that makes a join command. */
   const machines = createQuery(() => queries.machines());
-  const remoteMachines = $derived(machines.data?.machines.filter(machine => !machine.is_home) ?? []);
-  const healthQueries = createQueries(() => ({queries: remoteMachines.map(machine => queries.executorHealth(machine.machine_id))}));
-  const executorHealth = $derived(new Map(remoteMachines.map((machine, index) => [machine.machine_id, healthQueries[index]?.data])));
+  const knownMachines = $derived(machines.data?.machines ?? []);
+  const healthQueries = createQueries(() => ({queries: knownMachines.map(machine => queries.executorHealth(machine.machine_id))}));
+  const executorHealth = $derived(new Map(knownMachines.map((machine, index) => [machine.machine_id, healthQueries[index]?.data])));
   // The latest move of the server, shown on its target machine's row.
   const serverMove = createQuery(() => queries.serverMove());
   const workMoves = createQuery(() => queries.workMoves());
@@ -135,7 +135,7 @@
         {@const status = machineStatus(machine)}
         {@const health = executorHealth.get(machine.machine_id)}
         {@const editingThis = editing === machine.machine_id}
-        {@const presence = health?.presence === "refused" ? null : machinePresenceLabel(health, undefined, undefined, machine.name)}
+        {@const presence = machine.is_home || health?.presence === "refused" ? null : machinePresenceLabel(health, undefined, undefined, machine.name)}
         <SettingsRow label={machine.name} tag={machine.is_home ? "Home" : undefined} rowId={`machines:${machine.machine_id}`}>
           {#snippet lead()}
             <span class="machine-mark" data-machine-color={editingThis ? color : machine.color} data-machine-id={machine.machine_id}><MachineSymbol icon={editingThis ? icon : machine.icon} /></span>
@@ -178,7 +178,7 @@
                 <div class="machine-move" class:machine-move--failed={move.phase === "failed"} role="status"
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
               {/if}
-              {#if !machine.is_home}<MachineStatus machineId={machine.machine_id} {health} problemsOnly />{/if}
+              {#if !machine.is_home || health?.cleanup_uncertainties?.length}<MachineStatus machineId={machine.machine_id} {health} problemsOnly />{/if}
             {/if}
           {/snippet}
         </SettingsRow>
@@ -233,7 +233,7 @@
   .machine-add { gap:var(--space-4); }
   .machine-swatches { display:flex; flex-wrap:wrap; gap:var(--space-1); margin-left:-7px; }
   .machine-swatches button { display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
-  .machine-swatches button:hover:not(:disabled) { background:var(--state-step); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .machine-swatches button:hover:not(:disabled) { background:var(--state-step); } }
   .machine-swatches button:disabled { cursor:default; }
   .machine-swatches span { width:16px; height:16px; border-radius:50%; background:var(--machine-color); transition:box-shadow var(--motion-fast) var(--motion-ease); }
   .machine-swatches [aria-checked="true"] span { box-shadow:0 0 0 2px var(--surface-1), 0 0 0 3.5px var(--tone-secondary); }

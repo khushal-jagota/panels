@@ -36,7 +36,7 @@
   .settings-sections-item { position:relative; display:flex; align-items:center; gap:10px; height:30px; padding:0 9px; border-radius:var(--radius-md); color:var(--tone-secondary); font-size:var(--type-row); text-decoration:none; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); --focus-offset:calc(-1 * var(--focus-width)); }
   .settings-sections-item :global(svg) { flex:none; width:16px; height:16px; color:var(--tone-tertiary); transition:color var(--motion-fast) var(--motion-ease); }
   .settings-iphone-link { width:100%; border:0; background:none; font-family:inherit; text-align:left; cursor:pointer; }
-  .settings-sections-item:hover { background:var(--wash-hover); color:var(--tone-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .settings-sections-item:hover { background:var(--wash-hover); color:var(--tone-strong); } }
   .settings-sections-item[aria-current="page"] { background:var(--wash-selected); color:var(--tone-strong); }
   .settings-sections-item:is(:hover, [aria-current="page"]) :global(svg) { color:currentColor; }
   .settings-sections-item .settings-sections-end { width:12px; height:12px; margin-left:auto; color:var(--tone-faint); }
@@ -48,7 +48,7 @@
   .settings-sections--page .settings-sections-item { gap:var(--space-3); min-height:54px; padding:0 var(--page-card-pad); border-radius:0; color:var(--tone-primary); font-size:var(--type-body); }
   .settings-sections--page .settings-sections-item > :global(svg:first-child) { width:18px; height:18px; margin:0 3px; }
   .settings-sections--page .settings-sections-item + .settings-sections-item::before { content:""; position:absolute; top:0; left:calc(var(--page-card-pad) + 24px + var(--space-3)); right:var(--page-card-pad); border-top:var(--border-hairline) solid var(--border-color); }
-  .settings-sections--page .settings-sections-item:hover { background:var(--wash-context); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .settings-sections--page .settings-sections-item:hover { background:var(--wash-context); } }
   .settings-sections--page .settings-sections-end { width:14px; height:14px; }
   @media (prefers-reduced-motion: reduce) { .settings-sections-item, .settings-sections-item :global(svg) { transition:none; } }
 </style>

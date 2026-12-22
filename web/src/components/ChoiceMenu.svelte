@@ -73,7 +73,8 @@
   .choice :global(svg) { flex:none; }
   .choice-menu { min-width:200px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-1); overflow:auto; border:0; border-radius:var(--radius-lg); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .choice-item { display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-row); text-align:left; white-space:nowrap; cursor:pointer; }
-  .choice-item:is(:hover, :focus-visible) { background:var(--state-step); color:var(--tone-strong); outline:0; }
+  .choice-item:focus-visible { background:var(--state-step); color:var(--tone-strong); outline:0; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .choice-item:hover { background:var(--state-step); color:var(--tone-strong); } }
   .choice-item :global(svg) { flex:none; width:16px; height:16px; }
   .choice-item .choice-tick { width:14px; height:14px; margin-left:auto; color:var(--tone-secondary); }
   @media (pointer: coarse) { .choice-item { min-height:44px; } }
