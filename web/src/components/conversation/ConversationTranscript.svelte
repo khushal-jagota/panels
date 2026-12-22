@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** The thread: what was said, and — folded down to its size — what was done between.
-   *
-   * Focus gives both sides bubbles. In Full the agent writes directly on the page.
-   * Text still arriving is drawn at the
-   * end and disappears the moment its finished row lands.
-   */
   import type { Snippet } from "svelte";
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
@@ -52,30 +46,21 @@
     taskDetails, nested = false
   }: {
     projectedItems: readonly ThreadItem[];
-    /** The slash command a command reply answers ("/status"), when the thread holds it. */
     commandName?: string | null;
-    /** A background task with no ending that the conversation no longer runs. */
     taskGone?: boolean;
     taskDetails?: Snippet;
     nested?: boolean;
-    /** v6: whether an agent message is the turn's narration (not its final message, or any
-     *  message while the turn is live), when the caller knows its turn. Null: told by toOwner. */
     narration?: boolean | null;
     activityUncertain?: boolean;
     destinationName?: string;
     lens: ConversationLens;
-    /** Which conversation these rows belong to, so a piece naming a file it kept has
-     *  somewhere to fetch it from. */
     conversationId: string;
     models?: readonly BackendModel[];
-    /** The label this pane sends under. Messages carrying it are yours, and yours are
-     *  not labelled — you know who wrote them. Everyone else's still are. */
     ownSenderLabel?: string | null;
   } = $props();
 
   function runValuesLine(model: string | null, reasoningEffort: string | null): string {
     const parts = [modelDisplayName(models, model) ?? "the backend's own model"];
-    // The effort is said as the composer says it: "High".
     if (reasoningEffort) parts.push(reasoningEffort.charAt(0).toUpperCase() + reasoningEffort.slice(1));
     return `Model changed to ${parts.join(" · ")}`;
   }
@@ -87,7 +72,6 @@
     if (openItems.has(key)) openItems.delete(key);
     else openItems.add(key);
   }
-  /** How a background task ended, when that is not the ordinary end. */
   function taskEnding(taskStatus: string | null): string | null {
     if (taskStatus === "timed_out") return "Timed out";
     return taskStatus === "failed" ? "Failed" : taskStatus === "killed" || taskStatus === "stopped" ? "Stopped" : null;
@@ -109,7 +93,6 @@
     {:else if item.row.kind === "agent_turn_started"}
       <SystemLine mark="dot" data-conversation-row="agent_turn_started">{item.row.reason}</SystemLine>
     {:else if item.row.kind === "background_task_started" || item.row.kind === "background_task_ended"}
-      <!-- One row for the task's whole life: the ring while it runs, its icon once it ends. -->
       {@const subagent = item.row.kind === "background_task_started" && item.row.launchesSubagent}
       {@const taskStatus = item.row.taskStatus}
       <ConversationItem icon={subagent ? "agent" : "background"} status={taskStatus === null && !taskGone ? "running" : "done"} turning={!activityUncertain}
@@ -119,11 +102,7 @@
     {:else if item.row.kind === "message_to_agent"}
       <MessageSentItem {lens} row={item.row} {conversationId}/>
     {:else if item.row.kind === "agent_message"}
-      <!-- A message written to the person is never narration, whenever in its turn it came. -->
       {@const isNarration = lens === "full" && !item.row.toOwner && (narration ?? true)}
-      <!-- In Full the agent's own narration sits beside what it said to the person. The
-           narration steps back a tone and a size, so a message to the person reads as the
-           turn's voice by tone and weight alone, with no rule or label beside it. -->
       <article class="chat-a" class:chat-a--narration={isNarration} data-conversation-row="agent_message" data-conversation-to-owner={item.row.toOwner ? "" : undefined} data-conversation-source-key={item.row.key}>
         <MessagePieces presentationRowKey={item.key} content={item.row.content} {conversationId} />
         <MessageActions content={item.row.content} createdAt={item.row.createdAt} />
@@ -135,8 +114,6 @@
     {:else if item.row.kind === 'credential_request'}
       <ConversationCredentialRequestCard request={item.row.request} />
     {:else if item.row.kind === "permission_ask" || item.row.kind === "user_input"}
-      <!-- Waiting, the card above the composer asks it and this row says so; answered or
-           over, this row is its record. -->
       <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
     {:else if item.row.kind === "model_changed"}
       <SystemLine mark="model" role="separator" data-conversation-row="model_changed">{runValuesLine(item.row.model, item.row.reasoningEffort)}</SystemLine>

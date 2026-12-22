@@ -25,8 +25,8 @@
 
 <div class="managed-html-document" data-file-ready={page ? "" : undefined}>
   {#if active}
-    <!-- Refresh draws a new frame at the artifact's own address. A reload of the frame
-         would reload whatever page the artifact moved to, such as a linked image. -->
+    <!-- A reload of the frame would reload whatever page the artifact moved to, such as a
+         linked image. -->
     {#key load}
       <iframe use:artifactFrame class="file-preview-document-frame"
         data-file-preview-html class:unavailable={page !== null && page.state !== "ready"} src={href} title={label}></iframe>

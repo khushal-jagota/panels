@@ -51,24 +51,16 @@
   }: {
     identity: NavigationReviewProposalItem;
     embedded?: boolean;
-    /** Show only the note and the decisions, for the artifact view's composer slot. */
     composerOnly?: boolean;
-    /** The Ticket whose proposal this is. */
     ticketId: string;
-    /** The Ticket field the proposal is filed against. */
     field: string;
-    /** The queue's own title for the Ticket, shown only when the detail cannot be
-     *  fetched. A caller without one omits it. */
     title?: string | null;
-    /** Given, the card carries its own Skip control. */
     onSkip?: () => void;
     /** The decision has left the queue: approved, sent back, or found already
      *  gone. Fires at most once per proposal. `waits`: the decision is saved here
      *  and the server does not have it yet. */
     onResolved?: (waits: boolean) => void;
-    /** Rendered under the card, only once the ask itself is on screen. */
     footer?: Snippet;
-    /** The queue's own Skip / Open ticket, placed in the decision card's action row. */
     decisionActions?: Snippet;
   } = $props();
 
@@ -87,9 +79,8 @@
 
   const detail = createQuery(() => queries.workspaceTicket(ticketId));
   let healthyDetail = $derived(detail.data && !isBrokenTicket(detail.data) ? detail.data : undefined);
-  // The last read that matched this proposal. A decision refreshes the Ticket, which then no
-  // longer has the proposal: the card is done, not loading, so it keeps what it showed until
-  // the queue moves on. Only a card that never matched waits behind the placeholder.
+  // A decision refreshes the Ticket, which loses the proposal; the card is then done, not
+  // loading, and keeps what it showed.
   let shownDetail = $state.raw<TicketDetail | undefined>(undefined);
   $effect(() => { if (healthyDetail && !isStale(healthyDetail)) shownDetail = healthyDetail; });
   let cardDetail = $derived(healthyDetail && !isStale(healthyDetail) ? healthyDetail : shownDetail);
@@ -117,8 +108,6 @@
 
   let waitingForDetail = $derived(!readError && !cardDetail && ((detail.isFetching && !healthyDetail) || Boolean(healthyDetail && !manifestMissingWorkerType && isStale(healthyDetail))));
 
-  /** The field to accept against, or null when this Ticket's Worker type has no
-   *  such field — the decision is then not a Ticket field at all. */
   let acceptField = $derived(lc?.fieldIds.includes(field) ? field : null);
 
   function isStale(ticketDetail: TicketDetail): boolean {
@@ -144,7 +133,6 @@
     return mutateJson(path,{...options});
   }
 
-  /** One announcement per proposal, whichever way it left the queue. */
   async function announceResolved(waits = false): Promise<void> {
     if (resolvedAnnounced) return;
     resolvedAnnounced = true;
@@ -182,7 +170,6 @@
 
 </script>
 
-<!-- The queue's own actions about this item: Open ticket and Skip (when the queue gives it). -->
 {#snippet queueActions()}
   <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open Worker</Button>
   {#if onSkip}
@@ -295,6 +282,5 @@
 {/if}
 
 <style>
-  /* An error state's actions about the queue sit at the right, like every button row. */
   .review-card-actions { display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-3); }
 </style>

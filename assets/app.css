@@ -1,14 +1,7 @@
-/* Component styling. Every color, size, duration, and font resolves through a
- * var(--token) from tokens.css — this file holds no themable literal. Permitted
- * non-token values: 0, unitless ratios, percentages/viewport units, keywords, and
- * font-weights. The whole personality is tuned from tokens.css alone. */
-
 * {
   box-sizing: border-box;
 }
 
-/* The base voice is the Body role: 14px, regular, primary tone, 1.55 leading. Everything
- * that does not name a role reads as body text. */
 /* The document is one window tall and cannot scroll: see .shell. `html` clips so that the body's
  * own overflow is not handed to the window, and the body clips anything appended after the app. */
 html {
@@ -37,7 +30,6 @@ select {
   font: inherit;
 }
 
-/* Titles lead with the one title weight; bold inside text is the same semibold, never 700. */
 h1,
 h2,
 h3,
@@ -49,11 +41,6 @@ strong {
   font-weight: var(--weight-title);
 }
 
-/* THE focus ring (Direction v2, Outcome 6): one 1.5px accent line, 2px off every focusable
- * control. The outline follows the control's radius, so the ring's radius is the control's
- * radius + 2. Width, colour and offset are enforced here so no control can draw a second
- * kind of ring; a control that delegates its ring (outline: none, with the ring drawn by
- * its container) keeps doing so, because the line's style is not forced. */
 :focus-visible {
   outline: var(--focus-width) solid var(--focus-ring);
   outline-offset: var(--focus-offset);
@@ -215,12 +202,8 @@ strong {
   }
 }
 
-/* --- Persistent rail and pane shell ------------------------------------- */
-/* No box between the window and a page's composer can scroll: the composer hangs from the page's
- * bottom edge, so any box above it that scrolled would carry it off the floor. Chrome scrolls
- * every scroll container with room when it reveals a pasted caret, `overflow: hidden` included.
- * `clip` has no scroll position. The shell, the workspace frame, its right pane, a loading frame
- * that holds a page, and the page itself all clip. Only the page's own document scrolls. */
+/* Chrome scrolls any scroll container with room when it reveals a pasted caret, overflow: hidden
+ * included, so use clip. */
 .shell { position:relative; height:100dvh; min-height:0; display:flex; flex-direction:column; overflow:clip; }
 .shell-content { flex:1; min-width:0; min-height:0; padding:0; }
 .sheet-item svg { width:18px; height:18px; flex:none; }
@@ -288,7 +271,6 @@ strong {
   .rail-foot { display:none; }
   .compact-bar { position:relative; display:block; flex:none; z-index:12; background:var(--surface-2); border-top:var(--border-hairline) solid var(--border-color); padding-bottom:env(safe-area-inset-bottom); }
   .compact-bar-row { display:flex; align-items:stretch; }
-  /* It stands on the page: it hides the page's own bottom hairline, which the bar's top edge repeats. */
   .compact-status { position:relative; z-index:1; display:block; flex:none; margin-top:-1px; padding:0 var(--stage-gap); background:var(--surface-1); }
   .bar-item { position:relative; flex:1; display:flex; align-items:center; justify-content:center; gap:var(--space-2); min-height:var(--shell-nav-height); padding:var(--space-3) var(--space-2); border:0; background:transparent; color:var(--text-faintest); font:inherit; font-size:var(--type-sm); cursor:pointer; text-decoration:none; }
   .bar-item[aria-current="page"] { color:var(--text-strong); font-weight:var(--weight-title); }
@@ -313,8 +295,6 @@ strong {
 
 
 
-/* --- Chief conversation ----------------------------------------------- */
-
 .chief-conversation-resource {
   align-self: flex-start;
 }
@@ -322,8 +302,6 @@ strong {
 .chief-conversation-resource .button {
   margin-top: var(--space-3);
 }
-
-/* --- Entrance ------------------------------------------------------------ */
 
 .screen-enter {
   animation: screen-enter var(--motion-slow) var(--motion-ease);
@@ -339,8 +317,6 @@ strong {
     transform: none;
   }
 }
-
-/* --- Markdown ------------------------------------------------------------ */
 
 /* Markdown is rendered in tickets, previews, and conversation turns. Keep the
  * rendered surface itself shrinkable so an intrinsically wide child can never
@@ -360,8 +336,6 @@ strong {
   margin-bottom: 0;
 }
 
-/* Headings inside a document use two roles only: the Section head for h1-h3, and Small
- * (tertiary) for the label-like h4-h6. Hierarchy is tone and space, not a ladder of sizes. */
 .markdown h1,
 .markdown h2,
 .markdown h3,
@@ -383,8 +357,6 @@ strong {
   color: var(--tone-tertiary);
 }
 
-/* Inline code: Small mono on a 7% lift, radius 4, 1px 2px, on the text's own baseline and in
- * the text's own tone. */
 .markdown code {
   font-family: var(--font-mono);
   font-size: var(--type-code);
@@ -450,12 +422,8 @@ strong {
   margin: var(--space-4) 0;
 }
 
-/* Every Markdown table, in every place Panels shows one. The table is its own sideways scroll
- * box: when its columns need more width than the space has, the table scrolls and the page
- * does not. Inside it, no word ever breaks between letters, so a column is at least as wide as
- * its longest word, and long text wraps between words. `.markdown` breaks long words anywhere
- * for prose; a table cell must not inherit that, or the browser squeezes short columns down to
- * one letter. */
+/* Table cells must not inherit .markdown's break-anywhere wrapping, or the browser squeezes short
+ * columns down to one letter. */
 .markdown table {
   display: block;
   max-width: 100%;
@@ -483,8 +451,6 @@ strong {
   vertical-align: top;
 }
 
-/* Table heads, as staging: bold in the strong tone over a recessed band, at the table's
- * own size. */
 .markdown th {
   color: var(--tone-strong);
   font-weight: var(--weight-title);
@@ -502,8 +468,6 @@ strong {
   vertical-align: middle;
 }
 
-/* A link in text is pink with a soft pink underline; on hover it becomes a cobalt block with
- * white words (DESIGN.md, "Character in the frame"). The needs-you accent stays out of links. */
 .markdown a:not(.pv-act) {
   color: var(--link-ink);
   text-decoration: underline;
@@ -538,8 +502,6 @@ strong {
   max-width: 100%;
 }
 
-/* A download, a link, or a target that turned out not to exist is a line of text,
-   so it stays in the line of text it was written in. */
 .file-preview--inline,
 .file-preview-slot:has(> .file-preview--inline) {
   display: inline;
@@ -584,7 +546,6 @@ strong {
   border-radius: var(--radius-md);
 }
 
-/* Embedded, an HTML or Markdown artifact is a link in the sentence that names it. */
 .file-preview-artifact-link,
 .markdown a.file-preview-artifact-link {
   color: var(--link-artifact);
@@ -596,7 +557,6 @@ strong {
   overflow-wrap: anywhere;
 }
 .file-preview-artifact-link:hover { text-decoration-color: var(--link-artifact); }
-/* In text, an artifact's link is an ordinary link: pink, and the cobalt block on hover. */
 .markdown a.file-preview-artifact-link { color: var(--link-ink); text-decoration-color: var(--link-underline); }
 .markdown a.file-preview-artifact-link:hover { color: var(--link-hover-ink); text-decoration-color: transparent; }
 .file-preview-artifact-link:focus { outline: 0; }
@@ -606,8 +566,6 @@ strong {
   border-radius: var(--radius-sm);
 }
 
-/* Embedded pictures and videos keep their own shape inside one box, never upscaled,
-   and open the expanded view. */
 .file-preview-media {
   position: relative;
   display: block;
@@ -714,7 +672,6 @@ strong {
   max-height: none;
   object-fit: scale-down;
 }
-/* The media draws over this browser's own copy of what it sent, which fills the same box. */
 .file-preview-media > .file-preview-backdrop {
   position: absolute;
   inset: 0;
@@ -729,7 +686,6 @@ strong {
 .file-preview-media > [data-media-reveal]:not([data-media-loaded]) { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .file-preview-media > [data-media-reveal] { transition: none; } }
 
-/* Two or more together: an even grid of square, cropped cells. */
 .file-preview-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -767,8 +723,6 @@ strong {
   overflow: hidden;
 }
 
-/* The header curves over the top of the document and stays put; the document
-   itself scrolls underneath it. */
 .file-preview-document-header {
   padding: var(--space-2) var(--space-3);
   background: var(--surface-2);
@@ -776,9 +730,6 @@ strong {
   border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 
-/* The same surface as the header above it: the two are one shape with a rule across it,
-   rather than a tinted bar sitting on top of the page. The document lines up under the
-   name it was opened by, so the padding matches the header's. */
 .file-preview-document-body {
   min-width: 0;
   max-width: 100%;
@@ -819,7 +770,6 @@ strong {
   overflow-y: auto;
 }
 
-/* Embedded file previews follow the card and media design. Full documents retain their own presentation. */
 .pv-act { position:relative; z-index:1; flex:none; display:inline-flex; align-items:center; height:var(--button-height); color:var(--tone-secondary); font-size:var(--type-button); font-weight:var(--weight-button); white-space:nowrap; text-decoration:none; padding:0 var(--button-pad-x); border-radius:var(--button-radius); }
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .pv-act:hover { background:var(--button-ghost-fill-hover); color:var(--tone-strong); } }
 .pv-act:focus-visible, .file-preview-play:focus-visible, .file-preview-seek:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(var(--space-1) / 2); }
@@ -838,16 +788,6 @@ strong {
   .file-preview-transport { flex-wrap:wrap; }
 }
 
-/* --- Buttons (shared style class, not a component) ----------------------- */
-
-/* THE BUTTON (Direction v2, Outcome 5): one component (Button.svelte), one class, four
- * variants. 28px tall, radius 8, padding 0 12, label 13.5/450. A hover adds one step.
- *   primary   — inverse: an 88% white fill with dark ink.
- *   secondary — a 13% white fill, no border, a secondary-tone label.
- *   outline   — a page header's own actions: no fill, a 1px edge at 10% white, a
- *               secondary-tone label (so a card's decision leads); a hover adds a 4% fill.
- *   ghost     — no fill and a secondary-tone label until hovered (6% fill).
- * The older variant names map onto these: quiet = secondary, pill = ghost. */
 .button {
   display: inline-flex;
   align-items: center;
@@ -927,9 +867,6 @@ strong {
   background: var(--button-secondary-fill);
 }
 
-/* THE SEGMENTED CONTROL (Direction v2, Outcome 5): one component (SegmentedControl.svelte),
- * one class. No track: each segment is a 28px, radius-8 button in the secondary tone; the
- * selected segment carries the 12% selected fill and the strong tone; a hover adds one step. */
 .segmented {
   display: inline-flex;
   align-items: center;
@@ -971,9 +908,6 @@ strong {
   color: var(--tone-strong);
 }
 
-/* --- Chips --------------------------------------------------------------- */
-
-/* A chip is Small text on the code lift: a label, never a control. */
 .chip {
   display: inline-flex;
   align-items: center;
@@ -998,12 +932,6 @@ strong {
 }
 
 
-/* --- List row ------------------------------------------------------------ */
-
-/* THE LIST ROW — one row primitive (title left, metadata right, hover) for every
- * hand-rolled row: Worker tickets, backlog items, board cards. Base is a
- * flex baseline row with a flex-1 title and one title-color-on-hover rule; per-screen
- * variants (--ticket, --backlog, --board) set their own spacing/seams/tokens. */
 .list-row {
   display: flex;
   align-items: baseline;
@@ -1020,8 +948,6 @@ strong {
   transition: color var(--motion-fast) var(--motion-ease);
 }
 
-/* One hover affordance for every interactive row (static div rows get none). The
- * element qualifier keeps these winning over per-screen resting colors. */
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
   a.list-row:hover,
   button.list-row:hover {
@@ -1034,8 +960,6 @@ button.list-row:hover .list-row-title {
   color: var(--text-strong);
 }
 
-/* THE SECTION HEADING — one "Label · count" group whisper. Layout only here; each
- * screen scopes its own typography. */
 .section-heading {
   display: flex;
   align-items: center;
@@ -1046,7 +970,6 @@ button.list-row:hover .list-row-title {
   color: var(--text-faintest);
 }
 
-/* THE SCREEN HEADER — a doc-screen title row + optional meta pill. */
 .screen-header-row {
   display: flex;
   align-items: flex-start;
@@ -1063,10 +986,6 @@ button.list-row:hover .list-row-title {
   gap: var(--space-1);
 }
 
-/* --- Error line ---------------------------------------------------------- */
-
-/* An error is one sentence in its own quiet tint. The code is for tests and logs, not for
- * the person reading. */
 .error-line {
   display: flex;
   align-items: baseline;
@@ -1077,7 +996,6 @@ button.list-row:hover .list-row-title {
   background: var(--error-surface);
 }
 
-/* A small error-coloured dot leads the sentence, so it reads as a status, not a card. */
 .error-line::before {
   content: "";
   flex: none;
@@ -1092,9 +1010,6 @@ button.list-row:hover .list-row-title {
   color: var(--tone-primary);
 }
 
-/* --- Quiet line (empty states, placeholders, unknown route) -------------- */
-
-/* A quiet line for empty/loading states. */
 .quiet-line {
   color: var(--tone-secondary);
   font-family: var(--font-ui);
@@ -1102,14 +1017,10 @@ button.list-row:hover .list-row-title {
   font-weight: var(--weight-body);
 }
 
-/* --- Proposal / scope / review (T15) ------------------------------------- */
-
 select {
   font: inherit;
 }
 
-/* The ceiling reads as one quiet pill after the leash word — the same boxed
- * vocabulary as the ticket header's leash (mockup: .scope .sel). */
 .scope-picker {
   min-width: 0;
   max-width: 100%;
@@ -1161,8 +1072,6 @@ select {
   color: var(--text-muted);
 }
 
-/* The chamber: one centered ~680px column, the single decision at a time. It
- * fills the viewport as a flex column so the key hints anchor to the bottom. */
 .review-screen {
   flex: 1;
   display: flex;
@@ -1183,14 +1092,12 @@ select {
   margin-right: calc(var(--space-3) * -1);
 }
 
-/* Inside the decision card the line joins the card's own action row. */
 .review-ticket-decision-line--inline {
   padding: 0;
   margin-right: 0;
   gap: var(--space-2);
 }
 
-/* The keyboard hint, centered and faint, at the foot of the chamber. */
 .review-keys {
   margin-top: auto;
   padding-top: var(--space-5);
@@ -1199,8 +1106,6 @@ select {
   color: var(--text-faintest);
 }
 
-/* The chamber fills the viewport so the key hints anchor to the bottom edge
- * (mockup: .keys { margin-top: auto }). */
 .review-keys kbd {
   display: inline-block;
   min-width: 20px;
@@ -1208,7 +1113,6 @@ select {
   font-size: var(--type-xs);
   line-height: 18px;
   color: var(--text-muted);
-  /* A key cap is a fill alone (no edge), one clear step over the page. */
   background: var(--wash-selected);
   border: var(--border-hairline) solid transparent;
   border-radius: var(--radius-sm);
@@ -1217,7 +1121,6 @@ select {
   text-align: center;
 }
 
-/* Display title, brand-accent hover, still the ticket link. */
 .review-ticket-title {
   font-family: var(--font-ui);
   font-size: var(--type-display);
@@ -1266,8 +1169,6 @@ select {
   margin-bottom: 0;
 }
 
-/* On the review screen the Notes row is a quiet uppercase label, not a prose
- * heading — the ask below is the one thing on screen. */
 [data-screen="review"] .disclosure--support > .disclosure-summary {
   font-family: var(--font-mono);
   font-size: var(--type-xs);
@@ -1282,8 +1183,6 @@ select {
   display: flex;
   flex-direction: column;
 }
-
-/* --- Workspace screen (backed by board data) ----------------------------- */
 
 .board-screen {
   height: 100%;
@@ -1307,10 +1206,6 @@ select {
   min-height: 0;
 }
 
-/* The rail's structure: the section padding sets the outer frame; every row-like
- * element inside (chief button, group headings, ticket rows) carries the
- * same --board-workspace-rail-pad-x inner inset, so all rail text shares one left
- * edge. Vertical rhythm follows the mockup's roster: rows touch, groups separate. */
 .board-workspace-left {
   background: var(--surface-rail);
   min-width: 0;
@@ -1414,9 +1309,6 @@ select {
   font-size: var(--type-sm);
 }
 
-/* THE VIEW SELECTOR — the one new control. The app has no underline pattern, so it
- * borrows .nav-link's size and colour ladder and marks the selected view with a rule
- * in --text-strong. Not the accent: the accent means "needs the human". */
 .board-workspace-views {
   display: flex;
   gap: var(--space-5);
@@ -1456,8 +1348,6 @@ select {
   background: var(--text-strong);
 }
 
-/* THE STATUS BUCKET — one box per status group. The count is what a shut group says;
- * the chevron appears on hover, so a resting rail carries no affordance clutter. */
 .disclosure--workspace-bucket {
   min-width: 0;
   padding: var(--space-4);
@@ -1533,7 +1423,6 @@ select {
   color: var(--text-strong);
 }
 
-/* A blocked Ticket is the one group that reads as a fault. */
 .disclosure--workspace-bucket[data-bucket-key="errored"] .board-workspace-bucket-label {
   color: var(--accent-error);
 }
@@ -1544,19 +1433,12 @@ select {
   min-width: 0;
 }
 
-/* A box inside a box reads as noise, so a bucket nested in a Manager drops the box
- * and steps its label under the Item title. Everything else about it is the bucket. */
 .disclosure--workspace-bucket--nested {
   padding: 0;
   border: 0;
   border-radius: 0;
 }
 
-/* A nested bucket has no box to separate it from the next one, so this margin is the
- * only thing that says "different group". It stays the largest gap in the Item — bigger
- * than row-to-row, and much bigger than a header to its own rows — but the Item's own
- * box already separates the Item from everything else, so it does not need to be as
- * large as it was. */
 .disclosure--workspace-bucket--nested + .disclosure--workspace-bucket--nested {
   margin-top: var(--space-4);
 }
@@ -1569,8 +1451,6 @@ select {
   font-size: var(--type-sm);
 }
 
-/* THE MANAGER — the bucket's box, reused. It is not a Disclosure: selection opens
- * it, not a chevron. */
 .board-workspace-item {
   min-width: 0;
   padding: var(--space-4);
@@ -1578,8 +1458,6 @@ select {
   border: var(--border-hairline) solid var(--border-color);
   border-radius: var(--radius-md);
   background: transparent;
-  /* Hover moves the background and nothing else. The hairline is the box's own edge,
-   * not a state, so it never changes — not on hover and not on selection. */
   transition: background var(--motion-fast) var(--motion-ease);
 }
 
@@ -1632,24 +1510,15 @@ select {
   color: var(--text-strong);
 }
 
-/* Rested: every Ticket on this Item is done and quiet. Same box, only the title dims. */
 .board-workspace-item-title--rested {
   color: var(--text-faint);
   font-weight: var(--weight-small);
 }
 
-/* The Item title owns every group under it, not just the first, so it must not bind to
- * the first one. The bordered box is what holds the Item together and does that job, so
- * the title does not need extra air of its own: this comes down one step, and the two
- * gaps inside an Item come to one value. It stays one step larger than the between-group
- * margin, because the between-group gap also carries the last row's bottom padding and
- * this one does not. */
 .board-workspace-item-groups {
   margin-top: var(--space-5);
 }
 
-/* One ticket row grammar — title, condition mark — shared by the
- * workspace rail and the Manager detail sections (WorkerRow.svelte). */
 .ticket-row {
   width: 100%;
   display: flex;
@@ -1660,9 +1529,6 @@ select {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  /* The row's background reaches one step past its title on the left and the row pulls
-   * back by the same step, so a hovered or selected row is a shape around the title
-   * rather than a stripe starting at it, and the title sits where it always did. */
   padding: var(--space-2) 0 var(--space-2) var(--space-2);
   margin-left: calc(var(--space-2) * -1);
   text-align: left;
@@ -1679,8 +1545,6 @@ select {
 }
 
 
-/* Needs-you rows — an ask is waiting — read one text-step stronger at rest, keyed
- * off the existing status attribute (no new props). */
 .ticket-row[data-ticket-status="awaiting_approval"] {
   color: var(--text-default);
 }
@@ -1689,13 +1553,6 @@ select {
   color: var(--text-faintest);
 }
 
-/* Selection is a background, like every other selected thing in the app, and it is the
- * larger move: hover lifts the row off the rail, selection sinks it into one. They read
- * as different states rather than as more and less of the same one, and inside a
- * selected Item — which is itself lifted — the sunken row is the strongest step on the
- * screen. Nothing but the colour changes, so picking a row moves nothing. It sits after
- * the status colours, because a selected row reads as selected whatever its status. The
- * one accent stays reserved for "needs the human". */
 .ticket-row--active,
 .ticket-row--active:hover {
   background: var(--surface-2);
@@ -1721,13 +1578,9 @@ select {
   flex: 0 0 auto;
 }
 
-/* The shared Ticket row keeps its mark slot. Workspace leaves that slot empty when
- * neither a reply nor active work exists. Error does not introduce another mark. */
 .board-workspace-stage-mark[data-workspace-mark="none"] {
   visibility: hidden;
 }
-
-/* --- Ticket screen (T16) ------------------------------------------------- */
 
 .ticket-field,
 .ticket-recap,
@@ -1737,11 +1590,6 @@ select {
   gap: var(--space-3);
 }
 
-/* --- Ticket redesign primitives (T3, SPEC §10.4) -------------------------- */
-/* Surface rule everywhere below: background OR border, never both; no vertical
- * lines; no insets. All values resolve through tokens.css. */
-
-/* The one inline-edit surface: contenteditable in place, no box, no affordance. */
 .ed {
   outline: none;
   border-radius: var(--radius-sm);
@@ -1775,11 +1623,6 @@ select {
 }
 :root .disclosure-row:is(:focus-visible, :has(> button:focus-visible)) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
 
-/* THE DISCLOSURE — one native <details> family for every expand/collapse surface.
- * Base = the content/support look (ticket notes, recaps, proposals). The summary reset,
- * the ::-webkit-details-marker reset, the chevron glyph + [open] swap live here once;
- * per-screen variants (--stage, --phase, --item, --settled, --make, --project)
- * override spacing/typography below. */
 .disclosure {
   min-width: 0;
   max-width: 100%;
@@ -1799,8 +1642,6 @@ select {
   display: none;
 }
 
-/* Chevron via CSS content — collapsed points right, open points down (no angle
- * literals; the disclosure glyph swaps on [open]). */
 .disclosure-chev::before {
   content: "\203A";
   color: var(--text-faintest);
@@ -1811,7 +1652,6 @@ select {
   content: "\2304";
 }
 
-/* --- content / support variants ------------------------------------------ */
 .disclosure--content,
 .disclosure--support {
   margin: 0;
@@ -1870,7 +1710,6 @@ select {
   gap: var(--space-3);
 }
 
-/* Kickoff's worker launch setup is one quiet form row, not another surface. */
 .employee-configuration-setup {
   display: flex;
   align-items: center;
@@ -1897,7 +1736,6 @@ select {
   gap: var(--space-3);
 }
 
-/* Collapsible field sections (--stage) — hairline seam ONLY between rows; body not inset. */
 .disclosure--stage + .disclosure--stage {
   border-top: var(--border-hairline) solid var(--border-color);
 }
@@ -1943,7 +1781,6 @@ select {
   border-color: var(--accent-bright);
 }
 
-/* In a sidebar card the dot takes the card's colour (WorkspaceRailCard); elsewhere the accent. */
 .stage-mark--current-awaiting-approval {
   background: var(--rail-mark-yours-shown, var(--accent-bright));
   border-color: var(--rail-mark-yours-shown, var(--accent-bright));
@@ -1959,24 +1796,18 @@ select {
   opacity: 0.56;
 }
 
-/* A Worker waiting on a permission ask: the same dot, filled pure white. It is the
- * brightest mark on the row and the only one that is not the accent, done, error or
- * grey, so an ask only the user can answer never reads as ordinary agent activity. */
 .stage-mark--needs-me {
   background: var(--accent-needs-me);
   border-color: var(--accent-needs-me);
 }
 
-/* A Worker reply the user has already opened: the same dot, greyed. */
 .stage-mark--reply-seen {
   background: var(--text-faintest);
   border-color: var(--text-faintest);
 }
 
-/* The one spinner turn. Every spinner in the app uses these keyframes and --motion-loop-spin;
- * web/src/lib/spinnerClock.ts finds them by this name and starts each on the page's clock. The
- * turn starts at 0deg whatever a spinner's resting angle is, so one that rests turned (the
- * conversation's system line) still points with the rest. */
+/* web/src/lib/spinnerClock.ts finds these keyframes by name and starts each spinner on the page's
+ * clock. */
 @keyframes panels-spin {
   from {
     transform: rotate(0deg);
@@ -2052,7 +1883,6 @@ select {
   margin-top: var(--space-3);
 }
 
-/* Enum pill — background only, no border; a transparent native <select> overlay. */
 .pill {
   position: relative;
   display: inline-flex;
@@ -2085,14 +1915,6 @@ select {
   cursor: pointer;
 }
 
-/* Workspace owns the height below the nav,
- * then scrolls its left chooser internally. */
-/* --- Ticket page layout (T4 redesign — mockup .page / .doc / .col) --------- */
-/* One column: a scrolling document centered to a readable measure, with the
- * conversation as a layer against its bottom. The ticket screen claims the whole area
- * below the nav and owns its own scroll, so the shell chrome yields its content padding
- * and a height chain runs from the shell down to the page. :has scopes this to the
- * ticket screen alone — every other screen keeps the padded, flowing shell. */
 /* The ticket screen is what the page inside it — and so the conversation's share of that
  * page — is measured against; see .conversation-layer for why it is this element
  * and not the viewport. It is also the frame the composer's command catalog is placed in,
@@ -2102,10 +1924,8 @@ select {
   min-width: 0;
   max-width: 100%;
   position: relative;
-  /* The pane is what the column is measured against, so it is a size container. The
-   * window is the wrong ruler: this same route also renders in the Workspace right
-   * pane, which is around 500px narrower than the window it sits in. Inline-size only,
-   * so the height chain from the shell down to the page is untouched. */
+  /* Use inline-size containment only, so the height chain from the shell down to the page is
+   * untouched. */
   container-type: inline-size;
   /* Two names, one container: `ticket-pane` for what only this screen asks about, and
    * `conversation-host` for the question every host of the conversation card asks — is my
@@ -2115,7 +1935,6 @@ select {
   container-name: ticket-pane conversation-host;
 }
 
-/* The reader and recessed dock divide the available host height. */
 .ticket-page {
   position: relative;
   display: flex;
@@ -2132,7 +1951,6 @@ select {
   --conversation-edge-gap: max(var(--space-4), env(safe-area-inset-bottom));
 }
 
-/* The action retains the reader height beneath full conversation. */
 .ticket-reading {
   position: relative;
   display: flex;
@@ -2151,7 +1969,6 @@ select {
   min-height: 0;
 }
 
-/* The document scrolls independently above the reserved dock. */
 .ticket-doc {
   min-width: 0;
   max-width: 100%;
@@ -2160,8 +1977,6 @@ select {
   overflow: auto;
 }
 
-/* --- The artifact, opened where it was clicked ---------------------------- */
-/* Artifacts cover the document while preserving its scroll position beneath them. */
 .ticket-artifact {
   position: absolute;
   inset: 0;
@@ -2172,8 +1987,6 @@ select {
   background: var(--surface-1);
 }
 
-/* The same strip the embedded preview curves over its document, carrying the file's name
- * and the way out. */
 .ticket-artifact-bar {
   display: flex;
   align-items: center;
@@ -2205,7 +2018,6 @@ select {
   }
 }
 
-/* Back and Forward, as in a browser: grey until the page has somewhere to go. */
 .ticket-artifact-history {
   flex: none;
   display: flex;
@@ -2281,8 +2093,6 @@ select {
   overflow: hidden;
 }
 
-/* An image, a player, or a download line is drawn in the middle of the box rather than
- * stretched by it; a document already fills what it is given. */
 .ticket-artifact-body .file-preview--full {
   margin: var(--space-5) auto;
   overflow: auto;
@@ -2292,7 +2102,6 @@ select {
 [data-conversation-dock-state="opened"] > .manager-reading {
   pointer-events: none;
 }
-/* A fixed document fade does not change with dock hover. Artifacts have no fade. */
 .ticket-reading:not(:has(.ticket-artifact:not([data-artifact-waiting])))::after,
 .manager-reading:not(:has(.ticket-artifact:not([data-artifact-waiting])))::after {
   content: "";
@@ -2313,7 +2122,6 @@ select {
   display: flex;
   flex-direction: column;
 }
-/* Each file the viewer moves to stands over the one before it until it has arrived. */
 .ticket-artifact-file {
   position: absolute;
   inset: 0;
@@ -2347,16 +2155,11 @@ select {
   mix-blend-mode: normal;
 }
 :root[data-artifact-viewer-fade="out"]::view-transition-old(root) { z-index: 1; }
-/* Header and body stand in the page's one column, set once further down. The header has no
- * bottom hairline — the line diet keeps rules to the stage spine and the conversation
- * layer's seam only; space, not a line, separates the header from the body. */
 .ticket-head {
   min-width: 0;
   padding: var(--space-5) var(--page-gutter) 0;
 }
 
-/* Identity is a tracked eyebrow, not a row of pills. Each fact keeps its native
- * control over the visible face, so the compact read remains editable in place. */
 .ticket-identity {
   display: flex;
   flex-wrap: wrap;
@@ -2464,10 +2267,6 @@ select {
   color: var(--text-default);
 }
 
-/* Three lines by default, and whatever `--clamp-lines` says when a screen wants a taller
- * reading window — the Sprint's bet asks for four and a half. The line is the type's own
- * (font-size × the 1.6 line-height above), so the number here is the number of lines the
- * component measures against. */
 .ticket-recap--clamped {
   max-height: calc(var(--type-prose-lg) * 1.6 * var(--clamp-lines, 3));
   overflow: hidden;
@@ -2501,8 +2300,6 @@ select {
   color: var(--text-muted);
 }
 
-/* The leash and quiet actions share one operating line. The action group moves as a
- * unit when the sentence needs the full width. */
 .ticket-operating {
   display: flex;
   flex-wrap: wrap;
@@ -2514,7 +2311,6 @@ select {
 }
 
 
-/* The Ticket ceiling picker is the operating line's direct control. */
 .ticket-leash {
   min-width: 0;
   max-width: 100%;
@@ -2529,13 +2325,11 @@ select {
   box-shadow: var(--shadow-float);
 }
 
-/* The document keeps its own ordinary bottom gutter. */
 .ticket-col {
   min-width: 0;
   padding: var(--space-4) var(--page-gutter) var(--space-6);
 }
 
-/* One compact file index is shared by Ticket and Manager reading columns. */
 .artifact-strip {
   display: flex;
   align-items: baseline;
@@ -2583,9 +2377,6 @@ a.artifact-chip:hover,
   color: var(--text-faintest);
 }
 
-/* A folder opens where it stands. Shut, it counts what is inside; open, it points down at
- * the chips that followed it out. Its own chips sit a shade back, so a run of them reads as
- * the folder's contents rather than as more of the top level. */
 .artifact-chip--folder {
   border: 0;
   cursor: pointer;
@@ -2604,8 +2395,6 @@ a.artifact-chip:hover,
   content: " \2304";
 }
 
-/* A folder's own files sit on the recessed plane, so a run of them reads as what the
- * folder holds rather than as more of the top level. */
 .artifact-chip--nested {
   background: var(--surface-recessed);
   color: var(--text-faint);
@@ -2630,7 +2419,6 @@ a.artifact-chip:hover,
   }
 }
 
-/* --- One document text channel ------------------------------------------- */
 /* The title, document text, and card's outer edge share this exact measure.
  * Available width is the document's client area, including its scrollbar reservation.
  * The dock keeps its own inner text padding. */
@@ -2643,8 +2431,6 @@ a.artifact-chip:hover,
   padding-inline: 0;
 }
 
-/* --- Ticket prose ------------------------------------------------------- */
-/* Recaps and stage field values use the shared body size and reading rhythm. */
 [data-screen="ticket"] [data-recap],
 [data-screen="ticket"] .disclosure--stage > .disclosure-body {
   font-family: var(--font-ui);
@@ -2652,7 +2438,6 @@ a.artifact-chip:hover,
   line-height: 1.6;
 }
 
-/* Per-stage Notes body uses the same body size and stays quiet. */
 [data-screen="ticket"] .disclosure--stage .disclosure--support > .disclosure-body {
   font-family: var(--font-ui);
   font-size: var(--type-md);
@@ -2733,7 +2518,6 @@ a.artifact-chip:hover,
   margin-bottom: 0;
 }
 
-/* Settled stages share one quiet row until the user opens them. */
 .stage-fold {
   border-top: var(--border-hairline) solid var(--border-color);
 }
@@ -2888,7 +2672,6 @@ a.artifact-chip:hover,
   }
 }
 
-/* --- Manager workspace ----------------------------------------------- */
 /* The page is the pane, so it owns the size container, exactly as .ticket-screen does.
  * Inline-size leaves the height chain from the shell to the page untouched. */
 .manager-page {
@@ -2953,8 +2736,6 @@ a.artifact-chip:hover,
 }
 
 
-/* The brief keeps the Ticket recap's voice and its clamp, and drops the 62ch measure,
-   which is the one thing that made it narrower than the list under it. */
 .manager-workspace-brief {
   max-width: none;
   margin-top: var(--space-2);
@@ -2969,8 +2750,6 @@ a.artifact-chip:hover,
   font-style: italic;
 }
 
-/* The page is three blocks — head, work, index. One seam between them, stated once:
- * the same step above the rule as below it, and the same step at every seam. */
 .manager-workspace-work,
 .manager-workspace-section {
   margin-top: var(--space-5);
@@ -2998,8 +2777,6 @@ a.artifact-chip:hover,
   display: none;
 }
 
-/* Section labels keep the small uppercase voice, so a section and a status are never
-   mistaken for each other. */
 .manager-workspace-section-label {
   flex: 1;
   font-family: var(--font-ui);
@@ -3011,16 +2788,10 @@ a.artifact-chip:hover,
   color: var(--text-faint);
 }
 
-/* The same proximity rule as the rail's buckets: the row's own top padding binds the
- * body to the header above it, and the section carries no margin of its own. */
 .manager-workspace-section-body {
   margin-top: 0;
 }
 
-/* A status group. Native <details>, like the sections it sits above. The rail draws the
-   same object, so it uses the rail's typeface at the nested bucket's
-   size. Colour carries the hierarchy instead of size — faint ink, greyer than the Ticket
-   under it, and never louder than the block that contains it. */
 .manager-workspace-status + .manager-workspace-status {
   margin-top: var(--space-5);
 }
@@ -3096,8 +2867,6 @@ a.artifact-chip:hover,
   text-align: right;
 }
 
-/* A shut status or section still names and counts itself, but the count is a whisper —
-   it must not read at the heading's size. */
 .manager-workspace-status > summary > .manager-workspace-count,
 .manager-workspace-section > summary > .manager-workspace-count {
   font-size: var(--type-sm);
@@ -3122,9 +2891,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   display: none;
 }
 
-/* The Ticket line. One size up from the shared row, and a shade whiter than the status
-   above it, so the two levels never read as one. In the detail column the row pulls out
-   to the column gutter. */
 .manager-column .ticket-row {
   margin-inline: calc(var(--space-2) * -1);
   padding: var(--space-2);
@@ -3212,16 +2978,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
 }
 
-/* A card's Tickets: one list straight under its header, with no headings and no gaps. Each
-   block of rows that show one mark is a plain column. */
 .workspace-ticket-bucket { display:flex; flex-direction:column; }
-/* A Ticket row: 13.5/400 on a 20px line inside its 24px fill (padding 2/2), on the rail's one text edge,
-   the unread dot in a fixed column at the right. A row that needs the person is bright; every
-   other row rests dim (tone only). */
 .workspace-ticket-bucket .worker-row { box-sizing:border-box; position:relative; display:grid; grid-template-columns:minmax(0,1fr) var(--rail-mark-column); align-items:start; column-gap:0; width:100%; min-height:var(--rail-row-height); padding:var(--rail-row-pad-top) var(--rail-pad) var(--rail-row-pad-bottom); margin:0; border:0; border-radius:var(--radius-md); background:none; text-align:left; color:var(--rail-tone-rest); font:inherit; font-size:var(--type-row); font-weight:var(--weight-body); line-height:var(--rail-row-line); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease); }
 .workspace-ticket-bucket a.worker-row { text-decoration:none; }
-/* As staging: a Ticket's title stays on one line and ends in an ellipsis (CSS only); the full
-   title is in its hover preview and on its page. */
 .workspace-ticket-bucket .ticket-row-title { grid-column:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 /* Every mark in a row's mark column (the Review icon, the dot, the working mark) stands in one
    14px box (WorkerRow's .rail-mark), centred, so a dot and an icon share one centre line (owner). */
@@ -3231,49 +2990,37 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .workspace-ticket-bucket .worker-row:is(:hover, [aria-current="page"]) { color:var(--rail-tone-bright); }
 .workspace-ticket-bucket .worker-row:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
 
-/* Approved skeleton system. */
-/* 1 — the region. Any element that can show a skeleton carries this. */
 .resource{position:relative}
 .resource > .resource-state{position:absolute;inset:0;overflow:hidden}
 .resource > .resource-state--scroll{overflow-y:auto}
 
-/* 2 — the skeleton layer */
 .skeleton{
   -webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 96%);
           mask-image:linear-gradient(to bottom,#000 40%,transparent 96%);
 }
-/* A transcript stacks from the bottom, so it dissolves upward instead. */
 .skeleton--up{
   display:flex;flex-direction:column;justify-content:flex-end;
   -webkit-mask-image:linear-gradient(to top,#000 45%,transparent 98%);
           mask-image:linear-gradient(to top,#000 45%,transparent 98%);
 }
 
-/* 3 — the two marks. A line stands for type and is the height of that type's ink.
-       A block stands for something whose shape we do not know. */
 .skeleton-line{display:block;height:10px;border-radius:var(--radius-sm);background:var(--skeleton-line)}
-.skeleton-line--xs{height:9px}                                   /* 13px type  */
-.skeleton-line--serif{height:11px}                               /* body prose */
-.skeleton-line--title{height:21px;border-radius:var(--radius-md)}/* display title */
+.skeleton-line--xs{height:9px}
+.skeleton-line--serif{height:11px}
+.skeleton-line--title{height:21px;border-radius:var(--radius-md)}
 .skeleton-block{display:block;border-radius:var(--radius-lg);background:var(--skeleton-block)}
 
-/* A bar sits in a box the height of the real line, so its centre is the text's centre. */
-.skeleton-row{display:flex;align-items:center;height:24px}        /* 15px / 24px   */
-.skeleton-row--xs{height:19.5px}                                  /* 13px / 19.5px */
-.skeleton-row--ui{height:22.5px}                                  /* 15px / 1.5    */
+.skeleton-row{display:flex;align-items:center;height:24px}
+.skeleton-row--xs{height:19.5px}
+.skeleton-row--ui{height:22.5px}
 .skeleton-row--eyebrow{height:20px}
 .skeleton-row--title{height:34.72px}
 
-/* 4 — only the placeholder has an entrance. Ready content appears immediately. */
 .skeleton{animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--timing-ease)}
 @keyframes skeleton-in{from{opacity:0}to{opacity:1}}
 
-/* 4b — a page draws its line and title at once. Its body comes in one piece when it is read:
-       at once when it was read before the page drew, or with a short fade when it comes after. */
 .page-arrives{animation:skeleton-in var(--timing-state-duration) var(--timing-ease) both}
 
-/* 5 — an inline wait: a hole one or two lines tall inside something already drawn.
-       No edge dissolve; the bar shares the delay and entrance of other shapes. */
 .skeleton-inline{display:inline-block;vertical-align:middle;height:10px;border-radius:var(--radius-sm);
   background:var(--skeleton-line)}
 
@@ -3281,14 +3028,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .skeleton,.page-arrives{animation:none}
 }
 
-/* Region integration. Flow reservations are the drawn shape's geometry, and end
-   when the wait ends. Fill regions receive their size from their parent. */
 .skeleton-region[data-active]{min-height:var(--skeleton-reservation)}
 .skeleton-region:not([data-active]):not(.skeleton-region--fill),
 .skeleton-content:not(.resource-state):not(.skeleton-content--inline){display:contents}
 .skeleton-region--fill{height:100%;min-height:0;flex:1;min-width:0}
 .skeleton-region--fill[data-active]{min-height:0}
-/* Fill regions scroll up and down only. Content that reaches past the edge is clipped, never scrolled to. */
 .skeleton-region--fill > .skeleton-content{display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto}
 /* A page with its own scroll area marks it [data-page-scroll]. Only that area may scroll, so a
    fill region that holds one clips: see .shell. Mark the area; do not list the page here. */
@@ -3318,7 +3062,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-document{padding:var(--space-5) var(--space-7)}
 @media (max-width:720px){.skeleton-document{padding:var(--space-5) var(--space-4)}}
 
-/* One moving decoration per scroller keeps selection distinct from the rail content. */
 .approved-rail :is(.active-work-scroll, .settled-body) { position:relative; isolation:isolate; }
 /* One quiet fill marks the open item, on the row's own box with the row's own radius. Nothing else
    is lit: the Manager you are inside has no mark of its own (owner). A row under the pointer is a
@@ -3327,8 +3070,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .rail-wash[hidden] { display:none; }
 .rail-wash--item { background:var(--wash-selected); }
 @media (hover:hover) and (max-width:720px) { .approved-rail :is(.identity, .worker-row, .settled-row):hover:not([aria-current], :has(> [aria-current])) { background:var(--wash-hover); } }
-/* The one focus ring, drawn the way the composer's is (an outline, so the two render at one
-   weight): the accent line --focus-offset clear of the control, its radius the control's plus that. */
 .rail-wash--focus { z-index:4; outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
 .approved-rail :is(.settled-item, .utility) { position:relative; z-index:1; }
 /* The pointed-at destination lifts above its neighbours, so its tooltip is never under the next icon. */
@@ -3344,8 +3085,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * after this file, so the rules that restyle another component's markup are written one
  * step more specific than that component's own. */
 
-/* THE EYEBROW — one pattern on every page that has one: Small words in the tertiary tone,
- * joined by " · ". No icon except the machine marker, which leads the line. */
 .page-eyebrow,
 .ticket-screen .ticket-head .worker-eyebrow {
   display: flex;
@@ -3370,7 +3109,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .page-eyebrow a { color: inherit; text-decoration: none; }
 .page-eyebrow a:hover { color: var(--tone-strong); }
 
-/* THE PAGE TITLE — 26/600, the strong tone, one line height on every page. */
 .manager-page .manager-column .manager-workspace-head .manager-workspace-title,
 .page-title {
   display: block;
@@ -3383,14 +3121,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   line-height: 32px;
   overflow-wrap: anywhere;
 }
-/* As staging, a Manager's title carries its conversation marks (working, unread) after its words. */
 .manager-page .manager-column .manager-workspace-head .manager-workspace-title { display: flex; align-items: center; gap: var(--space-3); }
-/* A Manager's or the Chief's avatar leads its title, beside the heading rather than in it, on
-   the title's first line. The row takes the title's top margin. */
 .manager-workspace-title-row { display: flex; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-1); }
 .manager-page .manager-column .manager-workspace-head .manager-workspace-title-row > .manager-workspace-title { flex: 1 1 auto; min-width: 0; margin-top: 0; }
 
-/* THE RECAP — body text in the primary tone, never wider than the prose measure. */
 .ticket-recap {
   max-width: var(--page-prose-measure);
   color: var(--tone-primary);
@@ -3413,8 +3147,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .manager-page .manager-column .manager-workspace-head .manager-workspace-recap .ed { font: inherit; }
 
-/* THE SECTION — 40px before its head, the head in the section-head role, 14px to its
- * content. Tickets are drawn the same way on every page. */
 .manager-page .manager-column .manager-workers { margin-top: var(--page-section-gap); }
 .manager-page .manager-column .page-tickets > h2,
 .page-section-head {
@@ -3427,7 +3159,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   line-height: 20px;
 }
 
-/* THE CARD — one fill, one radius, one inset (no edge). */
 .page-card {
   border: var(--border-hairline) solid var(--page-card-edge);
   border-radius: var(--page-card-radius);
@@ -3437,7 +3168,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 
 .review-screen { padding-top: var(--page-top); }
-/* Every page header starts --page-top down the pane. */
 .manager-page .manager-column { padding-top: var(--page-top); }
 .review-screen .review-ticket-title {
   margin: var(--space-1) 0 0;
@@ -3456,8 +3186,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   line-height: var(--leading-body);
 }
 
-/* The page's head in the Stage: the title and the line under it hold --page-head-height, and
- * the body starts --page-body-gap under them, so it starts at one height on every page. */
 @media (min-width: 721px) {
   .review-page-head { min-height: var(--page-head-height); margin-bottom: var(--page-body-gap); }
   .review-page-head .review-recap { margin-bottom: 0; }
@@ -3477,7 +3205,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * of the zone: it ends where the zone begins and has no fade over its last lines. The height is the resting zone's, so opening the conversation
  * over it leaves the frame as it is. */
 :is(.manager-page, .ticket-page) .ticket-artifact { bottom: var(--conversation-layer-height, var(--composer-clear)); }
-/* The covered document keeps its reading position through dock and preview layout changes. */
 :is(.manager-reading, .ticket-reading):has(.ticket-artifact) > :is(.manager-doc, .ticket-doc) { overflow-anchor: none; }
 /* An artifact that carries its own bar (a proposal's note and decisions) runs to the page's
  * foot, and the conversation steps aside until it closes. The bar is the artifact's footer,
@@ -3496,13 +3223,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .manager-column { padding-bottom: calc(var(--conversation-layer-height, var(--composer-clear)) + var(--page-end-clear)); }
 .ticket-col { padding-bottom: calc(var(--conversation-layer-height, var(--composer-clear)) + var(--page-end-clear) - var(--space-7)); }
 
-/* Short page summaries keep their final words together when space allows. */
 :is(.manager-workspace-recap, .ticket-recap, .review-recap, .recap-text, .screen-header-description, .page-kit .summary, [data-recap]) { text-wrap: pretty; }
 
-/* Steps and machine sections use the same sentence case as the other page bands. */
 [data-stage-fold-open] { text-transform:none; letter-spacing:normal; }
 
-/* Quiet identity marks, independent of availability and action colors. */
 [data-machine-color="jade"] { --machine-color:var(--machine-jade); }
 [data-machine-color="orchid"] { --machine-color:var(--machine-orchid); }
 [data-machine-color="sand"] { --machine-color:var(--machine-sand); }
@@ -3512,17 +3236,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-machine-color="lime"] { --machine-color:var(--machine-lime); }
 [data-machine-color="stone"] { --machine-color:var(--machine-stone); }
 
-/* === The conversation ======================================================================
- * The conversation pane, wherever it is hosted, on the --cv-* system (tokens.css) only. One
- * rule set per purpose, in this order: the pane and its header; buttons; the transcript's
- * layout and rhythm; prose; tool rows; the composer and the composer field; the dock. A
- * component's own markup is styled in its scoped <style> block: system lines (SystemLine),
- * messages and the hover row (UserMessage, MessagePieces, MessageActions), asks (AskShell and
- * its cards), waiting messages (HeldPromptStack), the header's title and lens
- * (ConversationPane), tool rows (ToolCallRow, ToolRunSummary). Fenced code blocks are styled
- * in lib/markdown/codeBlocks.css. */
-
-/* --- The pane and its header ---------------------------------------------------------- */
 .chat-panel {
   /* The pane's control target; the dock (lib/conversation/layout/dock.ts) reads it to decide
      whether an open menu still fits over the composer. */
@@ -3553,8 +3266,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   gap: var(--cv-s1);
   margin-right: calc(var(--space-2) * -1);
 }
-/* The head has nothing left in it that can be squeezed: what remains is a fixed set of
- * controls. */
 @media (max-width: 720px) {
   .chat-head-right {
     min-width: 0;
@@ -3562,8 +3273,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
 }
 
-/* One icon button: 32 round, a drawn 16px glyph in the quiet ink at rest, the ink on the
- * control fill when pointed at or open. */
 .cv-icon-button {
   width: 32px;
   height: 32px;
@@ -3603,14 +3312,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
     background: var(--cv-surface-edge);
   }
 }
-/* Drawn glyphs keep their stroke width at any size. */
 [data-conversation-pane] :is(button, a, [role="img"], [aria-hidden="true"]) > svg:not(.recharts-surface) :is(path, circle, rect, line, polyline, polygon) {
   vector-effect: non-scaling-stroke;
 }
 
-/* The state marks every place that says the conversation's state draws with: a 12px ring on a
- * dark track whose arc is t2 (working has no colour, only motion), the person's 6px accent
- * dot, and drawn 14px glyphs in the line's own tone. */
 .cv-spinner {
   flex: none;
   box-sizing: border-box;
@@ -3647,7 +3352,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 @media (prefers-reduced-motion: reduce) {
   .cv-spinner { animation: none; transform: rotate(35deg); }
 }
-/* A status mark fades in when it appears. */
 @keyframes cv-status-icon-in { from { opacity: 0; } }
 [data-conversation-pane] :is(.c2-meta-slot, .c2-status-slot, .c2-rest-activity > :is(.cv-spinner, .cv-dot, .cv-glyph)) {
   animation: cv-status-icon-in var(--cv-dur-status-icon) var(--timing-ease);
@@ -3656,8 +3360,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   [data-conversation-pane] :is(.c2-meta-slot, .c2-status-slot, .c2-rest-activity > :is(.cv-spinner, .cv-dot, .cv-glyph)) { animation: none; }
 }
 
-/* The options menu: the float plane, placed from its button by web/src/lib/floatingPanel.ts.
- * Sections are set apart by space and a quiet caption, never by rules. */
 .chat-overflow { display: flex; }
 .chat-overflow-menu {
   min-width: 240px;
@@ -3768,11 +3470,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 @keyframes cv-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cv-jump { animation: none; } }
 
-/* --- Buttons ----------------------------------------------------------------------------
- * One set of buttons for the conversation. One primary per decision area: the action that
- * commits. A control that cannot act yet wears the control fill with its words in the meta
- * tone, wherever it is: a question's Next before a choice and the empty composer's arrow read
- * as one kind of thing, the step that is there, not yet available. */
 .cv-button {
   display: inline-flex;
   align-items: center;
@@ -3799,7 +3496,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-button--secondary:hover:not(:disabled) { background: var(--cv-control-hover); } }
 .cv-button--ghost { color: var(--cv-t2); }
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-button--ghost:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-t1); } }
-/* Outline: a refusal (Deny, Decline). A full button by its edge, a step below a filled one. */
 .cv-button--outline { color: var(--cv-t1); box-shadow: inset 0 0 0 1px var(--cv-line-strong); }
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-button--outline:hover:not(:disabled) { background: var(--cv-control); } }
 .cv-button--danger { color: var(--cv-danger); }
@@ -3812,7 +3508,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-t3);
 }
 .cv-button:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
-/* A plain small ghost button: a waiting message's actions and the pane's own Retry. */
 .chat-qrow-act {
   flex: none;
   display: inline-flex;
@@ -3834,8 +3529,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-t1); } }
 .chat-qrow-act:disabled { color: var(--cv-t3); cursor: default; }
 
-/* --- The transcript: layout and rhythm ---------------------------------------------------
- * The transcript grid (tokens.css, THE TRANSCRIPT GRID) sets every gap and keeps each line inside the column. */
 .chat-thread-shell {
   position: relative;
   flex: 1;
@@ -3856,11 +3549,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  /* Edge fades belong to ConversationViewport. */
   padding: var(--cv-transcript-pad-top) 0 var(--cv-transcript-pad-bottom);
 }
-/* The measured content box. It cannot shrink when delayed media or Markdown grows, and
- * answer room stays outside it. */
+/* The measured content box must not shrink when delayed media or Markdown grows. */
 .chat-thread-content {
   display: flex;
   flex-direction: column;
@@ -3881,7 +3572,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * box's, and every rule names that level. */
 :where(.chat-thread-content, .chat-thread-content > [data-conversation-transcript]) > :where(:not([data-conversation-transcript], [data-conversation-history-edge])) + :where(:not([data-conversation-history-edge])) { margin-block-start: var(--cv-gap-block); }
 .chat-thread-content > [data-conversation-transcript] > [data-rhythm="turn"] { margin-block-start: var(--cv-gap-turn); }
-/* A short break between agent messages: a turn's gap above a 32px hairline (as Review draws it), and 16px under it. */
 .chat-thread-content > [data-conversation-transcript] > [data-rhythm="break"] { position: relative; margin-block-start: var(--cv-gap-turn); padding-block-start: var(--space-4); }
 .chat-thread-content > [data-conversation-transcript] > [data-rhythm="break"]::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--space-6); border-block-start: var(--border-hairline) solid var(--text-faintest); opacity: .55; }
 .chat-thread-content > [data-conversation-transcript] > [data-rhythm="meta"] { margin-block-start: var(--cv-gap-meta); }
@@ -3890,15 +3580,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread-content > [data-conversation-transcript] > :is(.chat-u, .chat-system, [data-conversation-turn]):not(:first-child, [data-rhythm]) { margin-block-start: var(--cv-gap-turn); }
 .chat-thread-content > [data-conversation-transcript] > [data-conversation-turn] + :not([data-rhythm]) { margin-block-start: var(--cv-gap-meta); }
 .chat-thread-content > [data-conversation-transcript] > .chat-a + .chat-a { margin-block-start: var(--cv-gap-block); }
-/* The live edge under a message keeps the message's hover row clear: a turn's gap. */
-/* An item that draws nothing gives nothing, and the item after it keeps its own gap. */
 .chat-thread-content > [data-conversation-transcript] > [data-rhythm="none"] { margin-block: 0; }
 
-/* --- Prose --------------------------------------------------------------------------------
- * Words in the conversation: the agent's bare prose (.chat-a) and the person's bubble (.chat-u).
- * Hierarchy is size, weight and tone; space separates. The only lines are a table's (structure)
- * and an author's own <hr>. The column is the measure, so prose runs its full width. Pages and
- * artifacts keep the shared Markdown look above. */
 .chat-a {
   align-self: stretch;
   color: var(--cv-t2);
@@ -3912,8 +3595,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
 }
-/* A turn's final message reads in the app's body tone; its headings, bold and
- * table heads stand one step brighter. Streaming text is never faded. */
 .chat-a .markdown {
   font-weight: var(--cv-weight-body);
   color: var(--cv-t2);
@@ -3935,9 +3616,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-narration-ink);
 }
 
-/* Paragraphs, lists and quotations stand a paragraph's gap apart. Blocks (code, tables,
- * charts, files) stand a block's gap from the prose around them; vertical margins collapse,
- * so the larger gap wins on each side. */
 .chat-thread .markdown :is(p, ul, ol, blockquote) {
   margin: 0 0 var(--cv-gap-paragraph);
 }
@@ -3957,7 +3635,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-a--narration .markdown :is(strong, b) { color: var(--cv-t2); }
 [data-conversation-lens="full"] .chat-a--narration .markdown :is(strong, b) { color: var(--cv-quiet-ink); }
 
-/* Headings: one size and weight, set apart by the space above them. */
 .chat-thread .markdown :is(h1, h2, h3, h4, h5, h6) {
   margin: var(--cv-gap-heading-above) 0 var(--cv-gap-heading-below);
   color: var(--cv-t1);
@@ -3974,7 +3651,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * for its section does while it streams. */
 .chat-a .markdown > :is(h1, h2, h3, h4, h5, h6):last-child { margin-block-end: var(--cv-gap-heading-below); }
 
-/* Lists keep their markers and words inside the column, including top-level agent lists. */
 .chat-thread .markdown :is(ul, ol) { padding-inline-start: var(--cv-s5); }
 .chat-thread .markdown li + li { margin-block-start: var(--cv-gap-list-item); }
 .chat-thread .markdown li > :is(ul, ol) { margin-block-start: var(--cv-gap-list-item); }
@@ -3983,7 +3659,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-list-marker);
   font-variant-numeric: tabular-nums;
 }
-/* A quotation steps in and quiets; it needs no bar to say so. */
 .chat-thread .markdown blockquote {
   padding: 0 0 0 var(--cv-s4);
   border-radius: 0;
@@ -3995,8 +3670,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-top-color: var(--cv-line);
 }
 
-/* Inline code: one chip everywhere in the conversation. The pad is small enough that a comma
- * after it still reads as part of the sentence. */
 .chat-thread .markdown :not(pre) > code {
   font-family: var(--cv-mono);
   font-size: var(--cv-type-code);
@@ -4015,7 +3688,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * item's text edge, so the code's first letter stands on that edge. */
 .chat-thread .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 1px; }
 .chat-thread .markdown li > code.cv-code-leads { margin-inline-start: calc(-1 * var(--cv-s1)); }
-/* Narration's code steps back with its prose; in Full it is plain mono in the line. */
 .chat-thread .chat-a--narration .markdown :not(pre) > code { color: var(--cv-narration-compact-ink); }
 [data-conversation-lens="full"] .chat-thread .chat-a--narration .markdown :not(pre) > code {
   line-height: inherit;
@@ -4025,7 +3697,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-narration-code-ink);
 }
 
-/* A link in the conversation is the same pink link, its underline a little lower. */
 .chat-thread .markdown a { overflow-wrap: anywhere; }
 .chat-thread .markdown a:not(.file-preview-artifact-link, .pv-act) {
   text-underline-offset: 3px;
@@ -4036,8 +3707,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: var(--cv-r-sm);
 }
 
-/* Tables: no outer box. The head row is set apart by tone and weight
- * over the one firmer rule; quiet hairlines between rows are structure only. */
 .chat-thread .markdown table {
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
@@ -4069,7 +3738,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .markdown :is(th, td)[align="right"] { text-align: right; }
 .chat-thread .markdown :is(th, td)[align="center"] { text-align: center; }
 
-/* Streaming: a 2px caret blinks where the words will continue. Nothing is faded. */
 .c2-streaming .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
 .c2-streaming .markdown > :is(ul, ol):last-child > li:last-child::after {
   content: "";
@@ -4087,10 +3755,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .c2-streaming .markdown > :is(ul, ol):last-child > li:last-child::after { animation: none; }
 }
 
-/* Agent text. An agent's words are read, not scanned: a 22px line, 12px between paragraphs and
- * 4px between list items, so a list reads as one block. Sizes stay on the shared scale: h1-h3
- * are the one heading size, h4-h6 are small labels as on pages, code is the code size, and
- * Ticket ids stay quiet. The person's own bubble keeps the rules above. */
 .chat-a {
   --cv-leading-prose: 22px;
   --cv-gap-paragraph: 12px;
@@ -4113,7 +3777,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .chat-a .markdown ul ul ul { list-style-type: square; }
 .chat-thread .chat-a .markdown ol ol { list-style-type: lower-alpha; }
 .chat-thread .chat-a .markdown li::marker { color: var(--cv-t3); }
-/* A list the writer spaced out keeps its space; a tight list stays tight. */
 .chat-thread .chat-a .markdown :is(ul, ol):has(> li > p) > li + li { margin-block-start: var(--cv-gap-paragraph); }
 
 .chat-thread .chat-a .markdown :not(pre) > code {
@@ -4126,7 +3789,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .chat-a .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 0.15em; }
 .chat-thread .chat-a .markdown :not(pre) > code.cv-code-after-punctuation { padding-inline-start: 1px; }
 .chat-thread .chat-a .markdown li > code.cv-code-leads { margin-inline-start: 0; }
-/* A Ticket id opens its Ticket, and stays quiet until pointed at. */
 .chat-thread .chat-a .markdown a.cv-ticket-ref {
   font-family: var(--cv-mono);
   font-size: var(--cv-type-code);
@@ -4141,7 +3803,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .chat-a .markdown .markdown-code-copy { height: 28px; padding: 0 10px; font-size: var(--cv-type-caption); }
 .chat-thread .chat-a .markdown .markdown-code > pre { padding: 2px 14px 12px; font-size: var(--cv-type-code); line-height: var(--cv-leading-code); }
 
-/* Tables: rows as tall as their words, the head set apart by weight and one step of tone. */
 .chat-thread .chat-a .markdown table { font-size: var(--cv-type-prose); line-height: var(--cv-leading-ui); }
 .chat-thread .chat-a .markdown :is(th, td) { height: auto; padding: 8px 24px 8px 0; vertical-align: top; font-size: var(--cv-type-prose); line-height: var(--cv-leading-ui); }
 .chat-thread .chat-a .markdown :is(th, td):last-child { padding-inline-end: 0; }
@@ -4214,9 +3875,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-pane] .file-preview-media { border-radius: var(--cv-r-lg); }
 [data-conversation-pane] .file-preview-media::after { box-shadow: inset 0 0 0 1px var(--cv-media-edge); }
 [data-conversation-pane] .markdown img { outline: 1px solid rgb(var(--lift-rgb) / 10%); outline-offset: -1px; }
-/* Pictures in a bubble (sent or waiting) are at most 320 wide and 200 tall, their aspect ratio
- * kept, so a mock can be read in place; they open the viewer. The bubble is as wide as its
- * widest content. */
 :is(.chat-u, .chat-qrow) .file-preview-media { max-width: min(100%, 320px); --media-box-width: 320px; --media-box-height: 200px; }
 :is(.chat-u, .chat-qrow) .file-preview-media > :is(.file-preview-image, .file-preview-video-poster) {
   max-width: 100%;
@@ -4227,14 +3885,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
 :is(.chat-u, .chat-qrow) .file-preview-grid { width: 320px; max-width: 100%; gap: var(--cv-s1); margin: 0; }
 :is(.chat-u, .chat-qrow) .file-preview-grid .file-preview-media { max-width: none; border-radius: var(--cv-r-md); }
 
-/* --- The composer -------------------------------------------------------------------------
- * One Surface, the same box wherever a person writes (Composer.svelte, which also styles its
- * shapes: one line, two rows, an ask): the draft (and, over it, waiting messages and pending
- * attachments) on top, the controls on a 32px row under it, 4px from the frame. Meaning is carried by placement, weight and tone; the
- * shell's own edge is the only line it draws. */
 .chat-box-stack { display: grid; min-width: 0; max-width: 100%; }
 .chat-box {
-  position: relative;   /* anchors the composer's upward popovers */
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -4245,7 +3898,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   background: var(--cv-surface);
   transition: border-color var(--cv-dur-fast) var(--cv-ease-out), box-shadow var(--cv-dur-fast) var(--cv-ease-out), border-radius var(--cv-dur-base) var(--cv-ease-out);
 }
-/* Focused, one lighter edge and no outer ring. */
 .chat-box:focus-within {
   border-color: var(--cv-control-edge);
   outline: none;
@@ -4253,7 +3905,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* The composer also renders on its own; it measures itself, not the window. */
 [data-conversation-composer] { container-type: inline-size; }
 
-/* The catalog of commands, skills and apps: the floating plane, opening upward across the box. */
 .chat-menu {
   position: absolute;
   left: 0;
@@ -4290,7 +3941,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: var(--cv-r-md);
   font-family: var(--cv-font);
 }
-/* A command is code, so its name is the one mono word in the menu. */
 .chat-menu-name {
   flex: none;
   font-family: var(--cv-mono);
@@ -4309,9 +3959,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   text-overflow: ellipsis;
 }
 
-/* Pending attachments: one row of tiles over the draft. The tiles here are the shared ones
- * (the review composer's too); the conversation composer sizes its own in
- * ComposerAttachments. */
 .chat-attachments {
   display: flex;
   gap: var(--cv-s2);
@@ -4349,7 +3996,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--text-strong); font-size: var(--type-xs); font-weight: var(--weight-title);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* The size never gives way: a long kind ends in an ellipsis before it. */
 .chat-att-meta {
   display: flex; min-width: 0;
   color: var(--text-faint); font-family: var(--font-ui); font-size: var(--type-xs);
@@ -4366,7 +4012,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-att-x:hover { background-image: var(--interaction-hover); } }
 .chat-att-x:disabled { opacity: 0.5; cursor: default; }
-/* The drop face's place and when it shows; its look is ConversationComposer's own. */
 .chat-drop-label {
   position: absolute;
   display: none;
@@ -4376,7 +4021,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-box.drag .chat-drop-label { display: flex; }
 
-/* Row 1: the draft, in the strongest tone, 12px in from the shell's own inset. */
 .chat-ta {
   display: block;
   width: 100%;
@@ -4393,12 +4037,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-size: max(var(--cv-type-prose), var(--type-input));
   line-height: var(--cv-leading-prose);
 }
-/* The textarea declares display: block, which beats the hidden attribute the component sets
- * while a voice take owns the draft's row. */
+/* The textarea's display: block beats the hidden attribute. */
 .chat-ta[hidden] { display: none; }
 .chat-ta::placeholder { color: var(--cv-placeholder); opacity: 1; }
-/* Row 2: the controls, 32px tall, 4px under the draft (8px under an ask's well). Add at the left; the run choice,
- * delivery, voice and send at the right. Nothing here moves between states. */
 .chat-foot {
   display: flex;
   flex-wrap: nowrap;
@@ -4412,10 +4053,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-family: var(--cv-font);
   font-size: var(--cv-type-meta);
 }
-/* A waiting ask stands inside the composer's own frame (ConversationComposer). */
 .chat-ask { display: flex; flex-direction: column; }
 .chat-foot > [data-conversation-model-picker] { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; }
-/* Icon buttons (add, the microphone): 32 round quiet buttons, lifting on the control fill. */
 .chat-image {
   width: 32px;
   height: 32px;
@@ -4524,7 +4163,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-send.on:hover:not(:disabled) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
 .chat-send.stop { background: var(--cv-ink); color: var(--cv-send-ink); }
 .chat-send.stop:hover { background: var(--control-stop-fill-hover); color: var(--control-lit-ink); }
-/* The stop square: the voice take's stop draws it at 2.5px round, the turn's Stop at 2px. */
 .chat-send-fill {
   display: block;
   width: 10px;
@@ -4535,7 +4173,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-send.stop .chat-send-fill { border-radius: 2px; }
 .chat-send:disabled { cursor: default; }
 
-/* Composer receipt: only failures speak, as a note in the danger tone under the box. */
 .chat-receipt {
   display: flex;
   align-items: flex-start;
@@ -4548,7 +4185,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-receipt svg { flex: none; width: 14px; height: 14px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* A spinner for progress marks outside the send control. */
 .working-spinner {
   width: 14px;
   height: 14px;
@@ -4558,16 +4194,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 
-/* --- The dock ---------------------------------------------------------------------------------
- * The conversation is a layer against the bottom of its page (.ticket-page, .manager-page). At
- * rest it is the composer zone: one compact zone, the status line and the composer, opaque on
- * the page's own plane and taking its own pointer across its whole width, so a press on its
- * background opens the conversation and nothing hidden under it can be clicked through. The
- * page runs the full height and scrolls under it. Opened, the layer is held by the host's
- * visible edges. A hairline across the page's column marks where the page ends and the zone
- * begins, with the page's last 12px fading into it; both fade out as the conversation opens
- * and back in on return (--conversation-dock-line). Nothing is measured, and no content is
- * hidden or shown by whether it fits. */
 /* Keyboard occlusion occupies host space beneath the dock. */
 [data-conversation-dock-state] {
   box-sizing: border-box;
@@ -4599,16 +4225,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
   padding-top: var(--space-2);
   --conversation-dock-line: 0;
 }
-/* Settled open, the layer is held by both visible edges rather than a measured height, so a
- * change in the host's own size (a phone's bottom bar leaving or returning) resizes it in the
- * same layout, never a frame later under a finger. */
+/* Held by both edges, not a measured height, so a host resize lands in the same layout. */
 [data-conversation-dock-state="opened"]:not([data-conversation-dock-transition]) > .conversation-layer {
   top: var(--conversation-visible-top, 0px);
   height: auto;
 }
-/* While the dock moves, its content stands at the dock's foot. On return the pane is already
- * at rest (status line and composer) while the dock is still shrinking from full height, so
- * content laid out from the top would lift the composer to the top and ride it back down. */
+/* On return, content laid out from the top would lift the composer up and ride it back down. */
 [data-conversation-dock-transition] > .conversation-layer .chat-panel {
   justify-content: flex-end;
 }
@@ -4617,8 +4239,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-dock-transition] > .conversation-layer .chat-panel > .c2-composer {
   flex-shrink: 0;
 }
-/* The line, across the content column only: the same edges as the page's text and the
- * composer. */
 :is(.manager-page, .ticket-page) > .conversation-layer::after {
   content: "";
   position: absolute;
@@ -4633,8 +4253,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   pointer-events: none;
 }
 [data-conversation-dock-state="opened"] > .conversation-layer::after { opacity: 0; }
-/* The page's last 12px fade into the zone over the line, so a line of text passing under it
- * is never cut hard against the line. An open artifact has no fade. */
 .conversation-layer::before {
   content: "";
   position: absolute;
@@ -4652,10 +4270,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   height: var(--space-3);
 }
 :is(.manager-page, .ticket-page):has(.ticket-artifact:not([data-artifact-waiting])) > .conversation-layer::before { display: none; }
-/* Nor does the edge above the resting composer show over a file. */
 :is(.manager-page, .ticket-page):has(.ticket-artifact:not([data-artifact-waiting])) > .conversation-layer .c2-rest::before { display: none; }
-/* An artifact that carries its own bar (a proposal's note and decisions) runs to the page's
- * foot, and the conversation steps aside until it closes. */
 :is(.manager-page, .ticket-page):has(.ticket-artifact[data-artifact-with-bar]:not([data-artifact-waiting])) > .conversation-layer { display: none; }
 
 /* The layer's one column: the page's column at rest, so the status line and composer stand on
@@ -4675,8 +4290,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   width: min(var(--cv-col), calc(100% - 2 * var(--space-5)));
 }
 .conversation-layer [data-conversation-pane] { max-height: 100%; }
-/* Large questions and held prompts scroll inside the card; the whole composer remains one
- * child of the pane's flex column. */
 .conversation-layer [data-conversation-composer] {
   min-height: 0;
   flex-shrink: 1;
@@ -4685,14 +4298,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .conversation-layer [data-conversation-composer-constrained] {
   overflow-y: auto;
 }
-/* The command catalog sits over the composer, capped by the room there. Menus that open
- * from a button float in the top layer instead (see the popover rule below). */
 .conversation-layer [data-conversation-composer]:not([data-conversation-composer-constrained]) .chat-menu {
   max-height: min(320px, max(0px, calc(var(--conversation-popup-height, 100vh) - var(--space-6))));
   overflow-y: auto;
 }
-/* Once a composer needs its own scroller, the catalog would be clipped by that scroller.
- * It stays reachable in its flow instead. */
+/* Once a composer needs its own scroller, the catalog would be clipped by that scroller. */
 .conversation-layer [data-conversation-composer-constrained] .chat-menu {
   position: static;
   max-width: 100%;
@@ -4709,12 +4319,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: inherit;
 }
 
-/* === The Stage ==============================================================================
- * The frame every page stands in, in the wide layout (web/src/lib/stage/frame.svelte.ts).
- * BoardRoute draws the ground, the sidebar's cards and the page panel; StageTopLine draws the
- * panel's top line (--stage-card-height) and the fade under it. Every page starts under them,
- * so its title, the line under the title, its body and its composer stand in one place on every
- * page. The open conversation alone runs to the panel's top, under the line. */
 @media (min-width: 721px) {
   :root { --page-top: var(--stage-line-fade); }
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
@@ -4726,15 +4330,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .board-workspace-right:has([data-review-root]) > .stage-top-line::after { display: none; }
   .board-workspace-right:has([data-review-root]) > .stage-top-line .page-line-controls { pointer-events: auto; }
   .destination-pane--document { padding-top: 0; }
-  /* The line above each title has moved onto the top line, so the title is the page's first line. */
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
   .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
   .manager-workspace-head .manager-workspace-title-row { margin-top: 0; }
   /* The open conversation runs to the panel's top, under the top line, which names it and
    * holds its options; its transcript scrolls away under the line's fade. */
   [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }
-  /* Put the viewer's own toolbar in the top row. The document underneath keeps
-     its scroll area and the sidebar button keeps its place beside the toolbar. */
   .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting])):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
   :is(.ticket-reading, .manager-reading) > .ticket-artifact { top: calc(-1 * var(--stage-card-height)); }
   .ticket-artifact-bar {
@@ -4753,13 +4354,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .board-workspace-shell--rail-hidden .ticket-artifact-footer { display: none; }
 }
 
-/* In the desktop app, full-window layers keep their own controls out of the drag region: the
- * media viewer's bar starts under it, and a dialog's controls take their own clicks. */
+/* In the desktop app, a full-window layer's controls must stay out of the window's drag region. */
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
 :root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .stage-top-line-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
 
-/* A provider's one-colour mark is drawn light, for the dark ground. On paper it turns dark and keeps
-   its hue. */
 :root[data-theme="light"] img[data-mono-mark] { filter: invert(1) hue-rotate(180deg); }
 
 /* === Popovers: the one desktop container and the one row =====================
