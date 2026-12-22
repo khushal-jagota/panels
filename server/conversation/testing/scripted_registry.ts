@@ -1,4 +1,6 @@
 /** One shared scripted process per child, including its actual retired wire observations. */
+import { randomUUID } from 'node:crypto';
+import { VendorSessionCursorRebound } from '../backends/contracts.ts';
 import {
   for_every_built_in_backend,
   registry_of_factories,
@@ -36,6 +38,13 @@ export class ScriptedBackendRegistry {
       child.start = async (...args) => {
         await ready;
         await start(...args);
+        // Each real driver saves its session ID when the agent starts.
+        await event_sink.report(
+          null,
+          new VendorSessionCursorRebound({
+            vendor_session_cursor: args[1].vendor_session_cursor ?? `session-${randomUUID()}`,
+          }),
+        );
       };
       for (const name of ['stop', 'detach'] as const) {
         const original = child[name].bind(child);

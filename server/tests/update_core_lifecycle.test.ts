@@ -41,7 +41,6 @@ import {
   canonical_ticket_execution_refusal,
   conversation_execution_refusal,
 } from '../tickets/execution_admission.ts';
-import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { ScriptedBackendRegistry } from '../conversation/testing/scripted_registry.ts';
 import type { ScriptedChild } from '../conversation/testing/scripted_child.ts';
@@ -1030,9 +1029,6 @@ test('a stuck queued send times out, the installer starts, and the next home del
     const first = await (await owned.send('running before update')).json();
     expect(first.fate).toBe('accepted');
     await owned.delivered('running before update');
-    await owned.registry
-      .child(first.conversation_id)
-      .emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }), null);
     const queued = await (await owned.send(message)).json();
     expect(queued.fate).toBe('accepted');
     expect(await owned.outcome(message)).toMatchObject({ outcome: 'pending' });
