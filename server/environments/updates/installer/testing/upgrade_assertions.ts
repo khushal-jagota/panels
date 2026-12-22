@@ -558,6 +558,59 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270121_ticket_own_project(tx) {
+    // The rows that go with a deleted Manager survive the new table, and each Ticket gets the
+    // project of its Manager. The Ticket of The Boss keeps its own.
+    const manager = tx.get<{ id: string }>('SELECT id FROM managers')!;
+    const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
+    if (has('manager_schedules'))
+      tx.run(
+        "INSERT INTO manager_schedules(id,actor_kind,actor_id,name,timing,note,next_at) VALUES('water','manager',?,'Water','{}','Beds',90)",
+        [manager.id],
+      );
+    if (has('manager_packages'))
+      tx.run("INSERT INTO manager_packages(manager_id,added_package_id) VALUES(?,'seeds')", [
+        manager.id,
+      ]);
+    tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('pond','Pond',2,2)");
+    for (const [id, manager_id, project_id] of [
+      ['hedge', manager.id, null],
+      ['lily', null, 'pond'],
+    ])
+      tx.run(
+        `INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,manager_id,manager_kind,project_id)
+        VALUES (?,?,'codex','needs_brief','none','{}',1,30,
+        '{"stages":[{"id":"needs_brief","gating_field":"brief"},{"id":"done"}]}',?,?,?)`,
+        [id, id, manager_id, manager_id ? 'manager' : 'chief', project_id],
+      );
+    return {
+      read: (sql) => ({
+        manager: sql.get("SELECT title,project_id FROM managers WHERE title='Garden'"),
+        optional: sql.get(
+          "SELECT \"notnull\" AS required FROM pragma_table_info('managers') WHERE name='project_id'",
+        ),
+        triggers: sql.get(
+          "SELECT count(*) AS count FROM sqlite_schema WHERE type='trigger' AND tbl_name='managers'",
+        ),
+        schedules: sql.all('SELECT name,next_at FROM manager_schedules'),
+        packages: sql.all('SELECT added_package_id FROM manager_packages'),
+        tickets: sql.all(
+          "SELECT id,project_id,updated_at FROM tickets WHERE id IN ('hedge','lily') ORDER BY id",
+        ),
+      }),
+      expected: {
+        manager: { title: 'Garden', project_id: 'p' },
+        optional: { required: 0 },
+        triggers: { count: 6 },
+        schedules: has('manager_schedules') ? [{ name: 'Water', next_at: 90 }] : [],
+        packages: has('manager_packages') ? [{ added_package_id: 'seeds' }] : [],
+        tickets: [
+          { id: 'hedge', project_id: 'p', updated_at: 30 },
+          { id: 'lily', project_id: 'pond', updated_at: 30 },
+        ],
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
