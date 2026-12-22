@@ -75,6 +75,11 @@ import Observation
         do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
     }
     var baseURL: URL { api.baseURL }
+    func rebind(_ client: APIClient) {
+        guard api.baseURL != client.baseURL else { return }
+        api = client
+        for editor in manualEditors.values { editor.rebind(client) }
+    }
     var nextRefreshAt: Double? { readings?.nextRefreshAt }
     func preference(_ id: String) -> PageChartPreference { preferences[id] ?? .init() }
     func remember(_ id: String, _ preference: PageChartPreference) { preferences[id] = preference }
@@ -177,6 +182,7 @@ import Observation
         let key = LocalStore.server(api.baseURL) + ":" + id
         selected = key
         let session = sessions[key] ?? create()
+        session.rebind(api)
         sessions[key] = session
         prune()
         return session
@@ -191,7 +197,11 @@ struct PageChartPreference: Equatable { var range = "month"; var expanded = fals
 @MainActor @Observable final class PageManualEditor {
     let measureID: String
     let cumulative: Bool
-    private let api: APIClient
+    private var api: APIClient
+    func rebind(_ client: APIClient) {
+        readGeneration += 1
+        api = client
+    }
     private let onWrite: @MainActor () -> Void
     private(set) var state: PageManualState?
     private(set) var busy = false
