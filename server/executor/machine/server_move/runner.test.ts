@@ -112,6 +112,7 @@ function fixture(
       archive_size: archive.length,
     },
     trusted_ingress: null,
+    settings: { tick_seconds: '30' },
   };
   const state_file = (path: string): Answer => {
     const text = (paused ? files_after : files_before) as Record<string, string | undefined>;

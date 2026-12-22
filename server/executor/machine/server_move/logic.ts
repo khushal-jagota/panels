@@ -84,6 +84,10 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
     !(is_record(ingress) && text(ingress.provider) && typeof ingress.allowed_login === 'string')
   )
     invalid('move instruction');
+  // A run that the version before saved has none, and its switch must still finish.
+  const settings = value.settings ?? {};
+  if (!is_record(settings) || !Object.values(settings).every((item) => typeof item === 'string'))
+    invalid('move instruction');
   return {
     move_id: value.move_id,
     phase: value.phase as ServerMovePhase,
@@ -96,6 +100,7 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
       ingress === null
         ? null
         : { provider: ingress.provider as string, allowed_login: ingress.allowed_login as string },
+    settings: settings as Record<string, string>,
   };
 }
 export function valid_relative_path(value: string): boolean {
@@ -189,6 +194,7 @@ export function install_request(
     revision: instruction.package.revision,
     data_directory: paths.data_directory,
     trusted_ingress: instruction.trusted_ingress,
+    settings: instruction.settings,
     held: {
       move_id: instruction.move_id,
       target_machine_id: machine_id,

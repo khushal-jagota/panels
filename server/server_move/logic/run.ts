@@ -115,6 +115,7 @@ export function new_attempt(input: {
   readonly revision: string;
   readonly location: ServerLocation;
   readonly trusted_ingress: ServerMoveAttempt['trusted_ingress'];
+  readonly settings: ServerMoveAttempt['settings'];
   readonly now_ms: number;
 }): ServerMoveAttempt {
   return {
@@ -133,6 +134,7 @@ export function new_attempt(input: {
     move_number: input.location.move_number,
     package: null,
     trusted_ingress: input.trusted_ingress,
+    settings: input.settings,
     paused_at_ms: null,
   };
 }
@@ -188,6 +190,7 @@ export function instruction_of(attempt: ServerMoveAttempt): ServerMoveInstructio
     move_number: attempt.move_number,
     package: attempt.package,
     trusted_ingress: attempt.trusted_ingress,
+    settings: attempt.settings,
   };
 }
 

@@ -102,6 +102,10 @@ Its launcher passes them to the server:
 - `PLAN_APNS_TEAM_ID`: the Apple developer team ID.
 - `PLAN_APNS_BUNDLE_IDS`: the allowed bundle IDs, separated by commas.
 
+A [server move](executor.md#moving-the-server) takes the key and these settings to the new server. Its settings file
+holds them as `apns_key_id`, `apns_team_id` and `apns_bundle_ids`, and the key is `secrets/apns-key.p8` in its data
+folder. The registrations of the phones are in the database, so no phone registers again.
+
 Use a canonical HTTPS origin and the configured Tailscale ingress. Device registration
 requires the owner identity from that ingress. A token or client identity header is not
 a login. `PUT /api/notifications/apns/devices` registers the device token, bundle ID, and

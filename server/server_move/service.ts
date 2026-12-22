@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
-import { mkdir, rm } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
@@ -71,6 +71,9 @@ export interface ServerMoveCoordinatorOptions {
   readonly revision: string | null;
   readonly trusted_ingress: ServerMoveIngress | null;
   readonly canonical_origin: string | null;
+  readonly settings: Readonly<Record<string, string>>;
+  /** Each secret by its place in the new server's folder. It can be anywhere on this machine. */
+  readonly secrets: () => Promise<Readonly<Record<string, Buffer>>>;
   readonly write_admission: WriteAdmission;
   readonly update_running: () => boolean;
   readonly packages: ServerPackageCache;
@@ -129,6 +132,8 @@ export class ServerMoveCoordinator {
   private limits_checked_at_ms = 0;
   /** The answers that the target still waits for, with the bytes that its connection took. */
   private readonly open_answers = new Map<ServerResponse, { bytes: number; download: boolean }>();
+  /** The paths that come from this run's copy folder: the database and the secrets. */
+  private copied: ReadonlySet<string> = new Set();
   private probe_timer: ReturnType<typeof setInterval> | undefined;
   private probing = false;
   private readonly work = new Set<Promise<unknown>>();
@@ -224,6 +229,7 @@ export class ServerMoveCoordinator {
         revision: this.options.revision!,
         location: facts.location!,
         trusted_ingress: this.options.trusted_ingress,
+        settings: this.options.settings,
         now_ms: this.now(),
       }),
     );
@@ -297,6 +303,8 @@ export class ServerMoveCoordinator {
     if (attempt.phase !== 'copying') throw conflict('The move is not copying yet.');
     let manifest: ChecksumManifest;
     try {
+      // A secret that cannot be read must end the move before the pause.
+      await this.options.secrets();
       manifest = await server_state_manifest(this.options.state_paths(), { database_copy: null });
     } catch (error) {
       throw conflict(`The state files could not be listed: ${message(error)}`);
@@ -313,10 +321,10 @@ export class ServerMoveCoordinator {
         throw new PlannerError('not_found', 'This file is not listed.');
       const served = path.startsWith(SERVED_PREFIX);
       return {
-        path:
-          path === basename(this.options.database_path)
-            ? this.copy_path(move_id)
-            : join(this.options.data_directory, path),
+        path: join(
+          this.copied.has(path) ? this.copy_directory(move_id) : this.options.data_directory,
+          path,
+        ),
         sha256: served ? null : this.complete.manifest[path]!,
         served,
       };
@@ -402,10 +410,19 @@ export class ServerMoveCoordinator {
   private async copy_state(move_id: string, signal: AbortSignal): Promise<ChecksumManifest> {
     await rm(this.copy_directory(move_id), { recursive: true, force: true });
     await mkdir(this.copy_directory(move_id), { recursive: true, mode: 0o700 });
-    return this.options.copy_state(
+    const manifest = await this.options.copy_state(
       { paths: this.options.state_paths(), copy: this.copy_path(move_id) },
       signal,
     );
+    const secrets = await this.options.secrets();
+    for (const [path, content] of Object.entries(secrets)) {
+      const copy = join(this.copy_directory(move_id), path);
+      await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
+      await writeFile(copy, content, { mode: 0o600 });
+      manifest[path] = createHash('sha256').update(content).digest('hex');
+    }
+    this.copied = new Set([basename(this.options.database_path), ...Object.keys(secrets)]);
+    return manifest;
   }
 
   async report(machine_id: string, move_id: string, body: unknown): Promise<ServerMoveReportReply> {
@@ -481,6 +498,8 @@ export class ServerMoveCoordinator {
     });
     this.write(transition(attempt, 'moved', this.now()));
     this.stop_probe();
+    // It holds secrets, and the new server has all of it.
+    this.track(this.remove_copy(attempt.move_id));
   }
 
   private start_probe(): void {
@@ -577,7 +596,7 @@ export class ServerMoveCoordinator {
     try {
       await rm(this.copy_directory(move_id), { recursive: true, force: true });
     } catch (error) {
-      console.warn('The database copy of a failed move could not be removed', error);
+      console.warn('The copy of an ended move could not be removed', error);
     }
   }
 

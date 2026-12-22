@@ -52,6 +52,7 @@ export interface ServerMoveAttempt extends ServerMoveView {
   readonly move_number: number;
   readonly package: ServerMovePackage | null;
   readonly trusted_ingress: ServerMoveIngress | null;
+  readonly settings: Readonly<Record<string, string>>;
   /** When writes closed. The phase is still copying until the copy is complete. */
   readonly paused_at_ms: number | null;
 }
@@ -65,6 +66,8 @@ export interface ServerMoveInstruction {
   readonly move_number: number;
   readonly package: ServerMovePackage | null;
   readonly trusted_ingress: ServerMoveIngress | null;
+  /** The old server's own settings, by the names in `core/moved_settings.ts`. */
+  readonly settings: Readonly<Record<string, string>>;
 }
 
 export interface ServerMoveFiles {
@@ -122,6 +125,7 @@ export interface ServerMoveInstallRequest {
   readonly revision: string;
   readonly data_directory: string;
   readonly trusted_ingress: ServerMoveIngress | null;
+  readonly settings: Readonly<Record<string, string>>;
   readonly held: ServerMoveHeldMarker;
 }
 export interface ServerMoveInstallResult {
