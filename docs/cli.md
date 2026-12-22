@@ -25,7 +25,7 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 ## How reads and writes work
 
-**The caller's own record is the default.** A Worker that runs `ticket show` reads its own Ticket, and `ticket propose` files on it. A Manager that runs `manager show` reads itself. A command that changes another record, such as `ticket backlog`, `resume`, or `delete`, always names it.
+**The caller's own record is the default.** A Worker reads its own Ticket with `ticket show` and files proposals with `ticket propose`. Only the assigned Manager or The Boss gets a separate block of review questions. A Manager reads itself with `manager show`. Commands that change another record always name it.
 
 **Every Ticket carries one need word.** It says what the Ticket waits on, and from whom: the owner to approve, answer, complete a stage, or reply; an agent holder to approve; or working, ready, blocked, errored, backlog, or done. It follows the server's group, except that an unread message can be the next need while work lists mark the row. Backlog and done win over every other fact, so a deferred or finished Ticket never reads as waiting on anyone. Human output shows the waits as `Owner: approve`, `Chief: approve`, or `Manager: approve`. `ticket list --needs` filters on the word. A Manager's counts use the same words and keep backlog and done in their own buckets.
 

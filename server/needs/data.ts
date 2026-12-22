@@ -19,6 +19,7 @@ import {
   type NoticeRecipient,
 } from './contracts.ts';
 import { derive_ticket_needs, step_opener_key, type TicketNeedFacts } from './logic/derive.ts';
+import { questions_for_review, review_questions_text } from '../tickets/logic/review_questions.ts';
 import { same_principal, type ReviewHandoff } from '../tickets/logic/review_transfer.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
@@ -214,10 +215,18 @@ export function reconcile_ticket_needs(
     if (need.kind !== 'step_opener') {
       if (state === undefined) {
         const handoff = options.handoff;
-        const summary =
+        let summary =
           need.kind === 'review_notice' && handoff && facts
             ? `${new_review_holder_text(tx, facts.title, handoff)} ${need.summary}`
             : need.summary;
+        if (need.kind === 'review_notice') {
+          const ticket = tx.get<{ stage: string; workflow_json: string }>(
+            'SELECT stage,workflow_json FROM tickets WHERE id=?',
+            [ticket_id],
+          )!;
+          const questions = questions_for_review(JSON.parse(ticket.workflow_json), ticket.stage);
+          if (questions.length) summary += '\n' + review_questions_text(questions, '  ');
+        }
         insert(tx, { ...need, ticket_id, summary }, now);
       }
       // The occasion came back while its notice was still in delivery: it is wanted again.

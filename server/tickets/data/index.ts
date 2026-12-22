@@ -19,6 +19,7 @@ import {
   type RunChoice,
 } from '../../conversation/logic/run_choice.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
+import { add_review_questions } from '../logic/review_questions.ts';
 import { validate_workflow } from '../logic/rules/workflow.ts';
 import {
   workflow_from_preset,
@@ -297,6 +298,7 @@ export interface CreationOptions {
   employee_launch_reasoning_effort?: string | null;
   model_source_is_historical?: boolean;
   blocked_by_ticket_ids?: string[] | null;
+  stage_review_questions?: Record<string, string[]>;
   stage_reviewers?: StageReviewers;
   stated_ceiling?: string | null;
   stated_holder?: Principal | null;
@@ -404,6 +406,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
     workflow = workflow_from_preset(configured_worker_type_registry().require(o.worker_type));
   } else if (workflow.specialist_skill !== null)
     throw new PlannerError('validation', 'a custom workflow cannot select a specialist skill');
+  if (o.stage_review_questions) workflow = add_review_questions(workflow, o.stage_review_questions);
   validate_workflow(workflow, 'new');
   if (o.stated_ceiling != null) admission.validate_creation_ceiling(o.stated_ceiling);
   const id = newId('t'),

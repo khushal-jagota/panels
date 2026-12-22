@@ -18,6 +18,7 @@ import {
 } from '../list_reads/logic/index.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { parse_stage_review_questions } from './logic/review_questions.ts';
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
 import { discover_model } from '../conversation/backend_state.ts';
@@ -201,6 +202,10 @@ export function write_create_ticket(
     employee_launch_model,
     employee_launch_reasoning_effort,
     blocked_by_ticket_ids,
+    stage_review_questions:
+      'stage_review_questions' in raw
+        ? parse_stage_review_questions(raw.stage_review_questions)
+        : undefined,
     stage_reviewers: 'stage_reviewers' in raw ? parse_reviewers(raw.stage_reviewers) : undefined,
     stated_ceiling,
     stated_holder: parse_principal(raw.ceiling_holder, 'ceiling_holder'),
