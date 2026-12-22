@@ -55,7 +55,18 @@ Four parts choose a release: the installer script, the updater, the server move 
 - Each redirect stays on HTTPS, and a saved GitHub token goes only to GitHub's API.
 - A home package has at most 4 GiB packed and 8 GiB unpacked. Machine code has at most 2 GiB packed and 4 GiB unpacked.
 
-The updater and the move share `server/environments/release/published_releases.ts`. The script and the Mac app cannot import it. `server/environments/release/testing/published_releases.json` holds fictional releases with the expected answers, and the tests of each part read it. A rule change therefore starts with a case there.
+The updater and the move share `server/environments/release/published_releases.ts`. The script and the Mac app cannot import it. `server/environments/release/testing/published_releases.json` holds fictional releases and fixed files with the expected answers, and the tests of each part read it. A rule change therefore starts with a case there.
+
+**A first install needs no release list.** GitHub gives its list only some times in an hour to one internet address, and an office or a data center shares one address. The installer script, a machine join and the setup in the Mac app therefore first read a file at a fixed address. The permanent GitHub release `installation-files` holds a copy of each release's `publication.json` under its commit, and the newest one as `newest.json`. A join asks for the commit of its home. The others ask for the newest.
+
+- The identity checks are the same as above. The package comes from the address that contains the release's tag and the file name, so GitHub can give only that file of that release. Its hash must match.
+- An install does not see which commit the tag points to. The publisher checks that, and only then writes the files.
+- If GitHub gives no file or no package, or if the release has no package for the system, the install uses the list with all its checks. Releases from before these files take this way.
+- If the file or the package fails a check, the install stops. It never goes on to the list.
+- "Newest" follows the order of the builds on `main`, so a second run of an older build does not go back.
+- The fixed address contains the name `khushal-jagota/panels`. Keep that name on GitHub. If another person gets it, the Mac apps that people already have trust the files of that person.
+
+The updater and the server move use only the list. `installation-files` is a pre-release and never the latest release, and every reader of the list skips it. The [release guide](../scripts/release-prep/README.md#withdraw-a-release) says how to withdraw a release.
 
 A home from before the rename of the repository has the old name in its service file. The server reads that name as the new one and leaves the file as it is. A release from before 13 December 2026 names the old repository, so it cannot be installed again. A failed update does not install a release: it puts the kept version back.
 

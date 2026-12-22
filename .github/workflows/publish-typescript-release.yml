@@ -523,6 +523,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+    outputs:
+      release_tag: ${{ steps.publish.outputs.release_tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -554,6 +556,33 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish the same checked ZIPs
+        id: publish
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node server/environments/release/github_publication_main.ts "$RUNNER_TEMP/panels-publication"
+        run: |
+          url=$(node server/environments/release/github_publication_main.ts "$RUNNER_TEMP/panels-publication")
+          echo "$url"
+          echo "release_tag=${url##*/}" >> "$GITHUB_OUTPUT"
+
+  installation-files:
+    name: Write the files for first installs (the release is already public)
+    needs: receipt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Two runs at once could each read the old file and leave the older release as the newest.
+    concurrency:
+      group: installation-files
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.receipt.outputs.release_tag }}
+        run: node server/environments/release/installation_files_main.ts "$RELEASE_TAG"
