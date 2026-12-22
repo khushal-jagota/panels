@@ -49,6 +49,7 @@ export class MachinePermissionDenied extends Error {
   }
 }
 export interface MachineNativeChildrenOptions {
+  readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;
   readonly paths: ExecutorPaths;
   readonly workspace_home: string;
   readonly workspace_lock: FifoLock;

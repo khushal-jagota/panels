@@ -1,3 +1,5 @@
+import { child_owner } from './logic/child_owner.ts';
+import { failure_reason } from './logic/failure_reason.ts';
 /** Command identity survives failed durable steps. Actual work ends independently of dedupe. */
 import { same_reference } from '../../child_reference.ts';
 import {
@@ -220,6 +222,7 @@ export class MachineCommandService implements MachineCommandServiceContract {
   }
   private async execute(record: Record): Promise<CommandOutcome> {
     let result: CommandOutcome;
+    let cause: unknown;
     try {
       await this.prepare(record);
       result =
@@ -229,6 +232,7 @@ export class MachineCommandService implements MachineCommandServiceContract {
               this.mark_invoking(record),
             );
     } catch (error) {
+      cause = error;
       result = error_outcome(record.command, error);
     }
     const child_id = record.command.child.child_id;
@@ -241,6 +245,20 @@ export class MachineCommandService implements MachineCommandServiceContract {
       this.start_failed.set(child_id, result);
     // Retain the known provider fate before any output derivation or storage can fail.
     record.outcome = result;
+    const report = this.dependencies.report_failure;
+    if (
+      report &&
+      (result.disposition === 'refused' ||
+        result.result.kind === 'steer_refused' ||
+        (cause !== undefined && (!record.invoking || record.command.operation === 'start'))) &&
+      !this.withdrawn.has(record.command.command_id)
+    ) {
+      const reason = failure_reason(cause ?? result.result.reason ?? result.result.refusal_reason);
+      const args = record.command.arguments;
+      if (args.kind === 'start' && child_owner(args.resolved_start).kind === 'ticket')
+        report('worker_start_failed', reason);
+      else report('command_failed', record.command.operation.replaceAll('_', ' ') + ': ' + reason);
+    }
     await this.settle(record);
     return result;
   }

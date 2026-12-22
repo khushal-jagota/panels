@@ -71,6 +71,8 @@ On each machine, background and start-time cleanup refreshes run in order. A sta
 
 Each machine has one current process incarnation. A restart replaces only that machine's old incarnation. The home refuses stale process requests. It retires the old process’s open work and checks the interrupted turn’s saved answer IDs for replies the agent can miss. The new process can replay its own machine's retained output under the existing assignments. It cannot replay another machine's output.
 
+The local machine log uses UTC on every line. The machine also reports service stops and restarts, Worker start and stop failures, and failed commands. It sends a short reason without messages, file contents, secrets or home paths. Repeats share a count. Reports wait on disk during an outage and never hold up work. See [Diagnostics](vps.md).
+
 ## Commands and output
 
 Commands wait in the home's durable mailbox until their destination fetches them. A prompt stays pending and its conversation stays busy until the native agent accepts it. Mailbox placement alone does not establish delivery. The executor journals a command before it runs it. A duplicate returns its saved result instead of another execution. Journal tombstones prevent repetition after a home database restore. Commands for one conversation retain their order. Different conversations can progress independently.
@@ -193,4 +195,4 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 - `server/environments/linux_executor/`: Linux executor archive, installation, systemd user service, and private enrollment entry.
 - `server/environments/updates/machine/`: shared destination-specific executor offers and archive cache.
 
-_Last verified: 2026-11-24._
+_Last verified: 2026-12-22._

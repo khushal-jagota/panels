@@ -1,3 +1,4 @@
+import { failure_reason } from './logic/failure_reason.ts';
 /** Native starts and stops retain custody independently of command/result retries. */
 import { start_session } from '../../../conversation/backends/session.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
@@ -476,7 +477,14 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         entry.stopped = true;
       });
     entry.native_stop = task;
-    void task.catch(() => {
+    void task.catch((error) => {
+      if (!(error instanceof MachineChildAdmissionRefused)) {
+        const worker = entry.owner.kind === 'ticket';
+        this.options.report_failure?.(
+          worker ? 'worker_stop_failed' : 'command_failed',
+          (worker ? '' : 'Stop agent: ') + failure_reason(error),
+        );
+      }
       if (entry.native_stop === task) entry.native_stop = undefined;
     });
     return entry.native_stop;

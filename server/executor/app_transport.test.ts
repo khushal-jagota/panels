@@ -1,3 +1,4 @@
+import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
 import { routes as messages } from '../message_delivery/routes.ts';
 import { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import {
@@ -453,6 +454,17 @@ test('machine code on the home account reaches executor routes, and only those, 
     await client.ensure_credential(join(dirname(path), 'link-credential.json'));
     expect(client.headers['X-Panels-Executor-Credential']).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect('error' in (await client.lease(lease))).toBe(false);
+    // This older installation declares its configured name on the link. Failure queries
+    // must use the machine identity that the server authenticated, even before a failure.
+    const source = (now: number) =>
+      database
+        .read((sql) => failure_sources(sql, now, config.executor_id))
+        .find((row) => row.device_id === ORIGINAL_MAC_MACHINE_ID);
+    expect(source(Date.now())).toMatchObject({ contact: 'present', supported: true });
+    expect(source(Date.now() + 3600_000)).toMatchObject({
+      contact: 'not_heard_from',
+      supported: true,
+    });
     // Reuse this authenticated local-link host to prove the Chief's route, the machine's
     // mailbox request, native registration and byte relay together.
     const preview_started = performance.now();
