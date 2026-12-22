@@ -24,7 +24,7 @@ describe('conversation contract boundaries outside the comparison host', () => {
     const sender = [new MessageText({ text: 'exact words' }), image];
     const composed = [new MessageText({ text: 'role\n\nexact words' }), image];
     const labeled = sender_labeled_composed_message_content(composed, sender, 'Owner');
-    expect(labeled).toEqual([new MessageText({ text: 'role\n\nUser:\nexact words' }), image]);
+    expect(labeled).toEqual([new MessageText({ text: 'role\n\nOwner:\nexact words' }), image]);
     expect(message_content_from_stored(message_content_json_entries(labeled))).toEqual(labeled);
     expect(() => sender_labeled_composed_message_content([image], sender, 'Owner')).toThrow(
       ComposedMessageDoesNotContainSenderContent,

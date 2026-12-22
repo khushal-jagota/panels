@@ -1,4 +1,3 @@
-import { senderName } from './logic/sender_name.ts';
 import { isDeepStrictEqual } from 'node:util';
 
 export class MessageText {
@@ -110,7 +109,7 @@ export function sender_labeled_message_content(
   content: MessageContent,
   sender_label: string,
 ): MessageContent {
-  return prefix_message_content_text(content, senderName(sender_label) + ':', '\n');
+  return prefix_message_content_text(content, sender_label + ':', '\n');
 }
 export function sender_labeled_composed_message_content(
   content: MessageContent,
