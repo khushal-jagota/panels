@@ -460,6 +460,7 @@ export function cleanup_uncertainties(
     runtime: WorkerSupervisionRuntime;
     revoke_pending?: boolean;
     ticket_id?: string;
+    observed?: (record: WorkerProcessRecord) => void;
     /** A command run has no source incarnation. */
     live?: (source: { executor_incarnation: string | null; child_id: string }) => boolean;
   },
@@ -468,12 +469,16 @@ export function cleanup_uncertainties(
     const uncertain: CleanupUncertainty[] = [];
     let context: InspectionContext | undefined, context_error: string | undefined;
     for (const path of await paths(root)) {
+      const ticket = options.runtime.record_tickets.get(path);
+      if (options.ticket_id !== undefined && ticket !== undefined && ticket !== options.ticket_id)
+        continue;
       let record: WorkerProcessRecord;
       try {
         record = await records.read(path);
+        options.runtime.record_tickets.set(path, record.ticket_id);
       } catch (error) {
         uncertain.push({
-          ticket_id: null,
+          ticket_id: ticket ?? null,
           conversation_id: null,
           record_path: path,
           reason: failure_message(error),
@@ -481,6 +486,7 @@ export function cleanup_uncertainties(
         continue;
       }
       if (options.ticket_id !== undefined && record.ticket_id !== options.ticket_id) continue;
+      options.observed?.(record);
       if (
         record.source_child_id &&
         options.live?.({

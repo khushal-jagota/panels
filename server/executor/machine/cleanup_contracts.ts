@@ -8,7 +8,11 @@ export interface CleanupCommandEvidence {
   readonly result_json: string | Uint8Array | null;
 }
 
-export type ReadCleanupCommands = () => AsyncIterable<CleanupCommandEvidence>;
+export interface CleanupQuery {
+  readonly ticket_id?: string;
+  readonly source?: ChildReference;
+}
+export type ReadCleanupCommands = (query?: CleanupQuery) => AsyncIterable<CleanupCommandEvidence>;
 
 export type InspectLegacyProcess = (
   identity: AgentProcessIdentity,
@@ -38,11 +42,11 @@ export interface CleanupSource {
 export interface ExecutorCleanupSnapshot {
   readonly uncertainties: readonly WorkerCleanupUncertainty[];
   readonly sources: readonly CleanupSource[];
+  readonly stopped: readonly ChildReference[];
   readonly notice: string | null;
 }
 
-export interface CleanupSnapshotOptions {
-  readonly ticket_id?: string;
+export interface CleanupSnapshotOptions extends CleanupQuery {
   readonly revoke_pending?: boolean;
   /** The children of this machine code. Read at each record, because one can start meanwhile. */
   readonly live_sources?: () => readonly ChildReference[];

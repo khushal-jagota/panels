@@ -61,15 +61,17 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
   const processes = new ChildProcesses();
   const supervision = uncontained_worker_supervision(new OneShotChildren(processes));
   const plain_cleanup = { ...fixture_cleanup_dependencies(stores.journal), runtime: supervision };
-  let hold_next_check = false;
+  let hold_next_check = false,
+    unreadable = false;
   const cleanup: typeof plain_cleanup = {
     ...plain_cleanup,
-    async *read_commands() {
+    async *read_commands(query) {
       if (hold_next_check) {
         hold_next_check = false;
         await new Promise<void>((resolve) => (check_waits = resolve));
       }
-      yield* plain_cleanup.read_commands();
+      if (unreadable) yield { command_json: '{', result_json: null };
+      yield* plain_cleanup.read_commands(query);
     },
   };
   let agent: OwnedProcess | undefined;
@@ -329,6 +331,31 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       disposition: 'uncertain',
       result: { complete: false },
     });
+
+    // A missing stop blocks only its Ticket. The different Ticket below still starts.
+    const orphan = start('orphan', 't_orphan');
+    await record_commands(stores.journal, [
+      {
+        command_id: orphan.command_id,
+        command_sequence: ++sequence,
+        created_at_vps_ms: 100,
+        child_command: orphan,
+      },
+    ]);
+    expect(await run(start('second', 't_orphan'))).toMatchObject({
+      disposition: 'refused',
+      result: { error_message: expect.stringContaining('cleanup is not proven') },
+    });
+    unreadable = true;
+    expect(await run(start('unknown', 't_unknown'))).toMatchObject({
+      disposition: 'refused',
+      result: { error_message: expect.stringContaining('cleanup is not proven') },
+    });
+    expect(await run(recheck('bad-record', stopped))).toMatchObject({
+      result: { complete: false },
+    });
+    unreadable = false;
+    expect(agent).toBeUndefined();
 
     // A stop meets a start that waits for its cleanup check. There is no proof before that start is
     // refused. Without this, it starts an agent later that nothing stops.

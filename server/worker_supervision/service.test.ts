@@ -145,6 +145,9 @@ test('journals reject nonprivate files and invalid process evidence before signa
   const bytes = await readFile(f.path, 'utf8');
   await chmod(f.path, 0o644);
   await expect(records.read(f.path)).rejects.toThrow('private and owned');
+  await expect(WorkerSupervisor.create(f.environment, f.root, f.worker)).rejects.toThrow(
+    'private and owned',
+  );
   await chmod(f.path, 0o600);
   await writeFile(f.path, bytes.replace('"pid": 20', '"pid": -20'));
   expect((await stop_record(f.path, { runtime: f.runtime })).complete).toBe(false);

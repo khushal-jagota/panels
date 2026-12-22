@@ -120,10 +120,14 @@ export class WorkerSupervisor {
       const context = await runtime.context(runtime.clock() + INSPECTION_SECONDS);
       for (const name of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
         const prior = join(root, name);
+        const known_ticket = runtime.record_tickets.get(prior);
+        if (known_ticket !== undefined && known_ticket !== ticket_id) continue;
         let previous: WorkerProcessRecord;
         try {
           previous = await records.read(prior);
+          runtime.record_tickets.set(prior, previous.ticket_id);
         } catch (error) {
+          if (worker_ticket_id !== null) throw error;
           console.error('Worker process record could not be read', prior, error);
           continue;
         }
@@ -180,6 +184,7 @@ export class WorkerSupervisor {
         worker_priority: worker_ticket_id !== null,
         ...(runtime.jobs ? { launchd: runtime.jobs.identity(root, path.slice(-37, -5)) } : {}),
       });
+      runtime.record_tickets.set(path, ticket_id);
       if (runtime.jobs) runtime.active_jobs.add(path);
       // A retried start keeps its child ID. The kill of the last try says nothing about this one.
       runtime.killed_children.delete(environment.PLAN_EXECUTOR_CHILD_ID ?? '');

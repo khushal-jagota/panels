@@ -170,7 +170,7 @@ async function execute(action: JournalAction): Promise<unknown> {
       return;
     case 'cleanup_evidence':
       require_cursor();
-      return cursor(engine!.cleanup_evidence());
+      return cursor(engine!.cleanup_evidence(action.query));
     case 'unpublished':
       require_cursor();
       return cursor(engine!.unpublished());

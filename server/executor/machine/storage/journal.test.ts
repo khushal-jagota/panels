@@ -25,7 +25,7 @@ import { OutboxStore } from './outbox.ts';
 import { open_test_command_journal } from './testing/journal_factory.ts';
 import type { TestJournalDependencies } from './testing/journal_factory.ts';
 import { COMMAND_JOURNAL_FORMAT_VERSION, JOURNAL_NAME, JOURNAL_SCHEMA } from './journal_schema.ts';
-import { read_cleanup_commands, stopped_sources } from '../cleanup_reconciliation.ts';
+import { read_cleanup_commands, command_evidence } from '../cleanup_reconciliation.ts';
 import { open_command_journal } from './journal.ts';
 import type { AsyncCommandJournal, CanonicalReader } from './journal_contracts.ts';
 import type { OutboxCleanup } from './resources.ts';
@@ -516,7 +516,7 @@ async function check_repeated_stops(journal: AsyncCommandJournal, db: BetterSqli
   await vi.waitFor(() => expect(kept()).toEqual(['third', 'other', 'proof']));
   expect(await journal.poll_cursor()).toBe(before + 5);
   expect(
-    (await stopped_sources(read_cleanup_commands(journal))).map((child) => child.child_id),
+    (await command_evidence(read_cleanup_commands(journal))).stopped.map((child) => child.child_id),
   ).toEqual(['stuck']);
 }
 
@@ -630,7 +630,10 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
             conversation_id: 'c',
             model: 'test',
             reasoning_effort: null,
-            role_materials: null,
+            role_materials: {
+              role_text: '',
+              identity_environment_variables: [['PLAN_TICKET_ID', 't_old']],
+            },
             workspace_folder: f.root,
           },
         },
@@ -696,7 +699,9 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
     for await (const row of evidence())
       retained.push(decode_json(row.command_json, 'MailboxCommand').command_id);
     expect(retained).toEqual(['start', 'stop']);
-    expect(await stopped_sources(evidence)).toEqual([child]);
+    expect((await command_evidence(evidence, { ticket_id: 't_old' })).stopped).toEqual([child]);
+    const unrelated = evidence({ ticket_id: 't_other' });
+    for await (const _row of unrelated) throw new Error('Read another Ticket’s journal row');
   } finally {
     db.close();
   }

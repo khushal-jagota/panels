@@ -1,9 +1,7 @@
-import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { is_record } from '../../core/records.ts';
 import { INSPECTION_SECONDS } from '../../worker_supervision/config.ts';
 import { cleanup_uncertainties, failure_message } from '../../worker_supervision/inspection.ts';
-import * as records from '../../worker_supervision/records.ts';
 import { same_reference } from '../child_reference.ts';
 import { decode_json } from '../protocol.ts';
 import type { ChildReference, WorkerCleanupUncertainty } from '../wire.generated.ts';
@@ -26,8 +24,8 @@ export { LEGACY_CLEANUP_RECEIPT } from './legacy_worker_cleanup.ts';
 export function read_cleanup_commands(
   journal: Pick<AsyncCommandJournal, 'cleanup_evidence'>,
 ): ReadCleanupCommands {
-  return async function* () {
-    const cursor = await journal.cleanup_evidence();
+  return async function* (query) {
+    const cursor = await journal.cleanup_evidence(query);
     try {
       for await (const row of cursor) {
         try {
@@ -44,100 +42,51 @@ export function read_cleanup_commands(
   };
 }
 
-async function record_paths(run: string): Promise<string[]> {
-  const root = join(run, 'worker-processes');
-  try {
-    return (await readdir(root))
-      .filter((name) => name.endsWith('.json'))
-      .sort()
-      .map((name) => join(root, name));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-}
-async function record_source(path: string): Promise<CleanupSource | null> {
-  try {
-    const record = await records.read(path);
-    if (
-      record.source_incarnation &&
-      record.source_child_id &&
-      record.conversation_id &&
-      record.ticket_id
-    )
-      return {
-        source: {
-          executor_incarnation: record.source_incarnation,
-          child_id: record.source_child_id,
-          conversation_id: record.conversation_id,
-        },
-        ticket_id: record.ticket_id,
-      };
-  } catch {}
-  return null;
-}
 function assign_source(sources: CleanupSource[], entry: CleanupSource): void {
   const index = sources.findIndex((existing) => same_reference(existing.source, entry.source));
   if (index === -1) sources.push(entry);
   else sources[index] = entry;
 }
-async function sources(run: string, read_commands: ReadCleanupCommands): Promise<CleanupSource[]> {
-  const found: CleanupSource[] = [];
-  for await (const row of read_commands()) {
-    if (!row.command_json.length) continue;
-    const command = decode_json(row.command_json, 'MailboxCommand').child_command;
-    if (command?.arguments.kind !== 'start') continue;
-    const ticket_id = new Map(
-      command.arguments.resolved_start.role_materials?.identity_environment_variables ?? [],
-    ).get('PLAN_TICKET_ID');
-    if (ticket_id) assign_source(found, { source: command.child, ticket_id });
-  }
-  for (const path of await record_paths(run)) {
-    const entry = await record_source(path);
-    if (entry) assign_source(found, entry);
-  }
-  return found;
-}
-async function modern_sources(read_commands: ReadCleanupCommands): Promise<ChildReference[]> {
-  const found: ChildReference[] = [];
-  for await (const row of read_commands()) {
-    if (!row.command_json.length) continue;
-    const raw: unknown = JSON.parse(
-      typeof row.command_json === 'string'
-        ? row.command_json
-        : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(row.command_json),
-    );
-    if (!is_record(raw)) throw new Error('Worker command evidence is not an object');
-    const child = raw.child_command;
-    if (
-      is_record(child) &&
-      child.operation === 'start' &&
-      is_record(child.arguments) &&
-      child.arguments.supervision_protocol === 24
-    ) {
-      const command = decode_json(row.command_json, 'MailboxCommand').child_command;
-      if (command) found.push(command.child);
-    }
-  }
-  return found;
-}
-export async function stopped_sources(
+export async function command_evidence(
   read_commands: ReadCleanupCommands,
-): Promise<ChildReference[]> {
-  const found: ChildReference[] = [];
-  for await (const row of read_commands()) {
-    if (!row.command_json.length || row.result_json === null) continue;
+  options: CleanupSnapshotOptions = {},
+) {
+  const sources: CleanupSource[] = [];
+  const modern: ChildReference[] = [];
+  const stopped: ChildReference[] = [];
+  const { ticket_id, source } = options;
+  for await (const row of read_commands({ ticket_id, source })) {
     const command = decode_json(row.command_json, 'MailboxCommand').child_command;
+    if (!command) continue;
+    if (command.arguments.kind === 'start') {
+      const ticket = new Map(
+        command.arguments.resolved_start.role_materials?.identity_environment_variables ?? [],
+      ).get('PLAN_TICKET_ID');
+      if (!ticket || (ticket_id !== undefined && ticket !== ticket_id)) continue;
+      assign_source(sources, { source: command.child, ticket_id: ticket });
+      // Wire defaults can add a protocol to a start that predates supervision.
+      const raw: unknown = JSON.parse(
+        typeof row.command_json === 'string'
+          ? row.command_json
+          : new TextDecoder('utf-8', { fatal: true }).decode(row.command_json),
+      );
+      const child = is_record(raw) && raw.child_command;
+      if (
+        is_record(child) &&
+        is_record(child.arguments) &&
+        child.arguments.supervision_protocol === 24
+      )
+        modern.push(command.child);
+    }
+    if (row.result_json === null) continue;
     const outcome = decode_json(row.result_json, 'CommandResult').child_outcome;
     if (
-      command &&
-      outcome &&
-      ((command.operation === 'stop' && outcome.disposition === 'succeeded') ||
-        (command.operation === 'start' && outcome.disposition === 'refused'))
+      (command.operation === 'stop' && outcome?.disposition === 'succeeded') ||
+      (command.operation === 'start' && outcome?.disposition === 'refused')
     )
-      found.push(command.child);
+      stopped.push(command.child);
   }
-  return found;
+  return { sources, modern, stopped };
 }
 export function legacy_notice(
   run: string,
@@ -175,20 +124,19 @@ export function snapshot_cleanup(
 ): Promise<ExecutorCleanupSnapshot> {
   return dependencies.runtime.operation(async () => {
     const notices: string[] = [];
-    let source_evidence: CleanupSource[];
+    let source_evidence: CleanupSource[] = [],
+      modern: ChildReference[] = [],
+      stopped: ChildReference[] = [];
     try {
-      source_evidence = await sources(paths.run, dependencies.read_commands);
-      if (options.ticket_id !== undefined)
-        source_evidence = source_evidence.filter((entry) => entry.ticket_id === options.ticket_id);
+      ({
+        sources: source_evidence,
+        modern,
+        stopped,
+      } = await command_evidence(dependencies.read_commands, options));
     } catch (error) {
-      source_evidence = [];
       notices.push(`Worker source evidence is unavailable: ${failure_message(error)}`);
     }
     const observed_records: ChildReference[] = [];
-    for (const path of await record_paths(paths.run)) {
-      const entry = await record_source(path);
-      if (entry) observed_records.push(entry.source);
-    }
     const live = (source: { executor_incarnation: string | null; child_id: string }): boolean =>
       options
         .live_sources?.()
@@ -210,6 +158,17 @@ export function snapshot_cleanup(
       ticket_id: options.ticket_id,
       revoke_pending: options.revoke_pending,
       live,
+      observed(record) {
+        const { ticket_id, source_incarnation, source_child_id, conversation_id } = record;
+        if (!ticket_id || !source_incarnation || !source_child_id || !conversation_id) return;
+        const source = {
+          executor_incarnation: source_incarnation,
+          child_id: source_child_id,
+          conversation_id,
+        };
+        assign_source(source_evidence, { source, ticket_id });
+        observed_records.push(source);
+      },
     })) {
       if (uncertain.ticket_id !== null && uncertain.conversation_id !== null)
         add(uncertain.ticket_id, uncertain.conversation_id, uncertain.reason);
@@ -226,7 +185,7 @@ export function snapshot_cleanup(
       } else notices.push(uncertain.reason);
     }
     let legacy_attempted = false;
-    let modern: readonly ChildReference[];
+
     try {
       const receipt = await read_record(
         dependencies.files,
@@ -236,18 +195,12 @@ export function snapshot_cleanup(
       const notice =
         options.ticket_id === undefined ? await legacy_notice(paths.run, dependencies) : null;
       if (notice !== null) notices.push(notice);
-      modern = await modern_sources(dependencies.read_commands);
     } catch (error) {
       notices.push(failure_message(error));
       modern = source_evidence.map((entry) => entry.source);
     }
-    let stopped: readonly ChildReference[];
-    try {
-      stopped = await stopped_sources(dependencies.read_commands);
-    } catch (error) {
-      stopped = [];
-      notices.push(`Worker stop evidence is unavailable: ${failure_message(error)}`);
-    }
+    if (options.ticket_id !== undefined && notices.length)
+      add(options.ticket_id, '', notices.join(' '));
     for (const { source, ticket_id } of source_evidence) {
       if (
         live(source) ||
@@ -275,6 +228,7 @@ export function snapshot_cleanup(
                 : 0,
       ),
       sources: source_evidence,
+      stopped,
       notice: notices.length ? [...new Set(notices)].join(' ') : null,
     };
   });

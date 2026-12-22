@@ -1,3 +1,4 @@
+import type { CleanupQuery } from '../cleanup_contracts.ts';
 import type { MailboxCommand, CommandResult } from '../../wire.generated.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { OutboxCleanup, OutboxSidecar } from './resources.ts';
@@ -65,7 +66,7 @@ export type JournalReportFeedback = readonly string[] | null | 'cancelled';
 export interface AsyncCommandJournal extends OutboxCleanup {
   assert_healthy(): void;
   delivery_failure(message: string, cause?: unknown): Error;
-  cleanup_evidence(): Promise<JournalCursor<CleanupJournalCommand>>;
+  cleanup_evidence(query?: CleanupQuery): Promise<JournalCursor<CleanupJournalCommand>>;
   poll_cursor(): Promise<number>;
   lower_poll_cursor(high: number, cursor_at_lease: number): Promise<boolean>;
   record_poll_reply(
