@@ -295,9 +295,10 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
           this.kept.set(key, {
             ...rest,
             ...advisory,
-            update_advisory: advisory.advisory_failed
-              ? rest.update_advisory
-              : advisory.update_advisory,
+            update_advisory:
+              advisory.advisory_failed && rest.update_advisory
+                ? rest.update_advisory
+                : advisory.update_advisory,
           });
         }
       })

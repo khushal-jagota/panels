@@ -893,6 +893,21 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   await earlier;
   expect(relay.retained(key)).toMatchObject(installed);
   expect(card().refresh_failure).toBeNull();
+  database.write((tx) =>
+    tx.run('UPDATE machine_backend_snapshots SET read_at=? WHERE backend_key=?', [
+      old.toISOString(),
+      key,
+    ]),
+  );
+  const background = Promise.withResolvers<unknown>();
+  answer = background.promise;
+  expect(await relay.snapshot(key)).toMatchObject(installed);
+  expect(put).toHaveBeenLastCalledWith({ backend_key: key, refresh: false });
+  answer = { model_list: moved };
+  const fresh = relay.snapshot(key, { refresh: true, after_change: true });
+  expect(put).toHaveBeenLastCalledWith({ backend_key: key, refresh: true });
+  expect(await fresh).toMatchObject(moved);
+  background.resolve({ model_list: installed });
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 });
 

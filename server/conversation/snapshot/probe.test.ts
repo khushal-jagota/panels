@@ -62,6 +62,7 @@ test('a catalog login gets shared wording and failed card reads retain only comp
     };
     environment.latest_released_version = async () => {
       if (fault === 'update') throw error;
+      if (fault === 'registry') return null;
       return '2.0.0';
     };
     return {
@@ -85,9 +86,16 @@ test('a catalog login gets shared wording and failed card reads retain only comp
   };
   const initial = merge_card(await read('none'), null, new Date(0));
   const facts = { driver: null, can_sign_in: false, reports_allowance_usage: false };
-  for (const fault of ['--version', 'login', 'models', 'empty', 'update']) {
+  for (const fault of ['--version', 'login', 'models', 'empty', 'update', 'registry']) {
     const saved = merge_card(await read(fault), initial, new Date(1000));
     const card = snapshot_json(saved, null, facts);
+    if (fault === 'registry') {
+      expect(saved.advisory_failed).toBe(true);
+      expect(card.update_advisory).toMatchObject({
+        update_available: true,
+        detail: expect.stringContaining('check for a new version'),
+      });
+    }
     expect(card, fault).toMatchObject({
       version: '1.0.0',
       update_advisory: { latest_version: '2.0.0' },

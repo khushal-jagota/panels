@@ -58,6 +58,7 @@ export interface SignInEngineHost {
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly home: string | null;
   executable(): string;
+  executable_stamp?(): string;
   readonly child_processes: OwnedChildProcesses;
   read_login(signal: AbortSignal): Promise<SignInReading>;
   readonly platform?: NodeJS.Platform;
@@ -416,6 +417,24 @@ export class SignInEngine implements DriverSignInController {
   private readonly shutting_down = new AbortController();
   private stop_options: StopOptions | undefined;
   private session: Session | null = null;
+  private command_stamp?: string;
+  private command_result?: {
+    status: 'authenticated' | 'unauthenticated';
+    at: string;
+    stamp: string | undefined;
+  };
+  command_login() {
+    if (this.command_result && this.command_result.stamp !== this.host.executable_stamp?.())
+      this.command_result = undefined;
+    return this.command_result;
+  }
+  private record_command(status: 'authenticated' | 'unauthenticated') {
+    this.command_result = {
+      status,
+      at: (this.host.now?.() ?? new Date()).toISOString(),
+      stamp: this.command_stamp,
+    };
+  }
   private lock: Promise<void> = Promise.resolve();
   readonly sign_out?: () => Promise<void>;
 
@@ -542,6 +561,8 @@ export class SignInEngine implements DriverSignInController {
     const recipe = this.host.manifest.sign_in;
     if (recipe === undefined)
       throw new SignInUnavailable(`${this.host.label} cannot sign in from Regular Staff.`);
+    if (recipe.kind === 'command' && recipe.confirms_on_exit)
+      this.command_stamp = this.host.executable_stamp?.();
     const begun =
       recipe.kind === 'command' ? await this.start_command(recipe) : await this.start_acp(recipe);
     const started_at = (this.host.now ?? (() => new Date()))();
@@ -728,6 +749,20 @@ export class SignInEngine implements DriverSignInController {
         );
         return;
       }
+      const recipe = this.host.manifest.sign_in;
+      if (recipe?.kind === 'command' && recipe.confirms_on_exit) {
+        this.record_command('authenticated');
+        if (!this.command_login()) {
+          await this.settle(
+            session,
+            'unconfirmed',
+            `${this.host.label} reported a sign-in, but Regular Staff could not confirm it.`,
+          );
+          return;
+        }
+        await this.settle(session, 'confirmed', 'Signed in.');
+        return;
+      }
       await this.confirm(session);
     }).catch(() => console.warn(`${this.host.label} sign-in: settlement failed`));
   }
@@ -829,6 +864,11 @@ export class SignInEngine implements DriverSignInController {
           throw new SignInUnavailable(
             `Regular Staff could not sign ${this.host.label} out: ${reason(error)}`,
           );
+      }
+      const recipe = this.host.manifest.sign_in;
+      if (recipe?.kind === 'command' && recipe.confirms_on_exit) {
+        this.command_stamp = this.host.executable_stamp?.();
+        this.record_command('unauthenticated');
       }
       this.session = null;
     });

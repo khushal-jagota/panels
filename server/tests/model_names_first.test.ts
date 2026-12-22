@@ -42,7 +42,12 @@ const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const folder = __dirname + '/';
 const plan = () => JSON.parse(readFileSync(folder + 'plan.json', 'utf8'));
 const log = (line) => appendFileSync(folder + 'log', line + '\\n');
-if (process.argv.includes('login')) {
+if(process.argv.includes('logout')) process.exit(0);
+if(process.argv.includes('login') && process.argv[1].endsWith('/muse')) {
+  console.log('https://auth.meta.com/oauth/device/?code=TEST-0000 confirm this code matches: TEST-0000');
+  log('login');
+  setInterval(()=>{if(!plan().hold_login) process.exit(0)}, 25);
+} else if (process.argv.includes('login')) {
   console.log('https://auth.openai.com/codex/device Enter code: ABCD-12345');
   setTimeout(() => process.exit(0), 50);
 } else {
@@ -57,6 +62,8 @@ if (process.argv.includes('login')) {
   const session = (current, models) => [select('model', 'model', current, models), select('effort', 'thought_level', 'low', ['low', 'high'])];
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
     const { id, method, params } = JSON.parse(line);
+    if (method === 'model/list') return send({id,result:{providerId:'local',models:plan().models.map(modelId=>({modelId,displayLabel:modelId,providerId:'local'}))}});
+    if (method === 'initialize' && process.argv.includes('serve')) return send({id,result:{schema:{version:1}}});
     if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: plan().status ? {auth:{status:{}}} : {} } });
     if (method === 'auth/status') return send({id,result:{state:plan().status}});
     if (method === 'session/new') {
@@ -82,6 +89,7 @@ if (process.argv.includes('login')) {
 interface Plan {
   models: string[];
   held?: string[];
+  hold_login?: boolean;
   refused?: Record<string, number>;
   /** The agent answers about another model. */
   silent?: string[];
@@ -94,7 +102,11 @@ const closing: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closing.splice(0)) await close();
 });
-async function home_with(kind: 'opencode' | 'factory_droid', command: string, first: Plan) {
+async function home_with(
+  kind: 'opencode' | 'factory_droid' | 'muse_code',
+  command: string,
+  first: Plan,
+) {
   const folder = mkdtempSync(join(tmpdir(), 'names-first-'));
   const executable = join(folder, command);
   mkdirSync(folder, { recursive: true });
@@ -301,11 +313,18 @@ async function newer_read_stops_the_older() {
 async function a_waiting_refresh_asks_again() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
   const background = home.relay.snapshot(home.key);
-  const refresh = home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  const refresh = home.relay.snapshot(home.key, { refresh: true });
   await background;
   home.plan({ models: ['new'] });
   expect((await refresh).available_models.map(({ model_id }) => model_id)).toEqual(['new']);
   expect(home.requests.at(-1)!.refresh).toBe(true);
+  // A setup change must also bypass the older ordinary request with no wait.
+  const before = home.requests.length;
+  home.relay.connected();
+  home.plan({ models: ['installed'] });
+  const installed = await home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  expect(installed.available_models.map((model) => model.model_id)).toEqual(['installed']);
+  expect(home.requests.length).toBeGreaterThan(before);
 }
 
 // Risk: a cancelled check lets the next read start a second agent beside its own, or a read that
@@ -525,6 +544,41 @@ async function sign_in_needs_the_real_models() {
   expect(await checked).toBe('unconfirmed');
 }
 
+// A cached list can survive logout. Only the new login command can supersede the refusal.
+async function command_login_after_logout() {
+  const home = await home_with('muse_code', 'muse', { models: ['cached'] });
+  const refresh = () => home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  expect((await refresh()).identity).toBeNull();
+  await home.control('sign_out');
+  await home.relay.snapshot(home.key, { refresh: true, after_change: true, signed_out: true });
+  expect((await refresh()).identity?.status).toBe('unauthenticated');
+  home.plan({ models: ['cached'], hold_login: true });
+  const started = (await home.control('sign_in_start')).sign_in;
+  expect((await refresh()).identity?.status).toBe('unauthenticated');
+  expect((await home.control('sign_in_read')).sign_in).toMatchObject({
+    session_id: started.session_id,
+    state: 'pending',
+  });
+  expect(home.log().filter((line) => line === 'login')).toHaveLength(1);
+  home.plan({ models: [] });
+  await vi.waitFor(async () =>
+    expect((await home.control('sign_in_read')).sign_in.state).toBe('confirmed'),
+  );
+  expect(await refresh()).toMatchObject({
+    identity: { status: 'authenticated' },
+    models_failed: true,
+  });
+  home.plan({ models: ['new'] });
+  expect(await refresh()).toMatchObject({
+    identity: { status: 'authenticated' },
+    available_models: [{ model_id: 'new' }],
+  });
+  home.probes.modified_times.set(home.executable, 10);
+  expect((await refresh()).identity).toBeNull();
+  await home.control('sign_out');
+  expect((await refresh()).identity?.status).toBe('unauthenticated');
+}
+
 // Risk: Factory Droid polls while the person still approves. A list that is not finished must not
 // end that wait.
 async function factory_droid_asks_no_levels() {
@@ -545,6 +599,7 @@ test('the names come first, and one agent and one more read bring the levels', a
     one_follow_up,
     accounts_never_share_a_list,
     sign_in_needs_the_real_models,
+    command_login_after_logout,
     factory_droid_asks_no_levels,
   ]) {
     await scenario();

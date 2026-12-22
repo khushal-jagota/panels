@@ -49,6 +49,8 @@ export interface CommandSignInRecipe {
    * screen. The engine watches one ACP peer for a transition from signed out to signed in.
    */
   readonly keeps_running?: boolean;
+  /** A dedicated login command with no separate identity reader reports success by exit code. */
+  readonly confirms_on_exit?: boolean;
 }
 export type SignInPaste =
   | { readonly kind: 'code' }

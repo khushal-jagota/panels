@@ -158,7 +158,7 @@ export function merge_card(
     ...now,
     version: now.version_failed && before ? before.version : now.version,
     update_advisory:
-      (now.advisory_failed || now.advisory_pending) && before
+      (now.advisory_failed || now.advisory_pending) && before?.update_advisory
         ? before.update_advisory
         : now.update_advisory,
     identity: keep_login ? before.identity : now.identity,

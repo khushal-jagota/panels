@@ -3,6 +3,7 @@ import { BackendUpdates } from './backend_updates.ts';
 import { VersionWatch } from './version_watch.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { run_backend_request } from '../../backend_controls.ts';
+import { identity } from '../../../conversation/snapshot/identity.ts';
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
 import type {
@@ -145,6 +146,10 @@ export function create_machine_catalog(options: {
             environment: driver.host.environment,
             home: driver.host.home,
             executable: () => driver.host.executable,
+            executable_stamp: () => {
+              const path = environment.real_path(driver.host.executable);
+              return JSON.stringify([path, environment.modified_time_ms?.(path)]);
+            },
             child_processes: options.child_processes,
             read_login: (signal) => read_login(driver.instance_id, signal),
           });
@@ -285,6 +290,30 @@ function with_sign_in(
   engine: SignInEngine | null,
 ): ExecutorCatalogSource {
   if (engine === null) return source;
+  if (manifest.sign_in?.kind === 'command' && manifest.sign_in.confirms_on_exit) {
+    // The dedicated command is the only login reader. A list can be cached even after logout.
+    const status = source.status;
+    return {
+      ...source,
+      sign_in: engine,
+      status: {
+        ...status,
+        freshness_key: (now) =>
+          JSON.stringify([status.freshness_key?.(now), engine.command_login()]),
+        async probe(context) {
+          const login = engine.command_login();
+          const card = await status.probe(context);
+          if (!login || !card.installed || card.identity) return card;
+          return {
+            ...card,
+            identity: identity(login.status),
+            login_good_at: login.at,
+            login_failed: false,
+          };
+        },
+      },
+    };
+  }
   if (manifest.sign_in !== undefined) return { ...source, sign_in: engine };
   const own = source.sign_in;
   if (own === undefined || engine.sign_out === undefined) return source;

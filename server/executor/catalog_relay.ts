@@ -37,7 +37,6 @@ type Mailbox = Pick<
 interface CatalogRead {
   readonly refresh: boolean;
   /** Set for the one ordinary read that collects the rest of a card with names only. */
-  superseded?: boolean;
   readonly follow_up: boolean;
   readonly controller: AbortController;
   readonly promise: Promise<BackendSnapshot>;
@@ -148,13 +147,12 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         this.start_read(backend_key, false);
       return kept;
     }
-    if (refresh && options.after_change && this.tasks.get(backend_key)?.refresh) {
+    if (refresh && options.after_change) {
       this.tasks.get(backend_key)?.controller.abort(cancelled());
       this.tasks.delete(backend_key);
     }
     let active = this.shared_read(backend_key, refresh);
-    if (active && refresh && (!active.refresh || options.after_change)) {
-      if (options.after_change) active.superseded = true;
+    if (active && refresh && !active.refresh) {
       try {
         await observe_executor_wait(active.promise, signal);
       } catch (error) {
@@ -283,8 +281,6 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         const snapshot = this.decode(JSON.stringify(result.model_list));
         if (snapshot.backend_key !== backend_key)
           throw new ExecutorValidationError('unexpected machine snapshot');
-        if (this.tasks.get(backend_key)?.superseded)
-          return this.answer(backend_key, this.retained(backend_key));
         answered(snapshot);
         return this.keep(backend_key, snapshot);
       }
@@ -324,8 +320,6 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     }
     aborted(signal);
     this.admit();
-    if (this.tasks.get(backend_key)?.superseded)
-      return this.answer(backend_key, this.retained(backend_key));
     this.database.write((tx) =>
       keep_backend_card_failure(tx, this.machine_id, backend_key, failure),
     );

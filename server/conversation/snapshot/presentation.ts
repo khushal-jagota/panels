@@ -184,7 +184,9 @@ export function snapshot_json(
               advisory.update_command === null ? null : advisory.update_command.join(' '),
             latest_version: advisory.latest_version,
             update_available: advisory.update_available,
-            detail: advisory.detail,
+            detail: snapshot.advisory_failed
+              ? 'Run the updater on this machine to check for a new version.'
+              : advisory.detail,
           },
     ...(snapshot.model_read ? { model_read: snapshot.model_read } : {}),
     diagnoses: [...snapshot.diagnoses],

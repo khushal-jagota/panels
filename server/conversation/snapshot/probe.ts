@@ -78,6 +78,7 @@ export async function probe_card(
       `\`${recipe.executable_name} --version\` did not report a version, so Regular Staff cannot tell which one is installed.`,
     );
   let updates: Pick<BackendSnapshotDraft, 'update_advisory' | 'advisory_failed'> | undefined;
+  let registry_failed = false;
   const checking = context.discover_update_advisory
     ? update_advisory(
         recipe,
@@ -85,8 +86,15 @@ export async function probe_card(
         version,
         environment,
         parts.manifest.account_install,
+        () => {
+          registry_failed = true;
+        },
       ).then(
-        (value) => (updates = { update_advisory: value }),
+        (value) =>
+          (updates = {
+            update_advisory: value,
+            ...(registry_failed ? { advisory_failed: true } : {}),
+          }),
         () => (updates = { update_advisory: null, advisory_failed: true }),
       )
     : undefined;
