@@ -163,10 +163,12 @@ struct SidebarView: View {
     /// review", or "All clear". When the words no longer fit, the count and the icon stay.
     private var reviewCard: some View {
         let onReview = current == .review
+        let reviewColor = reviewBadge > 0 ? PanelsTheme.Web.accent
+            : (onReview ? PanelsTheme.Web.secondary : PanelsTheme.Web.tertiary)
         let icon = Image(systemName: "tray").font(.system(size: 17))
-            .foregroundStyle(onReview ? PanelsTheme.Web.secondary : PanelsTheme.Web.tertiary)
+            .foregroundStyle(reviewColor)
         let count = Text(String(reviewBadge)).panelsScaledFont(size: 17, weight: .semibold).monospacedDigit()
-            .foregroundStyle(PanelsTheme.Web.accent)
+            .foregroundStyle(reviewColor)
         let words = Text(reviewBadge > 0 ? "to review" : "All clear")
             .foregroundStyle(onReview ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
         return Button { select(.review) } label: {

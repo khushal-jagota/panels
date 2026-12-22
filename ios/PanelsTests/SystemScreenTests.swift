@@ -57,15 +57,24 @@ final class SystemScreenTests: XCTestCase {
     @MainActor func testRollingUsageKeepsEmptyHoursAndBothRepeatedHours() throws {
         let now = try XCTUnwrap(UsagePresentation.date("2026-10-25T23:37:42Z"))
         let zone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
-        let read = UsageResources.summary(days: 1, now: now, timeZone: zone)
+        var window = UsageWindow(now: now, timeZone: zone)
+        let read = window.request
         let query = try XCTUnwrap(URLComponents(string: read.key)?.queryItems)
         XCTAssertEqual(query.first { $0.name == "resolution" }?.value, "hour")
         XCTAssertEqual(query.first { $0.name == "sinceTime" }?.value, "2026-10-24T23:37:00.000Z")
         XCTAssertEqual(query.first { $0.name == "untilTime" }?.value, "2026-10-25T23:37:00.000Z")
-        XCTAssertNotEqual(read.key, UsageResources.summary(days: 1, now: now.addingTimeInterval(18), timeZone: zone).key)
         let json = currentUsageJSON.replacingOccurrences(of: #""day":"2026-10-26""#,
             with: #""day":"2026-10-25","hourStart":"2026-10-25T01:37:00.000Z""#)
-        let periods = try UsageSummary(read.decode(Data(json.utf8)), days: 1).periods
+        let value = try read.decode(Data(json.utf8))
+        let later = now.addingTimeInterval(18)
+        let next = UsageResources.summary(days: 1, now: later, timeZone: zone)
+        let periods = try XCTUnwrap(window.summary(value, server: "home")).periods
+        XCTAssertEqual(window.request.key, read.key, "A redraw after the minute changes keeps the selection")
+        window.select(1, current: value, server: "home", now: later, timeZone: zone)
+        XCTAssertNotEqual(window.request.key, read.key)
+        XCTAssertEqual(window.request.key, next.key)
+        XCTAssertEqual(window.summary(nil, server: "home")?.totals.totalTokens, 45)
+        XCTAssertNil(window.summary(nil, server: "other"))
         XCTAssertEqual(periods.count, 24)
         XCTAssertNotEqual(periods[1].start, periods[2].start)
         XCTAssertEqual(periods[0].label, "Oct 25, 00:37")
