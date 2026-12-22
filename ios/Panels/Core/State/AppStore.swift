@@ -146,13 +146,13 @@ import SwiftUI
     /// A pull asked for a new stream even if the followed one carries the current scope.
     private var freshStreamRequested = false
     private var streamsOpened = 0
-    /// The newest stream that ended. A pull stops waiting when its stream ended without a snapshot.
-    private var lastEndedStream = 0
-    /// The newest stream whose snapshot landed. A pull waits for a stream opened after it began.
-    private var lastSnapshotStream = 0
+    /// Pulls that wait for a stream opened after `after` to show its snapshot, or to end without one.
+    private var pulls: [UUID: (after: Int, landed: AsyncStream<Void>.Continuation)] = [:]
     /// The scope the followed stream carries, which may be wider than `viewRequest`.
     private var streamRequest: ViewRequest? { activeStream?.request }
     private var reconnectRequested = false
+    /// The wait before the next stream, after the server ended or refused one on a good connection.
+    private var viewWait: Task<Void, Never>?
     private var viewReading = false
     private var viewReadsStarted = 0
 
@@ -262,6 +262,8 @@ import SwiftUI
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]
         workerTypes.close()
+        // The change signal asks again by itself, so it stops here too.
+        resources.stop()
         closeStreams()
     }
 
@@ -385,7 +387,7 @@ import SwiftUI
         if fresh { freshStreamRequested = true }
         guard activeStream != nil, followsChanges else {
             pendingStream?.task.cancel(); pendingStream = nil
-            if let activeStream { activeStream.task.cancel() } else { reconnectRequested = true }
+            if let activeStream { activeStream.task.cancel() } else { reopenView() }
             return
         }
         guard !replacementScheduled else { return }
@@ -394,7 +396,7 @@ import SwiftUI
             replacementScheduled = false
             guard running else { return }
             // The followed stream ended meanwhile: the follow loop opens the current scope now.
-            guard let active = activeStream else { reconnectRequested = true; return }
+            guard let active = activeStream else { reopenView(); return }
             let fresh = freshStreamRequested
             freshStreamRequested = false
             // A replacement that took over meanwhile may already carry this scope.
@@ -406,7 +408,6 @@ import SwiftUI
 
     private func openStream(_ request: ViewRequest) -> ViewStream {
         streamsOpened += 1
-        resources.followChanges()
         let id = streamsOpened, api = client
         return ViewStream(id: id, request: request, task: Task { await self.consume(request, api: api, stream: id) })
     }
@@ -561,6 +562,7 @@ import SwiftUI
                 Task { await saveNavigationDisplay() }
                 serverConnection.pause()
                 resources.stop(); running = false; closeStreams(); viewState = .opening
+                endPulls(through: streamsOpened)
             }
         }
         // A socket from before the app left the screen can be dead and still look open.
@@ -572,7 +574,8 @@ import SwiftUI
 
     /// Mirrors web/src/lib/navigation/views/owner.ts: one stream per scope generation.
     /// A gap, an obsolete frame, a reset or a closed stream needs a fresh snapshot, which
-    /// a new stream sends first. Failures retry with backoff and show Reconnecting.
+    /// a new stream sends first. After a lost connection the view asks again at once, and the
+    /// connection's owner says when that goes out. On a good connection the view has its own waits.
     private func followView(_ generation: Int) async {
         var failures = 0
         while !Task.isCancelled, generation == runGeneration {
@@ -591,33 +594,49 @@ import SwiftUI
                 activeStream = pending
             }
             switch end {
-            case .cancelled: break // A new or widened scope: open its stream at once.
+            case .cancelled:
+                // A new or widened scope: open its stream at once.
+                if followsChanges { viewState = .opening }
+                continue
             case .ended(let admitted), .refused(let admitted):
                 // A stream that was current reconnects after a second for its fresh
                 // snapshot, as the web does: the server closes on change-log gaps, and a
                 // repeating gap must not become a loop of full snapshots.
                 if admitted { failures = 0 } else { failures += 1 }
-            case .failed: failures += 1
+            case .failed:
+                guard serverConnection.isConnected else {
+                    failures = 0; viewState = .reopening
+                    continue
+                }
+                failures += 1
             }
             // The stream that delivered changes is gone: the view is not following until the next snapshot.
             if failures > 0 { viewState = .reopening } else if followsChanges { viewState = .opening }
-            if case .cancelled = end { continue }
             if activeStream != nil { continue }
-            // 1, 2, 4, then 8 s: a phone in the foreground wants to be current again soon.
-            let delay = Duration.seconds(1 << min(max(failures, 1) - 1, 3))
-            let deadline = ContinuousClock.now + delay
-            while ContinuousClock.now < deadline, !reconnectRequested {
-                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            }
+            await waitForNextView(.seconds(1 << min(max(failures, 1) - 1, 3)))
         }
     }
 
+    private func waitForNextView(_ delay: Duration) async {
+        guard !reconnectRequested else { return }
+        let wait = Task { _ = try? await Task.sleep(for: delay) }
+        viewWait = wait
+        await withTaskCancellationHandler { await wait.value } onCancel: { wait.cancel() }
+        if viewWait == wait { viewWait = nil }
+    }
+    private func reopenView() { reconnectRequested = true; viewWait?.cancel() }
+
     private func consume(_ request: ViewRequest, api: APIClient, stream: Int) async -> ViewStreamEnd {
+        let end = await follow(request, api: api, stream: stream)
+        if pendingStream?.id == stream { pendingStream = nil }
+        // Another stream follows a cancelled one at once, so a pull waits for that one.
+        if case .cancelled = end { return end }
+        endPulls(through: stream)
+        return end
+    }
+
+    private func follow(_ request: ViewRequest, api: APIClient, stream: Int) async -> ViewStreamEnd {
         let generation = runGeneration
-        defer {
-            if pendingStream?.id == stream { pendingStream = nil }
-            lastEndedStream = max(lastEndedStream, stream)
-        }
         // Frames apply to this stream's own snapshot, never to a restored or older view.
         var current: ViewSnapshot?
         var admitted = false
@@ -643,12 +662,10 @@ import SwiftUI
                 if case .snapshot = frame {
                     admit(next, request: request)
                     admitted = true
-                    lastSnapshotStream = max(lastSnapshotStream, stream)
+                    endPulls(through: stream)
                     if viewState == .reopening { connectionSession += 1 }
                     viewState = .current
                     errors["Navigation"] = nil
-                    // A stream that opened just after a drop can find the old signal not yet ended.
-                    resources.followChanges()
                     Task { await Outbox.shared.drain(api: api) }
                 } else { admit(next, request: request) }
                 // A page that waited for the next stream was carried by another screen's
@@ -679,28 +696,34 @@ import SwiftUI
         async let settingsRead: () = readSettings(probing: false)
         if running {
             // A replacement for the current scope is already on its way, and its snapshot is
-            // the fresh one: a pull in quick succession shares it, so no third stream opens.
-            if let pending = pendingStream, pending.request == viewRequest {
-                await snapshotLanded(fromStreamAfter: pending.id - 1)
-            } else {
-                let opened = streamsOpened
-                replaceStream(fresh: true)
-                await snapshotLanded(fromStreamAfter: opened)
-            }
+            // the fresh one: a pull in quick succession shares it, so no third stream opens. The
+            // same holds for a first stream, which waits for the connection while that is lost.
+            let after: Int
+            if let pending = pendingStream, pending.request == viewRequest { after = pending.id - 1 }
+            else if let active = activeStream, !followsChanges { after = active.id - 1 }
+            else { after = streamsOpened; replaceStream(fresh: true) }
+            serverConnection.tryNow()
+            await streamLanded(after: after)
         } else { await readView(from: api) }
         await settingsRead
         guard !Task.isCancelled, api.baseURL == baseURL else { return }
         if errors.isEmpty { Task { await Outbox.shared.drain(api: api) } }
     }
 
-    private func snapshotLanded(fromStreamAfter opened: Int) async {
-        let deadline = ContinuousClock.now + .seconds(25)
-        while lastSnapshotStream <= opened, running, ContinuousClock.now < deadline, !Task.isCancelled {
-            let open = [activeStream, pendingStream].contains { ($0?.id ?? 0) > opened }
-            // The new stream ended without a snapshot, as when the phone is offline.
-            if !open, lastEndedStream > opened { return }
-            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+    /// Offline, the stream of this pull fails with the try that the pull asked for, and the pull ends.
+    private func streamLanded(after: Int) async {
+        let id = UUID()
+        let (landed, continuation) = AsyncStream<Void>.makeStream()
+        pulls[id] = (after, continuation)
+        let limit = Task {
+            do { try await Task.sleep(for: .seconds(25)) } catch { return }
+            continuation.finish()
         }
+        defer { limit.cancel(); pulls[id] = nil }
+        for await _ in landed {}
+    }
+    private func endPulls(through stream: Int) {
+        for pull in pulls.values where pull.after < stream { pull.landed.finish() }
     }
 
     /// Refresh after confirmed writes. Chief settings and update status read again. The
@@ -711,7 +734,7 @@ import SwiftUI
         if afterWrite { resources.invalidate([chiefResource.key, reviewQueueResource.key]) }
         isLoading = view == nil && chief == nil
         defer { isLoading = false }
-        if !followsChanges { reconnectRequested = true }
+        if !followsChanges { serverConnection.tryNow(); reopenView() }
         let api = client
         async let settingsRead: () = readSettings(probing: false)
         if !running { await readView(from: api) }

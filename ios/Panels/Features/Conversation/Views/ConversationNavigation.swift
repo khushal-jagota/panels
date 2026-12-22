@@ -353,8 +353,7 @@ private struct ConversationSurface: View {
     }
 
     var body: some View {
-        let unreachable = store.serverUnreachable
-        return Group {
+        Group {
             if isPage {
                 GeometryReader { viewport in conversation(height: viewport.size.height) }
             } else {
@@ -365,7 +364,7 @@ private struct ConversationSurface: View {
             activityWaitEnded = false
             do { try await Task.sleep(for: .seconds(2)); activityWaitEnded = true } catch {}
         }
-        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(unreachable)|\(currentReferenceKey)") {
+        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(store.connectionSession)|\(currentReferenceKey)") {
             guard active, scenePhase == .active else { return }
             if checksCurrentConversation { model.selectConversation(conversationID) }
             else if let current = currentReference { model.selectConversation(current) }
@@ -403,9 +402,14 @@ private struct ConversationSurface: View {
             // has not started yet has only its owner's start values to read.
             if model.conversationID == nil { await readConfiguration() }
         }
-        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(unreachable)|\(model.scopeRevision)") {
+        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(model.scopeRevision)") {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
             var waits = ConversationTailWaits()
+            // The next try can be some seconds away, so a chat that opens now with nothing saved
+            // says at once that it did not load.
+            if let failure = store.serverConnection.lastFailure, case .unreachable = ServerConnectionFailure(failure) {
+                model.reportReadFailure(failure)
+            }
             while !Task.isCancelled {
                 let after = model.tailAfterSequence(transcript: isPage)
                 let generation = model.beginTail(resuming: after != nil)
@@ -441,6 +445,8 @@ private struct ConversationSurface: View {
                 if Task.isCancelled { return }
                 let wait = waits.next(applied: applied, failed: failed)
                 if waits.statusUnknown { model.forgetLastKnownStatus() }
+                // The connection is gone: ask again at once. Its owner says when that goes out.
+                guard store.serverConnection.isConnected else { continue }
                 do { try await Task.sleep(for: wait) } catch { return }
             }
         }

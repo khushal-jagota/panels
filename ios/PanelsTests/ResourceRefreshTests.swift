@@ -899,6 +899,36 @@ import XCTest
         XCTAssertNil(connection.loss, "Repeated failed replacements cannot cover the healthy followed stream between heartbeats")
     }
 
+    /// Risk: with the connection lost, a pull spins until its limit, or asks the server again
+    /// and again. It starts one try, and ends when that try fails.
+    func testAPullWithTheConnectionLostStartsOneTryAndEndsWithIt() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.pullStreams = true }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        func refused() -> Int { RefreshProtocol.state.withLock { $0.refusedSockets } }
+        try await until { store.followsChanges }
+        RefreshProtocol.state.withLock { $0.refuseSockets = true }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).close()
+        // Tries after 1, 2 and 4 seconds, and then a wait of 8.
+        try await until { refused() == 3 }
+        try await until { store.serverConnection.nextTryAt != nil }
+        XCTAssertEqual(store.serverConnection.state, .lost)
+        XCTAssertEqual(store.viewState, .reopening)
+        XCTAssertEqual(store.view?.contentVersion, "1", "The saved view stays on screen")
+        let started = ContinuousClock.now
+        await store.pull()
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(4))
+        XCTAssertEqual(refused(), 4)
+        // The view, the change signal and the screens return together on the next try.
+        let session = store.connectionSession
+        RefreshProtocol.state.withLock { $0.refuseSockets = false; $0.revision = "2" }
+        store.serverConnection.tryNow()
+        try await until(within: .seconds(3)) { store.followsChanges && store.chief?.label == "Chief 2" }
+        XCTAssertEqual(store.connectionSession, session + 1)
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.maxOpenStreams }, 1)
+    }
+
     /// Risk: a run that ends must not leave the view marked as following. Otherwise the
     /// next open trusts a stream that is gone, and a refresh does not reconnect.
     func testEndedRunClosesItsStreamAndNoLongerReadsAsFollowing() async throws {
@@ -1002,6 +1032,9 @@ private struct RefreshFixture {
     var closeStreams = false
     /// With `closeStreams`, the server closes the whole connection instead of the stream.
     var closeSockets = false
+    /// The server cannot be reached: each new connection fails, and is counted.
+    var refuseSockets = false
+    var refusedSockets = 0
     /// The connection in use, so a test can drop it or send a change ping.
     var socket: RefreshLiveConnection?
     static var authority: [String: Any] { ["delivery_session_id": "d", "availability": ["state": "current", "generation": "1", "reason": NSNull()], "permit": ["scope": "s", "runtime_epoch": "r", "installation_id": "i", "generation": "1"]] }
@@ -1902,6 +1935,12 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
         let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         switch frame["op"] as? String {
         case "hello":
+            let refused = RefreshProtocol.state.withLock { fixture in
+                guard fixture.token == token, fixture.refuseSockets else { return false }
+                fixture.refusedSockets += 1
+                return true
+            }
+            if refused { throw URLError(.cannotConnectToHost) }
             RefreshProtocol.state.withLock { if $0.token == token { $0.socket = self } }
             emit(sub: nil, kind: "ready", data: #"{"heartbeat_ms":15000}"#)
         case "subscribe": try subscribe(frame)
