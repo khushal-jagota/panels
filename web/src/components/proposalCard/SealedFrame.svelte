@@ -43,6 +43,9 @@
 
   let gone = false;
   let answered = false;
+  /** Says which link a person pressed. The first one is from our own script in the frame, which
+   *  runs before the HTML of the writer, so the writer cannot speak through it. */
+  let presses: MessagePort | null = null;
   let endRun = () => {};
   function stop(): void {
     endRun();
@@ -51,6 +54,8 @@
     page = null;
     height = null;
     answered = false;
+    presses?.close();
+    presses = null;
   }
   async function run(): Promise<void> {
     stopped = false;
@@ -87,13 +92,15 @@
     if (!frame || event.source !== frame.contentWindow) return;
     const message = readFrameMessage(event.data);
     if (!message) return;
-    if (message.kind === "ready") {
+    if (message.kind === "start") {
+      if (presses || !event.ports[0]) return;
+      presses = event.ports[0];
+      presses.onmessage = ({ data }) => { if (typeof data === "string") follow(data); };
+    } else if (message.kind === "ready") {
       answered = true;
       void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });
     } else if (message.kind === "height") height = message.height;
-    else if (message.kind === "close") closeFull();
-    // Only a press of a person makes the page active, so a script cannot open a link.
-    else if (navigator.userActivation?.isActive !== false) follow(message.href);
+    else closeFull();
   }
   function follow(href: string): void {
     const target = frameLink(href, { origins: [location.origin, panelsOrigin()], links });

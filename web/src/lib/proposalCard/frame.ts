@@ -28,18 +28,17 @@ export function frameDocument(html: string, themeCss: string): string {
 }
 
 export type FrameMessage =
+  | { kind: "start" }
   | { kind: "ready" }
   | { kind: "close" }
-  | { kind: "height"; height: number }
-  | { kind: "link"; href: string };
+  | { kind: "height"; height: number };
 /** What a frame said, or null for anything else. The writer of the HTML can send any message. */
 export function readFrameMessage(data: unknown): FrameMessage | null {
   if (typeof data !== "object" || data === null) return null;
-  const { panels, height, href } = data as Record<string, unknown>;
-  if (panels === "ready" || panels === "close") return { kind: panels };
+  const { panels, height } = data as Record<string, unknown>;
+  if (panels === "start" || panels === "ready" || panels === "close") return { kind: panels };
   if (panels === "height" && typeof height === "number" && height > 0)
     return { kind: "height", height: Math.min(Math.ceil(height), FRAME_HEIGHT_LIMIT) };
-  if (panels === "link" && typeof href === "string") return { kind: "link", href };
   return null;
 }
 

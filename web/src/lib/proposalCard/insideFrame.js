@@ -7,6 +7,13 @@
   const style = document.getElementById("panels-theme");
   let font = null;
 
+  // Only this script can say that a person pressed a link. It runs first, so it gives the page the
+  // one end of a channel before the writer's code starts, and keeps the other end to itself.
+  const presses = new MessageChannel();
+  const sayPressed = presses.port1.postMessage.bind(presses.port1);
+  parent.postMessage({ panels: "start" }, "*", [presses.port2]);
+  const started = new WeakSet();
+
   // The height, so that the card has no second scroll. HTML that measures its own window can grow
   // for ever, so the frame stops after 60 changes. A person who uses it starts the count again.
   let last = 0;
@@ -27,7 +34,7 @@
   });
   addEventListener("load", measure);
 
-  addEventListener("message", ({ source, data }) => {
+  addEventListener("message", ({ source, data, ports }) => {
     if (!data || !data.panels) return;
     if (source === parent) {
       if (data.panels === "theme") style.textContent = data.css;
@@ -42,17 +49,21 @@
     if (!frame) return;
     if (data.panels === "height") frame.style.height = `${Math.min(data.height, 20000)}px`;
     if (data.panels === "ready" && font) source.postMessage(font, "*");
-    if (data.panels === "link" || data.panels === "close") send(data);
+    if (data.panels === "close") send(data);
+    if (data.panels === "start" && ports[0] && !started.has(source)) {
+      started.add(source);
+      ports[0].onmessage = (press) => sayPressed(press.data);
+    }
   });
 
-  // The frame cannot open a window or another page. The page opens a link after a real press.
+  // The frame cannot open a window or another page, so the page opens the link.
   addEventListener("click", (event) => {
     const link = event.defaultPrevented ? null : event.target.closest?.("a[href]");
     if (!link) return;
     event.preventDefault();
     const href = link.getAttribute("href");
     if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else send({ panels: "link", href });
+    else if (event.isTrusted) sayPressed(href);
   });
   addEventListener("submit", (event) => event.preventDefault());
   addEventListener("keydown", (event) => {
