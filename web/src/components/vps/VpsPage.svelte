@@ -8,11 +8,14 @@
   import VpsInstrument from './VpsInstrument.svelte';
   import VpsWorkloadRows from './VpsWorkloadRows.svelte';
   import VpsSkeleton from './VpsSkeleton.svelte';
+  import SettingsReadFailure from '../settings/SettingsReadFailure.svelte';
+  import SettingsSection from '../settings/SettingsSection.svelte';
   import './vps.css';
 
   /* The machine's diagnostics. `frame` places them on a page: it gets the freshness status
-     with the window control, for the page's title row, and the body. */
-  let { visible = true, frame }: { visible?: boolean; frame: Snippet<[Snippet, Snippet]> } = $props();
+     with the window control, for the page's title row, the machine's own line for under the
+     title, and the body. */
+  let { visible = true, frame }: { visible?: boolean; frame: Snippet<[Snippet, Snippet, Snippet]> } = $props();
   let metricsState = $state.raw<VpsMetricsState | null>(null);
   let controller = $state.raw<MetricsController | null>(null);
   let browserVisible = $state(true);
@@ -20,6 +23,8 @@
   let sample = $derived(metricsState?.latest?.sample ?? null);
   let loading = $derived(metricsState === null || metricsState.loading);
   let current = $derived(freshness(metricsState?.latest ?? null, metricsState?.now ?? Date.now() / 1000, metricsState?.failed ?? false));
+  /** The first read failed and nothing is on screen yet. A later failure keeps the last figures. */
+  let unread = $derived(!loading && metricsState?.latest === null && metricsState.failed);
   let cards = $derived(sample ? instruments(sample) : []);
   const placeholders: { id: InstrumentId; title: string }[] = [
     { id: 'cpu', title: 'CPU' }, { id: 'memory', title: 'Memory' }, { id: 'load', title: 'Load' },
@@ -53,10 +58,14 @@
   </div>
 {/snippet}
 
+{#snippet machine()}<span class="vps-machine">{#if loading}<VpsSkeleton shape="detail" />{:else if sample}{machineDescription(sample)}{/if}</span>{/snippet}
+
 {#snippet body()}
+  {#if unread}
+    <SettingsSection first><SettingsReadFailure title="Could not read this page." error={{ message: metricsState?.latestError }} onRetry={() => controller?.retry()} /></SettingsSection>
+  {:else}
   <div class="vps-container">
     <div class="screen" data-screen="vps" data-current={loading ? undefined : !current.stale} aria-busy={loading}>
-      {#if loading}<div class="machine"><VpsSkeleton shape="detail" /></div>{:else if sample}<p class="machine">{machineDescription(sample)}</p>{/if}
       {#if loading}<p class="vps-accessible" role="status">Reading the machine</p>{/if}
       <div class="instruments">
         {#each placeholders as placeholder (placeholder.id)}
@@ -67,6 +76,7 @@
       <VpsWorkloadRows kind="processes" rows={processes} loading={loading || !!sample && !metricsState?.processes && !metricsState?.processError} unavailable={metricsState?.processes?.availability === 'unavailable' ? metricsState.processes.reason || 'Processes unavailable' : metricsState?.processError && !metricsState.processes ? metricsState.processError : !loading && !sample ? 'Processes unavailable' : null} />
     </div>
   </div>
+  {/if}
 {/snippet}
 
-{@render frame(controls, body)}
+{@render frame(controls, machine, body)}

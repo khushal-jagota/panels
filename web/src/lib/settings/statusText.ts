@@ -1,6 +1,5 @@
 import type { Machine } from "../machines/contracts";
 import type { BackendSnapshot } from "../conversation/wire";
-import { cardLine } from "../conversation/backendCardLine";
 import { ageText } from "../age";
 
 /** A machine row's status, which search lists as the row's value too. */
@@ -12,8 +11,7 @@ export function machineStatus(machine: Machine): { away: boolean; rest: string; 
 }
 
 /** A backend row's description: "<installed> · <latest> available", "· Up to date",
- *  "· Checking…", and what an installation Panels cannot update needs, then the card's
- *  account and when its machine last answered. */
+ *  "· Checking…", and what an installation Panels cannot update needs. */
 export function backendStatus(
   snapshot: BackendSnapshot | undefined,
   check: { checksForUpdates: boolean; refreshing: boolean; refreshError: string | null }
@@ -31,9 +29,6 @@ export function backendStatus(
     }
     parts.push(status);
   }
-  // Who the backend is signed in as is said once, per machine, in the row's own login line.
-  const card = snapshot ? cardLine({ account: null, readAt: snapshot.read_at }) : "";
-  if (card) parts.push(card);
   return parts.join(" · ");
 }
 

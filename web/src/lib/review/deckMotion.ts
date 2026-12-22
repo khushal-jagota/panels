@@ -1,6 +1,7 @@
 import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
 import { move, valueNow } from "../motion/engine";
+import { untilMoved } from "../motion/presence";
 import { TIMINGS, timingProgress } from "../motion/timings";
 
 export const DECK_CONTEXT = Symbol("review-deck");
@@ -120,7 +121,7 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   pin(node, deck.stood(node), true);
   if (deck.covering) node.style.visibility = "hidden";
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
-  return { duration: move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).duration };
+  return untilMoved(node, move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }));
 }
 
 export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
@@ -146,7 +147,7 @@ export function deckPartOut(node: HTMLElement, { deck }: DeckParams): Transition
   if (closed !== 0) {
     for (const follower of followers) move(follower, { y: 0 }, "move", { from: { y: closed + valueNow(follower, "y") }, delay: GAP_DELAY_MS });
   }
-  return { duration: move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).duration };
+  return untilMoved(node, move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }));
 }
 
 export function deckGapOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
@@ -181,5 +182,5 @@ export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): Transitio
   deck.layerExit = "drop";
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
   const away = left ? { x: -tokens.distance, opacity: 0 } : { y: tokens.layerRise, opacity: 0 };
-  return { duration: move(node, away, "move", { hold: true }).duration };
+  return untilMoved(node, move(node, away, "move", { hold: true }));
 }

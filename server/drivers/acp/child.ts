@@ -87,7 +87,6 @@ export interface AcpChildDependencies {
 }
 export class AcpBackendChild implements BackendChild {
   default_model_ids?: string[];
-  readonly stop_outside_lock = false;
   private readonly flavor: AcpFlavor;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: BackendEventSink;

@@ -538,6 +538,26 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270120_ticket_files_await_machine(tx) {
+    // A Ticket from before the update keeps its machine, which already holds its files.
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,machine_id)
+      VALUES ('alder','Alder','codex','needs_brief','none','{}',1,30,
+      '{"stages":[{"id":"needs_brief","gating_field":"brief"},{"id":"done"}]}','${HOME_MACHINE_ID}')`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT title,machine_id,updated_at,files_await_machine,move_id,move_note FROM tickets WHERE id='alder'",
+        ),
+      expected: {
+        title: 'Alder',
+        machine_id: HOME_MACHINE_ID,
+        updated_at: 30,
+        files_await_machine: 0,
+        move_id: null,
+        move_note: null,
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
@@ -667,6 +687,110 @@ const assertions: Record<string, UpgradeAssertion> = {
           sql.all('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1'),
       }),
       expected: { runs: [], marked: [], attempts },
+    };
+  },
+  ts_20270131_old_queued_messages(tx) {
+    // The message of two days ago is recorded as not sent, with its text and without a notice to
+    // its sender. The new one keeps its place, also after a later message went out.
+    const hours = (count: number) => Date.now() - count * 3_600_000;
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('sage','codex','garden','full',1,'[]',1)`);
+    tx.run(`INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at)
+      VALUES('sage',1,'prompt','{"text":"Later","sender_label":"Owner","mode":"send_now"}',2)`);
+    const queued = !!tx.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='conversation_held_prompts' AND type='table'",
+    );
+    const canonical = (id: string, text: string) => ({
+      text,
+      sender_label: 'Fern',
+      sender_message_id: id,
+      sender: { kind: 'manager', id: 'fern' },
+      recipient: { kind: 'chief', id: 'chief' },
+    });
+    if (queued)
+      for (const [position, id, text, sent_at, uncertain] of [
+        [0, 'old', 'Prune the roses', hours(48), false],
+        [1, 'unsure', 'Mow the lawn', hours(48), true],
+        [2, 'new', 'Water the ferns', hours(2), false],
+      ] as const) {
+        const words = canonical(id, text);
+        tx.run('INSERT INTO conversation_held_prompts VALUES(?,?,?,?,0,NULL)', [
+          `sage-${id}`,
+          'sage',
+          position,
+          JSON.stringify({
+            ...words,
+            snapshot_sent_at_unix_milliseconds: sent_at,
+            delivery_uncertain: uncertain,
+            canonical: JSON.stringify({ ...words, mode: 'queue' }),
+          }),
+        ]);
+        tx.run(
+          `INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,
+          generation,payload,state,attempt_id) VALUES(?,'chief','chief','sage','1','{}','held','a')`,
+          [`sage:${id}`],
+        );
+      }
+    const needs = queued && !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    if (needs)
+      for (const [key, kind, message] of [
+        ['sage-written', 'turn_failure_notice', 'old'],
+        ['sage-derived', 'review_notice', 'old'],
+        ['sage-waiting', 'turn_failure_notice', 'new'],
+      ])
+        tx.run(
+          `INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,created_at,updated_at)
+          VALUES(?,?,'chief','chief','Sage','in_flight',?,10,11)`,
+          [key, kind, message],
+        );
+    return {
+      read: (sql) => ({
+        queue: sql.all(
+          "SELECT held_prompt_id AS id FROM conversation_held_prompts WHERE conversation_id='sage' ORDER BY position",
+        ),
+        deliveries: sql.all(
+          "SELECT submission_id AS id,state FROM recipient_deliveries WHERE conversation_id='sage' ORDER BY delivery_order",
+        ),
+        chat: sql
+          .all<{ sequence: number; kind: string; payload: string }>(
+            "SELECT sequence,kind,payload FROM conversation_events WHERE conversation_id='sage' AND sequence>1",
+          )
+          .map((row) => ({ ...row, payload: JSON.parse(row.payload) })),
+        latest: sql.get(
+          "SELECT latest_sequence AS sequence FROM conversations WHERE conversation_id='sage'",
+        ),
+        // The sender hears nothing. A written notice goes, so that its key is free for the next one.
+        notices: sql.all(
+          "SELECT need_key,state FROM needs WHERE kind='delivery_failure_notice' OR need_key GLOB 'sage-*' ORDER BY need_key",
+        ),
+      }),
+      expected: queued
+        ? {
+            queue: [{ id: 'sage-unsure' }, { id: 'sage-new' }],
+            deliveries: [
+              { id: 'sage:old', state: 'discarded' },
+              { id: 'sage:unsure', state: 'held' },
+              { id: 'sage:new', state: 'held' },
+            ],
+            chat: [
+              {
+                sequence: 2,
+                kind: 'prompt_discarded',
+                payload: {
+                  ...canonical('old', 'Prune the roses'),
+                  suppression_reason: 'waited_more_than_one_day_before_an_update',
+                },
+              },
+            ],
+            latest: { sequence: 2 },
+            notices: needs
+              ? [
+                  { need_key: 'sage-derived', state: 'done' },
+                  { need_key: 'sage-waiting', state: 'in_flight' },
+                ]
+              : [],
+          }
+        : { queue: [], deliveries: [], chat: [], latest: { sequence: 1 }, notices: [] },
     };
   },
 };

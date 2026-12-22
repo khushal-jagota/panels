@@ -356,7 +356,7 @@ async function compose(
             conversation_id,
           ),
       });
-      return conversations;
+      return registry.attach_core(conversations);
     },
     testAreas(context) {
       captured = context;
