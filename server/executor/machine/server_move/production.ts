@@ -1,4 +1,3 @@
-/** The move runner over this invocation's client, files worker and process owner. */
 import { homedir } from 'node:os';
 import { extract_app_archive } from '../../../environments/release/archive.ts';
 import { MAC_HOME } from '../../../environments/release/contracts.ts';
@@ -19,7 +18,6 @@ import { MachineServerMove } from './runner.ts';
 export interface ProductionServerMoveOptions {
   readonly root: string;
   readonly machine_id: string;
-  /** The launch address, which the saved server address replaces. */
   readonly panels_server_url: string;
   readonly http: MachineHttpOptions | undefined;
   readonly client: MachineHttpClient;

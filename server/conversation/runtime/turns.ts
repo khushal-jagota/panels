@@ -9,6 +9,7 @@ import type { RunningTurn, StoredConversationEvent } from '../record/contracts.t
 import { interpret_backend_event } from '../logic/backend_events.ts';
 import { TurnEnded } from '../backends/contracts.ts';
 import { field_mutation } from './save_attempt.ts';
+import { doubt_unproven_steers } from './interrupted_steers.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export async function begin_attempt(
@@ -63,6 +64,16 @@ export async function end_turn(
   if (running.ended) return null;
   cancel_no_turn_fallback(state);
   await host.revoke_turn_requests(state, running);
+  // A home restart can adopt a turn before any acceptance is saved. It is still at intent.
+  const start_never_recorded = host.options.store.is_at_intent(
+    state.record.conversation_id,
+    K.turn,
+    String(running.token.turn_number),
+  );
+  // Before the ending: it can open the next attempt of a step, which takes the unread notes. An
+  // accepted cancel brings the agent's own answer later.
+  if (ending === 'interrupted' && cancel_fact?.status !== S.accepted)
+    await doubt_unproven_steers(host, state, running.token);
   const interpreted = interpret_backend_event(
     running.token,
     new TurnEnded({ ending, error_summary: error }),
@@ -74,7 +85,10 @@ export async function end_turn(
     () =>
       host.options.store.append_turn_ending(state.record.conversation_id, interpreted.payloads, {
         lifecycle: [
-          interpreted.lifecycle[0],
+          // Only a turn with a recorded start can fail or be interrupted. The event still tells why.
+          start_never_recorded
+            ? { ...interpreted.lifecycle[0], status: S.unavailable }
+            : interpreted.lifecycle[0],
           ...(cancel_fact ? [cancel_fact] : []),
           ...interpreted.lifecycle.slice(1),
         ],

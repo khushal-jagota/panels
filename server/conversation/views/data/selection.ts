@@ -207,15 +207,25 @@ export class Selection {
     for (const fact of events) {
       const { effect, sequence, payload } = fact;
       if (effect.sender_message_id) {
+        const uncertain = effect.row_kind === 'prompt_uncertain';
         const replacement = this.sql.get<Position>(
           `SELECT sequence FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES}
-          AND json_extract(payload,'$.sender_message_id')=? AND sequence>? AND (kind!='prompt_discarded' OR NOT coalesce(json_extract(payload,'$.withdrawn_for_edit'),0)) ORDER BY sequence LIMIT 1`,
-          [this.id, effect.sender_message_id, sequence],
+          AND json_extract(payload,'$.sender_message_id')=? AND sequence>? AND (kind!='prompt_discarded' OR ? OR NOT coalesce(json_extract(payload,'$.withdrawn_for_edit'),0)) ORDER BY sequence LIMIT 1`,
+          [this.id, effect.sender_message_id, sequence, uncertain ? 1 : 0],
         );
         if (replacement) {
           fact.removed = true;
           fact.changed_sequence = replacement.sequence;
         }
+        // The message proved unread and went back to the queue, which shows it as waiting.
+        else if (
+          uncertain &&
+          this.sql.get(
+            "SELECT 1 FROM recipient_deliveries WHERE submission_id=? AND state IN ('held','pending','dispatching')",
+            [`${this.id}:${effect.sender_message_id}`],
+          )
+        )
+          fact.removed = true;
       }
       if (effect.row_kind === 'prompt_refused' || effect.row_kind === 'prompt_uncertain') {
         const resend = this.sql.get<Position>(

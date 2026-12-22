@@ -2,7 +2,6 @@ import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { JsonNumber, parse_numeric_json } from '../core/http/numeric_json.ts';
-/** Manager and Chief document HTTP surface. */
 import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -63,7 +62,6 @@ function conversations(services: AreaServices): ConversationSystem {
   if (!services.conversationSystem) throw new Error('conversation system is unavailable');
   return services.conversationSystem;
 }
-/** `chief` names The Boss. Any other word is a Manager id. */
 function ticket_holder(value: unknown): TicketHolder {
   if (typeof value !== 'string' || !value.trim())
     throw new PlannerError('validation', 'tickets_to must be chief or a Manager id');
@@ -541,7 +539,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       });
     },
   );
-  // Only holder page intake retains numeric token kinds. Ordinary JSON routes stay unchanged.
   await app.register(async (pageApp) => {
     pageApp.setReplySerializer((payload, statusCode) =>
       stringify_numeric_response(payload, statusCode >= 200 && statusCode < 300),
@@ -578,7 +575,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         database.read((sql) => read_page(sql, kind === 'chief' ? null : request.params.item_id!)),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
-        // Numeric metadata is an internal object, but its wire value is a scalar.
         if (request.body instanceof JsonNumber) {
           return reply.code(422).send({
             detail: [

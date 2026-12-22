@@ -187,7 +187,11 @@ A busy agent is not a refusal. The sender picks how a busy agent meets the messa
 
 The recipient's machine prepares and verifies all attachments before the steer deadline starts. Text steers and turn completion can proceed during the transfer. If the same turn still accepts the message, it receives the original text and attachments. If the turn changes, the same message waits for the next eligible prompt. Older machines hold attachment messages until the turn ends.
 
-A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn. For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay.
+A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn.
+
+An agent can take a steer and not read it before an interrupt. Claude and Codex then name the steers that they did not read. Each one waits in the queue again, in its old place, and goes out one time. After **Send now**, the new message goes first. A new conversation or a Worker restart discards them with the rest of the queue. If the agent gives no such answer, for example because it crashed, nothing goes out again. A steer then counts as read only if a tool call ended after it and the agent wrote a message after that. The record of each other steer says uncertain, and the note of a decision in it counts as not received.
+
+For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay.
 
 Regular Staff saves who requested a turn cancellation and why before it acts. The record names the exact turn, the child when known, and the executor command when present. The home keeps the record and command outcome across restarts and machine journal compaction. The owner and Chief can read it with `panels conversation cancellations CONVERSATION_ID`. A waiting or delivered command is pending until the executor settles it. Older commands without attribution show an unknown origin and reason.
 
@@ -200,7 +204,7 @@ Every send returns a fate. An accepted message's ID also names its later outcome
 | accepted | Home holds the message and owns its delivery. Its outcome comes later. |
 | started | The prompt reached a live backend. |
 | queued | Regular Staff is holding it until the agent is free. |
-| injected | A steer was admitted into the running turn. |
+| injected | The running turn took the steer. If an interrupt drops it unread, it returns to the queue. |
 | refused | Delivery did not happen, and the reason says why. |
 | uncertain | The prompt may have crossed the wire. Regular Staff does not retry it. |
 | suppressed | Dropped on purpose before the wire, usually because a notice went stale. |
@@ -254,7 +258,7 @@ After a restart, a driver can check the saved conversation on the machine that r
 
 Regular Staff waits for the check before it sends a prompt, even for queued messages and automatic recovery. If the check passes, Regular Staff sends automatically. If it fails, the conversation shows an error. Regular Staff leaves the prompt unsent and keeps queued messages in order. It does not ask for confirmation or start a blank replacement.
 
-An executor agent can keep its process, turn, open asks and capability across a home restart. An idle child is stopped, and the next send resumes the stored session, or is refused if the backend cannot restore it. A local child whose process or wire ended during a turn says so at the turn's end; the core holds new messages, stops that child, and the next message starts a fresh one. A Codex child that died while idle is replaced by the next send. A refusal or failed turn caused by a backend keeps the backend's own error text, with secrets removed, in the notebook and in one log line.
+An executor agent can keep its process, turn, open asks and capability across a home restart. An idle child is stopped, and the next send resumes the stored session, or is refused if the backend cannot restore it. If an agent's process or connection ended, most drivers ask for a new agent at the next prompt. The core then retires that agent and starts a fresh one. The Letta, MastraCode, Pi and Muse drivers only refuse the prompt, so their dead agent is not replaced. Messages that waited behind a running turn are read back after a home restart and go out in order. They stay held after a Stop. A message with an uncertain delivery does not go back into the queue. If an earlier prompt was delivered but the saved session ID is missing, no message goes to a new agent, because it has none of the history. Queued messages wait until the ID is back, and one notice says to copy the words that you need. A direct message with an empty queue is refused. A refusal or failed turn caused by a backend keeps the backend's own error text, with secrets removed, in the notebook and in one log line.
 
 A Claude start on a machine that times out during initialization can recover before the waiting message is delivered. The [executor](executor.md#commands-and-output) keeps the message in order and only replaces a child after proving cleanup. This does not retry a message that may have reached an agent.
 
@@ -290,11 +294,11 @@ After a deploy or ordinary crash interrupts a session, an eligible Chief or Mana
 
 Startup uses retained conversation and workspace records to recognize deleted Tickets and close their open interruptions. Their conversation history and delivery outcomes remain available. A repeat of the same recovery send reuses its queue position or recorded outcome.
 
-Unresolved cleanup blocks replacement and keeps the workspace occupied. Restart checks remote cleanup again and reopens message admission if it fails. Local and remote retirement are separate proofs. An unknown delivery remains unknown. The next ordinary send can resume eligible held messages.
+Unresolved cleanup blocks replacement and keeps the workspace occupied. Restart checks remote cleanup again and reopens message admission if it fails. An unknown delivery remains unknown. The next ordinary send can resume eligible held messages.
 
-Machine code saves exact supervision before native launch and keeps physical process evidence on that machine. A start without its required evidence is refused. For prior releases that launched directly, the server retains only the retirement path: it checks or ends the recorded old process and keeps replacement blocked until retirement is proven. It never starts a replacement itself.
+Machine code saves exact supervision before native launch and keeps physical process evidence on that machine. A start without its required evidence is refused. The server never starts or ends an agent process itself.
 
-Unresolved historical ownership keeps a conversation fenced. Missing cleanup evidence alone does not prove that a child stopped. Restart accepts a successful exact stop even without a start record. The temporary server retirement path can leave an old survivor for operator action. After every home completes a startup of this release, that path can leave the server too.
+Unresolved historical ownership keeps a conversation fenced. Missing cleanup evidence alone does not prove that a child stopped. Restart accepts a successful exact stop even without a start record.
 
 A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and recovers the same way, in a fresh agent. A message the old process never fetched goes to the fresh agent instead, and nothing is interrupted. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
 

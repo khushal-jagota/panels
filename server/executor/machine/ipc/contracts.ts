@@ -1,4 +1,3 @@
-/** Local operational ports; every message remains a generated wire value. */
 import type { SimulatorClones } from '../simulators/clones.ts';
 import type { MachineRunningChild } from '../runner/contracts.ts';
 import type { MachineSourceWorkContract } from '../runner/retirement_contracts.ts';

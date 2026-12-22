@@ -4,7 +4,11 @@ import {
   recipient_lifecycle,
   require_recipient_available,
 } from './lifecycles.ts';
-import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
+import {
+  doubt_step_opener,
+  settle_submission,
+  write_delivery_failure_notice,
+} from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
@@ -20,6 +24,7 @@ import type {
   TransactionSql,
 } from '../../core/database/contracts.ts';
 import type { Message } from '../../conversation/runtime/contracts.ts';
+import type { TurnToken } from '../../conversation/backends/contracts.ts';
 import { with_stored_selection_change } from '../../conversation/record/data/run_choice.ts';
 import {
   message_content_json_entries,
@@ -166,7 +171,6 @@ function admit_recipient_delivery_in_transaction(
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
  * A message that the agent took from the queue stays 'held' until its dispatch starts, and a
  * cold start comes before that. One still in the queue is in the given IDs.
- * Legacy messages that awaited workspace cleanup stay visible until startup settles them.
  * Read from the journal alone, so no conversation lock is taken.
  */
 export function accepted_unplaced_messages(
@@ -176,8 +180,8 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','held','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
-      [conversation_id, conversation_id],
+      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','held','dispatching') AND conversation_id=? ORDER BY delivery_order",
+      [conversation_id],
     )
     .flatMap(({ payload }) => {
       const stored = JSON.parse(payload) as Record<string, unknown>;
@@ -232,7 +236,6 @@ export function mark_recipient_attempt(
   conversation_id: string,
   messages: readonly Message[],
   turn_number: number,
-  native_transport: 'local' | 'mailbox',
 ): readonly RecipientAttempt[] {
   return database.write((tx) =>
     messages.flatMap((message) => {
@@ -246,8 +249,8 @@ export function mark_recipient_attempt(
       require_recipient_target(tx, submission_id);
       const attempt_id = randomUUID();
       tx.run(
-        "UPDATE recipient_deliveries SET state='dispatching',native_transport=?,attempt_id=? WHERE submission_id=? AND attempt_id=?",
-        [native_transport, attempt_id, submission_id, row.attempt_id],
+        "UPDATE recipient_deliveries SET state='dispatching',native_transport='mailbox',attempt_id=? WHERE submission_id=? AND attempt_id=?",
+        [attempt_id, submission_id, row.attempt_id],
       );
       // Remote start acknowledges mailbox placement before the machine fetches it.
       // That preparation belongs to this input attempt; an older re-held attempt does not.
@@ -417,16 +420,21 @@ export function settle_recipient_event(
     'SELECT state FROM recipient_deliveries WHERE submission_id=? AND conversation_id=?',
     [submission_id, conversation_id],
   );
+  const doubted = state === 'uncertain' && before?.state === 'delivered';
   tx.run(
-    'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=? WHERE submission_id=? AND conversation_id=?',
+    'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=?,attempt_id=COALESCE(?,attempt_id) WHERE submission_id=? AND conversation_id=?',
     [
       state,
       JSON.stringify(outcome),
       ['delivered', 'refused', 'discarded'].includes(state) ? Date.now() : null,
+      doubted ? randomUUID() : null,
       submission_id,
       conversation_id,
     ],
   );
+  // The needs already heard the delivery.
+  if (doubted)
+    return doubt_step_opener(tx, payload.sender_message_id, Math.floor(Date.now() / 1000));
   settled(
     tx,
     submission_id,
@@ -510,6 +518,88 @@ export function recipient_messages_for_command(
       )
       .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
   );
+}
+
+/** The messages that the first prompt command of this turn carried. A replay does not link them. */
+export function recipient_messages_for_turn(
+  database: Database,
+  turn: { conversation_id: string; turn_number: number },
+): readonly Message[] {
+  return database.read((sql) =>
+    sql
+      .all<{ payload: string; conversation_id: string }>(
+        `SELECT DISTINCT r.delivery_order,r.payload,r.conversation_id FROM executor_commands e
+        JOIN recipient_delivery_commands c USING(command_id)
+        JOIN recipient_deliveries r ON r.submission_id=c.submission_id AND r.attempt_id=c.attempt_id
+        WHERE e.conversation_id=? AND e.turn_number=? AND e.operation='write_prompt'
+        ORDER BY r.delivery_order`,
+        [turn.conversation_id, turn.turn_number],
+      )
+      .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
+  );
+}
+
+const STEERS =
+  'FROM executor_commands c JOIN recipient_delivery_commands d ON d.command_id=c.command_id ' +
+  'JOIN recipient_deliveries r ON r.submission_id=d.submission_id AND r.attempt_id=d.attempt_id ' +
+  "WHERE c.conversation_id=? AND c.turn_number=? AND c.operation='steer'";
+
+export function turn_has_steers(database: Database, turn: TurnToken): boolean {
+  return database.read(
+    (sql) =>
+      sql.get(`SELECT 1 ${STEERS} LIMIT 1`, [turn.conversation_id, turn.turn_number]) !== undefined,
+  );
+}
+
+export function delivered_steer(
+  database: Database,
+  turn: TurnToken,
+  command_id: string,
+): Message | null {
+  return database.read((sql) => {
+    const row = sql.get<{ payload: string }>(
+      `SELECT r.payload ${STEERS} AND c.command_id=? AND r.state IN ('delivered','uncertain')`,
+      [turn.conversation_id, turn.turn_number, command_id],
+    );
+    return row === undefined
+      ? null
+      : decode_recipient_message(sql, turn.conversation_id, row.payload);
+  });
+}
+
+/**
+ * An agent reads a steer after a tool call ends. Another call after that end proves nothing: one
+ * model answer can hold several calls. Only text after it does.
+ */
+export function steers_without_proof_of_reading(
+  database: Database,
+  turn: TurnToken,
+): readonly Message[] {
+  return database.read((sql) => {
+    const { conversation_id, turn_number } = turn;
+    return sql
+      .all<{ payload: string }>(
+        `SELECT r.payload ${STEERS} AND r.state='delivered' ORDER BY r.delivery_order`,
+        [conversation_id, turn_number],
+      )
+      .map((row) => decode_recipient_message(sql, conversation_id, row.payload))
+      .filter((message) => {
+        const taken = sql.get<{ sequence: number }>(
+          "SELECT MAX(sequence) AS sequence FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND conversation_id=? " +
+            "AND kind='prompt' AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')",
+          [message.sender_message_id, conversation_id],
+        )!;
+        const next_in_turn = (kind: string, after: number) => {
+          const event = sql.get<{ kind: string; sequence: number }>(
+            "SELECT kind,sequence FROM conversation_events WHERE conversation_id=? AND sequence>? AND kind IN (?,'turn_ended') ORDER BY sequence LIMIT 1",
+            [conversation_id, after, kind],
+          );
+          return event?.kind === kind ? event.sequence : null;
+        };
+        const call_ended = next_in_turn('tool_call_finished', taken.sequence);
+        return call_ended === null || next_in_turn('agent_message', call_ended) === null;
+      });
+  });
 }
 
 export function read_steer_file_preparation(sql: ReadSql, attempt: RecipientAttempt) {

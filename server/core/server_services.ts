@@ -21,7 +21,8 @@ import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
 import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
-import { createDatabase } from './database/index.ts';
+import { checkpointDatabase, createDatabase } from './database/index.ts';
+import { DatabaseReaders } from '../database_readers/index.ts';
 import { require_application_schema } from './database/admission.ts';
 import { recover_interrupted_install } from '../environments/updates/interrupted_install.ts';
 import { notify_chief as notify_chief_of_integrity_faults } from '../tickets/integrity_notice.ts';
@@ -81,9 +82,6 @@ import type {
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { command_run_receiver } from '../runtime/command_step_start.ts';
 import { ServiceResources } from './service_resources.ts';
-import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
-import { LocalChildCustody } from '../conversation/child_custody.ts';
-import type { WorkerSupervisionRuntime } from '../worker_supervision/runtime.ts';
 
 interface ServerLifetime {
   media_lifetime: AbortController;
@@ -96,7 +94,6 @@ interface ServerLifetime {
 
 /** Service constructors reserve custody before any factory or asynchronous continuation. */
 export class ServerServices {
-  readonly worker_supervision: WorkerSupervisionRuntime;
   readonly resources = new ServiceResources();
   readonly environments = this.resources.service<EnvironmentRuntime>(
     'environment services',
@@ -151,6 +148,8 @@ export class ServerServices {
     (value) => value.settled(),
   );
   database: ReturnType<typeof createDatabase> | undefined;
+  readers: DatabaseReaders | undefined;
+  #readers_ready: Promise<void> | undefined;
   dispatcher: ReturnType<typeof acquireLock> = null;
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
@@ -177,26 +176,6 @@ export class ServerServices {
     this.write_admission =
       options.conversationSystem?.write_admission ??
       new WriteAdmission(join(dirname(config.db_path), 'update-barrier.json'));
-    // Historical direct children only. Remove after every home starts this release once.
-    this.worker_supervision = create_worker_supervision_runtime({
-      one_shot_children: lifetime.one_shot_children,
-      // An unopened database throws here, and supervision then prunes nothing.
-      record_paths_in_use: () => {
-        if (!this.database)
-          throw new Error(
-            'The database is not open, so the supervision records in use are unknown',
-          );
-        return new Set(
-          this.database
-            .read((sql) =>
-              sql.all<{ supervision_record: string }>(
-                "SELECT supervision_record FROM conversation_child_custody WHERE state != 'retired' AND supervision_record IS NOT NULL",
-              ),
-            )
-            .map((row) => row.supervision_record),
-        );
-      },
-    });
   }
 
   requireOwnership = (): void => {
@@ -239,6 +218,18 @@ export class ServerServices {
       },
     });
     this.database = database;
+    if (config.read_threads_lists) {
+      this.readers = new DatabaseReaders(config.db_path, () =>
+        checkpointDatabase(database, 'PASSIVE'),
+      );
+      // They load while the rest starts, and `create_http` waits for them. So an update with a
+      // broken reader fails its start. A test server starts each one with its first read, because
+      // their code takes about a second to load.
+      if (!config.test_mode) {
+        this.#readers_ready = this.readers.start();
+        void this.#readers_ready.catch(() => {});
+      }
+    }
     initialize_server_location(database);
     const publication = new SignalPublicationCoordinator({
       database,
@@ -279,18 +270,6 @@ export class ServerServices {
       write_admission: this.write_admission,
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
-    await areas.prepareRecord(
-      database,
-      config,
-      clock,
-      new LocalChildCustody({
-        runtime: this.worker_supervision,
-        child_processes,
-        one_shot_children,
-      }),
-      open_runs,
-    );
-    this.assert_startup_open();
     areas.initialize(database, config, clock, open_runs);
     const context: ConversationCompositionContext = {
       ...before_record,
@@ -452,6 +431,7 @@ export class ServerServices {
       },
       request_lifetime,
       database,
+      readers: this.readers,
       changes,
       previews: areas.previews,
       chatPreviews: new ChatPreviews(this.lifetime.one_shot_children),
@@ -539,6 +519,7 @@ export class ServerServices {
     );
     const routes_ready = begin_startup_phase('HTTP routes');
     await app.ready();
+    await this.#readers_ready;
     routes_ready();
     this.assert_startup_open();
     return { app, background };

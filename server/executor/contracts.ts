@@ -64,7 +64,6 @@ export interface HeldFileLocation {
 export interface FileOperationOptions {
   readonly signal?: AbortSignal;
 }
-/** A regular file held from digest through the final positional read. */
 export interface InputFileReader {
   read(
     buffer: Buffer,
@@ -81,14 +80,12 @@ export interface InputFile {
   readonly chunks: AsyncIterable<Uint8Array>;
   close(): Promise<void>;
 }
-/** An owned upload stream: destruction cancels its outstanding iterator read. */
 export interface UploadSource extends AsyncIterable<Uint8Array> {
   destroy(error?: Error): void;
 }
 export interface HomeFileInbox {
   readonly upload_staging_root: string;
   authorize_upload(upload: WireTypes['FileUploadRequest']): void | Promise<void>;
-  /** The served path of one Ticket file, after the shared path and private-name checks. */
   ticket_file_target(manifest: WireTypes['FileManifest']): Promise<string>;
   store_upload(
     upload: WireTypes['FileUploadRequest'],
@@ -103,7 +100,6 @@ export interface HomeFilesOptions {
   readonly signal: AbortSignal;
 }
 
-/** Runtime values share the native executor wire types. */
 export type WireValue<K extends WireRootName> = WireTypes[K];
 export type MailboxCounter = number;
 export const MailboxCommandState = {
@@ -149,7 +145,6 @@ export interface MailboxRecordResult {
   settled: MailboxSettlements;
 }
 
-/** A rewritten prompt's exact turn and the two committed-delivery facts. */
 export type PromptWrittenAgain = readonly [
   WireValue<'ChildReference'>,
   MailboxCounter,
@@ -157,5 +152,4 @@ export type PromptWrittenAgain = readonly [
   boolean,
   boolean,
 ];
-/** A prior uncertain record's exact sequence, command, and eventual delivery proof. */
 export type LateSteerAfterRestart = readonly [string, MailboxCounter, string, boolean | null];

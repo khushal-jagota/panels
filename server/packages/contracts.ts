@@ -1,0 +1,65 @@
+import type { Avatar, ManagerColour } from '../managers/logic/avatar.ts';
+
+export interface PackageInstruction {
+  title: string;
+  path: string;
+  text: string;
+}
+export interface PackageWorkerType {
+  worker_type: string;
+  label: string;
+  profile: { specialist_skill: string } & Record<string, unknown>;
+  stages: Record<string, unknown>[];
+  [part: string]: unknown;
+}
+export interface PackageTicketType {
+  line: string;
+  definition: PackageWorkerType;
+}
+export interface PackageText {
+  title: string;
+  line: string;
+  how_it_works: string;
+  responsible_for: string;
+  goal: string;
+  instructions: PackageInstruction[];
+  questions: string[];
+  ticket_types: PackageTicketType[];
+}
+export interface Package extends PackageText {
+  avatar: Avatar;
+  colour: ManagerColour;
+}
+export interface PackageSummary {
+  title: string;
+  line: string;
+  avatar: { character: string; eyes: string };
+  colour: string;
+  ticket_types: string[];
+}
+export interface ListedPackage extends PackageSummary {
+  id: string;
+  official: boolean;
+}
+export interface OfficialPackage {
+  id: string;
+  package: Package;
+}
+export interface PackageHere {
+  added_manager_id: string | null;
+  author_manager_id: string | null;
+}
+export interface PackageListResponse {
+  packages: (ListedPackage & PackageHere)[];
+  list_error: string | null;
+}
+export interface PackageResponse extends PackageHere {
+  id: string;
+  official: boolean;
+  package: Package;
+}
+export interface ManagerPackageResponse {
+  draft: Package | null;
+  draft_revision: number;
+  published: { id: string; revision: number; published_at: number } | null;
+}

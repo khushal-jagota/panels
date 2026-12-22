@@ -47,6 +47,7 @@ const MANAGER_CARD: Card = [
   DECIDE,
   ['Create and steer', STEER],
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
+  ['Turn yourself into a package', ['package guide', 'package draft']],
   ['Talk', ['send-message', 'message status', 'file get']],
 ];
 /** The Chief also creates, asks, archives, and deletes Managers. */

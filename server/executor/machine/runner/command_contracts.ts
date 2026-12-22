@@ -1,4 +1,3 @@
-/** Command effects and their durable settlement. The event/lifecycle owner supplies shared state. */
 import type {
   AskReference,
   ChildCommand,
@@ -18,22 +17,18 @@ export type OwedOutput = Pick<
 export type MachineOutputEntry = Pick<QueuedEnvelope, 'conversation_id' | 'kind' | 'payload'> &
   Partial<Pick<QueuedEnvelope, 'submission_id'>>;
 export interface MachineOutputPublication {
-  /** `owner` names the child whose synced files can differ after this item. */
   add(entry: MachineOutputEntry, options?: { owner?: MachineChildOwner }): Promise<void>;
 }
 export interface MachineCommandRecordView {
   readonly command: ChildCommand;
-  /** Only currently unsettled actual work. Null after success or failure, independently of dedupe. */
   readonly task: Promise<CommandOutcome> | null;
   /** A finished outcome can still have a non-null task inside journal/output settlement. */
   readonly phase: 'preparing' | 'invoking' | 'finished';
   readonly outcome: CommandOutcome | null;
   readonly has_outputs: boolean;
   readonly outputs_published: boolean;
-  /** Native fate and every required journal/output step are complete. */
   readonly settled: boolean;
 }
-/** Exact retirement uses these same records and cannot invent successful command joins. */
 export interface MachineCommandWork {
   records(reference?: ChildReference): readonly MachineCommandRecordView[];
   withdraw(command_id: string): boolean;
@@ -54,7 +49,6 @@ export interface MachineCommandDependencies {
   };
   readonly asks: {
     get(child: ChildReference, ask_id: string): AskReference | null;
-    /** Read and remove the current ask after native acceptance. */
     take(child: ChildReference, ask_id: string): AskReference | null;
   };
   readonly inputs: {
@@ -81,17 +75,13 @@ export interface MachineCommandDependencies {
 }
 export interface MachineCommandServiceContract extends MachineCommandWork {
   run(command: ChildCommand): Promise<CommandOutcome>;
-  /** Maintenance supplies a known fate after actual joins, through this same settlement record. */
   adopt_unjournaled_outcome(
     command: ChildCommand,
     outcome: CommandOutcome,
   ): Promise<CommandOutcome>;
-  /** Actual replay I/O is owned separately from newly invoked child commands. */
   settled_replays(): Promise<void>;
-  /** Readers remain owned by the mailbox caller. */
   publish_owed_outputs(command: CanonicalReader, result: CanonicalReader): Promise<void>;
 }
-/** One actual ask/admission owner serves commands now and the event lifecycle composition later. */
 export type MachineChildStateContract = MachineCommandDependencies['state'] &
   MachineCommandDependencies['asks'] & {
     seal_admission(): void;

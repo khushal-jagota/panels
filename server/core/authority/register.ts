@@ -2,21 +2,24 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastif
 import { withWriteAdmission, type Database } from '../database/index.ts';
 import type { Config } from '../config.ts';
 import type { Clock } from '../clock.ts';
+import type { DatabaseReaders } from '../../database_readers/index.ts';
 import type { ChangeSignal } from '../changes/index.ts';
 import { requestContext, TRUSTED_INGRESS_CONFIGURED, REQUEST_IDENTITY_READER } from './identity.ts';
 import { requestAdmission } from './intake.ts';
 import type { AdmissionDependencies } from './intake.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
-import type { SignalNavigationAuthority } from '../../conversation/publication/authority.ts';
+import type { NavigationAuthority } from '../../navigation/contracts.ts';
 import type { ChatPreviews } from '../../files/chat_previews.ts';
 import type { LiveSubscriptions } from '../../live_updates/registry.ts';
 export interface AreaServices {
+  /** Absent when `read_threads_lists` is off. Then `read_answer` reads on the main line. */
+  readers?: DatabaseReaders;
   changes?: { subscribe(callback: () => void): () => void };
   conversationSystem?: ConversationSystem;
   uploads?: AttachmentUploadService;
   chatPreviews?: ChatPreviews;
-  signalAuthority?: SignalNavigationAuthority;
+  signalAuthority?: NavigationAuthority;
   /** Where each feed registers how the live socket opens it. */
   live_subscriptions?: LiveSubscriptions;
   allowsResourceKey?: (key: string) => boolean;

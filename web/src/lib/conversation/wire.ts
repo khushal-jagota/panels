@@ -796,13 +796,6 @@ export async function interruptConversation(conversationId: string): Promise<voi
   );
 }
 
-export async function killConversation(conversationId: string): Promise<void> {
-  await request<Record<string, never>>(
-    `/conversations/${encodeURIComponent(conversationId)}/kill`,
-    { method: "POST" }
-  );
-}
-
 export function answerPermissionAsk(
   conversationId: string,
   askId: string,

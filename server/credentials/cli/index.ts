@@ -55,7 +55,7 @@ export async function run_credential_command(inv: Invocation): Promise<CommandRe
     use: v.use_context,
     auth_kind: v.auth_kind,
     header_name: v.header_name,
-    // An older server refuses an unknown key, so only a fields request sends one.
+    // An older server refuses an unknown key, so only a fields request sends the fields key.
     ...(v.auth_kind === 'fields'
       ? {
           fields: [
