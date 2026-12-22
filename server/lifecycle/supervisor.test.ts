@@ -1,4 +1,3 @@
-/** Fake time and exact fake child handles only. No process or socket starts. */
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -94,7 +93,6 @@ test.each(['linux', 'darwin'] as const)(
           expect(listener_close).not.toHaveBeenCalled();
           expect(spawn).toHaveBeenCalledTimes(already_exited ? 2 : 1);
         } finally {
-          // The mocked terminal exit cannot close the process. Supply the actual close explicitly.
           child.exitCode = 0;
           child.emit('exit', 0, null);
           child.emit('close', 0, null);

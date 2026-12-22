@@ -1,4 +1,3 @@
-/** One real archive inspector case protects publication identity and evidence admission. */
 import { expect, test } from 'vitest';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -83,7 +82,6 @@ test('Mac publication binds source, attempt, Node proof, and sealed TypeScript a
       archive_sha256: receipt.archive_sha256,
       archive_size: receipt.archive_size,
     });
-    // These independent identity inputs all come from the existing receipt fixture.
     for (const change of [
       { application_revision: 'c'.repeat(40) },
       { publication_run_id: '122' },
@@ -103,7 +101,6 @@ test('Mac publication binds source, attempt, Node proof, and sealed TypeScript a
     await expect(validate_mac_publication(root, source, 456, 'failure', execution)).rejects.toThrow(
       'successful native build',
     );
-    // A receipt cannot turn an archive without Node into an accepted runtime.
     await create({ cwd: runtime, file: archive, gzip: true }, ['server', 'mac-runtime.json']);
     await save({
       ...receipt,

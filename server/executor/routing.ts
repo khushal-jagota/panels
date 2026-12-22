@@ -1,4 +1,3 @@
-/** Every conversation's child runs through its machine's code. Recovery never allocates a local child. */
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
 import { machine_can_run, machine_driver_kinds } from './machine_drivers.ts';
 import type {
@@ -41,7 +40,6 @@ export class LocaleBackendChildFactory {
       );
     return this.remote_factory(options);
   }
-  /** The existing core consumes a callable factory with retained recovery methods. */
   as_factory(): RetainedBackendChildFactory {
     return Object.assign((options: Parameters<BackendChildFactory>[0]) => this.create(options), {
       recover: this.recover.bind(this),

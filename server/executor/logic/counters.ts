@@ -1,4 +1,3 @@
-/** SQL counters must fit the native executor number contract. */
 import { ExecutorValidationError } from '../protocol_errors.ts';
 export function counter(value: unknown): number {
   const result = Number(value);

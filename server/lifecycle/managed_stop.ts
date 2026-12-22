@@ -1,4 +1,3 @@
-/** Private managed-stop operation. Public rendering and dispatch belong to Unit 20. */
 import { request_control } from './control.ts';
 import { read_stop_capability } from './stop_capability.ts';
 import { ServerLifecycleError } from './contracts.ts';

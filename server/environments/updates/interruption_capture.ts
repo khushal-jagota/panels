@@ -1,4 +1,3 @@
-/** A stopped helper records evidence only. It never initializes an application database. */
 import { join } from 'node:path';
 import { createReadAccess } from '../../core/database/index.ts';
 import {
@@ -20,7 +19,6 @@ import {
 } from '../../conversation/deploy_interruptions/files.ts';
 import { expand_path } from '../paths.ts';
 
-/** Diagnostic projection only. Keep native/core errors themselves unchanged. */
 function failure_detail(error: unknown, canonical: string): string {
   if (error instanceof ConversationRuntimeAlreadyOwnedError)
     return `ConversationRuntimeAlreadyOwned: ${canonical}`;
@@ -34,7 +32,7 @@ export function capture_stopped_database(
   capture_id: string,
 ): CaptureManifest {
   const admitted = assert_test_database_path(database);
-  // files.manifest_root expands user notation; admit its actual spelling separately.
+  // files.manifest_root expands user notation, so admit its actual spelling separately.
   assert_test_database_path(expand_path(database));
   const captured_at = Math.trunc(Date.now() / 1000);
   const unavailable = (detail: string): CaptureManifest => ({

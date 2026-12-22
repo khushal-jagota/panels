@@ -21,7 +21,6 @@ import { home_install_fixture } from './testing/home_fixture.ts';
 
 const candidate = fileURLToPath(new URL('../../', import.meta.url));
 
-/** A Linux account with fake systemd: unit state follows the unit files and enable/stop calls. */
 async function move_fixture() {
   const f = await home_install_fixture();
   const base = realpathSync(f.base),
@@ -88,8 +87,8 @@ test('a failed moved-home start gives the staged data folder back and removes on
       install_moved_home(f.request, { ...f.deps, healthy: async () => false }),
       /did not report ready/,
     );
-    // The caller's folder is back where it was, without the attempt's settings. The marker
-    // travelled with it, so a crash after the rename still leaves a removable root.
+    // The marker travels with the folder, so a crash after the rename still leaves a removable
+    // root.
     assert.deepEqual(readdirSync(f.staged).sort(), [...before, 'move-held.json'].sort());
     assert.deepEqual(
       JSON.parse(readFileSync(join(f.staged, 'move-held.json'), 'utf8')),
@@ -110,7 +109,6 @@ test('a failed moved-home start gives the staged data folder back and removes on
 test('a moved home has no machine code service, no new database and fresh held settings; remove takes it back', async () => {
   const f = await move_fixture();
   try {
-    // The installed app's check runs as a child: it passes a seeded database and refuses another file.
     const seeded = join(f.base, 'seeded.db');
     await initialize_candidate_home_database(candidate, seeded, f.deps.execution, process.execPath);
     await check_moved_home_database(candidate, seeded, f.deps.execution, process.execPath);
@@ -132,7 +130,6 @@ test('a moved home has no machine code service, no new database and fresh held s
     assert(!existsSync(f.staged));
     assert.deepEqual(f.checked, [join(f.root, 'data/planner.db')]);
     assert.deepEqual(readdirSync(f.root).sort(), ['app', 'data', 'logs', 'workspaces']);
-    // The copied state is untouched: no database, credential, identity or token was made.
     assert.deepEqual(readdirSync(join(f.root, 'data')).sort(), [
       'config.yaml',
       'move-held.json',
@@ -163,7 +160,6 @@ test('a moved home has no machine code service, no new database and fresh held s
     assert.equal(f.active.size, 4);
     assert(existsSync(join(f.account, '.local/bin/panels')));
 
-    // A first install's root and a server that took over are refused before any effect.
     const first = join(f.base, 'first-home');
     mkdirSync(join(first, 'machine'), { recursive: true });
     await assert.rejects(

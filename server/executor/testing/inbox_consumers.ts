@@ -1,4 +1,3 @@
-/** The canonical consumer pair needs no transport, listener, or provider process. */
 import { readFileSync } from 'node:fs';
 import { createDatabase } from '../../core/database/index.ts';
 import { TestClock } from '../../core/clock.ts';

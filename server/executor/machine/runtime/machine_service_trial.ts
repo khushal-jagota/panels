@@ -1,5 +1,3 @@
-/** A verified runtime enters here through the predecessor's ordinary pending selection.
- * The native update job remains alive while the machine service stops and restarts. */
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,8 +58,10 @@ async function remove_record(path: string) {
   await fsync_path(dirname(path));
 }
 
-/** The real predecessor does not know about service trials. Its candidate can
- * hand the request to the native update job before it accepts any lease. */
+/**
+ * The installed predecessor does not know service trials, so the candidate must hand the request
+ * on before it accepts any lease.
+ */
 export async function bridge_machine_service(
   root: string,
   runtime: string,
@@ -117,7 +117,8 @@ export async function bridge_machine_service(
       previous: await read<MacRuntimeSelection>(join(updates, 'selection.json')),
     } satisfies ServiceTrial;
     atomic_write_json(path, trial);
-    // On Mac the signed Panels app starts Node, so macOS names Panels and not Node.js Foundation.
+    // On macOS the signed Panels app starts Node, so the system names Panels rather than Node.js
+    // Foundation.
     await start_machine_coordinator(service, helper, [
       ...(service.launcher ? [service.launcher, WORKER_LAUNCHER_MODE] : []),
       process.execPath,
@@ -128,8 +129,7 @@ export async function bridge_machine_service(
   } finally {
     await held.close();
   }
-  // Successful registration stops this process as part of the old machine service.
-  // A failed registration or service stop lets the old supervisor time out.
+  // Successful registration stops this process. A failure lets the old supervisor time out.
   await delay(MACHINE_RUNTIME_READY_TIMEOUT_SECONDS * 1000);
   throw new Error('The old machine service did not stop for its replacement.');
 }
@@ -211,8 +211,8 @@ async function apply_machine_service(updates: string, path: string, request_id: 
 
   if (trial.started && !(await selected())) {
     await stop_machine_service(service);
-    // The supervisor can settle just as a deadline expires. Once it settles,
-    // its process was allowed to resume work, so keep that decision.
+    // The supervisor can settle as a deadline expires, and once it settles its process may resume
+    // work, so that decision is kept.
     if (await selected()) {
       await start_machine_service(service);
     } else {

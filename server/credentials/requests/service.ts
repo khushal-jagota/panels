@@ -1,4 +1,3 @@
-/** Retain admitted work and deliver each committed outcome through the actual core. */
 import { PlannerError } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import {

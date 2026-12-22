@@ -1,7 +1,3 @@
-/**
- * Build and sign the one launcher app that every Apple Silicon account shares.
- * A release signs it with the project's Developer ID. A rehearsal passes "-" for an ad-hoc signature.
- */
 import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -39,7 +35,8 @@ export async function build_mac_launcher(output: string, identity: string): Prom
   try {
     await run(['/usr/bin/clang', '-arch', 'arm64', '-O2', source, '-o', executable]);
     await macho_arm64(executable, true);
-    // A team identity gets the hardened runtime and a secure timestamp, so notarization stays possible.
+    // A team identity needs the hardened runtime and a secure timestamp, so notarization stays
+    // possible.
     const team = identity === '-' ? [] : ['--options', 'runtime', '--timestamp'];
     await run(['/usr/bin/codesign', '--force', '--sign', identity, ...team, output]);
     await run(['/usr/bin/codesign', '--verify', '--strict', '--verbose=2', output]);

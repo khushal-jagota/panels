@@ -1,4 +1,3 @@
-/** Existing publisher host proves the transition from old server links to machine-owned links. */
 import {
   mkdirSync,
   mkdtempSync,

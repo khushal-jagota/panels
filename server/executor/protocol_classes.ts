@@ -1,4 +1,3 @@
-/** Explicit native constructors for executor schema names. No name-based inference. */
 import * as Backend from '../conversation/backends/contracts.ts';
 import {
   ComposerCatalogEntry,
