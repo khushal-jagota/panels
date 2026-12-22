@@ -1,10 +1,13 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
+  import FileWait from "./FileWait.svelte";
   let { href, label, kind, onerror }: {
     href: string; label: string; kind: "audio"; onerror?: () => void;
   } = $props();
   let activated = $state(false);
   let playing = $state(false);
+  /** Pressed, with no sound yet. */
+  let starting = $state(false);
   let elapsed = $state(0);
   let duration = $state(0);
   let player = $state<HTMLMediaElement>();
@@ -16,23 +19,35 @@
   $effect(() => {
     href;
     generation++;
-    activated = false; playing = false; elapsed = 0; duration = 0; failure = "";
+    activated = false; playing = false; starting = false; elapsed = 0; duration = 0; failure = "";
   });
   function clock(seconds: number) {
     if (!Number.isFinite(seconds) || seconds < 0) return "Unknown";
     return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
   }
-  function failed() { if (disposed) return; playing = false; failure = "This media cannot play in this browser."; onerror?.(); }
-  async function toggle(event: MouseEvent) {
+  function failed() { if (disposed) return; playing = false; starting = false; failure = "This media cannot play in this browser."; onerror?.(); }
+  async function toggle() {
     const attempt = generation;
     const firstPlay = !activated;
     if (firstPlay) { activated = true; await tick(); }
     if (!player || disposed || attempt !== generation) return;
     try {
-      if (firstPlay || player.paused) await player.play(); else player.pause();
+      if (firstPlay || player.paused) {
+        starting = true;
+        await player.play();
+        if (attempt === generation) starting = false;
+      } else player.pause();
     } catch (error) {
+      if (attempt === generation) starting = false;
       if (!disposed && attempt === generation && !(error instanceof DOMException && error.name === "AbortError")) failed();
     }
+  }
+  function again() {
+    if (!player) return;
+    // The play that this one replaces ends now, and must not end the new wait.
+    generation++;
+    player.load();
+    void toggle();
   }
   function update() {
     if (!player) return;
@@ -70,7 +85,7 @@
 
 <div class={`embedded-media embedded-media--${kind}`} data-embedded-media={kind}>
     <div class="file-preview-transport">
-      {@render playButton()}
+      <span class="play-place">{@render playButton()}<FileWait name={label} waiting={starting} onAgain={again} cover={false} around /></span>
       <div class="file-preview-seek" data-audio-seek role="slider" tabindex="0"
         aria-label={`Seek ${label}`} aria-valuemin="0" aria-valuemax={seekable ? duration : 0}
         aria-valuenow={elapsed} aria-valuetext={`${clock(elapsed)} of ${seekable ? clock(duration) : "unknown duration"}`}
@@ -85,3 +100,9 @@
     {/if}
   {#if failure}<span class="quiet-line" role="status">{label} — {failure}</span>{/if}
 </div>
+
+<style>
+  .play-place { position:relative; flex:none; display:grid; --media-play-size:var(--space-7); }
+  /* The ring stands just outside the button. */
+  .play-place :global(.file-wait) { inset:calc(-1 * var(--space-2)); }
+</style>
