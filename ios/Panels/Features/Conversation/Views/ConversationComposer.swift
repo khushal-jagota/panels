@@ -222,7 +222,7 @@ struct ConversationComposer: View {
                         .frame(width: 44, height: 44)
                 }
                     // A press cannot finish on a different editor or change from Send to Stop.
-                    // The microphone stays one button, so VoiceOver keeps its place when a recording starts.
+                    // VoiceOver loses its place when the microphone gets a new identity.
                     .id(action == .stopRecording ? .record : action)
                     .disabled(primaryDisabled)
                     .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")

@@ -113,7 +113,6 @@ final class TextSelectionTests: XCTestCase {
         conversationRow.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")
-        // The message's paragraphs are one text.
         let message = app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@", "Plain update 59")).firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         // At the end of this transcript the bar can cover part of update 59 even
@@ -126,7 +125,6 @@ final class TextSelectionTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         XCTAssertGreaterThan(message.frame.minY, bar.frame.maxY)
-        // A long press on a chat message copies the whole message, with no menu.
         let whole = "Plain update 59\n\n- one\n- two"
         message.press(forDuration: 1.1)
         let composer = app.textViews["conversation-input"].firstMatch

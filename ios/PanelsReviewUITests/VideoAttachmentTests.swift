@@ -42,7 +42,7 @@ final class VideoAttachmentTests: XCTestCase {
             XCTAssertTrue(media.waitForExistence(timeout: 15), app.debugDescription)
             if kind == "Video" { capture("system-photos-picker") }
             media.tap()
-            // The chat takes several files at once, so the picker waits for its Done button.
+            // A picker for several files stays open until its Add button.
             app.buttons["Add"].tap()
         }
         chooseMedia("Photo")

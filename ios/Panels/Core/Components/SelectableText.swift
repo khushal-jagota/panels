@@ -314,8 +314,7 @@ struct PanelsSelectableText: UIViewRepresentable {
         return !linksOnly || isOnLink(point)
     }
 
-    /// A finger seldom lands exactly on the letters. UIKit opens the nearest link to a touch, so
-    /// this view takes a touch a little beside a link too. A press on the link's edge counts.
+    /// Without this margin, a press on the edge of a link does not open it.
     private static let linkReach: CGFloat = 8
 
     private func isOnLink(_ point: CGPoint) -> Bool {

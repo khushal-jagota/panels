@@ -274,7 +274,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(try labels(json), waiting)
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs User answer"])
         XCTAssertEqual(try labels(json), waiting)
-        // A status from before a lost connection replaces no request, so both rows still wait. The web's rows do too.
+        // A stale status replaces no request.
         let stale = json.replacingOccurrences(of: "current", with: "stale")
         XCTAssertEqual(try labels(stale), waiting)
         XCTAssertEqual(try labels(stale.replacingOccurrences(of: "p1", with: "p2")), waiting)
@@ -2693,7 +2693,6 @@ import os
         XCTAssertEqual(opened, ["first:first.png"])
     }
 
-    /// A message keeps its long press outside its links. A touch at a link's edge or a little beside it still opens the link.
     func testMessageTextTakesATouchOnAndBesideItsLinkOnly() throws {
         let home = try XCTUnwrap(URL(string: "https://panels.example"))
         let row = PanelsSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words of this reply", baseURL: home))

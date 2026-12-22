@@ -322,7 +322,6 @@ private struct ConversationSurface: View {
     }
     /// How far the thread is scrolled from its top, up to the fade's depth under a machine label.
     @State private var threadScrolledFromTop: CGFloat = 0
-    /// The machine lines above the thread take their height from the question and the box.
     @State private var machineLinesHeight: CGFloat = 0
     /// A status that has not arrived after this wait is unknown, not still on its way.
     @State private var activityWaitEnded = false
