@@ -280,7 +280,7 @@ struct SidebarView: View {
             do {
                 try await store.client.setManagerSettled(id, settled: false)
                 Haptics.play(.success); await store.refresh()
-            } catch { Haptics.play(.error); settledError = error.localizedDescription }
+            } catch { Haptics.play(.error); settledError = ServerActionFailure.message(error) }
         }
     }
 }
@@ -397,7 +397,7 @@ private struct SidebarUsageCard: View {
         defer { refreshing = false }
         let client = store.client
         var failure: String?
-        do { try await client.refreshUsageAccounts() } catch { failure = ServerReadFailure.note(error) }
+        do { try await client.refreshUsageAccounts() } catch { failure = ServerActionFailure.message(error) }
         guard store.baseURL == client.baseURL else { return }
         store.resources.invalidate([resource.key])
         await resource.refresh()

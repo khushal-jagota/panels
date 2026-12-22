@@ -244,7 +244,7 @@ struct ArtifactViewerView: View {
             else { shareDocument = try await store.client.artifactDocument(target) }
             sharePresented = true
         } catch {
-            shareError = error.localizedDescription
+            shareError = ServerActionFailure.readMessage(error)
             Haptics.play(.error)
         }
     }

@@ -158,21 +158,26 @@ struct ConversationTranscriptRow: View {
         }
     }
 
+    /// While the connection is down the banner gives the reason, and the part reads again on return.
+    private func offersRetry(_ failure: ConversationModel.PartFailure) -> Bool { !failure.lost || store.followsChanges }
+
     @ViewBuilder private func scopeFooter(_ item: ConversationItem) -> some View {
         if row.scopeExpanded, model.scopeHasOlder(item) {
             Button("Earlier work") { Task { await model.loadEarlierScope(item, using: store.client) } }
                 .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
                 .frame(minHeight: 44).disabled(row.scopeLoading)
         }
-        if let error = model.bodyErrors[item.key] {
+        if let failure = model.bodyErrors[item.key] {
             HStack {
-                Text(error).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.system)
-                Button("Try again") {
-                    Task {
-                        if model.scopeHasOlder(item), row.scopeExpanded { await model.loadEarlierScope(item, using: store.client) }
-                        else { await model.loadScope(item, using: store.client) }
-                    }
-                }.foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44)
+                Text(failure.text).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.system)
+                if offersRetry(failure) {
+                    Button("Try again") {
+                        Task {
+                            if model.scopeHasOlder(item), row.scopeExpanded { await model.loadEarlierScope(item, using: store.client) }
+                            else { await model.loadScope(item, using: store.client) }
+                        }
+                    }.foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44)
+                }
             }.font(ConversationTypography.metadata)
         }
     }
@@ -181,8 +186,10 @@ struct ConversationTranscriptRow: View {
 
     @ViewBuilder private var tool: some View {
         if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil, row.body == nil || row.body?.kind != "tool_call" {
-            // A deferred step: its words load when it is read.
-            ConversationItemRow(line: .init(mark: .icon(.info), label: "Step", preview: model.bodyErrors[item.key] ?? "Loading"))
+            // A deferred step: its words load when it is read. Nobody asked for them, so a lost
+            // connection says nothing here.
+            let failure = model.bodyErrors[item.key]
+            ConversationItemRow(line: .init(mark: .icon(.info), label: "Step", preview: failure?.lost == false ? failure?.text ?? "Loading" : "Loading"))
                 .task { await model.loadBody(item, using: store.client) }
         } else {
             let call = row.body.map(ConversationToolCall.init) ?? ConversationToolCall(ConversationBody(kind: "tool_call", content: nil, title: row.text, detail: nil, state: nil, ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil))
@@ -196,10 +203,12 @@ struct ConversationTranscriptRow: View {
                                 copyText: shown.map { text in { wholeDetail ?? text } }) {
                 VStack(alignment: .leading, spacing: 0) {
                     if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
-                        if let error = model.bodyErrors[item.key] {
-                            ConversationItemWords(error)
-                            Button("Try again") { Task { await model.loadBody(item, using: store.client) } }
-                                .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
+                        if let failure = model.bodyErrors[item.key] {
+                            ConversationItemWords(failure.text)
+                            if offersRetry(failure) {
+                                Button("Try again") { Task { await model.loadBody(item, using: store.client) } }
+                                    .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
+                            }
                         } else { ConversationItemRing().padding(.leading, 24).padding(.vertical, 8) }
                     } else {
                         if let whole = presented.previewInFull {
@@ -218,14 +227,14 @@ struct ConversationTranscriptRow: View {
                 }
             }
             .accessibilityIdentifier("conversation-tool-disclosure")
-            .task(id: "\(open)|\(row.item?.body?.reference?.version ?? "")|\(row.body?.toolCallId ?? "")|\(model.status?.liveToolProgress?.version ?? "")") {
+            .task(id: "\(open)|\(row.item?.body?.reference?.version ?? "")|\(row.body?.toolCallId ?? "")|\(model.lastKnownStatus?.liveToolProgress?.version ?? "")|\(store.connectionSession)") {
                 guard open else { progress = nil; return }
                 if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
                     await model.loadBody(item, using: store.client)
                     return
                 }
                 guard let id = model.conversationID, let toolID = row.body?.toolCallId,
-                      model.status?.liveToolKey == toolID, let reference = model.status?.liveToolProgress else { progress = nil; return }
+                      model.lastKnownStatus?.liveToolKey == toolID, let reference = model.lastKnownStatus?.liveToolProgress else { progress = nil; return }
                 do {
                     let value = try await store.client.conversationLiveText(id, reference: reference)
                     try Task.checkCancellation()
@@ -268,8 +277,9 @@ struct ConversationTranscriptRow: View {
         if let body = row.body {
             switch body.kind {
             case "background_task_started", "background_task_ended":
-                let gone = body.kind == "background_task_started" && body.taskStatus == nil && model.status != nil
-                    && !(model.status?.backgroundTasks ?? []).contains { $0.taskId == body.taskId }
+                let status = model.lastKnownStatus ?? model.status
+                let gone = body.kind == "background_task_started" && body.taskStatus == nil && status != nil
+                    && !(status?.backgroundTasks ?? []).contains { $0.taskId == body.taskId }
                 ConversationItemRow(line: ConversationItemPresentation.backgroundTask(body, gone: gone),
                                     focusBubble: model.lens == .focus && !nested, turning: !activityUnknown,
                                     nested: nested, opens: !steps.isEmpty, open: $open) {
@@ -522,8 +532,8 @@ struct ConversationTranscriptRow: View {
                     else { pieces }
                 }
             }
-            if let key = row.item?.key, let error = model.bodyErrors[key] {
-                Text(error).font(.caption).foregroundStyle(PanelsTheme.Item.failure)
+            if let key = row.item?.key, let failure = model.bodyErrors[key] {
+                Text(failure.text).font(.caption).foregroundStyle(PanelsTheme.Item.failure)
             }
             if !row.own, let note = answerNote ?? row.drawnNote {
                 Text(note).font(.footnote).foregroundStyle(PanelsTheme.Item.system)
@@ -536,7 +546,7 @@ struct ConversationTranscriptRow: View {
         VStack(alignment: .leading, spacing: 8) {
             if row.item?.body?.reference != nil, let item = row.item, model.expandedBodies[item.key] == nil {
                 Button("Read message") { Task { await model.loadBody(item, using: store.client) } }
-                if let error = model.bodyErrors[item.key] { Text(error).foregroundStyle(PanelsTheme.error).font(ConversationTypography.metadata) }
+                if let failure = model.bodyErrors[item.key] { Text(failure.text).foregroundStyle(PanelsTheme.error).font(ConversationTypography.metadata) }
             } else if !row.pieces.isEmpty {
                 if row.own {
                     ForEach(Array(row.pieces.enumerated()).filter { $0.element.piece != "text" }, id: \.offset) { index, piece in
@@ -658,10 +668,10 @@ struct ConversationTurnClock: View {
     let activityUnknown: Bool
 
     private var work: ConversationStatus.BackgroundWork? { model.status?.rest.backgroundWork.flatMap { $0.key == key ? $0 : nil } }
-    private var live: Bool { !settled || (model.status?.activity == .background && work != nil) }
+    private var live: Bool { !settled || (model.lastKnownStatus?.activity == .background && work != nil) }
     private var waitingFor: String? {
-        guard live, model.status?.activity == .waitingForYou else { return nil }
-        return model.status?.waitingWords
+        guard live, model.lastKnownStatus?.activity == .waitingForYou else { return nil }
+        return model.lastKnownStatus?.waitingWords
     }
     var head: ConversationStatusLine {
         ConversationItemPresentation.turnHead(settled: !live, durationSeconds: work?.durationSeconds ?? duration,

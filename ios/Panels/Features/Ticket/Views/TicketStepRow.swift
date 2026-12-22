@@ -45,10 +45,10 @@ struct TicketStepRow: View {
                                 name: reviewer.map(ticket.reviewerRole) ?? "None") { editReviewer = true }
                         .disabled(decision.pending || decision.busyAction != nil)
                         .sheet(isPresented: $editReviewer) {
-                            StageReviewerSheet(ticket: ticket, stage: stage) { original, person in
+                            StageReviewerSheet(ticket: ticket, stage: stage, save: { original, person in
                                 try await store.client.setReviewer(original, stage: stage, reviewer: person)
                                 await refresh()
-                            }
+                            }, found: { _, _ in await refresh() })
                         }
                 }
             }
@@ -144,6 +144,7 @@ private struct StageResult: View {
     @State private var editing = false
     @State private var original = ""
     @State private var draft = ""
+    @State private var submitted = ""
     @State private var action = SheetAction()
     private var resource: ResourceHandle<TicketFieldBody> { store.resources.handle(TicketResources.field(ticket.id, field.id)) }
 
@@ -163,15 +164,27 @@ private struct StageResult: View {
         .sheet(isPresented: $editing) {
             SheetForm(title: InlineMarkdown.label(field.label), confirmTitle: "Save", canConfirm: draft != original,
                       hasUnsavedChanges: draft != original, action: action, confirm: {
-                action.start({
+                action.start(recorded: {
+                    guard try await store.client.ticketField(ticket.id, field: field.id).value == submitted else { return false }
+                    // The home holds the last save. A later edit replaces that text.
+                    original = submitted
+                    if draft != submitted { return false }
+                    await showSaved()
+                    return true
+                }, {
+                    submitted = draft
                     try await store.client.editResult(ticket.id, field: field.id, value: draft, replacing: original)
-                    store.resources.invalidate([resource.key])
-                    await resource.refresh()
-                    await refresh()
+                    await showSaved()
                 }, onSuccess: { editing = false })
             }) {
                 TextEditor(text: $draft).frame(minHeight: 210).accessibilityLabel(InlineMarkdown.label(field.label))
             }
         }
+    }
+
+    private func showSaved() async {
+        store.resources.invalidate([resource.key])
+        await resource.refresh()
+        await refresh()
     }
 }

@@ -63,12 +63,13 @@ struct DecisionGuidance: Sendable, Equatable {
     }
 }
 
-/// A handoff waits for the server and reads the new proposal ID.
+/// A handoff waits for the server and reads the new proposal ID. Only the write decides whether
+/// the change is saved: nil when it is saved and the read after it failed.
 @MainActor @Observable final class DecisionScopeChange {
-    func save(api: APIClient, ticket: TicketDetail, holder: Principal) async throws -> TicketDetail {
+    func save(api: APIClient, ticket: TicketDetail, holder: Principal) async throws -> TicketDetail? {
         try await api.setReviewer(ticket, stage: ticket.stage, reviewer: holder)
         // APIClient.ticket always uses a network GET with reloadIgnoringLocalCacheData.
-        return try await api.ticket(ticket.id)
+        return try? await api.ticket(ticket.id)
     }
 }
 
@@ -239,6 +240,10 @@ struct ReviewCardExit: Equatable {
             // has, and its decision is saved and sent when the server answers. A card with
             // no proposal says why once the server answers something else.
             guard !Task.isCancelled else { return }
+            if (error as? APIError)?.homeDidNotAnswer == true {
+                failedRead = (Self.timeoutMessage, contact)
+                return
+            }
             if let error = error as? URLError {
                 failedRead = (error.code == .timedOut ? Self.timeoutMessage : error.localizedDescription, contact)
                 return
