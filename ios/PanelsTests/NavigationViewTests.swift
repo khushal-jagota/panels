@@ -5,6 +5,34 @@ import XCTest
 /// records of web/tests/navigation-*.test.ts and workspace-rail-projection.test.ts,
 /// so the phone's derivation is checked against the cases desktop already pins.
 final class NavigationViewTests: XCTestCase {
+    /// Risk: the home raises the proposal number on a move, so a match by number never names the
+    /// new reviewer, and a looser match lets an old decision reach the moved proposal.
+    func testAMovedProposalNamesItsReviewerUnderItsNewNumber() throws {
+        let card = ReviewItem(reviewItemType: "proposal", ticketId: "source-ticket", field: "implementation", title: "Source Ticket", waitingSince: 5, proposalID: 1)
+        let manager: [String: Any] = ["kind": "manager", "id": "item"]
+        func read(_ changes: [String: Any]) throws -> (moved: String?, waits: Bool?, owner: Bool) {
+            let waiting: [String: Any] = ["ticket_status": "awaiting_approval", "proposal_field": "implementation", "proposal_id": 1, "proposal_created_at": 5]
+            let view = try snapshot([sourceTicket(waiting.merging(changes) { $1 }), sourceManager, conversation("conversation"), project("project", "Project")])
+            let presentation = NavigationPresentation(view.content.records)
+            return (presentation.movedReviewer(for: card, in: view)?.name, presentation.proposalWaits(card, in: view), presentation.waitsForOwner(card, in: view))
+        }
+        let before = try read([:])
+        XCTAssertNil(before.moved); XCTAssertTrue(before.owner)
+        let after = try read(["ceiling_holder": manager, "proposal_id": 2])
+        XCTAssertEqual(after.moved, "Parent")
+        XCTAssertEqual(after.waits, false, "A decision on the old number never goes to the moved proposal")
+        XCTAssertFalse(after.owner)
+        // None of these moved, and none of them holds the card.
+        for change: [String: Any] in [
+            ["ceiling_holder": manager, "proposal_id": 2, "proposal_created_at": 6], ["ceiling_holder": manager, "proposal_id": 2, "gating_field": "consequences"],
+            ["ticket_status": "agent_owned", "proposal_field": NSNull(), "proposal_created_at": NSNull()],
+            ["is_backlogged": true], ["ticket_status": "blocked", "blocked": true]
+        ] as [[String: Any]] {
+            let left = try read(change)
+            XCTAssertNil(left.moved, "\(change)"); XCTAssertFalse(left.owner, "\(change)")
+        }
+    }
+
     // MARK: Frame application (web/src/lib/navigation/views/applyFrame.ts)
 
     func testActiveManagersKeepRailWindowOrderAcrossReplacement() throws {

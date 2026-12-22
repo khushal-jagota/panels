@@ -152,10 +152,11 @@ extension NavigationPresentation {
 }
 
 extension NavigationPresentation {
-    /// Who reviews a proposal now, when the view shows it still waiting on the same
-    /// revision but held by someone other than the owner. Nil when it no longer waits.
+    /// Who reviews a proposal now, when the view shows it still waiting but held by someone
+    /// other than the owner. Nil when it no longer waits. A move gives the proposal a new
+    /// number, so its Ticket, field and filing time identify it here.
     func movedReviewer(for item: ReviewItem, in snapshot: ViewSnapshot) -> MovedReviewer? {
-        guard item.isProposal, proposalWaits(item, in: snapshot) == true else { return nil }
+        guard item.isProposal else { return nil }
         var row: ViewTicketValue?
         var managerTitles: [String: String] = [:]
         for record in snapshot.content.records {
@@ -165,7 +166,8 @@ extension NavigationPresentation {
             default: break
             }
         }
-        guard let holder = row?.ceilingHolder, holder != ViewPrincipal(kind: "owner", id: "owner") else { return nil }
+        guard let row, row.holdsProposal(of: item), row.gatingField == item.field,
+              let holder = row.ceilingHolder, holder != .owner else { return nil }
         let principal = Principal(kind: holder.kind, id: holder.id)
         let name: String
         switch holder.kind {
@@ -185,17 +187,35 @@ extension NavigationPresentation {
         }
         return nil
     }
+    /// Whether the view shows this exact proposal waiting for the owner.
+    func waitsForOwner(_ item: ReviewItem, in snapshot: ViewSnapshot) -> Bool {
+        guard proposalWaits(item, in: snapshot) == true else { return false }
+        return snapshot.content.records.contains { record in
+            guard case .ticket(item.ticketId, let row) = record else { return false }
+            return row.ceilingHolder == .owner
+        }
+    }
     /// Whether this exact proposal still waits for a decision, from anyone. Nil when the
     /// view does not carry its Ticket.
     func proposalWaits(_ item: ReviewItem, in snapshot: ViewSnapshot) -> Bool? {
         guard item.isProposal else { return nil }
         for case .ticket(let id, let row) in snapshot.content.records where id == item.ticketId {
-            return row.integrityError == nil && !row.isBacklogged && row.ticketStatus == "awaiting_approval"
-                && row.proposalCreatedAt == item.waitingSince
+            return row.holdsProposal(of: item)
                 && (item.proposalID.map { $0 == (row.proposalId ?? row.proposalRevision) } ?? true)
         }
         return nil
     }
+}
+
+private extension ViewTicketValue {
+    /// A proposal filed at the card's time waits for a decision, whatever its number.
+    func holdsProposal(of item: ReviewItem) -> Bool {
+        integrityError == nil && !isBacklogged && ticketStatus == "awaiting_approval" && proposalCreatedAt == item.waitingSince
+    }
+}
+
+private extension ViewPrincipal {
+    static let owner = ViewPrincipal(kind: "owner", id: "owner")
 }
 
 extension NavigationTicket {
