@@ -313,9 +313,10 @@ export type TranscriptStatus = {
 };
 
 /** The saved session is gone for good. New conversation discards the queue and does not carry
- *  this history over, so the step says both before the person takes it. */
+ *  this history over, so the step says both before the person takes it. The line also shows in
+ *  an old transcript, which has none of these controls, so it names the active conversation. */
 const SAVED_SESSION_MISSING = "the saved session is missing";
-const SAVED_SESSION_MISSING_NEXT = "Copy any queued messages you still need, then choose New conversation. It discards queued messages and starts without this history.";
+const SAVED_SESSION_MISSING_NEXT = "If this is the active conversation, use Edit to move a queued message you still need to the composer, and save its words separately. Then choose New conversation. It discards queued messages and starts without this history.";
 
 /** The plain reason a turn failed, read from the backend's own words, and what the person
  *  can do about it. Only causes those words name are said; anything else is said as an

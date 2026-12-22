@@ -634,6 +634,8 @@ test('a saved session must pass the CLI floor and continuity check before launch
       kind: 'turn_ended',
       ending: 'failed',
       error_summary: expect.stringContaining('The saved account changed.'),
+      // Only a missing saved ID rules out a retry. The account can change back.
+      saved_session_missing: false,
     });
   } finally {
     release.resolve();

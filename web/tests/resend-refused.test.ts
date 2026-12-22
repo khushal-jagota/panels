@@ -70,7 +70,7 @@ describe("sending again a message that was not delivered", () => {
     expect(refusalOffersResend("backend_did_not_start", true)).toBe(false);
     const missing = promptOutcomeStatus({ ...refused, savedSessionMissing: true });
     expect(missing).toMatchObject({ title: "Not delivered. The saved session is missing.", detail: refused.sentence, action: "new-conversation" });
-    expect(missing.next).toMatch(/copy any queued messages.*New conversation.*discards queued messages.*without this history/i);
+    expect(missing.next).toMatch(/if this is the active conversation, use Edit to move a queued message.*to the composer, and save its words separately.*New conversation.*discards queued messages.*without this history/i);
   });
 
   it("shows Try again on the refused message, at rest, and names it in the next step", async () => {

@@ -15,7 +15,12 @@ import type { PendingAttachment, VideoUploadAdapter, VideoUploadStatus } from '.
 import { tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
-import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
+import type { HeldPrompt, OwnerSendOutcome, PendingMessage } from '../src/lib/conversation/wire';
+import { readOwnerSend } from '../src/lib/conversation/ownerSend';
+
+vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
+  ...(await original<typeof import('../src/lib/conversation/ownerSend')>()), readOwnerSend: vi.fn()
+}));
 
 function message(fate: SentMessageFate, extra: Partial<SentMessage> = {}): SentMessage {
   const messageId = extra.messageId ?? 'm';
@@ -191,7 +196,7 @@ describe('the ledger', () => {
     }
   });
 
-  it('answers a send that goes now with home\'s answer, not before it', async () => {
+  it('answers a send that goes now with home\'s answer, not before it, and asks home why a receipt refused one', async () => {
     const ledger = new SentMessageLedger('goes-now', null);
     let answer!: (value: unknown) => void;
     ledger.useTransport(() => new Promise(resolve => { answer = resolve; }) as never);
@@ -203,6 +208,46 @@ describe('the ledger', () => {
     expect(ledger.find('m')?.fate.kind).toBe('sending');
     answer({ fate: 'refused', refusal_reason: 'conversation_closed', conversation_id: 'c' });
     expect((await fate)?.kind).toBe('refused');
+
+    // A receipt says a message was refused, not why. With no transcript row to say it, home is
+    // asked, so Try again does not send a second copy that a missing saved session refuses too.
+    const refusal = (id: string, missing: boolean): OwnerSendOutcome => ({ message_id: id, conversation_id: 'c', outcome: 'refused',
+      refusal_reason: 'backend_did_not_start', reason: `Reason for ${id}`, ...(missing ? { saved_session_missing: true as const } : {}) });
+    const receipts = (...ids: string[]) => ids.map(id => ({ sender_message_id: id, fate: 'prompt_refused' as const }));
+    const owned = new SentMessageLedger('receipts', { kind: 'chief', id: 'chief' });
+    const posted: string[] = [];
+    owned.useTransport(async body => { posted.push(body.sender_message_id!); return { fate: 'accepted', conversation_id: 'c' }; });
+    for (const id of ['missing', 'ordinary', 'unread', 'arrived']) await owned.add(message({ kind: 'accepted' }, { messageId: id }));
+    let answerMissing!: () => void;
+    const read = vi.mocked(readOwnerSend).mockImplementation(async (_owner, id) => {
+      if (id === 'unread') throw new Error('unreachable');
+      if (id === 'missing') await new Promise<void>(resolve => { answerMissing = resolve; });
+      return refusal(id, id === 'missing');
+    });
+    await owned.takeReceipts([...receipts('missing', 'ordinary', 'unread', 'another-tab'), { sender_message_id: 'arrived', fate: 'prompt' }]);
+    // Only this tab's refused messages are read.
+    await vi.waitFor(() => expect(read.mock.calls.map(([, id]) => id)).toEqual(['missing', 'ordinary', 'unread']));
+    // A press during that read waits for the same answer, then stops.
+    const pressed = owned.checkBeforeSendingAgain('missing');
+    await new Promise(resolve => setTimeout(resolve));
+    answerMissing();
+    expect(await pressed).toBeNull();
+    expect(read).toHaveBeenCalledTimes(3);
+    const known = { kind: 'refused', reason: expect.stringContaining("Reason for missing"), savedSessionMissing: true };
+    expect(owned.find('missing')?.fate).toEqual(known);
+    // A late copy of the receipt, or an answer that says less, asks nothing and erases nothing.
+    await owned.takeReceipts(receipts('missing', 'ordinary'));
+    await owned.apply({ kind: 'owner_send', messageId: 'missing', outcome: refusal('missing', false) });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(owned.find('missing')?.fate).toEqual(known);
+    expect(owned.find('ordinary')?.fate).toMatchObject({ reason: expect.stringContaining("Reason for ordinary") });
+    // The ordinary refusal can still go again. A message home cannot be asked about cannot.
+    expect(await owned.checkBeforeSendingAgain('ordinary')).toMatchObject({ messageId: 'ordinary', fate: { kind: 'refused' } });
+    expect(await owned.checkBeforeSendingAgain('unread')).toBeNull();
+    // The cause can also arrive with the check itself.
+    read.mockResolvedValue(refusal('unread', true));
+    expect(await owned.checkBeforeSendingAgain('unread')).toBeNull();
+    expect(posted).toEqual([]);
   });
 
   /** A file of a sent message, and an upload service whose transfers the test answers. */

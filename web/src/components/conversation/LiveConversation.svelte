@@ -576,7 +576,7 @@
     for (let offset = 0; offset < ids.length; offset += 64) {
       const receipts = await local.receipts(ids.slice(offset, offset + 64));
       if (reader !== local) return;
-      await target.apply({ kind: "receipts", receipts: receipts.receipts });
+      await target.takeReceipts(receipts.receipts);
     }
   }
   /** The conversation whose open failed at its tail. The reader keeps retrying on its own, and
@@ -771,8 +771,8 @@
     // A second press while the first waits for Panels or is still going would send the words twice.
     await pressOnce(`send-again:${messageId}`, async () => { try {
       await reachPanels(NOT_SENT_UNREACHABLE);
-      if (!await target.check([messageId])) return;
-      const message = target.find(messageId);
+      // A message whose saved session is missing stops here: home would refuse the copy as well.
+      const message = await target.checkBeforeSendingAgain(messageId);
       if (!message || readOnly || target !== ledger) return;
       if (message.fate.kind === "refused") {
         const pinned = message.request?.conversation_id ?? null;
