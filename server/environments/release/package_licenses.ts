@@ -65,7 +65,7 @@ export async function inventory_package_licenses(
       kind:
         name === null
           ? 'descriptor'
-          : ['.', 'server', 'web', 'agent_backends'].includes(location)
+          : ['.', 'server', 'web'].includes(location)
             ? 'workspace'
             : slot
               ? 'installed'

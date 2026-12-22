@@ -1,4 +1,5 @@
 import { dirname, isAbsolute, join } from 'node:path';
+import { RELEASE_AGENTS } from '../../release/agents.ts';
 import { LINUX_EXECUTOR_DIRECTORY } from '../configuration.ts';
 
 export function absolute_executor_path(value: string): string {
@@ -30,6 +31,7 @@ export function linux_executor_path(
     dirname(node_executable),
     '/usr/bin',
     '/bin',
-    join(runtime, 'agent_backends/node_modules/.bin'),
+    // A return to an older release starts it with this path, and its agents are here.
+    join(runtime, RELEASE_AGENTS, '.bin'),
   ].join(':');
 }

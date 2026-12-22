@@ -158,7 +158,7 @@ describe("video attachment send intent", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string) => {
       asked.push(input);
       if (asked.length < 3) throw new Error("offline");
-      return Response.json({outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
+      return Response.json({outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false}});
     }));
     vi.useFakeTimers();
     try {
@@ -372,7 +372,7 @@ it("holds the line behind a restored send until home answers for it, then advanc
   const {ledger, ids} = ledgerSending("late-receipt");
   await ledger.load(); await ledger.pump();
   expect(ids()).toEqual([]);
-  await ledger.apply({kind: "owner_send", messageId: "arrived", outcome: {message_id: "arrived", conversation_id: "c", outcome: "delivered", refusal_reason: null, reason: null}});
+  await ledger.apply({kind: "owner_send", messageId: "arrived", outcome: {message_id: "arrived", conversation_id: "c", outcome: "delivered", refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false}});
   await ledger.pump();
   expect(ids()).toEqual([]);
   // Home has no record of the other: it never arrived, steps out with its own actions, and the line goes on.

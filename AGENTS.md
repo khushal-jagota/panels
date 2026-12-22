@@ -34,7 +34,6 @@ scripts/dev npm --prefix server ci
 scripts/dev npm --prefix server run check
 scripts/dev npm --prefix server run test -- installation/home.test.ts
 scripts/dev npm --prefix web ci
-scripts/dev npm --prefix agent_backends install --no-package-lock
 scripts/dev npm --prefix web run check
 scripts/dev npm --prefix web run test -- <file>
 node server/tools/check_driver_names.ts

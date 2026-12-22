@@ -72,4 +72,33 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   expect(request.mock.calls.length).toBe(calls);
 });
 
+// Risk: the page believes a foreign or older answer, and sends the person to another server.
+it('offers a new address only from the server that this page came from', async () => {
+  vi.stubGlobal('location', { href: 'https://old.example/#/review', origin: 'https://old.example', pathname: '/', search: '', hash: '#/review' });
+  vi.resetModules();
+  const { movedAddress, noteServer, openMovedServer } = await import('../src/lib/serverMove');
+  const answer = (state: string, move_number: number, server_url: string | null, server_id = 'own') =>
+    new Response('{}', { status: state === 'moved' ? 503 : 200, headers: {
+      'x-panels-server-location': btoa(JSON.stringify({ server_id, move_number, server_url, state })),
+    } });
+  noteServer(answer('moved', 4, 'https://new.example'));
+  expect(get(movedAddress)).toBe(null);
+  noteServer(answer('active', 4, null));
+  const redirected = Object.defineProperty(answer('moved', 4, 'https://new.example'), 'redirected', { value: true });
+  for (const refused of [answer('moved', 4, 'https://new.example', 'foreign'), answer('moved', 3, 'https://new.example'),
+    answer('moved', 4, 'javascript:alert(1)'), redirected, new Response('', { status: 503 })]) {
+    noteServer(refused);
+    expect(get(movedAddress)).toBe(null);
+  }
+  noteServer(answer('moved', 4, 'https://new.example'));
+  expect(get(movedAddress)).toBe('https://new.example');
+  const open = vi.fn();
+  vi.stubGlobal('window', { open });
+  openMovedServer(get(movedAddress)!);
+  expect(open).toHaveBeenCalledWith('https://new.example/#/review', '_blank', 'noopener');
+  // The server came back to this address.
+  noteServer(answer('active', 6, 'https://old.example'));
+  expect(get(movedAddress)).toBe(null);
+});
+
 afterEach(() => vi.unstubAllGlobals());

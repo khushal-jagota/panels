@@ -5,13 +5,17 @@ import { forgetConnectionLog } from './connection_log';
 import { forgetHomeSharing } from './home_sharing_mac';
 import { forgetLastSession } from './last_session';
 import { forgetNotifications } from './notifications';
-import { forgetServerAddress } from './server_address';
+import { forgetServerAddress, serverAddress } from './server_address';
+import { changingServer } from './server_change';
 import { savedHomeRemovedThisMac } from './removal_check';
 
 /** Ask the saved home itself, so that a page cannot erase the app on its own word. */
 export function homeRemovedThisMac(address: string): Promise<boolean> {
-  return savedHomeRemovedThisMac(address, desktopIdentityHeaders(), (input, init) =>
-    net.fetch(input as string, init),
+  return savedHomeRemovedThisMac(
+    address,
+    desktopIdentityHeaders(),
+    (input, init) => net.fetch(input as string, init),
+    () => !changingServer() && serverAddress() === address,
   );
 }
 

@@ -9,6 +9,7 @@ import { ConversationMessageFiles } from '../conversation/record/message_files.t
 import {
   conversation_has_open_messages,
   end_messages_without_conversation,
+  mark_conversation_removed,
 } from '../message_delivery/data/messages.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
@@ -495,8 +496,24 @@ async function send_existing_ticket(
     remember_ticket_choice(database, sending_into, options.pick, options.now);
   return { conversation_id: sending_into, fate };
 }
-/** The first message of a conversation that this send made. Without it, the conversation goes. */
+/** Conversations whose first message is on its way, so home can still remove them. */
+const first_messages_open = new Set<string>();
+export function first_message_is_open(conversation_id: string | null): boolean {
+  return conversation_id !== null && first_messages_open.has(conversation_id);
+}
 async function send_first_message(
+  ...values: Parameters<typeof deliver_first_message>
+): Promise<DeliveredMessage> {
+  const making = values[2];
+  first_messages_open.add(making);
+  try {
+    return await deliver_first_message(...values);
+  } finally {
+    first_messages_open.delete(making);
+  }
+}
+/** The first message of a conversation that this send made. Without it, the conversation goes. */
+async function deliver_first_message(
   system: ConversationSystem,
   database: Database,
   making: string,
@@ -555,7 +572,10 @@ async function let_go_ticket(
     reason: 'conversation_start_cleanup',
     subsystem: 'conversation_runtime',
   });
-  database.write((tx) => apply(tx, 'conversation_start_removed', id, { conversation_id, now }));
+  database.write((tx) => {
+    mark_conversation_removed(tx, conversation_id);
+    apply(tx, 'conversation_start_removed', id, { conversation_id, now });
+  });
 }
 export async function send_to_ticket_conversation(
   system: ConversationSystem,
@@ -705,6 +725,7 @@ function unlink_agent(
   revoke_launch_tokens(database, conversation_id);
   database.write((tx) => {
     const recipient = supervisor_of_agent_key(agent_key);
+    if (retirement_generation === undefined) mark_conversation_removed(tx, conversation_id);
     if (recipient !== null && retirement_generation !== undefined)
       finish_recipient_lifecycle(tx, recipient, retirement_generation);
     return tx.run(

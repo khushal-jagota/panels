@@ -3,17 +3,6 @@ import type { AccountInstall, ProgramCheck } from './account_install.ts';
 import type { SignInRecipe, SignOutRecipe } from './sign_in.ts';
 import type { ProbeRecipe } from './status.ts';
 
-/** One native tool a release admission runs to prove the tool starts on this system. */
-export interface AdmissionCommand {
-  readonly systems: readonly ('darwin' | 'linux')[];
-  /** The Linux runtime contract versions that ship the tool. Absent: every version. */
-  readonly runtime_contracts?: readonly (1 | 2)[];
-  /** 'node': the release's node runs the path. 'direct': the path is executed. */
-  readonly runner: 'node' | 'direct';
-  /** Relative to the release root. */
-  readonly path: string;
-  readonly arguments: readonly string[];
-}
 export interface DriverManifest {
   readonly executable: {
     readonly name: string;
@@ -51,20 +40,18 @@ export interface DriverManifest {
   readonly program_check?: ProgramCheck;
   /** How the shared engine installs this agent in the machine account. Absent: it cannot. */
   readonly account_install?: AccountInstall;
-  /** What a release packages for this driver. */
+  /** What a release holds and checks for this driver. No release carries an agent. */
   readonly install?: {
-    readonly npm_packages?: readonly string[];
-    /** Variables the release probe sets for this driver's tools. */
+    /** The release check installs this agent in an empty account and starts it. */
+    readonly release_check?: boolean;
+    /** Variables that check sets for this driver's tools. */
     readonly admission_environment?: Readonly<Record<string, string>>;
     /** Repository paths a release must ship for this driver. */
     readonly release_files?: readonly string[];
     /** On macOS, the installed PATH also holds the directory of this executable. */
     readonly darwin_path_executable?: boolean;
-    /** Release-root paths the Linux build removes before sealing. */
-    readonly linux_pruned_paths?: readonly string[];
-    /** Release-root paths the Mac executor package leaves out: the executor never loads them. */
-    readonly darwin_executor_pruned_paths?: readonly string[];
-    readonly admission_commands?: readonly AdmissionCommand[];
+    /** Release-root paths that no package holds, because the app never loads them. */
+    readonly pruned_paths?: readonly string[];
   };
   readonly status_recipe: ProbeRecipe;
   /**

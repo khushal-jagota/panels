@@ -4,7 +4,7 @@ import { app, netLog, powerMonitor } from 'electron';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJson, removeJson, writeJson } from './stored_json';
-import { serverAddress } from './server_address';
+import { serverAddress, serverScope } from './server_address';
 import { desktopIdentity, desktopIdentityHeaders } from './client_identity';
 import { createHash } from 'node:crypto';
 import { FailureQueue } from './failures/queue';
@@ -38,7 +38,9 @@ function forgetOtherFailureLogs(selected: string | null): void {
 
 // A server that cannot read a failure must still receive every power event, so the two payloads
 // are never mixed.
-export function selectFailureLog(): void {
+/** `followed`: the open screens stay and now report to this log. No new page load starts that. */
+export function selectFailureLog(followed = false): void {
+  const open = followed && workspace !== undefined;
   failures?.stop();
   setReporter(() => {});
   startWorkspace(false);
@@ -46,7 +48,7 @@ export function selectFailureLog(): void {
   try {
     if (!address) return forgetOtherFailureLogs(null);
     const id = desktopIdentity().device_id;
-    const key = createHash('sha256').update(JSON.stringify([address, id])).digest('hex');
+    const key = createHash('sha256').update(JSON.stringify([serverScope(), id])).digest('hex');
     const name = 'failures-' + key + '.json';
     forgetOtherFailureLogs(name);
     const path = join(app.getPath('userData'), name);
@@ -72,6 +74,7 @@ export function selectFailureLog(): void {
       else selected.report(cause);
     });
     void selected.start();
+    if (open) startWorkspace(true);
   } catch { }
 }
 

@@ -105,6 +105,7 @@ async function run_owned(
   deadline: number,
   owner: OwnedChildProcesses,
   json_output: boolean,
+  timeout_seconds: number,
 ): Promise<unknown> {
   if (deadline <= performance.now() / 1000)
     throw new AppValidationError('runtime admission exceeded its time budget');
@@ -127,7 +128,7 @@ async function run_owned(
   try {
     errors = json_output ? await open(error_path, 'wx+', 0o600) : output;
     const now = performance.now() / 1000,
-      until = Math.min(deadline, now + RUNTIME_PROBE_TIMEOUT_SECONDS);
+      until = Math.min(deadline, now + timeout_seconds);
     if (until <= now) throw new AppValidationError('runtime admission exceeded its time budget');
     let close!: (value: { code: number | null; signal: NodeJS.Signals | null }) => void;
     const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
@@ -230,9 +231,10 @@ async function runtime_probe(
   deadline: number,
   child_processes: OwnedChildProcesses,
   json_output: boolean,
+  timeout_seconds = RUNTIME_PROBE_TIMEOUT_SECONDS,
 ): Promise<unknown> {
   try {
-    return await run_owned(argv, state, deadline, child_processes, json_output);
+    return await run_owned(argv, state, deadline, child_processes, json_output, timeout_seconds);
   } catch (error) {
     if (error instanceof Error && 'code' in error && typeof error.code === 'string')
       throw new AppValidationError(`runtime probe failed: ${error.message}`);
@@ -244,6 +246,7 @@ export function run_runtime_json_probe(
   state: string,
   deadline: number,
   child_processes: OwnedChildProcesses,
+  timeout_seconds?: number,
 ): Promise<unknown> {
-  return runtime_probe(argv, state, deadline, child_processes, true);
+  return runtime_probe(argv, state, deadline, child_processes, true, timeout_seconds);
 }

@@ -18,6 +18,7 @@ import {
   AnswerFate,
   PromptDeliveryRefusalReason,
   WorkspacePathPolicy,
+  refusal_code,
 } from '../conversation/contracts.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
 import type { UserInputAnswer } from '../conversation/events.ts';
@@ -73,6 +74,8 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
   const result = outcome.result;
   if (result.reason === CommandSettlementReason.executor_process_replaced)
     throw new backend.MachineProcessReplaced(REPLACED_MESSAGE);
+  const code = refusal_code(result.refusal_code);
+  if (code !== null) throw new backend.AgentNotInstalled(String(result.error_message), code);
   const error_name = String(
     Object.hasOwn(result, 'error_type') ? result.error_type : 'BackendSpawnFailed',
   );

@@ -62,7 +62,7 @@ function mac_host(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'd
     one_shot_children: {} as OwnedOneShotChildren,
     worker_supervision: {} as WorkerSupervisionRuntime,
     environment: { HOME: home, ...environment },
-    executable_path: () => null,
+    executable_path: (name) => '/synthetic/bin/' + name,
     platform,
   });
 }
@@ -135,6 +135,27 @@ test('a backend this build has no driver for is refused, not launched as another
   expect(() => host.native_skill_home('hermes')).toThrow(
     'This machine cannot run the hermes backend.',
   );
+  let installed: string | null = null;
+  const empty = create_machine_adapter_host({
+    drivers,
+    panels_server_url: 'http://127.0.0.1:9',
+    child_processes: {} as OwnedChildProcesses,
+    one_shot_children: {} as OwnedOneShotChildren,
+    worker_supervision: {} as WorkerSupervisionRuntime,
+    environment: { HOME: home },
+    executable_path: (name) => (name === installed ? `/synthetic/bin/${name}` : null),
+  });
+  const refusal = () => {
+    try {
+      empty.factory({ backend_key: 'codex' } as ResolvedConversationStart);
+    } catch (error) {
+      return error;
+    }
+  };
+  const message = 'Codex is not installed on this machine. Install it in Settings, Backends.';
+  expect(refusal()).toMatchObject({ message, refusal_code: 'no_agent_installed' });
+  installed = 'claude';
+  expect(refusal()).toMatchObject({ message, refusal_code: 'agent_not_installed' });
 });
 
 // Risk: Antigravity on an executor omits GEMINI_HOME, leaks host Google credentials into agy acp,

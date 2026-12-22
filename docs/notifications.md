@@ -122,9 +122,10 @@ The server also records which app installation registered a token or a browser p
 subscription, from its client identity header. Remove on the Devices list deletes that
 app's tokens and subscriptions, with their queued pushes and Live Activities, so its
 notifications stop at once. A Mac app's open notification stream ends before its next
-notification or keep-alive. A token from before this record names no app until the
-phone registers again, which it does each time it opens. Remove on an iPhone therefore
-also deletes the tokens that name no app.
+notification or keep-alive. A token or subscription from before this record names no app
+until that iPhone or browser registers again, which it does each time it opens. Remove on
+an iPhone therefore also deletes the tokens that name no app, and Remove on a browser the
+subscriptions that name none.
 
 When an iPhone changes to another home, it asks the old home to revoke its token. If the
 old home is off, the iPhone says so once and asks again each time the app opens. Until the
