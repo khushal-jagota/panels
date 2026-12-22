@@ -23,6 +23,8 @@ export interface WorkerSetup {
   step: "preparing_workspace" | "starting_worker";
   began_at: number;
   machine_id: string;
+  /** The machine has no copy of this code yet, so the first one can take minutes. */
+  first_copy?: true;
 }
 
 export interface TicketValue {

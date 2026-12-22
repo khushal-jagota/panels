@@ -20,6 +20,7 @@ import type { PromptDeliveryMode } from '../conversation/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { native_message_content } from '../executor/backend_events.ts';
 import type { WireValue } from '../executor/contracts.ts';
 import { HomeExecutor } from '../executor/home_transport.ts';
@@ -81,6 +82,7 @@ export class HandMachine {
 /** One home process. Open it again on the same database and machine to restart the home. */
 export async function open_home(database: Database, machine: HandMachine, joined = true) {
   const endpoint = new HomeExecutor(database, new RealClock(), {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     db_path: fixture_path(database),
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
