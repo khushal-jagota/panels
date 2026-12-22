@@ -362,6 +362,15 @@ export function message_is_settled(
   const row = message_row(sql, conversation_id, message_id);
   return row !== undefined && FINAL.includes(row.state);
 }
+/** The chat cannot tell this. It keeps the old refusal of a message that goes out again. */
+export function message_has_outcome(
+  sql: ReadSql,
+  conversation_id: string,
+  message_id: string | null,
+): boolean {
+  const row = message_row(sql, conversation_id, message_id);
+  return row !== undefined && !['waiting', 'sending'].includes(row.state);
+}
 /** Each write to the agent is a new attempt. The start that it waited for belongs to it too. */
 export function begin_message_attempt(
   database: Database,
