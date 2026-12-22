@@ -5,6 +5,10 @@ export const letta_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('letta'),
   client: {
     label: 'Letta Code',
+    installed_by_person: {
+      how: 'Install the CLI in a terminal on {machine}. It runs with Ollama, so {machine} needs Ollama and a model.',
+      page: 'https://github.com/letta-ai/letta-code',
+    },
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#d97745',
   },

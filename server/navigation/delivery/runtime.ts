@@ -1,3 +1,4 @@
+import { named_work } from '../../core/slow_tasks.ts';
 import type { AreaServices } from '../../core/authority/register.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type {
@@ -211,7 +212,9 @@ class ScopedStream {
     void this.flush();
   }
   private flush(): Promise<void> {
-    return this.lifetime.track('Navigation stream', 'flush', () => this.flush_owned());
+    return this.lifetime.track('Navigation stream', 'flush', () =>
+      named_work('sidebar', () => this.flush_owned()),
+    );
   }
   private async flush_owned(): Promise<void> {
     if (this.closed || this.sending || (!this.pending && !this.nextScope)) return;
@@ -304,9 +307,15 @@ export class ScopedDelivery {
     // The periodic poll still covers silent writes and missed announcements.
     this.unsubscribe = changes?.subscribe(() => {
       if (!this.streams.size || this.pendingPoll) return;
-      this.pendingPoll = setTimeout(() => this.poll(), DELIVERY.commitBatchMilliseconds);
+      this.pendingPoll = setTimeout(
+        () => named_work('sidebar', () => this.poll()),
+        DELIVERY.commitBatchMilliseconds,
+      );
     });
-    this.timer = setInterval(() => this.poll(), DELIVERY.pollMilliseconds);
+    this.timer = setInterval(
+      () => named_work('sidebar', () => this.poll()),
+      DELIVERY.pollMilliseconds,
+    );
     this.retention = setInterval(() => {
       try {
         this.database.write(prune, { changeSignal: 'silent' });

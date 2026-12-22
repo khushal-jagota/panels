@@ -2,7 +2,6 @@
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount, onDestroy, untrack } from "svelte";
   import { readPage } from "../lib/pageReads";
@@ -73,10 +72,8 @@
   let displayedView=$state.raw<EffectiveNavigationView | undefined>(undefined);
   $effect(()=>{const view=navigation.selectors.effective;if(view) displayedView=view;});
   let shared=$derived(displayedView ? navigation.presentationFor(displayedView) : undefined);
-  let rawPublicItem=$derived(shared?.managersById.get(itemId));
-  const fullRecap=selectedRecap(()=>rawPublicItem?.recap_reference,()=>true);
-  let publicItem=$derived(rawPublicItem?.recap_reference && fullRecap.body===undefined?undefined:rawPublicItem?{...rawPublicItem,recap:fullRecap.body ?? rawPublicItem.recap}:undefined);
-  let archivedAt=$derived(rawPublicItem?.archived_at ?? null);
+  let publicItem=$derived(shared?.managersById.get(itemId));
+  let archivedAt=$derived(publicItem?.archived_at ?? null);
   let restoring=$state(false);
   let restoreError=$state<unknown>(null);
   async function restore(): Promise<void> {
@@ -87,7 +84,7 @@
   }
   let content=$derived(workspaceResource ?? ownWorkspace);
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
-    error:fullRecap.error ?? content.error,isLoading:content.isLoading || !publicItem});
+    error:content.error,isLoading:content.isLoading || !publicItem});
   let headerElement=$state<HTMLElement | null>(null);
   const body = createPageBody(readPage({ openManagerId: untrack(() => itemId), markedTicketId: null, chiefMarked: false }, navigation), () => workspace.data !== undefined);
   const bodyComesLate = body.comesLate;
@@ -160,12 +157,12 @@
 >
     <ResourceState shape="document"
       error={workspace.error}
-      loading={!rawPublicItem}
-      hasData={rawPublicItem !== undefined}
+      loading={!publicItem}
+      hasData={publicItem !== undefined}
       loadingText="Loading manager…"
     >
-      {#if rawPublicItem}
-          {@const head = rawPublicItem}
+      {#if publicItem}
+          {@const head = publicItem}
           {#if page === "package"}
             <PackageDraft managerId={itemId} place={[head.project ?? "No project", { label: head.title, href: workspaceAddress({ kind: "manager", id: itemId, page: "conversation" }) }]} />
           {:else}

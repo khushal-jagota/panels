@@ -67,7 +67,7 @@ export function application_launch(
     const token = raw.trim();
     const fd = Number(token.replaceAll('_', ''));
     if (!/^\+?\d(?:_?\d)*$/.test(token) || !Number.isSafeInteger(fd) || fd < 0)
-      throw new ServerLifecycleError('Invalid inherited Panels listener descriptor');
+      throw new ServerLifecycleError('Invalid inherited Regular Staff listener descriptor');
     let closed = false;
     listener = {
       fd,

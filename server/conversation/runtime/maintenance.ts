@@ -57,9 +57,8 @@ async function deliver_automatic_compaction(
   reservation: ReservedTurn,
 ): Promise<void> {
   const message: Message = {
-    held_prompt_id: '',
     system_generated: true,
-    snapshot_sent_at_unix_milliseconds: 0,
+    accepted_at_unix_milliseconds: 0,
     queue_reason: PromptQueueReason.requested,
     selection_change: null,
     sender_message_id: null,
@@ -72,7 +71,6 @@ async function deliver_automatic_compaction(
     sender_label: AUTOMATIC_COMPACTION_SENDER_LABEL,
     acknowledge_owner_on_failure: true,
     recording_receipt: null,
-    delivery_uncertain: false,
   };
   try {
     await host.deliver_and_finalize(state, reservation, [message], false, false);
@@ -250,7 +248,7 @@ export async function detach_children(
 }
 
 export const TIMER_RUN_STOPPED_NOTICE =
-  'A timer that you scheduled fired while Panels was starting another turn. Panels did not ' +
+  'A timer that you scheduled fired while Regular Staff was starting another turn. Regular Staff did not ' +
   'record that run, and the run can have stopped before it finished. A recurring timer stays ' +
   'scheduled. If it was a one-time timer, check its work, then do the work again or schedule ' +
   'the timer again.';
@@ -286,9 +284,8 @@ function server_notice(
     internal_task_notice: true,
     system_generated: true,
     sender_message_id: `${identity}:${state.record.conversation_id}:${randomUUID()}`,
-    held_prompt_id: `held_${randomUUID().replaceAll('-', '')}`,
     requested_mode: PromptDeliveryMode.queue,
-    snapshot_sent_at_unix_milliseconds: Math.floor(host.unix_time_now() * 1000),
+    accepted_at_unix_milliseconds: Math.floor(host.unix_time_now() * 1000),
     queue_reason: PromptQueueReason.requested,
     selection_change: null,
     sent_at_unix_milliseconds: null,
@@ -298,7 +295,6 @@ function server_notice(
     owner_read_through_sequence: null,
     acknowledge_owner_on_failure: true,
     recording_receipt: null,
-    delivery_uncertain: false,
   };
 }
 
@@ -315,7 +311,7 @@ export function model_replaced_notice(
       `Your last model is not available any more, so your last turn ended early. You now run on ${model_name}. ` +
         'Do what the last messages in this conversation ask.',
     ),
-    sender_label: 'Panels',
+    sender_label: 'Regular Staff',
     selection_change,
   };
 }
@@ -359,7 +355,7 @@ export class AgentNotices {
       (error: unknown) => {
         if (this.#drain_task === task) this.#drain_task = null;
         if (!this.#host.shutting_down || !is_shutdown_business_cancellation(error))
-          console.error('The Panels agent notice scanner failed', error);
+          console.error('The Regular Staff agent notice scanner failed', error);
       },
     );
   }
@@ -395,7 +391,7 @@ export class AgentNotices {
             host.start_admission.uncertain(identity);
         } catch (error) {
           if (is_shutdown_business_cancellation(error)) throw error;
-          console.error(`A Panels notice to the agent failed: ${conversation_id}`, error);
+          console.error(`A Regular Staff notice to the agent failed: ${conversation_id}`, error);
           host.start_admission.finish_unbound(identity);
         }
       }

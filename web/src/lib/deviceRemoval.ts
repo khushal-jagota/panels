@@ -1,7 +1,7 @@
 import { writable } from "svelte/store";
 import { DEVICE_REMOVED_CODE } from "../../../server/client_versions/contracts";
 import { desktopBridge } from "../desktop/bridge";
-import { forgetClientDeviceId } from "./clientIdentity";
+import { clientIdentityHeaders, forgetClientDeviceId } from "./clientIdentity";
 import { inDesktopApp } from "./savedSession";
 
 /** True once the home refused this browser as removed. The page shows that it was removed. */
@@ -47,8 +47,12 @@ export function deviceRemoved(): void {
   void eraseThisBrowser();
 }
 
-/** The saved copy, the outbox, drafts, the push subscription and the device id. */
+/** The browser's copies of files, the saved copy, the outbox, drafts, the push subscription and the
+ *  device id. */
 async function eraseThisBrowser(): Promise<void> {
+  // Only an HTTP answer to the removed id can tell the browser to drop its copies of files, and
+  // Remove mostly arrives over the live connection. The rest does not wait for that answer.
+  void fetch("/api/meta", { headers: clientIdentityHeaders(), cache: "no-store" }).catch(() => {});
   forgetClientDeviceId();
   try { localStorage.clear(); } catch { /* storage can be disabled */ }
   try { sessionStorage.clear(); } catch { /* storage can be disabled */ }

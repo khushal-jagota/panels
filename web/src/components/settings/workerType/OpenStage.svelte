@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import type { InlineEditDraft } from "../../../lib/inlineEditDraft";
   import { renderMarkdownToElement, serializeMarkdownDomToSource } from "../../../lib/markdownPipeline";
   import { EVERY_STAGE } from "../../../lib/settings/workflowEdits";
@@ -14,7 +14,7 @@
 
   /* The open stage: its name, who owns it, its guidance and its review questions. `stage` is
      absent for the text that every stage gets. */
-  let { saves, stage, guidance, isNew = false, sideways = false, earlier, later, onTypeName, onNamed, onMove, onRemove }: {
+  let { saves, stage, guidance, isNew = false, sideways = false, earlier, later, proposal, onTypeName, onNamed, onMove, onRemove }: {
     saves: WorkflowSaves;
     stage?: WorkerTypeRecordStage;
     guidance: string;
@@ -25,6 +25,8 @@
     /** The stage that it goes in front of when it moves. Absent when it cannot move there. */
     earlier?: string;
     later?: string;
+    /** What the stage hands over, under its questions. */
+    proposal?: Snippet;
     onTypeName: (name: string | null) => void;
     /** A new stage got its name, or null when the person left it without one. */
     onNamed: (name: string | null) => void;
@@ -140,7 +142,7 @@
 {/snippet}
 
 <div data-open-stage={id} onfocusin={() => { saves.typing = id; }} onfocusout={leave}>
-  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} guidance={text} guidanceProblem={textProblem} questions={stage ? questions : undefined} />
+  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} guidance={text} guidanceProblem={textProblem} questions={stage ? questions : undefined} last={stage ? proposal : undefined} />
 </div>
 
 <style>

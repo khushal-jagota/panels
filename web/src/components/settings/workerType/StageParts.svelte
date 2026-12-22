@@ -4,7 +4,7 @@
 
   /* How an open stage looks: its name, its guidance and its review questions. The page of a Worker
      type puts fields in it, and the page of a package puts plain text in it. */
-  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, guidanceTitle = "Guidance", guidance, guidanceProblem, questions }: {
+  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, guidanceTitle = "Guidance", guidance, guidanceProblem, questions, last }: {
     name?: string;
     nameField?: Snippet;
     aside?: Snippet;
@@ -17,6 +17,8 @@
     guidance: Snippet;
     guidanceProblem?: Snippet;
     questions?: Snippet;
+    /** Stands under the questions. */
+    last?: Snippet;
   } = $props();
 </script>
 
@@ -48,6 +50,7 @@
       {@render questions()}
     </section>
   {/if}
+  {@render last?.()}
 {/if}
 
 <style>

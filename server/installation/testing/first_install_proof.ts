@@ -22,10 +22,7 @@ import { LinuxWorkerProcesses } from '../../platform_runtime/linux/worker_proces
 import type { WorkerProcess } from '../../worker_supervision/contracts.ts';
 import { record_native_processes } from './native_process_births.ts';
 import { check_home_port } from '../home.ts';
-import {
-  PREVIOUS_RELEASE_REPOSITORY,
-  RELEASE_REPOSITORY,
-} from '../../environments/release/source.ts';
+import { RELEASE_REPOSITORY } from '../../environments/release/source.ts';
 import { run_release_command } from '../../environments/release/process.ts';
 import type { ReleaseExecution } from '../../environments/release/contracts.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
@@ -33,6 +30,7 @@ import { accepted_lease } from '../../environments/linux_executor/logic/lease.ts
 import { executor_link_socket_path } from '../../core/http/executor_link.ts';
 import { mac_installation_paths } from '../../executor/machine/platform.ts';
 import { installed_mac_launcher } from '../../environments/release/testing/installed_mac_launcher.ts';
+import { finish_home_setup } from '../../environments/release/testing/finish_home_setup.ts';
 import { qualify_installed_upgrade } from '../../environments/release/testing/installed_upgrade.ts';
 import {
   DEFAULT_BACKEND_PEER_REPLY,
@@ -364,19 +362,11 @@ try {
   const credential = output.split('\n').find((line) => /^[A-Za-z0-9_-]{43}$/.test(line));
   assert.ok(command && credential, 'The actual join command must supply a private credential');
   const historical_api = qualifying && command.includes(' && gh api ');
-  const repositories = qualifying
-    ? [RELEASE_REPOSITORY, PREVIOUS_RELEASE_REPOSITORY]
-    : [RELEASE_REPOSITORY];
-  const script_source = (repository: string) =>
-    historical_api
-      ? `repos/${repository}/contents/scripts/panels_install.py?ref=${revision}`
-      : `https://raw.githubusercontent.com/${repository}/${revision}/scripts/panels_install.py`;
+  const script_source = historical_api
+    ? `repos/${RELEASE_REPOSITORY}/contents/scripts/panels_install.py?ref=${revision}`
+    : `https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${revision}/scripts/panels_install.py`;
   assert.ok(
-    repositories.some((repository) =>
-      command.includes(
-        shell_quote(script_source(repository)) + (historical_api ? ' > ' : ' && python3 '),
-      ),
-    ),
+    command.includes(shell_quote(script_source) + (historical_api ? ' > ' : ' && python3 ')),
     'The join command must fetch the installer pinned to the installed revision',
   );
   if (!historical_api) assert.match(command, / && curl /);
@@ -483,6 +473,7 @@ try {
   }
   if (system === 'darwin') {
     const visual_started = performance.now();
+    if (!qualifying) await finish_home_setup(`http://127.0.0.1:${port}`);
     const { chromium } = await import('playwright');
     const browser = await chromium.launch();
     try {

@@ -41,7 +41,7 @@ export function hasTailscaleAddress(
  * The tools to ask, in order. `PANELS_TAILSCALE_CLI` names a stand-in tool instead, so that
  * tests never read or change this Mac's real Tailscale.
  */
-function tools(): string[] {
+export function tailscaleTools(): string[] {
   return process.env.PANELS_TAILSCALE_CLI ? [process.env.PANELS_TAILSCALE_CLI] : [TAILSCALE_CLI, ...HOMEBREW_CLIS];
 }
 
@@ -74,7 +74,7 @@ type ToolStatus = { tool: string; status: { BackendState?: unknown } };
  * The tool that speaks for this Mac, with its status: the first that says Tailscale runs, or else
  * the first that answers at all. Null when none gives an answer that the app can read.
  */
-export async function askTools(candidates: string[] = tools()): Promise<ToolStatus | null> {
+export async function askTools(candidates: string[] = tailscaleTools()): Promise<ToolStatus | null> {
   let answered: ToolStatus | null = null;
   for (const tool of candidates) {
     // `status` exits non-zero when Tailscale is not running, but still prints the state.
@@ -90,7 +90,7 @@ export async function askTools(candidates: string[] = tools()): Promise<ToolStat
 
 /** Run a Tailscale command with the tool that speaks for this Mac. */
 export async function runTailscale(args: string[], timeout: number): Promise<TailscaleCommandResult> {
-  return run((await askTools())?.tool ?? tools()[0]!, args, timeout);
+  return run((await askTools())?.tool ?? tailscaleTools()[0]!, args, timeout);
 }
 
 /** The parsed output of `tailscale status --json`, or null when no tool can be run or read. */

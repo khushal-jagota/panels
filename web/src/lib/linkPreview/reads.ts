@@ -1,5 +1,7 @@
 import { PlannerFetchError } from "../api";
 import { chatMediaPreviewHref } from "../chatMediaPreview";
+import { REQUEST_LIMIT_MS } from "../requestLimit/config";
+import { signalWithLimit } from "../requestLimit/limit";
 import type { MarkdownTreeNode } from "../markdown/contracts";
 import { linkLabels } from "../markdownLinks";
 import { parseMarkdown } from "../markdownPipeline";
@@ -71,11 +73,11 @@ export async function readLink(read: Exclude<LinkRead, { kind: "sent-file" }>, s
 }
 
 async function presence(href: string, signal: AbortSignal): Promise<LinkFacts> {
-  return (await fetch(href, { method: "HEAD", signal })).status === 404 ? GONE : {};
+  return (await fetch(href, { method: "HEAD", signal: signalWithLimit(REQUEST_LIMIT_MS, signal) })).status === 404 ? GONE : {};
 }
 
 async function fileTitle(href: string, signal: AbortSignal, characters: number, find: (head: string) => string | null, enough?: RegExp): Promise<LinkFacts> {
-  const response = await fetch(href, { signal });
+  const response = await fetch(href, { signal: signalWithLimit(REQUEST_LIMIT_MS, signal) });
   if (response.status === 404) return GONE;
   if (!response.ok || !response.body) return {};
   const reader = response.body.getReader();
@@ -96,10 +98,10 @@ async function fileTitle(href: string, signal: AbortSignal, characters: number, 
 async function smallPicture(href: string, signal: AbortSignal): Promise<LinkFacts> {
   const address = chatMediaPreviewHref(href);
   if (!address) return {};
-  let response = await fetch(address, { signal });
+  let response = await fetch(address, { signal: signalWithLimit(REQUEST_LIMIT_MS, signal) });
   if (response.status === 503) {
     await new Promise((done) => setTimeout(done, BUSY_RETRY_MS));
-    response = await fetch(address, { signal });
+    response = await fetch(address, { signal: signalWithLimit(REQUEST_LIMIT_MS, signal) });
   }
   if (response.status === 404) return GONE;
   if (!response.ok) return {};
@@ -117,7 +119,7 @@ async function loadedPicture(src: string): Promise<LinkPicture | undefined> {
 }
 
 async function originalPicture(href: string, signal: AbortSignal): Promise<LinkFacts> {
-  const response = await fetch(href, { method: "HEAD", signal });
+  const response = await fetch(href, { method: "HEAD", signal: signalWithLimit(REQUEST_LIMIT_MS, signal) });
   if (response.status === 404) return GONE;
   const bytes = Number(response.headers.get("content-length") ?? Infinity);
   return response.ok && bytes <= ORIGINAL_PICTURE_BYTES ? { picture: await loadedPicture(href) } : {};
@@ -125,7 +127,7 @@ async function originalPicture(href: string, signal: AbortSignal): Promise<LinkF
 
 export async function readSentFile(href: string, signal: AbortSignal): Promise<LinkPreview | null> {
   try {
-    const response = await fetch(href, { method: "HEAD", signal });
+    const response = await fetch(href, { method: "HEAD", signal: signalWithLimit(REQUEST_LIMIT_MS, signal) });
     return response.status === 404 ? null : sentFileRow(href, response.headers.get("content-type") ?? "");
   } catch {
     return sentFileRow(href, "");

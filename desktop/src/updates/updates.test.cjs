@@ -174,7 +174,7 @@ test('setup or sharing on this Mac holds every restart until it ends', async () 
     assert.equal(await harness.floor(2), false);
     assert.equal(harness.prompts.length, 0, 'no prompt offers a restart');
     harness.activate();
-    await assert.rejects(harness.updater.installForUpdate(), /Setup is still running on this Mac/);
+    await assert.rejects(harness.updater.installForUpdate(), /Setup is still running/);
     assert.deepEqual(harness.requests, []);
     assert.equal(harness.restarts(), 0);
     harness.setUp(false);
@@ -1114,4 +1114,33 @@ test('a signed restart after commit still requires the selected machine and its 
   assert.equal(native.restarts(), 1, 'a machine retry cannot restart the app twice');
   assert.equal(store.load(home), null);
   run.stop();
+});
+
+test('the update feed refuses a desktop release whose link is outside the official repository', async () => {
+  const Module = require('node:module');
+  const feedPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/feed.js');
+  const originalLoad = Module._load;
+  let repository = 'khushal-jagota/panels';
+  Module._load = function(request, parent, ...rest) {
+    if (parent?.filename === feedPath) {
+      if (request === 'electron') return {
+        app: { getAppPath: () => '/fictional' },
+        net: { fetch: async (url) => {
+          assert.equal(url, 'https://api.github.com/repositories/1308911820/releases?per_page=100&page=1');
+          return Response.json([{ tag_name: 'desktop-v1.2.3', draft: false, prerelease: false,
+            html_url: `https://github.com/${repository}/releases/tag/desktop-v1.2.3` }]);
+        } },
+      };
+      if (request === 'node:fs/promises') return { readFile: async () => '{}' };
+    }
+    return originalLoad.call(this, request, parent, ...rest);
+  };
+  try {
+    const { updateFeed } = require(feedPath);
+    assert.equal(await updateFeed(), 'https://github.com/khushal-jagota/panels/releases/download/desktop-v1.2.3/');
+    for (repository of ['khushal-jagota/headroom', 'someone/panels'])
+      await assert.rejects(updateFeed(), /differs from the official repository/);
+  } finally {
+    Module._load = originalLoad;
+  }
 });

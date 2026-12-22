@@ -5,12 +5,16 @@
 
   /* The path of the stages beside the open stage. At phone width the path stands above it.
      When another stage opens, it takes the place of the old one. */
-  let { selected, indexOf, sideways, rail, stage, onLeft, element = $bindable(), ...rest }: {
+  let { selected, indexOf, sideways, rail, stage, below, onLeft, onMoved, element = $bindable(), ...rest }: {
     selected: string;
     indexOf: (id: string) => number;
     sideways: boolean;
     rail: Snippet;
     stage: Snippet<[string]>;
+    /** Stands under the open stage and stays when another one opens. */
+    below?: Snippet;
+    /** Gets the end of the move that a new stage starts. */
+    onMoved?: (end: Promise<void>) => void;
     /** Another stage took the place of this one. */
     onLeft?: (id: string) => void;
     element?: HTMLElement;
@@ -41,12 +45,13 @@
     if (!next) return;
     // The stage that leaves takes no room.
     for (const panel of box.children) panel.classList.toggle("stage-leaves", panel !== next);
-    move(box, { height: next.offsetHeight }, "move", { from: { height: tall } });
+    onMoved?.(move(box, { height: next.offsetHeight }, "move", { from: { height: tall } }).finished);
   });
 </script>
 
 <div class="path" bind:this={element} {...rest}>
   {@render rail()}
+  <div class="column">
   <div class="stage" bind:this={box}>
     {#each [selected] as id (id)}
       <div class="stage-panel" data-stage-panel={id} in:arrive={{ from: beside(18) }} out:leave={{ to: beside(-10) }}>
@@ -54,10 +59,13 @@
       </div>
     {/each}
   </div>
+  {@render below?.()}
+  </div>
 </div>
 
 <style>
   .path { display:grid; grid-template-columns:200px minmax(0, 1fr); gap:var(--space-5); align-items:start; margin-left:-8px; }
+  .column { min-width:0; }
   .stage { position:relative; min-width:0; }
   :global(.stage-panel.stage-leaves) { position:absolute; inset:0 0 auto; pointer-events:none; }
   @media (max-width: 720px) { .path { display:block; margin:0; } }

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-import { homeSharedFor, returnedFromHomeSharing, startHomeSharing } from "../src/desktop/homeSharing";
+import { returnedFromHomeSharing, startHomeSharing } from "../src/desktop/homeSharing";
 
 // Risk: after sharing, the person never sees the iPhone's code, or Cancel opens it again later.
 it("opens what the person was adding once after the home is shared, and nothing after Cancel", async () => {
@@ -17,15 +17,13 @@ it("opens what the person was adding once after the home is shared, and nothing 
   await startHomeSharing("iphone");
   address = shared;
   expect(await returnedFromHomeSharing("computer")).toBe(false);
-  // The sidebar asks first and opens the Settings list, and the list then opens the code.
-  expect(await homeSharedFor("iphone")).toBe(true);
   expect(await returnedFromHomeSharing("iphone")).toBe(true);
   expect(await returnedFromHomeSharing("iphone")).toBe(false);
 
   // After Cancel nothing opens, also when the home is shared later.
   address = local;
   await startHomeSharing("iphone");
-  expect(await homeSharedFor("iphone")).toBe(false);
+  expect(await returnedFromHomeSharing("iphone")).toBe(false);
   address = shared;
   expect(await returnedFromHomeSharing("iphone")).toBe(false);
 });

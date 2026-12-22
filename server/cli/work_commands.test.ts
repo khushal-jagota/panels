@@ -29,7 +29,7 @@ test('conversation search prints a usable message reference and continuation', a
             sequence: 25,
             created_at: 86400,
             title: 'Release notes',
-            sender_label: 'owner',
+            sender_label: 'User',
             excerpt: 'A new release.',
           },
         ],
@@ -573,7 +573,7 @@ test('ticket show and approve respect the review assignment, and send-back sends
       [null, 'none yet'],
       [
         { decision: 'accepted_automatically', field_label: 'Brief', proposal_id: null },
-        'Panels accepted the Brief without a review.',
+        'Regular Staff accepted the Brief without a review.',
       ],
       [
         {

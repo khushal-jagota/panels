@@ -22,6 +22,8 @@ import {
   encode_bounded,
 } from '../../protocol.ts';
 import { MachinePresence } from '../transport/presence.ts';
+import { MachineOutboxSender } from '../transport/outbox.ts';
+import type { ItemBatch } from '../../wire.generated.ts';
 import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
 import { acquire_process_lock } from '../platform.ts';
 import { DATABASE_NAME } from './schema.ts';
@@ -266,7 +268,38 @@ test('an old waiting item hands its files to the file sync, and old file copies 
   const reopened = await OutboxStore.open(spool, clock, deadline(), () => {});
   stores.push(reopened);
   expect(reopened.home_files('ticket', 'ticket')).toEqual([{ ...held, ...delivered }]);
-  expect(row_envelope(reopened.sender_id, reopened.pending()[0]!).file_dependencies).toEqual([]);
+  // Risk: an old item that lists a file waits forever, as on 17 November. The queue must empty.
+  const sent: ItemBatch[] = [];
+  const sender = new MachineOutboxSender({
+    store: reopened,
+    client: {
+      async post_items(_conversation_id, batch) {
+        sent.push(batch);
+        return {
+          receipts: batch.items.map(({ envelope }) => ({
+            sender_id: envelope.sender_id,
+            submission_id: envelope.submission_id,
+            disposition: 'accepted',
+            result: {},
+            accepted_at_vps_ms: 1,
+          })),
+          stop: null,
+        };
+      },
+    },
+    contact_ms: () => 0,
+    notify_confirmed() {},
+    warn() {},
+    on_failure(error) {
+      throw error;
+    },
+  });
+  sender.start();
+  await vi.waitFor(() => expect(reopened.pending_count()).toBe(0));
+  await sender.stop(deadline());
+  expect(sent.map((batch) => batch.items.map((item) => item.envelope.file_dependencies))).toEqual([
+    [[]],
+  ]);
   expect(readdirSync(join(spool, 'blobs'))).toEqual([]);
   reopened.forget_home_file('ticket', 'ticket', delivered.relative_path);
   expect(reopened.home_files('ticket', 'ticket')).toEqual([]);

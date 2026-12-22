@@ -9,11 +9,9 @@ import {
   expand_path,
   resolved_path,
   is_symlink,
-  is_verified_snapshot,
-  managed_files_valid,
+  check_snapshot,
+  snapshot_version,
   missing,
-  sha256_file,
-  SNAPSHOT_FORMAT,
 } from './evidence.ts';
 
 async function exists(path: string): Promise<boolean> {
@@ -100,35 +98,12 @@ export async function restore_database_snapshot(
   const admitted = assert_test_database_path(expand_path(destinationDatabase));
   const destination = await resolved_path(admitted);
   snapshot = expand_path(snapshot);
-  if ((await is_symlink(snapshot)) || !(await is_verified_snapshot(snapshot)))
-    throw new Error('snapshot is not verified');
+  const checked = await check_snapshot(snapshot);
+  if (!checked) throw new Error('snapshot is not verified');
+  const managed = checked.managed;
   snapshot = await resolved_path(snapshot);
   const image = join(snapshot, 'database.sqlite');
-  let metadata: unknown;
-  try {
-    const bytes = await fs.readFile(join(snapshot, 'metadata.json'));
-    metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch (error) {
-    if (error instanceof SyntaxError || (error instanceof Error && 'code' in error))
-      throw new Error('snapshot is not verified');
-    throw error;
-  }
-  if (
-    metadata === null ||
-    typeof metadata !== 'object' ||
-    Array.isArray(metadata) ||
-    !('format' in metadata) ||
-    metadata.format !== SNAPSHOT_FORMAT ||
-    !('verified' in metadata) ||
-    metadata.verified !== true ||
-    !('sha256' in metadata) ||
-    metadata.sha256 !== (await sha256_file(image))
-  )
-    throw new Error('snapshot is not verified');
   verifyDatabaseIntegrity(image);
-  const managed = 'managed_files' in metadata ? metadata.managed_files : undefined;
-  if (managed != null && !(await managed_files_valid(join(snapshot, 'files'), managed)))
-    throw new Error('snapshot is not verified');
   await fs.mkdir(dirname(destination), { recursive: true });
   const temporary = sibling(destination, 'tmp');
   const sidecars: { original: string; old: string }[] = [];
@@ -142,6 +117,8 @@ export async function restore_database_snapshot(
     const times = await fs.stat(image);
     await fs.utimes(temporary, times.atime, times.mtime);
     verifyDatabaseIntegrity(temporary);
+    if ((await snapshot_version(snapshot, managed != null)) !== checked.version)
+      throw new Error('snapshot changed during restore');
     try {
       for (const { original, old } of sidecars) await fs.rename(original, old);
       await fs.rename(temporary, destination);

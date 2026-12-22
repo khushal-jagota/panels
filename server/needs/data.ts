@@ -4,7 +4,7 @@ import type { CancellationOrigin } from '../conversation/cancellations.ts';
  *
  * `reconcile_ticket_needs` runs inside `apply()` after every intent, for each Ticket the intent
  * touched. It diffs the needs that the rule set derives against the stored rows. The mover takes
- * open needs, marks them in flight under one submission, and the recipient ledger settles them
+ * open needs, marks them in flight under one submission, and the message record settles them
  * through `settle_submission`, in the same write as the ledger's own settle.
  */
 import { randomUUID } from 'node:crypto';
@@ -451,6 +451,10 @@ function source_notice_is_current(sql: ReadSql, row: NeedRow): boolean {
   );
 }
 
+export function notice_excerpt(text: string): string {
+  const characters = Array.from(text);
+  return characters.length > 160 ? characters.slice(0, 159).join('').trimEnd() + '…' : text;
+}
 /**
  * An agent's message did not arrive: its sender hears once. A notice to a Ticket's Worker waits
  * while that Ticket is backlogged or blocked, and a Done Ticket's goes unsent.
@@ -474,7 +478,7 @@ export function write_delivery_failure_notice(
 
 /** How a notice names a principal. */
 function principal_name(sql: ReadSql, principal: Principal): string {
-  if (principal.kind === 'owner') return 'The User';
+  if (principal.kind === 'owner') return 'User';
   if (principal.kind === 'chief') return 'The Boss';
   const table = principal.kind === 'manager' ? 'managers' : 'tickets';
   const title = sql.get<{ title: string }>(`SELECT title FROM ${table} WHERE id=?`, [
@@ -505,10 +509,7 @@ function write_former_review_notice(
   if (same_principal(actor, previous)) return;
   const review = `the ${stage_label} review of Ticket \`${ticket_id}\` (${title})`;
   const by = review_holder_name(tx, actor);
-  const to =
-    next.kind === 'owner' || next.kind === 'chief'
-      ? review_holder_name(tx, next).replace(/^The /, 'the ')
-      : review_holder_name(tx, next);
+  const to = review_holder_name(tx, next);
   const move = same_principal(actor, next)
     ? `${by} took over ${review}.`
     : `${by} moved ${review} to ${to}.`;
@@ -544,7 +545,7 @@ export function write_assignment_notice(
   const title = tx.get<{ title: string }>('SELECT title FROM tickets WHERE id=?', [
     move.ticket_id,
   ])?.title;
-  const by = move.actor === null ? 'Panels' : principal_name(tx, move.actor);
+  const by = move.actor === null ? 'Regular Staff' : principal_name(tx, move.actor);
   insert(
     tx,
     {
@@ -552,7 +553,7 @@ export function write_assignment_notice(
       kind: 'assignment_notice',
       ticket_id: move.ticket_id,
       recipient: move.to,
-      summary: `${by} moved Ticket \`${move.ticket_id}\` (${title}) to you from ${principal_name(tx, move.from).replace(/^The /, 'the ')}.`,
+      summary: `${by} moved Ticket \`${move.ticket_id}\` (${title}) to you from ${principal_name(tx, move.from)}.`,
     },
     move.now,
   );
@@ -576,9 +577,11 @@ export function write_completion_notice(
   const { ticket_id, title, stage, recipient, actor, body, note, now } = completion;
   if (actor?.kind === recipient.kind && actor.id === recipient.id) return;
   const decision =
-    actor === null ? 'Panels accepted automatically' : `${principal_name(tx, actor)} approved`;
+    actor === null
+      ? 'Regular Staff accepted automatically'
+      : `${principal_name(tx, actor)} approved`;
   const line = body.trim().split(/\r?\n/, 1)[0]!;
-  const excerpt = line.length > 160 ? line.slice(0, 159).trimEnd() + '…' : line;
+  const excerpt = notice_excerpt(line);
   insert(
     tx,
     {
@@ -721,9 +724,8 @@ export function claim_notice_submission(
   };
 }
 
-/** The submission reached the recipient ledger, which records every message before it is sent. */
-const IN_LEDGER =
-  "EXISTS (SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)";
+/** The submission reached the message record, which records every message before it is sent. */
+const IN_LEDGER = 'EXISTS (SELECT 1 FROM messages m WHERE m.message_id=needs.submission_id)';
 
 /** A derived need is kept as done; a written one has nothing left to do and goes. */
 function finish(tx: TransactionSql, submission_id: string, now: number): void {
@@ -798,7 +800,7 @@ export function waiting_recipients(
       "FROM chief_settings c WHERE n.recipient_kind='chief')," +
       '(SELECT json_array(a.machine_id,a.conversation_id) FROM agents a ' +
       "WHERE a.agent_key=CASE n.recipient_kind WHEN 'manager' THEN 'manager_'||n.recipient_id WHEN 'chief' THEN ? END)," +
-      '(SELECT COUNT(*) FROM recipient_deliveries r ' +
+      '(SELECT COUNT(*) FROM messages r ' +
       "WHERE r.recipient_kind=n.recipient_kind AND r.recipient_id=n.recipient_id AND r.state='delivered')," +
       "(SELECT json_group_array(e.backend_key||' '||e.model_id) FROM backend_model_enablement e WHERE e.enabled=0)" +
       ") AS depends_on FROM needs n WHERE n.state='open' AND n.not_before>?",
@@ -815,11 +817,11 @@ export function end_wait(tx: TransactionSql, recipient: NoticeRecipient): void {
 }
 
 /**
- * The recipient ledger settled a prompt. A step opener's fate goes to the attempt that sent it,
+ * The message record settled a prompt. A step opener's fate goes to the attempt that sent it,
  * through `apply()`. `joined` means that a running turn took the prompt. Notices settle here:
  * delivered, joined and uncertain finish them (an uncertain notice may have arrived, so it is not
- * sent again), a refusal or a drop returns them to wait. Called in the same write as the ledger's
- * settle.
+ * sent again), a refusal or a drop returns them to wait. Called in the same write as the
+ * settle of the message.
  */
 export function settle_submission(
   tx: TransactionSql,
@@ -996,7 +998,7 @@ export function take_memory_notice(
 
 /**
  * Notices that a stopped process took and never handed to delivery are open again. A notice that
- * reached the recipient ledger stays in flight: the ledger's own recovery settles it.
+ * reached the message record stays in flight: the ledger's own recovery settles it.
  */
 export function release_unsent_submissions(tx: TransactionSql): void {
   tx.run(

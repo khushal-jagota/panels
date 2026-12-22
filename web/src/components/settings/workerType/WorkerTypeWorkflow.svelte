@@ -1,11 +1,19 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy, tick, untrack } from "svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../../lib/compactLayout";
   import { closeWorkflowSaves, leaveWorkflowSaves, mustAskBeforeClose, openWorkflowSaves, reopenWorkflowSaves } from "../../../lib/settings/workerTypePages";
   import { scrollerOf } from "../../../lib/scroller";
+  import { queries } from "../../../lib/queryCatalogue";
+  import { ProposalEditor } from "../../../lib/settings/proposalEditor.svelte";
+  import { htmlOf } from "../../../lib/settings/proposalEdits";
+  import { ProposalTalk } from "../../../lib/settings/proposalTalk.svelte";
   import { EVERY_STAGE, type StageField } from "../../../lib/settings/workflowEdits";
+  import { queryClient } from "../../../lib/queryClient";
   import type { WorkerTypeRecord, WorkerTypeRecordStage } from "../../../lib/types";
   import OpenStage from "./OpenStage.svelte";
+  import ProposalBar from "./proposal/ProposalBar.svelte";
+  import StageProposal from "./proposal/StageProposal.svelte";
   import StagePath from "./StagePath.svelte";
   import StageRail from "./StageRail.svelte";
 
@@ -37,12 +45,54 @@
   $effect(() => { place = indexOf(selected); });
   let typedName = $state<string | null>(null);
 
+  /* ---------- The proposal of the open stage ---------- */
+  const editor = new ProposalEditor(saves);
+  const messages = createQuery(() => queries.proposalMessages(type));
+  const talk = new ProposalTalk(type, editor, () => messages.data?.messages ?? []);
+  editor.beforeStep = () => talk.beforeStep();
+  /** A new stage without a name and a command have no proposal. A stage that somebody removed keeps it only
+   *  while the person types in it, or while it holds a change that did not save. */
+  const hasProposal = (id: string): boolean => {
+    const stage = stages.find((item) => item.id === id);
+    if (stage === undefined || stage.is_terminal || stage.command || fresh?.stage.id === id) return false;
+    return !saves.isGone(id) || (editor.stage === id && editor.details !== null) || saves.proposalProblem(id) !== undefined;
+  };
+  const proposalStage = $derived(hasProposal(selected) ? selected : null);
+  $effect.pre(() => {
+    const next = proposalStage;
+    untrack(() => {
+      if (editor.stage === next) return;
+      editor.close();
+      if (editor.stage !== null) talk.letAnswersGo();
+      editor.stage = next;
+    });
+  });
+  let part = $state<StageProposal>();
+  let bar = $state<ProposalBar>();
+  function undoProposal(): void {
+    if (talk.canUndo) talk.undo();
+    else editor.undo();
+  }
+  /** An answer lights the parts that it changed. */
+  let answered = new Set<string>();
+  $effect(() => {
+    const news = talk.answers.filter(({ message_id }) => !answered.has(message_id));
+    if (!news.length) return;
+    answered = new Set([...answered, ...news.map(({ message_id }) => message_id)]);
+    const change = news.findLast((answer) => answer.change)?.change;
+    // The page reads the changed Worker type on the same signal.
+    if (change) void queryClient.invalidateQueries({ queryKey: queries.workerTypeRecord(type).queryKey, exact: true }).then(() => tick()).then(() => editor.light(change.before, change.after));
+  });
+
   const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
   let sideways = $state(media.matches);
   const follow = () => { sideways = media.matches; };
   media.addEventListener("change", follow);
 
   let path = $state<HTMLElement>();
+
+  /** The end of the last move of the open stage. */
+  let stageMoved: Promise<void> = Promise.resolve();
 
   /** The start of the new stage must be on the screen. */
   function showTop(): void {
@@ -101,17 +151,18 @@
   });
 
   onDestroy(() => {
+    editor.close();
     media.removeEventListener("change", follow);
     if (saves.removed) saves.forgetRemoved(saves.removed);
     // The last edit of the open stage goes to the line first.
     setTimeout(() => leaveWorkflowSaves(type));
   });
-  const endEdit = () => { if (path?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); };
+  const endEdit = () => { editor.close(); if (path?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); };
 </script>
 
 <svelte:window onbeforeunload={(event) => { if (mustAskBeforeClose(saves, endEdit)) event.preventDefault(); }} onpagehide={() => closeWorkflowSaves(saves, endEdit)} onpageshow={reopenWorkflowSaves} />
 
-<StagePath {selected} {indexOf} {sideways} onLeft={(id) => saves.leaveStage(id)} bind:element={path} data-worker-type-workflow>
+<StagePath {selected} {indexOf} {sideways} onLeft={(id) => saves.leaveStage(id)} onMoved={(end) => { stageMoved = end; }} bind:element={path} data-worker-type-workflow>
   {#snippet rail()}
     <StageRail {stages} {selected} {sideways} {typedName} removed={saves.removed} hasProblem={(id) => saves.hasProblem(id)}
       onSelect={open} onReorder={(id, before) => saves.move(id, before)} onAdd={() => void add()} onUndo={undoRemove} onForget={(removed) => saves.forgetRemoved(removed)} />
@@ -122,6 +173,16 @@
     <OpenStage {saves} stage={shownStage} guidance={(id === EVERY_STAGE ? shown.guidance : shownStage?.instructions) ?? ""} isNew={fresh?.stage.id === id} {sideways}
       earlier={index > 1 ? stages[index - 1]?.id : undefined}
       later={stages[index + 1]?.is_terminal ? undefined : stages[index + 2]?.id}
-      onTypeName={(name) => { typedName = name; }} onNamed={named} onMove={(before) => saves.move(id, before)} onRemove={() => remove(id)} />
+      onTypeName={(name) => { typedName = name; }} onNamed={named} onMove={(before) => saves.move(id, before)} onRemove={() => remove(id)}>
+      {#snippet proposal()}
+        {#if hasProposal(id)}
+          <StageProposal bind:this={part} {editor} {saves} {type} stage={id} talkHasUndo={talk.canUndo} floor={() => bar?.top() ?? window.innerHeight} onundo={undoProposal} />
+        {/if}
+      {/snippet}
+    </OpenStage>
+  {/snippet}
+  {#snippet below()}
+    <ProposalBar bind:this={bar} {saves} {talk} stage={proposalStage} hasShapes={proposalStage !== null && htmlOf(editor.proposal) === null} settled={() => stageMoved}
+      cardBox={() => part?.box() ?? null} onadd={(kind) => part?.openNew(editor.add(kind))} ontake={(event, kind) => part?.takeShape(event, kind)} onundo={undoProposal} />
   {/snippet}
 </StagePath>

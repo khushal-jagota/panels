@@ -66,7 +66,7 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
     file_dependencies: [],
   };
   const inbox = new InboxStore(database, { machine_id: ORIGINAL_MAC_MACHINE_ID } as FileStaging);
-  const options = { identity, check_files: false };
+  const options = { identity };
   const config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
     PLAN_FAKE_NOW: new Date(now * 1000).toISOString(),
@@ -166,7 +166,6 @@ test('a duplicate reads its committed receipt while new work still waits for the
   const consume = vi.spyOn(inbox.agent_writes, 'accept').mockImplementation(async (item) => {
     const receipt = store.accept(item, () => ({ delivered: true }), now * 1000, {
       identity,
-      check_files: false,
     });
     committed.resolve();
     await gate.promise;
@@ -248,7 +247,7 @@ test('a regenerated synthetic failure keeps its receipt across a new sequence', 
     writes++;
     return { applied: true };
   };
-  const options = { identity, check_files: false };
+  const options = { identity };
   const first = inbox.accept(envelope, write, 1, options);
   expect(inbox.accept({ ...envelope, sequence: 2 }, write, 2, options)).toEqual(first);
   expect(writes).toBe(1);
