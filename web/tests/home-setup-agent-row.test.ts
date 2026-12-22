@@ -3,7 +3,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import { queries } from "../src/lib/queryCatalogue";
 import { queryClient } from "../src/lib/queryClient";
-import HomeSetup from "./fixtures/HomeSetupWithQueryClient.svelte";
+import ChooseAgents from "./fixtures/ChooseAgentsWithQueryClient.svelte";
 import { DRIVERS } from "./support/drivers";
 import { agentRow } from "../src/lib/homeSetup/agentRow";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
@@ -41,15 +41,14 @@ it("shows the warning beside a ready agent, and Continue still works", async () 
   const [codex, claude] = DRIVERS;
   const working = { available_models: models, identity: login("authenticated") };
   let backends = [card({ ...working, backend_key: codex!.driver_kind, model_read: "pending" }), card({ ...working, backend_key: claude!.driver_kind })];
-  const sent: string[] = [];
-  vi.stubGlobal("fetch", async (input: string | Request, init?: RequestInit) => {
+  const onchosen = vi.fn(async () => {});
+  vi.stubGlobal("fetch", async (input: string | Request) => {
     const url = typeof input === "string" ? input : input.url;
-    if (init?.method === "PUT") sent.push(`${url} ${init.body}`);
     if (!url.includes("/backends")) return new Promise<Response>(() => {});
     return new Response(JSON.stringify({ backends }), { headers: { "content-type": "application/json" } });
   });
   queryClient.setQueryData(queries.drivers().queryKey, { drivers: [...DRIVERS], default_backend_instance_id: "codex" });
-  const app = mount(HomeSetup, { target: document.body });
+  const app = mount(ChooseAgents, { target: document.body, props: { onchosen } });
   const settles = (check: () => void) => vi.waitFor(() => { flushSync(); check(); });
   const states = () => [...document.querySelectorAll<HTMLElement>("[data-agent]")].map(row => [row.dataset.agent, row.dataset.agentState, row.nextElementSibling?.querySelector("[data-agent-warning]")?.textContent]);
   try {
@@ -60,7 +59,7 @@ it("shows the warning beside a ready agent, and Continue still works", async () 
     const next = [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === "Continue")!;
     expect(next.disabled).toBe(false);
     next.click();
-    await settles(() => expect(sent).toEqual(['/api/home-setup/agent {"backend_key":"codex"}']));
+    expect(onchosen).toHaveBeenCalledOnce();
   } finally {
     await unmount(app);
     queryClient.clear();

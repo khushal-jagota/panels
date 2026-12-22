@@ -2,7 +2,6 @@
   /** The agents of one machine: install them, sign in, and go on when one can answer. */
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
-  import { desktopBridge } from "../../desktop/bridge";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import { ConversationWireError, queuedBackendUpdate, readBackends, type BackendSnapshot } from "../../lib/conversation/wire";
   import type { DriverPresentation } from "../../lib/drivers/contracts";
@@ -11,15 +10,23 @@
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import StageMark from "../StageMark.svelte";
+  import AgentMark from "./AgentMark.svelte";
   import OfficeStep from "../office/OfficeStep.svelte";
   import BackendSignInSheet from "../settings/BackendSignInSheet.svelte";
 
-  let { onchosen }: { onchosen: (backendKey: string) => Promise<void> } = $props();
+  let { machineId, home, onback, onchosen }: {
+    /** A machine that joined the home. Null: the machine of the home. */
+    machineId: string | null;
+    /** Where the home is, when the Mac app knows it. */
+    home: "this-mac" | "server" | null;
+    onback?: () => void;
+    onchosen: () => Promise<void>;
+  } = $props();
 
   const INSTALL_POLL_MS = 5_000;
   const drivers = createQuery(() => queries.drivers());
   const machines = createQuery(() => queries.machines());
-  const machine = $derived(machines.data?.machines.find(item => item.is_home));
+  const machine = $derived(machines.data?.machines.find(item => machineId ? item.machine_id === machineId : item.is_home));
 
   let cards = $state.raw<BackendSnapshot[] | null>(null);
   let reads = 0;
@@ -28,7 +35,7 @@
   async function read(ask: boolean): Promise<void> {
     const mine = ++reads;
     try {
-      const found = await readBackends(ask);
+      const found = await readBackends(ask, machineId ?? undefined);
       if (mine !== reads) return;
       cards = found;
       readProblem = null;
@@ -50,11 +57,11 @@
   const installs = $derived(rows.filter(row => row.state === "installing")
     .map(row => `${row.driver.driver_kind} ${row.card.pending_update!.update_id}`).join("\n"));
   $effect(() => {
-    const machineId = machine?.machine_id;
-    if (installs === "" || !machineId) return;
+    const installsOn = machine?.machine_id;
+    if (installs === "" || !installsOn) return;
     const running = installs.split("\n").map(install => install.split(" ") as [string, string]);
     const timer = setInterval(async () => {
-      const ended = await Promise.all(running.map(([key, id]) => queuedBackendUpdate(key, machineId, id)
+      const ended = await Promise.all(running.map(([key, id]) => queuedBackendUpdate(key, installsOn, id)
         // 409: the machine restarted and does not know this install any more.
         .then(answer => answer.outcome !== "queued", cause => cause instanceof ConversationWireError && cause.status === 409)));
       if (ended.includes(true)) void read(true);
@@ -85,17 +92,16 @@
     sheet.start();
   }
 
-  let machineWords = $state("your server");
-  void Promise.resolve(desktopBridge()?.storedServerAddress?.() ?? null).then(address => {
-    if (address && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(address).hostname)) machineWords = "this Mac";
-  }).catch(() => {});
+  const machineWords = $derived(machineId || home === "this-mac" ? "this Mac" : "your server");
+  const lead = $derived(machineId ? "These work on this Mac."
+    : home === "server" ? "These are the AIs that work on your server. You need one." : "These are the AIs that do the work. You need one.");
 
   let continuing = $state(false);
   let problem = $state<string | null>(null);
   async function next(): Promise<void> {
     continuing = true;
     problem = null;
-    try { await onchosen(ready[0]!.driver.driver_kind); }
+    try { await onchosen(); }
     catch (cause) { problem = sentence(cause); continuing = false; }
   }
 </script>
@@ -110,7 +116,7 @@
   {#if looking === key}{@render runs("Looking")}{:else if notFound === key}<span class="runs" role="status">Not found yet</span>{/if}
 {/snippet}
 
-<OfficeStep name="agents" title="Choose your agents." lead="These are the AIs that do the work. You need one." wide>
+<OfficeStep name="agents" title="Choose your agents." {lead} wide {onback}>
   <div class="agents">
     {#if rows.length === 0}
       <div class="agent">
@@ -126,7 +132,7 @@
         {@const key = driver.driver_kind}
         {@const own = state === "installed_by_person" ? driver.installed_by_person : undefined}
         <div class="agent" data-agent={key} data-agent-state={state}>
-          <span class="mark"><img src={driver.icon.url} alt="" /></span>
+          <AgentMark icon={driver.icon} />
           <b>{label}</b>
           <span class="account">
             {#if own}{driver.machine_named ? "An administrator sets it up" : "You install it"}
@@ -165,7 +171,7 @@
     {/each}
   </div>
   {#snippet buttons()}
-    <Button variant="primary" disabled={ready.length === 0 || continuing} onclick={() => void next()}>Continue</Button>
+    <Button variant="primary" disabled={continuing || ready.length === 0 && !machineId} onclick={() => void next()}>Continue</Button>
     {#if problem}<p class="office-problem" role="alert">{problem}</p>{/if}
   {/snippet}
 </OfficeStep>
@@ -176,8 +182,6 @@
   h2 { margin: 0; padding: 12px 16px 4px; color: var(--tone-tertiary); font: 500 12.5px/18px var(--font-ui); }
   h2:first-child { padding-top: 8px; }
   .agent { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; font: 14px/20px var(--font-ui); }
-  .mark { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #111; overflow: hidden; }
-  .mark img { width: 17px; height: 17px; }
   b { flex: none; font-weight: 500; }
   .account { min-width: 0; overflow: hidden; color: var(--tone-tertiary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
   .action { flex: none; margin-left: auto; }
