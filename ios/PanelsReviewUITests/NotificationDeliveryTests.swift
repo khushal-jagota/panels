@@ -143,6 +143,22 @@ final class NotificationDeliveryTests: XCTestCase {
                                "Recover the notification receipt", "Recover the notification receipt"])
         capture("recovered-replies")
         print("Notification reply attempts: \(attempts.count), unique operations: \(identities.count)")
+
+        // Only the system can prove that a local refusal opens the original thread.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+        try await reply(base, name: "reply-refused", text: "Keep this failed reply", springboard: springboard)
+        let failureBanner = springboard.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS 'Reply not delivered'")).firstMatch
+        XCTAssertTrue(failureBanner.waitForExistence(timeout: 10))
+        XCTAssertTrue(failureBanner.label.contains("Chief of Staff"))
+        XCTAssertFalse(failureBanner.label.contains("Keep this failed reply"))
+        capture("refused-reply-banner")
+        failureBanner.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Keep this failed reply'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        capture("refused-reply-conversation")
     }
 
     @MainActor private func reply(_ base: String, name: String, text: String, springboard: XCUIApplication) async throws {

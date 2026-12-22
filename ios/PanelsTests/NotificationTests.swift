@@ -407,7 +407,10 @@ final class NotificationTests: XCTestCase {
         controller.receivedTap(nil, notificationID: "unknown-push")
         XCTAssertNotNil(controller.routingError)
         controller.routingError = nil
-        controller.receivedTap(NotificationRouting.parse(payload))
+        var failure = payload
+        failure["failed_reply_conversation"] = "c_original"
+        controller.receivedTap(NotificationRouting.parse(failure))
+        XCTAssertEqual(controller.pendingOpen?.conversationID, "c_original")
         XCTAssertNil(controller.consumeOpen(for: URL(string: "https://other.example")!))
         XCTAssertNotNil(controller.routingError)
         XCTAssertNil(NotificationRouting.parse(["route": "/#/workspace/t_42"]))
@@ -418,7 +421,9 @@ final class NotificationTests: XCTestCase {
         var payload: [AnyHashable: Any] = ["server_url": "https://panels.example", "reply": [
             "conversation_id": "c_original", "message_id": "c_original:7", "recipient_kind": "manager", "recipient_id": "m_original"
         ]]
+        payload["aps"] = ["alert": ["title": "Garden", "body": "Private message"]]
         let reply = try XCTUnwrap(NotificationRouting.reply(payload))
+        XCTAssertEqual(reply.name, "Garden")
         XCTAssertEqual(reply.conversationID, "c_original")
         XCTAssertEqual(reply.owner, .manager("m_original"))
         let work = try NotificationReplies.work(reply: reply, text: "Keep this conversation", notificationID: "push-1", selectedServer: reply.serverURL)
@@ -512,7 +517,8 @@ final class NotificationTests: XCTestCase {
         let controller = NotificationController(replyOutbox: outbox, selectedServer: { selected }, postLocalNotification: { notices.append($0) })
         fail = true
         await controller.receivedReply(reply, text: "Private reply", notificationID: "save-failure-push")
-        assertUnsentNotice(notices, selectedServer: selected)
+        assertUnsentNotice(notices, selectedServer: selected, destination: .chief)
+        XCTAssertEqual(NotificationRouting.parse(try XCTUnwrap(notices.first).content.userInfo)?.conversationID, "c_original")
         XCTAssertTrue(try store.outgoing.allSummaries(server: server).isEmpty)
         XCTAssertEqual(store.draft(server: server, id: "composer"), "Unfinished draft")
         XCTAssertNotNil(store.outgoingError)
@@ -520,14 +526,15 @@ final class NotificationTests: XCTestCase {
     }
 
     @MainActor private func assertUnsentNotice(_ requests: [UNNotificationRequest], selectedServer: URL,
+                                              destination: NotificationDestination = .review(ticketID: nil),
                                               file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(requests.count, 1, file: file, line: line)
         guard let notice = requests.first else { return }
-        XCTAssertEqual(notice.content.title, "Reply not sent", file: file, line: line)
-        XCTAssertEqual(notice.content.body, "Your reply was not sent. Open Regular Staff to reply.", file: file, line: line)
+        XCTAssertEqual(notice.content.title, "Reply not saved", file: file, line: line)
+        XCTAssertEqual(notice.content.body, "Write it again in Regular Staff.", file: file, line: line)
         XCTAssertNil(notice.trigger, "The failure notice must appear immediately", file: file, line: line)
         XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.serverURL, selectedServer, file: file, line: line)
-        XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.destination, .review(ticketID: nil), file: file, line: line)
+        XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.destination, destination, file: file, line: line)
         XCTAssertFalse(notice.content.body.contains("Private reply"), file: file, line: line)
         XCTAssertFalse(notice.content.body.contains("fileWriteUnknown"), file: file, line: line)
         XCTAssertNil(notice.content.userInfo["reply"], file: file, line: line)

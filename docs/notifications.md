@@ -77,6 +77,8 @@ existing Web Push path. Each path records delivery separately for the same atten
 edge and notification preference. Native retries stop after five minutes or five attempts.
 Native push for other homes is deferred. The stock app does not require the owner to provision Apple credentials.
 
+For a [reply from a notification](../ios/NOTIFICATIONS.md), the iPhone checks the final result after acceptance for up to a day. A refusal shows a local alert unless the conversation is visible. A tap opens the original conversation. Waiting and unconfirmed replies stay quiet. If the app is suspended, the check resumes when it opens.
+
 ## Review Live Activity
 
 The iPhone shows the Review cards that wait for Khushal on the Lock Screen and in the Dynamic Island. It uses the words of the Review summary, for example `3 to review.` and `2 new, 1 skipped.`, or `1 skipped.` and `Nothing new.` A tap opens Review. The server counts each card as Review does: a Ticket's proposal, each unread run and its ask are separate cards. A card is skipped while the shared Review skip for its Ticket or conversation holds it and it shows nothing newer. A skip on any device updates the activity once the skip reaches the server. A skip that waits on the phone shows after it is sent. Old app builds read only the total and show it as `3 to review.`

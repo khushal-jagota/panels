@@ -192,6 +192,7 @@ def main():
                     "reply-background",
                     "reply-terminated",
                     "reply-recovery",
+                    "reply-refused",
                 }:
                     self.respond({}, 404)
                     return
@@ -214,6 +215,9 @@ def main():
                         recipient_id="chief",
                     ),
                 )
+                if name == "reply-refused":
+                    # Use the current conversation for the retry controls.
+                    payload["reply"]["conversation_id"] = "c_replacement"
                 if name == "approval":
                     payload["aps"]["alert"] = dict(
                         title="Notification improvements",
@@ -247,13 +251,15 @@ def main():
                     self.respond(state)
                 return
             if path == "/api/live":
-                live_socket_stub.serve(
-                    self,
-                    lambda subscription: [
-                        ("snapshot", json.dumps(view_snapshot(json.loads(subscription["params"]["view"]))))
-                    ],
-                    changes=False,
-                )
+                def frames(subscription):
+                    if subscription["kind"] == "navigation":
+                        snapshot = view_snapshot(json.loads(subscription["params"]["view"]))
+                    else:
+                        snapshot = dict(page=dict(items=[], older=None), coverage=dict(through_sequence=0),
+                                        status=dict(authority="current", turn_running=False, rest=dict(plan_progress={})))
+                    return [("snapshot", json.dumps(snapshot))]
+
+                live_socket_stub.serve(self, frames, changes=False)
                 return
             with lock:
                 if path == "/api/notifications/settings":
@@ -288,6 +294,8 @@ def main():
                             dict(key=key, revision=None) for key in json.loads(query["keys"][0])
                         ],
                     )
+                elif path.startswith("/api/conversation/owner-sends/"):
+                    value = dict(outcome=dict(outcome="delivered"))
                 elif path.endswith("/view/receipts"):
                     state["receipts"].append(
                         dict(
@@ -380,6 +388,11 @@ def main():
             with lock:
                 entry = dict(path=self.path, body=body)
                 state["attempts"].append(entry)
+                if body["content"] == [dict(piece="text", text="Keep this failed reply")]:
+                    record()
+                    self.respond(dict(conversation_id=body["conversation_id"], fate="refused",
+                                      refusal_reason="model_resolution_failed"))
+                    return
                 if not any(
                     old["body"]["sender_message_id"] == body["sender_message_id"]
                     for old in state["accepted"]

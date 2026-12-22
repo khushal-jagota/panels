@@ -3,6 +3,7 @@ import SwiftData
 import Observation
 import os
 import XCTest
+import UserNotifications
 @testable import Panels
 
 @MainActor final class OfflineTests: XCTestCase {
@@ -1046,13 +1047,13 @@ import XCTest
         try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(json.utf8))
     }
     /// Waits until the outbox has nothing left to send.
-    private func settle(_ model: ConversationModel) async throws {
+    private func settle(_ model: ConversationModel? = nil) async throws {
         for _ in 0..<500 {
             if try store.outgoing.runnable(server: server).isEmpty { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertTrue(try store.outgoing.runnable(server: server).isEmpty, "Every saved message has an answer")
-        model.syncOutbox()
+        model?.syncOutbox()
     }
     /// Sends what the box holds, waits for the server's answer, and gives the bubble's ID.
     private func send(_ words: String, from model: ConversationModel) async throws -> String {
@@ -1816,6 +1817,101 @@ import XCTest
         XCTAssertEqual(store.draft(server: server, id: draftID), "")
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, [nextID])
     }
+    private var notificationReply: NotificationReply {
+        .init(serverURL: api.baseURL, conversationID: "conversation", messageID: "source", owner: .manager("garden"), name: "Garden")
+    }
+
+    func testRefusedReplyAlertsOnceAndRetryClearsIt() async throws {
+        let outbox = Outbox(store: store)
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var notices = [UNNotificationRequest](), removed = [String]()
+        let selected = api.baseURL
+        let controller = NotificationController(registrationEnabled: false, replyOutbox: outbox,
+            defaults: UserDefaults(suiteName: suite)!, notificationAuthorization: { .denied },
+            selectedServer: { selected }, removeLocalNotifications: { removed += $0 },
+            postLocalNotification: { notices.append($0) })
+        await controller.refresh(using: api)
+        OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        await controller.receivedReply(notificationReply, text: "Private reply", notificationID: "push")
+        let id = try XCTUnwrap(outbox.entries(server).first?.id)
+        let notice = try XCTUnwrap(notices.first)
+        XCTAssertEqual(notice.identifier, "reply-failed-" + id)
+        XCTAssertEqual(notice.content.title, "Reply not delivered")
+        XCTAssertEqual(notice.content.body, "Garden")
+        XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.destination, .orchestrator("garden"))
+        XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.conversationID, "conversation")
+        XCTAssertEqual(Set(notice.content.userInfo.keys), ["route", "server_url", "failed_reply_conversation"])
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(notices.count, 1)
+        let retry = await outbox.retry(id, api: api)
+        let next = try XCTUnwrap(retry)
+        try await settle()
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(removed, [notice.identifier])
+        XCTAssertEqual(notices.map(\.identifier), [notice.identifier, "reply-failed-" + next])
+        OfflineProtocol.state.messageAnswer = nil
+        let sent = await outbox.retry(next, api: api)
+        let last = try XCTUnwrap(sent)
+        try await settle()
+        XCTAssertEqual(outbox.work(server, id: last)?.state, .sent)
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(removed, notices.map(\.identifier))
+    }
+
+    func testLateReplyRefusalSurvivesRelaunchWithoutRepeating() async throws {
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var notices = [UNNotificationRequest]()
+        func controller(_ outbox: Outbox) -> NotificationController {
+            NotificationController(replyOutbox: outbox, defaults: UserDefaults(suiteName: suite)!,
+                                   postLocalNotification: { notices.append($0) })
+        }
+        var outbox = Outbox(store: store)
+        let id = try outbox.enqueueNotificationReply(notificationReply, text: "Private reply", notificationID: "push", api: api)
+        OfflineProtocol.state.replyOutcome = "pending"
+        await outbox.drain(api: api)
+        XCTAssertNotNil(outbox.retryDelay(server: server))
+        await controller(outbox).syncReplyAlerts(for: api.baseURL)
+        XCTAssertTrue(notices.isEmpty)
+        outbox = relaunch()
+        OfflineProtocol.state.replyOutcome = "refused"
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: id)?.note, "Not delivered · model is unavailable")
+        XCTAssertNil(outbox.retryDelay(server: server))
+        await controller(outbox).syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(notices.count, 1)
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        await controller(outbox).syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(OfflineProtocol.state.writes, [id])
+    }
+
+    func testWaitingStoppedAndVisibleRepliesStayQuiet() async throws {
+        let outbox = Outbox(store: store)
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let controller = NotificationController(replyOutbox: outbox, defaults: UserDefaults(suiteName: suite)!,
+            postLocalNotification: { _ in XCTFail("No alert expected") })
+        let id = try outbox.enqueueNotificationReply(notificationReply, text: "Private reply", notificationID: "push", api: api)
+        OfflineProtocol.state.offline = true
+        await outbox.drain(api: api)
+        await controller.syncReplyAlerts(for: api.baseURL)
+        try store.outgoing.beginAttempt(server: server, id: id)
+        _ = try store.outgoing.countUnsettledAttempt(server: server, id: id, bound: 1, note: "Timeout")
+        await controller.syncReplyAlerts(for: api.baseURL)
+        let notice = NotificationController.replyAlert(.unconfirmed, id: id, server: api.baseURL, reply: notificationReply)
+        XCTAssertEqual(notice.content.title, "Reply may not have arrived")
+        XCTAssertEqual(notice.content.body, "Garden")
+        try store.outgoing.requeue(server: server, id: id)
+        try store.outgoing.settle(server: server, id: id, state: .failed, note: "Refused")
+        controller.visibleConversationID = "conversation"
+        await controller.syncReplyAlerts(for: api.baseURL)
+        controller.visibleConversationID = nil
+        await controller.syncReplyAlerts(for: api.baseURL)
+    }
+
     func testNotificationReplySurvivesOfflineRelaunchAndLostResponseWithOneIdentity() async throws {
         var outbox = Outbox(store: store)
         let reply = NotificationReply(serverURL: api.baseURL, conversationID: "conversation", messageID: "conversation:7", owner: .ticket("ticket"))
@@ -1844,6 +1940,7 @@ import XCTest
         await outbox.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, [id])
         XCTAssertEqual(outbox.work(server, id: id)?.state, .sent)
+        XCTAssertNil(outbox.retryDelay(server: server), "A delivered reply needs no further read")
     }
 
     func testServerErrorsFailAMessageAfterTheBoundAndItsLaneMovesOn() async throws {
@@ -2090,6 +2187,7 @@ import XCTest
 
         let outbox = relaunch()
         let summaries = try store.outgoing.summaries(server: server, conversationID: question.conversationID)
+        XCTAssertNil(outbox.work(server, id: work.id)?.notificationName)
         XCTAssertEqual(summaries.map(\.askID), ["request-1"], "The card sees the old answer")
         XCTAssertThrowsError(try outbox.enqueueAskAnswer(question, owner: .chief, api: api))
         let next = AskAnswer(conversationID: question.conversationID, request: .userInput(requestID: "request-2"),
@@ -2286,6 +2384,7 @@ private final class OfflineState: @unchecked Sendable {
         /// An answer other than acceptance for these sender message IDs.
         var messageFates: [String: String] = [:]
         /// An answer other than acceptance for every message.
+        var replyOutcome = "delivered"
         var messageAnswer: [String: String]?
         /// The conversation view's rows.
         var viewItems: [[String: Any]] = []
@@ -2333,6 +2432,7 @@ private final class OfflineState: @unchecked Sendable {
     var refuseMessageIDs: Set<String> { get { value(\.refuseMessageIDs) } set { store(\.refuseMessageIDs, newValue) } }
     var loseResponseIDs: Set<String> { get { value(\.loseResponseIDs) } set { store(\.loseResponseIDs, newValue) } }
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
+    var replyOutcome: String { get { value(\.replyOutcome) } set { store(\.replyOutcome, newValue) } }
     var messageAnswer: [String: String]? { get { value(\.messageAnswer) } set { store(\.messageAnswer, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
     var viewStatus: [String: Any]? { get { value(\.viewStatus) } set { store(\.viewStatus, newValue) } }
@@ -2468,6 +2568,11 @@ private final class OfflineState: @unchecked Sendable {
                 let operationID = request.url!.lastPathComponent
                 let receipt: Any = values.answerReceipts[operationID].map { ["operation_id": operationID, "fate": $0] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["receipt": receipt])
+            }
+            if path.contains("/owner-sends/") {
+                return try JSONSerialization.data(withJSONObject: ["outcome": [
+                    "outcome": values.replyOutcome, "refusal_reason": "model_resolution_failed"
+                ]])
             }
             if path.hasSuffix("/view/receipts") {
                 return try JSONSerialization.data(withJSONObject: ["receipts": values.viewReceipts.map { id, fate in

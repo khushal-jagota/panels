@@ -38,6 +38,7 @@ struct NotificationOpen: Equatable, Sendable {
     let id: UUID
     let serverURL: URL
     let destination: NotificationDestination
+    var conversationID: String?
 }
 
 /// Only message notifications carry an immutable reply destination.
@@ -46,6 +47,7 @@ struct NotificationReply: Equatable, Sendable {
     let conversationID: String
     let messageID: String
     let owner: ConversationOwner
+    var name: String = "Regular Staff"
 }
 
 enum NotificationActions {

@@ -203,6 +203,9 @@ import os
         let server = LocalStore.server(api.baseURL)
         let (wakes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         foregroundWakes[server] = (runID, continuation)
+        for row in (try? store.outgoing.pendingReplyResults(server: server)) ?? [] {
+            backoff[server]?[row.id] = nil
+        }
         var wake = wakes.makeAsyncIterator()
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
@@ -235,9 +238,34 @@ import os
     }
     /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits.
     func retryDelay(server: String) -> TimeInterval? {
-        guard let rows = try? store.outgoing.runnable(server: server), !rows.isEmpty else { return nil }
+        let rows = drainRows(server)
         return rows.map { max(1, backoff[server]?[$0.id]?.deadline.timeIntervalSince(now()) ?? 0) }.min()
     }
+    // A read follows acceptance, even in the same drain. It never submits the message again.
+    private func drainRows(_ server: String) -> [OutgoingStore.Summary] {
+        let writes = (try? store.outgoing.runnable(server: server)) ?? []
+        let reads = (try? store.outgoing.pendingReplyResults(server: server)) ?? []
+        return writes + reads.filter { ($0.expiresAt ?? .distantPast) > now() }
+    }
+
+    private func readReplyResult(_ row: OutgoingStore.Summary, api: APIClient, server: String) async {
+        guard let owner = work(server, id: row.id)?.owner else { deferAttempt(server: server, id: row.id); return }
+        do {
+            let result = try await api.replyOutcome(owner: owner, messageID: row.id)
+            switch result?.outcome {
+            case "refused", "discarded":
+                let note = result?.outcome == "discarded" ? ConversationDelivery.suppressedNote(result?.reason)
+                    : "Not delivered · " + (result?.reason ?? ConversationDelivery.refusalText(result?.refusalReason))
+                _ = try await store.writeOutgoing(server: server) { try $0.reopenRefused(server: server, id: row.id, note: note) }
+            case "delivered", "uncertain":
+                try await store.writeOutgoing(server: server) {
+                    try $0.finishReplyResult(server: server, id: row.id, uncertain: result?.outcome == "uncertain")
+                }
+            default: deferAttempt(server: server, id: row.id)
+            }
+        } catch { deferAttempt(server: server, id: row.id) }
+    }
+
     private func deferAttempt(server: String, id: String) {
         let delay = backoff[server]?[id].map { min(Self.maximumRetryDelay, $0.delay * 2) } ?? Self.initialRetryDelay
         backoff[server, default: [:]][id] = Backoff(deadline: now().addingTimeInterval(delay), delay: delay)
@@ -300,7 +328,7 @@ import os
                 senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence,
                 reconcilesSequence: reconcilesSequence)
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
-                priorMessageIDs: (work.priorMessageIDs ?? []) + [id])
+                priorMessageIDs: (work.priorMessageIDs ?? []) + [id], notificationName: work.notificationName)
             var capturedDraft: OutgoingStore.DraftCapture?
             if let recovery = work.rejectedPhotoDraft {
                 let capture = try store.outgoing.captureDraft(server: server, id: recovery.id)
@@ -347,17 +375,18 @@ import os
         await withTaskGroup(of: Void.self) { group in
             var wake = wakes.makeAsyncIterator()
             while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate {
-                let rows = (try? store.outgoing.runnable(server: server)) ?? []
+                let rows = drainRows(server)
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }
                 let ready = rows.filter {
-                    !visited.contains($0.id) && !activeLanes.contains($0.lane)
+                    !visited.contains($0.state + $0.id) && !activeLanes.contains($0.lane)
                         && (backoff[server]?[$0.id]?.deadline ?? .distantPast) <= now()
                 }
                 for row in ready where activeLanes.count < 2 && !activeLanes.contains(row.lane) {
-                    visited.insert(row.id); activeLanes.insert(row.lane)
+                    visited.insert(row.state + row.id); activeLanes.insert(row.lane)
                     group.addTask {
-                        await self.process(row, api: api, server: server)
+                        if row.state == "sent" { await self.readReplyResult(row, api: api, server: server) }
+                        else { await self.process(row, api: api, server: server) }
                         continuation.yield(.finished(row.lane))
                     }
                 }

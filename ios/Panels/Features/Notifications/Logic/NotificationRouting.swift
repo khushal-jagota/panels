@@ -8,7 +8,9 @@ enum NotificationRouting {
               let serverURL = origin(server),
               let route = userInfo["route"] as? String,
               let destination = destination(route) else { return nil }
-        return NotificationOpen(id: UUID(), serverURL: serverURL, destination: destination)
+        let conversation = userInfo["failed_reply_conversation"] as? String
+        return NotificationOpen(id: UUID(), serverURL: serverURL, destination: destination,
+                                conversationID: conversation.flatMap { identifier($0) ? $0 : nil })
     }
 
     static func origin(_ raw: String) -> URL? {
@@ -50,7 +52,11 @@ enum NotificationRouting {
         case "ticket": owner = .ticket(recipient)
         default: return nil
         }
-        return NotificationReply(serverURL: serverURL, conversationID: conversation, messageID: message, owner: owner)
+        let aps = userInfo["aps"] as? [String: Any]
+        let alert = aps?["alert"] as? [String: Any]
+        let name = (alert?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return NotificationReply(serverURL: serverURL, conversationID: conversation, messageID: message, owner: owner,
+                                 name: name.isEmpty ? "Regular Staff" : name)
     }
 
     private static func identifier(_ text: String) -> Bool {
