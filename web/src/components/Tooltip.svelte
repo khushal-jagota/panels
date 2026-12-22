@@ -58,7 +58,8 @@
     tip.style.width = "";
     if (!next.keys) {
       const lines = document.createRange();
-      lines.selectNodeContents(tip);
+      // The words, not the box that holds them, which is as wide as it can be.
+      lines.selectNodeContents(tip.firstElementChild!);
       const style = getComputedStyle(tip);
       tip.style.width = `${Math.ceil(lines.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight))}px`;
     }
