@@ -104,7 +104,7 @@ extension APIClient {
 }
 
 extension APIClient {
-    /// Sends one ask answer under its operation ID. Returns the fate: applied, saved or refused.
+    /// Sends one ask answer or decline under its operation ID. Returns the fate: applied, saved or refused.
     func answerAsk(_ answer: AskAnswer, operationID: String) async throws -> String {
         let path: String
         var body: [String: Any] = ["operation_id": operationID]
@@ -135,6 +135,8 @@ extension APIClient {
                 answers[question.id] = entry
             }
             body["answers"] = answers
+        case .decline(let requestID):
+            path = "user-input-declines"; body["request_id"] = requestID
         }
         var request = try self.request(try url("/api/conversation/conversations/\(answer.conversationID)/\(path)"))
         request.httpMethod = "POST"

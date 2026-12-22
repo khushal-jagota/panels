@@ -2129,13 +2129,77 @@ import XCTest
             questions: [.init(id: "a", prompt: "Export?", answers: ["once"], labels: ["Allow once"])])
         var withFile = question
         withFile.questions[0].attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
-        for answer in [permission, withFile] {
+        for answer in [permission, withFile, decline()] {
             let operation = try outbox.enqueueAskAnswer(answer, owner: .chief, api: api)
             await outbox.drain(api: api)
             XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
             XCTAssertNil(outbox.work(server, id: Outbox.lateAnswerMessageID(operationID: operation)))
         }
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+
+    private func decline(draftID: String? = nil) -> AskAnswer {
+        AskAnswer(conversationID: "conversation", request: .decline(requestID: "request-1"),
+                  questions: [.init(id: "colourChoice", prompt: "Which colour?", answers: [], labels: [], draftID: draftID)])
+    }
+    /// Risk: a decline goes out twice, is lost offline, or carries the answer it replaces.
+    func testDeclineWaitsOfflineGoesOutOnceAndThenClearsTheAnswer() async throws {
+        store.saveDraft("A long answer", server: server, id: "answer:colour")
+        var outbox = Outbox(store: store)
+        let withWords = AskAnswer(conversationID: "conversation", request: .decline(requestID: "request-1"), questions: question.questions)
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(withWords, owner: .ticket("ticket"), api: api))
+        OfflineProtocol.state.offline = true
+        let operation = try outbox.enqueueAskAnswer(decline(draftID: "answer:colour"), owner: .ticket("ticket"), api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .waiting)
+        XCTAssertEqual(store.draft(server: server, id: "answer:colour"), "A long answer")
+
+        outbox = relaunch()
+        OfflineProtocol.state.offline = false
+        OfflineProtocol.state.loseResponse = true
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation], "Its receipt settles the lost reply")
+        XCTAssertEqual(OfflineProtocol.state.answerBodies.first as? [String: String], ["request_id": "request-1", "operation_id": operation])
+        XCTAssertTrue(OfflineProtocol.state.requests.contains("POST /api/conversation/conversations/conversation/user-input-declines"))
+        XCTAssertEqual(store.draft(server: server, id: "answer:colour"), "")
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+    /// Risk: a refused decline deletes the answer or blocks it.
+    func testRefusedDeclineKeepsTheAnswerWhichCanStillGoOut() async throws {
+        let outbox = Outbox(store: store)
+        store.saveDraft("Blue", server: server, id: "answer:colour")
+        OfflineProtocol.state.answerFate = "refused"
+        OfflineProtocol.state.pendingUserInput = "request-1"
+        let declined = try outbox.enqueueAskAnswer(decline(draftID: "answer:colour"), owner: .ticket("ticket"), api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: declined)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: declined)?.note, "Not sent · The staff member did not take the decline. The question still waits.")
+        XCTAssertEqual(store.draft(server: server, id: "answer:colour"), "Blue")
+        OfflineProtocol.state.answerFate = "applied"
+        let answered = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: answered)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.answers, [declined, answered])
+    }
+    /// Risk: an older build cannot read a saved decline and holds or loses the work behind it.
+    func testAnUnknownSavedAskKindFailsAloneAndLaterWorkGoesOut() async throws {
+        let work = PendingWork(id: "decline", created: .now, kind: .askAnswer, owner: .ticket("ticket"), askAnswer: decline())
+        try store.outgoing.enqueue(work, server: server)
+        try store.outgoing.enqueue(message("behind"), server: server)
+        let payload = String(decoding: try JSONEncoder().encode(work), as: UTF8.self)
+        let unknown = payload.replacingOccurrences(of: #""decline":{"#, with: #""laterKind":{"#)
+        XCTAssertNotEqual(unknown, payload)
+        try replaceOutgoingPayload(Data(unknown.utf8), storeURL: storeURL, server: server, id: work.id)
+        let outbox = relaunch()
+        await outbox.drain(api: api)
+        let row = try XCTUnwrap(store.outgoing.summary(server: server, id: work.id))
+        XCTAssertTrue(row.refused)
+        XCTAssertEqual(row.note, "This saved item could not be read.")
+        XCTAssertTrue(OfflineProtocol.state.answers.isEmpty)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["behind"])
     }
 
     func testRefusedAskKeepsItsDraftAndAnExplicitRetryCanBecomeALateMessage() async throws {
@@ -2388,10 +2452,11 @@ private final class OfflineState: @unchecked Sendable {
             values.ticket = try! JSONSerialization.data(withJSONObject: value)
         }
     }
+    private static func isAskAnswer(_ path: String) -> Bool { path.hasSuffix("-answers") || path.hasSuffix("/user-input-declines") }
     func status(_ request: URLRequest) -> Int {
         lock.withLock {
             let path = request.url!.path
-            return path.hasSuffix("/send") ? values.messageStatus : path.hasSuffix("-answers") ? values.answerStatus : 200
+            return path.hasSuffix("/send") ? values.messageStatus : Self.isAskAnswer(path) ? values.answerStatus : 200
         }
     }
     private func requestBody(_ request: URLRequest) -> Data {
@@ -2496,7 +2561,7 @@ private final class OfflineState: @unchecked Sendable {
                 values.reads.append((String(path.split(separator: "/")[3]), through))
                 return try respond(JSONSerialization.data(withJSONObject: ["owner_read_through_sequence": through]))
             }
-            if path.hasSuffix("-answers") {
+            if Self.isAskAnswer(path) {
                 let operationID = body["operation_id"] as! String
                 values.answers.append(operationID); values.answerBodies.append(body)
                 if values.answerStatus != 200 { return Data(#"{"error":{"message":"the conversation is not the Ticket's active conversation"}}"#.utf8) }

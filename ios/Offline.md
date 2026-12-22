@@ -336,7 +336,8 @@ again. A refused answer to an open request waits for the owner.
 
 When the request has closed, the phone can send a late text answer as one ordinary
 message quoting the question and answer. Its ID comes from the original operation
-to prevent duplicates. Permission decisions and attached files never take this path.
+to prevent duplicates. Permission decisions, declines and attached files never take this path.
+A decline uses the same outbox. The entered answer stays until the server takes the decline.
 
 ## Review recordings
 

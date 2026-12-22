@@ -635,6 +635,7 @@ private struct ConversationControls: View {
         if let request, let decision, let id = model.conversationID {
             if isPage {
                 AgentAskForm(decision: decision, textLimit: questionHeight,
+                             recording: speech.recording || speech.transcribing || speech.starting,
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
                              resolved: { Haptics.play(.success) },
@@ -656,16 +657,19 @@ private struct ConversationControls: View {
     private var questionHeight: CGFloat {
         let actions: CGFloat = decision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : max(46, permissionButtonsHeight) + 4
         let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
-        let send: CGFloat = question?.takesWords == false ? 50 : 0
+        let buttons: CGFloat = question?.takesWords == false || declines ? 50 : 0
+        let filesNote: CGFloat = question.map { decision?.filesRefused(for: $0) == true } == true ? 40 : 0
         guard composerHeight > 0 else { return 48 }
-        let space = viewportHeight - composerHeight - 46 - actions - picker - send
+        let space = viewportHeight - composerHeight - 46 - actions - picker - buttons - filesNote
         return max(48, min(keyboardUp ? 220 : 280, space))
     }
+
+    private var declines: Bool { question != nil && decision?.canDecline == true }
 
     private var editorLines: CGFloat {
         guard isPage, keyboardUp, request != nil else { return 5 }
         let rows = CGFloat(min(2, model.waitingPrompts.count))
-        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28)
+        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28) - (declines ? 50 : 0)
         return max(1, min(5, 1 + floor((space - 230) / 38)))
     }
 

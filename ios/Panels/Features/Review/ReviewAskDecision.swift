@@ -29,9 +29,12 @@ extension APIClient {
     private var waitingSince: Double?
     private var server: String?
     private(set) var operation: OutgoingStore.Summary?
+    /// The saved operation declines the question.
+    private(set) var savedDecline = false
     var saved: Bool { operation.map { !$0.refused } ?? false }
     var deliveryUncertain: Bool { operation?.mayHaveReachedServer == true }
     var retryTitle: String {
+        if savedDecline { return "Retry decline" }
         guard let server, let operation, let answer = Outbox.shared.work(server, id: operation.id)?.askAnswer,
               case .permission = answer.request, let label = answer.questions.first?.labels.first else { return "Retry saved answer" }
         return "Retry “\(label)”"
@@ -48,13 +51,15 @@ extension APIClient {
         if deliveryUncertain { return nil }
         guard let operation else { return nil }
         if operation.refused { return operation.note }
-        return operation.state == "sent" ? "Answer received by the server." : "Answer saved on this iPhone. Waiting for delivery."
+        let given = savedDecline ? "Decline" : "Answer"
+        return operation.state == "sent" ? "\(given) received by the server." : "\(given) saved on this iPhone. Waiting for delivery."
     }
 
     func refreshOperation() {
-        guard let server, let conversationID, let id = state?.askIdentity else { operation = nil; return }
+        guard let server, let conversationID, let id = state?.askIdentity else { operation = nil; savedDecline = false; return }
         operation = try? LocalStore.shared.outgoing.summaries(server: server, conversationID: conversationID)
             .last { $0.askID == id }
+        savedDecline = operation.flatMap { Outbox.shared.work(server, id: $0.id)?.askAnswer?.isDecline } ?? false
     }
 
     private func draftKey(_ questionID: String) -> String {
@@ -229,12 +234,33 @@ extension APIClient {
     func isAnswered(_ question: ReviewAskState.Question) -> Bool {
         let editor = editors[question.questionId]
         let values = answers(for: question)
-        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
+        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil, !filesRefused(for: question),
               question.multiSelect || values.count <= 1 else { return false }
         if !question.allowOther {
             return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
         }
         return !values.isEmpty || editor?.attachments.isEmpty == false
+    }
+
+    /// The question takes words only, and a file is attached.
+    func filesRefused(for question: ReviewAskState.Question) -> Bool {
+        question.textOnly == true && editors[question.questionId]?.attachments.isEmpty == false
+    }
+
+    var canDecline: Bool { userInput?.canDecline == true }
+    var declineReady: Bool { canDecline && available && !editors.values.contains { $0.preparingPhoto } }
+    /// A decline deletes words, a choice or a file that the User entered.
+    var declineLosesAnswer: Bool {
+        userInput?.questions.contains { !answers(for: $0).isEmpty || editors[$0.questionId]?.attachments.isEmpty == false } ?? false
+    }
+
+    /// Declines only the question that the User saw.
+    func decline(_ input: ReviewAskState.UserInput, api: APIClient, now: Date = .now) -> Bool {
+        guard !dropStaleWindowAsk(now: now), declineReady, userInput == input, let id = conversationID else { return false }
+        let drafts = input.questions.filter { editors[$0.questionId] != nil }.map {
+            AskAnswer.Question(id: $0.questionId, prompt: $0.question, answers: [], labels: [], draftID: draftKey($0.questionId))
+        }
+        return enqueue(AskAnswer(conversationID: id, request: .decline(requestID: input.requestId), questions: drafts), api: api)
     }
 
     func sendAnswer(api: APIClient, current: () -> Bool = { true }) async -> Bool {
@@ -280,7 +306,7 @@ extension APIClient {
             refreshOperation()
             error = nil
             return true
-        } catch { self.error = "Couldn’t save this answer: \(error.localizedDescription)"; return false }
+        } catch { self.error = "Couldn’t save this \(answer.isDecline ? "decline" : "answer"): \(error.localizedDescription)"; return false }
     }
 }
 
