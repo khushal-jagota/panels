@@ -1,6 +1,4 @@
-// Distinct risk: every screen and the CLI show this one rule. A wrong precedence puts a Ticket
-// under the wrong heading everywhere at once. The rule is pure, so a table proves it. The rows
-// marked "was split" are the overlaps where the server, web and iPhone copies disagreed.
+// Risk: A wrong precedence puts a Ticket under the wrong heading everywhere at once.
 import { expect, test } from 'vitest';
 import { reviewPartIsLive, ticket_presentation } from './logic.ts';
 
@@ -161,7 +159,6 @@ test.each([
   expect([decided.group, decided.needs]).toEqual([group, needs]);
 });
 
-// A blocker must also win when the Stage or conversation calls for the owner's attention.
 test('active blockers take precedence in lists, CLI needs and owner assignments', () => {
   const reaction = { ...live, stage: 'needs_reaction', stage_ownership: 'user', blocked: true };
   for (const [value, attention] of [
@@ -208,8 +205,8 @@ test('the approval flags name who holds a parked proposal, and only while it wai
   ).toEqual([false, false]);
 });
 
-// Distinct risk: Review message and ask liveness must use the workflow's terminal flag (not a
-// hardcoded "done" string) and must drop child Tickets of a settled Manager.
+// Review message and ask liveness must use the workflow's terminal flag, not a hardcoded "done"
+// string, and must drop child Tickets of a settled Manager.
 test('reviewPartIsLive rejects custom terminal stages, backlogged Tickets, settled Managers, and children of settled Managers', () => {
   expect(reviewPartIsLive('ticket', { ...live }, false)).toBe(true);
   expect(reviewPartIsLive('ticket', { ...live }, true)).toBe(false);

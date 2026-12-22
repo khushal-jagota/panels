@@ -53,7 +53,6 @@ test('failed context enrichment commits its source and retains generic copy with
   });
 });
 
-// Native JSON assembly is independent of HTTP/2 and Web Push has no text action.
 test('APNs payload retains its original reply category and omits both fields without a reply', () => {
   const reply = {
     conversation_id: 'original',

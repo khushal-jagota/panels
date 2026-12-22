@@ -1,4 +1,3 @@
-/** Eligibility and the legacy ceiling shortcut for review plans. */
 import { PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
 import type { StageReviewers, Ticket } from '../../contracts.ts';
@@ -20,7 +19,6 @@ function completion_follows(stage: string, definition: WorkflowDefinition): bool
   return approvalEndsTicket(definition.stages, stage);
 }
 
-/** Read a requested ceiling: a stage id, or the field that gates it. */
 export function resolve_ceiling(d: WorkflowDefinition, raw: string): string {
   if (d.stages.some((s) => s.id === raw)) return raw;
   const gate = d.stages.find((s) => s.gating_field === raw);
@@ -94,7 +92,7 @@ export function approval_onward(o: {
   return { ceiling, ceiling_holder };
 }
 
-/** The ceiling an edit sets. A pending proposal cannot be waved past by a ceiling edit. */
+/** A pending proposal cannot be waved past by a ceiling edit. */
 export function edited_ceiling(o: {
   ticket_id: string;
   stage: string;
