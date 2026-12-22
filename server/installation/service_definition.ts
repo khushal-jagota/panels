@@ -36,8 +36,8 @@ interface ScheduledJob {
 const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   {
     name: 'backup',
-    description: 'Panels home backup',
-    timer_description: 'Daily Panels home backup',
+    description: 'Regular Staff home backup',
+    timer_description: 'Daily Regular Staff home backup',
     schedule: { hour: 2, minute: 30 },
     arguments: (root) => [
       'environment',
@@ -52,15 +52,15 @@ const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   },
   {
     name: 'maintenance',
-    description: 'Panels home maintenance',
-    timer_description: 'Daily Panels home maintenance',
+    description: 'Regular Staff home maintenance',
+    timer_description: 'Daily Regular Staff home maintenance',
     schedule: { hour: 3, minute: 15 },
     arguments: () => ['environment', 'cleanup', '--apply'],
   },
   {
     name: 'stall-watchdog',
-    description: 'Panels home stall watchdog',
-    timer_description: 'Run the Panels home stall watchdog every 30 seconds',
+    description: 'Regular Staff home stall watchdog',
+    timer_description: 'Run the Regular Staff home stall watchdog every 30 seconds',
     schedule: { every_seconds: 30 },
     arguments: (root) => [
       'stalls',
@@ -147,7 +147,7 @@ const PRIVATE_TMP = 'PrivateTmp=yes';
  */
 export const has_private_tmp = (unit: string): boolean => unit.split('\n').includes(PRIVATE_TMP);
 function home_unit(root: string, environment: readonly string[], private_tmp: boolean): string {
-  return long_running_unit('Panels home', [
+  return long_running_unit('Regular Staff home', [
     working_directory_line(root),
     ...environment,
     'ExecStart=' + unit_command([join(root, 'app/bin/panels-launcher'), 'serve']),
@@ -171,7 +171,7 @@ export function home_machine_unit(
   command: readonly string[],
   environment: readonly string[],
 ): string {
-  return long_running_unit('Panels machine code', [
+  return long_running_unit('Regular Staff machine code', [
     working_directory_line(join(root, 'machine')),
     ...environment,
     UNSET_LOADER_ENVIRONMENT,
@@ -184,7 +184,7 @@ export function joined_machine_unit(
   command: readonly string[],
   environment: readonly string[],
 ): string {
-  return long_running_unit('Panels extra machine', [
+  return long_running_unit('Regular Staff extra machine', [
     'UMask=0077',
     ...environment,
     UNSET_LOADER_ENVIRONMENT,

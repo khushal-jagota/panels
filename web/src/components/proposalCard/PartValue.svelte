@@ -8,7 +8,7 @@
   import { itemRows, numberText, tableForm, type CardValue, type CardValues, type FileValue, type ImageValue, type ProposalPart } from "../../lib/proposalCard/layout";
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import CardPart from "./CardPart.svelte";
-  import { cardContext } from "./context";
+  import { cardContext, editMarks } from "./context";
   import PartValue from "./PartValue.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
@@ -84,7 +84,7 @@
           {#if card.still}
             <img src={source(image.address)} alt={image.caption} />
           {:else}
-            <button type="button" class="sp-picture" aria-label={`Open ${image.caption || part.label}`}
+            <button type="button" class="sp-picture" tabindex={card.editing ? -1 : undefined} aria-label={`Open ${image.caption || part.label}`}
               onclick={(event) => openMediaViewer({ href: image.address, label: image.caption || part.label, kind: "image", downloadName: decodeURIComponent(image.address.split("/").at(-1) ?? "") }, event.currentTarget)}>
               <img src={image.address} alt={image.caption} />
             </button>
@@ -96,7 +96,7 @@
     {@render dots(images.length)}
   </div>
 {:else if part.kind === "file"}
-  <a class="sp-file" href={file.address}>
+  <a class="sp-file" href={file.address} tabindex={card.editing ? -1 : undefined}>
     <svg class="sp-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5L12.5 6v7.5H4zM9 2.5V6h3.5" /></svg>
     <span>{part.label}</span><small>{file.name} · {byteSizeText(file.byte_count)}</small>
   </a>
@@ -105,7 +105,7 @@
   {#if card.still}
     <iframe data-panels-frame title={part.label} sandbox={FRAME_SEAL} srcdoc={card.still.page(address)}></iframe>
   {:else}
-    <SealedFrame bind:this={frame} id={address} title={part.label} read={() => filedHtml(address)} part />
+    {#key address}<SealedFrame bind:this={frame} id={address} title={part.label} read={() => filedHtml(address)} part />{/key}
   {/if}
 {:else if part.kind === "items"}
   {@const items = value as readonly CardValues[]}
@@ -114,12 +114,15 @@
       {#each items as item}
         {@const drawn = itemRows(part.parts, item)}
         <article class="sp-item">
-          {#if drawn.images}<PartValue part={drawn.images.part} value={drawn.images.value} as={drawn.images.as} />{/if}
-          {#if drawn.title}<div class="sp-item-title">{@html inline(String(drawn.title.value))}</div>{/if}
+          {#if drawn.images}
+            {#if card.editing}<CardPart drawn={{ ...drawn.images, label: null }} within={part.id} />
+            {:else}<PartValue part={drawn.images.part} value={drawn.images.value} as={drawn.images.as} />{/if}
+          {/if}
+          {#if drawn.title}<div class="sp-item-title" {...editMarks(card, drawn.title.part, part.id)}>{@html inline(String(drawn.title.value))}</div>{/if}
           {#each drawn.rows as row}
             {#if row.kind === "facts"}
-              <div class="sp-facts">{#each row.parts as fact}<CardPart drawn={fact} />{/each}</div>
-            {:else}<CardPart drawn={row.part} />{/if}
+              <div class="sp-facts">{#each row.parts as fact}<CardPart drawn={fact} within={part.id} />{/each}</div>
+            {:else}<CardPart drawn={row.part} within={part.id} />{/if}
           {/each}
         </article>
       {/each}

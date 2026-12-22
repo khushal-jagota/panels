@@ -1,6 +1,8 @@
 import { PlannerFetchError } from "../../src/lib/api";
 import { applyChange, same, stageOf, partOf, type WorkflowChange } from "../../src/lib/settings/workflowEdits";
-import { WorkflowSaves, type Edit } from "../../src/lib/settings/workflowSaves.svelte";
+import { diff, drop, insert, listOf, partAt, setFields, shift, undoPatch, applyPatch, type StageProposal } from "../../src/lib/settings/proposalEdits";
+import { proposalOf } from "../../src/lib/settings/workflowEdits";
+import { WorkflowSaves, proposalNote, type Edit } from "../../src/lib/settings/workflowSaves.svelte";
 import type { WorkerTypeRecord } from "../../src/lib/types";
 
 /* A random person on the page of a Worker type: they type, choose, add, remove, undo and leave, while
@@ -10,7 +12,9 @@ import type { WorkerTypeRecord } from "../../src/lib/types";
    - a newer text of somebody else goes away only after the person saw it;
    - Undo brings the stage and its text back;
    - no part of the record changes without an edit, and one save is out at a time;
-   - alone, a person does not conflict with their own saves. */
+   - alone, a person does not conflict with their own saves;
+   - the words of a part follow the same rules, a part goes or comes only when the person asked for
+     it, and alone, the stored proposal is the one that the person made. */
 
 export type Op = { k: string; a: number; b: number; c: number };
 export type Mode = { other: boolean; faults: boolean; readFails: boolean; oldReads: boolean; windowBlur: boolean; http5: boolean; refuse: boolean; late: boolean };
@@ -18,7 +22,7 @@ type Any = any;
 const mk = (id: string, label: string, extra: Any = {}): Any => ({ id: `needs_${id}`, label, gating_field: id, is_terminal: false, ownership_mode: "worker", instructions: `base-${id}`, review_questions: [`q-${id}`], ...extra });
 const start = (): Any => ({
   worker_type: "sample", label: "Sample", guidance: "base-all", other_field: { deep: [1, 2] },
-  stages: [mk("brief", "Brief"), mk("plan", "Plan", { design: { html: "x" }, structure: [{ id: "p" }] }), mk("build", "Build"),
+  stages: [mk("brief", "Brief"), mk("plan", "Plan", { design: { html: "x" }, structure: [{ id: "p" }] }), mk("build", "Build", { structure: ["p1", "p2", "p3"].map((id) => ({ id, kind: "text", label: `base-${id}`, guidance: "g" })), design: { layout: [{ columns: ["p1", "p2"] }, { part: "p3", label: false }] } }),
     mk("cmd", "Cmd", { ownership_mode: "command", command: { text: "run", time_limit_seconds: 5, secret_names: [], safe_to_rerun: true } }),
     { id: "done", label: "Done", gating_field: null, is_terminal: true, ownership_mode: null }],
   fields: ["brief:Brief", "plan:Plan", "build:Build", "cmd:Cmd"].map((x) => ({ id: x.split(":")[0], label: x.split(":")[1] })),
@@ -27,6 +31,7 @@ const start = (): Any => ({
 const micro = async () => { for (let i = 0; i < 25; i += 1) await null; };
 const KINDS = ["text", "name", "questions"] as const;
 type Kind = (typeof KINDS)[number];
+const BUILD = "needs_build";
 const V = (v: unknown) => JSON.stringify(v ?? null);
 
 export async function run(ops: Op[], mode: Mode): Promise<string[]> {
@@ -47,11 +52,59 @@ export async function run(ops: Op[], mode: Mode): Promise<string[]> {
   const madeStages = new Map<string, Any>();
   const parts = (r: Any): [string, string][] => [["text:all", V(r.guidance ?? "")], ...r.stages.filter((s: Any) => !s.is_terminal).flatMap((s: Any) => KINDS.map((k) => [`${k}:${s.id}`, V(partOf(r, { kind: k, stage: s.id }))] as [string, string]))];
   for (const [p, v] of parts(stored)) { everStored.set(p + v, 0); lastOf.set(p, v); }
-  const extraOf = (s: Any) => { const { id, label, ownership_mode, instructions, review_questions, ...rest } = s; return rest; };
+  const extraOf = (s: Any) => { const { id, label, ownership_mode, instructions, review_questions, ...rest } = s; if (id === BUILD) { delete rest.structure; delete rest.design; } return rest; };
   const extras = new Map<string, Any>(stored.stages.map((s: Any) => [s.id, extraOf(s)]));
+
+  /* ---- the proposal of one stage ---- */
+  const proposalIn = (r: Any): StageProposal | null => { const s = stageOf(r, BUILD); return s ? proposalOf(s) : null; };
+  const labels = (at: StageProposal | null) => new Map((at ? listOf(at, "") : []).map((part) => [part.id, part.label]));
+  const partWords = new Map<string, { at: number; value: string; seen: Set<string> }[]>();
+  const otherWords = new Set<string>(), storedWords = new Set<string>();
+  const partsRemoved = new Map<string, Set<string>>(), everRemoved = new Map<string, Set<string>>(), partsAdded = new Set<string>(["p1", "p2", "p3"]), partsLost = new Set<string>();
+  const proposalSteps: { was: StageProposal; is: StageProposal }[] = [];
+  let made: StageProposal | null = proposalIn(start());
+  function putProposal(next: Any, by: "me" | "other"): void {
+    const was = labels(proposalIn(stored)), now = labels(proposalIn(next));
+    for (const [id, label] of now) storedWords.add(`${id}|${label}`);
+    if (!proposalIn(next) || !proposalIn(stored)) return;
+    if (by === "other") { for (const [id, label] of now) if (was.get(id) !== label) otherWords.add(`${id}|${label}`); for (const id of was.keys()) if (!now.has(id)) partsLost.add(id); return; }
+    for (const [id, old] of was) {
+      const label = now.get(id);
+      if (label === undefined) {
+        if (!everRemoved.has(id)) fault(`P1 page removed the part ${id} and nobody asked`);
+        else if (otherWords.has(`${id}|${old}`) && !everRemoved.get(id)!.has(old)) fault(`P2 a removed part had unseen words of the other`);
+      } else if (label !== old) {
+        const mine = partWords.get(id)?.findLast((x) => x.value === label);
+        if (!mine) fault(`P1 page wrote ${id} ${old}->${label} without an edit`);
+        else if (otherWords.has(`${id}|${old}`) && !mine.seen.has(old)) fault("P2 silent overwrite of a part");
+      }
+    }
+    for (const id of now.keys()) if (!was.has(id) && !partsAdded.has(id)) fault(`P1 page added the part ${id} and nobody asked`);
+  }
+  function changeProposal(make: (was: StageProposal) => StageProposal, undone?: { was: StageProposal; is: StageProposal }): void {
+    const was = proposalIn(page.shown); if (!was || page.isGone(BUILD)) return;
+    const is = make(was); if (same(was, is)) return;
+    clock += 1;
+    const before = labels(was), after = labels(is);
+    for (const [id, label] of after) if (before.get(id) !== label) {
+      partsAdded.add(id); partsLost.delete(id); partsRemoved.delete(id);
+      const list = partWords.get(id) ?? [];
+      const base = list.findLast((x) => x.value === before.get(id));
+      list.push({ at: clock, value: label, seen: new Set([...(before.has(id) ? [before.get(id)!] : []), ...(base?.seen ?? [])]) }); partWords.set(id, list);
+    }
+    for (const [id, label] of before) if (!after.has(id)) {
+      const seen = new Set([label, labels(proposalIn(page.saved)).get(id) ?? "", ...(partWords.get(id)?.flatMap((x) => [...x.seen]) ?? []), ...(everRemoved.get(id) ?? [])]);
+      partsRemoved.set(id, seen); everRemoved.set(id, seen);
+    }
+    made = is;
+    if (undone) { page.undoProposal(BUILD, undone.was, undone.is); return; }
+    proposalSteps.push({ was, is });
+    page.propose(BUILD, diff(was, is), was);
+  }
 
   function put(next: Any, by: "me" | "other"): void {
     clock += 1;
+    putProposal(next, by);
     if (by === "me") {
       if (!same(next.other_field, stored.other_field) || !same(next.profile, stored.profile)) fault("R6 record field changed");
       const now = new Map(parts(next));
@@ -206,11 +259,26 @@ export async function run(ops: Op[], mode: Mode): Promise<string[]> {
       case "button": {
         blur(); const id = a % 2 ? selected : pick(["all", ...page.shown.stages.map((s) => s.id)], b)!; open(id);
         const add = page.editOf("add", id), name = page.editOf("name", id);
-        const visible = [add?.state === "failed" ? add : name, page.editOf("text", id), page.editOf("questions", id)].filter((e): e is Edit => Boolean(e && ["failed", "changed"].includes(e.state)));
+        const visible = [add?.state === "failed" ? add : name, page.editOf("text", id), page.editOf("questions", id), page.proposalProblem(id)].filter((e): e is Edit => Boolean(e && ["failed", "changed"].includes(e.state)));
         const e = pick(visible, c); if (!e) return;
         if (e.state === "failed") page.retry(e);
         else if (!e.showsSaved && c % 3 === 0) page.showSaved(e);
+        else if (e.change.kind === "proposal") { const now = labels(proposalIn(page.saved)); for (const path of Object.keys(e.change.patch.set)) partWords.get(path)?.at(-1)?.seen.add(now.get(path) ?? ""); page.saveMine(e); }
         else { const p = `${e.change.kind}:${id}`; const v = V(partOf(page.saved, e.change)); commits.get(p)?.findLast((x) => x.value === V((e.change as Any).value))?.allowed.add(v); page.saveMine(e); }
+        return;
+      }
+      case "part": {
+        blur(); token += 1;
+        const was = proposalIn(page.shown); if (!was || page.isGone(BUILD)) return; open(BUILD);
+        const list = listOf(was, ""), one = pick(list, a)?.id, value = `W${token}`;
+        const kind = ["words", "words", "words", "optional", "add", "remove", "order", "undo"][b % 8]!;
+        if (kind === "add") changeProposal((at) => insert(at, `n${token}`, { id: `n${token}`, kind: "text", label: value, guidance: "g" }, one, c % 2 ? "before" : "after"));
+        else if (kind === "undo") { const step = proposalSteps.pop(); if (step) changeProposal((at) => applyPatch(at, undoPatch(step.was, step.is, at)), step); }
+        else if (!one) return;
+        else if (kind === "words") changeProposal((at) => setFields(at, one, { label: value }));
+        else if (kind === "optional") changeProposal((at) => setFields(at, one, { optional: (partAt(at, one) as Any).optional ? undefined : true }));
+        else if (kind === "remove") changeProposal((at) => drop(at, one));
+        else changeProposal((at) => shift(at, one, c % 2 ? 1 : -1));
         return;
       }
       case "leavepage": blur(); if (page.removed) page.forgetRemoved(page.removed); selected = page.shown.stages[0]!.id; return;
@@ -222,6 +290,11 @@ export async function run(ops: Op[], mode: Mode): Promise<string[]> {
       case "other": {
         if (!mode.other) return;
         const s: Any = pick(stored.stages.filter((x: Any) => !x.is_terminal), a); token += 1;
+        if (c % 3 === 0) {
+          const at = proposalIn(stored), one = at && pick(listOf(at, ""), a)?.id; if (!at || !one) return;
+          const next = b % 4 === 0 ? drop(at, one) : b % 4 === 1 ? shift(at, one, 1) : setFields(at, one, { label: `X${token}` });
+          put(applyChange(stored, { kind: "proposal", stage: BUILD, patch: diff(at, next) }), "other"); return;
+        }
         const kind = ["text", "questions", "name", "text", "all", "owner", "move", "add", "remove"][b % 9]!;
         let ch: Any;
         if (kind === "all") ch = { kind: "text", stage: "all", value: `O${token}@all` };
@@ -237,8 +310,12 @@ export async function run(ops: Op[], mode: Mode): Promise<string[]> {
     }
   }
   const noted = new Set<string>();
+  const partNoted = new Set<string>();
   function live(): void {
     follow();
+    if (page.notes.has(proposalNote(BUILD))) for (const [id, list] of partWords) partNoted.add(`${id}|${list.at(-1)!.value}`);
+    const shownNow = proposalIn(page.shown);
+    if (!mode.other && !mode.refuse && !personRemoved.has(BUILD) && shownNow && made && !same(shownNow, made)) fault("P3 the card shows another proposal than the one that the person made");
     page.notes.forEach((_n, stage) => { const l = commits.get(`name:${stage}`); if (l) noted.add(`${stage}|${l.at(-1)!.value}`); });
     for (const e of page.edits) {
       if (!mode.other && (e.state === "changed" || e.state === "gone")) fault(`R3 the person conflicts with himself: ${e.change.kind} is ${e.state}`);
@@ -262,7 +339,7 @@ export async function run(ops: Op[], mode: Mode): Promise<string[]> {
 
   for (const e of page.edits) {
     if (e.state === "sending") fault("R4 an edit stays sending");
-    if (e.state === "waiting") { const add = page.editOf("add", e.change.stage); if (add?.state !== "failed") fault(`R4 ${e.change.kind} waits for ever`); }
+    if (e.state === "waiting") { const add = page.editOf("add", e.change.stage); if (add?.state !== "failed" && page.proposalProblem(e.change.stage) === undefined) fault(`R4 ${e.change.kind} waits for ever`); }
   }
   if (page.edits.length === 0 && page.gone.length === 0 && !same(page.shown, stored)) fault("page and server differ at the end");
   for (const [p, list] of commits) {
@@ -282,6 +359,18 @@ export async function run(ops: Op[], mode: Mode): Promise<string[]> {
     if (kind === "name" && page.notes.has(stage)) continue;
     fault(`R1 typed ${kind} is lost`);
   }
+  const last = proposalIn(stored);
+  if (last && made && !personRemoved.has(BUILD) && !undone.has(BUILD)) {
+    const shown = labels(proposalIn(page.shown));
+    if (!mode.other && !mode.refuse && page.edits.length === 0 && !same(last, made)) fault("P3 the stored proposal is not the one that the person made");
+    for (const [id, list] of partWords) {
+      const { value } = list.at(-1)!;
+      if (partsRemoved.has(id) || partsLost.has(id) || partNoted.has(`${id}|${value}`) || storedWords.has(`${id}|${value}`) || shown.get(id) === value) continue;
+      if (page.edits.some((e) => e.change.kind === "proposal" && e.showsSaved) || removedByOther.has(BUILD)) continue;
+      fault(`P1 the words of a part are lost`);
+    }
+    for (const id of partsRemoved.keys()) if (!mode.other && !mode.refuse && page.edits.length === 0 && labels(last).has(id)) fault("P1 a removed part came back");
+  }
   for (const id of undone) if (!personRemoved.has(id) && !removedByOther.has(id) && !stageOf(page.shown, id)) fault("R5 the stage did not come back after Undo");
   for (const id of undone) if (!personRemoved.has(id) && !removedByOther.has(id) && !stageOf(stored, id) && page.editOf("add", id) === undefined) fault("R5 after Undo the stage is not stored and nothing says so");
   for (const id of madeStages.keys()) if (!personRemoved.has(id) && !removedByOther.has(id) && !stageOf(page.shown, id)) fault("R1 a new stage is lost");
@@ -289,5 +378,5 @@ export async function run(ops: Op[], mode: Mode): Promise<string[]> {
 }
 
 function rng(seed: number): () => number { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return (t ^ (t >>> 14)) >>> 0; }; }
-const BAG = ["start", "start", "start", "start", "end", "end", "end", "own", "move", "remove", "undo", "undo", "forget", "add", "button", "button", "leavepage", "land", "land", "answer", "answer", "net", "net", "net", "net", "qread", "qgive", "qgive", "other", "other", "other", "winblur"];
+const BAG = ["part", "part", "part", "part", "part", "part", "part", "start", "start", "start", "start", "end", "end", "end", "own", "move", "remove", "undo", "undo", "forget", "add", "button", "button", "leavepage", "land", "land", "answer", "answer", "net", "net", "net", "net", "qread", "qgive", "qgive", "other", "other", "other", "winblur"];
 export function stepsOf(seed: number): Op[] { const r = rng(seed); const n = 5 + (r() % 30); return Array.from({ length: n }, () => ({ k: BAG[r() % BAG.length]!, a: r() % 1000, b: r() % 1000, c: r() % 1000 })); }

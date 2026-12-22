@@ -127,8 +127,8 @@ test.each(['SIGKILL', 'SIGHUP'] as const)(
       expect(alive(descendant)).toBe(true);
       expect(output).toContain('APP received SIGTERM');
       if (signal === 'SIGKILL')
-        expect(output).toContain('Panels supervisor is gone; the application stops.');
-      else expect(output).not.toContain('Panels supervisor is gone');
+        expect(output).toContain('Regular Staff supervisor is gone; the application stops.');
+      else expect(output).not.toContain('Regular Staff supervisor is gone');
     } finally {
       if (alive(host.pid!)) host.kill('SIGKILL');
       if (descendant && alive(descendant)) process.kill(descendant, 'SIGKILL');
