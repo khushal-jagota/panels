@@ -23,6 +23,8 @@ import { git } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { cleanup_local_workspaces } from '../../../ticket_workspaces/filesystem.ts';
 import { RETENTION_SECONDS } from '../../../ticket_workspaces/contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
+import { ChildProcess } from 'node:child_process';
+import { BackendLaunchGuard } from './backend_launch_guard.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import {
   prune_ticket_scratch,
@@ -44,7 +46,7 @@ vi.mock('node:timers/promises', async (original) => ({
   setTimeout: vi.fn(async () => undefined),
 }));
 
-test('initialization retries wait for exact cleanup, stay bounded and exclude other failures', async () => {
+test('initialization retries wait for exact cleanup, stay bounded and protect the process from updates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-start-retry-'));
   const reference = {
     executor_incarnation: 'inc',
@@ -79,7 +81,14 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       let attempts = 0;
       const cleanup_started = new Deferred<void>();
       const cleanup_release = new Deferred<void>();
+      const guard = new BackendLaunchGuard();
+      guard.register('claude', () => '/same/tool');
+      guard.register('custom', () => '/same/tool');
+      const launches: string[] = [];
+      const recovered_process = new ChildProcess();
       const owner = new MachineNativeChildren({
+        backend_launch_guard: guard,
+        on_backend_launch: (backend) => launches.push(backend),
         ...native_fixture_options({
           paths: new ExecutorPaths(join(root, mode)),
           workspace_home: root,
@@ -110,6 +119,9 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
                 if (mode === 'other') throw new BackendSpawnFailed('ordinary startup failure');
                 if (mode === 'exhaust' || attempt < 3)
                   throw new BackendInitializationTimeout('initialize');
+                const processes = new ChildProcesses();
+                vi.spyOn(processes, 'spawn').mockReturnValue(recovered_process);
+                guard.launch_processes('claude', processes).spawn('synthetic', [], {});
               },
               async stop() {
                 events.push(`stop${attempt}`);
@@ -136,6 +148,13 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       await cleanup_started.promise;
       expect(attempts).toBe(1);
       expect(vi.mocked(pause)).not.toHaveBeenCalled();
+      // A retry must retain the backend through failed start cleanup. A cancelled
+      // updater must never run later or send a stop to the child.
+      const cancelled = new AbortController();
+      const write = vi.fn(async () => {});
+      const pending = guard.write_when_idle('claude', cancelled.signal, write);
+      cancelled.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
       cleanup_release.resolve();
       const error = await outcome;
       if (mode === 'recover') expect(error).toBeNull();
@@ -144,6 +163,8 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
           mode === 'other' ? BackendSpawnFailed : BackendInitializationTimeout,
         );
       expect(attempts).toBe(mode === 'other' ? 1 : 3);
+      expect(launches).toEqual(Array(attempts).fill('claude'));
+      expect(write).not.toHaveBeenCalled();
       expect(setup_reports).toEqual(
         Array.from({ length: attempts }, () => ['preparing_workspace', 'starting_worker']).flat(),
       );
@@ -155,6 +176,32 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
           ? ['checked', 'start1', 'stop1']
           : ['checked', 'start1', 'stop1', 'checked', 'start2', 'stop2'],
       );
+      if (mode === 'recover') {
+        // The native child can remain retained after its process closes.
+        const signal = AbortSignal.timeout(2000);
+        const writing = new Deferred<void>();
+        const finish = new Deferred<void>();
+        const update = guard.write_when_idle('custom', signal, async () => {
+          writing.resolve();
+          await finish.promise;
+        });
+        // Launches can still proceed until the update actually writes.
+        const release = await guard.begin_launch('claude', signal);
+        release();
+        expect(writing.settled).toBe(false);
+        recovered_process.emit('close', 0);
+        await writing.promise;
+        const resumed = vi.fn();
+        const blocked = guard.begin_launch('claude', signal).then((release) => {
+          resumed();
+          release();
+        });
+        await guard.write_when_idle('other', signal, write);
+        expect(resumed).not.toHaveBeenCalled();
+        finish.resolve();
+        await Promise.all([update, blocked]);
+        expect(resumed).toHaveBeenCalledOnce();
+      }
       await owner.stop({ deadline: performance.now() / 1000 + 2 });
       await owner.settled();
     }

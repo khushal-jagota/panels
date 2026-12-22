@@ -41,6 +41,7 @@ export function production_bindings(
         host,
         ...owners,
         on_failure,
+        version_changed: (key, signal) => client.backend_changed(key, signal),
         resolve_backend_secret: (id) => client.backend_secret(id),
         recorded_usage: machine_recorded_usage(configuration, transcript_sources),
       }),

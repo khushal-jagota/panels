@@ -229,14 +229,12 @@ async function refresh_changed_provider(
 ): Promise<void> {
   const session = result.sign_in;
   const confirmed = object(session) && session.state === 'confirmed';
-  if (
-    request.operation === 'sign_out' ||
-    confirmed ||
-    (request.operation === 'update_backend' && result.outcome === 'succeeded')
-  ) {
-    await runtime
-      .machine_catalog(machine_id)
-      ?.snapshot(request.backend_key as BackendInstanceId, { refresh: true, signal });
+  if (request.operation === 'sign_out' || confirmed || request.operation === 'update_backend') {
+    await runtime.machine_catalog(machine_id)?.snapshot(request.backend_key as BackendInstanceId, {
+      refresh: true,
+      after_change: true,
+      signal,
+    });
   }
 }
 

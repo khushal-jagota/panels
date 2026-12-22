@@ -27,11 +27,11 @@
     type ConversationBackendKey
   } from "../../lib/conversation/wire";
 
-  let { machineId, isHome, machineChoice }: { machineId: string; isHome: boolean; machineChoice: Snippet } = $props();
+  let { machineId, machineChoice }: { machineId: string; machineChoice: Snippet } = $props();
   const drivers = createQuery(() => queries.drivers());
   const machines = createQuery(() => queries.machines());
-  /** The guided sign-in names the machine whose terminal the owner must use. */
-  const machineName = $derived(machines.data?.machines.find(item => item.machine_id === machineId)?.name ?? "this machine");
+  const machine = $derived(machines.data?.machines.find(item => item.machine_id === machineId));
+  const machineName = $derived(machine?.name ?? "this machine");
   let snapshots = $state<BackendSnapshot[]>([]);
   /** Keep registry order. Additional cards belong only to the selected machine. */
   const backends = $derived.by(() => {
@@ -151,11 +151,7 @@
   /** The Update button shows whenever Panels can run the update, as before the redesign:
    *  an update that is already current can still repair a broken installation. */
   function offersUpdate(snapshot: BackendSnapshot | undefined): boolean {
-    return isHome && Boolean(snapshot?.installed && snapshot.update_advisory?.update_command);
-  }
-
-  function failureLine(label: string, snapshot: BackendSnapshot | undefined): string {
-    return snapshot?.version ? `The update did not finish. ${label} is still on ${snapshot.version}.` : "The update did not finish.";
+    return Boolean(snapshot?.installed && snapshot.update_advisory?.update_command);
   }
 </script>
 
@@ -163,7 +159,7 @@
   {#snippet actions()}
     {@render machineChoice()}
     <Button variant="secondary" disabled={refreshing || anyUpdating} onclick={() => void refresh()}>
-      {refreshing ? "Checking…" : isHome ? "Check for updates" : "Refresh"}
+      {refreshing ? "Checking…" : "Check for updates"}
     </Button>
   {/snippet}
   {#if refreshError}<p class="backend-refresh-error" role="alert">Could not refresh backend versions. {refreshError}</p>{/if}
@@ -183,15 +179,15 @@
     <SettingsSection first>
       {#each backends as backend (backend.key)}
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}
-        {@const result = results[backend.key]}
-        {@const failed = result?.outcome === "failed" && !updating[backend.key]}
+        {@const result = updating[backend.key] ? undefined : results[backend.key]}
+        {@const failed = result?.outcome === "failed"}
         <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
-          error={failed ? failureLine(backend.label, snapshot) : null}>
+          error={failed ? `${backend.label} update failed on ${machineName}. ${result.detail}` : null}>
           {#snippet control()}
             {@const { signIn: needs, menu } = rowActions(backend)}
             <div class="backend-controls" data-backend={backend.key} aria-busy={!!updating[backend.key]}>
               {#if offersUpdate(snapshot) || updating[backend.key]}
-                <Button disabled={!!updating[backend.key] || refreshing} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label}`}>
+                <Button disabled={!machine?.available || !!updating[backend.key] || refreshing} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
                   {updating[backend.key] ? "Updating…" : "Update"}
                 </Button>
               {/if}
@@ -213,13 +209,10 @@
             {#if snapshot?.refresh_failure && !refreshing}
               <p class="backend-card-failure" role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</p>
             {/if}
-            {#if result && !updating[backend.key]}
-              <div class="backend-after">
-                <p class="backend-result" role={result.outcome === "failed" ? "alert" : "status"}>{result.detail}</p>
-                {#if result.outcome === "failed" && result.output_tail}
-                  <details class="backend-output"><summary>Update output</summary><pre class="backend-codebox">{result.output_tail}</pre></details>
-                {/if}
-              </div>
+            {#if failed && result.output_tail}
+              <details class="backend-after backend-output"><summary>Update output</summary><pre class="backend-codebox">{result.output_tail}</pre></details>
+            {:else if result && !failed}
+              <p class="backend-after backend-result" role="status">{result.detail}</p>
             {/if}
             {#if snapshot && backendNeedsGuidedSignIn(snapshot)}
               <BackendGuidedSignIn label={backend.label} {machineName} command={snapshot.identity?.login_command ?? ""}
@@ -240,7 +233,7 @@
   @media (pointer: coarse) { .backend-menu-slot { width:40px; } }
   .backend-logins { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-card-failure { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
-  .backend-after { display:grid; gap:var(--space-2); padding:0 0 var(--space-4); }
+  .backend-after { padding:0 0 var(--space-4); }
   .backend-result { margin:0; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-output summary { width:max-content; cursor:pointer; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .backend-output summary:hover { color:var(--tone-secondary); }

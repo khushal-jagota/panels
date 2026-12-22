@@ -1,4 +1,6 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { install_bundled } from './bundled.ts';
+import { RecordingBackendProbeEnvironment } from './recording_environment.ts';
+import { rmSync, readFileSync, chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -44,10 +46,60 @@ test('finds fnm, volta, bun and a prefix named in .npmrc', () => {
   expect(custom.install('tools/bin')).toBe(custom.find());
 });
 
-test('PATH wins over the folder scan, and a missing CLI is still missing', () => {
+test('PATH wins over the folder scan and only a verified upgrade replaces a bundled tool', async () => {
   const { home, install, find } = account();
   expect(find()).toBeNull();
   install('.volta/bin');
   const on_path = install('bin');
   expect(backend_executable_path('claude', { HOME: home, PATH: join(home, 'bin') })).toBe(on_path);
+  // Failed upgrades must preserve the active copy. Explicit account installs still win.
+  const bin = 'agent_backends/node_modules/.bin';
+  const original = install(bin);
+  const executable = () =>
+    backend_executable_path('claude', { HOME: home, PATH: join(home, bin) })!;
+  const environment = new RecordingBackendProbeEnvironment();
+  environment.user_local_npm_prefix = () => join(home, '.local');
+  let version = '1.0.0';
+  environment.run = async (args) => {
+    if (args[0] === 'npm') {
+      const prefix = args[args.indexOf('--prefix') + 1]!;
+      mkdirSync(join(prefix, 'bin'), { recursive: true });
+      writeFileSync(join(prefix, 'bin', 'claude'), version, { mode: 0o755 });
+    }
+    return { exit_code: 0, standard_output: version, standard_error: '' };
+  };
+  const publish = () =>
+    install_bundled(
+      environment,
+      'claude',
+      'test-tool',
+      { executable_path: executable(), version: readFileSync(executable(), 'utf8') },
+      { timeout_seconds: 1 },
+    );
+  try {
+    expect(executable()).toBe(original);
+    expect((await publish()).exit_code).toBe(0);
+    const active = executable();
+    expect(active).not.toBe(original);
+    expect((await publish()).exit_code).toBe(0);
+    expect(executable()).toBe(active);
+    const anotherPrefix = 'node/lib/node_modules/@anthropic-ai/claude-code/bin';
+    const external = install(anotherPrefix);
+    expect(backend_executable_path('claude', { HOME: home, PATH: join(home, anotherPrefix) })).toBe(
+      external,
+    );
+    version = 'unreadable';
+    expect((await publish()).exit_code).not.toBe(0);
+    expect(executable()).toBe(active);
+    version = '2.0.0';
+    expect((await publish()).exit_code).toBe(0);
+    expect(readFileSync(executable(), 'utf8')).toBe('2.0.0');
+    expect(backend_executable_path('claude', { HOME: home, PATH: join(home, 'bin') })).toBe(
+      on_path,
+    );
+    expect(readFileSync(active, 'utf8')).toBe('1.0.0');
+    expect(readFileSync(original, 'utf8')).toBe('#!/bin/sh\n');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
