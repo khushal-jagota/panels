@@ -13,6 +13,7 @@ import type {
   ServerMoveReportReply,
 } from '../../../server_move/contracts.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
+import { parse_left_out } from '../../../server_move/logic/run.ts';
 import { is_record } from '../../../core/records.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
 import { failure_detail } from '../failure_detail.ts';
@@ -117,7 +118,8 @@ export function parse_files(value: unknown, complete: boolean): ServerMoveFiles 
       invalid('file list');
     manifest[path] = digest;
   }
-  return { complete, manifest };
+  const left_out = parse_left_out(value.left_out);
+  return { complete, manifest, ...(left_out === undefined ? {} : { left_out }) };
 }
 export function parse_report_reply(value: unknown): ServerMoveReportReply {
   if (!is_record(value) || typeof value.commit !== 'boolean') invalid('report answer');

@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
 import type { CategoryChartRange, ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
 import type { LineChartDatum } from './line-chart-integrated';
-import { chartHeadline, chartTone, formatReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
+import { chartHeadline, chartTone, formatReading, formatWrittenReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
 import { ChartInspectionContent } from './chart-inspection-content';
@@ -52,6 +52,12 @@ Chart.register({
   afterDatasetDraw(chart, args) { if (chart.options.scales?.x && 'stacked' in chart.options.scales.x && chart.options.scales.x.stacked && args.meta.type === 'bar') chart.ctx.restore(); },
 });
 
+function subscribeTheme(changed: () => void) {
+  const observer = new MutationObserver(changed);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+}
+
 export function Bars({ block, data, series, compact, activeKey, onActive, projection, range = 'all', dateAxis, showLegend = false, loading = false }: {
   showLegend?: boolean; loading?: boolean; block: ChartBlock; data: LineChartDatum[]; series: ChartSeries[]; compact: boolean; dateAxis: boolean; activeKey: string | null; onActive: (d: LineChartDatum | null) => void; projection?: ChartProjection; range?: string;
 }) {
@@ -71,6 +77,9 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     c.update('none');
   }
   const reduce = useReducedMotion();
+  // The canvas holds resolved colors, so a theme change must draw it again.
+  const theme = useSyncExternalStore(subscribeTheme, () => document.documentElement.dataset.theme, () => undefined);
+  const format = showLegend ? formatWrittenReading : formatReading;
   const readingless = loading || chartReadings(data).length === 0;
   const plotted = series.length ? series : [{ name: block.title ?? 'Current', points: [] }];
   const latest = data.at(-1)?.values;
@@ -159,7 +168,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
     }
     if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current?.chartArea?.left ?? 0)));
-  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless]);
+  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless, theme]);
 
   useEffect(repaint, [index]);
 
@@ -183,7 +192,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     <div className="bar-plot" style={{ height: block.plot_height ?? (showLegend ? 156 : compact ? 146 : 242) }}>
       <canvas ref={ref} role="slider" tabIndex={data.length ? 0 : -1} aria-label={`${block.title ?? 'Chart'}, explore observations`}
         aria-valuemin={1} aria-valuemax={Math.max(1, data.length)} aria-valuenow={Math.max(1, (index ?? data.length - 1) + 1)}
-        aria-valuetext={`${readingLabel}: ${reading === undefined ? 'No reading' : formatReading(block, reading)}`}
+        aria-valuetext={`${readingLabel}: ${reading === undefined ? 'No reading' : format(block, reading)}`}
         onPointerEnter={event => { pointerOrigin.current = event.pointerType; }}
         onPointerMove={event => { pointerOrigin.current = event.pointerType; }}
         onPointerDown={event => { pointerOrigin.current = event.pointerType; }}
@@ -199,7 +208,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       {readingless && !loading && <p className="chart-plot-message">No data yet</p>}
       {selected && index !== null && <BarInspection label={selected.label} share={(index + 0.5) / data.length} area={chart.current?.chartArea}
         rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.key === 'actual' ? projectBars.get(selected.key) ?? entry.color : entry.color,
-          value: formatReading(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
+          value: format(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
     </div>
   </>;
 }

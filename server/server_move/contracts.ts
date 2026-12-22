@@ -67,9 +67,16 @@ export interface ServerMoveInstruction {
   readonly trusted_ingress: ServerMoveIngress | null;
 }
 
+/** Links and special files below `files/` stay on the old machine. */
+export interface ServerMoveLeftOut {
+  readonly count: number;
+  /** The first ones. */
+  readonly names: readonly string[];
+}
 export interface ServerMoveFiles {
   readonly complete: boolean;
   readonly manifest: ChecksumManifest;
+  readonly left_out?: ServerMoveLeftOut;
 }
 
 export type ServerMoveReport =
@@ -104,8 +111,9 @@ export interface ServerMoveProbeAnswer {
   readonly answered: true;
 }
 /**
- * `POST /api/executor/server-move/held/commit` with `{ move_id, old_command }`. `old_command` is the
- * path of a `panels` command that goes on to open the old server, or null.
+ * `POST /api/executor/server-move/held/commit` with `{ move_id, old_command, left_out }`. `old_command`
+ * is the path of a `panels` command that goes on to open the old server, or null. `left_out` is
+ * absent when the move left nothing out.
  */
 export interface ServerMoveCommitReply {
   readonly server_id: string;

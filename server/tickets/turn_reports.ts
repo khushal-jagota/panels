@@ -9,6 +9,9 @@
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
  * The opener's own turn, the live turn that takes it as a steer, and any later turn follow it.
  *
+ * A completed turn proves that the agent read the opener that a turn took. If a Stop left no such
+ * proof, the step opens again after that turn.
+ *
  * A compaction of the working context during the attempt's turn is `conversation_compacted`.
  *
  * A turn that failed because its tool dropped the model leaves the attempt waiting when the same
@@ -26,7 +29,7 @@ import type { TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleFact, LifecycleTransition } from '../conversation/record/lifecycle.ts';
 import { model_notice_is_held } from '../conversation/record/data/model_notice.ts';
 import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
-import { is_paired_stage } from './data/step_attempts.ts';
+import { has_unread_notes, is_paired_stage } from './data/step_attempts.ts';
 import { apply } from './core/apply.ts';
 import { record_resume_attempt } from '../conversation/deploy_interruptions/resume_attempt.ts';
 
@@ -136,6 +139,7 @@ export function report_ticket_turns(
       return;
     }
     case 'completed':
+      if (has_unread_notes(tx, attempt_id)) apply(tx, 'notes_after_turn', attempt_id, now);
       if (follows) apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       return;
     case 'failed':

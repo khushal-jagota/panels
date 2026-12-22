@@ -12,8 +12,8 @@ import type {
 import { settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
-import { current_send_back } from './data/step_attempts.ts';
-import { filed_texts_for_agents } from './data/filed_texts.ts';
+import { current_decision } from './data/step_attempts.ts';
+import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
@@ -142,14 +142,40 @@ export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number)
     parts.push('This Ticket has no project, so its Worker gets no code.');
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
+/** Who decided last, and the note. Panels decides alone below the ceiling, which leaves no note. */
+function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
+  const decision = current_decision(sql, ticket);
+  if (decision !== null) return { ...decision };
+  const { stages } = ticket.workflow;
+  const before = stages[stages.findIndex((stage) => stage.id === ticket.stage) - 1];
+  const field = before?.gating_field ?? null;
+  const approval = field === null ? undefined : ticket.field_approvals[field];
+  if (field === null || approval === undefined || approval.method === 'unknown') return null;
+  return {
+    decision: approval.method === 'auto_accept' ? 'accepted_automatically' : 'approve',
+    field,
+    field_label: ticket.workflow.fields.find(({ id }) => id === field)?.label ?? field,
+    proposal_id: null,
+    actor: approval.principal,
+    actor_label: approval.display_label,
+    message: null,
+    attachment_count: 0,
+    delivery: null,
+  };
+}
 export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
   const broken = broken_ticket(sql, id);
   if (broken) return broken;
   const ticket = data.read_ticket(sql, id),
-    summary = blocker_summary(sql, id);
+    summary = blocker_summary(sql, id),
+    detail = ticket_json(ticket, now),
+    pending = ticket.pending_proposal;
+  // The iPhone app draws the card. An agent reads the filed text.
+  const card = pending && reader.kind === 'owner' && filed_card(sql, ticket, pending.field)?.card;
   const result = {
-    ...ticket_json(ticket, now),
-    send_back: current_send_back(sql, ticket),
+    ...detail,
+    ...(card && { pending_proposal: { ...(detail.pending_proposal as Json), card } }),
+    decision: last_decision(sql, ticket),
     ...filed_texts_for_agents(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
