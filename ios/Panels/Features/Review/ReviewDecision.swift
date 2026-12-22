@@ -146,16 +146,16 @@ struct ReviewFailedRead: Equatable {
 
 @MainActor @Observable final class ReviewDecision {
     let scopeChange = DecisionScopeChange()
-    /// The Ticket's view stamp that the last good read belongs to; a read-ahead taken before a
-    /// later change is not current when its card is shown.
-    private(set) var loadedStamp: String?
-    /// The view gets a Ticket's record only after its card asks for it, so its first stamp can
-    /// come after the read. It then belongs to that read. Each later stamp is a change.
-    func accept(stamp: String?) {
-        if ticketIsCurrent, loadedStamp == nil { loadedStamp = stamp }
+    /// The plan on the card is the one that the server has, as far as the shared copy shows.
+    func planIsCurrent(_ resources: ResourceOwner) -> Bool {
+        guard ticketIsCurrent, let ticket else { return false }
+        let copy = resources.handle(TicketResources.detail(ticket.id))
+        guard !copy.isStale, let shared = copy.value?.detail else { return false }
+        return shared.stageReviewers == ticket.stageReviewers && shared.pendingProposal == ticket.pendingProposal
     }
-    /// The plan on the phone is the one that the server has, as far as the view shows.
-    func planIsCurrent(stamp: String?) -> Bool { ticketIsCurrent && loadedStamp == stamp }
+    /// The navigation says so before the shared copy asks for its version.
+    func ticketChanged() { ticketIsCurrent = false; ticketChanges += 1 }
+    @ObservationIgnored private var ticketChanges = 0
     var ticket: TicketDetail?
     var manifest: ReviewWorkerManifest?
     var revisionDraft = "" { didSet { persistDraft(revisionDraft, old: oldValue, suffix: ":guidance") } }
@@ -232,7 +232,7 @@ struct ReviewFailedRead: Equatable {
 
     var proposal: TicketProposal? { ticket?.pendingProposal }
     /// The card can start with this copy. A copy from an older home is read again: that home can
-    /// be updated by now, and its Ticket keeps the same stamp.
+    /// be updated by now.
     var isReadAhead: Bool { proposal != nil && ticket?.reviewerOff == nil }
     var canReturn: Bool { proposal?.field != "brief" && ticket?.canSendBack == true }
     var nextStage: String? { manifest?.advance[ticket?.stage ?? ""] }
@@ -279,14 +279,14 @@ struct ReviewFailedRead: Equatable {
 
     /// The card keeps its own Ticket after a read, so a change of the shared copy moves nothing
     /// under the reader.
-    func load(item: ReviewItem, api: APIClient, resources: ResourceOwner, reading: Reading = .check, discardDraft: Bool = false,
-              stamp: () -> String? = { nil }) async {
+    func load(item: ReviewItem, api: APIClient, resources: ResourceOwner, reading: Reading = .check, discardDraft: Bool = false) async {
         while loading {
             do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
         }
         guard !busy, !resolved, !Task.isCancelled else { return }
         loading = true
         defer { loading = false }
+        let changesBefore = ticketChanges
         let copy = resources.handle(TicketResources.detail(item.ticketId))
         copy.acquire(); defer { copy.release() }
         if ticket == nil, !readsDirectly {
@@ -297,9 +297,10 @@ struct ReviewFailedRead: Equatable {
                 restoreDrafts(api: api, ticket: saved, proposal: proposal)
             }
         }
-        ticketIsCurrent = false; failedRead = nil
+        // One tap stays on while a card that was read early opens.
+        if reading != .check { ticketIsCurrent = false }
+        failedRead = nil
         var contact = api.serverConnection?.contact
-        let before = stamp()
         do {
             var answer = readsDirectly ? nil : try await sharedTicket(item, copy, reading)
             guard !Task.isCancelled else { return }
@@ -328,8 +329,9 @@ struct ReviewFailedRead: Equatable {
                 throw APIError(status: 0, message: "This proposal field is unavailable for its Worker type.")
             }
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
-            ticket = fetched; manifest = lifecycle; changed = false; ticketIsCurrent = true
-            loadedStamp = before ?? stamp()
+            ticket = fetched; manifest = lifecycle; changed = false
+            // A change that the navigation named during this read can be newer than the answer.
+            ticketIsCurrent = changesBefore == ticketChanges
             let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: LocalStore.server(api.baseURL), ticketID: fetched.id)) ?? []
             let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
             error = terminal.flatMap { ReturnedDecision($0).homeTooOld ? nil : $0.note }
@@ -338,6 +340,7 @@ struct ReviewFailedRead: Equatable {
             // has, and its decision is saved and sent when the server answers. A card with
             // no proposal says why once the server answers something else.
             guard !Task.isCancelled else { return }
+            ticketIsCurrent = false
             let failure = ServerReadFailure(error)
             guard failure.cannotReach else { self.error = failure.message; return }
             failedRead = ReviewFailedRead(error, contact: contact)

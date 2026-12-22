@@ -264,30 +264,37 @@ import UniformTypeIdentifiers
         XCTAssertNotNil(try XCTUnwrap(decision.manifest).approvalOff(older))
     }
 
-    /// The view gives a Ticket's record only after its card asks, so the stamp comes after the read.
-    func testAFirstStampAfterTheReadKeepsOneTapAndALaterOneDoesNot() async throws {
-        let (_, api, item) = try await setupDecision()
-        let decision = ReviewDecision()
-        await decision.load(item: item, api: api, resources: resources, stamp: { nil })
-        XCTAssertTrue(decision.planIsCurrent(stamp: nil))
-        decision.accept(stamp: "first")
-        XCTAssertTrue(decision.planIsCurrent(stamp: "first"))
-        decision.accept(stamp: "second")
-        XCTAssertFalse(decision.planIsCurrent(stamp: "second"), "The Ticket changed after the read")
+    /// Risk: one tap approves with a plan that changed after the read, or a card that was read
+    /// early loses its one tap, or reads its Ticket again, when it opens.
+    func testOneTapFollowsTheSharedCopyAndAnOpeningCardReadsNothing() async throws {
+        let (decision, api, item) = try await setupDecision()
+        XCTAssertTrue(decision.planIsCurrent(resources))
+        let bodies = ReviewStub.state.sharedTicketReads, reads = ReviewStub.state.scopeTicketReads.count
+        await decision.load(item: item, api: api, resources: resources)
+        XCTAssertTrue(decision.planIsCurrent(resources))
+        XCTAssertEqual(ReviewStub.state.sharedTicketReads, bodies, "The version did not move, so only the version was asked")
+        XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, reads)
 
-        // The stamp comes while the read runs.
-        var stamps: [String?] = [nil, "second"]
-        await decision.load(item: item, api: api, resources: resources, stamp: { stamps.removeFirst() })
-        XCTAssertTrue(decision.planIsCurrent(stamp: "second"))
-        // The Ticket changes while the read runs: the read belongs to the older stamp.
-        await decision.load(item: item, api: api, resources: resources, stamp: { "second" })
-        XCTAssertFalse(decision.planIsCurrent(stamp: "third"))
+        // The Ticket page or the version check brings the new plan while this card is open.
+        let copy = resources.handle(TicketResources.detail(item.ticketId))
+        let owner = ["kind": "owner", "id": "owner"], stage = try XCTUnwrap(decision.ticket?.stage)
+        ReviewStub.state.change(["stage_reviewers": [stage: owner, "needs_implementation": owner]])
+        copy.acquire(); defer { copy.release() }
+        await copy.revalidate()
+        XCTAssertFalse(decision.planIsCurrent(resources), "The card still shows the plan from before the change")
+        await decision.load(item: item, api: api, resources: resources)
+        XCTAssertTrue(decision.planIsCurrent(resources))
 
-        let failed = ReviewDecision()
+        // The navigation reports a change before the shared copy asks for its version.
+        decision.ticketChanged()
+        XCTAssertFalse(decision.planIsCurrent(resources))
+        await decision.load(item: item, api: api, resources: resources)
+        XCTAssertTrue(decision.planIsCurrent(resources))
+
         ReviewStub.state.failNextTicketRead()
-        await failed.load(item: item, api: api, resources: resources, stamp: { nil })
-        failed.accept(stamp: "first")
-        XCTAssertFalse(failed.planIsCurrent(stamp: "first"), "A copy from this phone stays unproven")
+        await decision.load(item: item, api: api, resources: resources)
+        XCTAssertFalse(decision.planIsCurrent(resources), "A copy from this phone stays unproven")
+        XCTAssertTrue(decision.ready)
     }
 
     func testReadOnlyApprovalIgnoresLegacyEditsAndCarriesExactProposalIDAndNextGate() async throws {
@@ -1577,6 +1584,8 @@ private final class ReviewStubState: @unchecked Sendable {
     /// The shared read answers with this older Ticket and its version until it is nil.
     private var oldSharedTicket: (data: Data, version: Int)?
     func keepSharedTicket() { lock.withLock { oldSharedTicket = (ticket, version) } }
+    private var sharedTicketReadCount = 0
+    var sharedTicketReads: Int { lock.withLock { sharedTicketReadCount } }
     /// The version checks get no answer until the test ends.
     var holdsVersionChecks: Bool {
         get { lock.withLock { holding } }
@@ -1630,7 +1639,10 @@ private final class ReviewStubState: @unchecked Sendable {
             return (200, json(["epoch": "home", "resources": keys.map { ["key": $0, "revision": sharedBody($0).revision] }]))
         case "/api/resource-body":
             let key = query.first { $0.name == "key" }!.value!, body = sharedBody(key)
-            if key.hasSuffix("/workspace"), let code = takeTicketReadFailure() { return (code.rawValue, Data()) }
+            if key.hasSuffix("/workspace") {
+                sharedTicketReadCount += 1
+                if let code = takeTicketReadFailure() { return (code.rawValue, Data()) }
+            }
             return (200, json(["epoch": "home", "key": key, "revision": body.revision,
                                "body": try! JSONSerialization.jsonObject(with: body.data)] as [String: Any]))
         default: return nil

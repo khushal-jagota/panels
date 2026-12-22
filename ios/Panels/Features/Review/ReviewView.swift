@@ -227,7 +227,7 @@ struct ReviewView: View {
                 let decision = session.decisions.decision(for: item)
                 // The shown card reads itself again on each connection.
                 if decision.proposal == nil || (!decision.isReadAhead && item.id != session.shown?.id) {
-                    loads.append { await decision.load(item: item, api: api, resources: resources, stamp: { store.ticketStamp(item.ticketId) }) }
+                    loads.append { await decision.load(item: item, api: api, resources: resources) }
                 }
             }
         }
