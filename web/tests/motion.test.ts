@@ -39,14 +39,15 @@ describe("the motion module", () => {
   // target must not start the curve again, or the move stutters.
   it("turns a move around from its place without passing its target, and keeps a move whose target repeats", () => {
     let time = 0;
-    let plays: { frames: Keyframe[]; duration: number }[] = [];
+    let plays: { frames: Keyframe[]; duration: number; animation: { startTime?: number } }[] = [];
     vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
     let nextFrame = () => {};
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { nextFrame = callback; });
     const element = () => ({ animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => {
-      plays.push({ frames, duration: Number(options.duration) });
-      return { finished: new Promise(() => undefined), cancel() {} };
+      const animation: { startTime?: number } & object = { finished: new Promise(() => undefined), cancel() {} };
+      plays.push({ frames, duration: Number(options.duration), animation });
+      return animation;
     } } as unknown as Element);
     const y = (frame: Keyframe) => Number(/translate\([^,]+, ([-\d.e]+)px\)/.exec(String(frame.transform))![1]);
 
@@ -66,20 +67,21 @@ describe("the motion module", () => {
     expect(back[0]).toBeCloseTo(at(200), 3);
     expect(back[0]).toBeGreaterThan(at(100));
     expect(plays.at(-1)!.duration).toBeCloseTo(250, 6);
-    // The page draws a height itself, so a height stands still in those 100 ms and then goes on.
-    const height = (frame: Keyframe) => parseFloat(String(frame.height));
+    expect(back.at(-1)).toBe(0);
+    for (let k = 1; k < back.length; k += 1) expect(back[k]).toBeLessThanOrEqual(back[k - 1]);
+
+    // The page draws a height itself, so a height stands still in that time. The time is taken off
+    // its clock, also when the first frame after the work still carries an old time.
     time = 0;
     const drawn = element();
     move(drawn, { height: 100 }, "move", { from: { height: 0 } });
     time = 100;
     move(drawn, { height: 0 }, "move");
-    const stood = height(plays.at(-1)!.frames[0]);
+    time = 110;
+    nextFrame();
     time = 200;
     nextFrame();
-    expect(height(plays.at(-1)!.frames[0])).toBeGreaterThan(stood * 0.8);
-    expect(height(plays.at(-1)!.frames[0])).toBeLessThan(stood);
-    expect(back.at(-1)).toBe(0);
-    for (let k = 1; k < back.length; k += 1) expect(back[k]).toBeLessThanOrEqual(back[k - 1]);
+    expect(time - plays.at(-1)!.animation.startTime!).toBeCloseTo(10 + 1000 / 60, 6);
 
     time = 0;
     plays = [];

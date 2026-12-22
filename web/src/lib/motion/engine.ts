@@ -29,11 +29,10 @@ export type MoveOptions = {
 };
 
 /** One moving value: from `from` at `start` (after `delay`) to `target` over `duration` ms.
- *  `turned` is set when it changed target halfway, until the next frame settles its start.
- *  `before` is the curve that the browser still draws until then. */
+ *  `before` is set when it turned halfway: the curve it still follows until the turn is drawn. */
 type Channel = {
   from: number; target: number; start: number; delay: number; duration: number; end: number; hold: boolean;
-  turned: boolean; before: ((at: number) => number) | null;
+  before: ((at: number) => number) | null;
 };
 /** `movingSince` is when the element began to move from rest, until it rests again. */
 type Track = { channels: Map<Property, Channel>; animation: Animation | null; waiting: (() => void)[]; movingSince: number | null };
@@ -70,20 +69,34 @@ function sample(channel: Channel, at: number): number {
   return channel.from + (channel.target - channel.from) * ease(t);
 }
 
-/** Settle the start of each value that turned halfway in an earlier frame.
- *
- *  The browser goes on with position, scale and opacity while the page works, so such a value
- *  starts from where its old curve has brought it. The page itself draws height, width and margin,
- *  and they stand still while it works, so such a value only skips the time of the work. */
+/** Start the own curve of each value that turned in an earlier frame, from where it is now. */
 function settleTurns(current: Track, at: number): void {
   for (const channel of current.channels.values()) {
-    if (!channel.turned || channel.start >= at) continue;
-    if (channel.before) channel.from = channel.before(at);
-    channel.start = channel.before ? at : Math.max(channel.start, at - PAGE_FRAME_MS);
-    channel.end = channel.start + channel.delay + (channel.from === channel.target ? 0 : channel.duration);
+    if (!channel.before || channel.start >= at) continue;
+    channel.from = channel.before(at);
     channel.before = null;
-    channel.turned = false;
+    channel.start = at;
+    channel.end = at + channel.delay + (channel.from === channel.target ? 0 : channel.duration);
   }
+}
+
+/** The page draws height, width and margin itself, so they stand still while it works. Take that
+ *  time off the clock of a move that turned: it goes on from the last place the page drew. The first
+ *  frame after the work can still carry an old time, so two frames are looked at. */
+function skipWork(current: Track, animation: Animation, drawnAt: number, frames = 2): void {
+  requestAnimationFrame(() => {
+    if (current.animation !== animation) return;
+    const at = now();
+    const work = at - drawnAt - PAGE_FRAME_MS;
+    if (work > 0) {
+      animation.startTime = Number(animation.startTime) + work;
+      for (const channel of current.channels.values()) {
+        channel.start += work;
+        channel.end += work;
+      }
+    }
+    if (frames > 1) skipWork(current, animation, at, frames - 1);
+  });
 }
 
 function keyframe(values: Map<Property, number>): Keyframe {
@@ -137,19 +150,17 @@ function play(node: Element, pseudoElement: string, current: Track, fromNextDraw
       channel.end += shift;
     }
   }, () => {});
-  const turned = [...current.channels.values()].filter((channel) => channel.turned);
-  if (turned.length) {
-    const byBrowser = turned.some((channel) => channel.before);
-    const settle = () => {
+  if ([...current.channels.values()].some((channel) => channel.before)) {
+    // The next frame can be the slow one, which draws all that changed in the page. The browser
+    // moves on through it, so the turn settles one frame later, when that frame is on screen.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
       if (current.animation !== animation) return;
       settleTurns(current, now());
-      play(node, pseudoElement, current, byBrowser);
-    };
-    // The next frame can be the slow one, which draws all that changed in the page. The browser
-    // moves on through it, so its values settle one frame later, when that frame is on screen.
-    requestAnimationFrame(byBrowser ? () => requestAnimationFrame(settle) : settle);
+      play(node, pseudoElement, current, true);
+    }));
     return duration + TURN_MS;
   }
+  if (continuing && [...current.channels.keys()].some((key) => !(key in REST))) skipWork(current, animation, start);
   animation.finished.then(() => {
     if (current.animation !== animation) return;
     rest(node, pseudoElement, current);
@@ -207,7 +218,7 @@ export function move(node: Element, to: MotionValues, timingName: TimingName, op
     // A FLIP passes an offset from the new layout, so the curve on screen shifts by the difference.
     const shift = existing ? value - sample(existing, at) : 0;
     const before = turned && drawnByBrowser ? (later: number) => (existing ? sample(existing, later) + shift : value) : null;
-    current.channels.set(key, { from: value, target, start: at, delay, duration, end: at + delay + time, hold: options.hold ?? false, turned, before });
+    current.channels.set(key, { from: value, target, start: at, delay, duration, end: at + delay + time, hold: options.hold ?? false, before });
   }
   const finished = new Promise<void>((resolve) => current.waiting.push(resolve));
   if (reduced()) {

@@ -154,12 +154,14 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
         titleTop: title?.top ?? 0, titleLeft: title?.left ?? 0,
       };
     };
-    const card = document.querySelector('[data-deck-item]')!;
-    window.readAtMoveEnd(card, () => frames.push({ leaving: read(card), arriving: null }));
-    const tick = () => {
+    const look = () => {
       const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
       const arriving = document.querySelector('[data-deck-item]:not([data-deck-leaving])');
       frames.push({ leaving: leaving ? read(leaving) : null, arriving: arriving ? read(arriving) : null });
+    };
+    window.readAtMoveEnd(document.querySelector('[data-deck-item]')!, look);
+    const tick = () => {
+      look();
       if (!state.__deckStop) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
