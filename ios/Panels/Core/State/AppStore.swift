@@ -194,6 +194,14 @@ import SwiftUI
         configuredBaseURL.map { AppStore(baseURL: $0, session: session) }
     }
 
+    /// A background reply can finish a check while the scene is suspended.
+    func adoptSavedMove() {
+        guard let saved = SettingsServerAddress.selection(), let proof = saved.location,
+              saved.address != baseURL, SettingsServerAddress.latest(baseURL) == proof.address else { return }
+        homeChanges += 1
+        configure(baseURL: proof.address)
+    }
+
     struct MoveQuestion {
         let original: SavedHome
         let announcement: HomeLocation.Answer

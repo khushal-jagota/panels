@@ -9,6 +9,7 @@ import UserNotifications
     static let shared = NotificationController()
     var authorization: UNAuthorizationStatus = .notDetermined
     var pendingOpen: NotificationOpen?
+    private(set) var verifiedMove: URL?
     var routingError: String?
     var registrationMessage = "Server delivery is not connected yet."
     var requestingPermission = false
@@ -346,26 +347,38 @@ import UserNotifications
             await reportUnsentReply("Connect to your Regular Staff home before you reply.", notificationID: notificationID)
             return
         }
+        let session = client?.session ?? .shared
+        let saved = SettingsServerAddress.selection()
         var address = selected
-        // A push is never evidence of a move. Start from the selection on disk, even without a scene.
-        if let saved = SettingsServerAddress.selection(), saved.address == selected, saved.location != nil,
-           NotificationRouting.origin(selected.absoluteString) != reply.serverURL {
+        let currentReply = NotificationRouting.origin(SettingsServerAddress.latest(reply.serverURL).absoluteString)
+            == NotificationRouting.origin(selected.absoluteString)
+        // A reply from a newly moved server can arrive before the foreground sees the move.
+        // Start at the saved address. The notification cannot direct a request.
+        if !currentReply, let saved, saved.address == selected, saved.location != nil {
             do {
-                address = try await SettingsServerAddress.resolve(saved, session: HomeLocation.probeSession(client?.session ?? .shared))
+                address = try await SettingsServerAddress.resolve(saved, session: HomeLocation.probeSession(session))
+                if address != selected { verifiedMove = address }
             } catch {
                 await reportUnsentReply(NotificationReplies.ReplyError.anotherServer.localizedDescription, notificationID: notificationID)
                 return
             }
         }
-        let api = client.flatMap { LocalStore.origin($0.baseURL) == LocalStore.origin(address) ? $0 : nil }
-            ?? APIClient(baseURL: address, session: client?.session ?? .shared)
         do {
-            try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID, api: api)
+            try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID,
+                                                     api: APIClient(baseURL: address, session: session))
         } catch {
             await reportUnsentReply("Reply was not sent: \(error.localizedDescription)", notificationID: notificationID)
             return
         }
+        // Save a reply from the selected home before any network wait. The outbox survives a timeout.
+        if currentReply, let saved, saved.address == selected, saved.location != nil {
+            do {
+                address = try await SettingsServerAddress.resolve(saved, session: HomeLocation.probeSession(session))
+                if address != selected { verifiedMove = address }
+            } catch { return }
+        }
         guard !NativeBuildGate.requiresUpdate(address) else { return }
+        let api = client.flatMap { $0.baseURL == address ? $0 : nil } ?? APIClient(baseURL: address, session: session)
         // Persist first. iOS grants a short action-handling window, not a
         // repeating background worker. The foreground drainer resumes leftovers.
         await withTaskGroup(of: Void.self) { group in

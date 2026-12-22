@@ -15,7 +15,10 @@ enum NotificationReplies {
     }
 
     static func work(reply: NotificationReply, text: String, notificationID: String, selectedServer: URL, now: Date = .now) throws -> PendingWork {
-        guard NotificationRouting.origin(selectedServer.absoluteString) == reply.serverURL else { throw ReplyError.anotherServer }
+        // The old origin stays in the deduplication key even when delivery uses a newer address.
+        let verified = SettingsServerAddress.latest(reply.serverURL)
+        guard let selected = NotificationRouting.origin(selectedServer.absoluteString),
+              NotificationRouting.origin(verified.absoluteString) == selected else { throw ReplyError.anotherServer }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !notificationID.isEmpty else { throw ReplyError.invalidReply }
         let owner: String

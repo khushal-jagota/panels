@@ -337,6 +337,44 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(HomesStub.requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/api/server-link" })
     }
 
+    @MainActor func testOldNotificationKeepsItsReplyIDAndMovesTheOpenApp() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let old = URL(string: "https://old-notification.invalid")!
+        let new = URL(string: "https://new-notification.invalid")!
+        let session = HomesStub.session()
+        HomesStub.reset()
+        defer {
+            HomesStub.reset()
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        try SettingsServerAddress.select(saved)
+        let app = AppStore(baseURL: old, session: session)
+        let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("reply.store")))
+        let controller = NotificationController(registrationEnabled: false, replyOutbox: outbox,
+            notificationAuthorization: { .denied }, postLocalNotification: { _ in XCTFail("The same home must accept the reply") })
+        await controller.refresh(using: app.client)
+        let reply = NotificationReply(serverURL: old, conversationID: "c_original", messageID: "source:7", owner: .chief)
+        let id = try NotificationReplies.work(reply: reply, text: "Fictional reply", notificationID: "push", selectedServer: old).id
+        HomesStub.answer { request in
+            if request.url?.host == "old-notification.invalid" {
+                return .location(503, #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://new-notification.invalid"}"#, nil)
+            }
+            let active = #"{"state":"active","server_id":"fern","move_number":1}"#
+            if request.url?.path == "/api/server-link" { return .json(active) }
+            return .location(200, #"{"conversation_id":"c_original","fate":"accepted","message_id":"m"}"#, Data(active.utf8).base64EncodedString())
+        }
+        await controller.receivedReply(reply, text: "Fictional reply", notificationID: "push")
+        XCTAssertEqual(controller.verifiedMove, new)
+        app.adoptSavedMove()
+        XCTAssertEqual(app.baseURL, new)
+        await controller.receivedReply(reply, text: "Fictional reply", notificationID: "push")
+        XCTAssertEqual(HomesStub.requests.filter { $0.httpMethod == "POST" }.map { $0.url?.host }, [new.host])
+        XCTAssertEqual(outbox.work(LocalStore.server(new), id: id)?.state, .sent)
+    }
+
     @MainActor func testTheSameHomeAtANewAddressKeepsItsNotifications() async throws {
         HomesStub.reset()
         let session = HomesStub.session()

@@ -96,6 +96,8 @@ struct AppShell: View {
         .environment(reviewSession)
         .environment(rowActions)
         .resourceDemand(store.healthResources)
+        .onChange(of: notifications.verifiedMove, initial: true) { _, _ in store.adoptSavedMove() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { store.adoptSavedMove() } }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await notifications.refresh(using: store.client) }
