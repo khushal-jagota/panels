@@ -10,6 +10,7 @@ import {
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
 import { linux_executor_path } from '../../../environments/linux_executor/logic/paths.ts';
+import { HOME_MACHINE_ENTRYPOINT } from '../../../installation/configuration.ts';
 import { RELEASE_AGENTS } from '../../../environments/release/agents.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -35,12 +36,14 @@ async function keep(previous_environment: Readonly<NodeJS.ProcessEnv>): Promise<
   }
 }
 
-/** The runtime of a machine that never updated is the one that its supervisor started from. */
-async function supervisor_runtime(): Promise<string> {
-  const command = (await readFile(`/proc/${process.ppid}/cmdline`, 'utf8')).split('\0');
-  const entry = command.find((word) => word.endsWith('/' + LINUX_EXECUTOR_ENTRYPOINT));
-  if (entry === undefined) throw new Error('Cannot find the runtime that this update replaces.');
-  return entry.slice(0, -LINUX_EXECUTOR_ENTRYPOINT.length - 1);
+/** The runtime that a machine's service starts, from the command of its supervisor. */
+export function runtime_of_command(command: readonly string[]): string {
+  // A joined machine and a home's own machine start from different files.
+  for (const entrypoint of [LINUX_EXECUTOR_ENTRYPOINT, HOME_MACHINE_ENTRYPOINT]) {
+    const entry = command.find((word) => word.endsWith('/' + entrypoint));
+    if (entry !== undefined) return entry.slice(0, -entrypoint.length - 1);
+  }
+  throw new Error('Cannot find the runtime that this update replaces.');
 }
 
 /** Runs in the new runtime while the previous one can still continue. */
@@ -57,7 +60,10 @@ export async function keep_agents_of_previous_runtime(
       throw error;
     },
   );
-  const runtime = selection?.runtime_path ?? (await supervisor_runtime());
+  // A machine that never updated runs what its supervisor started from.
+  const runtime =
+    selection?.runtime_path ??
+    runtime_of_command((await readFile(`/proc/${process.ppid}/cmdline`, 'utf8')).split('\0'));
   await keep({
     ...environment,
     PLAN_APP_ROOT: runtime,

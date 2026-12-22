@@ -129,7 +129,7 @@ The installer prints the local address. Do these steps in this order. Each step 
 
 ### 1. Install an agent and sign in
 
-A release holds no agent. Open Settings → Backends, choose an agent and press Install. Then press Sign in. Both work on this machine, in the account that runs the home. The server never holds a provider login.
+A release holds no agent. A new home opens at "Choose your agents". Later, open Settings → Backends. In both places, Sign in also installs the agent. For a few agents, the page shows a command to run instead. The agent and its sign-in belong to this machine, in the account that runs the home. The server never holds a provider login.
 
 A copy that you installed yourself, and its sign-in, are used as they are. The page shows the version and the sign-in of each agent.
 

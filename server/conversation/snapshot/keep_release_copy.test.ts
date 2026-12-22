@@ -3,6 +3,9 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
+import { runtime_of_command } from '../../executor/machine/runtime/keep_previous_agents.ts';
+import { first_machine_arguments } from '../../installation/machine.ts';
+import { LINUX_EXECUTOR_ENTRYPOINT } from '../../environments/linux_executor/configuration.ts';
 import { linux_executor_path } from '../../environments/linux_executor/logic/paths.ts';
 import { backend_executable_path } from './environment.ts';
 import { keep_release_agents } from './keep_release_copy.ts';
@@ -143,4 +146,14 @@ test('an agent that cannot be kept stops the update, unless it did not start bef
   await dead.keep();
   expect(warned.mock.calls.flat().join()).toContain('does not start, so it is not kept');
   expect(dead.copies()).toEqual([]);
+});
+
+test('the release that an update replaces is found for a joined machine and for the machine of a home', () => {
+  const home = { root: '/home/me/panels', revision: 'a'.repeat(40) };
+  expect(runtime_of_command(first_machine_arguments(home as never, {} as never).slice(4))).toBe(
+    '/home/me/panels/machine/runtime',
+  );
+  expect(runtime_of_command(['/bin/node', `/r/old/${LINUX_EXECUTOR_ENTRYPOINT}`, 'executor'])).toBe(
+    '/r/old',
+  );
 });
