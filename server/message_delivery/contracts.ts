@@ -15,8 +15,11 @@ export interface OwnerSendOutcome {
   readonly refusal_reason: string | null;
   readonly refusal_code: RefusalCode | null;
   readonly reason: string | null;
-  /** Home removed the conversation that a first message made. No row there shows this message. */
-  readonly conversation_removed: boolean;
+  /**
+   * Home removed the conversation that a first message made. No row there shows this refused
+   * message. Null while home can still remove it.
+   */
+  readonly conversation_removed: boolean | null;
 }
 /**
  * Why home refused an owner message before it took custody. Each comes with its sentence in

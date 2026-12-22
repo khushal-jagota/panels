@@ -66,12 +66,7 @@ export function owner_send_outcome(
   if (row === null) return null;
   const answer = answer_of(row);
   const { conversation_id } = row;
-  // The first message was refused, and home did not yet decide if its conversation stays.
-  const undecided =
-    (row.state === 'refused' || row.state === 'discarded') &&
-    first_message_is_open(conversation_id);
-  const pending = row.state === 'waiting' || row.state === 'sending' || undecided;
-  const state = pending ? 'pending' : row.state;
+  const state = row.state === 'waiting' || row.state === 'sending' ? 'pending' : row.state;
   const text = (value: unknown) => (typeof value === 'string' ? value : null);
   return {
     message_id,
@@ -81,7 +76,12 @@ export function owner_send_outcome(
     refusal_code: state === 'refused' ? refusal_code(answer.refusal_code) : null,
     // A message withdrawn for editing names no reason, and its answer reads as refused.
     reason: ['refused', 'discarded'].includes(state) ? text(answer.reason) : null,
-    conversation_removed: database.read((sql) => conversation_was_removed(sql, conversation_id)),
+    conversation_removed:
+      state !== 'refused'
+        ? false
+        : first_message_is_open(conversation_id)
+          ? null
+          : database.read((sql) => conversation_was_removed(sql, conversation_id)),
   };
 }
 

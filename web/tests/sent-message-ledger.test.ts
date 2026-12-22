@@ -68,7 +68,7 @@ it('a message whose row says refused stays only when home says that its conversa
   const messages = [{ ...first, request: { ...first.request!, conversation_id: null } }, message({ kind: 'held', heldPromptId: null, position: 1, count: 1, queueReason: null }, { messageId: 'second' })];
   const ids = new Set(['first', 'second']);
   const rows = (state: SentMessageState) => reduceSentMessages(state, { kind: 'rows', conversationId: 'c', drawn: ids, refused: ids, transcript: true });
-  const answered = (conversation_removed: boolean, outcome: 'refused' | 'pending' = 'refused') => [...ids].reduce((state, id) =>
+  const answered = (conversation_removed: boolean | null, outcome: 'refused' | 'pending' = 'refused') => [...ids].reduce((state, id) =>
     reduceSentMessages(state, { kind: 'owner_send', messageId: id, outcome: { message_id: id, conversation_id: 'c', outcome, conversation_removed,
       refusal_reason: 'backend_did_not_start', refusal_code: 'no_agent_installed', reason: 'Codex is not installed on this machine.' } }), rows({ messages, settledIds: [] }));
   const without = answered(true).messages.map(entry => [entry.messageId, entry.conversationId, entry.fate]);
@@ -77,9 +77,10 @@ it('a message whose row says refused stays only when home says that its conversa
   // The next chat of the recipient keeps them, and its own rows do not take them away.
   const next = reduceSentMessages(answered(true), { kind: 'rows', conversationId: 'next', drawn: new Set(['third']), transcript: true });
   expect(next.messages.every(failedWithoutConversation)).toBe(true);
-  // Home did not decide yet, or the conversation stays and the row answers.
-  expect(rows(answered(false, 'pending')).messages.map(entry => entry.messageId)).toEqual(['first', 'second']);
+  // Home did not decide yet. The conversation stays and the row answers, or home holds the message again.
+  expect(rows(answered(null)).messages.map(entry => entry.messageId)).toEqual(['first', 'second']);
   expect(answered(false).messages).toEqual([]);
+  expect(answered(false, 'pending').messages).toEqual([]);
 });
 
 describe('the server\'s held and pending lists', () => {

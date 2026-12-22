@@ -620,8 +620,9 @@ export type OwnerSendOutcome = {
   refusal_reason: PromptDeliveryRefusalReason | null;
   refusal_code: RefusalCode | null;
   reason: string | null;
-  /** Home removed the conversation that a first message made. No row there shows this message. */
-  conversation_removed: boolean;
+  /** Home removed the conversation that a first message made. No row there shows this refused
+   *  message. Null while home can still remove it. */
+  conversation_removed: boolean | null;
 };
 
 /** A request the server answered with a refusal of the request itself.

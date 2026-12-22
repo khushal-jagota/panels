@@ -279,10 +279,12 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
           ? { ...message, fate: { kind: "no_answer", neverArrived: true } } : message;
         const fate = fateOfOwnerSend(input.outcome);
         if (input.outcome.conversation_removed && fate?.kind === "refused") return { ...message, conversationId: null, fate };
+        // Home can still remove the conversation, so it is asked again.
+        if (input.outcome.conversation_removed === null && fate?.kind === "refused")
+          return isKnownFromItsRowOnly(message) ? message : moveTo(message, { ...fate, rowOnly: true }, input.outcome.conversation_id);
         // The first answer can say more, such as that the machine is offline.
         if (message.fate.kind === "refused" && !message.fate.rowOnly && fate?.kind === "refused") return message;
         if (!isKnownFromItsRowOnly(message)) return moveTo(message, fate, input.outcome.conversation_id);
-        if (input.outcome.outcome === "pending") return message;
         // The conversation stays, so its row answers for the message once it is drawn.
         return state.settledIds.includes(message.messageId) ? null : fate && { ...message, fate };
       });
