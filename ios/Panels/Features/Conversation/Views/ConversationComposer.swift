@@ -23,6 +23,7 @@ struct ConversationComposer: View {
     var chatTurn: ConversationModel?
     private var turn: ConversationModel? { chatTurn ?? (reviewReply ? nil : model) }
     private var sendLabel: String {
+        if waiting, let statusNote { return statusNote }
         guard answeringQuestion else { return "Send message" }
         return chatTurn == nil ? "Send answer" : "Send this answer"
     }
@@ -42,9 +43,10 @@ struct ConversationComposer: View {
     @State private var inputID = UUID()
     @State private var commandRequest = 0
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
-    private var canStop: Bool { turn?.status?.turnRunning == true && !capturingSpeech }
+    private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
+    private var canStop: Bool { (waiting || turn?.status?.turnRunning == true) && !capturingSpeech }
     private var stopsTurn: Bool { canStop && !card }
-    private var card: Bool { ConversationLayout.usesCard(model, speech) }
+    private var card: Bool { waiting || ConversationLayout.usesCard(model, speech) }
     private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
     private var replySending: Bool { reviewReply && model.sending }
 
@@ -75,7 +77,15 @@ struct ConversationComposer: View {
                 .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if let error = speech.error ?? model.error ?? refreshError {
+        if answeringQuestion, let chatTurn {
+            if let error = chatTurn.error {
+                Text(error).foregroundStyle(PanelsTheme.Web.error)
+            }
+            if let refreshError, refreshError != chatTurn.error {
+                Text(refreshError).foregroundStyle(PanelsTheme.Web.error)
+            }
+        }
+        if let error = speech.error ?? model.error ?? (answeringQuestion ? nil : refreshError) {
             HStack(alignment: .center) {
                 Text(error).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Try again") {
@@ -83,7 +93,7 @@ struct ConversationComposer: View {
                         if speech.error != nil { startVoice() }
                         else {
                             await retry?()
-                            await model.refresh(using: store.client, transcript: true)
+                            await (turn ?? model).refresh(using: store.client, transcript: true)
                         }
                     }
                 }.frame(minHeight: 44)
@@ -119,7 +129,7 @@ struct ConversationComposer: View {
                 } else {
                     VStack(spacing: 0) {
                         field.padding(.horizontal, card ? 16 : 46)
-                            .padding(.top, card ? 14 : 12).padding(.bottom, card ? 7 : 12)
+                            .padding(.top, waiting ? 5 : card ? 14 : 12).padding(.bottom, waiting ? 0 : card ? 7 : 12)
                         if card {
                             if typeSize.isAccessibilitySize && !reviewReply {
                                 VStack(alignment: .leading, spacing: 4) { configurationControls }
@@ -132,7 +142,7 @@ struct ConversationComposer: View {
                 if !card || capturingSpeech { controls }
 
             }
-            .frame(minHeight: card ? ConversationLayout.cardHeight : ConversationLayout.restingHeight)
+            .frame(minHeight: waiting ? 72 : card ? ConversationLayout.cardHeight : ConversationLayout.restingHeight)
         }
         .background(PanelsTheme.composer, in: RoundedRectangle(cornerRadius: card ? 22 : 24))
         .overlay(RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(PanelsTheme.border))
@@ -147,7 +157,7 @@ struct ConversationComposer: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-input-box")
         // In Review's dock the composer spans the row of buttons below it.
-        .padding(.horizontal, reviewReply ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
+        .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
     }
@@ -205,7 +215,7 @@ struct ConversationComposer: View {
                         .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
                         .frame(width: 44, height: 44)
                 }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto
-                    || model.failedAttachment != nil || (card && replySendDisabled))
+                    || model.failedAttachment != nil || (card && replySendDisabled) || (waiting && !answeringQuestion && !model.hasDraft && !speech.recording))
                     .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
@@ -222,7 +232,7 @@ struct ConversationComposer: View {
 
     private var field: some View {
         let prompt = placeholder ?? (reviewReply ? "Reply…" : "Message")
-        return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, style: reviewReply ? .body : .subheadline)
+        return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, style: reviewReply ? .body : .subheadline, lines: waiting ? 1 : 5)
             .overlay(alignment: .leading) {
                 if model.draft.isEmpty {
                     Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
@@ -288,6 +298,7 @@ private struct ComposerEditor: UIViewRepresentable {
     let commandRequest: Int
     let placeholder: String
     let style: UIFont.TextStyle
+    let lines: CGFloat
     @Environment(\.screenTextEntry) private var entry
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -309,6 +320,7 @@ private struct ComposerEditor: UIViewRepresentable {
         let coordinator = context.coordinator
         if view.isFirstResponder, coordinator.editor.model !== model {
             coordinator.editor.model.focusedEditor = nil
+            coordinator.editor.model.commandQuery = nil
             model.focusedEditor = coordinator
         }
         let startCommand = coordinator.editor.commandRequest != commandRequest
@@ -328,7 +340,7 @@ private struct ComposerEditor: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0, let font = uiView.font else { return nil }
         let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: min(ceil(5 * font.lineHeight), max(ceil(font.lineHeight), height)))
+        return CGSize(width: width, height: min(ceil(lines * font.lineHeight), max(ceil(font.lineHeight), height)))
     }
 
     static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {

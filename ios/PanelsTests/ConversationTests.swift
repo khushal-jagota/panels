@@ -1085,10 +1085,12 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.error?.lowercased().contains("photo") == true)
     }
 
-    func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async {
+    func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async throws {
         let model = ConversationModel()
         model.draft = "Keep this caption"
 
+        let bytes = try Self.jpegPhoto(size: 16)
+        await model.attachPhoto(fileName: "First.jpg", type: .jpeg) { bytes }
         let attached = await model.attachPhoto(fileName: "Picture.png", type: .png) {
             XCTAssertTrue(model.preparingPhoto)
             return nil
@@ -1096,9 +1098,16 @@ import UniformTypeIdentifiers
 
         XCTAssertFalse(attached)
         XCTAssertFalse(model.preparingPhoto)
-        XCTAssertTrue(model.attachments.isEmpty)
+        await model.attachPhoto(fileName: "Last.jpg", type: .jpeg) { bytes }
+        XCTAssertEqual(model.attachments.compactMap(\.fileName), ["First.jpg", "Picture.png", "Last.jpg"])
         XCTAssertEqual(model.draft, "Keep this caption")
-        XCTAssertEqual(model.error, ConversationImagePreparation.Failure.unreadable.localizedDescription)
+        XCTAssertEqual(model.failedAttachment, ConversationImagePreparation.Failure.unreadable.localizedDescription)
+        model.attachments.removeAll { $0.preparationError != nil }
+        let pieces = try await model.preparedContent()
+        XCTAssertEqual(pieces.compactMap(\.fileName), ["First.jpg", "Last.jpg"])
+        await model.attachPhoto(fileName: "Corrupt.jpg", type: .jpeg) { Data("unreadable".utf8) }
+        XCTAssertEqual(model.attachments.last?.fileName, "Corrupt.jpg")
+        XCTAssertNotNil(model.attachments.last?.preparationError)
     }
 
     func testOversizedJPEGAndMultiplePhotosFitTheSharedImageBudget() async throws {
@@ -1445,6 +1454,29 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.deliveryMode, "queue", "Steer is not offered, so it is not the kept choice")
     }
 
+    func testRequestKeepsQueueModeUntilCurrentStatusClearsIt() async throws {
+        let model = ConversationModel()
+        model.selectConversation("conv_1")
+        let service = ConversationStub(fate: "held")
+        let current = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p","row_key":"row","source_sequence":1}}"#.utf8))
+        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
+        model.status = current
+        XCTAssertEqual(model.effectiveDeliveryMode, "queue")
+        model.endTail(generation: model.beginTail())
+        XCTAssertEqual(model.status?.authority, "stale")
+        model.draft = "After the turn"
+        _ = await model.send(to: .chief, using: service)
+        let message = await service.lastMessage
+        XCTAssertEqual(message?.mode, "queue")
+        model.status = current
+        model.deliveryMode = "send_now"
+        XCTAssertEqual(model.effectiveDeliveryMode, "send_now")
+        model.deliveryMode = "steer"
+        model.status?.pendingPermission = nil
+        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
+    }
+
     // The server holds any message that names a model until a new turn, so an unchanged
     // selection must not ride along or a steer becomes a wait for the turn to end.
     func testSendCarriesOnlyARealModelChange() async throws {
@@ -1767,7 +1799,8 @@ import UniformTypeIdentifiers
 
             // A cleared server link is a known destination change, not permission to
             // infer the current conversation from an earlier outgoing message.
-            model.selectConversation(nil)
+            model.didResetConversation("old")
+            model.selectConversation("old") // The page task restarts before the store catches up.
             model.restore(owner: owner, api: api, recoverConversationID: false)
             XCTAssertNil(model.conversationID)
             XCTAssertTrue(model.rows.isEmpty)

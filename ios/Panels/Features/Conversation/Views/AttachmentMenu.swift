@@ -68,7 +68,7 @@ struct AttachmentMenu<Trigger: View>: View {
             guard !items.isEmpty else { return }
             pictures = []
             attaching {
-                for selected in items {
+                for (index, selected) in items.enumerated() {
                     if let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .movie) }) {
                         await model.attachVideo(fileName: "Video." + (type.preferredFilenameExtension ?? "mov"), load: {
                             guard let video = try await selected.loadTransferable(type: PickedVideo.self) else {
@@ -78,7 +78,8 @@ struct AttachmentMenu<Trigger: View>: View {
                         }, release: { try? FileManager.default.removeItem(at: $0) })
                     } else {
                         let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .image) }) ?? .jpeg
-                        await model.attachPhoto(fileName: "Picture." + (type.preferredFilenameExtension ?? "jpg"), type: type) {
+                        let name = items.count == 1 ? "Picture" : "Picture \(index + 1)"
+                        await model.attachPhoto(fileName: name + "." + (type.preferredFilenameExtension ?? "jpg"), type: type) {
                             try await selected.loadTransferable(type: Data.self)
                         }
                     }

@@ -48,10 +48,9 @@ struct ConversationTranscriptRow: View {
             case .message, .narration:
                 if !row.text.isEmpty, row.item?.body?.reference == nil || row.body != nil {
                     message
-                        .environment(\.wholeMessageCopy, true)
+                        .environment(\.wholeMessageCopy, copyMessage)
                         .contentShape(Rectangle())
-                        .simultaneousGesture(LongPressGesture().onEnded { _ in copyMessage() })
-                        .accessibilityAction(named: "Copy message", copyMessage)
+                        .gesture(CardHold(excludingLinks: true, present: copyMessage))
                 } else { message }
             }
         }

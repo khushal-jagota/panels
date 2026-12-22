@@ -219,7 +219,8 @@ struct ConversationScreen: View {
                     resetNote = "The Manager recovered its existing conversation. Its history remains available."
                 } else {
                     startedNew = true
-                    if model.conversationID == id { model.selectConversation(nil) }
+                    model.didResetConversation(id)
+                    if linked { conversationModels?.model(for: owner)?.didResetConversation(id) }
                 }
             } catch { resetNote = error.localizedDescription }
         }
@@ -420,6 +421,9 @@ private struct ConversationSurface: View {
                 do { try await Task.sleep(for: wait) } catch { return }
             }
         }
+        .onChange(of: store.machines.first { $0.machineId == model.presentedMachineId }?.available) { _, _ in
+            if active, scenePhase == .active, !model.heldPrompts.isEmpty { Task { await readConfiguration() } }
+        }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
             let before = model.outgoing
             model.syncOutbox()
@@ -566,67 +570,63 @@ private struct ConversationControls: View {
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var decision = ReviewAskDecision()
-    @State private var questionIndex = 0
-
-    private var request: ConversationStatus.RequestIdentity? { model.status?.requests.first }
+    private var decision: ReviewAskDecision? { model.askDecision }
+    private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
     private var messageLabel: String? {
         guard request != nil else { return nil }
         return model.effectiveDeliveryMode == "send_now" ? "Send this message now" : "Hold this message until the turn ends"
     }
 
     private var question: ReviewAskState.Question? {
-        guard isPage, let input = decision.userInput, input.requestId == request?.requestId,
-              input.questions.indices.contains(questionIndex) else { return nil }
-        return input.questions[questionIndex]
+        guard isPage, let decision, let input = decision.userInput, input.requestId == request?.requestId,
+              input.questions.indices.contains(decision.chatQuestionIndex) else { return nil }
+        return input.questions[decision.chatQuestionIndex]
     }
-    private var answer: ConversationModel? { question.flatMap { decision.editors[$0.questionId] } }
+    private var answer: ConversationModel? { decision?.saved == true ? nil : question.flatMap { decision?.editors[$0.questionId] } }
+
+    @ViewBuilder private var requestForm: some View {
+        if let request, let decision, let id = model.conversationID {
+            if isPage {
+                AgentAskForm(decision: decision, keyboardUp: keyboardUp,
+                             current: { model.conversationID == id && model.askDecision === decision },
+                             reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
+                             resolved: { Haptics.play(.success) })
+                    .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)") {
+                        guard !decision.loaded else { decision.refreshOperation(); return }
+                        await decision.loadChat(request, id: id, owner: owner, api: store.client)
+                    }
+            } else {
+                Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
+                    .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+            }
+        }
+    }
+
+    private var composer: some View {
+        let editor = answer
+        let send: (() -> Void)? = editor == nil ? nil : { sendAnswer() }
+        return ConversationComposer(model: editor ?? model, owner: owner, reviewReply: editor != nil,
+            placeholder: request == nil ? nil : "Or write a reply",
+            sendReply: send,
+            replySendDisabled: editor != nil && (decision?.complete != true || decision?.available != true),
+            statusNote: editor == nil ? messageLabel : "Send this answer",
+            answeringQuestion: editor != nil, chatTurn: model, speech: speech,
+            refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard)
+            .onChange(of: editor?.draft) { _, _ in if let question { decision?.wordsChanged(in: question) } }
+            .onChange(of: editor?.attachments) { _, _ in if let question { decision?.wordsChanged(in: question) } }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            if let request, let id = model.conversationID {
-                if isPage {
-                    AgentAskForm(decision: decision, questionIndex: $questionIndex, keyboardUp: keyboardUp,
-                                 current: { model.conversationID == id && self.request == request },
-                                 reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
-                                 resolved: { Haptics.play(.success) })
-                        .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)") {
-                            questionIndex = 0
-                            let next = ReviewAskDecision()
-                            decision = next
-                            await next.loadChat(request, id: id, owner: owner, api: store.client)
-                        }
-                } else {
-                    Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
-                        .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
-                }
-            }
+            requestForm
             VStack(spacing: -8) {
                 if isPage, !model.heldPrompts.isEmpty {
                     ConversationQueueTray(model: model, keyboardUp: keyboardUp,
-                                          card: ConversationLayout.usesCard(answer ?? model, speech),
+                                          card: request != nil || ConversationLayout.usesCard(answer ?? model, speech),
                                           changingID: changingQueue, change: changeQueue)
                         .transition(.queueFold)
                 }
-                if let editor = answer, let question, let request, let id = model.conversationID {
-                    ConversationComposer(model: editor, owner: owner, reviewReply: true, placeholder: "Or write a reply",
-                        sendReply: {
-                            Task {
-                                if await decision.sendAnswer(api: store.client, current: { model.conversationID == id && self.request == request }) {
-                                    Haptics.play(.success)
-                                }
-                            }
-                        }, replySendDisabled: !decision.complete || !decision.available, statusNote: "Send this answer",
-                        answeringQuestion: true, chatTurn: model)
-                        .id(question.questionId)
-                        .padding(.horizontal, AgentPageLayout.gutter)
-                        .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
-                        .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
-                } else {
-                    ConversationComposer(model: model, owner: owner, placeholder: request == nil ? nil : "Or write a reply",
-                        statusNote: messageLabel,
-                        speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard)
-                }
+                composer
             }
         }
         .overlay(alignment: .top) {
@@ -638,6 +638,15 @@ private struct ConversationControls: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.heldPrompts.map(\.heldPromptId))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
+    }
+
+    private func sendAnswer() {
+        guard let decision, let id = model.conversationID else { return }
+        Task {
+            if await decision.sendAnswer(api: store.client, current: { model.conversationID == id && model.askDecision === decision }) {
+                Haptics.play(.success)
+            }
+        }
     }
 
     private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {
@@ -757,7 +766,7 @@ struct ConversationThread: View {
     @State private var choosingModel = false
     @State private var scroll = ConversationThreadScroll()
     private var requests: [ConversationStatus.RequestIdentity] {
-        readOnly ? [] : model.status?.requests ?? []
+        readOnly ? [] : model.pendingRequests
     }
 
     private var activityUnknown: Bool {

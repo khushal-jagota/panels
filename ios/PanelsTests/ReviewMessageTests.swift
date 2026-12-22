@@ -407,7 +407,10 @@ import XCTest
         chat.selectConversation("c")
         chat.draft = "Unsent follow-up"
         chat.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "route.txt")]
-        let decision = ReviewAskDecision()
+        let current = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"palette","row_key":"input","source_sequence":2}}"#.utf8))
+        chat.status = current
+        let decision = try XCTUnwrap(chat.askDecision)
         await decision.load(item: ask, api: api, viewFreshAt: .now)
         let editor = try XCTUnwrap(decision.editors["pageStyle"])
         XCTAssertTrue(editor.draft.isEmpty)
@@ -419,6 +422,17 @@ import XCTest
         decision.toggle("Blue", in: colours)
         decision.editors["colours"]?.draft = "Ochre"
         decision.wordsChanged(in: colours)
+        decision.chatQuestionIndex = 1
+        chat.endTail(generation: chat.beginTail())
+        chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+        XCTAssertEqual(chat.pendingRequests, current.requests)
+        XCTAssertTrue(chat.askDecision === decision)
+        chat.status = current
+        XCTAssertEqual(chat.askDecision?.chatQuestionIndex, 1)
+        XCTAssertEqual(chat.askDecision?.answers(for: colours), ["Blue", "Ochre"])
+        chat.status?.pendingUserInput = nil
+        XCTAssertNil(chat.askDecision)
+        XCTAssertEqual(chat.draft, "Unsent follow-up")
         XCTAssertFalse(decision.complete)
         // The answer route takes four fields on a picture, so a photo's size stays on the phone.
         decision.editors["file"]?.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt"),
@@ -438,6 +452,7 @@ import XCTest
         XCTAssertEqual(chat.attachments.first?.data, "YWJj")
         let sent = await reopened.sendAnswer(api: api)
         XCTAssertTrue(sent)
+        XCTAssertEqual(reopened.feedback, "Answer saved on this iPhone. Waiting for delivery.")
         let duplicate = await decision.sendAnswer(api: api)
         XCTAssertFalse(duplicate)
         let deadline = ContinuousClock.now + .seconds(5)

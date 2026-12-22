@@ -73,11 +73,11 @@ struct ReviewAskCard: View {
 
 /// The same offered choices and question editors appear in Review and in the chat.
 struct AgentAskForm: View {
-    let decision: ReviewAskDecision
+    @Bindable var decision: ReviewAskDecision
     var refusal: String? = nil
     var review = false
-    var questionIndex: Binding<Int> = .constant(0)
     var keyboardUp = false
+    @State private var textHeight: CGFloat = 48
     let current: () -> Bool
     let reload: () async -> Void
     let resolved: () -> Void
@@ -108,23 +108,26 @@ struct AgentAskForm: View {
                         guard current() else { return }
                         Task { await decision.retry(api: store.client) }
                     }.buttonStyle(ReviewButtonStyle())
+                } else if !review && decision.saved {
+                    Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
                 } else if let permission = decision.permission {
                     permissionView(permission)
                 } else if let input = decision.userInput {
                     if review {
                         ForEach(input.questions, id: \.questionId) { question in questionView(question) }
-                    } else if input.questions.indices.contains(questionIndex.wrappedValue) {
+                    } else if input.questions.indices.contains(decision.chatQuestionIndex) {
                         if input.questions.count > 1 {
-                            Picker("Question", selection: questionIndex) {
+                            Picker("Question", selection: $decision.chatQuestionIndex) {
                                 ForEach(input.questions.indices, id: \.self) { number in
-                                    Text("Question \(number + 1)").tag(number)
+                                    let ready = decision.isAnswered(input.questions[number])
+                                    Text("\(number + 1) · \(ready ? "Answered" : "Needs answer")").tag(number)
                                 }
                             }.pickerStyle(.segmented)
                         }
-                        let question = input.questions[questionIndex.wrappedValue]
-                        questionView(question)
+                        let question = input.questions[decision.chatQuestionIndex]
+                        requestText { questionView(question) }.id(question.questionId)
                         // A listed choice can complete the answer without a draft in the box.
-                        if !question.takesWords || (decision.complete && decision.editors[question.questionId]?.hasDraft == false) {
+                        if !question.takesWords {
                             Button("Send answer", action: sendAnswer)
                                 .buttonStyle(ReviewButtonStyle(primary: true))
                                 .disabled(!decision.complete)
@@ -144,9 +147,12 @@ struct AgentAskForm: View {
             }
         }
         .disabled(decision.loaded && ((!decision.available && !decision.deliveryUncertain) || !current()))
-        .padding(review ? 16 : 6)
+        .padding(.horizontal, 16)
+        .padding(.vertical, review ? 16 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        .padding(.horizontal, review ? 0 : ConversationLayout.cardInset)
+        .padding(.bottom, review ? 0 : 6)
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
             decision.refreshOperation()
         }
@@ -158,9 +164,11 @@ struct AgentAskForm: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4, content: content)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: keyboardUp ? 46 : 130)
+            .frame(height: min(textHeight, keyboardUp ? 48 : 180))
             .clipped()
         }
     }
@@ -168,9 +176,7 @@ struct AgentAskForm: View {
     @ViewBuilder private func options<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         if review { content() }
         else {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8, content: content).fixedSize(horizontal: true, vertical: false)
-            }.scrollIndicators(.hidden)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96))], spacing: 4, content: content)
         }
     }
 
@@ -214,7 +220,7 @@ struct AgentAskForm: View {
 
     @ViewBuilder private func questionView(_ question: ReviewAskState.Question) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            requestText {
+            VStack(alignment: .leading, spacing: 4) {
                 if let header = question.header, !header.isEmpty {
                     InlineProse(header).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
                 }
@@ -222,7 +228,7 @@ struct AgentAskForm: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)
             }
-            options {
+            VStack(spacing: 8) {
                 ForEach(question.options, id: \.label) { option in
                     let chosen = (decision.selected[question.questionId] ?? []).contains(option.label)
                     Button { Haptics.play(.selection); decision.toggle(option.label, in: question) } label: {

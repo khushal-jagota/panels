@@ -25,7 +25,6 @@ import UIKit
     func receiveOutput() { update { $0.receiveOutput() } }
     func returnToLatest(animated: Bool) { update { $0.returnToLatest() }; list?.scrollToLatest(animated: animated) }
     /// Moving to a row stops following, so the move lands on that row.
-    func show(_ id: String) { update { $0.tap() }; list?.show(id) }
     /// Another conversation opens at its newest line, with nothing of the last one's reading kept.
     func reset() { update { $0 = ConversationScrollPolicy() }; visibleRowIDs = []; list?.scrollToLatest(animated: false) }
 }
@@ -45,7 +44,6 @@ extension EnvironmentValues {
 /// What SwiftUI asks of the list.
 @MainActor protocol ConversationThreadListControl: AnyObject {
     func scrollToLatest(animated: Bool)
-    func show(_ id: String)
 }
 
 /// The thread as a UIKit collection view whose layout owns every row's height and the scroll
@@ -320,11 +318,6 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                 view.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
                 finishReturn()
             }
-        }
-
-        func show(_ id: String) {
-            guard let index = order.firstIndex(of: id) else { return }
-            view.scrollToItem(at: IndexPath(item: index, section: 0), at: .top, animated: true)
         }
 
         private func finishReturn() {

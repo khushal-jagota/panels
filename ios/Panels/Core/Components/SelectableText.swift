@@ -3,7 +3,7 @@ import UIKit
 import ObjectiveC
 
 extension EnvironmentValues {
-    @Entry var wholeMessageCopy = false
+    @Entry var wholeMessageCopy: (() -> Void)? = nil
     @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
 
@@ -87,7 +87,16 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        (view as? SelectionTextView)?.linksOnly = wholeMessageCopy
+        (view as? SelectionTextView)?.linksOnly = wholeMessageCopy != nil
+        if let copy = wholeMessageCopy {
+            view.isAccessibilityElement = true
+            view.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Copy message") { _ in
+                copy()
+                return true
+            }]
+        } else {
+            view.accessibilityCustomActions = nil
+        }
         context.coordinator.onSelectionChanged = { active in
             onSelectionChanged(active)
             selectionChanged(active)
@@ -459,9 +468,14 @@ extension EnvironmentValues {
 
 /// SwiftUI's simultaneous long press can take a drag away from the list and open the card.
 /// UIKit cancels the hold on movement, so the list or sidebar pan takes the drag.
-private struct CardHold: UIGestureRecognizerRepresentable {
+struct CardHold: UIGestureRecognizerRepresentable {
+    var excludingLinks = false
     let present: () -> Void
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        let coordinator = Coordinator()
+        coordinator.excludingLinks = excludingLinks
+        return coordinator
+    }
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let hold = UILongPressGestureRecognizer()
         hold.delegate = context.coordinator
@@ -471,6 +485,17 @@ private struct CardHold: UIGestureRecognizerRepresentable {
         if recognizer.state == .began { present() }
     }
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var excludingLinks = false
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard excludingLinks else { return true }
+            // A links-only text view passes every non-link touch to the message.
+            var view = touch.view
+            while let current = view {
+                if let text = current as? SelectionTextView, text.linksOnly { return false }
+                view = current.superview
+            }
+            return true
+        }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }

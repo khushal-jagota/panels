@@ -98,9 +98,18 @@ import UniformTypeIdentifiers
         if attachments != storedAttachments { attachments = storedAttachments }
     }
 
+    private var resetID: String?
+
+    func didResetConversation(_ id: String) {
+        resetID = id
+        if conversationID == id { selectConversation(nil) }
+    }
+
     /// Change the displayed destination without changing the owner's unsent work
     /// or the destinations of messages already recorded in the outbox.
     func selectConversation(_ id: String?) {
+        // The store can still point at the retired conversation after a successful reset.
+        guard id == nil || id != resetID else { return }
         recoversConversationIDFromOutbox = false
         guard conversationID != id else { return }
         saveDisplay(force: true)
@@ -598,8 +607,19 @@ import UniformTypeIdentifiers
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]
+    // The dock and page share the decision. A disconnected tail cannot dismiss a request.
+    private(set) var pendingRequests: [ConversationStatus.RequestIdentity] = []
+    private(set) var askDecision: ReviewAskDecision?
     var status: ConversationStatus? {
         didSet {
+            if status == nil || status?.authority == "current" {
+                let requests = status?.requests ?? []
+                if requests.first?.kind != pendingRequests.first?.kind ||
+                    requests.first?.requestId != pendingRequests.first?.requestId {
+                    askDecision = requests.isEmpty ? nil : ReviewAskDecision()
+                }
+                if requests != pendingRequests { pendingRequests = requests }
+            }
             // Requests and connection state update their controls directly.
             // Only a change to the background turn moves rows in the layout.
             if backgroundTurnKey(oldValue) != backgroundTurnKey(status) { projectionRevision += 1 }
@@ -644,7 +664,7 @@ import UniformTypeIdentifiers
     private var preparedAttachments: [ConversationSend.Piece] = []
     var deliveryMode = "steer"
     var effectiveDeliveryMode: String {
-        status?.requests.isEmpty == false && deliveryMode == "steer" ? "queue" : deliveryMode
+        !pendingRequests.isEmpty && deliveryMode == "steer" ? "queue" : deliveryMode
     }
     var hasDraft: Bool { !draft.isEmpty || !attachments.isEmpty }
     var resetWarning: String {
@@ -687,9 +707,10 @@ import UniformTypeIdentifiers
             guard generation == composerConfigurationGeneration else { return false }
             guard let bytes else { throw ConversationImagePreparation.Failure.unreadable }
             preparingPhotos.removeValue(forKey: identity)
-            return await attach(bytes, type: type, fileName: fileName)
+            return await attach(bytes, type: type, fileName: fileName, keepFailedPhoto: true)
         } catch {
-            if generation == composerConfigurationGeneration { self.error = error.localizedDescription }
+            guard generation == composerConfigurationGeneration else { return false }
+            attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
             return false
         }
     }
@@ -779,7 +800,7 @@ import UniformTypeIdentifiers
             return false
         }
     }
-    @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
+    @discardableResult func attach(_ data: Data, type: UTType?, fileName: String, keepFailedPhoto: Bool = false) async -> Bool {
         let image = type?.conforms(to: .image) == true
         guard image || data.count <= FileAttachments.maximumBytes else { error = FileAttachments.tooLarge; return false }
         guard image else {
@@ -811,7 +832,12 @@ import UniformTypeIdentifiers
                 return true
             }
         } catch {
-            if generation == composerConfigurationGeneration { self.error = error.localizedDescription }
+            guard generation == composerConfigurationGeneration else { return false }
+            if keepFailedPhoto {
+                attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
+            } else {
+                self.error = error.localizedDescription
+            }
             return false
         }
     }
