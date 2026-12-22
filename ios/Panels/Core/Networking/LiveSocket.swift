@@ -125,7 +125,7 @@ actor LiveSocket {
     /// The device ID that the open connection carried.
     private var deviceID: String?
     private var generation = 0
-    private var ready = false
+    private(set) var ready = false
     private var lastSequence = 0
     private var subscriptions: [String: Subscription] = [:]
     private var watchers: [Int: AsyncThrowingStream<Void, Error>.Continuation] = [:]

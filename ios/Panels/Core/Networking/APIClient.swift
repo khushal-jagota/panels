@@ -132,7 +132,9 @@ struct APIClient: MessageTransport {
     private func admit(_ request: URLRequest) async throws {
         let path = request.url?.path
         let write = request.httpMethod != "GET" && request.httpMethod != "HEAD"
-        try await verifyHome(fresh: write)
+        // The live socket proved this home before opening. A background send has no such connection.
+        let connected = write ? await live?.ready == true : false
+        try await verifyHome(fresh: write && !connected)
         // The metadata check and existing owner-authorized home recovery stay reachable.
         if !write, path == "/api/meta" || path == "/api/updates" { return }
         if request.httpMethod == "POST", let path,
