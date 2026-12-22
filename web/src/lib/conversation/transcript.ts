@@ -289,7 +289,8 @@ const SAVED_SESSION_MISSING_NEXT = "If this is the active conversation, use Edit
 /** The plain reason a turn failed, read from the backend's own words, and what the person
  *  can do about it. Only causes those words name are said; anything else is said as an
  *  error, and the words stay beneath. */
-const SIGNED_OUT = /unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|signed out|sign[ -]?in/i;
+// Direct provider failures and the drivers' own sign-in guidance. Tool output can contain a 401.
+const SIGNED_OUT = /^(?:401 unauthori[sz]ed\.?$|(?:the )?provider (?:returned |rejected )?(?:401 unauthori[sz]ed|authentication failed)\.?$|Codex is signed out: it has a saved login and the server rejected it\.|Antigravity is not signed in\. Sign in to Antigravity from Regular Staff\.|[^\n]*\. Or sign in from Settings → Backends in Regular Staff\.$)/i;
 const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | "sign-in" | null)?][] = [
   [/Agent output exceeded the 50 MiB line limit\./, "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.", () => "Send a message to try again."],
   [/The installed agent CLI rejected resume without history\./, "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.", () => "Update the CLI, then send a message to try again."],

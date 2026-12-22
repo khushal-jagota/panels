@@ -123,3 +123,61 @@ export function with_finished_models(
   const finished = { ...rest, ...models, diagnoses: diagnoses.reduce(with_text, others) };
   return with_known_models(finished, card);
 }
+
+/** Stamp the facts that answered, before filling any gaps from a compatible card. */
+export function merge_card(
+  now: BackendSnapshot,
+  previous: BackendSnapshot | null | undefined,
+  at: Date,
+): BackendSnapshot {
+  if (!now.installed) return now;
+  const before =
+    !now.discard_previous &&
+    previous?.installed &&
+    previous.backend_key === now.backend_key &&
+    previous.profile_key === now.profile_key &&
+    previous.executable_path === now.executable_path &&
+    (previous.version === now.version || now.version_failed) &&
+    !signs_in_to_another_account(now, previous)
+      ? previous
+      : null;
+  const time = at.toISOString();
+  const empty = !now.available_models.length && !now.model_read;
+  const failed = now.models_failed || empty;
+  const known = now.identity && (now.identity.status !== 'unknown' || now.identity.detail);
+  const keep_login =
+    !known &&
+    before?.identity &&
+    (before.identity.status === 'unauthenticated' ||
+      now.login_failed ||
+      (!now.identity && !now.diagnoses.length && empty));
+  // The machine may already have retained a list. A logout takes precedence over that copy.
+  if (before?.identity?.status === 'unauthenticated' && failed && !known)
+    return { ...before, models_failed: true, diagnoses: now.diagnoses };
+  const card: BackendSnapshot = {
+    ...now,
+    version: now.version_failed && before ? before.version : now.version,
+    update_advisory:
+      (now.advisory_failed || now.advisory_pending) && before
+        ? before.update_advisory
+        : now.update_advisory,
+    identity: keep_login ? before.identity : now.identity,
+    ...(known
+      ? { login_good_at: now.login_good_at ?? time }
+      : keep_login && before.login_good_at
+        ? { login_good_at: before.login_good_at }
+        : {}),
+    ...(failed
+      ? { models_failed: true, ...(empty ? { models_complete: false } : {}) }
+      : { models_good_at: now.models_good_at ?? time }),
+  };
+  if (card.identity?.status === 'unauthenticated' || now.model_read === 'model_refused')
+    return card;
+  const merged = with_previous_catalog(card, before);
+  return failed &&
+    merged.available_models.length &&
+    !merged.models_good_at &&
+    before?.models_good_at
+    ? { ...merged, models_good_at: before.models_good_at }
+    : merged;
+}

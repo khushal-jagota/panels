@@ -96,12 +96,14 @@ function engine_for(
   manifest: Pick<DriverManifest, 'home' | 'sign_in' | 'sign_out'>,
   script: string,
   signed_in: () => string | null,
+  status_poll_seconds = 10,
 ): SignInEngine {
   const executable = join(home, 'agent');
   writeFileSync(executable, script);
   chmodSync(executable, 0o755);
   return new SignInEngine({
     label: 'Test agent',
+    bounds: { status_poll_seconds },
     manifest,
     environment: process.env,
     home,
@@ -225,6 +227,67 @@ test('a device-code agent in a hidden terminal gets its menu answer and finishes
   });
   await expect.poll(() => engine.read()?.state, { timeout: 10_000 }).toBe('confirmed');
   expect(engine.read()).toMatchObject({ account_label: 'ana@example.test', user_code: null });
+
+  // One terminal stays open. Only a transition observed by its own ACP peer can stop it.
+  await engine.shutdown();
+  const status = join(home, 'status');
+  const log = join(home, 'requests');
+  const peer = `#!/usr/bin/env node
+const fs = require('node:fs');
+const log = (line) => fs.appendFileSync(__dirname+'/requests',line+'\\n');
+if (process.argv[2] === 'acp') {
+  log('start');
+  require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+    const {id,method,params} = JSON.parse(line);
+    log(method);
+    const result = method === 'initialize' ? {protocolVersion:1,agentCapabilities:{auth:{status:{}}}} :
+      {state:fs.readFileSync(__dirname+'/status','utf8'),accounts:[{name:'private'}]};
+    console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+  });
+} else {
+  console.log('https://auth.example.test/device');
+  setInterval(()=>{if(fs.existsSync(__dirname+'/exit')) process.exit(0)},50);
+}
+`;
+  writeFileSync(status, 'authenticated');
+  engine = engine_for(
+    {
+      home: undefined,
+      sign_in: {
+        kind: 'command',
+        arguments: [],
+        link: /https:\/\/auth.example.test\/device/,
+        keeps_running: true,
+      },
+      sign_out: { kind: 'acp', arguments: ['acp'] },
+    },
+    peer,
+    () => 'cached',
+    0.3,
+  );
+  const startedAgain = await engine.start();
+  const requests = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
+  await expect.poll(() => requests().length).toBeGreaterThanOrEqual(4);
+  expect(engine.read()?.state).toBe('pending');
+  for (const value of ['not_required', 'unknown', 'unauthenticated']) {
+    const n = requests().length;
+    writeFileSync(status, value);
+    await expect.poll(() => requests().length).toBeGreaterThan(n + 1);
+    expect(engine.read()?.state).toBe('pending');
+  }
+  writeFileSync(status, 'authenticated');
+  await expect.poll(() => engine.read()?.state).toBe('confirmed');
+  expect(engine.read()).toMatchObject({ session_id: startedAgain.session_id, account_label: null });
+  expect(requests().filter((line) => line !== 'auth/status')).toEqual(['start', 'initialize']);
+  writeFileSync(status, 'unauthenticated');
+  const replacement = await engine.start();
+  await expect.poll(() => requests().filter((line) => line === 'start').length).toBe(2);
+  await engine.cancel(replacement.session_id);
+  writeFileSync(status, 'authenticated');
+  expect(engine.read()?.state).toBe('ended');
+  await engine.start();
+  writeFileSync(join(home, 'exit'), '');
+  await expect.poll(() => engine.read()?.state).toBe('ended');
 }, 15_000);
 
 // Risk: a pipe or terminal read cuts a link, a code or an escape sequence in two, and the

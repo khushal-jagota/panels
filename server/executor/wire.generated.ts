@@ -115,19 +115,28 @@ export type BackendRequest = {
   usage_summary_input?: UsageSummaryRequest;
 };
 export type BackendSnapshot = {
+  advisory_failed?: boolean;
+  advisory_pending?: boolean;
   available_models: BackendModel[];
   backend_key: ConversationBackendKey;
   default_model_id: string | null;
   default_reasoning_effort: string | null;
   diagnoses: string[];
+  discard_previous?: boolean;
   executable_path: string | null;
   identity: BackendIdentity | null;
   installed: boolean;
+  login_failed?: boolean;
+  login_good_at?: string;
   model_read?: 'pending' | 'levels_missing' | 'model_refused';
   models_complete?: boolean;
+  models_failed?: boolean;
+  models_good_at?: string;
+  profile_key?: string;
   reasoning_effort_options: string[];
   update_advisory: BackendUpdateAdvisory | null;
   version: string | null;
+  version_failed?: boolean;
 };
 export type BackendStreamEnded = object;
 export type BackendUpdateAdvisory = {

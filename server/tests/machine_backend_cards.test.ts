@@ -9,7 +9,7 @@ import type { BackendRequest } from '../executor/wire.generated.ts';
 import { decode_machine_update } from '../conversation/snapshot/machine.ts';
 /** Distinct gap: Home-only card tests cannot prove provider state stays with its machine. */
 import { expect, test, vi } from 'vitest';
-import { fixture, fixture_path } from './ticket_fixture.ts';
+import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import {
@@ -246,6 +246,67 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         })
       ).json();
       expect(unchanged.resources[0].revision).toBe(versioned.revision);
+      if (machine_id === HOME_MACHINE_ID) {
+        const ticket = create(database);
+        const ticketPath = backend_resource_key({ ticket_id: ticket.id }, HOME_MACHINE_ID);
+        const otherPath = backend_resource_key(
+          { machine_id: ORIGINAL_MAC_MACHINE_ID },
+          HOME_MACHINE_ID,
+        );
+        const read = async (url: string) => {
+          if (url === otherPath)
+            return (
+              await app.inject({
+                url: '/api/resource-versions?keys=' + encodeURIComponent(JSON.stringify([url])),
+              })
+            ).json().resources[0];
+          return (
+            await app.inject(
+              url === ticketPath
+                ? {
+                    method: 'POST',
+                    url: '/api/conversation/backends?versioned=true',
+                    payload: { ticket_id: ticket.id },
+                  }
+                : { url: url + '&versioned=true' },
+            )
+          ).json();
+        };
+        database.write((tx) =>
+          tx.run(
+            "UPDATE machine_backend_snapshots SET snapshot_json=json_set(snapshot_json,'$.models_good_at',read_at) WHERE machine_id=? AND backend_key=?",
+            [machine_id, key],
+          ),
+        );
+        const before = await Promise.all([path, ticketPath, otherPath].map(read));
+        const mark = (failed: boolean) =>
+          database.write((tx) =>
+            tx.run(
+              "UPDATE machine_backend_snapshots SET snapshot_json=json_set(snapshot_json,'$.models_failed',json(?)) WHERE machine_id=? AND backend_key=?",
+              [JSON.stringify(failed), machine_id, key],
+            ),
+          );
+        mark(true);
+        const after = await Promise.all([path, ticketPath, otherPath].map(read));
+        for (const index of [0, 1]) {
+          expect(before[index].revision).toBeTruthy();
+          expect(after[index].revision).not.toBe(before[index].revision);
+          expect(after[index].key).toBe(index ? ticketPath : resource_key);
+          expect(after[index].epoch).toBe(before[index].epoch);
+          const { readiness, ...rest } = after[index].body.backends[0];
+          expect(readiness.models.reason).toBeTruthy();
+          expect(readiness.models.stale).toBe(true);
+          expect(readiness.models.last_good_at).toBe(
+            before[index].body.backends[0].readiness.models.last_good_at,
+          );
+          expect({ ...rest, readiness: before[index].body.backends[0].readiness }).toEqual(
+            before[index].body.backends[0],
+          );
+        }
+        expect(after[2].revision).toBeTruthy();
+        expect(after[2].revision).toBe(before[2].revision);
+        mark(false);
+      }
       write.mockClear();
       expect(operations).toEqual([]);
       expect(write).not.toHaveBeenCalled();
@@ -816,8 +877,21 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     read_at,
     refresh_failure: { failed_at: expect.any(Date), reason: 'The machine did not answer in time.' },
   });
-  answer = { model_list: moved };
-  await relay.snapshot(key, { refresh: true });
+  // Setup has completed. Its forced read must not join an older forced read.
+  const held = Promise.withResolvers<unknown>();
+  answer = held.promise;
+  const earlier = relay.snapshot(key, { refresh: true });
+  await Promise.resolve();
+  const installed = {
+    ...moved,
+    version: '2',
+    identity: { ...moved.identity, account_label: 'after install' },
+  };
+  answer = { model_list: installed };
+  expect(await relay.snapshot(key, { refresh: true, after_change: true })).toMatchObject(installed);
+  held.resolve({ model_list: moved });
+  await earlier;
+  expect(relay.retained(key)).toMatchObject(installed);
   expect(card().refresh_failure).toBeNull();
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 });

@@ -84,7 +84,56 @@ export function snapshot_json(
       ? initial.model_id
       : null
     : snapshot.default_model_id;
+  const name = facts.driver?.client.label ?? snapshot.backend_key;
+  const state =
+    identity?.status === 'authenticated'
+      ? 'signed_in'
+      : identity?.status === 'unauthenticated'
+        ? 'signed_out'
+        : identity?.status === 'unknown' && identity.detail
+          ? 'unconfirmed'
+          : 'unknown';
+  const reason = !snapshot.installed
+    ? `${name} is not installed.`
+    : state === 'signed_out'
+      ? `${name} is not signed in.`
+      : !models.some(enabled)
+        ? `${name} has no available models on this machine.`
+        : null;
+  const failure = card?.refresh_failure?.reason;
+  const first = card?.read_at?.toISOString() ?? null;
+  const login_time =
+    snapshot.login_good_at ?? (state !== 'unknown' && !snapshot.login_failed ? first : null);
+  const model_time =
+    snapshot.models_good_at ??
+    (snapshot.available_models.length && !snapshot.models_failed ? first : null);
+  const login_reason =
+    failure ??
+    (snapshot.login_failed || state === 'unconfirmed'
+      ? `Regular Staff could not read who ${name} is signed in as.`
+      : null);
+  const model_reason =
+    failure ??
+    (snapshot.models_failed ||
+    (snapshot.installed && !snapshot.available_models.length && state !== 'signed_out')
+      ? 'The agent did not answer in time, or its model list could not be read.'
+      : null);
   return {
+    readiness: {
+      selectable: reason === null,
+      reason,
+      login: {
+        state,
+        last_good_at: login_time,
+        stale: !!login_time && !!(failure || snapshot.login_failed),
+        reason: login_reason,
+      },
+      models: {
+        last_good_at: model_time,
+        stale: !!model_time && !!model_reason,
+        reason: model_reason,
+      },
+    },
     backend_key: snapshot.backend_key,
     installed: snapshot.installed,
     ...(facts.driver?.client.machine_named

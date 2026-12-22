@@ -57,7 +57,8 @@ if (process.argv.includes('login')) {
   const session = (current, models) => [select('model', 'model', current, models), select('effort', 'thought_level', 'low', ['low', 'high'])];
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
     const { id, method, params } = JSON.parse(line);
-    if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+    if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: plan().status ? {auth:{status:{}}} : {} } });
+    if (method === 'auth/status') return send({id,result:{state:plan().status}});
     if (method === 'session/new') {
       const state = plan();
       if (state.no_session) return log('no session');
@@ -87,6 +88,7 @@ interface Plan {
   no_session?: boolean;
   stop_ms?: number;
   signed_out?: boolean;
+  status?: 'authenticated' | 'unknown';
 }
 const closing: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -337,7 +339,8 @@ async function a_cancelled_check_stops_its_agent_first() {
     home.executable,
     '/synthetic/.local/lib/node_modules/opencode-ai/bin/opencode',
   );
-  home.probes.latest_released_version = () => {
+  home.probes.latest_released_version = async () => {
+    await vi.waitFor(() => expect(home.log()).toContain('ask slow'));
     lookup.abort(new DOMException('over', 'TimeoutError'));
     return Promise.reject(lookup.signal.reason);
   };
@@ -403,6 +406,14 @@ async function accounts_never_share_a_list() {
     models_complete: false,
     diagnoses: ['No models.'],
   };
+  // Equal paths and versions alone cannot carry a saved list into another private profile.
+  const prior = JSON.parse(home.saved());
+  expect(prior.profile_key).toBeTruthy();
+  home.answer_with(async () => ({
+    command_id: 'list',
+    model_list: { ...prior, ...nothing, profile_key: 'new-profile' },
+  }));
+  expect((await home.relay.snapshot(home.key, { refresh: true })).available_models).toEqual([]);
   const lists = [
     {},
     ...['pending', 'levels_missing', 'model_refused'].map((model_read) => ({
@@ -496,12 +507,15 @@ async function sign_in_needs_the_real_models() {
     );
     return state;
   };
-  expect(await sign_in({ models })).toBe('confirmed');
+  expect(await sign_in({ models })).toBe('unconfirmed');
+  expect(await sign_in({ models, status: 'authenticated' })).toBe('confirmed');
   for (const code of [-32000, -32602, -32603])
     expect(await sign_in({ models, refused: { 'openai/a': code, 'openai/b': code } })).toBe(
       'unconfirmed',
     );
-  expect(await sign_in({ models, silent: ['openai/a'] })).toBe('confirmed');
+  expect(await sign_in({ models, status: 'authenticated', silent: ['openai/a'] })).toBe(
+    'confirmed',
+  );
   expect(await sign_in({ models, signed_out: true })).toBe('unconfirmed');
   // A read that was cancelled falls back to the last list, which is no sign of this login.
   await sign_in({ models });

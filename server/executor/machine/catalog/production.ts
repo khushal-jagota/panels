@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BackendUpdates } from './backend_updates.ts';
 import { VersionWatch } from './version_watch.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
@@ -8,12 +9,15 @@ import type {
   BackendProbeEnvironment,
   BackendSnapshot,
 } from '../../../conversation/snapshot/contracts.ts';
-import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
+import {
+  ModelCatalogCleanupFailed,
+  ModelProbeUnavailable,
+} from '../../../conversation/backends/catalog_cleanup.ts';
 import type { ExecutorCatalogCustody } from '../../../drivers/core/executor.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { MachineAdapterHost } from '../adapters.ts';
-import { MachineCatalog, ModelProbeUnavailable } from './index.ts';
+import { MachineCatalog } from './index.ts';
 import { constants } from 'node:os';
 import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
@@ -125,10 +129,8 @@ export function create_machine_catalog(options: {
       signal,
     });
     const identity = card.identity;
-    // An ACP agent's card names no account. A clean model list is the sign that its login works.
-    const works = card.available_models.length > 0 && card.diagnoses.length === 0;
     return {
-      status: identity?.status ?? (works ? 'authenticated' : 'unknown'),
+      status: identity?.status ?? 'unknown',
       account_label: identity?.account_label ?? null,
     };
   };
@@ -148,6 +150,17 @@ export function create_machine_catalog(options: {
           });
     return {
       instance_id: driver.instance_id,
+      // Reusing the same driver ID after changing its private home must not reuse its old list.
+      profile_key: createHash('sha256')
+        .update(
+          JSON.stringify([
+            driver.host.environment.HOME,
+            driver.host.home,
+            driver.host.environment.XDG_DATA_HOME,
+            driver.manifest.home && driver.host.environment[driver.manifest.home.environment_name],
+          ]),
+        )
+        .digest('hex'),
       executable_name: driver.manifest.executable.name,
       home: driver.manifest.home,
       account_install: driver.manifest.account_install,
@@ -181,13 +194,16 @@ export function create_machine_catalog(options: {
     environment,
     now: options.now,
     machine_catalog: true,
-    sources: sources.map(({ instance_id, executable_name, home, account_install, source }) => ({
-      instance_id,
-      executable_name,
-      home,
-      account_install,
-      status: source.status,
-    })),
+    sources: sources.map(
+      ({ instance_id, profile_key, executable_name, home, account_install, source }) => ({
+        instance_id,
+        profile_key,
+        executable_name,
+        home,
+        account_install,
+        status: source.status,
+      }),
+    ),
   });
   async function release(backend: string, action: () => Promise<void> | undefined) {
     try {

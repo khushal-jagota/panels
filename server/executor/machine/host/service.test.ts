@@ -103,9 +103,9 @@ async function check_probe_isolation(service: MachineHostService, root: string) 
     });
   const warn = vi.spyOn(console, 'warn');
   const exit = vi.spyOn(service, 'request_exit');
-  async function refresh() {
+  async function refresh(backend_key = 'claude') {
     const result = await service.catalog.read_result('refresh', {
-      backend_key: 'claude',
+      backend_key,
       refresh: true,
     });
     try {
@@ -123,6 +123,9 @@ async function check_probe_isolation(service: MachineHostService, root: string) 
       'claude',
       'SIGKILL_EXIT_TIMEOUT',
     );
+    // A second driver can still answer without retrying Claude's cleanup.
+    expect(await refresh('letta')).toMatchObject({ backend_key: 'letta', installed: false });
+    expect(kill).toHaveBeenCalledTimes(1);
     expect(await refresh()).toBeNull();
     expect(warn).toHaveBeenCalledWith('Model probe cleanup failed', 'claude', 'EPERM');
     expect(query).toHaveBeenCalledOnce();
@@ -280,7 +283,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
         ...owners,
         on_failure,
         environment: {
-          executable_path: (name) => '/synthetic/' + name,
+          executable_path: (name) => (name === 'letta' ? null : '/synthetic/' + name),
           real_path: (path) => path,
           user_local_npm_prefix: () => join(root, 'npm'),
           prefix_is_owned_and_writable: () => false,
