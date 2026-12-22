@@ -74,6 +74,7 @@ struct StaffView: View {
 struct StaffMemberView: View {
     let member: StaffMember
     @Environment(AppStore.self) private var store
+    @State private var edit: SkillEdit?
     private var workersResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
     private var skillsResource: ResourceHandle<SettingsSkills> { store.resources.handle(SettingsResources.skills) }
     private var managerResource: ResourceHandle<EmployeeConfiguration> { store.resources.handle(SettingsResources.managerDefaults) }
@@ -117,10 +118,7 @@ struct StaffMemberView: View {
             if let skill {
                 Section {
                     MoreSelectableValue("Name", value: skill.name)
-                    VStack(alignment: .leading, spacing: 2) {
-                        MoreSelectableText("Description")
-                        InlineProse(skill.description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
-                    }.padding(.vertical, PanelsTheme.Space.xs)
+                    description(skill)
                 } header: { SettingsHeading("Skill") }.listRowBackground(PanelsTheme.raised)
                 Section {
                     PanelsMarkdown(source: skill.markdownBody, baseURL: store.baseURL, textSize: .reading, lazy: true)
@@ -141,6 +139,32 @@ struct StaffMemberView: View {
         .panelsRefreshable { await load() }
     }
 
+    private func description(_ skill: ManagedSkill) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                MoreSelectableText("Description")
+                Spacer()
+                if edit == nil {
+                    Button("Edit") { edit = SkillEdit(skill, .description) }.buttonStyle(.borderless)
+                        .accessibilityLabel("Edit description").accessibilityIdentifier("staff.edit-description")
+                }
+            }
+            if let edit, edit.field == .description {
+                SkillDescriptionFields(edit: edit) { Task { await save(edit) } } cancel: { self.edit = nil }
+            } else {
+                InlineProse(skill.description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
+            }
+        }.padding(.vertical, PanelsTheme.Space.xs)
+    }
+
+    @MainActor private func save(_ edit: SkillEdit) async {
+        let saved = await edit.save(using: store.client)
+        Haptics.play(saved ? .success : .error)
+        guard saved else { return }
+        await load()
+        self.edit = nil
+    }
+
     @MainActor private func load() async {
         switch member {
         case .boss: await workersResource.refreshNow()
@@ -150,6 +174,30 @@ struct StaffMemberView: View {
             _ = await (skills, defaults)
         case .workerSkill: await skillsResource.refreshNow()
         }
+    }
+}
+
+private struct SkillDescriptionFields: View {
+    @Bindable var edit: SkillEdit
+    let save: () -> Void
+    let cancel: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+            TextField("Description", text: $edit.text, axis: .vertical).lineLimit(3...).focused($focused)
+                .padding(PanelsTheme.Space.sm)
+                .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityIdentifier("staff.description")
+            if let error = edit.error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
+            HStack(spacing: PanelsTheme.Space.md) {
+                Button(edit.isSaving ? "Saving…" : "Save", action: save).buttonStyle(.borderedProminent).tint(PanelsTheme.strong)
+                    .foregroundStyle(PanelsTheme.surface).disabled(!edit.changed).accessibilityIdentifier("staff.save")
+                Button("Cancel", action: cancel).foregroundStyle(PanelsTheme.muted)
+            }
+        }
+        .buttonStyle(.borderless).disabled(edit.isSaving)
+        .onAppear { focused = true }
     }
 }
 
