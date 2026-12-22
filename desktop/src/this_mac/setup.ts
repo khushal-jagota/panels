@@ -274,6 +274,7 @@ function numberedServerFolder(root: string): string | null {
   const prefix = `${basename(root)}-`;
   const numbers = names
     .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+    .filter((name) => present(join(dirname(root), name, 'data/planner.db')))
     .map((name) => Number(name.slice(prefix.length)));
   return numbers.length > 0 ? `${root}-${Math.max(...numbers)}` : null;
 }

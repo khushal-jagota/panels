@@ -148,7 +148,11 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
 
   // The server moved away and back, and a person deleted the first folder.
   rmSync(mac.root, { recursive: true });
-  for (const name of ['-2', '-10', '-old']) mkdirSync(mac.root + name);
+  for (const name of ['-2', '-10', '-old']) {
+    mkdirSync(join(mac.root + name, 'data'), { recursive: true });
+    writeFileSync(join(mac.root + name, 'data/planner.db'), '');
+  }
+  mkdirSync(`${mac.root}-11`); // Not a server.
   assert.match((await mac.setup.start()).problem, new RegExp(`already has a Regular Staff server at ${mac.root}-10,`));
   assert.equal(mac.requests(), before);
 

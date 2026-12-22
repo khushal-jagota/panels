@@ -67,11 +67,13 @@ def preflight(args: argparse.Namespace, target: str) -> None:
             int(match[1])
             for entry in (root.parent.iterdir() if root.parent.is_dir() else ())
             if (match := re.fullmatch(re.escape(root.name) + r"-([0-9]+)", entry.name))
+            and os.path.isfile(entry / "data/planner.db")
         ]
         if numbers:
             raise ValueError(
                 f"This machine already has a Regular Staff server: {root}-{max(numbers)}. "
-                "Setup does not install a second one next to it."
+                "Setup does not install a second one next to it. "
+                "To install a separate server, select a --root with another name."
             )
     if root.exists() or root.is_symlink():
         if args.command == "join" and target == "darwin":
