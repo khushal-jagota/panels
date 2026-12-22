@@ -311,10 +311,24 @@ struct PanelsSelectableText: UIViewRepresentable {
     var linksOnly = false
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard super.point(inside: point, with: event) else { return false }
-        guard linksOnly else { return true }
-        guard let range = characterRange(at: point) else { return false }
-        let index = offset(from: beginningOfDocument, to: range.start)
-        return index < textStorage.length && textStorage.attribute(.link, at: index, effectiveRange: nil) != nil
+        return !linksOnly || isOnLink(point)
+    }
+
+    /// A finger seldom lands exactly on the letters. UIKit opens the nearest link to a touch, so
+    /// this view takes a touch a little beside a link too. A press on the link's edge counts.
+    private static let linkReach: CGFloat = 8
+
+    private func isOnLink(_ point: CGPoint) -> Bool {
+        var found = false
+        textStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: textStorage.length)) { link, range, stop in
+            guard link != nil, let start = position(from: beginningOfDocument, offset: range.location),
+                  let end = position(from: start, offset: range.length), let letters = textRange(from: start, to: end) else { return }
+            found = selectionRects(for: letters).contains {
+                !$0.rect.isEmpty && $0.rect.insetBy(dx: -Self.linkReach, dy: -Self.linkReach).contains(point)
+            }
+            stop.pointee = ObjCBool(found)
+        }
+        return found
     }
 
     var selectionEnded: (() -> Void)?

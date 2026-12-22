@@ -2693,6 +2693,30 @@ import os
         XCTAssertEqual(opened, ["first:first.png"])
     }
 
+    /// A message keeps its long press outside its links. A touch at a link's edge or a little beside it still opens the link.
+    func testMessageTextTakesATouchOnAndBesideItsLinkOnly() throws {
+        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        let row = PanelsSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words of this reply", baseURL: home))
+            .environment(\.wholeMessageCopy, {})
+        let host = UIHostingController(rootView: row)
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer { window.isHidden = true }
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        func textView(in view: UIView) -> UITextView? {
+            if let text = view as? UITextView { return text }
+            return view.subviews.lazy.compactMap { textView(in: $0) }.first
+        }
+        let text = try XCTUnwrap(textView(in: host.view))
+        let end = (text.attributedText.string as NSString).substring(to: 3).size(withAttributes: [.font: try XCTUnwrap(text.font)]).width
+        let middle = text.bounds.midY
+        XCTAssertTrue(text.point(inside: CGPoint(x: end / 2, y: middle), with: nil))
+        XCTAssertTrue(text.point(inside: .zero, with: nil), "A screen test presses a link at its edge")
+        XCTAssertTrue(text.point(inside: CGPoint(x: end + 5, y: middle), with: nil))
+        XCTAssertFalse(text.point(inside: CGPoint(x: end + 40, y: middle), with: nil), "The message takes the long press on its words")
+    }
+
     // The ordinary picture test measures an eager row. A virtual row can
     // silently clip the final native line if the two text engines disagree.
     func testFocusReplyFitsNativeTextAfterWidthAndTypeChange() async throws {
