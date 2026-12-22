@@ -85,12 +85,21 @@ nothing yet. "Current activity is unknown" is for a home that answers but does n
 
 Under a banner the person keeps reading and writing. Saved Review cards, artifacts and
 drafts stay, and reads earn credit as usual. Writes that the outbox cannot hold fail one
-by one under the banner, with their usual error. Continue offline on the Tailscale cover
-restores the same route and any open sheet. That choice lasts for the outage, including
+by one under the banner. Each error stays beside its control, in the same words
+everywhere (`ServerActionFailure`): "Not done: can't reach Regular Staff." if the change
+never left the phone, and "Not confirmed. It may be done." if its answer got lost. Nothing
+sends by itself again. Continue offline on the Tailscale cover restores the same route and any open sheet. That choice lasts for the outage, including
 a background return in the same app session. A real server response, a new server
 address, or a fresh launch resets it. Reconnect attempts and outbox replay continue
 under the cover. Covered content earns no read credit. The TestFlight update gate takes
 precedence and offers no Continue offline action.
+
+Five actions do harm or are refused when they come twice: restart a Worker, New
+conversation, save a stage result, save a page block, and change a Reviewer. After a lost
+answer, the next press first reads what the home recorded (`ConfirmedAction`). If the home
+has it, the phone shows that result and sends nothing. If the check gets no answer, the
+phone also sends nothing. A page keeps this with its unsaved edit. The other four keep it
+only while the control is on screen.
 
 Screen tests launch the app with `--connection-test-hooks` against the loopback stub.
 The stub then counts as a Tailscale home, and the test turns the network path and the

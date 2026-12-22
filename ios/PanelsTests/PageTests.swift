@@ -272,6 +272,21 @@ import UIKit
         XCTAssertEqual(PageProtocol.state.writes().count, 2)
     }
 
+    /// Risk: a save whose answer got lost is refused as a conflict when it comes again.
+    func testRetryAfterALostSaveAnswerFindsTheSavedPage() async throws {
+        PageProtocol.state.reset(try page())
+        let session = PageSession.holder(.manager("holder-test"), api: client())
+        await session.refresh()
+        PageProtocol.state.loseNextPageAnswer()
+        await session.updateBlock("chosen", revision: 4) { $0.setting("title", .string("Changed")) }
+        XCTAssertEqual(session.saveError, ServerActionFailure.notConfirmed)
+        await session.retry()
+        XCTAssertNil(session.saveError)
+        XCTAssertFalse(session.hasPendingEdit)
+        XCTAssertEqual(session.revision, 5)
+        XCTAssertEqual(PageProtocol.state.writes().count, 1, "The page already holds the edit")
+    }
+
     /// The server test replays this same fixture through the repaired transactions.
     /// Existing stubs alone cannot prove that native request shape reaches that door.
     func testNativeDocumentRequestsMatchRepairedTransactionFixtureAndKeepCapturedRevision() async throws {
@@ -412,6 +427,8 @@ private final class PageProtocolState: @unchecked Sendable {
     private var holderRevision = 4
     private var document: PageJSON = .null
     private var delaysWrites = false
+    private var losesPageAnswer = false
+    func loseNextPageAnswer() { lock.lock(); defer { lock.unlock() }; losesPageAnswer = true }
     private var readingsRevision = 9
     private var readingsFail = false
     func setReadings(revision: Int, fails: Bool = false) { lock.lock(); defer { lock.unlock() }; readingsRevision = revision; readingsFail = fails }
@@ -420,7 +437,7 @@ private final class PageProtocolState: @unchecked Sendable {
     func requests() -> [String] { lock.lock(); defer { lock.unlock() }; return recordedRequests.compactMap { $0.url?.path } }
     func patchRequests() -> [URLRequest] { lock.lock(); defer { lock.unlock() }; return recordedRequests.filter { $0.httpMethod == "PATCH" } }
     static let manualState = #"{"measure_id":"m","definition_revision":1,"write_revision":1,"timezone":"UTC","current_date":"2026-11-04","date":"2026-11-04","observation":{"value":5},"latest_observation":{"value":5}}"#
-    func reset(_ page: PageJSON) { lock.lock(); defer { lock.unlock() }; pageWrites = []; encodedPageWrites = []; commands = []; recordedRequests = []; delaysWrites = false; readingsRevision = 9; readingsFail = false; holderRevision = 4; document = page }
+    func reset(_ page: PageJSON) { lock.lock(); defer { lock.unlock() }; pageWrites = []; encodedPageWrites = []; commands = []; recordedRequests = []; delaysWrites = false; losesPageAnswer = false; readingsRevision = 9; readingsFail = false; holderRevision = 4; document = page }
     func writes() -> [PageJSON] { lock.lock(); defer { lock.unlock() }; return pageWrites }
     func wireWrites() -> [Data] { lock.lock(); defer { lock.unlock() }; return encodedPageWrites }
     func manualWrites() -> [PageJSON] { lock.lock(); defer { lock.unlock() }; return commands }
@@ -467,6 +484,7 @@ private final class PageProtocolState: @unchecked Sendable {
                 let body = try JSONDecoder().decode(PageJSON.self, from: data); pageWrites.append(body); encodedPageWrites.append(data)
                 if body["expected_revision"].number != Double(holderRevision) { return (409, Data(#"{"error":{"message":"Holder page changed"}}"#.utf8)) }
                 document = body["page"]; holderRevision += 1
+                if losesPageAnswer { losesPageAnswer = false; throw URLError(.timedOut) }
             }
             return (200, try encoder.encode(HolderPage(page: document, pageRevision: holderRevision)))
         }

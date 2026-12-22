@@ -135,7 +135,7 @@ struct TicketActionsSheet: View {
             cleanup = answer; cleanupFailed = false; Haptics.play(.success)
         } catch {
             guard !Task.isCancelled else { return }
-            cleanup = error.localizedDescription; cleanupFailed = true; Haptics.play(.error)
+            cleanup = ServerActionFailure.message(error); cleanupFailed = true; Haptics.play(.error)
         }
         rechecking = false
     }

@@ -40,6 +40,7 @@ import Observation
     var saveError: String?
     private var pendingPatch: PageJSON?
     private var preparePatch: (() async throws -> PageJSON)?
+    @ObservationIgnored private var saveAction = ConfirmedAction()
     var hasPendingEdit: Bool { pendingPatch != nil || preparePatch != nil }
     var hasUnfinishedEdits: Bool {
         busy || hasPendingEdit || manualEditors.values.contains { $0.pending != nil || $0.busy }
@@ -129,9 +130,22 @@ import Observation
         await retry()
     }
     private func submitPending() async throws {
-        if pendingPatch == nil, let preparePatch { pendingPatch = try await preparePatch(); self.preparePatch = nil }
+        if pendingPatch == nil, let preparePatch {
+            do { pendingPatch = try await preparePatch() } catch { throw ServerActionFailure.unsent(error) }
+            self.preparePatch = nil
+        }
         guard let patch = pendingPatch else { return }
-        let next = try await api.saveHolderPage(holder, patch: patch)
+        await showSaved(try await api.saveHolderPage(holder, patch: patch))
+    }
+    /// The home holds this save if its page moved on from the revision the edit began with and reads the same.
+    private func recorded() async throws -> Bool {
+        guard let patch = pendingPatch else { return false }
+        let accepted = try await api.holderPage(holder)
+        guard patch["expected_revision"].number != Double(accepted.pageRevision), accepted.page == patch["page"] else { return false }
+        await showSaved(accepted)
+        return true
+    }
+    private func showSaved(_ next: HolderPage) async {
         if next.pageRevision >= revision { holderHandle.accept(next) }
         pendingPatch = nil; saveError = nil
         resources.invalidate([PageResources.headlines.key, holderHandle.key, readingsHandle.key] + partHandles.map(\.key))
@@ -140,9 +154,9 @@ import Observation
     }
     func retry() async {
         guard !busy else { return }; busy = true; defer { busy = false }
-        do { try await submitPending() } catch { saveError = error.localizedDescription }
+        do { _ = try await saveAction.run(recorded: recorded, send: submitPending) } catch { saveError = ServerActionFailure.message(error) }
     }
-    func discard() async { guard !busy else { return }; pendingPatch = nil; preparePatch = nil; saveError = nil; await refresh() }
+    func discard() async { guard !busy else { return }; pendingPatch = nil; preparePatch = nil; saveError = nil; saveAction = ConfirmedAction(); await refresh() }
 }
 
 /// AppStore owns this object across route and document recreation. Clean previous
@@ -226,7 +240,7 @@ struct PageChartPreference: Equatable { var range = "month"; var expanded = fals
     }
     private func failed(_ failure: Error) async {
         conflicted = (failure as? APIError)?.status == 409
-        error = conflicted ? "This reading changed. Discard edit to use the accepted value, or edit again." : failure.localizedDescription
+        error = conflicted ? "This reading changed. Discard edit to use the accepted value, or edit again." : ServerActionFailure.message(failure)
         if conflicted, let next = try? await api.manualState(measureID, date: cumulative ? nil : pending?.date) { accept(next) }
     }
     func retry() async {

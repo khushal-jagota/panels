@@ -49,6 +49,58 @@ struct ServerReadFailure: LocalizedError, Sendable {
     }
 }
 
+/// What a failed action says beside its control. A lost answer is not a failure: the home may
+/// have done the work.
+enum ServerActionFailure {
+    static let notDone = "Not done: can't reach Regular Staff."
+    static let notConfirmed = "Not confirmed. It may be done."
+    private static let unsentKey = "PanelsRequestNotSent"
+
+    /// Marks an error from before the change left the phone. Its code stays, so the rules that
+    /// read the code do not change.
+    static func unsent(_ error: any Error) -> any Error {
+        guard let error = error as? URLError else { return error }
+        return URLError(error.code, userInfo: error.userInfo.merging([unsentKey: true]) { $1 })
+    }
+    /// The change left the phone and its answer never came.
+    static func mayBeDone(_ error: any Error) -> Bool {
+        if error is UnconfirmedAction { return true }
+        guard let error = error as? URLError, error.userInfo[unsentKey] == nil else { return false }
+        return error.code == .timedOut || error.code == .networkConnectionLost
+    }
+    static func message(_ error: any Error) -> String {
+        mayBeDone(error) ? notConfirmed : readMessage(error)
+    }
+    /// For an action that only reads, such as Share: a lost answer changed nothing.
+    static func readMessage(_ error: any Error) -> String {
+        let failure = ServerReadFailure(error)
+        let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
+        return failure.cannotReach && !cancelled ? notDone : failure.message
+    }
+}
+
+/// The home could not say what it recorded, so nothing was sent again.
+struct UnconfirmedAction: Error {}
+
+/// One action that a repeat would harm. After a lost answer the next press first reads what
+/// the home recorded. It sends again only if the home did not record the first press.
+@MainActor final class ConfirmedAction {
+    private(set) var unconfirmed = false
+
+    /// Nil when the home had recorded the earlier press, so nothing was sent.
+    func run<T: Sendable>(recorded: () async throws -> Bool, send: () async throws -> T) async throws -> T? {
+        if unconfirmed {
+            let done: Bool
+            do { done = try await recorded() }
+            catch { throw ServerReadFailure(error).cannotReach ? UnconfirmedAction() : error }
+            unconfirmed = false
+            if done { return nil }
+        }
+        do { return try await send() }
+        catch { unconfirmed = ServerActionFailure.mayBeDone(error); throw error }
+    }
+}
+
 /// Shared reads and Ticket machine catalogue transport.
 struct APIClient: MessageTransport {
     let baseURL: URL
@@ -66,7 +118,8 @@ struct APIClient: MessageTransport {
         if request.httpMethod == "POST", let path,
            path == "/api/updates/install" ||
             path.wholeMatch(of: #/\/api\/updates\/attempts\/[^\/]+\/retry/#) != nil { return }
-        try await requireCompatibleHome(homeCompatibility, session: session, fresh: write)
+        do { try await requireCompatibleHome(homeCompatibility, session: session, fresh: write) }
+        catch { throw write ? ServerActionFailure.unsent(error) : error }
     }
 
     func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {

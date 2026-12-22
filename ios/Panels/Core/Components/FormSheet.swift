@@ -4,10 +4,19 @@ import SwiftUI
 @MainActor @Observable final class SheetAction {
     private(set) var busy = false
     private(set) var error: String?
+    @ObservationIgnored private let confirmed = ConfirmedAction()
+    var unconfirmed: Bool { confirmed.unconfirmed }
 
     func start(_ work: @escaping () async throws -> Void, onSuccess: @escaping () -> Void) {
         guard begin() else { return }
         Task { if await finish(work) { onSuccess() } }
+    }
+
+    /// For a change that the home refuses or repeats when it comes twice. After a lost answer,
+    /// `recorded` reads whether the home already holds it, before `work` runs again.
+    func start(recorded: @escaping () async throws -> Bool, _ work: @escaping () async throws -> Void, onSuccess: @escaping () -> Void) {
+        guard begin() else { return }
+        Task { if await finish({ _ = try await self.confirmed.run(recorded: recorded, send: work) }) { onSuccess() } }
     }
 
     /// Returns true when the work finished. The caller then dismisses the sheet.
@@ -25,7 +34,7 @@ import SwiftUI
     private func finish(_ work: () async throws -> Void) async -> Bool {
         defer { busy = false }
         do { try await work(); Haptics.play(.success); return true }
-        catch { self.error = error.localizedDescription; Haptics.play(.error); return false }
+        catch { self.error = ServerActionFailure.message(error); Haptics.play(.error); return false }
     }
 }
 

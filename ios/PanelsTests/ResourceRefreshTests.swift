@@ -341,6 +341,37 @@ import XCTest
         XCTAssertFalse(ServerReadFailure(NSError(domain: NSPOSIXErrorDomain, code: URLError.cannotFindHost.rawValue)).isServerUnreachable)
     }
 
+    /// Risk: a second press after a lost answer restarts a Worker twice, or ends the new
+    /// conversation. No other test covers a press that waits for what the home recorded.
+    @MainActor func testAPressAfterALostAnswerReadsFirstAndNeverSendsTwice() async throws {
+        let action = ConfirmedAction()
+        var sends = 0, checks = 0
+        var send: Result<Void, any Error> = .failure(URLError(.timedOut))
+        var check: Result<Bool, any Error> = .failure(URLError(.cannotConnectToHost))
+        func press() async -> String? {
+            do { _ = try await action.run(recorded: { checks += 1; return try check.get() }, send: { sends += 1; try send.get() }); return nil }
+            catch { return ServerActionFailure.message(error) }
+        }
+        let first = await press()
+        XCTAssertEqual(first, "Not confirmed. It may be done.")
+        XCTAssertEqual([checks, sends], [0, 1])
+        let unanswered = await press()
+        XCTAssertEqual(unanswered, "Not confirmed. It may be done.", "A check with no answer proves nothing")
+        XCTAssertEqual([checks, sends], [1, 1], "A check with no answer sends nothing")
+        check = .success(true)
+        let recorded = await press()
+        XCTAssertNil(recorded)
+        XCTAssertEqual([checks, sends], [2, 1], "The home already did it")
+        // A change that never left the phone needs no check, also after a time-out.
+        send = .failure(ServerActionFailure.unsent(URLError(.timedOut)))
+        let unsent = await press()
+        XCTAssertEqual(unsent, "Not done: can't reach Regular Staff.")
+        send = .success(())
+        let done = await press()
+        XCTAssertNil(done)
+        XCTAssertEqual([checks, sends], [2, 3])
+    }
+
     /// Risk: the Tailscale state reads the navigation view and settings failures. An
     /// unreachable server shows it without dropping the saved view, other failures do
     /// not, and a recovered read clears it.

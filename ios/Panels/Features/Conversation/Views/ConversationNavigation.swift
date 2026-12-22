@@ -146,6 +146,7 @@ struct ConversationScreen: View {
     @State private var resetting = false
     @State private var startedNew = false
     @State private var resetNote: String?
+    @State private var resetAction = ConfirmedAction()
     @State private var ownModel = ConversationModel()
     /// The docked model this page first shared, kept for the page's life. An artifact opened
     /// from the page docks its own composer, which registers a second model for the owner and
@@ -214,15 +215,18 @@ struct ConversationScreen: View {
         Task {
             defer { resetting = false }
             do {
-                let retained = try await store.client.resetConversation(owner)
-                if retained != nil {
+                // A repeat ends whichever conversation is current, also the new one.
+                let retained = try await resetAction.run(
+                    recorded: { try await store.client.currentConversation(owner) != id },
+                    send: { try await store.client.resetConversation(owner) })
+                if case .some(.some) = retained {
                     resetNote = "The Manager recovered its existing conversation. Its history remains available."
                 } else {
                     startedNew = true
                     model.didResetConversation(id)
                     if linked { conversationModels?.model(for: owner)?.didResetConversation(id) }
                 }
-            } catch { resetNote = error.localizedDescription }
+            } catch { resetNote = ServerActionFailure.message(error) }
         }
     }
 }
@@ -724,7 +728,7 @@ private struct ConversationControls: View {
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyConfiguration(configuration)
             } catch {
-                if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription; Haptics.play(.error) }
+                if generation == model.readerGeneration, id == model.conversationID { model.error = ServerActionFailure.message(error); Haptics.play(.error) }
             }
         }
     }

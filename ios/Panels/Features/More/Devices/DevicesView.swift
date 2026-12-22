@@ -131,7 +131,7 @@ struct DeviceDetailView: View {
             try await store.client.removeDevice(device)
             Haptics.play(.success)
             removed(device)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = ServerActionFailure.message(error) }
     }
 }
 

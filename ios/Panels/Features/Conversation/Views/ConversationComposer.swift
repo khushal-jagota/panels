@@ -303,7 +303,7 @@ struct ConversationComposer: View {
             do {
                 try await store.client.interruptConversation(id)
                 await turn.refresh(using: store.client, transcript: true)
-            } catch { turn.error = error.localizedDescription; Haptics.play(.error) }
+            } catch { turn.error = ServerActionFailure.message(error); Haptics.play(.error) }
         }
     }
     /// Loads one dropped image in its own format, then attaches it.

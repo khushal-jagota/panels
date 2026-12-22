@@ -153,7 +153,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
             }
         } catch {
             guard generation == operation else { return }
-            self.error = error.localizedDescription
+            self.error = ServerActionFailure.message(error)
             // A lost reply can still mean the server accepted the press. Refresh without a replay.
             if !(error is URLError) { startingKey = nil }
         }

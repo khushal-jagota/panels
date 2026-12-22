@@ -174,7 +174,8 @@ enum TicketMachine {
     /// as the connection is lost. `statusKnown` stays true through a drop: the last words stay.
     static func dockActivity(owner: ConversationOwner, statusKnown: Bool, readFailed: Bool, connectionLost: Bool,
                              locale: String?, health: ExecutorHealth?, waitEnded: Bool) -> DockActivity {
-        if readFailed { return .unknown }
+        // During a loss the error belongs to an action, such as Stop.
+        if readFailed && !connectionLost { return .unknown }
         var waiting = !statusKnown
         if case .ticket = owner {
             if locale == nil || (isExternal(locale) && health == nil) { waiting = true }
