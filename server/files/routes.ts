@@ -267,7 +267,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       method: ['GET', 'HEAD'],
       url: `/files/${preview ? 'chat-previews/' : ''}chief/*`,
       handler: async (request, reply) => {
-        const missing = () => new PlannerError('not_found', 'Chief file not found', {});
+        const missing = () => new PlannerError('not_found', 'The Boss file not found', {});
         if (services.identity(request).principal.kind === 'unidentified')
           throw new PlannerError('agent_forbidden', 'this request has no Regular Staff identity');
         if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();

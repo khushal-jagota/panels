@@ -213,6 +213,20 @@ async function return_steers_of_saved_answers(host: SqliteProcessConversationSys
       decode_json(outcome_json, 'CommandResult').child_outcome!,
     );
 }
+const is_in_no_queue = (row: MessageRow) =>
+  ['sending', 'uncertain'].includes(row.state) ||
+  (row.state === 'waiting' && row.queue_order === null);
+/** A send can take the message, or end it, while this waits for the lock. That send owns it. */
+async function resume(
+  host: SqliteProcessConversationSystem,
+  { conversation_id, message_id }: OpenMessage,
+) {
+  if (host.conversation_state(conversation_id)?.sends_running.has(message_id)) return;
+  const row = host.options.store.start_admission_database.read((sql) =>
+    message_row(sql, conversation_id, message_id),
+  );
+  if (row !== undefined && is_in_no_queue(row)) await recover(host, row as OpenMessage);
+}
 export function resume_recipient_deliveries(host: SqliteProcessConversationSystem): void {
   const database = host.options.store.start_admission_database;
   database.write(drop_settled_words);
@@ -224,10 +238,10 @@ export function resume_recipient_deliveries(host: SqliteProcessConversationSyste
       "SELECT * FROM messages WHERE state IN ('waiting','sending','uncertain') ORDER BY message_order",
     ),
   );
-  for (const row of rows.filter((row) => row.queue_order === null || row.state !== 'waiting'))
-    void own_recipient_delivery(host, () =>
-      recipient_lock(row).run(() => recover(host, row)),
-    ).catch((error) => console.error('Recipient delivery recovery failed', error));
+  for (const row of rows.filter(is_in_no_queue))
+    void own_recipient_delivery(host, () => recipient_lock(row).run(() => resume(host, row))).catch(
+      (error) => console.error('Recipient delivery recovery failed', error),
+    );
   // After the messages that were not placed, so that they keep their order.
   for (const conversation_id of database.read(conversations_with_queues)) {
     const state = host.conversation_state(conversation_id);

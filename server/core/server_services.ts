@@ -210,7 +210,9 @@ export class ServerServices {
     });
     // The previous app is back in place. Exit, so the service manager starts it.
     if (interrupted === 'rolled_back')
-      throw new Error('An interrupted update was undone; Panels restarts on the previous version');
+      throw new Error(
+        'An interrupted update was undone; Regular Staff restarts on the previous version',
+      );
     this.assert_startup_open();
     require_application_schema(config.db_path);
     const database = createDatabase(config.db_path, {
@@ -367,6 +369,8 @@ export class ServerServices {
       executor.bind_updates(environments.machine_updates);
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
+      if (environments.exclude_home_moves)
+        executor.exclude_server_move(environments.exclude_home_moves);
     }
     return environments;
   }

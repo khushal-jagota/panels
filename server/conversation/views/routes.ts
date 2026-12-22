@@ -1,3 +1,4 @@
+import { named_work } from '../../core/slow_tasks.ts';
 import { is_record as object } from '../../core/records.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { Readable } from 'node:stream';
@@ -424,7 +425,7 @@ export function conversation_view_changes(
   return Buffer.byteLength(encode_wire(result)) <= SUBSCRIBER_BYTE_LIMIT ? result : null;
 }
 function frame(kind: string, value: unknown): LiveFrame {
-  return { event: kind, data: encode_wire(value) };
+  return { event: kind, data: named_work('conversation frame', () => encode_wire(value)) };
 }
 export async function* conversation_view_frames(
   runtime: ConversationViewRuntime,

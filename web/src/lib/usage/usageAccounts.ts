@@ -42,6 +42,11 @@ export function refreshUsageAccounts(): Promise<UsageAccounts> {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** What a limit shows from its reset time until the next reading, when nobody knows its percent. */
+export const RESET_LIMIT = { time: "reset", percent: "—", spoken: "This limit has reset. No new reading yet." } as const;
+export function limitHasReset(resetsAt: string | null, now: number): boolean {
+  return resetsAt !== null && Date.parse(resetsAt) <= now;
+}
 export function resetsIn(resetsAt: string | null, now: number): string {
   if (resetsAt === null) return "";
   const left = Math.max(0, Date.parse(resetsAt) - now);

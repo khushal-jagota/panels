@@ -133,7 +133,7 @@ async function refusal_by_another_turn(): Promise<void> {
           .some(
             (row) =>
               row.kind === 'prompt' &&
-              JSON.stringify(row.payload).includes('while Panels was starting another turn'),
+              JSON.stringify(row.payload).includes('while Regular Staff was starting another turn'),
           ),
       )
       .toBe(true);

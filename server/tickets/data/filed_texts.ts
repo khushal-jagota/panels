@@ -245,7 +245,7 @@ export function keep_filed_text(
         const file = sent ?? (did_not_come.has(path) ? undefined : last_files.get(path));
         if (file)
           return kind === 'images' && !file.media_type.startsWith('image/')
-            ? `${path} is not a picture that Panels can show. Use a PNG, JPEG, WebP or GIF file.`
+            ? `${path} is not a picture that Regular Staff can show. Use a PNG, JPEG, WebP or GIF file.`
             : null;
       }
       return o.files === null

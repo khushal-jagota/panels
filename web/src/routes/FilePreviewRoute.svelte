@@ -30,7 +30,7 @@
   let managerId = $derived(target?.kind === "manager-file" ? target.managerId : "");
   let chiefOwned = $derived(target?.kind === "chief-file");
   const chief = createQuery(() => ({ ...queries.chiefConversation(), enabled: chiefOwned }));
-  const ticket = createQuery(() => ({ ...queries.ticket(ticketId), enabled: Boolean(ticketId), retry: false }));
+  const ticket = createQuery(() => ({ ...queries.workspaceTicket(ticketId), enabled: Boolean(ticketId), retry: false }));
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId), enabled: Boolean(managerId), retry: false }));
   const currentManager = $derived(manager.data?.id === managerId || manager.data?.previous_manager_id === managerId
     ? manager.data : undefined);

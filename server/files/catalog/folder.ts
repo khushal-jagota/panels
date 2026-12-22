@@ -7,7 +7,7 @@ import type { Dirent } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { absent } from '../logic/listing.ts';
-import { symlink, is_private_ticket_name } from '../logic/paths.ts';
+import { symlink, is_private_manager_name, is_private_ticket_name } from '../logic/paths.ts';
 import type { CatalogEntry, FolderListing } from '../contracts.ts';
 /** An owner folder under a symlink lists nothing. */
 export function unsafe_root(root: string): boolean {
@@ -28,7 +28,7 @@ async function page(path: string): Promise<boolean> {
   return Boolean((await lstat(index).catch(absent(index, null)))?.isFile());
 }
 export function private_name(ticket: boolean, name: string): boolean {
-  return ticket && is_private_ticket_name(name);
+  return ticket ? is_private_ticket_name(name) : is_private_manager_name(name);
 }
 async function reachable(root: string, directory: string, ticket: boolean): Promise<boolean> {
   if (!directory) return true;

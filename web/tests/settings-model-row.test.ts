@@ -2,6 +2,7 @@
 import { flushSync, mount, tick, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import SettingsModelRow from "../src/components/settings/SettingsModelRow.svelte";
+import { PlannerFetchError } from "../src/lib/api";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
 import { queries } from "../src/lib/queryCatalogue";
 import { queryClient } from "../src/lib/queryClient";
@@ -32,7 +33,7 @@ it("saves only a chosen model, and shows the saved one after a look elsewhere or
   });
   let refuse = true;
   const onSave = vi.fn(async (next: EmployeeConfigurationSnapshot) => {
-    if (refuse) throw new Error("Someone else changed this model.");
+    if (refuse) throw new PlannerFetchError("Someone else changed this model.", "revision_conflict", { status: 409 });
     return next;
   });
   const app = mount(SettingsModelRow, { target: document.body, props: {

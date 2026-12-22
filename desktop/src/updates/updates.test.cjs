@@ -82,6 +82,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   let restartCount = 0;
   let active = false;
   let confirming = false;
+  let settingUp = false;
   let floor = 1;
   let release = initialRelease;
   let failFeed = false;
@@ -121,7 +122,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   try {
     delete require.cache[indexPath];
     const { startShellUpdates } = require(indexPath);
-    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming);
+    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp);
   } finally {
     Module._load = originalLoad;
   }
@@ -133,6 +134,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
     },
     feedFails: (fails) => { failFeed = fails; },
     openConfirmation: () => { confirming = true; },
+    setUp: (running) => { settingUp = running; },
     activate: () => { active = true; },
     floor: (version) => { floor = version; return updater.requireBridgeVersion(version); },
     restarts: () => restartCount,
@@ -157,6 +159,27 @@ test('a confirmed Mac install checks again and hands macOS only the verified rep
     await harness.updater.installForUpdate();
     assert.strictEqual(harness.requests[0], harness.candidates[1]);
     assert.equal(harness.requests[0].version, '0.0.3');
+    assert.equal(harness.restarts(), 1);
+  } finally {
+    harness.updater.stop();
+  }
+});
+
+test('setup or sharing on this Mac holds every restart until it ends', async () => {
+  const harness = nativeHarness();
+  try {
+    await settle();
+    harness.setUp(true);
+    assert.equal(harness.updater.interceptQuit(), false, 'a quit installs nothing');
+    assert.equal(await harness.floor(2), false);
+    assert.equal(harness.prompts.length, 0, 'no prompt offers a restart');
+    harness.activate();
+    await assert.rejects(harness.updater.installForUpdate(), /Setup is still running on this Mac/);
+    assert.deepEqual(harness.requests, []);
+    assert.equal(harness.restarts(), 0);
+    harness.setUp(false);
+    harness.releases('0.0.3', 2);
+    await harness.updater.installForUpdate();
     assert.equal(harness.restarts(), 1);
   } finally {
     harness.updater.stop();

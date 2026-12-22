@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { list_metadata } from '../credentials/data.ts';
@@ -20,7 +21,7 @@ export function capture_source_resource(
     return null;
   const parse = (raw: string | null, fallback: number) =>
     raw === null ? fallback : /^[+-]?\d+$/.test(raw.trim()) ? Number(raw) : NaN;
-  const limit = parse(query.get('limit'), 30);
+  const limit = parse(query.get('limit'), DEFAULT_LIST_LIMIT);
   const offset = parse(query.get('offset'), 0);
   if (!Number.isFinite(limit) || !Number.isFinite(offset)) return null;
   views.validate_page(limit, offset);
@@ -42,7 +43,7 @@ export function capture_source_resource(
   if (url.pathname === '/api/credentials')
     return {
       revision,
-      read: () => list_metadata(sql, query.has('limit') ? limit : 25, offset),
+      read: () => list_metadata(sql, limit, offset),
     };
   return null;
 }
