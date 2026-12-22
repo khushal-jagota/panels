@@ -294,7 +294,7 @@ export function list_ticket_summaries_by_flags(
     // The iPhone orders loaded rows by activity_at, then by title.
     matches.push({
       ...summary_row(row, v),
-      activity_at: row.done_at ?? v.updated_at,
+      ...(row.done_at != null ? { activity_at: row.done_at } : {}),
     });
   }
   const tickets = matches.slice(page.offset, page.offset + page.limit);
