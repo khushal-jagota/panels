@@ -87,8 +87,8 @@ describe("a Worker step opener", () => {
       body: ["The Worker could not start. Install Git there, then press Restart and retry."],
       warn: null,
     });
-    expect(cause("github_not_connected): GitHub is not connected on Studio server. The Worker could not get acorn-books/shop.")).toMatchObject({
-      line: "GitHub is not connected on Studio server.",
+    expect(cause("github_not_connected): GitHub is not connected on Mac no. 2. The Worker could not get acorn-books/shop.")).toMatchObject({
+      line: "GitHub is not connected on Mac no. 2.",
       body: ["The Worker could not get acorn-books/shop."],
       action: { kind: "connect_github", words: "Connect GitHub" },
     });

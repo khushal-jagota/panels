@@ -102,7 +102,7 @@ export async function git(
     throw missing(error) ? new Error(GIT_MISSING, { cause: error }) : error;
   });
   // A Mac without Apple's tools has a `git` that only offers to install them.
-  if (result.returncode && /^xcode-select: /m.test(result.stderr)) throw new Error(GIT_MISSING);
+  if (result.returncode && /^(?:xcode-select|xcrun): .*(?:developer tools|developer path)/im.test(result.stderr)) throw new Error(GIT_MISSING);
   return result;
 }
 export function read_workspace_machine(tickets_root: string): string {

@@ -90,15 +90,15 @@ export async function run_backend_request(
       throw new SignInUnavailable('This machine cannot connect GitHub.');
     switch (request.operation) {
       case 'github_status':
-        return { ...(await github!.status(signal)) };
+        return { ...(await github!.status()) };
       case 'github_repositories':
         return {
-          repositories: (await github!.repositories(signal)).map((repository) => ({
+          repositories: (await github!.repositories()).map((repository) => ({
             ...repository,
           })),
         };
       case 'github_use_for_git':
-        await github!.use_for_git(signal);
+        await github!.use_for_git();
         return {};
     }
     const service = request.backend_key === GITHUB_CONTROL_KEY ? github?.sign_in : source?.sign_in;

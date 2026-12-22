@@ -32,14 +32,15 @@ export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]):
 /** What a person can cure, from the sentences of `server/ticket_workspaces/start_failures.ts`:
  *  the first sentence is the red line, and the cure goes under it. */
 function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body" | "action"> | null {
-  const line = /^.*?\.(?= |$)/.exec(detail)?.[0] ?? detail;
+  // A machine's own name can hold a full stop.
+  const [, line = detail, rest = ""] = /^(.*?\.)(?: ((?:The Worker could not get|Git there uses) .*))?$/s.exec(detail) ?? [];
   if (cause === "git_missing")
     return { line, body: ["The Worker could not start. Install Git there, then press Restart and retry."] };
   if (cause === "github_not_connected")
-    return { line, body: [detail.slice(line.length + 1)], action: { kind: "connect_github", words: "Connect GitHub" } };
+    return { line, body: [rest], action: { kind: "connect_github", words: "Connect GitHub" } };
   if (cause === "github_no_access")
     return { line, body: ["Get access to it on GitHub, then press Restart and retry."] };
-  const accounts = /uses (another account|the account \S+), not (\S+)\.$/.exec(detail);
+  const accounts = /^Git there uses (the account \S+), not (\S+)\.$/.exec(rest);
   if (cause !== "github_other_account" || accounts === null) return null;
   return { line, body: [`Git there uses ${accounts[1]}.`], action: { kind: "use_for_git", words: `Use ${accounts[2]} instead` } };
 }

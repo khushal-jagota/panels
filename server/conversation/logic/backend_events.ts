@@ -53,10 +53,13 @@ const FAILURE_SUMMARY_MAXIMUM_CHARACTERS = 240;
 // A credential in a URL query, such as `?key=` or `&access_token=`.
 const SECRET_QUERY_VALUE =
   /([?&](?:[\p{L}\p{N}]+[_-])*(?:key|token|secret|password|signature|sig)=)[^&#\s]+/giu;
+// A name and password in front of a host, such as `https://name:token@host`.
+const ADDRESS_SIGN_IN = /(\bhttps?:\/\/)[^\s/@]+@/giu;
 /** Failure text on one line with credentials redacted, before any length cap. */
 export function redacted_failure_text(detail: string | null): string {
   let text = (detail ?? '').trim().replace(/\s+/gu, ' ');
   text = text.replace(SECRET_QUERY_VALUE, '$1[redacted]');
+  text = text.replace(ADDRESS_SIGN_IN, '$1[redacted]@');
   // Credential recognition retains control separators even when native display whitespace keeps them.
   // Keep Unicode credential-name boundaries and redaction for dotted/dotless I.
   const assignment =

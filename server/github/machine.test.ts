@@ -16,7 +16,6 @@ import { GitHubMachine } from './machine.ts';
  */
 const FAKE_GH = `#!/usr/bin/env node
 const { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
-const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
 const args = process.argv.slice(2), home = process.env.HOME, state = join(home, 'gh.json');
 const saved = existsSync(state) ? JSON.parse(readFileSync(state, 'utf8')) : null;
@@ -28,7 +27,7 @@ if (command === 'auth login') {
   console.error('Open this URL to continue in your web browser: https://github.com/login/device');
   setInterval(() => {
     if (!existsSync(join(home, 'approve'))) return;
-    writeFileSync(state, JSON.stringify({ account: 'mira', token: 'token-of-mira' }));
+    writeFileSync(state, JSON.stringify({ account: 'mira', token: 'gho_mira' }));
     process.exit(0);
   }, 20);
 } else if (command === 'auth logout') {
@@ -38,11 +37,7 @@ if (command === 'auth login') {
   if (args[2] === 'get' && saved) console.log('username=' + saved.account + '\\npassword=' + saved.token);
 } else if (!saved) fail(4, 'To get started with GitHub CLI, please run:  gh auth login');
 else if (command === 'auth token') console.log(saved.token);
-else if (command === 'auth setup-git') {
-  const key = 'credential.https://github.com.helper';
-  execFileSync('git', ['config', '--global', '--replace-all', key, '']);
-  execFileSync('git', ['config', '--global', '--add', key, '!' + process.argv[1] + ' auth git-credential']);
-} else if (args[0] === 'api') {
+else if (args[0] === 'api') {
   if (args.includes('user')) console.log(saved.account);
   else if (args.some((arg) => arg.startsWith('repos/acorn-books/'))) process.exit(0);
   else if (args.some((arg) => arg.startsWith('user/repos')))
@@ -74,22 +69,30 @@ function git_account(): string | undefined {
 }
 /** A sign-in that Git had before, in its own store. */
 function git_signed_in(account: string, token: string): void {
-  writeFileSync(join(home, '.gitconfig'), '[credential]\n\thelper = store\n');
-  writeFileSync(join(home, '.git-credentials'), `https://${account}:${token}@github.com\n`);
+  const saved = join(home, 'my sign-ins');
+  writeFileSync(join(home, '.gitconfig'), `[include]\n\tpath = mine\n${own_helper(saved)}`);
+  writeFileSync(saved, `https://${account}:${token}@github.com\n`);
 }
+/** Set for GitHub alone, where `gh auth setup-git` would replace it. */
+const own_helper = (saved: string) =>
+  `[credential "https://github.com"]\n\thelper = \n\thelper = "store --file '${saved}'"\n`;
 const connected = () =>
-  writeFileSync(join(home, 'gh.json'), '{"account":"mira","token":"token-of-mira"}');
+  writeFileSync(join(home, 'gh.json'), '{"account":"mira","token":"gho_mira"}');
 
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), 'panels-github-'));
   revoked = [];
-  const accounts: Record<string, string> = { 'token-of-sam': 'sam', 'token-of-mira': 'mira' };
+  const accounts: Record<string, string> = { 'token-of-sam': 'sam', gho_mira: 'mira' };
   github = createServer(async (request, response) => {
     if (request.url === '/credentials/revoke') {
       let body = '';
       for await (const chunk of request) body += String(chunk);
       revoked.push(...(JSON.parse(body) as { credentials: string[] }).credentials);
       response.writeHead(202).end();
+      return;
+    }
+    if (request.headers.authorization?.endsWith('with-no-answer')) {
+      response.writeHead(502).end();
       return;
     }
     const login = accounts[request.headers.authorization?.replace('Bearer ', '') ?? ''];
@@ -146,26 +149,33 @@ test('a person connects with a code, Git takes the sign-in, and sign-out ends it
   ]);
 
   await machine.sign_in.sign_out!();
-  expect(revoked).toEqual(['token-of-mira']);
+  expect(revoked).toEqual(['gho_mira']);
   expect(existsSync(join(home, 'gh.json'))).toBe(false);
+  expect(machine.sign_in.read()).toBeNull();
   expect(git_account()).toBeUndefined();
 });
 
 test('Git keeps a sign-in of its own that works, until the person takes the connected account', async () => {
   git_signed_in('sam', 'token-of-sam');
+  const settings = readFileSync(join(home, '.gitconfig'), 'utf8');
   connected();
   await machine.repositories();
+  expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toBe(settings);
   expect(git_account()).toBe('sam');
   expect(await machine.explain_refused_clone(PRIVATE, REFUSED)).toEqual({
     sentence:
       'Git on this machine cannot open acorn-books/shop. Git there uses the account sam, not mira.',
   });
   await machine.use_for_git();
+  await machine.use_for_git();
   expect(git_account()).toBe('mira');
+  // The account can open it, so another refusal is not about the account.
+  expect(await machine.explain_refused_clone(PRIVATE, REFUSED)).toBe('retry');
   // Sign-out ends the connected sign-in only, and Git goes back to the one it had.
   await machine.sign_in.sign_out!();
-  expect(revoked).toEqual(['token-of-mira']);
+  expect(revoked).toEqual(['gho_mira']);
   expect(git_account()).toBe('sam');
+  expect(readFileSync(join(home, '.gitconfig'), 'utf8').trim()).toBe(settings.trim());
 });
 
 test('a refused clone names its cause, or gives Git the sign-in that it lacks', async () => {
@@ -177,16 +187,23 @@ test('a refused clone names its cause, or gives Git the sign-in that it lacks', 
   expect(await machine.explain_refused_clone(PRIVATE, unsigned)).toEqual(not_connected);
   expect(await machine.explain_refused_clone(PRIVATE, 'fatal: unable to access')).toBeNull();
   expect(await machine.explain_refused_clone('https://git.example/a/b', unsigned)).toBeNull();
+  const over_ssh = 'ERROR: Repository not found.\nfatal: Could not read from remote repository.';
+  expect(await machine.explain_refused_clone(PRIVATE, over_ssh)).toBeNull();
   gh_path = null;
   expect(await machine.explain_refused_clone(PRIVATE, unsigned)).toEqual(not_connected);
   await expect(machine.sign_in.start()).rejects.toThrow("GitHub's tool gh is missing");
 
   gh_path = join(home, 'gh');
-  git_signed_in('mira', 'a-token-that-ended');
+  // Without an answer from GitHub, nothing of the person's is replaced.
+  git_signed_in('mira', 'a-token-with-no-answer');
+  connected();
+  expect(await machine.explain_refused_clone(PRIVATE, REFUSED)).toBeNull();
+  expect(git_account()).toBe('mira');
+  git_signed_in('sam', 'a-token-that-ended');
   connected();
   expect(await machine.explain_refused_clone(PRIVATE, REFUSED)).toBe('retry');
   expect(git_account()).toBe('mira');
   expect(await machine.explain_refused_clone('https://github.com/mira/lost', REFUSED)).toEqual({
-    sentence: 'GitHub does not let mira open mira/lost.',
+    sentence: 'GitHub does not let mira open mira/lost from this machine.',
   });
 });

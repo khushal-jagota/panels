@@ -13,14 +13,13 @@ export function github_not_connected(repository: string): string {
 /** Git keeps a sign-in of its own that works, and its account cannot open the repository. */
 export function github_other_account(
   repository: string,
-  git_account: string | null,
+  git_account: string,
   connected_account: string,
 ): string {
-  const other = git_account === null ? 'another account' : `the account ${git_account}`;
-  return `Git on this machine cannot open ${repository}. Git there uses ${other}, not ${connected_account}.`;
+  return `Git on this machine cannot open ${repository}. Git there uses the account ${git_account}, not ${connected_account}.`;
 }
-export function github_no_access(repository: string, account: string | null): string {
-  return `GitHub does not let ${account ?? 'the account on this machine'} open ${repository}.`;
+export function github_no_access(repository: string, account: string): string {
+  return `GitHub does not let ${account} open ${repository} from this machine.`;
 }
 
 const REPOSITORY = '[\\w.-]+/[\\w.-]+';
@@ -36,14 +35,12 @@ const SENTENCES: readonly (readonly [StartFailureCause, RegExp])[] = [
   [
     'github_other_account',
     new RegExp(
-      `Git on this machine cannot open ${REPOSITORY}\\. Git there uses (?:another account|the account ${ACCOUNT}), not ${ACCOUNT}\\.`,
+      `Git on this machine cannot open ${REPOSITORY}\\. Git there uses the account ${ACCOUNT}, not ${ACCOUNT}\\.`,
     ),
   ],
   [
     'github_no_access',
-    new RegExp(
-      `GitHub does not let (?:the account on this machine|${ACCOUNT}) open ${REPOSITORY}\\.`,
-    ),
+    new RegExp(`GitHub does not let ${ACCOUNT} open ${REPOSITORY} from this machine\\.`),
   ],
 ];
 
