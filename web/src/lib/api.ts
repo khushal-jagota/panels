@@ -20,6 +20,8 @@ export type FetchOptions = {
   headers?: Record<string, string>;
   limitMs?: number;
   transport?: RequestTransport;
+  /** The request goes on when its page closes. Its body can be 64 KB at most. */
+  keepalive?: boolean;
   responseMetadata?: { decodedBytes?: number };
 };
 
@@ -65,7 +67,8 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     method: options.method || "GET",
     headers,
     cache: options.cache,
-    signal: options.signal
+    signal: options.signal,
+    keepalive: options.keepalive
   };
   if (options.body !== undefined && options.body !== null) {
     init.body = JSON.stringify(options.body);

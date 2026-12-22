@@ -92,7 +92,7 @@ function extensionOf(path: string): string {
 function managedTargets(markdown: string): ManagedFileTarget[] {
   return markdownLinkHrefs(markdown).flatMap((href) => {
     const preview = targetFromPreviewHref(href);
-    if (preview) return [preview];
+    if (preview) return isManagedFile(preview) ? [preview] : [];
     const target = targetFromHref(href);
     return isManagedFile(target) ? [target] : [];
   });
@@ -104,7 +104,7 @@ export function artifactChipIsOverflow(index: number, itemCount: number): boolea
 
 export function managedFileTargetFromLinkHref(href: string | null): ManagedFileTarget | null {
   const preview = targetFromPreviewHref(href);
-  if (preview) return preview;
+  if (preview) return isManagedFile(preview) ? preview : null;
   const direct = href ? targetFromHref(href) : null;
   return direct && isManagedFile(direct) ? direct : null;
 }

@@ -4,7 +4,7 @@ import { PlannerFetchError } from "../src/lib/api";
 import { manifestWorkerTypeIsUnknown } from "../src/lib/queryCatalogue";
 
 describe("a single Worker type manifest that is not there", () => {
-  it("reads an absent Worker type as absent, by status or by code", () => {
+  it("reads an absent Worker type as absent, by status or by code, and a broken read as broken", () => {
     expect(
       manifestWorkerTypeIsUnknown(
         new PlannerFetchError("no such worker type", "not_found", { status: 404 })
@@ -18,9 +18,7 @@ describe("a single Worker type manifest that is not there", () => {
     expect(
       manifestWorkerTypeIsUnknown(new PlannerFetchError("gone", "not_found", {}))
     ).toBe(true);
-  });
 
-  it("does not read a broken read as an absent Worker type", () => {
     // In these cases the screen must say something went wrong, not claim the Ticket's Worker type
     // is not installed.
     expect(

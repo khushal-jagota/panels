@@ -1,0 +1,130 @@
+/* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Panels: it
+ * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
+ * its own, so in a design this also speaks for the frames inside. */
+(() => {
+  // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
+  // must not speak for them.
+  const isDesign = document.documentElement.hasAttribute("data-panels-design");
+  const inner = () => (isDesign ? document.querySelectorAll("iframe[data-panels-frame]") : []);
+  const send = (message) => parent.postMessage(message, "*");
+  const style = document.getElementById("panels-theme");
+  let font = null;
+
+  // Only this script can say that a person pressed here, and on which link. It runs first, so it
+  // gives the page the one end of a channel before the writer's code starts, and keeps the other
+  // end to itself.
+  const presses = new MessageChannel();
+  const sayPressed = presses.port1.postMessage.bind(presses.port1);
+  parent.postMessage({ panels: "start" }, "*", [presses.port2]);
+  const started = new WeakSet();
+  // This script keeps its own copies, because the HTML after it can replace the originals.
+  const { apply } = Reflect;
+  const getter = (type, name) => {
+    const { get } = Object.getOwnPropertyDescriptor(type.prototype, name);
+    return (one) => apply(get, one, []);
+  };
+  const timeOf = getter(Event, "timeStamp");
+  const keyOf = getter(KeyboardEvent, "key");
+  const now = performance.now.bind(performance);
+  // True only after a press in this document or in a frame in it, and not after one on the page.
+  const activation = navigator.userActivation;
+  const isPressed = activation
+    ? Object.getOwnPropertyDescriptor(UserActivation.prototype, "isActive").get.bind(activation)
+    : () => false;
+
+  // The height, so that the card has no second scroll. HTML that measures its own window can grow
+  // for ever, so the frame stops after 60 changes. A person who uses it starts the count again.
+  let last = 0;
+  let changes = 0;
+  const measure = () => {
+    if (!document.body) return;
+    const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight));
+    if (Math.abs(height - last) <= 1 || changes >= 60) return;
+    last = height;
+    changes += 1;
+    send({ panels: "height", height });
+  };
+  for (const type of ["pointerdown", "keydown", "input"]) addEventListener(type, () => { changes = 0; }, true);
+  for (const type of ["pointerdown", "pointerup"])
+    addEventListener(type, (event) => { if (event.isTrusted) sayPressed({ age: now() - timeOf(event) }); }, true);
+  addEventListener("DOMContentLoaded", () => {
+    send({ panels: "ready" });
+    measure();
+    new ResizeObserver(measure).observe(document.body);
+  });
+  addEventListener("load", measure);
+
+  addEventListener("message", ({ source, data, ports }) => {
+    if (!data || !data.panels) return;
+    if (source === parent) {
+      if (data.panels === "theme") style.textContent = data.css;
+      if (data.panels === "font") {
+        font = data;
+        document.fonts.add(new FontFace("Inter", data.bytes, { weight: "100 900" }));
+      }
+      for (const frame of inner()) frame.contentWindow.postMessage(data, "*");
+      return;
+    }
+    const frame = [...inner()].find((one) => one.contentWindow === source);
+    if (!frame) return;
+    if (data.panels === "height") frame.style.height = `${Math.min(data.height, 20000)}px`;
+    if (data.panels === "ready" && font) source.postMessage(font, "*");
+    if (data.panels === "start" && ports[0] && !started.has(source)) {
+      started.add(source);
+      ports[0].onmessage = ({ data: press }) => {
+        if (press.close) sayPressed({ close: true });
+        else if (isPressed()) sayPressed({ age: press.age, href: press.href, inPart: true });
+      };
+    }
+  });
+
+  // The frame cannot open a window or another page, so the page opens the link.
+  addEventListener("click", (event) => {
+    const link = event.defaultPrevented ? null : event.target.closest?.("a[href]");
+    if (!link) return;
+    event.preventDefault();
+    const href = link.getAttribute("href");
+    if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href });
+  });
+  addEventListener("submit", (event) => event.preventDefault());
+  addEventListener("keydown", (event) => {
+    if (event.isTrusted && keyOf(event) === "Escape" && !event.defaultPrevented) sayPressed({ close: true });
+  });
+
+  // Fill each slider up to its knob, and put the marks of its datalist where its scale has them.
+  addEventListener("DOMContentLoaded", () => {
+    const sliders = () => document.querySelectorAll("input[type=range]");
+    const share = (slider, value) => {
+      const low = +(slider.min || 0);
+      const high = +(slider.max || 100);
+      return high > low ? (value - low) / (high - low) : 0;
+    };
+    let asked = 0;
+    const paint = () => {
+      asked = 0;
+      for (const slider of sliders()) {
+        slider.style.setProperty("--at", share(slider, slider.value));
+        const marks = slider.nextElementSibling;
+        if (marks?.className !== "panels-marks") continue;
+        marks.style.width = `${slider.offsetWidth}px`;
+        marks.style.marginLeft = getComputedStyle(slider).marginLeft;
+      }
+    };
+    const ask = () => { asked ||= requestAnimationFrame(paint); };
+    for (const slider of sliders()) {
+      if (!slider.list?.options.length) continue;
+      const marks = document.createElement("div");
+      marks.className = "panels-marks";
+      for (const option of slider.list.options) {
+        const mark = document.createElement("span");
+        mark.textContent = option.label || option.value;
+        mark.style.left = `calc(10px + (100% - 20px) * ${share(slider, option.value)})`;
+        marks.append(mark);
+      }
+      slider.after(marks);
+    }
+    paint();
+    for (const type of ["input", "change", "click", "keyup", "resize"]) addEventListener(type, ask);
+  });
+})();

@@ -236,6 +236,11 @@ export function createManagedMarkdownSurface(
     else host.setAttribute("data-empty", "true");
   }
 
+  function holdsNothing(): boolean {
+    return !(host.textContent ?? "").replaceAll(EDITABLE_CARET_GUARD, "").trim()
+      && host.querySelector("img, hr, input, [data-markdown-atomic-slot]") === null;
+  }
+
   function caretGuard(position: "before" | "after"): HTMLSpanElement {
     const guard = document.createElement("span");
     guard.dataset.markdownCaretGuard = position;
@@ -483,7 +488,8 @@ export function createManagedMarkdownSurface(
     read(): string {
       if (destroyed) return "";
       const markdownBlock = directMarkdownBlock(host);
-      const raw = serializeMarkdownDomToSource(markdownBlock || host);
+      // A list, a heading or a quote with no words left is empty, and its sign is not text.
+      const raw = holdsNothing() ? "" : serializeMarkdownDomToSource(markdownBlock || host);
       setEmptyState(raw);
       return raw;
     },

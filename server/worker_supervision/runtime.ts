@@ -9,12 +9,19 @@ import type {
   WorkerProcessPrimitives,
   WorkerJobPrimitives,
 } from './contracts.ts';
+import { CLEANUP_REPEAT_SECONDS, UNSENT_KILL_REPEAT_SECONDS } from './config.ts';
 import { FreshProcessObservations, SharedProcessObserver } from './observation.ts';
 export class WorkerSupervisionRuntime {
   readonly primitives: WorkerProcessPrimitives;
   readonly cgroups: WorkerCgroupPrimitives | undefined;
   readonly jobs: WorkerJobPrimitives | undefined;
   readonly active_jobs = new Set<string>();
+  /** Records whose cleanup is still open, with the time of the next try. */
+  readonly unfinished = new Map<string, { readonly delay: number; readonly due: number }>();
+  /** Records that a stop asked to end and could not. Their launcher lives, and they still end. */
+  readonly stop_requests = new Set<string>();
+  /** Source children whose kill the system accepted, also when their driver still waits. */
+  readonly killed_children = new Set<string>();
   readonly clock: () => number;
   readonly fresh: FreshProcessObservations;
   readonly observer: SharedProcessObserver;
@@ -34,6 +41,14 @@ export class WorkerSupervisionRuntime {
     this.clock = options.clock ?? (() => performance.now() / 1000);
     this.fresh = new FreshProcessObservations(this.clock);
     this.observer = new SharedProcessObserver((deadline) => this.context(deadline), this.clock);
+  }
+  /** An accepted kill needs only a look now and then. An unsent one repeats soon at first. */
+  clean_up_later(path: string, killed: boolean): void {
+    const previous = this.unfinished.get(path)?.delay;
+    const delay = killed
+      ? CLEANUP_REPEAT_SECONDS
+      : Math.min(CLEANUP_REPEAT_SECONDS, previous ? previous * 2 : UNSENT_KILL_REPEAT_SECONDS);
+    this.unfinished.set(path, { delay, due: this.clock() + delay });
   }
   get closed(): boolean {
     return this.#closed;

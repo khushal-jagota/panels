@@ -5,18 +5,34 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { SentFiles, Ticket } from '../contracts.ts';
 import {
+  design_address,
   filed_address,
   filed_reference,
   local_reference,
+  open_text_links,
 } from '../logic/proposal_parts/addresses.ts';
 import {
   HTML_PART_LIMIT_BYTES,
+  type CardValue,
+  type CardValues,
   type FiledFile,
   type FiledHtml,
   type FiledParts,
+  type PartValue,
+  type PartValues,
+  type ProposalCard,
+  type ProposalPart,
   type ProposalStructure,
+  type StageDesign,
 } from '../logic/proposal_parts/contracts.ts';
-import { agent_text, named_files, read_filing } from '../logic/proposal_parts/filing.ts';
+import {
+  agent_text,
+  editable_text,
+  filed_values,
+  named_files,
+  read_filing,
+} from '../logic/proposal_parts/filing.ts';
+import { is_items } from '../logic/proposal_parts/kinds.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import { plain_text } from '../logic/proposal_parts/plain_text.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
@@ -70,6 +86,15 @@ function is_current(ticket: Ticket, field: string, filed: FiledText): boolean {
   return plain == null || sha256(plain) === filed.plain_sha256;
 }
 
+/** Names the filed text of a result with parts, so that a page can see each change of it. */
+export function filed_text_sha256(sql: ReadSql, ticket_id: string, field: string): string | null {
+  const filed = sql.get<{ text: string }>(
+    'SELECT filed_text AS text FROM ticket_filed_texts WHERE ticket_id=? AND field=?',
+    [ticket_id, field],
+  );
+  return filed ? sha256(filed.text) : null;
+}
+
 /** True when Panels holds the parts of a result: settled, waiting, or returned by Send back. */
 export function has_current_filed_text(
   sql: ReadSql,
@@ -120,9 +145,78 @@ export function filed_texts_for_agents(
         return `(HTML, ${size(bytes)}. Print it with panels ticket show ${ticket.id} ${field}.${address})`;
       },
     });
-    result[field] = { text, edited_at: filed.edited_at, html };
+    result[field] = {
+      text: open_text_links(ticket.id, text),
+      edited_at: filed.edited_at,
+      html,
+    };
   }
   return Object.keys(result).length ? { filed_texts: result } : {};
+}
+
+/** The values of a filed text, with the address of each file in place of its path. */
+function card_values(
+  parts: readonly ProposalPart[],
+  values: PartValues,
+  o: {
+    text: (value: string) => string;
+    address: (path: string) => string;
+    byte_count: (path: string) => number;
+  },
+): CardValues {
+  const card_value = (part: ProposalPart, value: PartValue): CardValue => {
+    if (is_items(part))
+      return (value as readonly PartValues[]).map((item) => card_values(part.parts, item, o));
+    if (part.kind === 'images')
+      return (value as { caption: string; path: string }[]).map(({ caption, path }) => ({
+        caption,
+        address: o.address(path),
+      }));
+    if (part.kind === 'html') return { address: o.address(value as string) };
+    if (part.kind === 'file') {
+      const path = value as string;
+      return { address: o.address(path), name: basename(path), byte_count: o.byte_count(path) };
+    }
+    return typeof value === 'string'
+      ? o.text(value)
+      : (value as string[][]).map((row) => row.map(o.text));
+  };
+  return Object.fromEntries(
+    parts.flatMap((part) => {
+      const value = values[part.id];
+      return value === undefined ? [] : [[part.id, card_value(part, value)] as const];
+    }),
+  );
+}
+/**
+ * What a card draws for a result with parts, and the text that a person edits. Null for free text,
+ * and for a result that a release without parts changed: its plain text then counts.
+ */
+export function filed_card(
+  sql: ReadSql,
+  ticket: Ticket,
+  field: string,
+): { readonly card: ProposalCard; readonly editable_text: string } | null {
+  const stage = ticket.workflow.stages.find((s) => s.gating_field === field);
+  const structure = stage && stage_structure(ticket.workflow, stage.id);
+  const filed = structure && read_filed_texts(sql, ticket.id).get(field);
+  if (!filed || !is_current(ticket, field, filed)) return null;
+  const links = addresses(ticket.id, filed);
+  const sizes = new Map(filed.files.map((f) => [f.path, f.byte_count]));
+  const design = (stage.design as StageDesign | undefined) ?? null;
+  return {
+    card: {
+      structure,
+      design: design && 'html' in design ? { html: design_address(design.html) } : design,
+      values: card_values(structure, filed_values(structure, filed.text), {
+        text: (value) => open_text_links(ticket.id, value),
+        address: (path) => links.get(path) ?? '',
+        byte_count: (path) => sizes.get(path) ?? 0,
+      }),
+      edited_at: filed.edited_at,
+    },
+    editable_text: editable_text(structure, filed.text),
+  };
 }
 
 /**
@@ -141,6 +235,8 @@ export function keep_filed_text(
     /** Null when no file can come with this text. `no_files` then says what to do. */
     files: SentFiles | null;
     no_files: string;
+    /** When a person edits the settled parts. */
+    edited_at?: number;
     /** A command prints all parts each time, so an optional part that it leaves out is gone. */
     replaces_all?: boolean;
   },
@@ -166,6 +262,7 @@ export function keep_filed_text(
   const did_not_come = new Set<string>();
   const filing = read_filing(o.structure, o.body, {
     last: last_text,
+    edit: o.edited_at !== undefined,
     own_path(reference) {
       const local = local_reference(o.ticket_id, reference);
       const stored = filed_reference(local);
@@ -173,7 +270,8 @@ export function keep_filed_text(
         last?.files.find((f) => f.stored_file_id === stored) ??
         last?.html.find((h) => h.sha256 === stored);
       if (linked) return linked.path;
-      if (!o.files?.has(local)) did_not_come.add(local);
+      // The text of an edit names the files that the result has.
+      if (o.edited_at === undefined && !o.files?.has(local)) did_not_come.add(local);
       return local;
     },
     take_html: (html) => html.forEach((value, path) => new_html.set(path, value)),
@@ -199,9 +297,9 @@ export function keep_filed_text(
   // Not a REPLACE: that would remove the rows of the parts that stay. The last statement here
   // sets the fingerprint, because the plain text needs the IDs of the new files.
   tx.run(
-    `INSERT INTO ticket_filed_texts(ticket_id,field,filed_text,plain_sha256) VALUES(?,?,?,'')
-     ON CONFLICT DO UPDATE SET filed_text=excluded.filed_text,edited_at=NULL`,
-    [...key, filing.text],
+    `INSERT INTO ticket_filed_texts(ticket_id,field,filed_text,plain_sha256,edited_at) VALUES(?,?,?,'',?)
+     ON CONFLICT DO UPDATE SET filed_text=excluded.filed_text,edited_at=excluded.edited_at`,
+    [...key, filing.text, o.edited_at ?? null],
   );
   const named = new Set(named_files(o.structure, filing.text));
   for (const [table, paths] of [
@@ -235,7 +333,10 @@ export function keep_filed_text(
     }
   }
   const links = addresses(o.ticket_id, read_filed_texts(tx, o.ticket_id).get(o.field)!);
-  const plain = plain_text(o.structure, filing.values, (path) => links.get(path)!);
+  const plain = open_text_links(
+    o.ticket_id,
+    plain_text(o.structure, filing.values, (path) => links.get(path)!),
+  );
   tx.run('UPDATE ticket_filed_texts SET plain_sha256=? WHERE ticket_id=? AND field=?', [
     sha256(plain),
     ...key,

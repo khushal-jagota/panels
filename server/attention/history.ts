@@ -11,10 +11,7 @@ function destination(sql: TransactionSql, id: string): unknown {
     title: string;
     project_id: string | null;
     manager_id: string | null;
-  }>(
-    "SELECT t.id,t.title,CASE WHEN t.manager_kind='manager' THEN m.project_id ELSE t.project_id END AS project_id,t.manager_id FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=?",
-    [id],
-  );
+  }>('SELECT id,title,project_id,manager_id FROM tickets WHERE id=?', [id]);
   return row
     ? {
         kind: 'ticket',

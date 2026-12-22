@@ -101,8 +101,8 @@ export function watchFileReady(content: HTMLElement, kind: string, opening: bool
   function look(): void {
     if (done) return;
     if (content.querySelector("[data-file-unavailable], [data-visible-content-failed]")) return loaded();
-    if (kind === "markdown") {
-      if (content.querySelector("[data-file-preview-markdown]")) loaded();
+    if (kind === "markdown" || kind === "text" || kind === "table") {
+      if (content.querySelector("[data-file-preview-markdown], [data-file-text]")) loaded();
       return;
     }
     if (kind !== "html" || content.querySelector(opening ? "[data-file-preview-html]" : "[data-file-ready]")) loaded();

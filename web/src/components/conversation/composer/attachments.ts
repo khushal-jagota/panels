@@ -1,4 +1,4 @@
-import { friendlyFileType } from "../../../lib/conversation/fileTypes";
+import { friendlyFileType } from "../../../lib/fileTypes";
 import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
 import type { PendingConversationImage } from "../../../lib/conversation/pendingImages";
 import type { PendingConversationFile } from "../../../lib/conversation/pendingFiles";

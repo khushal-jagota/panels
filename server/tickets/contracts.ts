@@ -167,6 +167,9 @@ export interface TicketEdit {
   field_values?: TicketFieldValues;
   /** For each edited field, the settled text the edit replaces. */
   replaced_field_values?: TicketFieldValues;
+  /** The same for a settled result with parts. The text does not hold its HTML parts. */
+  filed_texts?: TicketFieldValues;
+  replaced_filed_texts?: TicketFieldValues;
   ceiling?: string;
   ceiling_holder?: Principal;
   /** What the User asks the new Reviewer of the waiting proposal to check. */
