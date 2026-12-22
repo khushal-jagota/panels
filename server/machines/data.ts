@@ -1,5 +1,6 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { check_edited_fields } from '../core/stale_save.ts';
 import { home_machine_id } from './home.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -50,9 +51,10 @@ export function resolve_destination(
 export function edit_machine(
   tx: TransactionSql,
   machine_id: string,
-  body: Record<string, unknown>,
+  payload: Record<string, unknown>,
 ): Machine {
   const old = read_machine(tx, machine_id);
+  const { edited_from, ...body } = payload;
   if (Object.keys(body).some((key) => !['name', 'icon', 'color'].includes(key)))
     throw new PlannerError('validation', 'Only machine name, icon, and color are editable');
   const name = Object.hasOwn(body, 'name') ? body.name : old.name;
@@ -64,6 +66,8 @@ export function edit_machine(
     !MACHINE_COLORS.some((value) => value === color)
   )
     throw new PlannerError('validation', 'Unknown machine icon or color');
+  const next = { name: display_name, icon, color };
+  check_edited_fields(edited_from, old, next, Object.keys(body), 'machine', { machine_id });
   tx.run('UPDATE machines SET name=?,icon=?,color=? WHERE machine_id=?', [
     display_name,
     icon as string,

@@ -29,7 +29,7 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'awaiting_approval',
     label: 'Needs User review',
-    description: 'A Ticket proposal needs User review.',
+    description: 'A Worker’s proposal needs User review.',
     default_enabled: true,
   },
   {
@@ -41,7 +41,7 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'errored',
     label: 'Error',
-    description: 'A worker turn or Ticket failed and needs attention.',
+    description: 'A Worker failed and needs attention.',
     default_enabled: true,
   },
   {
@@ -61,7 +61,7 @@ export const NOTIFICATION_TYPE_BY_ID = new Map(NOTIFICATION_TYPES.map((item) => 
 export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   {
     key: 'tickets',
-    label: 'Tickets',
+    label: 'Workers',
     principal_kind: 'ticket',
     notification_type_ids: [
       'awaiting_reply',
