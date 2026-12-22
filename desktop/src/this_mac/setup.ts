@@ -46,7 +46,7 @@ export function installFolderPathTooLong(root: string): string | null {
 export interface ThisMacSetupHost {
   /** The local server address, such as http://127.0.0.1:8767. Its port is the home's port. */
   localAddress(): string;
-  /** True when a Regular Staff server answers at the address. */
+  /** True when a Regular Staff server answers at the address, also one that removed this Mac. */
   answers(address: string): Promise<boolean>;
   fetch(url: string, init: RequestInit): Promise<Response>;
   /** Each change of the view. */

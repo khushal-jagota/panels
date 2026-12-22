@@ -70,7 +70,7 @@ function normalize(typed: string): string | null {
 type CheckedAddress = { ok: true; address: string } | { ok: false; problem: string; removed?: true };
 
 /** Ask the address for `/api/meta`. A Panels server answers with its release in `app_sha`. */
-export async function checkServer(address: string): Promise<CheckedAddress> {
+async function checkServer(address: string): Promise<CheckedAddress> {
   try {
     const response = await net.fetch(`${address}/api/meta`, {
       // Chromium can keep a 410, so after Remove a stored answer refuses this Mac's new identity too.
@@ -95,4 +95,10 @@ export async function checkServerAddress(typed: string): Promise<CheckedAddress>
   const address = normalize(typed);
   if (!address) return { ok: false, problem: 'Enter an address such as https://panels.example.ts.net.' };
   return checkServer(address);
+}
+
+/** Whether setup offers the Regular Staff at an address. One that removed this Mac counts: Connect says so. */
+export async function offersServer(address: string): Promise<boolean> {
+  const checked = await checkServerAddress(address);
+  return checked.ok || checked.removed === true;
 }

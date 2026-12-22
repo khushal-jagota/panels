@@ -66,9 +66,10 @@ process.env.PANELS_TAILSCALE_CLI = tool;
 
 const { shareHome } = built('home_sharing.js');
 const { macSharingSteps } = built('home_sharing_mac.js');
-const { storeServerAddress, serverAddress } = built('server_address.js');
+const { offersServer, storeServerAddress, serverAddress } = built('server_address.js');
 const { forgetLastSession } = built('last_session.js');
-const { switchServer, moveToSharedAddress, compareServer, liveServerAddress, serverLost } = built('server_change.js');
+const { switchServer, saidRemovedAt, moveToSharedAddress, compareServer, liveServerAddress, serverLost } = built('server_change.js');
+const { findTailscaleHomes } = built('tailscale_homes.js');
 const { forward, handleAppScheme } = built('app_scheme.js');
 
 const status = {
@@ -258,7 +259,18 @@ test('a removed Mac says so when it connects again, and the next try joins as a 
   await switchServer(used.address, host);
   const before = stored('client-identity.json').device_id;
   removing.state.removed = before;
+  // The search on Tailscale and the check for a home on this Mac still offer it.
+  const address = 'https://mira-server.tail3f9c2.ts.net';
+  tailnet.set(address, removing.address);
+  const found = await findTailscaleHomes({ ...status, Peer: {
+    a: { DNSName: 'mira-server.tail3f9c2.ts.net.', Online: true, UserID: status.Self.UserID },
+    b: { DNSName: 'mira-phone.tail3f9c2.ts.net.', Online: true, UserID: status.Self.UserID },
+  } }, offersServer);
+  assert.deepEqual(found.homes, [{ name: 'mira-server', address }]);
+  assert.equal(await offersServer(removing.address), true);
+  assert.equal(saidRemovedAt(removing.address), false, 'the search is not a try to connect');
   assert.match((await switchServer(removing.address, host)).problem, /was removed from this Regular Staff\. Connect again/);
+  assert.equal(saidRemovedAt(removing.address), true);
   assert.equal(stored('client-identity.json').device_id, before, 'the server in use still knows this Mac');
   assert.equal(serverAddress(), used.address);
   assert.deepEqual(await switchServer(removing.address, host), { ok: true, address: removing.address });

@@ -39,12 +39,12 @@ import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, SCROLL_END_CHANNEL,
 import { SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { ownerAnswer, sharedAddress } from './home_api';
-import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
+import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, saidRemovedAt, serverLost, switchServer, type ServerChangeHost } from './server_change';
 import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
-import { checkServer, checkServerAddress, isLoopbackAddress, loadStoredServerAddress, localServerAddress, serverAddress } from './server_address';
+import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
@@ -129,7 +129,7 @@ const updateRun = desktopUpdateRun({
 // Setting up Regular Staff on this Mac. Setup shows each change of its state.
 const thisMac = new ThisMacSetup({
   localAddress: localServerAddress,
-  answers: async (address) => (await checkServerAddress(address)).ok,
+  answers: offersServer,
   // Node's fetch hands back each redirect, so setup can keep every hop on HTTPS. Electron's refuses them.
   fetch: (url, init) => fetch(url, init),
   changed: (view) => {
@@ -145,7 +145,9 @@ let thisMacRun: Promise<ThisMacSetupView> | null = null;
 function setUpThisMac(): Promise<ThisMacSetupView> {
   thisMacRun ??= (async () => {
     const view = await thisMac.start();
-    if (view.phase !== 'done' || !view.address) return view;
+    // After a problem, setup looks again before it connects. This press already answers the text about Remove.
+    const connects = view.phase === 'done' || (view.phase === 'found' && saidRemovedAt(view.address));
+    if (!connects || !view.address) return view;
     if (updateRun.current())
       return { ...view, phase: 'failed' as const, problem: `Regular Staff runs at ${view.address}. Finish the update, then connect to it.` };
     const result = await switchServer(view.address, serverChangeHost);
@@ -651,7 +653,7 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('findTailscaleHomes'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can look for a home on Tailscale.');
-    return findTailscaleHomes(await readTailscaleStatus(), async (address) => (await checkServer(address)).ok);
+    return findTailscaleHomes(await readTailscaleStatus(), offersServer);
   });
   ipcMain.handle(bridgeChannel('openTailscaleApp'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can open Tailscale.');

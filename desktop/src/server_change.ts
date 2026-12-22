@@ -74,6 +74,11 @@ async function addressThatSaves(address: string): Promise<AddressThatSaves> {
 /** The address that last refused this Mac as removed. The next try there is the person's answer to it. */
 let removedAt: string | null = null;
 
+/** Whether the last try was at this address, and the person read there that this Mac was removed. */
+export function saidRemovedAt(address: string | null): boolean {
+  return address !== null && removedAt === address;
+}
+
 /** Check a typed address. A second try where this Mac was removed uses a new identity. */
 async function checkTypedAddress(typed: string): Promise<ServerAddressResult> {
   const answered = await checkServerAddress(typed);
