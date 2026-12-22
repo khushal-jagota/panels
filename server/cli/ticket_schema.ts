@@ -50,6 +50,8 @@ const EDIT: Record<TicketEditKey, string> = {
   expected_stage_reviewers: 'Optional plan from ticket show. An edit fails if reviews changed.',
   ceiling: 'A new review stage.',
   ceiling_holder: 'Reviewer: User, The Boss, or a Manager, as {"kind","id"}.',
+  review_note:
+    'Only the User. Goes with a move of the waiting review to The Boss or a Manager. Each line is one more review question.',
 };
 const PRESET_EXAMPLE = {
   worker_type: 'coding',

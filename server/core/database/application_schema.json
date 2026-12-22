@@ -192,6 +192,7 @@
     "CREATE INDEX idx_notification_deliveries_due ON notification_deliveries(status, next_attempt_at)",
     "CREATE INDEX idx_ticket_blocks_blocked_ticket_id ON ticket_blocks(blocked_ticket_id)",
     "CREATE INDEX idx_ticket_conversations_ticket_id ON ticket_conversations(ticket_id)\n",
+    "CREATE INDEX idx_tickets_list ON tickets (manager_id,done_at,stage,is_backlogged,manager_kind,created_at,id,integrity_error_reason)",
     "CREATE INDEX idx_tickets_project_id ON tickets (project_id)",
     "CREATE INDEX idx_tickets_stage ON tickets (stage)",
     "CREATE INDEX idx_tickets_worker_type_stage ON tickets (worker_type, stage)",
@@ -339,5 +340,5 @@
     "CREATE TRIGGER signal_source_deploy_interruptions_insert AFTER INSERT ON deploy_interruptions BEGIN INSERT INTO signal_publication_dirty SELECT NEW.source_conversation_id WHERE NEW.source_conversation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM signal_publication_dirty WHERE conversation_id=NEW.source_conversation_id); END",
     "CREATE TRIGGER signal_source_deploy_interruptions_update BEFORE UPDATE ON deploy_interruptions BEGIN INSERT INTO signal_publication_dirty SELECT OLD.source_conversation_id WHERE OLD.source_conversation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM signal_publication_dirty WHERE conversation_id=OLD.source_conversation_id);INSERT INTO signal_publication_dirty SELECT NEW.source_conversation_id WHERE NEW.source_conversation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM signal_publication_dirty WHERE conversation_id=NEW.source_conversation_id); END"
   ],
-  "alembicRevision": "ts_20270109_command_runs"
+  "alembicRevision": "ts_20270110_command_runs"
 }

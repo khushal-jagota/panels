@@ -114,6 +114,8 @@ export interface Response {
 /** One principal's use of today's routes. Each call answers with the HTTP response. */
 export interface Actor {
   propose(ticket: string, body?: string): Promise<Response>;
+  /** The CLI's `ticket show` of the Worker's own Ticket. */
+  show(ticket: string): Promise<Response>;
   /** Approve the parked proposal. The final approval takes no ceiling. */
   approve(
     ticket: string,
@@ -560,6 +562,7 @@ export async function open_world(): Promise<World> {
         : response;
     };
     return {
+      show: (ticket) => as('GET', `/tickets/${ticket}/worker-self`),
       propose: (ticket, body = 'Proposal.') => as('POST', `/tickets/${ticket}/propose`, { body }),
       async approve(ticket, options = {}) {
         // The CLI's `ticket approve`: read the parked proposal, then decide it.

@@ -1171,7 +1171,7 @@ struct ConversationModelSheet: View {
                     Haptics.play(.success); dismiss()
                 } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
                     .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selected?.availableModels.contains { $0.enabled && $0.id == selection } != true)
-            }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
+            }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .task {
                     backend = model.backendKey ?? ""; selection = model.selectedModel ?? ""; effort = model.reasoningEffort ?? ""
@@ -1237,7 +1237,7 @@ struct ConversationSmokeView: View {
                     ForEach(0..<12) { Text("Worker \($0 + 1)").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading); Divider() }
                     NavigationLink("Worker details") {
                         Text("Worker details").frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .panelsScreen().navigationTitle("Worker details")
+                            .panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Worker details")
                     }
                 }.padding(.horizontal, 20)
             }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)
