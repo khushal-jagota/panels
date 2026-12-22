@@ -17,6 +17,7 @@ import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
+import { appPageHash, panelsOrigin } from "./appPreview";
 import { watchFrameDocuments } from "./framePage";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
@@ -186,6 +187,8 @@ export type FrameLink = { url: URL; target: string; isDownload: boolean };
  *   (`slack:`, `vscode:`) goes the same way, so the app opens it.
  * - `inside`: a Panels file asked to leave the frame, for the whole window or (on desktop)
  *   for a new window. It loads in the frame instead, where Back returns from it.
+ * - `app`: a link to a page of the app. The app opens it, as for a link in a conversation,
+ *   so it never loads in the frame. A press for a new tab or window stays the browser's.
  *
  * A plain press on a Panels file is the browser's: it loads in the frame, as in a browser.
  */
@@ -193,13 +196,15 @@ export function frameLinkAction(
   link: FrameLink,
   press: LinkClick,
   page: { protocol: string; host: string },
-  desktop: boolean
-): "outside" | "inside" | null {
+  desktop: boolean,
+  server = ""
+): "outside" | "inside" | "app" | null {
   if (link.isDownload || (press.button !== undefined && press.button !== 0)) return null;
   const modified = Boolean(press.metaKey || press.ctrlKey || press.shiftKey || press.altKey);
   const target = link.target.toLowerCase();
   const leavesFrame = target === "_top" || target === "_parent";
   const replacesFrame = !modified && (target === "" || target === "_self" || leavesFrame);
+  if (replacesFrame && appPageHash(link.url, page, server) !== null) return "app";
   if (link.url.protocol === page.protocol && link.url.host === page.host) {
     if (leavesFrame && !modified) return "inside";
     if (!/^\/files\//.test(link.url.pathname)) return null;
@@ -329,7 +334,7 @@ export function watchArtifactFrame(
   handlers: {
     changed: (state: FrameState) => void;
     openPreview?: (url: URL) => boolean;
-    link: (action: "outside" | "inside", url: URL) => void;
+    link: (action: "outside" | "inside" | "app", url: URL) => void;
     key: (action: "page" | "back" | "forward", event: KeyboardEvent) => void;
     desktop: boolean;
   }
@@ -355,7 +360,8 @@ export function watchArtifactFrame(
       { url, target: anchor.getAttribute("target") ?? anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "", isDownload },
       event,
       window.location,
-      handlers.desktop
+      handlers.desktop,
+      panelsOrigin()
     );
     if (!action) return;
     event.preventDefault();

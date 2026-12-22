@@ -1,4 +1,4 @@
-import { appPreview, panelsOrigin } from "../appPreview";
+import { appPageHash, appPreview, panelsOrigin } from "../appPreview";
 import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type ManagedFileTarget } from "../filePreview";
 import { linkLabels } from "../markdownLinks";
 import { settingsSectionLabel, type SettingsSection } from "../settings/address";
@@ -30,7 +30,7 @@ export type LinkPreview =
   | { kind: "row"; row: LinkRow; name: string; read: LinkRead | null };
 
 export type LinkContext = {
-  page: { origin: string };
+  page: { origin: string; protocol: string; host: string };
   desktop: boolean;
   words: string;
   openPage: { path: string; title: string };
@@ -139,14 +139,14 @@ export function describeLink(url: URL, context: LinkContext): LinkPreview | null
   }
   const app = appPreview(url.href, panelsOrigin() || context.page.origin);
   if (app) return appRow(app.href, context);
+  const hash = appPageHash(url, context.page, panelsOrigin() || context.page.origin);
+  if (hash !== null) return hash ? screenPreview(hash, context) : screen("Regular Staff");
   if (url.origin === context.page.origin) {
     const target = targetFromHref(url.pathname + url.search + url.hash);
     if (isManagedFile(target)) return fileRow(target, context);
     if (target.kind === "conversation-file") {
       return sentFileRow(url.pathname, null);
     }
-    if (url.hash.startsWith("#/") && (url.pathname === "/" || url.pathname === "")) return screenPreview(url.hash, context);
-    if (url.pathname === "/" || url.pathname === "") return screen("Regular Staff");
     return siteRow(url, "Regular Staff", context.desktop);
   }
   if (url.protocol === "http:" || url.protocol === "https:") return siteRow(url, url.hostname.replace(/^www\./, ""), context.desktop);

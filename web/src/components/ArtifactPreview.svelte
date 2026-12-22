@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
-  import { resolvePreview, type ViewerTarget } from "../lib/filePreview";
-  import { appPreview, panelsOrigin } from "../lib/appPreview";
+  import { resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
+  import { appPageHash, appPreview, panelsOrigin } from "../lib/appPreview";
   import { connectDesktopPreview } from "../lib/desktopPreview";
   import { isDesktopWindow, toggleStageSidebar, wideLayout } from "../lib/stage/frame.svelte";
   import { untrack } from "svelte";
@@ -102,6 +102,16 @@
     window.open(address, "_blank", "noopener");
   }
 
+  /** A link to a page of the app, pressed inside the artifact. */
+  function openInApp(url: URL): void {
+    const hash = appPageHash(url, window.location, panelsOrigin()) || "#/";
+    const file = targetFromPreviewHref(hash);
+    if (file && history) history.follow(file);
+    // A link to the page under the viewer moves nothing, so the viewer only goes away.
+    else if (hash === window.location.hash) onClose();
+    else window.location.hash = hash;
+  }
+
   function registerFrame(element: HTMLIFrameElement): () => void {
     const stopShared = registerArtifactFrame?.(element);
     frame = element;
@@ -121,8 +131,10 @@
         return true;
       },
       link: (action, url) => {
-        if (action === "inside") element.contentWindow?.location.assign(url.href);
-        else window.open(url.href, "_blank", "noopener");
+        if (action === "outside") window.open(url.href, "_blank", "noopener");
+        // A previewed app's links are its own.
+        else if (action === "app" && target.kind !== "app-preview") openInApp(url);
+        else element.contentWindow?.location.assign(url.href);
       },
       key: (action, event) => {
         // Escape and the app's ⌘ keys belong to the page under the viewer, which knows whether
