@@ -6,12 +6,11 @@
    *  one motion. When the sidebar has less room than that, the card takes the room and its content
    *  scrolls. One is open at a time, and the same icon closes it. The Settings section links
    *  open their pages. From a Settings page, closing the list returns to the previous page. */
-  import { onMount, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import DestinationIcon from "../DestinationIcon.svelte";
   import UsageCard from "../usage/UsageCard.svelte";
   import SettingsSectionList from "../settings/SettingsSectionList.svelte";
   import type { SettingsSection } from "../../lib/settings/address";
-  import { homeSharedFor } from "../../desktop/homeSharing";
   import { returnPlace } from "../../lib/settings/returnPlace";
   import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
   import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
@@ -32,8 +31,6 @@
     void place;
     drawer = settingsSection !== null ? "settings" : null;
   });
-  // Add iPhone is in the Settings list, which shows the iPhone's code after the home is shared.
-  onMount(() => { void homeSharedFor("iphone").then((shared) => { if (shared) drawer = "settings"; }); });
 
   let shown = $state<StageDrawer | null>(null);
   $effect(() => { if (drawer) shown = drawer; });
