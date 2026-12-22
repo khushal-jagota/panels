@@ -1,6 +1,7 @@
 /** Eligibility and the legacy ceiling shortcut for review plans. */
 import { PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
+import { approvalEndsTicket } from '../status_presentation.ts';
 import { advance_target, gating_field, stage_definition, stage_index } from './stages.ts';
 
 export function eligible_holder(
@@ -15,8 +16,7 @@ export function eligible_holder(
 }
 
 function completion_follows(stage: string, definition: WorkflowDefinition): boolean {
-  const target = advance_target(definition, stage);
-  return target !== null && stage_definition(definition, target).is_terminal;
+  return approvalEndsTicket(definition.stages, stage);
 }
 function consequences_follows(stage: string, definition: WorkflowDefinition): boolean {
   const target = advance_target(definition, stage);
