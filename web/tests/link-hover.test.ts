@@ -190,6 +190,15 @@ describe("the link that the pointer is on", () => {
     expect(linkHover.link).toBeNull();
   });
 
+  it("opens again after a scroll that came just after the pointer left", () => {
+    send("pointerout", first);
+    send("pointerover", first);
+    send("pointerout", first);
+    send("scroll");
+    send("pointerover", first);
+    expect(linkHover.link?.url.host).toBe("one.example");
+  });
+
   it("ignores a link that a drag crosses", () => {
     send("keydown");
     send("pointerout", first);

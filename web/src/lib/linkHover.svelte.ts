@@ -21,8 +21,8 @@ function show(link: HoveredLink | null): void {
 }
 
 export function leaveLink(): void {
-  // From the preview, the pointer has left the link already.
-  dismissed = onPreview ? null : current?.anchor ?? dismissed;
+  // On the preview, or just after it left the link, the pointer sends no other pointerout to clear this.
+  dismissed = onPreview || leaving ? null : current?.anchor ?? dismissed;
   onPreview = false;
   show(null);
 }
