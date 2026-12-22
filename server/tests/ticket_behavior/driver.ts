@@ -578,7 +578,7 @@ export async function open_world(): Promise<World> {
     // Approve and send back are the one decide command. A refused decision answers like the
     // routes it replaced, with the refusal's status.
     const decide = async (ticket: string, command: Body): Promise<Response> => {
-      const operation = `${ticket}:${command.proposal_id}:${command.decision}`;
+      const operation = `${ticket}:${command.proposal_id}:${command.decision}:${randomUUID()}`;
       const response = await as(
         'POST',
         `/tickets/${ticket}/decision-operations/${encodeURIComponent(operation)}`,
