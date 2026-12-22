@@ -8,6 +8,7 @@ import { expect, test, vi } from 'vitest';
 import Fastify from 'fastify';
 import {
   fixture,
+  advance,
   edit,
   fixture_path,
   create,
@@ -29,7 +30,7 @@ import {
 } from '../runtime/conversation_start.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { read_manager } from '../managers/data.ts';
+import { delete_manager_rows, read_manager } from '../managers/data.ts';
 import { record_command_run, unowned_command_runs } from '../command_runs/home.ts';
 import { open_step_tickets } from '../needs/data.ts';
 import { start_ready_command_step } from '../runtime/command_step_start.ts';
@@ -47,12 +48,18 @@ import {
   require_recipient_available,
 } from '../message_delivery/data/lifecycles.ts';
 import { routes } from './routes.ts';
+import { _unlink_give_back_the_claim_and_write_configuration } from '../tickets/worker_restart.ts';
 import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { PromptDeliveryRefused, PromptDeliveryStarted } from '../conversation/contracts.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import {
+  message_content_from_stored,
+  text_message_content,
+} from '../conversation/message_content.ts';
+import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+import { accept_message } from '../message_delivery/data/messages.ts';
 import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -220,6 +227,54 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(kill).not.toHaveBeenCalled();
   expect(read(database, ticket.id).conversation_id).toBe('conv_source');
   database.read((sql) => require_recipient_available(sql, { kind: 'ticket', id: ticket.id }));
+  // Two messages wait. The one with a file must have it in each new conversation.
+  const files = new ConversationMessageFiles(fixture_path(database));
+  const { stored_file_id } = await files.keep('conv_source', Buffer.from('a plan'), {
+    media_type: 'text/plain',
+  });
+  const recipient = { kind: 'ticket' as const, id: ticket.id };
+  database.write((tx) => {
+    for (const [sender_message_id, content] of [
+      ['words', [{ piece: 'text', text: 'Read this' }]],
+      [
+        'with-file',
+        [
+          { piece: 'text', text: 'Use the plan' },
+          {
+            piece: 'file',
+            stored_file_id,
+            media_type: 'text/plain',
+            file_name: 'plan.txt',
+            byte_count: 6,
+          },
+        ],
+      ],
+    ] as const)
+      accept_message(tx, 'conv_source', {
+        content: message_content_from_stored({ content }),
+        sender_label: 'You',
+        sender: OWNER,
+        recipient,
+        sender_message_id,
+        owner_read_through_sequence: 7,
+        recovery_references: [],
+        selection_change: null,
+      } as never);
+  });
+  const waiting = () =>
+    database.read((sql) =>
+      sql.all<{ message_id: string; conversation_id: string; payload: string }>(
+        "SELECT message_id,conversation_id,payload FROM messages WHERE state='waiting' ORDER BY queue_order",
+      ),
+    );
+  const expect_waiting_in = async (conversation_id: string) => {
+    expect(waiting().map((row) => [row.message_id, row.conversation_id])).toEqual([
+      ['words', conversation_id],
+      ['with-file', conversation_id],
+    ]);
+    expect(String(await files.read(conversation_id, stored_file_id))).toBe('a plan');
+    expect(await files.media_type_of(conversation_id, stored_file_id)).toBe('text/plain');
+  };
   kill.mockRejectedValueOnce(new Error('cleanup remains unknown'));
   expect(
     await move_work(services, {
@@ -240,6 +295,7 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     machine_id: HOME_MACHINE_ID,
     conversation_id: 'conv_source',
   });
+  await expect_waiting_in('conv_source');
   const target = { kind: 'ticket' as const, id: ticket.id };
   expect(() => database.read((sql) => require_recipient_available(sql, target))).toThrow(
     expect.objectContaining({ code: 'validation' }),
@@ -277,6 +333,12 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     });
     expect(await move_work(services, { owner: target, machine_id })).toMatchObject({ moved: true });
   }
+  // They went through three conversations. A place in an old chat means nothing in a new one.
+  await expect_waiting_in(read(database, ticket.id).conversation_id!);
+  expect(waiting().map((row) => JSON.parse(row.payload).owner_read_through_sequence)).toEqual([
+    null,
+    null,
+  ]);
   const { move_note } = database.read((sql) => awaited_ticket_files(sql, ticket.id))!;
   expect(move_note).toMatch(/no longer on origin.*and 40 more[^]*branch ticket\/known at commit b/);
   expect(move_note!.match(/ticket\/known/g)).toHaveLength(1);
@@ -290,6 +352,9 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(send.mock.calls.map(([id]) => id)).toEqual([conversation_id]);
   expect(read(database, ticket.id).conversation_id).toBe(conversation_id);
   database.write((tx) => apply(tx, 'files_arrived', ticket.id, { now }));
+  // The same holds while messages wait for the first prompt of their new agent.
+  expect(await move()).toMatchObject({ moved: true, error: null });
+  database.write((tx) => tx.run("UPDATE messages SET state='delivered'"));
   expect(await move()).toMatchObject({ moved: false, error: null });
   expect(registry.work_move_source).not.toHaveBeenCalled();
   expect(database.read((sql) => recipient_lifecycle(sql, target))).toMatchObject({ retiring: 0 });
@@ -748,6 +813,76 @@ test('server interruption settles unfinished items with their actual destination
     error: expect.stringContaining('server stopped'),
   });
   expect(read(services.database, ticket.id).machine_id).toBe(ORIGINAL_MAC_MACHINE_ID);
+  // Messages of four agents had no new conversation yet, and the server starts closed.
+  const { database, system, registry } = services;
+  const [archived, deleted] = ['Archived', 'Deleted'].map((title) => manager(database, title));
+  const [ended, approved, restarted] = [create(database), create(database), create(database)];
+  const wait = (kind: string, id: string) =>
+    database.write((tx) =>
+      tx.run(
+        `INSERT INTO messages(message_id,recipient_kind,recipient_id,sender_kind,sender_id,target,state,queue_order,attempt_id,payload)
+          VALUES(?,?,?,'ticket',?,'{}','waiting',1,'a','{"text":"Hi","sender_label":"x","moved_from":"old"}')`,
+        [id, kind, id, ticket.id],
+      ),
+    );
+  wait('ticket', ticket.id);
+  wait('ticket', ended.id);
+  wait('ticket', approved.id);
+  wait('ticket', restarted.id);
+  wait('manager', archived!);
+  wait('manager', deleted!);
+  database.write((tx) => {
+    tx.run('UPDATE managers SET archived_at=1,settled=1 WHERE id=?', [archived!]);
+    delete_manager_rows(tx, deleted!, now);
+    tx.run("UPDATE tickets SET stage='done' WHERE id=?", [ended.id]);
+    _unlink_give_back_the_claim_and_write_configuration(tx, restarted.id, {
+      killed_conversation_id: null,
+      now,
+    });
+  });
+  advance(database, approved);
+  const states = () =>
+    Object.fromEntries(
+      database
+        .read((sql) =>
+          sql.all<{ message_id: string; state: string }>('SELECT message_id,state FROM messages'),
+        )
+        .map((row) => [row.message_id, row.state]),
+    );
+  expect([deleted!, approved.id, restarted.id].map((id) => states()[id])).toEqual([
+    'refused',
+    'discarded',
+    'discarded',
+  ]);
+  // The agent that wrote them hears of each.
+  expect(
+    database.read((sql) =>
+      sql.all("SELECT recipient_id FROM needs WHERE summary LIKE '%was not delivered%'"),
+    ),
+  ).toEqual([1, 2, 3].map(() => ({ recipient_id: ticket.id })));
+  const app = Fastify();
+  const config = loadConfig(undefined, {
+    PLAN_DB_PATH: fixture_path(database),
+    PLAN_TEST_MODE: '1',
+  });
+  app.decorate('executor_registry', registry as never);
+  registerArea(
+    app,
+    { prefix: '', routes },
+    { database, config, clock: buildClock(config), conversationSystem: system },
+  );
+  system.write_admission.close('update', 'writes_closed');
+  await app.ready();
+  const resumed = () =>
+    database
+      .read(read_operations)
+      .filter((one) => ![done.operation_id, pending.operation_id].includes(one.operation_id))
+      .map((one) => one.items[0]!.owner);
+  expect(resumed()).toEqual([]);
+  system.write_admission.reopen('update');
+  await vi.waitFor(() => expect(resumed()).toEqual([{ kind: 'ticket', id: ticket.id }]));
+  await app.close();
+  expect([states()[archived!], states()[ended.id]]).toEqual(['waiting', 'waiting']);
 });
 
 /** Gap: background work must not continue relocation after producer shutdown seals it. */

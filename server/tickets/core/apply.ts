@@ -1,3 +1,4 @@
+import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
 import type { CancellationOrigin } from '../../conversation/cancellations.ts';
 /**
  * The Ticket core door. Every change to a Ticket goes through `apply()`, inside the caller's
@@ -275,6 +276,7 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
     const updated = data.read_ticket(tx, ticket.ticket_id);
     const end = updated.workflow.stages.find((stage) => stage.id === updated.stage);
     if (!end?.is_terminal) continue;
+    end_messages_without_conversation(tx, { kind: 'ticket', id: updated.id }, 'discarded');
     const field = updated.workflow.stages.find((stage) => stage.id === before.stage)?.gating_field;
     if (field == null) continue;
     const decision = latest_decision(tx, updated);
