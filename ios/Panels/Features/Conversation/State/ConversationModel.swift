@@ -7,16 +7,12 @@ import UniformTypeIdentifiers
     func displayDraft(_ draft: String)
 }
 
-/// How long an open chat waits between two streams that the server ended or refused.
 struct ConversationTailWaits {
     private var misses = 0
-    /// The server ended two streams in a row before their first frame.
     var statusUnknown: Bool { misses > 1 }
 
-    /// A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a failed
-    /// stream, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
-    /// first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
-    /// not cost it a request every 2 s.
+    /// A stream the server ends cleanly before its first frame waits 2, 4, 8 then 30 s, so a
+    /// conversation the server cannot read does not cost it a request every 2 s.
     mutating func next(applied: Bool, failed: Bool) -> Duration {
         misses = applied || failed ? 0 : misses + 1
         return failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
@@ -64,7 +60,6 @@ struct ConversationTailWaits {
     private var customDraftID: String?
     private var recoversConversationIDFromOutbox = true
     private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.path ?? "") }
-    /// The draft key this box saves under, once restored against a server.
     var voiceDraftID: String? { persistenceAPI == nil ? nil : draftKey }
     var textDraft: LocalStore.FilesDraft { filesDraft }
     func showDraft(_ text: String) {
@@ -73,7 +68,6 @@ struct ConversationTailWaits {
         draft = text
         restoring = false
     }
-    /// True while this draft holds a recording that is live, waiting or failed.
     private(set) var hasPendingVoice = false
     func refreshPendingVoice() {
         guard let api = persistenceAPI else { hasPendingVoice = false; return }
@@ -327,8 +321,8 @@ struct ConversationTailWaits {
             releaseOversizedBody()
         }
     }
-    /// Latest replaces the reading window with the newest page. Only the read it starts does:
-    /// a read that fails, or a drag into history before it lands, leaves the window as it is.
+    /// Only the read that Latest starts replaces the window: a read that fails, or a drag into
+    /// history before it lands, leaves the window as it is.
     func returnToLatest(using service: any ConversationServing) async {
         replaceHistoryOnSnapshot = true
         await refresh(using: service, transcript: true)
@@ -413,8 +407,6 @@ struct ConversationTailWaits {
               saved.schema == 1, saved.conversationID == id, saved.lens == lens.rawValue else { return nil }
         return saved
     }
-    /// `withoutRows` also saves what the dock read: the waiting question, beside the rows that
-    /// an earlier read saved, if there are any.
     func saveDisplay(force: Bool = false, withoutRows: Bool = false) {
         let loaded = loadedConversationID == conversationID && loadedLens == lens
         guard let api = persistenceAPI, let id = conversationID, let status, loaded || withoutRows,
@@ -437,8 +429,7 @@ struct ConversationTailWaits {
     }
     #endif
 
-    /// Keep the last checkpoint alive through Back. One encode and one replaceable
-    /// pending snapshot run off main. A changed reader still rejects old bytes.
+    /// Keep the last checkpoint alive through Back. A changed reader still rejects old bytes.
     private func encodeDisplay(_ write: DisplayWrite) {
         displayEncodingTask = Task {
             let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
@@ -485,8 +476,6 @@ struct ConversationTailWaits {
         if composerRevision == revision { reloadDraft() }
         clearedMessageDrafts[next] = (composerRevision, draftKey)
     }
-    /// A failed saved message goes back to the composer, words and files, and leaves the
-    /// outbox. A file that is gone stays out. The composer keeps what it held.
     func editFailed(_ id: String) {
         guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
               let work = outbox.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
@@ -514,9 +503,7 @@ struct ConversationTailWaits {
     /// Settled message IDs must outlive the outbox's sent messages, or a settled message draws
     /// again as a duplicate.
     @ObservationIgnored private var settledMessageIDs: [String: Date] = [:]
-    /// Where a receipt said a settled message's row is.
     @ObservationIgnored private var settledSequences: [String: Int] = [:]
-    /// Where the newest page on screen starts.
     @ObservationIgnored private var newestPageStart: Int?
     /// The newest page starts after a settled message's row: more rows came after it than one
     /// page holds. The row is in the history and will not arrive, so the bubble must not wait
@@ -671,7 +658,7 @@ struct ConversationTailWaits {
     /// connection, so it runs again by itself when the live stream returns.
     struct PartFailure: Equatable { var text: String; var lost = false }
     private(set) var bodyErrors: [String: PartFailure] = [:]
-    // The dock and page share the decision. A disconnected tail cannot dismiss a request.
+    // A disconnected tail cannot dismiss a request.
     private(set) var pendingRequests: [ConversationStatus.RequestIdentity] = []
     private(set) var askDecision: ReviewAskDecision?
     private(set) var askReadRevision = 0
@@ -700,12 +687,10 @@ struct ConversationTailWaits {
         if !transcript, previous != pendingRequests { saveDisplay(force: true, withoutRows: true) }
     }
 
-    /// The last status that the home knew, kept while the live stream is down, so the dock and
-    /// the thread keep their words and Stop keeps its place. A saved display never fills it.
+    /// A saved display never fills it.
     private(set) var lastKnownStatus: ConversationStatus? {
         didSet { if backgroundTurnKey(oldValue) != backgroundTurnKey(lastKnownStatus) { projectionRevision += 1 } }
     }
-    /// The home answers but keeps ending this chat's stream with no status in it.
     func forgetLastKnownStatus() { lastKnownStatus = nil }
 
     var status: ConversationStatus? {
@@ -721,13 +706,10 @@ struct ConversationTailWaits {
     private var readPositionConversationID: String?
     var machineWaitingReason: String?
     var heldPrompts: [ConversationConfiguration.HeldPrompt] = [] { didSet { if oldValue != heldPrompts { projectionRevision += 1 } } }
-    /// Messages the server accepted that have no row yet. The server is their one source, whoever sent them.
     private(set) var pendingMessages: [ConversationConfiguration.PendingMessage] = [] { didSet { if oldValue != pendingMessages { projectionRevision += 1 } } }
     /// A read of the queue that is ahead of the thread. A message that left the queue has a row
     /// that is not here yet, so the queue changes when the thread reaches that row.
     @ObservationIgnored private var queueAhead: (read: ConversationConfiguration, revision: Int?)?
-    /// A message that waited in the queue, with the server's count of queue changes when a read
-    /// last named it there.
     private struct SeenInQueue { let message: ConversationConfiguration.PendingMessage; let revision: Int }
     @ObservationIgnored private var seenInQueue: [SeenInQueue] = []
     private func admitQueue(_ read: ConversationConfiguration, revision: Int?) {
@@ -750,17 +732,13 @@ struct ConversationTailWaits {
         heldPrompts = read.heldPrompts
         pendingMessages = taken.map(\.message) + read.pendingMessages
     }
-    /// The User removed this message from the queue, or the server dropped it.
     private func leaveQueue(_ senderID: String) {
         heldPrompts.removeAll { ($0.senderMessageId ?? $0.heldPromptId) == senderID }
         seenInQueue.removeAll { $0.message.senderMessageId == senderID }
     }
     var older: ConversationCursor?
-    /// The last read of the conversation failed. The next read that works clears it.
     var error: String?
     var sending = false
-    /// Why the last action in the message box failed: a file, a photo, a send, a stop or a queue
-    /// change. The next action in the box clears it, and so does a new draft. A read never does.
     var composerError: String?
     var loadingOlder = false
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
@@ -780,10 +758,8 @@ struct ConversationTailWaits {
         guard let api = persistenceAPI else { return .init(server: nil, id: memoryDraftID) }
         return .init(server: LocalStore.server(api.baseURL), id: draftKey)
     }
-    /// This draft's files that are not ready yet, whichever page started them.
     var filesInPreparation: [LocalStore.FilePreparation] { store.filesInPreparation(for: filesDraft) }
     var failedAttachment: String? { attachments.compactMap { $0.preparationError ?? $0.savedFile?.preparationError }.first }
-    /// Why this draft takes no files. Nil while the home's level is not known.
     var filesOff: String? { HomeNeed.attachmentUploads.reason(homeLevel: persistenceAPI?.homeCompatibility.level) }
     private var draftPreparationID: UUID?
     var preparingDraftPhotos: Bool { draftPreparationID != nil }
@@ -809,7 +785,6 @@ struct ConversationTailWaits {
         guard supportsSteer else { return .hidden }
         return lastKnownStatus?.turnRunning == true ? .enabled : .disabled
     }
-    /// Send now needs no running turn and no Steer support. One queue change runs at a time.
     func offersQueueChange(_ change: ConversationQueueChange, changing: Bool) -> Bool {
         !changing && (change != .steer || queueSteer == .enabled)
     }
@@ -861,8 +836,6 @@ struct ConversationTailWaits {
         }
         return added?.savedFile.map { $0.preparationError == nil } ?? false
     }
-    /// A Files pick goes from disk to disk. Images use ImageIO's file-backed downsampling and
-    /// the existing photo budget.
     @discardableResult func attachFile(_ url: URL, type: UTType?,
         fileSize: @escaping @Sendable (URL) throws -> Int? = { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize },
         copy: @escaping @Sendable (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }) async -> Bool {
@@ -874,7 +847,6 @@ struct ConversationTailWaits {
             }.value
         } != nil
     }
-    /// Pasted bytes.
     @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
         guard type?.conforms(to: .image) == true else {
             return await addFile(fileName, kind: .file, tileOnFailure: false) { _ in
@@ -902,9 +874,8 @@ struct ConversationTailWaits {
         kept = prepared.savedFile
         return prepared
     }
-    /// The one way that a file enters a draft after some preparation. The file belongs to the
-    /// draft that it was picked for, even if navigation or a reviewer change comes first.
-    /// Nil when the file failed, or when the User removed it first.
+    /// The file belongs to the draft that it was picked for, even if navigation or a reviewer
+    /// change comes first.
     private func addFile(_ fileName: String, kind: LocalStore.FilePreparation.Kind, tileOnFailure: Bool = true,
                          prepare: @escaping @MainActor (UUID) async throws -> ConversationSend.Piece) async -> ConversationSend.Piece? {
         if let filesOff { composerError = filesOff; return nil }
@@ -937,7 +908,6 @@ struct ConversationTailWaits {
             return nil
         }
     }
-    /// A draft's list of files: the saved list, or the list of a page whose last save failed.
     private struct DraftFiles: Equatable {
         let page: [ConversationSend.Piece]?
         let saved: Data?
@@ -953,14 +923,12 @@ struct ConversationTailWaits {
         if let unsaved = store.unsavedFiles(of: draft) { return DraftFiles(page: unsaved, saved: nil) }
         return DraftFiles(page: nil, saved: try store.record(server: server, kind: "attachments", id: draft.id)?.payload)
     }
-    /// Adds a file that is ready to its draft's list, which each page of the draft shares.
     private func finish(_ piece: ConversationSend.Piece, preparation identity: UUID, in origin: LocalStore.FilesDraft) async throws {
         while store.isInPreparation(identity) {
             let draft = store.currentDraft(origin)
             let list = try files(of: draft)
             var next = try await list.pieces() + [piece]
             if piece.piece == "image" {
-                // The photos of one message share a budget. Photos that are already prepared skip ImageIO.
                 next = try await ConversationImagePreparation.prepare(next,
                     alreadyPrepared: preparedAttachments + [piece], in: LocalStore.directory, imageWorkStarted: imageWorkStarted)
             }
@@ -977,9 +945,7 @@ struct ConversationTailWaits {
             return
         }
     }
-    /// This page's list, while its last save failed.
     var unsavedFiles: [ConversationSend.Piece]? { attachmentsUnsaved ? attachments : nil }
-    /// Remove, on a file that is not ready yet. It also stops the load.
     func removeInPreparation(_ identity: UUID) { store.removePreparation(identity) }
     func showFiles(_ files: [ConversationSend.Piece]) {
         restoring = true
@@ -1175,10 +1141,9 @@ struct ConversationTailWaits {
                 pieces: body.content ?? [], presentation: presentation,
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
-        // The server's order, as the web draws it: its rows by (sequence, slot), then the
-        // messages it accepted without a row, then this phone's other messages in the order they
-        // were sent, then streaming text.
-        // A queued message waits in the tray above the composer until the agent takes it, as on the web.
+        // The row order matches the web: rows by (sequence, slot), then accepted messages without
+        // a row, then this phone's other messages in send order, then streaming text. A queued
+        // message waits in the tray until the agent takes it, as on the web.
         let queued = Set(heldPrompts.map { $0.senderMessageId ?? $0.heldPromptId })
         var local = outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }
         func localRow(_ message: Outgoing) -> ConversationRow {
@@ -1187,12 +1152,10 @@ struct ConversationTailWaits {
                 editableID: message.editable ? message.id : nil,
                 savedSessionMissing: message.savedSessionMissing, attachments: message.attachments)
         }
-        // The server's list orders the messages that have no row, this phone's among them.
         let pending = pendingMessages.compactMap { message -> ConversationRow? in
             if let at = local.firstIndex(where: { $0.id == message.senderMessageId }) { return localRow(local.remove(at: at)) }
             guard message.body.isShownWaiting(in: lens), !received.contains(message.senderMessageId),
                   settledMessageIDs[message.senderMessageId] == nil else { return nil }
-            // The row that the server writes for this message takes its place under the same ID.
             return ConversationRow(id: message.senderMessageId, text: message.body.text, own: message.body.isOwnerPrompt, note: nil,
                 senderLabel: message.body.isOwnerPrompt ? nil : message.body.senderLabel,
                 item: ConversationItem(kind: "row", key: message.senderMessageId, senderMessageId: message.senderMessageId, turnKey: nil,
@@ -1232,7 +1195,6 @@ struct ConversationTailWaits {
         let received = Set(items.compactMap(\.senderMessageId))
         return heldPrompts.filter { $0.body.isShownWaiting(in: lens) && !received.contains($0.senderMessageId ?? $0.heldPromptId) }
     }
-    /// `revision` is the server's count of queue changes that this phone knew when the read began.
     func applyConfiguration(_ configuration: ConversationConfiguration, revision: Int? = nil) {
         conversationMachineId = configuration.machineId
         machineWaitingReason = configuration.machineWaitingReason
@@ -1253,7 +1215,6 @@ struct ConversationTailWaits {
         supportsSteer = configuration.supportsSteer
         if !supportsSteer && deliveryMode == "steer" { deliveryMode = "queue" }
     }
-    /// The status facts that say when the queue, the read point or the running model can change.
     private struct ConfigurationFacts: Equatable {
         let latestOwnerMessage: Int?, turnRunning: Bool?, queueRevision: Int?
         init(_ status: ConversationStatus?) {
@@ -1262,22 +1223,19 @@ struct ConversationTailWaits {
             queueRevision = status?.waitingMessagesRevision
         }
     }
-    /// The facts of the read that runs now, and of the last read that worked.
     @ObservationIgnored private var factsReading: ConfigurationFacts?
     @ObservationIgnored private var factsRead: ConfigurationFacts?
     @ObservationIgnored private var configurationRead: Task<Void, Never>?
     @ObservationIgnored private var nextConfigurationRead: (@MainActor () async -> Void)?
 
-    /// Each frame of the open tail comes here. A frame never waits for the read, so a slow read
-    /// cannot hold back live text. The comparison is with the last read that worked, so a change
-    /// that another read brought first, or a read that failed, is not missed.
+    /// A frame never waits for the read, so a slow read cannot hold back live text. The
+    /// comparison is with the last read that worked, so a change that another read brought first,
+    /// or a read that failed, is not missed.
     func followConfiguration(_ owner: ConversationOwner, using api: APIClient, firstFrame: Bool, isCurrent: @escaping @MainActor () -> Bool) {
         guard firstFrame || ConfigurationFacts(status) != (factsReading ?? factsRead) else { return }
         Task { await readConfiguration(owner, using: api, isCurrent: isCurrent) }
     }
-    /// Reads the queue, the read point and what the conversation runs on. One read runs at a
-    /// time, with one follow-up for what was asked after it began. `isCurrent` is false when the
-    /// page left the server that this read asked.
+    /// One read runs at a time, with one follow-up for what was asked after it began.
     func readConfiguration(_ owner: ConversationOwner, using api: APIClient, isCurrent: @escaping @MainActor () -> Bool = { true }) async {
         nextConfigurationRead = { [weak self] in await self?.readConfigurationOnce(owner, using: api, isCurrent: isCurrent) }
         if configurationRead == nil {
@@ -1302,12 +1260,10 @@ struct ConversationTailWaits {
             factsRead = facts
             applyConfiguration(configuration, revision: facts.queueRevision)
         } catch {
-            // A configuration this build cannot read says so, as any other failed read does.
             guard !Task.isCancelled, generation == readerGeneration, id == conversationID else { return }
             reportReadFailure(error, transcript: false)
         }
     }
-    /// Steers a queued message into the running turn, sends it now, or discards it. `succeeded` runs before the reads that follow.
     func changeQueue(_ held: ConversationConfiguration.HeldPrompt, _ change: ConversationQueueChange, owner: ConversationOwner,
                      using api: APIClient, succeeded: () -> Void = {}) async {
         guard let id = conversationID else { return }
@@ -1322,7 +1278,6 @@ struct ConversationTailWaits {
         guard generation == readerGeneration, id == conversationID else { return }
         applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
         if result.succeeded { succeeded() }
-        // The change is settled. A read that fails now reports as a read.
         await refresh(using: api, transcript: true)
         await readConfiguration(owner, using: api)
     }
@@ -1370,7 +1325,6 @@ struct ConversationTailWaits {
         if result.discarded == true || result.fate == "suppressed" { leaveQueue(senderID) }
         if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
         else if result.fate == "suppressed", !outgoing.contains(where: { $0.id == senderID }) {
-            // Another device queued this message. Its row does not say why the server dropped it.
             composerError = ConversationDelivery.suppressedNote(result.reason)
         } else if let fate = result.fate {
             applyDelivery(ConversationDelivery(conversationId: nil, fate: fate, refusalReason: result.refusalReason, reason: result.reason), id: senderID)
@@ -1890,7 +1844,6 @@ struct ConversationTailWaits {
         } catch {
             if !Task.isCancelled, generation == readerGeneration, let key = scope.key {
                 if let note = ServerReadFailure.note(error) { bodyErrors[key] = PartFailure(text: note) }
-                // Work already on screen stays as it is; only a read that the person asked for says so.
                 else if cursor != nil || scopeKeys[scope] == nil { bodyErrors[key] = PartFailure(text: "This history did not load.", lost: true) }
             }
         }
@@ -1969,7 +1922,6 @@ struct ConversationTailWaits {
             reportReadFailure(error)
         }
     }
-    /// Reads again the parts whose read a lost connection failed.
     func readLostParts(using service: any ConversationServing) async {
         for key in bodyErrors.filter(\.value.lost).keys {
             guard let item = items.first(where: { $0.key == key }) else { continue }
@@ -1982,7 +1934,6 @@ struct ConversationTailWaits {
     /// deliberate move to the end, as on the web: the thread returns to Latest.
     private(set) var ownSends = 0
 
-    /// Saves the box's words and files in the outbox, which sends them. A send succeeds when it is saved.
     @discardableResult func send(to owner: ConversationOwner) async -> Bool {
         refreshPendingVoice()
         guard let api = persistenceAPI, !sending, !preparingPhoto, !hasPendingVoice,

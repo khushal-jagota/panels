@@ -1,8 +1,6 @@
 import XCTest
 
-/// One-off review. The existing host supplies synthetic pushes and loopback APIs.
-/// A model test cannot prove the system's expanded text reply or background launch,
-/// or that Remove on a device page asks first, cancels and removes.
+/// A model test cannot prove the system's expanded text reply or background launch.
 final class NotificationDeliveryTests: XCTestCase {
     @MainActor func testDeliveryRepliesAndPreferences() async throws {
         continueAfterFailure = false
@@ -14,8 +12,6 @@ final class NotificationDeliveryTests: XCTestCase {
         app.launch()
         app.openDestination("sidebar-settings")
 
-        // Settings → Devices → a fictional Mac. Remove asks first, in its own row: Cancel puts
-        // the row back, and Remove from Regular Staff removes the device.
         let devices = app.buttons["Devices"]
         XCTAssertTrue(devices.waitForExistence(timeout: 10))
         devices.tap()
@@ -141,7 +137,6 @@ final class NotificationDeliveryTests: XCTestCase {
         capture("recovered-replies")
         print("Notification reply attempts: \(attempts.count), unique operations: \(identities.count)")
 
-        // Only the system can prove that a local refusal opens the original thread.
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
         try await reply(base, name: "reply-refused", text: "Keep this failed reply", springboard: springboard)

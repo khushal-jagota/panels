@@ -45,7 +45,6 @@ TABLE_SCROLL_SMOKE = os.environ.get("PANELS_TABLE_SCROLL_SMOKE") == "1"
 PAGES_SMOKE = os.environ.get("PANELS_PAGES_SMOKE") == "1" or TABLE_SCROLL_SMOKE
 REPLACEMENT_SMOKE = os.environ.get("PANELS_REPLACEMENT_SMOKE") == "1"
 REVIEW_QUEUE = os.environ.get("PANELS_REVIEW_QUEUE") == "1"
-# The Review question offers Decline and takes words only.
 ASK_DECLINE = os.environ.get("PANELS_ASK_DECLINE") == "1"
 REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
 ARTIFACT_DOCK_SMOKE = APPROVAL_FEEDBACK or os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
@@ -1695,7 +1694,6 @@ def main() -> int:
                 elif REVIEW_MESSAGES and name == "release-review-read":
                     review_read_release.set()
                 elif name == "copy-walk":
-                    # A finished stage, a current Brief and a message on the same Ticket.
                     state.update(review_owner="ticket-split", copy_walk=True)
                     ticket = tickets["offline-1"]
                     workflow = copy.deepcopy(manifest["worker_types"][0])
@@ -1730,7 +1728,6 @@ def main() -> int:
                     with lock:
                         ticket = tickets[name.split("/", 1)[1]]
                         ticket["ceiling_holder"] = {"kind": "chief", "id": "chief"}
-                        # Like the home, a move gives the proposal a new number.
                         ticket["pending_proposal"]["proposal_id"] += 1
                         ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
                 elif REVIEW_LONG and name == "review-long-older":

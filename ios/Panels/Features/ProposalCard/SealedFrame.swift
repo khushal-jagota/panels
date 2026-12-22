@@ -2,17 +2,13 @@ import Observation
 import SwiftUI
 import WebKit
 
-/// HTML of an agent or an author, live in its own web view. `SealedPage` says what it can reach.
 @MainActor @Observable final class SealedFrame {
     enum Phase { case loading, running, stopped(String) }
 
     private(set) var phase = Phase.loading
     private(set) var webView: WKWebView?
-    /// Nil until the HTML says it.
     private(set) var height: Double?
-    /// Whether the thing under the finger moves sideways. Nil until the HTML says it.
     private(set) var takesDrag: Bool?
-    /// Changes when the HTML must run. A view runs it in a task with this id.
     private(set) var attempt = 0
     /// Values and not closures, because a closure of a view holds this frame, and then its HTML never ends.
     @ObservationIgnored var isFull: Binding<Bool>?
@@ -40,7 +36,7 @@ import WebKit
         door.frame = self
     }
 
-    /// Runs the HTML once. HTML that does not answer would run on, so it leaves the card.
+    /// HTML that does not answer would run on, so it leaves the card.
     func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, files: Set<String> = [], read: () async throws -> String) async throws {
         if webView == nil {
             guard case .loading = phase else { return }
@@ -91,7 +87,6 @@ import WebKit
         webView.callAsyncJavaScript("panelsTheme(css, scheme)", arguments: ["css": theme.css, "scheme": theme.scheme], in: nil, in: Self.world)
     }
 
-    /// A finger came down, so the last answer is old.
     func touchBegan() { takesDrag = nil; touched = .now }
 
     private func makeView() async throws -> WKWebView {
@@ -147,8 +142,8 @@ import WebKit
 
     fileprivate func hearTouch(_ takes: Bool) { takesDrag = takes }
 
-    /// The place grows at once. It gets shorter only when nobody pressed in it for a second, so the
-    /// buttons under it do not move into a press.
+    /// The place gets shorter only when nobody pressed in it for a second, so the buttons under
+    /// it do not move into a press.
     private func fit(_ height: Double) {
         shrink?.cancel()
         guard let shown = self.height, height < shown else { self.height = height; return }
@@ -167,7 +162,6 @@ import WebKit
     }
 }
 
-/// What the web view asks the app. The answer to all but the page itself is no.
 @MainActor private final class Door: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     weak var frame: SealedFrame?
 

@@ -83,7 +83,7 @@ final class TextSelectionTests: XCTestCase {
         sheet.buttons["Cancel"].tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
 
-        // A rejected save must leave the only copy of the draft under the User's control.
+        // Risk: a rejected save takes the only copy of the draft out of the User's control.
         app.buttons["ticket-step-research"].tap()
         let edit = app.buttons["Edit Research"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
@@ -130,7 +130,6 @@ final class TextSelectionTests: XCTestCase {
         clear(reply, expected: "First unread message", in: app)
         dismissKeyboard(in: app)
 
-        // A missing image settles. The file and photograph open inside the app.
         XCTAssertTrue(app.buttons["Image unavailable"].firstMatch.waitForExistence(timeout: 8))
         for label in ["Open notes.json", "Open photo.png full screen"] {
             let attachment = app.buttons[label].firstMatch
@@ -235,7 +234,6 @@ final class TextSelectionTests: XCTestCase {
         let paste = systemAction("Paste", in: app)
         XCTAssertTrue(paste.waitForExistence(timeout: 3), "Paste must consume the app's own system Copy result")
         paste.tap()
-        // The text is in the field when the menu closes, so read it once.
         XCTAssertTrue(paste.waitForNonExistence(timeout: 3))
         XCTAssertEqual(field.value as? String, text)
     }
@@ -245,14 +243,13 @@ final class TextSelectionTests: XCTestCase {
     }
 
     @MainActor private func dismissKeyboard(in app: XCUIApplication) {
-        // The screen keyboard hides during typed deletes and then comes back. The field keeps
-        // its focus all the time. Wait until the keyboard is up again.
+        // The screen keyboard hides during typed deletes and then comes back, while the field
+        // keeps its focus. Wait until the keyboard is up again.
         let keyboard = app.keyboards.firstMatch
         expectation(for: NSPredicate { _, _ in
             MainActor.assumeIsolated { keyboard.exists && keyboard.frame.maxY <= app.frame.maxY }
         }, evaluatedWith: nil)
         waitForExpectations(timeout: 5)
-        // The keyboard follows a finger that goes down into it. A shorter swipe leaves it up.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "A drag into the keyboard must dismiss it")

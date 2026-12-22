@@ -35,7 +35,6 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var decisionAttachments: [ConversationSend.Piece]?
     var completed: Date?
     var priorMessageIDs: [String]?
-    /// The conversation that holds the refused message which this one replaces.
     var refusedConversationID: String?
     /// The persisted key predates recovery for messages without photos.
     var rejectedPhotoDraft: RejectedMessageDraft?
@@ -46,7 +45,6 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var askAnswer: AskAnswer?
     var answerDraftUpdatedAt: Date?
     var reviewAskWaitingSince: Double?
-    /// Only a notification reply carries the original alert's sender name.
     var notificationName: String?
     var displayText: String {
         message?.content.compactMap { $0.text ?? $0.fileName }.joined(separator: "\n") ?? (kind == .approval ? "Approve" : kind == .sendBack ? "Send back" : "Voice recording")
@@ -69,7 +67,6 @@ struct AskAnswer: Codable, Sendable, Equatable {
     enum Request: Codable, Sendable, Equatable {
         case permission(askID: String, optionID: String)
         case userInput(requestID: String)
-        /// Its questions only name the drafts to clear.
         case decline(requestID: String)
 
         var id: String {
@@ -96,8 +93,7 @@ struct RejectedMessageDraft: Codable, Sendable {
     let clearedAttachmentsUpdatedAt: Date?
 }
 
-/// Upload checkpoints and final wire references for one immutable outgoing action. The name is
-/// from builds that uploaded only videos.
+/// The name is from builds that uploaded only videos.
 struct VideoDeliveryState: Codable, Sendable {
     var uploads: [String: String] = [:]
     var frozenContent: [ConversationSend.Piece]?

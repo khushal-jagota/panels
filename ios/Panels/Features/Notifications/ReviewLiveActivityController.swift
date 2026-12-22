@@ -53,7 +53,6 @@ import Foundation
         }
     }
 
-    /// Notifications went off on this iPhone, so no card gets an update any more.
     func endAll() {
         for activity in Activity<ReviewActivityAttributes>.activities {
             let id = activity.id

@@ -59,7 +59,6 @@ extension APIClient: ConversationServing {
         let result: Receipts = try await get("/api/conversation/conversations/\(id)/view/receipts", query: [.init(name: "message_ids", value: encoded)])
         return result.receipts
     }
-    /// What later happened to a message of the User. Nil: the server does not know it.
     func ownerSendOutcome(_ owner: ConversationOwner, messageID: String) async throws -> OwnerSendOutcome? {
         struct Response: Decodable { let outcome: OwnerSendOutcome? }
         let (kind, ownerID) = switch owner {
@@ -132,7 +131,6 @@ extension APIClient {
 }
 
 extension APIClient {
-    /// Sends one ask answer or decline under its operation ID. Returns the fate: applied, saved or refused.
     func answerAsk(_ answer: AskAnswer, operationID: String) async throws -> String {
         let path: String
         var body: [String: Any] = ["operation_id": operationID]
@@ -152,7 +150,7 @@ extension APIClient {
                         throw APIError(status: 0, message: "An attachment is not ready.")
                     }
                     // The answer route takes no size on a photo with its bytes inside. An older
-                    // build saved such answers. Uploads carry theirs.
+                    // build saved such answers.
                     let wire = attachments.map { piece in
                         var piece = piece
                         if piece.uploadId == nil { piece.width = nil; piece.height = nil }

@@ -133,7 +133,6 @@ struct ExecutorHealth: Codable, Sendable {
             let spoolFormatVersion: Int
             var text: String { "\(applicationRevision.prefix(12)) · protocol \(protocolVersion) · outbox \(spoolFormatVersion)" }
         }
-        /// Completes a sentence that starts with the machine's name, such as "needs an update".
         let reason: String
         let peerIdentity: Version?
         let serverIdentity: Version
@@ -159,7 +158,6 @@ struct MachineCatalog: Decodable, Sendable {
         var available: Bool? = nil
         var isHome: Bool? = nil
         var color: String? = nil
-        /// Nil: the home cannot tell.
         var runningWorkers: Int? = nil
         var waitingTickets: Int? = nil
     }
@@ -196,10 +194,10 @@ enum TicketMachine {
         return activityUnknown(locale, health: health())
     }
     enum DockActivity: Equatable { case known, unknown, notReadYet }
-    /// What the conversation dock may say about activity. "Unknown" is only for a failed
-    /// read, a machine out of contact, or a status still missing when the wait has ended.
-    /// A status or machine the phone has not read yet leaves the line blank, also for as long
-    /// as the connection is lost. `statusKnown` stays true through a drop: the last words stay.
+    /// "Unknown" is only for a failed read, a machine out of contact, or a status still missing
+    /// when the wait has ended. A status or machine not yet read leaves the line blank, also
+    /// while the connection is lost. `statusKnown` stays true through a drop, so the last words
+    /// stay.
     static func dockActivity(owner: ConversationOwner, statusKnown: Bool, readFailed: Bool, connectionLost: Bool,
                              locale: String?, health: ExecutorHealth?, waitEnded: Bool) -> DockActivity {
         // During a loss the error belongs to an action, such as Stop.

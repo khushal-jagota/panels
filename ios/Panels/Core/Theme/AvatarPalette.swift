@@ -54,7 +54,6 @@ enum AvatarPalette {
         ColourSteps("oklch(0.230 0.0343 55.0)", "oklch(0.330 0.0390 55.0)", "oklch(0.410 0.0503 55.0)", "oklch(0.520 0.0661 55.0)", "oklch(0.710 0.0882 57.0)"), // chocolate
         ColourSteps("oklch(0.242 0.0835 300.8)", "oklch(0.330 0.1274 301.2)", "oklch(0.410 0.1752 301.6)", "oklch(0.520 0.2438 302.0)", "oklch(0.710 0.1741 304.0)"), // purple
     ]
-    /// Gold and steel (--colour-gold-* and --colour-steel-*). Steel is the default of The Boss.
     static let gold = ColourSteps("oklch(0.300 0.0499 86.0)", "oklch(0.330 0.0586 86.7)", "oklch(0.410 0.0775 87.3)", "oklch(0.520 0.1044 88.0)", "oklch(0.710 0.1425 90.0)")
     static let steel = ColourSteps("oklch(0.264 0.0523 259.0)", "oklch(0.330 0.0614 257.7)", "oklch(0.410 0.0724 256.3)", "oklch(0.520 0.0877 255.0)", "oklch(0.710 0.0662 257.0)")
     static let bubblegum = ColourSteps("oklch(0.27 0.0765 352)", "oklch(0.42 0.119 352)", "oklch(0.54 0.1445 352)", "oklch(0.67 0.17 352)", "oklch(0.78 0.1275 352)")

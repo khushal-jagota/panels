@@ -8,9 +8,6 @@ struct ConversationCredentialCard: View {
     let drafts: CredentialRequestDrafts
     let readOnly: Bool
     var requester: String? = nil
-    /// In the conversation thread the request is an item (the conversation items' design):
-    /// a row with the ring and "Needs User input" that opens onto the form. Review keeps its card.
-    /// The thread keeps whether it is open, so the row can leave the screen.
     var threadOpen: Binding<Bool>? = nil
     @State private var showsKey = false
     @Environment(AppStore.self) private var store

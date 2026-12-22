@@ -14,11 +14,8 @@ final class FeltPainter: @unchecked Sendable {
 
     enum MarkStep: Int, Sendable { case rest = 1, lit = 2 }
 
-    /// The User's palette: pale oat on dark surfaces, warm gray on light ones.
     enum UserTheme: String, Sendable { case dark, light }
 
-    /// The painted form of an avatar: catalog indices, the colour index (0–12 are colour-1 to
-    /// colour-13, 13 is gold, 14 is steel and 15–17 are colour-14 to colour-16) and, in the sidebar, its mark step.
     struct Look: Hashable, Sendable {
         let character: Int, eyes: Int, colour: Int
         var markStep: MarkStep? = nil
@@ -208,7 +205,6 @@ final class FeltPainter: @unchecked Sendable {
         return cachedImage("\(look.key).\(size).\(points <= 28).\(points > 80).\(role)")
     }
 
-    /// One felt cutout at an exact pixel size for crew figure rendering (84 px dark, 336 px light).
     func crewCutout(_ look: Look, pixels: Int) throws -> CGImage {
         try paint(look, points: CGFloat(pixels) / 3.0, size: pixels, role: .mini)
     }
@@ -267,14 +263,12 @@ final class FeltPainter: @unchecked Sendable {
         p.scaleBy(x: unit, y: unit)
         p.setLineJoin(.round); p.setLineCap(.round)
 
-        // The crewneck.
         let jumper = SVGPath.path("M10 95Q10 75 29 73L39 71H61L71 73Q90 75 90 95Z")
         Self.fillRadial(p, jumper, center: CGPoint(x: 30, y: 75), radius: 60, stops: wool.knit)
         Self.stroke(p, jumper, wool.edge, width: 2)
         Self.fillLinear(p, SVGPath.path("M31 73C31 66 69 66 69 73C67 86 33 86 31 73"), top: 69, bottom: 83, stops: wool.collar, shadow: 1)
         Self.fillLinear(p, SVGPath.path("M40 50H60V74Q50 81 40 74Z"), top: 66, bottom: 78, stops: wool.neck)
 
-        // The ears and the head.
         for x in [17.0, 83.0] {
             Self.fillLinear(p, Self.ellipse(x, 44, 5.6, 6.7), top: 38, bottom: 51, stops: wool.ear)
         }
@@ -286,7 +280,7 @@ final class FeltPainter: @unchecked Sendable {
         Self.stroke(p, head, wool.edge, width: 7)
         p.restoreGState()
 
-        // The face. Its eyes and mouth stand in the middle of a pixel.
+        // The eyes and mouth stand in the middle of a pixel.
         let pixel = 100.0 / Double(max(1, points))
         func align(_ at: Double) -> Double { (floor(at / pixel) + 0.5) * pixel }
         let eyeLine = align(40), gap = align(13)

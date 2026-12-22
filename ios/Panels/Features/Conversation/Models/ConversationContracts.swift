@@ -150,7 +150,6 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var answerFate: String? = nil
     var toOwner: Bool? = nil
     var deliveryFailure: String? = nil
-    /// On a refused message or a failed turn: only a new conversation can go on.
     var savedSessionMissing: Bool? = nil
     var toolName: String? = nil
     var launchesSubagent: Bool? = nil
@@ -299,7 +298,6 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     var liveToolKey: String? = nil
     var liveToolProgress: ConversationBodyReference? = nil
     var activity: ConversationActivity? = nil
-    /// Changes each time the messages that wait on the server change.
     var waitingMessagesRevision: Int? = nil
 
     enum CodingKeys: String, CodingKey {
@@ -410,11 +408,9 @@ struct ConversationConfiguration: Decodable, Sendable {
     struct HeldPrompt: Equatable, Decodable, Sendable {
         let heldPromptId: String
         let senderMessageId: String?
-        /// The message as its row will hold it.
         let body: ConversationBody
         var content: [ConversationBody.Piece] { body.content ?? [] }
         var queueSender: String? { otherSenderLabel(body.senderLabel) }
-        /// The same message after it left the queue.
         var taken: PendingMessage? { senderMessageId.map { PendingMessage(senderMessageId: $0, body: body) } }
         var queueLabel: String {
             content.compactMap { part in
@@ -424,10 +420,8 @@ struct ConversationConfiguration: Decodable, Sendable {
         }
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
     }
-    /// A message that the server accepted. It left the queue, or never was in it, and has no row yet.
     struct PendingMessage: Equatable, Decodable, Sendable {
         let senderMessageId: String
-        /// The message as its row will hold it.
         let body: ConversationBody
     }
     enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
@@ -447,8 +441,8 @@ struct ConversationConfiguration: Decodable, Sendable {
 }
 extension ConversationBody {
     private enum WaitingKeys: String, CodingKey { case senderLabel, sender, recipient, content, text }
-    /// A message that has no row yet, as its row will hold it. The server writes a message of
-    /// plain text as `text`, and any other message as `content` pieces.
+    /// The server writes a message of plain text as `text`, and any other message as `content`
+    /// pieces.
     fileprivate init(waiting decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: WaitingKeys.self)
         let content = try values.decodeIfPresent([Piece].self, forKey: .content)
@@ -490,7 +484,6 @@ struct ConversationRow: Identifiable, Equatable {
     var retryID: String? = nil
     var failedID: String? = nil
     var editableID: String? = nil
-    /// Its conversation lost its saved session, so no resend can arrive.
     var savedSessionMissing = false
     var item: ConversationItem? = nil
     enum Presentation: Equatable { case message, narration, turn, workGroup, tool, system, credential, ticket }

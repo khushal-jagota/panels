@@ -253,7 +253,6 @@ struct WorkerRestartButton: View {
     let label: String
     /// The card's own, which outlives the button.
     var cardAction: ConfirmedAction? = nil
-    /// Set for the Rerun of a command, whose failure the card shows itself.
     var rerunFailure: Binding<String?>? = nil
     private var rerun: Bool { rerunFailure != nil }
     @Environment(AppStore.self) private var store

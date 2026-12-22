@@ -182,7 +182,6 @@ import XCTest
             message: ConversationSend(conversationId: nil, content: [.init(text: "First words")], senderMessageId: "upload", sentAtUnixMilliseconds: 123),
             draftID: ReviewChiefMessageModel.attemptDraftID)
         try outbox.store.outgoing.enqueue(work, server: server)
-        // The upload runs before the send begins, so its failure has no attempt.
         _ = try outbox.store.outgoing.countUnsettledAttempt(server: server, id: "upload", bound: 1, note: Outbox.droppedUploadNote)
         let page = ReviewChiefMessageModel(outbox: outbox)
         page.restore(api: api)

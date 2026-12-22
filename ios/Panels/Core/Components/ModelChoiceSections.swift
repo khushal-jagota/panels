@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// How the read of the model list went for one opening of a sheet.
 struct ModelListRead {
     var loaded = false
     var openingFailed = false
-    /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
     @MainActor func error(_ catalog: ResourceHandle<TicketBackendCatalog>) -> String? {
         loaded && (openingFailed || catalog.value == nil) ? catalog.failure?.message : nil
     }
@@ -26,15 +24,12 @@ struct ModelListStatus: View {
     }
 }
 
-/// The inside of a model sheet: the backend, the model, the reasoning and the button that uses
-/// them. A tap on a choice stays in the sheet. Only `use` writes.
 struct ModelChoiceSections: View {
     let catalog: ResourceHandle<TicketBackendCatalog>
     let read: ModelListRead
     @Binding var picks: ModelChoice
     var locked = false
     var canUse = true
-    /// Why the last press did not save. It stands beside the button, because the list above can be long.
     var saveError: String?
     let use: (TicketBackend) -> Void
     @Environment(AppStore.self) private var store
@@ -82,8 +77,7 @@ struct ModelChoiceSections: View {
     }
 }
 
-/// Reads the list when the sheet opens and fills in the setup that it starts from. Attach it to
-/// the whole form, because a modifier on its sections runs once for each of them.
+/// Attach it to the whole form, because a modifier on its sections runs once for each of them.
 struct ModelListLoading: ViewModifier {
     let catalog: ResourceHandle<TicketBackendCatalog>
     @Binding var read: ModelListRead

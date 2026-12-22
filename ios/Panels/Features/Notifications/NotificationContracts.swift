@@ -10,14 +10,12 @@ struct NativePushRegistration: Codable, Sendable, Equatable {
     }
 }
 
-/// A home that this iPhone registered with. It stays on disk until that home stops its
-/// notifications, or until the erase after Remove.
+/// It stays on disk until that home stops its notifications, or until the erase after Remove.
 struct HomePushRegistration: Codable, Equatable {
     let home: URL
     let device: NativePushRegistration
     /// The id that the home knows, so the request does not add a second iPhone to its Devices list.
     let deviceID: String
-    /// The person already heard that this home can still notify them.
     var told = false
 }
 
@@ -51,7 +49,6 @@ struct NotificationReply: Equatable, Sendable {
 enum NotificationActions {
     static let messageCategory = "PANELS_MESSAGE_REPLY"
     static let reply = "PANELS_REPLY"
-    /// "studio is back." from this iPhone. A tap only opens the app where it was.
     static let homeBack = "connection-home-back"
     static let backgroundAttemptSeconds: Double = 15
 }

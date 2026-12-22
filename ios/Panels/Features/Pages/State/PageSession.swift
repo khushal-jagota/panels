@@ -136,7 +136,6 @@ import Observation
         guard let patch = pendingPatch else { return }
         await showSaved(try await api.saveHolderPage(holder, patch: patch))
     }
-    /// The home holds this save if its page moved on from the revision the edit began with and reads the same.
     private func recorded() async throws -> Bool {
         guard let patch = pendingPatch else { return false }
         let accepted = try await api.holderPage(holder)

@@ -38,19 +38,17 @@ enum PageChartPresentation {
         f.maximumFractionDigits = decimals; f.minimumFractionDigits = trim ? 0 : decimals
         return f.string(from: NSNumber(value: value)) ?? "—"
     }
-    /// `precisionOf` is the final value of a count, so each step of the count has its decimals.
     static func format(_ block: PageJSON, _ value: Double?, trim: Bool = false, precisionOf final: Double? = nil) -> String {
         guard let value, value.isFinite else { return "—" }
         let named = block["format"]["decimals"].number.map { Int($0) }
         let reading = number(value, decimals: named ?? writtenDecimals(final ?? value), trim: trim || named == nil)
         return block["format"]["prefix"].text + reading + suffix(block)
     }
-    /// The decimals of a value as its author wrote it. The formatter rounds the last digit of the
-    /// largest whole numbers when it allows fraction digits. Fifteen digits drop the remainder of 0.1 + 0.2.
+    /// The formatter rounds the last digit of the largest whole numbers when it allows fraction
+    /// digits. Fifteen digits drop the remainder of 0.1 + 0.2.
     private static func writtenDecimals(_ value: Double) -> Int {
         if value == value.rounded() { return 0 }
         guard let written = Double(String(format: "%.15g", value)) else { return 0 }
-        // More than 12 digits means a computed value, such as 10 / 3.
         if Double(String(format: "%.12g", value)) != written { return 2 }
         return number(written, decimals: 20, trim: true).split(separator: ".").dropFirst().first?.count ?? 0
     }
@@ -152,7 +150,6 @@ enum PageChartPresentation {
         let results = projection["dataset_results"].array.filter { $0["dataset_id"] == binding["dataset_id"] && $0["date"].text >= selected["first_date"].text && $0["date"].text <= selected["last_date"].text }
         return !results.isEmpty && results.allSatisfy { $0["output"]["fields"].array.first { $0["name"].text == field }?["kind"].text == "count" }
     }
-    /// Whether every reading is a whole number. A target does not count.
     static func hasWholeReadings(_ data: [PageChartDatum]) -> Bool {
         let readings = data.flatMap { $0.values.filter { $0.key != "target" }.values }
         return !readings.isEmpty && readings.allSatisfy { $0 == $0.rounded() }
@@ -230,8 +227,6 @@ enum PageChartPresentation {
                     data.append(datum)
                 }
             } else {
-                // The first series sets the label order. A label that only a later series has goes
-                // before the next label that both have, or at the end.
                 for (seriesIndex, series) in selectedSeries(block, range: range).enumerated() {
                     let points = series["points"].array
                     for (at, point) in points.enumerated() {

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings: one list of pages. The home and its updates stand on top.
 struct SettingsView: View {
     var body: some View {
         List { SettingsPlaces() }
@@ -9,7 +8,6 @@ struct SettingsView: View {
 }
 
 extension AppStore {
-    /// For the address form: why the home did not change, or nil when it did.
     func changeTypedHome(_ home: URL) async -> String? {
         let current = baseURL
         guard case .kept(let problem) = await changeHome(to: home) else { return nil }
@@ -22,7 +20,6 @@ struct ServerAddressSheet: View {
     @State private var address: String
     @State private var error: String?
     @State private var saving: Task<Void, Never>?
-    /// Why the address was not saved, or nil when it was.
     let save: (URL) async -> String?
 
     init(initialAddress: String, save: @escaping (URL) async -> String?) {

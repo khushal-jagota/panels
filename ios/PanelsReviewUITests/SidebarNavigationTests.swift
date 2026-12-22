@@ -142,8 +142,8 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertEqual(input.value as? String, "Kept")
         XCTAssertTrue(keyboard.exists, "Back hands the keyboard to the docked composer")
 
-        // Only the leading edge opens the Sidebar; a drag across the page does not.
-        // With the keyboard up, the dock's own row is at 0.45, and a drag there counts as a tap on it.
+        // With the keyboard up, the dock's own row is at 0.45, and a drag there counts as a tap
+        // on it.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.38))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.38)))
         XCTAssertFalse(app.buttons["sidebar-review"].waitForExistence(timeout: 2), "A mid-page drag opened the Sidebar")
@@ -159,7 +159,6 @@ final class SidebarNavigationTests: XCTestCase {
         checklist.tap()
         XCTAssertTrue(app.buttons["page-check-first"].waitForExistence(timeout: 8))
         capture(app, "sidebar-07-manager")
-        // Pick a different item from the default. Back must retain both disclosures.
         app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Prepare release notes", "page-check-next")).firstMatch.tap()
         let detail = app.readableText("Explain the change.")
         XCTAssertTrue(detail.waitForExistence(timeout: 5))

@@ -336,7 +336,6 @@ import XCTest
         XCTAssertEqual(decision.markReadThrough, 5)
         XCTAssertEqual(decision.skipThrough, 5)
 
-        // The saved text ends at 5, but the saved queue already knows about 7.
         let session = ReviewSession()
         let app = AppStore(baseURL: api.baseURL)
         let work = ReviewSavedWork()
@@ -483,7 +482,6 @@ import XCTest
             message: ConversationSend(conversationId: "c", content: [.init(text: "First words")], senderMessageId: "upload",
                                       sentAtUnixMilliseconds: 1, ownerReadThroughSequence: 66))
         try LocalStore.shared.outgoing.enqueue(work, server: server)
-        // The upload runs before the send begins, so its failure has no attempt.
         _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: work.id, bound: 1, note: Outbox.droppedUploadNote)
         let decision = ReviewMessageDecision()
         await decision.load(item: item(), api: api)
@@ -1086,7 +1084,6 @@ final class ReviewMessageState: @unchecked Sendable {
         }
     }
     var garble: Bool { get { lock.withLock { _garble } } set { lock.withLock { _garble = newValue } } }
-    /// Reads fail as they do without a network; writes and uploads still land when it returns.
     var offline: Bool { get { readFailure != nil } set { readFailure = newValue ? .notConnectedToInternet : nil } }
     var readFailure: URLError.Code? { get { lock.withLock { _readFailure } } set { lock.withLock { _readFailure = newValue } } }
     var ask: Bool { get { lock.withLock { _ask } } set { lock.withLock { _ask = newValue } } }

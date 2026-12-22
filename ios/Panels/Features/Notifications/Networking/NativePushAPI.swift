@@ -14,8 +14,8 @@ struct NativePushAPI: NativePushRegistering {
     func unregister(_ device: NativePushRegistration) async throws {
         _ = try await write(device, method: "DELETE")
     }
-    /// Stops the notifications of a home that this iPhone left. This request goes past `APIClient`,
-    /// because a refusal from that home must not start an erase. True when it sends no more.
+    /// This request goes past `APIClient`, because a refusal from that home must not start an
+    /// erase.
     static func stop(_ registration: HomePushRegistration, session: URLSession) async -> Bool {
         guard !NativeBuildGate.requiresUpdate(registration.home),
               SettingsServerAddress.latest(registration.home) == registration.home else { return false }

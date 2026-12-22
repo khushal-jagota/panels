@@ -89,7 +89,6 @@ struct ActiveTickets: Decodable, Sendable {
         }
         var url = URLComponents()
         url.path = "/api/navigation/view/snapshot"
-        // ViewRequest contains only strings and integers, with stable sorted keys.
         url.queryItems = [URLQueryItem(name: "view", value: try! ViewRequest(windows: windows).encoded())]
         return ResourceRegistration(key: url.string!, versioned: false, signalRefreshInterval: group == nil ? 10 : ResourceLimits.fallbackSeconds)
     }

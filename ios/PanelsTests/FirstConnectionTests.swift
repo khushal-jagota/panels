@@ -2,9 +2,9 @@ import XCTest
 import os
 @testable import Panels
 
-/// The connect link decides which home the app talks to, and any link can reach the app.
-/// Every new home asks first. The waiting step must move on by itself once the home answers,
-/// also after iOS ends the app.
+/// The connect link decides which home the app talks to, and any link can reach the app, so every
+/// new home asks first. The waiting step must move on by itself once the home answers, also after
+/// iOS ends the app.
 final class FirstConnectionTests: XCTestCase {
     private var defaults: UserDefaults!
     private let suite = "FirstConnectionTests"
@@ -64,7 +64,6 @@ final class FirstConnectionTests: XCTestCase {
         while connection.connectedHome == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))
         }
-        // The step stays on screen until the app opens the home, so it is still the phase here.
         XCTAssertEqual(connection.phase, .waiting(home, .tailscaleOff), "The waiting step says why")
         XCTAssertEqual(connection.connectedHome, home)
         let asked = await replies.asked
@@ -125,7 +124,6 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertEqual(asked.count, 1)
         connection.scanAgain()
 
-        // The first home answers while the question is open. Connect then switches to the new one.
         XCTAssertTrue(route.open(home))
         XCTAssertNil(switched)
         saved = URL(string: "https://old.example.ts.net")!
@@ -150,7 +148,6 @@ final class FirstConnectionTests: XCTestCase {
         waiting.connect(to: home)
         XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home.absoluteString)
 
-        // iOS ends the app. The next launch has no saved home and finds the pending one.
         let relaunched = FirstConnection(resume: true, check: { _ in .ready(newDeviceID: nil) }, retryInterval: .milliseconds(5), defaults: defaults)
         XCTAssertEqual(relaunched.phase, .connecting(home))
         let deadline = ContinuousClock.now + .seconds(5)
@@ -158,7 +155,6 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertEqual(relaunched.connectedHome, home)
         XCTAssertNil(defaults.string(forKey: FirstConnection.pendingKey))
 
-        // A home that needs a newer app is asked once. It stays on disk for the updated app.
         let asked = OSAllocatedUnfairLock(initialState: 0)
         let outdated = FirstConnection(resume: false, check: { _ in asked.withLock { $0 += 1 }; return .failed(.updateNeeded) },
                                        retryInterval: .milliseconds(1), defaults: defaults)
@@ -170,7 +166,6 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertNil(outdated.pendingHome, "A link for this home asks again")
         XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home.absoluteString)
 
-        // A launch with a saved home drops a left-over pending home.
         defaults.set(home.absoluteString, forKey: FirstConnection.pendingKey)
         XCTAssertEqual(FirstConnection(resume: false, check: { _ in .ready(newDeviceID: nil) }, defaults: defaults).phase, .scanning)
         XCTAssertNil(defaults.string(forKey: FirstConnection.pendingKey))
@@ -232,7 +227,6 @@ final class FirstConnectionTests: XCTestCase {
         }
         let home = "https://fern-home.example.ts.net"
 
-        // The first connection still waited, so the file has no home.
         try write([FirstConnection.pendingKey: home])
         SavedDataAccess.restoreSettings(from: file, to: defaults)
         XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home)
@@ -246,8 +240,8 @@ final class FirstConnectionTests: XCTestCase {
     }
 }
 
-/// A change of home, from the request to the new home to the saved address. Risk: it erases or
-/// loses what the iPhone keeps for the old home, or leaves the iPhone on a home that never answered.
+/// Risk: a change of home erases or loses what the iPhone keeps for the old home, or leaves the
+/// iPhone on a home that never answered.
 @MainActor final class HomeChangeTests: XCTestCase {
     private let old = URL(string: "https://fern-home.example.ts.net")!
     private let new = URL(string: "https://oak-home.example.ts.net:8443")!
@@ -277,14 +271,12 @@ final class FirstConnectionTests: XCTestCase {
             message: ConversationSend(conversationId: nil, content: [.init(text: "Fictional unsent words")], senderMessageId: "unsent",
                                       sentAtUnixMilliseconds: 1)), server: server)
         kept.saveDraft("Fictional draft", server: server, id: "chief")
-        // The question before the change counts what goes by itself: not a message that needs a tap, nor a read.
         try kept.outgoing.enqueue(PendingWork(id: "refused", created: .now, kind: .message, owner: .manager("m_oak"),
             message: ConversationSend(conversationId: nil, content: [.init(text: "Fictional refused words")], senderMessageId: "refused",
                                       sentAtUnixMilliseconds: 1)), server: server)
         try kept.outgoing.settle(server: server, id: "refused", state: .failed, note: "Not sent")
         XCTAssertEqual(Outbox(store: kept).waitingMessages(server), 1)
         XCTAssertEqual(Outbox(store: kept).waitingMessages(LocalStore.server(new)), 0)
-        // The app's own rule for a refusal, with this store in place of the app's.
         let entry = AppEntry(home: old, erasePending: false, effects: .init(
             saved: { SettingsServerAddress.saved() }, save: { SettingsServerAddress.save($0) },
             erase: { do { try kept.eraseAll(); return true } catch { return false } }, keepsWrites: { _ in },
@@ -300,7 +292,6 @@ final class FirstConnectionTests: XCTestCase {
         }
         let store = AppStore(baseURL: old, session: session)
         let change = await store.changeHome(to: new)
-        // The first ordinary request to the new home, as the open screens send it.
         _ = try? await store.client.data(for: store.client.request(store.client.url("/api/devices")))
         for home in refusals.withLock({ $0 }) { entry.refused(by: home) }
         for _ in 0..<20 { await Task.yield() }
@@ -312,7 +303,6 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertEqual(store.baseURL, new)
         XCTAssertNotEqual(try NativeClientIdentity.deviceID(), removedID)
 
-        // A new installation: no saved home, and the keychain still holds the removed id.
         let suite = "home-change-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { UserDefaults().removePersistentDomain(forName: suite) }
@@ -330,7 +320,6 @@ final class FirstConnectionTests: XCTestCase {
         // Not a Tailscale address, so the answer does not depend on the machine that runs the test.
         let new = URL(string: "https://oak-home.example:8443")!
         let store = AppStore(baseURL: old, session: session)
-        // The same address keeps the open live updates.
         let live = store.client.live
         let typed = try XCTUnwrap(SettingsServerAddress.typed("Fern-Home.example.ts.net"))
         let same = await store.changeHome(to: typed)
@@ -342,13 +331,11 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertEqual(SettingsServerAddress.saved(), old)
         XCTAssertEqual(change, .kept(.unreachable))
 
-        // Removed before, and it stops to answer before it accepts the new id: the id stays too.
         HomesStub.answer { HomesStub.deviceID($0) == id ? .removed : .fails(.timedOut) }
         let half = await store.changeHome(to: new)
         XCTAssertEqual(half, .kept(.unreachable))
         XCTAssertEqual(try NativeClientIdentity.deviceID(), id)
 
-        // The old home removes the iPhone while the new home still thinks. Nothing is saved after the erase.
         HomesStub.answer { _ in store.retireFromAnyThread(); return .json("{}") }
         let late = await store.changeHome(to: new)
         XCTAssertEqual(late, .dropped)
@@ -389,7 +376,7 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertNil(try SharedServerAddress.read("Share managers"))
     }
 
-    /// The app's own erase steps. Risk: a step that leaves a Manager name, a message or a copy behind.
+    /// Risk: an erase step leaves a Manager name, a message or a copy behind.
     func testTheRealEraseStepsLeaveNothingOfTheHome() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("erase-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -437,9 +424,7 @@ private extension AppStore {
     nonisolated func retireFromAnyThread() { DispatchQueue.main.sync { MainActor.assumeIsolated { retire() } } }
 }
 
-/// Fictional homes behind one session. A test says how each request is answered.
 final class HomesStub: URLProtocol, @unchecked Sendable {
-    /// `held` waits for `release`, so a test decides which of two answers comes first.
     enum Answer: Sendable { case location(Int, String, String?), json(String), status(Int), removed, updateNeeded, fails(URLError.Code), held(String) }
     private struct State: Sendable {
         var answer: @Sendable (URLRequest) -> Answer = { _ in .json("{}") }
@@ -452,7 +437,6 @@ final class HomesStub: URLProtocol, @unchecked Sendable {
     static func reset() { state.withLock { $0 = State() } }
     static func answer(_ answer: @escaping @Sendable (URLRequest) -> Answer) { state.withLock { $0.answer = answer } }
     static func held(_ method: String) -> Int { state.withLock { $0.held.count { $0.stub.request.httpMethod == method } } }
-    /// Sends the held answers of one method.
     static func release(_ method: String, header: String? = nil) {
         let ready = state.withLock { state in
             let ready = state.held.filter { $0.stub.request.httpMethod == method }

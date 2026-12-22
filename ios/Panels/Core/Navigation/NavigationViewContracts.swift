@@ -138,7 +138,6 @@ struct ViewManagerValue: Codable, Sendable {
     let createdAt: Double
     let updatedAt: Double
     let settled: Bool
-    /// Only an archived Manager carries it.
     var archivedAt: Double? = nil
     let conversationId: String?
     var recap: String?
@@ -295,7 +294,6 @@ struct ViewCounts: Codable, Equatable, Sendable {
     let settled: Int
 }
 
-/// A Ticket that is not Done and whose Worker works now, with the card it belongs to.
 struct ViewWorkingTicket: Codable, Equatable, Sendable {
     let id: String
     let parentKind: String

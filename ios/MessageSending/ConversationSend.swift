@@ -103,10 +103,8 @@ struct ConversationDelivery: Decodable, Sendable {
     var reason: String? = nil
     var accepted: Bool { ["accepted", "recorded", "started", "injected", "queued"].contains(fate) }
     static let unconfirmedNote = "Delivery unconfirmed"
-    /// The server dropped a message that was out of date. It writes no row for it.
     static func suppressedNote(_ reason: String?) -> String { "Not delivered · \(reason ?? "no longer applicable")" }
-    /// The words of `REFUSAL_SENTENCES` in web/src/lib/conversation/transcript.ts, for every refused
-    /// message: the chat, the share sheet, a Worker step and a recap request.
+    /// The words of `REFUSAL_SENTENCES` in web/src/lib/conversation/transcript.ts.
     static func refusalText(_ reason: String?) -> String {
         switch reason {
         case "no_such_conversation": "there is no such conversation to send to"

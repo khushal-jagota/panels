@@ -10,8 +10,8 @@ import UIKit
     private func page() throws -> PageJSON { try json(Self.pageWire) }
     static let pageWire = #"{"kind":"headroom.page","version":1,"title":"Release","summary":"","blocks":[{"type":"section","id":"section","title":"Steps","views":[{"id":"a","label":"Plan","blocks":[{"type":"checklist","id":"chosen","items":[{"id":"one","label":"First","state":"open"}]}]}]}],"headline":{"block_id":"chosen","deadline":"2026-11-04"}}"#
 
-    // The table layout test never sorts. Numeric comparison of digit runs loses signs,
-    // thousands separators and the fixed position of missing values.
+    // Numeric comparison of digit runs loses signs, thousands separators and the fixed position
+    // of missing values.
     func testTableOrderMatchesWebInBothDirections() throws {
         let rows = try json(#"[["$1,200"],["$300"],["-2.5"],["-10%"],[" "],["—"],[],["300"],["–"]]"#).array
         XCTAssertEqual(PagePresentation.sortedRows(rows, column: 0, ascending: true).map { $0.0 },
@@ -149,7 +149,6 @@ import UIKit
         XCTAssertEqual(order(["2026-10-05", "2026-10-01"], ["2026-10-02"]), ["2026-10-01", "2026-10-02", "2026-10-05"])
     }
 
-    /// The highest value, target included, stays inside the scale.
     func testScaleFitsSmallReadingsAndKeepsTheTargetInside() {
         func scale(_ readings: [Double], target: Double? = nil) -> [Double] {
             let data = readings.enumerated().map { at, reading in

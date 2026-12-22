@@ -32,12 +32,10 @@ struct DecisionGuidance: Sendable, Equatable {
         return decided.contains { $0.version?.draftID == draftID && !$0.refused }
     }
 
-    /// A handoff changes the decision number even when this phone was away.
-    /// Index the last draft by the exact proposal content. Only an unsent note can
-    /// follow it, words and files. While unfinished work holds the note, both stay on the
-    /// original number and the index does not move, so a later load tries again.
-    /// `takesRefused` is set when the proposal opens: it then takes a refused decision with its
-    /// note. Until then the note stays with the refused decision.
+    /// A handoff changes the decision number even when this phone was away, so the last draft is
+    /// indexed by the exact proposal content. While unfinished work holds the note, words and
+    /// files stay on the original number and the index does not move, so a later load tries
+    /// again. Until a proposal opens with `takesRefused`, a refused decision keeps its note.
     @MainActor static func restoreNote(server: String, ticketID: String, proposal: TicketProposal, discard: Bool = false,
                                        takesRefused: Bool = false) -> String {
         let store = LocalStore.shared
@@ -46,7 +44,6 @@ struct DecisionGuidance: Sendable, Equatable {
         let source = prefix + Data(SHA256.hash(data: content)).base64EncodedString()
         let key = draftIdentity(ticketID: ticketID, proposal: proposal) + ":guidance"
         if takesRefused {
-            // A failed save shows above the page, and the decision keeps its note.
             try? store.outgoing.returnDecision(server: server, to: ProposalVersion(ticketID: ticketID, field: proposal.field,
                 createdAt: proposal.createdAt, proposalID: proposal.proposalID), index: source)
         }
@@ -101,9 +98,9 @@ struct DecisionGuidance: Sendable, Equatable {
         return try? await api.ticket(ticket.id)
     }
 
-    /// After a lost answer: the home saved this move only if the proposal that was read still waits
-    /// at the same stage with the new Reviewer. A move gives the proposal a new number. The next
-    /// stage can have the same Reviewer without the move.
+    /// After a lost answer, the home saved this move only if the proposal that was read still
+    /// waits at the same stage with the new Reviewer. A move gives the proposal a new number. The
+    /// next stage can have the same Reviewer without the move.
     static func moved(_ ticket: TicketDetail, to holder: Principal, in fresh: TicketDetail) -> Bool {
         guard let read = ticket.pendingProposal, let waiting = fresh.pendingProposal else { return false }
         return fresh.stage == ticket.stage && fresh.currentReviewer == holder && waiting.sameContent(as: read)
@@ -124,25 +121,22 @@ struct ReviewCardExit: Equatable {
     }
 }
 
-/// A card's first read that did not get through.
 struct ReviewFailedRead: Equatable {
     static let timeoutMessage = "The server did not answer in time."
     private let message: String
-    /// The connection's count when the read began.
     private let contact: Int?
     init(_ error: Error, contact: Int?) {
         let failure = ServerReadFailure(error)
         message = failure.noAnswer ? Self.timeoutMessage : failure.message
         self.contact = failure.cannotReach ? contact : nil
     }
-    /// Until the home answers anything after that read began, a loss stays silent: the
+    /// Until the home answers anything after that read began, a loss stays silent because the
     /// connection banner explains it. Any other fault, such as a bad certificate, shows at once.
     func note(contact: Int?) -> String? { self.contact == nil || self.contact != contact ? message : nil }
 }
 
 @MainActor @Observable final class ReviewDecision {
     let scopeChange = DecisionScopeChange()
-    /// The plan on the card is the one that the server has, as far as the shared copy shows.
     func planIsCurrent(_ resources: ResourceOwner) -> Bool {
         guard ticketIsCurrent, let ticket else { return false }
         let copy = resources.handle(TicketResources.detail(ticket.id))
@@ -160,7 +154,6 @@ struct ReviewFailedRead: Equatable {
     var revisionDraftID: String? { draftIdentity.map { $0 + ":guidance" } }
     let noteAttachments = ConversationModel()
     private var restoringDrafts = false
-    /// The card opened with a refused decision, which its proposal takes once it is known.
     private var takesRefused = false
     private func persistDraft(_ text: String, old: String, suffix: String) {
         guard !restoringDrafts, text != old, let server = draftServer, let id = draftIdentity else { return }
@@ -180,7 +173,7 @@ struct ReviewFailedRead: Equatable {
         restoringDrafts = false
     }
     /// The card opens with a refused decision. Its proposal takes the note, now or once it is
-    /// read. Until then the card shows what its own box holds.
+    /// read.
     func restoreRefusedNote(api: APIClient, item: ReviewItem) {
         guard let version = item.version else { return }
         takesRefused = true
@@ -211,10 +204,8 @@ struct ReviewFailedRead: Equatable {
     var error: String?
     var changed = false
     var loading = false
-    /// The server gave this Ticket in the last read. False for the copy saved on this phone.
     private(set) var ticketIsCurrent = false
     private var failedRead: ReviewFailedRead?
-    /// What a card with no proposal says.
     func failureNote(contact: Int?) -> String? { proposal == nil ? failedRead?.note(contact: contact) : nil }
     var busy = false
     private(set) var resolved = false
@@ -223,8 +214,7 @@ struct ReviewFailedRead: Equatable {
     @ObservationIgnored var readsDirectly = false
 
     var proposal: TicketProposal? { ticket?.pendingProposal }
-    /// The card can start with this copy. A copy from an older home is read again: that home can
-    /// be updated by now.
+    /// A copy from an older home is read again: that home can be updated by now.
     var isReadAhead: Bool { proposal != nil && ticket?.reviewerOff == nil }
     var canReturn: Bool { proposal?.allowsSendBack == true && ticket?.canSendBack == true }
     var nextStage: String? { manifest?.advance[ticket?.stage ?? ""] }
@@ -232,15 +222,13 @@ struct ReviewFailedRead: Equatable {
     var finalApproval: Bool { manifest?.isFinalApproval(at: ticket?.stage ?? "") == true }
     var ready: Bool { eligible && !savingApproval }
     var approvalOff: String? { ticket.flatMap { manifest?.approvalOff($0) } }
-    /// The User pressed the Reviewer button on a home that cannot change the Reviewer.
     var reviewerPressed = false
-    /// What the card says about an older home.
     var olderHome: String? { approvalOff ?? (reviewerPressed ? ticket?.reviewerOff : nil) }
     private var eligible: Bool { proposal != nil && !changed && !busy && !resolved && nextStage != nil && !approvalStages.isEmpty }
     private(set) var savingApproval = false
-    /// The Reviewer sheet is open. Review keeps this card, so that a tap cannot land on a new proposal.
+    /// Review keeps this card while the Reviewer sheet is open, so that a tap cannot land on a
+    /// new proposal.
     var choosingReviewer = false
-    /// The owner's own move to another reviewer is being saved from this card.
     var movingReviewer = false
 
     struct Approval {
@@ -262,12 +250,10 @@ struct ReviewFailedRead: Equatable {
     }
 
     enum Reading {
-        /// Only a changed version is read.
         case check
-        /// The server reported a change. A read that already runs can be older than that.
+        /// A read that already runs can be older than the server's change.
         case changed
-        /// A person asked, or the connection is new. The shared read that runs is stopped, but an
-        /// earlier load of this card ends first.
+        /// The shared read that runs is stopped, but an earlier load of this card ends first.
         case now
     }
 
@@ -291,7 +277,6 @@ struct ReviewFailedRead: Equatable {
                 restoreDrafts(api: api, ticket: saved, proposal: proposal)
             }
         }
-        // One tap stays on while a card that was read early opens.
         if reading != .check { ticketIsCurrent = false }
         failedRead = nil
         var contact = api.serverConnection?.contact
@@ -330,9 +315,8 @@ struct ReviewFailedRead: Equatable {
             let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
             error = terminal.flatMap { ReturnedDecision($0).homeTooOld ? nil : $0.note }
         } catch {
-            // A read that cannot reach the server says nothing: the card keeps what it
-            // has, and its decision is saved and sent when the server answers. A card with
-            // no proposal says why once the server answers something else.
+            // A read that cannot reach the server says nothing: the card keeps what it has, and
+            // its decision is saved and sent when the server answers.
             guard !Task.isCancelled else { return }
             ticketIsCurrent = false
             let failure = ServerReadFailure(error)
@@ -341,7 +325,6 @@ struct ReviewFailedRead: Equatable {
         }
     }
 
-    /// Nil when the shared read gave no answer of its own.
     private func sharedTicket(_ item: ReviewItem, _ copy: ResourceHandle<TicketRead>, _ reading: Reading) async throws -> TicketDetail? {
         let start = Date()
         let holdsItem = copy.value?.detail.pendingProposal.map { Self.holds(item, $0) } == true
@@ -376,8 +359,8 @@ struct ReviewFailedRead: Equatable {
         return ReviewWorkerManifest(workflow: preset)
     }
 
-    /// The home holds a new Reviewer. The shared copy is from before that, so it counts again only
-    /// after a new read. `current` is nil when the direct read after the save failed.
+    /// The shared copy is from before the Reviewer change, so it counts again only after a new
+    /// read.
     func reviewerChanged(_ ticketID: String, current: TicketDetail?, resources: ResourceOwner) {
         resources.outdate(TicketResources.detail(ticketID).key)
         if let current { acceptScopeRead(current) }
@@ -486,7 +469,6 @@ struct ReviewFailedRead: Equatable {
     @ObservationIgnored private let read: (String) -> [OutgoingStore.Summary]
     private(set) var key: Key?
     private var saved: [OutgoingStore.Summary] = []
-    /// What waits to go, for the banner, the Tailscale screen and Review's summary.
     private(set) var waiting = WaitingDecisions()
     init(outbox: Outbox = .shared, read: ((String) -> [OutgoingStore.Summary])? = nil) {
         self.outbox = outbox
@@ -514,7 +496,6 @@ struct ReviewFailedRead: Equatable {
             }
         }.map(\.ticketId))
     }
-    /// Tickets whose waiting proposal has a decision on this phone. Nothing there needs the owner.
     static func decidedTickets(in items: [ReviewItem], decisions: [OutgoingStore.Summary]) -> Set<String> {
         Set(items.filter { item in item.isProposal && decisions.contains { !$0.refused && decides($0, item) } }.map(\.ticketId))
     }
@@ -531,9 +512,8 @@ struct ReviewFailedRead: Equatable {
               let bound = saved.ownerReadThroughSequence else { return false }
         return item.unreadRunIsCovered(through: bound)
     }
-    /// Decided proposals, handled messages and answered asks leave Review at once. A
-    /// refusal brings them back. A stale window can outlive delivery and a relaunch.
-    /// A receipt must identify the exact question before it can hide it.
+    /// A stale window can outlive delivery and a relaunch. A receipt must identify the exact
+    /// question before it can hide it.
     static func cards(_ items: [ReviewItem], decisions: [OutgoingStore.Summary]) -> [ReviewItem] {
         items.filter { item in
             if item.isAsk {
@@ -547,12 +527,9 @@ struct ReviewFailedRead: Equatable {
             return !decisions.contains { !$0.refused && (item.isMessage ? covers($0, item) : decides($0, item)) }
         }
     }
-    /// Each refused reply, mark read or decision, as a card. A decision comes back on its own
-    /// version or on the newer one that takes it. One that no waiting proposal can show is a card
-    /// of its own while its note is there, so a note never disappears. `settled` says why a
-    /// proposal does not wait any more, when the view knows it. `known` is false until the
-    /// queue was read: a phone that knows no queue shows no such card. `shown` is the card on
-    /// screen, which keeps its place under the reader.
+    /// A refused decision that no waiting proposal can show is a card of its own while its note
+    /// is there, so a note never disappears. `known` is false until the queue was read: a phone
+    /// that knows no queue shows no such card.
     static func refusals(_ decisions: [OutgoingStore.Summary], live: [ReviewItem], title: (OutgoingStore.Summary) -> String?,
                          waits: (ReviewItem) -> Bool? = { _ in nil }, settled: (ProposalVersion) -> String? = { _ in nil },
                          known: Bool = false, shown: String? = nil,

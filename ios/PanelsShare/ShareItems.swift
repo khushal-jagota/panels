@@ -40,9 +40,8 @@ struct ShareItem: Identifiable, Sendable {
         }
     }
 
-    /// Reads and prepares each item with the composer's preparation, and hands each one back
-    /// as it changes. Every photo, video and file ends as a file on disk, because the extension
-    /// has little memory. A preview arrives before its item is ready to send.
+    /// Every photo, video and file ends as a file on disk, because the extension has little
+    /// memory.
     static func prepare(_ providers: [NSItemProvider], as placeholders: [ShareItem], titles: [String?] = [],
                         update: @escaping @MainActor (Int, ShareItem) -> Void) async {
         var items = placeholders

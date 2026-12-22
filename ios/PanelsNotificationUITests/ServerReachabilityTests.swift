@@ -1,10 +1,6 @@
 import XCTest
 
-/// One walk through the three reasons the phone names. The loopback stub counts as a
-/// Tailscale home through `--connection-test-hooks`, and the test fakes the tunnel and the
-/// network path. A real listener stops for the outages. The Tailscale cover covers an open
-/// sheet and gives it back; the banners leave every screen usable; saved work reaches the
-/// server once.
+/// The loopback stub counts as a Tailscale home through `--connection-test-hooks`.
 final class ServerReachabilityTests: XCTestCase {
     @MainActor func testConnectionReasonsCoverBannerAndRecover() async throws {
         continueAfterFailure = false
@@ -43,7 +39,7 @@ final class ServerReachabilityTests: XCTestCase {
         let actions = app.buttons["ticket-actions"]
         XCTAssertTrue(actions.waitForExistence(timeout: 12))
         actions.tap()
-        // The first row. A tall banner can push the last rows below the edge of the half sheet.
+        // A tall banner can push the last rows below the edge of the half sheet.
         let row = app.buttons["ticket-action-recap"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
 
@@ -63,7 +59,6 @@ final class ServerReachabilityTests: XCTestCase {
             try await Task.sleep(for: .seconds(1))
         }
 
-        // Tailscale off: the cover rises above the open sheet.
         ConnectionHook.tailscaleOff.post()
         try await state("offline")
         leaveAndReturn(app)
@@ -79,7 +74,6 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(tailscaleBanner.waitForExistence(timeout: 5), "Continue offline leaves a sign")
         XCTAssertTrue(app.readableText("Tailscale is off. Messages will send when it’s back on.").exists)
         capture(app, "tailscale-off-banner-in-sheet")
-        // The offline choice survives a background return during this outage.
         leaveAndReturn(app)
         for _ in 0..<10 {
             XCTAssertFalse(open.exists, "A background return must preserve Continue offline")
@@ -93,7 +87,6 @@ final class ServerReachabilityTests: XCTestCase {
         capture(app, "tailscale-back-online")
         XCTAssertTrue(app.readableText("Back online.").waitForNonExistence(timeout: 10), "The note clears itself")
 
-        // The home does not answer: a banner, and the sheet stays usable.
         try await state("offline")
         XCTAssertTrue(unreachable.waitForExistence(timeout: 30))
         XCTAssertFalse(open.exists, "With the tunnel up, the home itself does not answer")
@@ -123,7 +116,6 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(savedMessage.waitForExistence(timeout: 5))
         capture(app, "unreachable-saved-message")
 
-        // No network wins over the home, and its return does not forget the home's outage.
         ConnectionHook.networkOff.post()
         XCTAssertTrue(offline.waitForExistence(timeout: 8))
         XCTAssertTrue(app.readableText("You’re offline. Messages will send when you’re back.").exists)
@@ -134,7 +126,6 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(app.readableText("We’ll tell you when it’s back.").exists, "Tell me survives the network flap")
         app.backButton.tap()
 
-        // The home answers: "is back" because Tell me was tapped, and the message lands once.
         try await state("online")
         XCTAssertTrue(app.readableText("127.0.0.1 is back.").waitForExistence(timeout: 35))
         XCTAssertFalse(unreachable.exists)
@@ -143,7 +134,6 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertEqual(delivered.messages.map(\.text), [message])
         XCTAssertEqual(delivered.writes.filter { $0 == "message" }.count, 1)
 
-        // No network alone, then its return: "Back online.".
         try await Task.sleep(for: .seconds(5))
         ConnectionHook.networkOff.post()
         XCTAssertTrue(offline.waitForExistence(timeout: 8))
@@ -151,7 +141,6 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(app.readableText("Back online.").waitForExistence(timeout: 10))
         XCTAssertFalse(offline.exists)
 
-        // Large text: a fresh launch with the tunnel down finds the cover again, and it scrolls.
         app.terminate()
         app.launchArguments += ["--fake-tailscale-off", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         try await state("offline")

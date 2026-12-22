@@ -16,8 +16,8 @@ enum SharedServerAddress {
     }
 
 #if targetEnvironment(simulator)
-    /// Simulator builds are unsigned, so the keychain refuses them (errSecMissingEntitlement).
-    /// There they keep the item in the app's own defaults. A signed iPhone never uses this.
+    /// Simulator builds are unsigned, so the keychain refuses them (errSecMissingEntitlement). A
+    /// signed iPhone never uses this.
     private static func simulatorKey(_ key: String) -> String { "simulator-keychain.\(key)" }
 #endif
 
@@ -44,7 +44,6 @@ enum SharedServerAddress {
         try store(JSONEncoder().encode(home), for: account)
     }
 
-    /// After Remove: the share sheet no longer knows the home.
     static func forget() throws { try remove(account) }
 
     /// Throws unless the item is gone, so an erase never reports success while it stays.
@@ -77,7 +76,6 @@ enum SharedServerAddress {
         return data
     }
 
-    /// Adds or replaces the item, and throws when the keychain refuses.
     static func store(_ data: Data, for key: String) throws {
         let status = add(data, query(key))
 #if targetEnvironment(simulator)
@@ -163,7 +161,7 @@ struct HomeLocation: Equatable, Codable, Sendable {
         return URLSession(configuration: config)
     }()
 
-    /// A fixture session supplies its own protocol. Production always uses the credential-free session.
+    /// Production always uses the credential-free session.
     static func probeSession(_ session: URLSession) -> URLSession {
         session === URLSession.shared ? anonymous : session
     }

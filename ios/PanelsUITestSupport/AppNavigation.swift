@@ -41,9 +41,8 @@ extension XCUIApplication {
         XCTAssertTrue(skip.waitForExistence(timeout: timeout), "Review stayed on its summary", file: file, line: line)
     }
 
-    /// Taps a word on the keyboard on the screen. The first letter is a capital in an empty message box.
-    /// `typeText` can hide the keyboard on the screen, as a hardware keyboard does, so a test that
-    /// checks where the keyboard goes next must tap the keys.
+    /// `typeText` can hide the keyboard on the screen, as a hardware keyboard does, so a test
+    /// that checks where the keyboard goes next must tap the keys.
     func tapKeys(_ word: String, file: StaticString = #filePath, line: UInt = #line) {
         let keyboard = keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "No keyboard on the screen", file: file, line: line)
@@ -73,8 +72,7 @@ extension XCUIElement {
     var readableContent: String { label.isEmpty ? (value as? String ?? "") : label }
 }
 
-/// Fakes the phone's network or Tailscale tunnel in an app launched with
-/// `--connection-test-hooks` against a loopback stub. The names match `ConnectionTestHooks`.
+/// The names match `ConnectionTestHooks`.
 enum ConnectionHook: String {
     case networkOff = "app.panels.test.network.off"
     case networkOn = "app.panels.test.network.on"

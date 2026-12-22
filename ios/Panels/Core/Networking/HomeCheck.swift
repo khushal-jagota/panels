@@ -1,15 +1,11 @@
 import Foundation
 
-/// Asks a home whether it answers and whether it still knows this iPhone, before the app uses it.
 /// The home that the app uses now stays until this says that the new one is ready.
 enum HomeCheck {
-    /// Why this iPhone cannot use the home now.
     enum Problem: Equatable, Sendable {
         case offline, tailscaleOff
-        /// Tailscale is signed in with an account that the home does not accept.
         case refused
         case unreachable
-        /// The home needs a newer app than this one.
         case updateNeeded
     }
     enum Answer: Equatable, Sendable {
@@ -20,7 +16,6 @@ enum HomeCheck {
     }
     private enum Reply { case answers(HomeLocation?), removed, failed(Problem) }
 
-    /// The home's host, with its port when the address names one.
     static func name(_ home: URL) -> String {
         guard let host = home.host() else { return home.absoluteString }
         return home.port.map { "\(host):\($0)" } ?? host
@@ -70,7 +65,6 @@ enum HomeCheck {
 }
 
 extension HomeCheck.Problem {
-    /// What is wrong and what to do about it.
     func text(for home: URL) -> String {
         switch self {
         case .offline: "This iPhone is offline. Connect it to Wi-Fi or mobile data."

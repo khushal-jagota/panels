@@ -65,8 +65,8 @@ enum NotificationRouting {
         }
     }
 
-    /// A link in prose or a document. The web adds a query for an open file or a conversation,
-    /// and puts the Manager before a Ticket that opened from it. The app opens the page itself.
+    /// The web adds a query for an open file or a conversation, and puts the Manager before a
+    /// Ticket that opened from it.
     static func linkDestination(_ route: String) -> NotificationDestination? { destination(route, link: true) }
 
     /// A notification takes no query, so it cannot carry a hidden redirect.

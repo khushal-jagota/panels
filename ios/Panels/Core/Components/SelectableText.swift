@@ -313,7 +313,6 @@ struct PanelsSelectableText: UIViewRepresentable {
 /// A read-only text view can retain its range after the native menu resigns; clear that range
 /// with its responder.
 @MainActor private class SelectionTextView: UITextView {
-    // The message owns long presses. Keep UIKit's native link actions on linked text.
     var linksOnly = false
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard super.point(inside: point, with: event) else { return false }
@@ -505,7 +504,6 @@ struct CardHold: UIGestureRecognizerRepresentable {
         var excludingLinks = false
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard excludingLinks else { return true }
-            // A links-only text view passes every non-link touch to the message.
             var view = touch.view
             while let current = view {
                 if let text = current as? SelectionTextView, text.linksOnly { return false }

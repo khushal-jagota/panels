@@ -13,10 +13,9 @@ import UserNotifications
     var routingError: String?
     var registrationMessage = "Server delivery is not connected yet."
     var requestingPermission = false
-    /// The person turned notifications off on this iPhone. It is the phone's own choice, not one
-    /// home's: it holds after a new start, an update of the app and a change of home.
+    /// Turned off is the phone's own choice, not one home's: it holds after a new start, an
+    /// update of the app and a change of home.
     private(set) var turnedOff: Bool
-    /// Turn on or Turn off waits for its answer.
     private(set) var changing = false
     private var deviceToken: String?
     private var registeredDevice: NativePushRegistration?
@@ -25,9 +24,7 @@ import UserNotifications
     /// A stop finished while a registration was on its way. The home can handle the two in
     /// either order, so one more registration follows.
     private var registerAgain = false
-    /// The home in use did not take the stop after Turn off, so a notification can still arrive.
     private(set) var homeStillNotifies = false
-    /// A home that this iPhone left and that did not answer, for one message to the person.
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
     private let defaults: UserDefaults
@@ -91,7 +88,6 @@ import UserNotifications
         return false
     }
 
-    /// iOS lets notifications through, and the person did not turn them off here.
     private var wantsDelivery: Bool { permissionAllowsDelivery && !turnedOff }
 
     func turnOff() async {
@@ -144,7 +140,6 @@ import UserNotifications
         refreshInventory?(observedGeneration)
         defer { Task { await stopLeftHomes() } }
         authorization = await notificationAuthorization()
-        // `stopLeftHomes` asks this home to stop too while notifications are off here.
         if turnedOff { return }
         if permissionAllowsDelivery {
 #if canImport(UIKit)
@@ -168,8 +163,8 @@ import UserNotifications
 
     // MARK: Homes this iPhone left
 
-    /// Every home that can hold this iPhone's token. It is saved before the token leaves the
-    /// phone, so a lost answer or the end of the app cannot hide a registration.
+    /// It is saved before the token leaves the phone, so a lost answer or the end of the app
+    /// cannot hide a registration.
     private var registrations: [HomePushRegistration] {
         get {
             let saved = defaults.data(forKey: Self.registrationsKey).flatMap { try? JSONDecoder().decode([HomePushRegistration].self, from: $0) } ?? []
@@ -189,9 +184,7 @@ import UserNotifications
         registrations = registrations.filter { !Self.same($0.home, registration.home) } + [registration]
     }
 
-    /// Asks each home that this iPhone left to stop its notifications. A home that does not
-    /// answer stays on the list. `refresh` asks it again at each start and each return to the app.
-    /// While notifications are off on this iPhone, the home in use gets the same request. A
+    /// While notifications are off on this iPhone, the home in use gets the stop request too. A
     /// registration that is under way there gets it when it ends, so the stop comes last.
     private func stopLeftHomes() async {
         guard registrationEnabled, let client, !NativeBuildGate.requiresUpdate(client.baseURL) else { return }
@@ -297,8 +290,6 @@ import UserNotifications
         Task { await registerTokenIfPossible() }
     }
 
-    /// After Remove: the home already dropped this phone's token. The phone forgets it too,
-    /// stops asking Apple for one, and clears what it showed.
     func forget() {
         forgetHomes()
 #if canImport(UIKit)
@@ -308,8 +299,8 @@ import UserNotifications
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 
-    /// Nothing about a home stays on this phone. Each other home that has the token gets one
-    /// request to stop, from memory, and the erase does not wait for it.
+    /// Each other home that has the token gets one request to stop, from memory, and the erase
+    /// does not wait for it.
     func forgetHomes() {
         let others = registrations.filter { !Self.same($0.home, client?.baseURL) }
         let session = client?.session ?? .shared
@@ -411,7 +402,6 @@ import UserNotifications
     enum ReplyFailure {
         case refused, unconfirmed, notSaved
 
-        // Enable unconfirmed alerts when the chat can show that state.
         var enabled: Bool { self != .unconfirmed }
     }
 
@@ -542,7 +532,6 @@ import UserNotifications
             await reportLiveActivityIfPossible()
         } catch {
             registering = false
-            // The shared words for a loss say it all. Another failure names what did not work.
             let words = ServerActionFailure.message(error)
             registrationMessage = words == error.localizedDescription ? "Could not register this device: " + words : words
         }
@@ -559,7 +548,6 @@ import UserNotifications
     private func stopIfLeft(_ registration: HomePushRegistration) async {
         guard let client, turnedOff || !Self.same(registration.home, client.baseURL) else { return }
         var next = registration
-        // The person hears once about a home that is off, also when this registration lands late.
         next.told = registrations.first { Self.same($0.home, registration.home) }?.told ?? registration.told
         remember(next)
         await stopLeftHomes()

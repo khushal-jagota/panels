@@ -54,7 +54,6 @@ struct ConversationDisplaySnapshot: Codable, Sendable {
     let schema: Int
     let conversationID: String
     let lens: String
-    /// Nil when only the dock read this conversation: no rows were loaded.
     let page: ConversationPage?
     let status: ConversationStatus
 }

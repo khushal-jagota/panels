@@ -31,9 +31,7 @@ struct ArtifactWebView: UIViewRepresentable {
     var desktopPreview = false
     var reloadSignal = 0
     let failed: (String) -> Void
-    /// The first bytes of a page are in, and WebKit can draw them.
     let arriving: () -> Void
-    /// The text and layout of a page are in. Its pictures can still be on their way.
     let textReady: () -> Void
     let ready: () -> Void
     let reload: () -> Void
@@ -42,12 +40,9 @@ struct ArtifactWebView: UIViewRepresentable {
     /// Hiding the system Back button turns off the system edge swipe, so the page carries its
     /// own.
     let edgeSwipe: () -> Void
-    /// The load of the artifact's own page failed, or the server refused the page.
-    /// Other navigations, such as a followed link, never report here.
+    /// Other navigations, such as a followed link, must never report here.
     var pageFailed: (any Error) -> Void = { _ in }
-    /// Another navigation of the page failed, such as a followed link or a download.
     var otherFailed: (any Error) -> Void = { _ in }
-    /// The system ended the web process of the page, and the page is blank.
     var processEnded: () -> Void = {}
     var loaded: (URL, [URL]) -> Void = { _, _ in }
 
@@ -161,7 +156,6 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
-            // The server's refusal of the artifact's own page is its error text, not a page to show.
             if navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse,
                http.statusCode >= 400, http.statusCode != 426, http.url?.path == url?.path {
                 refusedPage = true

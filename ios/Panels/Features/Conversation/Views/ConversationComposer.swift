@@ -12,7 +12,6 @@ extension ConversationLayout {
     }
 }
 
-/// A button that draws nothing and tells the view under it that a finger is down.
 private struct PressReport: ButtonStyle {
     @Binding var pressed: Bool
     func makeBody(configuration: Configuration) -> some View {
@@ -22,7 +21,6 @@ private struct PressReport: ButtonStyle {
     }
 }
 
-/// A control that keeps its room in the row while it is not shown, so it moves with the box as it fades.
 private struct Standing: ViewModifier {
     let shown: Bool
     func body(content: Content) -> some View {
@@ -31,7 +29,6 @@ private struct Standing: ViewModifier {
 }
 
 struct ConversationComposer: View {
-    /// The buttons' row under the words in the card, with its margin.
     private static let controlsRoom: CGFloat = 45
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
@@ -79,12 +76,9 @@ struct ConversationComposer: View {
     private var showsVoiceChip: Bool { speech.phase == .failed || (speech.phase == .saved && !showingVoiceRing) }
     private var hasPendingVoice: Bool { speech.phase != .idle || model.hasPendingVoice }
     private var canStop: Bool { (waiting || turn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
-    /// He gave something that the main button can send: words, a file, or a part of an answer.
     private var written: Bool {
         model.hasDraft || model.preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
     }
-    /// One main button: Stop while the agent works and nothing is written, Send from the first letter.
-    /// A saved recording is not words yet, so Stop stays until they arrive.
     private var stopsTurn: Bool { canStop && !written }
     private var card: Bool { waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: speech.phase == .saved && voiceWaitSubtitle != nil) }
     private var capturingSpeech: Bool { speech.starting || speech.phase == .recording || showingVoiceRing }
@@ -196,7 +190,6 @@ struct ConversationComposer: View {
                         }
                     }
                 }
-                // One row at rest and in the card, so its buttons move with the box and none is replaced.
                 controls
             }
             .frame(minHeight: waiting ? 72 : card ? ConversationLayout.cardHeight : ConversationLayout.restingHeight)
@@ -355,7 +348,6 @@ struct ConversationComposer: View {
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
         }.accessibilityLabel("Choose model")
-        // The button keeps its room at rest. Only the open card needs the model list.
         .resourceDemand(catalog, active: self.card)
     }
 
@@ -365,7 +357,6 @@ struct ConversationComposer: View {
             .overlay(alignment: .leading) {
                 Text(prompt).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.placeholder).lineLimit(1)
-                    // The first letter takes its place at once.
                     .animation(nil) { $0.opacity(model.draft.isEmpty ? 1 : 0) }
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -401,7 +392,6 @@ struct ConversationComposer: View {
         }
     }
 
-    /// The web's quiet Send circle: a question in the chat still needs an answer.
     var answerIncomplete: Bool {
         answeringQuestion && chatTurn != nil && replySendDisabled && !replySending && speech.phase != .recording && !stopsTurn
     }
@@ -429,13 +419,11 @@ struct ConversationComposer: View {
                   decision.editors.values.contains(where: { $0 === model }) else { return }
             reply()
         case .send:
-            // Review's reply plays its own outcome.
             if sendReply != nil { reply(); return }
             Task { if await model.send(to: owner) { Haptics.play(.success) } }
         }
     }
 
-    /// A reply that Review or a question sends itself. It is an action in the box, so an earlier reason leaves.
     private func reply() {
         model.composerError = nil
         chatTurn?.composerError = nil
@@ -457,7 +445,6 @@ struct ConversationComposer: View {
             }
         }
     }
-    /// Loads one dropped image in its own format. It belongs to the draft from the drop.
     private func receiveImage(_ provider: NSItemProvider, fallbackName: String) {
         let type = provider.registeredContentTypes.first { $0.conforms(to: .image) } ?? .png
         let (loads, load) = AsyncThrowingStream<Data, Error>.makeStream()
@@ -672,8 +659,6 @@ struct ConversationAttachmentTray: View {
     }
 }
 
-/// Why an action in a message box or a note failed: a file, a photo, a send, a stop or a queue
-/// change. Every box draws it here.
 struct ComposerReason: View {
     let text: String
     var body: some View {
@@ -683,7 +668,6 @@ struct ComposerReason: View {
     }
 }
 
-/// The one Remove button of a tile, on a finished file and on a file in preparation.
 private struct AttachmentRemoval: ViewModifier {
     let name: String
     let remove: (() -> Void)?

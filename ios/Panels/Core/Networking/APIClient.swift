@@ -3,22 +3,17 @@ import Foundation
 /// A failed request is not proof that the server itself cannot be reached.
 struct ServerReadFailure: LocalizedError, Sendable {
     let isServerUnreachable: Bool
-    /// A passing transport failure: no network, a dropped connection, a timeout, a
-    /// cancel, a lost live socket, or an answer from the proxy and not from the home. TLS,
-    /// ATS and malformed URL or response errors do not pass by themselves.
+    /// TLS, ATS and malformed URL or response errors do not pass by themselves.
     let cannotReach: Bool
     /// The status that the home answered with.
     let status: Int?
-    /// The request ran out of time, or the proxy answered for the home.
     let noAnswer: Bool
-    /// The home answered, and the record moved on again during the read.
     let changedDuringRead: Bool
     let message: String
     /// A read that a lost connection failed emits no local note. The shared connection
     /// owner decides when a loss shows its banner.
     var note: String? { cannotReach ? nil : message }
-    /// A network fault or a cancel. An answer from the proxy is not in here: `homeDidNotAnswer`
-    /// names it.
+    /// An answer from the proxy is not in here: `homeDidNotAnswer` names it.
     static func isPassing(_ error: any Error) -> Bool {
         if error is APIError { return false }
         return isCancel(error) || ServerConnectionFailure(error) != nil
@@ -26,9 +21,8 @@ struct ServerReadFailure: LocalizedError, Sendable {
     static func isCancel(_ error: any Error) -> Bool {
         error is CancellationError || (error as? URLError)?.code == .cancelled
     }
-    /// The live socket reports a drop below the web request layer: the system's own socket
-    /// errors, a close by the home, for example at its restart, or a skipped frame. These
-    /// leave no note. They are not in `isPassing`, which also decides what the outbox sends again.
+    /// Live socket drops leave no note. They are not in `isPassing`, which also decides what the
+    /// outbox sends again.
     private static func isLiveSocketLoss(_ error: any Error) -> Bool {
         switch error as? LiveSocketError {
         case .closed, .sequenceGap: return true
@@ -56,13 +50,11 @@ struct ServerReadFailure: LocalizedError, Sendable {
     }
 }
 
-/// What a failed action says beside its control. A lost answer is not a failure: the home may
-/// have done the work.
+/// A lost answer is not a failure: the home may have done the work.
 enum ServerActionFailure {
     static let notDone = "Not done: can't reach Regular Staff."
     static let notConfirmed = "Not confirmed. It may be done."
 
-    /// The change left the phone and the home's answer never came.
     static func mayBeDone(_ error: any Error) -> Bool {
         if error is UnconfirmedAction || (error as? APIError)?.homeDidNotAnswer == true { return true }
         return ServerConnectionFailure(error) == .uncertain
@@ -70,7 +62,6 @@ enum ServerActionFailure {
     static func message(_ error: any Error) -> String {
         mayBeDone(error) ? notConfirmed : readMessage(error)
     }
-    /// The line of a save that failed. The words for a lost connection already say what happened.
     static func unsaved(_ reason: String, mark: String = " · ") -> String {
         [notDone, notConfirmed].contains(reason) ? reason : "Not saved" + mark + reason
     }
@@ -89,7 +80,6 @@ struct UnconfirmedAction: Error {}
 @MainActor final class ConfirmedAction {
     private(set) var unconfirmed = false
 
-    /// Nil when the home had recorded the earlier press, so nothing was sent.
     func run<T: Sendable>(recorded: () async throws -> Bool, send: () async throws -> T) async throws -> T? {
         if unconfirmed {
             let done: Bool
@@ -103,7 +93,7 @@ struct UnconfirmedAction: Error {}
     }
 }
 
-/// Reports the first bytes of a download. The async download call itself returns only at the end.
+/// The async download call itself returns only at the end.
 final class DownloadArrival: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
@@ -241,7 +231,6 @@ struct APIClient: MessageTransport {
         }
     }
 
-    /// `arriving` runs once, when the first bytes of the file are in.
     func download(for request: URLRequest, arriving: @escaping DownloadArrival.Report = {}) async throws -> (URL, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
@@ -331,7 +320,6 @@ extension APIClient {
 }
 
 extension APIClient {
-    /// A machine's model list. A Ticket whose machine is unknown is named in the body instead.
     func modelCatalogData(ticketID: String?, query: [URLQueryItem]) async throws -> Data {
         var request = try self.request(try url("/api/conversation/backends", query: query))
         request.cachePolicy = .reloadIgnoringLocalCacheData

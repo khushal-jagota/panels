@@ -7,7 +7,6 @@ struct ResourceRegistration<Value: Decodable & Sendable>: Sendable {
     var signalRefreshInterval: TimeInterval? = nil
     var discardOnFailure: (@Sendable (any Error) -> Bool)? = nil
     var nextRefreshAt: (@Sendable (Value) -> Double?)? = nil
-    /// A domain whose saved facts can be empty reads its body and revision from its own route.
     var read: (@Sendable (APIClient, String) async throws -> ResourceRead)? = nil
     var decode: @Sendable (Data) throws -> Value = { try APIClient.decoder().decode(Value.self, from: $0) }
 }
@@ -55,7 +54,6 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var read: (@Sendable (APIClient, String) async throws -> ResourceRead)?
     @ObservationIgnored var lastAttempt = Date.distantPast
     @ObservationIgnored var lastSuccessfulReadStartedAt = Date.distantPast
-    /// The server sent this copy then, or named its version as the current one.
     @ObservationIgnored var confirmedAt = Date.distantPast
     @ObservationIgnored var failures = 0
     @ObservationIgnored var retryAt = Date.distantPast
@@ -67,8 +65,7 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var invalidated = false
     /// This phone knows of a change that came after this copy, so a new screen does not start with it.
     @ObservationIgnored var outdated = false
-    /// The server said that this resource changed after the running read began. Only
-    /// `refreshAfterServerChange` sets it; the deadline timer owns its own retry.
+    /// Only `refreshAfterServerChange` sets it; the deadline timer owns its own retry.
     @ObservationIgnored var changedDuringRead = false
     @ObservationIgnored var acceptedDeadline: Double?
     @ObservationIgnored var expiredResponses = 0
@@ -123,24 +120,20 @@ fileprivate struct ResourceDecoder: Sendable {
             self?.release()
         }
     }
-    /// Joins a running read, or starts one. A caller that knows of a change uses one of the
-    /// two calls below, because a running read can be older than that change.
+    /// A caller that knows of a change uses one of the two calls below, because a running read
+    /// can be older than that change.
     func refresh() async {
         await owner?.refresh(entry)
     }
-    /// For a change that a person made or asked to see: see `ResourceOwner.invalidate(_:)`.
     func refreshNow() async {
         // The same key on a new home is another entry, and its read is not this one's to stop.
         guard let owner, entry.server == owner.server else { return }
         owner.invalidate([entry.key])
         await owner.refresh(entry)
     }
-    /// For a change that the server reported: see `ResourceOwner.invalidate(_:)`.
     func refreshAfterServerChange() async {
         await owner?.refreshAfterServerChange(entry)
     }
-    /// Brings the copy on screen up to date. A held versioned copy is read again only when the
-    /// version check finds it changed.
     func revalidate() async {
         await owner?.revalidate(entry, since: entry.openedAt ?? Date())
     }
@@ -357,8 +350,6 @@ struct ResourceDeadlineClock: Sendable {
         evict()
         followChanges()
     }
-    /// Follows the change signal until this owner stops. The signal ends with the connection and
-    /// then asks again at once. The connection's owner says when that goes out.
     private func followChanges() {
         guard running, changes == nil else { return }
         let expected = generation, api = api
@@ -404,17 +395,15 @@ struct ResourceDeadlineClock: Sendable {
     func invalidate(where affected: (String) -> Bool) {
         invalidate(entries.values.filter { $0.server == server && affected($0.key) }.map(\.key))
     }
-    /// Who caused the read decides what happens to one that already runs. A person's action
-    /// (this call) stops it and reads again at once, so nobody waits for a read that hangs.
-    /// A server signal (`refreshAfterServerChange`) lets it end and then reads once more,
-    /// because signals can come fast enough to stop every read.
+    /// A person's action stops a running read and reads again, so nobody waits for a read that
+    /// hangs. A server signal lets it end and then reads once more, because signals can come fast
+    /// enough to stop every read.
     func invalidate(_ keys: [String]) {
         for entry in entries.values where entry.server == server && keys.contains(entry.key) {
             entry.isStale = true; entry.invalidated = true; supersede(entry)
             if entry.demands > 0 { startRead(entry) }
         }
     }
-    /// For a caller who read past the shared copy, or changed what it holds.
     func outdate(_ key: String) {
         entries[server + ":" + key]?.outdated = true
         invalidate([key])
@@ -552,7 +541,6 @@ struct ResourceDeadlineClock: Sendable {
         guard entry.task == nil, entry.server == server, entry.demands > 0, entry.supportsVersionedRead,
               entry.data != nil, entry.epoch != nil, entry.revision != nil else { await refresh(entry); return }
         entry.openCheck = true
-        // The check covers every mounted entry. The caller waits for its own read only.
         await reconcile(waitForReads: false, opening: true)
         await scheduledReads[entry.key]?.value
     }
@@ -568,7 +556,7 @@ struct ResourceDeadlineClock: Sendable {
         if running == nil { startRead(entry) }
         // A running read can be older than what the caller knows, so the read that replaces or
         // follows it answers the caller too. That one began after the call, so later signals
-        // never extend the wait. Only a stopped read hands the caller to the next one.
+        // never extend the wait.
         var last: Task<Void, Never>?
         while let task = entry.task, task != last {
             await task.value

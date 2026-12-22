@@ -38,24 +38,24 @@ extension Color {
     }
 }
 
-/// The light theme's levels and inks, as in assets/tokens.css. Nearer is lighter.
+/// The light theme's levels and inks must match assets/tokens.css.
 enum Paper {
-    static let card: UInt32 = 0xfffefd // --paper-card
-    static let page: UInt32 = 0xfbf8f3 // --paper-page
-    static let hover: UInt32 = 0xf2eee6 // --paper-hover
-    static let well: UInt32 = 0xf4f0e9 // --paper-well
-    static let control: UInt32 = 0xece7de // --paper-control
-    static let selected: UInt32 = 0xe6e1d7 // --paper-selected
-    static let controlHover: UInt32 = 0xe2ddd2 // --paper-control-hover
-    static let ground: UInt32 = 0xe5e0d6 // --paper-ground
-    static let edge: UInt32 = 0xd7d1c5 // --paper-edge
-    static let lift: UInt32 = 0x2a2318 // --lift-rgb
+    static let card: UInt32 = 0xfffefd
+    static let page: UInt32 = 0xfbf8f3
+    static let hover: UInt32 = 0xf2eee6
+    static let well: UInt32 = 0xf4f0e9
+    static let control: UInt32 = 0xece7de
+    static let selected: UInt32 = 0xe6e1d7
+    static let controlHover: UInt32 = 0xe2ddd2
+    static let ground: UInt32 = 0xe5e0d6
+    static let edge: UInt32 = 0xd7d1c5
+    static let lift: UInt32 = 0x2a2318
 
-    static let strong: UInt32 = 0x1b1812 // --tone-strong
-    static let text: UInt32 = 0x302c24 // --tone-primary
-    static let secondary: UInt32 = 0x5f594d // --tone-secondary
-    static let tertiary: UInt32 = 0x6a6457 // --tone-tertiary
-    static let faint: UInt32 = 0xa49d8e // --tone-faint, for disabled marks and never for words
+    static let strong: UInt32 = 0x1b1812
+    static let text: UInt32 = 0x302c24
+    static let secondary: UInt32 = 0x5f594d
+    static let tertiary: UInt32 = 0x6a6457
+    static let faint: UInt32 = 0xa49d8e
 }
 
 enum PanelsTheme {
@@ -73,12 +73,11 @@ enum PanelsTheme {
         static let tertiary = Color(dark: 0x8c8c8c, light: Paper.tertiary)
         static let border = Color(dark: lift.opacity(0.08), light: lift.opacity(0.10))
         static let errorSurface = Color(dark: 0x382226, light: 0xf6e2df)
-        static let errorText = Color(dark: 0xf0c9c6, light: 0x963c34) // --accent-error-on-wash
+        static let errorText = Color(dark: 0xf0c9c6, light: 0x963c34)
         static let error = Color(dark: 0xc97c77, light: 0xac423a)
         static let accent = PanelsTheme.accent
     }
 
-    // --page-card-lift
     static let cardEdge = Color(dark: .clear, light: lift.opacity(0.08))
     static let cardShadow = Color(dark: .clear, light: lift.opacity(0.05))
 }

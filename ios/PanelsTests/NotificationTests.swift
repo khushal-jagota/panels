@@ -185,7 +185,6 @@ final class NotificationTests: XCTestCase {
         func sent(_ method: String, _ host: String) -> Int {
             HomesStub.requests.filter { $0.httpMethod == method && $0.url?.host == host && $0.url?.path == "/api/notifications/apns/devices" }.count
         }
-        // After each stop the iPhone registers again at the home in use.
         func registered(_ controller: NotificationController, _ host: String, times: Int) -> Bool {
             sent("PUT", host) == times && controller.registrationMessage == "This device is registered for notifications."
         }
@@ -202,13 +201,11 @@ final class NotificationTests: XCTestCase {
         try await waitFor { sent("DELETE", "fern-home.invalid") == 1 && registered(first, "oak-home.invalid", times: 2) }
         XCTAssertNil(first.leftHomeStillNotifies)
 
-        // Back to the first home, and away again while the second one is off.
         await first.refresh(using: fern)
         try await waitFor { sent("DELETE", "oak-home.invalid") == 1 && registered(first, "fern-home.invalid", times: 3) }
         await first.refresh(using: oak)
         try await waitFor { sent("DELETE", "fern-home.invalid") == 2 && registered(first, "oak-home.invalid", times: 4) }
         HomesStub.answer { $0.url?.host == "oak-home.invalid" ? .fails(.timedOut) : .json(answer) }
-        // This iPhone gets a new id from the next home. The left home still knows the old one.
         try NativeClientIdentity.adopt(UUID().uuidString)
         await first.refresh(using: fern)
         try await waitFor { first.leftHomeStillNotifies == oak.baseURL }
@@ -217,7 +214,6 @@ final class NotificationTests: XCTestCase {
         try await waitFor { sent("DELETE", "oak-home.invalid") == 3 }
         XCTAssertNil(first.leftHomeStillNotifies, "The person hears it once")
 
-        // The next start of the app, with the left home on again.
         HomesStub.answer { _ in .json(answer) }
         let next = start()
         await next.refresh(using: fern)
@@ -260,7 +256,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(first.homeStillNotifies, "The home did not answer, so the page says so")
         XCTAssertNil(first.leftHomeStillNotifies, "The home in use is not a home that the person left")
 
-        // The next start asks the home again, and registers nowhere.
         HomesStub.answer { _ in .json(answer) }
         let next = start()
         XCTAssertTrue(next.turnedOff)
@@ -380,7 +375,6 @@ final class NotificationTests: XCTestCase {
         let suite = "same-home-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { HomesStub.reset(); UserDefaults().removePersistentDomain(forName: suite) }
-        // One token store behind both addresses.
         let home = OSAllocatedUnfairLock(initialState: (holdsToken: false, stops: 0))
         HomesStub.answer { request in
             if request.url?.path == "/api/notifications/apns/devices" {
@@ -438,7 +432,6 @@ final class NotificationTests: XCTestCase {
         func asked(_ method: String, _ host: String) -> [URLRequest] {
             HomesStub.requests.filter { $0.httpMethod == method && $0.url?.host == host && $0.url?.path == "/api/notifications/apns/devices" }
         }
-        // The other home does not answer until the end, so its first stop stays open.
         HomesStub.answer { $0.httpMethod == "DELETE" ? .held(answer) : .json(answer) }
         let id = try NativeClientIdentity.deviceID()
         let controller = NotificationController(registrationEnabled: true, defaults: defaults,
@@ -449,8 +442,8 @@ final class NotificationTests: XCTestCase {
         try await waitFor { HomesStub.held("DELETE") == 1 }
         XCTAssertEqual(asked("PUT", "elm-home.invalid").count, 1)
 
-        // The home in use removes this iPhone. Apple's token arrives during the erase: it makes no
-        // new ID, and does not bring this iPhone back to the Devices list.
+        // Apple's token can arrive during the erase: it must make no new ID, and must not bring
+        // this iPhone back to the Devices list.
         let real = DeviceRemoval.announce
         DeviceRemoval.announce = { _ in }
         defer { DeviceRemoval.announce = real; DeviceRemoval.startAgain() }
@@ -461,7 +454,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(asked("PUT", "elm-home.invalid").count, 1)
         XCTAssertNil(NativeClientIdentity.current())
 
-        // The erase does not wait for the other home.
         controller.forgetHomes()
         XCTAssertNil(defaults.object(forKey: "panels.push.registrations"))
         try NativeClientIdentity.adopt(UUID().uuidString)
@@ -469,7 +461,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(asked("DELETE", "pine-home.invalid").last.flatMap(HomesStub.deviceID), id, "The other home knows the old ID")
         XCTAssertTrue(asked("DELETE", "elm-home.invalid").isEmpty)
 
-        // The person joins that home again before it answers. A registration follows the stop.
         controller.receivedDeviceToken(Data([1]))
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://pine-home.invalid")!, session: session))
         try await waitFor { asked("PUT", "pine-home.invalid").count == 2 && controller.registrationMessage == "This device is registered for notifications." }
@@ -493,7 +484,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertNotNil(controller.pendingOpen)
         XCTAssertEqual(controller.consumeOpen(for: URL(string: "https://panels.example")!), .ticket("t_42"))
         XCTAssertNil(controller.consumeOpen(for: URL(string: "https://panels.example")!))
-        // "studio is back." opens the app where it was. Any other notification without a destination says so.
         controller.receivedTap(nil, notificationID: NotificationActions.homeBack)
         XCTAssertNil(controller.pendingOpen)
         XCTAssertNil(controller.routingError)

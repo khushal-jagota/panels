@@ -5,15 +5,12 @@ import UniformTypeIdentifiers
 @testable import Panels
 
 extension ConversationSend.Piece {
-    /// What is in its file on the phone.
     var savedBytes: Data? { savedFile.flatMap { try? Data(contentsOf: $0.fileURL) } }
 }
 
-/// The uploads of a stub home at level 2. It takes each file at once.
 struct StubUploads {
     private(set) var fileNames: [String] = []
     private var saved: [String: [String: Any]] = [:]
-    /// Nil for a request that is not about uploads or the level.
     mutating func answer(_ request: URLRequest) throws -> Data? {
         let path = request.url!.path
         if path == "/api/meta" { return Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
@@ -38,8 +35,6 @@ struct StubUploads {
 }
 
 @MainActor final class ConversationTests: XCTestCase {
-    /// The file has the largest size plus one byte. The one at the largest size is in
-    /// `testAFileAtTheLargestSizeIsTakenAndOneByteMoreIsNot`.
     func testOversizedFilesPickShowsItemErrorWithoutReadingBytes() async throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bin")
         defer { try? FileManager.default.removeItem(at: source) }
@@ -330,7 +325,6 @@ struct StubUploads {
         XCTAssertEqual(try labels(json), waiting)
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs User answer"])
         XCTAssertEqual(try labels(json), waiting)
-        // A stale status replaces no request.
         let stale = json.replacingOccurrences(of: "current", with: "stale")
         XCTAssertEqual(try labels(stale), waiting)
         XCTAssertEqual(try labels(stale.replacingOccurrences(of: "p1", with: "p2")), waiting)
@@ -448,9 +442,7 @@ struct StubUploads {
         XCTAssertFalse(policy.hasNewOutput)
     }
 
-    // The gaps follow the server's turn, as on the web: a message from another agent, a refused
-    // one that names no sender, and a line outside every turn stay with the turn's rows. The
-    // agent's text still arriving stands 32 under a message, 16 under a row and 8 under the turn's line.
+    // The thread gaps follow the server's turn, as on the web.
     func testThreadGapsFollowTheServersTurn() throws {
         func text(_ words: String) -> String { #"[{"piece":"text","text":"\#(words)"}]"# }
         func row(_ key: String, _ sequence: Int, _ turn: String?, _ value: String) -> String {
@@ -480,7 +472,6 @@ struct StubUploads {
         XCTAssertEqual(underMessage.gapAbove[live.id], 32)
         let underRow = ConversationThreadLayout(rows: model.rows.filter { $0.id != "e7" } + [live], lens: .full, openedTurns: [1: "turn:e1"])
         XCTAssertEqual(underRow.gapAbove[live.id], 16)
-        // Under the turn's line it stands where the finished answer stands, so the end moves nothing.
         let underHead = ConversationThreadLayout(rows: Array(model.rows.prefix(2)) + [live], lens: .full, openedTurns: [1: "turn:e1"])
         XCTAssertEqual(underHead.gapAbove[live.id], 8)
     }
@@ -1287,8 +1278,7 @@ struct StubUploads {
         XCTAssertNil(model.error, "With content on screen a failed refresh stays silent")
     }
 
-    // Risk: a drop ends the live stream, and the dock then lost the last words the home sent.
-    // The dock rule's own test takes `statusKnown` as given; this proves the model keeps it.
+    // Risk: a drop ends the live stream, and the dock then loses the last words the home sent.
     func testADropKeepsTheLastStatusForTheDockAndShowsNoError() async throws {
         let model = ConversationModel()
         model.selectConversation("conv_1")
@@ -1340,8 +1330,8 @@ struct StubUploads {
         XCTAssertEqual(model.heldPrompts.first?.queueSender, "Release notes")
         XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See · Garden.png · Notes.txt")
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
-        // Item 8 of "Fix iPhone chat thread faults". Risk: the row arrives before the next read of
-        // the queue, and the message shows in the tray and in the thread.
+        // Risk: the row arrives before the next read of the queue, and the message shows in the
+        // tray and in the thread.
         model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(
             #"{"kind":"row","key":"row-1","sender_message_id":"message-1","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"See"}]}}}"#.utf8))]
         XCTAssertEqual(model.rows.count, 1)
@@ -1463,8 +1453,6 @@ struct StubUploads {
         XCTAssertEqual(body, ["through_sequence": 8])
     }
 
-    // backend_did_not_start's copy is proved through the outbox and the model in OfflineTests.
-    // This is the only check that the other reasons never show a raw code.
     func testRefusalReasonUsesReadableCopy() {
         XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "this backend cannot take a message during a turn")
         for code in ["backend_rejected_prompt", "command_cannot_join_running_turn", "remote_steer_not_delivered", "stopped_before_delivery"] {
@@ -1759,9 +1747,8 @@ struct StubUploads {
         XCTAssertNil(model.openReadBoundary(active: true))
     }
 
-    /// F9 of "Find iPhone regressions and faults". Risk: Latest's page change outlives its read.
-    /// A read that failed, or a drag into history before the read landed, left it armed, and a
-    /// later read then replaced the history the reader was in. Latest's own success is above.
+    /// Risk: a Latest read that failed, or a drag into history before it landed, leaves the page
+    /// change armed, and a later read then replaces the history the reader is in.
     func testLatestThatFailsOrIsOvertakenByADragKeepsTheReadersHistory() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub()
@@ -2337,7 +2324,6 @@ private final class CredentialRequestStub: CredentialRequestServing, @unchecked 
 import SwiftUI
 import os
 
-/// The message box is a view, so the host tests do not build it.
 @MainActor final class ConversationComposerTests: XCTestCase {
     func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
         let api = APIClient(baseURL: URL(string: "https://stop-\(UUID().uuidString.lowercased()).invalid")!)
@@ -2378,7 +2364,6 @@ import os
             XCTAssertEqual(box.primaryDisabled, disabled, line: line)
             XCTAssertEqual(box.answerIncomplete, quiet, line: line)
         }
-        // At rest: record, then send.
         let chat = ConversationModel(), send = ConversationComposer.Primary.send(ObjectIdentifier(chat))
         var box = ConversationComposer(model: chat, owner: .chief)
         check(box, .record, "mic", "Record voice input")
@@ -2386,7 +2371,6 @@ import os
         check(box, send, "arrow.up", "Send message")
         chat.draft = ""
 
-        // The agent works: stop, then send, and stop again when the words are gone.
         chat.status = try status()
         check(box, .stopTurn, "stop.fill", "Stop the turn")
         chat.draft = "W"
@@ -2397,7 +2381,6 @@ import os
         chat.attachments = []
         check(box, .stopTurn, "stop.fill", "Stop the turn")
 
-        // A recording that did not become words cannot be sent, and it does not hide Stop.
         let speech = VoiceRecorder()
         speech.phase = .failed
         box = ConversationComposer(model: chat, owner: .chief, speech: speech)
@@ -2406,7 +2389,6 @@ import os
         check(box, send, "arrow.up", "Send message", disabled: true)
         chat.draft = ""
 
-        // A tool permission waits: the box is open, and the button still stops until there are words.
         chat.status = try status(#","pending_permission":{"kind":"permission","request_id":"p","row_key":"ask","source_sequence":1}"#)
         box = ConversationComposer(model: chat, owner: .chief, statusNote: "Send this message now", chatTurn: chat)
         check(box, .stopTurn, "stop.fill", "Stop the turn")
@@ -2414,7 +2396,6 @@ import os
         check(box, send, "arrow.up", "Send this message now")
         chat.draft = ""
 
-        // A question waits: stop until he starts an answer, then a quiet Send until it is complete.
         let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
         let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
         let question = { (id: String) in #"{"question_id":"\#(id)","header":"","question":"Which?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}"# }
@@ -2442,7 +2423,6 @@ import os
     func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {
         let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
         let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
-        // The saved question answers the read, so nothing leaves the test.
         try await LocalStore.shared.cacheResponse(server: server, id: saved, data: Data(
             #"{"is_running":true,"pending_permission_ask":null,"pending_user_input":{"request_id":"request-1","questions":[{"question_id":"colour","header":"","question":"Which colour?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}]}}"#.utf8))
         defer { try? LocalStore.shared.remove(server: server, kind: "cache", id: saved) }

@@ -16,8 +16,6 @@ import os
     private var backgroundReplies: [String: [String: AsyncStream<Void>.Continuation]] = [:]
     private var drainWakes: [String: AsyncStream<DrainWake>.Continuation] = [:]
     private var foregroundWakes: [String: (id: UUID, continuation: AsyncStream<Void>.Continuation)] = [:]
-    /// The connection's network path, live only while the app is on the screen. Its return tries
-    /// everything again at once.
     var networkAvailable = true {
         didSet {
             guard networkAvailable != oldValue else { return }
@@ -26,24 +24,22 @@ import os
         }
     }
     private(set) var transcriptionsInFlight: Set<String> = []
-    /// Voice IDs whose transcription returned no speech. Memory only, consumed by the recorder.
     @ObservationIgnored private var emptyVoiceIDs: Set<String> = []
     func takeEmptyVoice(_ id: String) -> Bool { emptyVoiceIDs.remove(id) != nil }
     @ObservationIgnored private let now: () -> Date
     private struct Backoff { let deadline: Date; let delay: TimeInterval }
     nonisolated static let initialRetryDelay: TimeInterval = 5
     nonisolated static let maximumRetryDelay: TimeInterval = 30
-    /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds), short
-    /// enough that the lane soon moves on. A server restart does not count.
+    /// Five unsettled attempts span about a minute of backoff, short enough that the lane soon
+    /// moves on. A server restart does not count.
     nonisolated static let unsettledAttemptBound = 5
     nonisolated static let refusalQuestionTimeoutBound = 2
     nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
     nonisolated static let missingFileNote = "Not sent · the file is gone."
     /// Foreground memory only: a relaunch or a regained network path tries again at once.
     @ObservationIgnored private var backoff: [String: [String: Backoff]] = [:]
-    /// Items whose last attempt did not reach the server. While the connection is lost they go when
-    /// the server answers one of the connection's tries. A try can hang, so they also go by
-    /// themselves after the longest wait.
+    /// While the connection is lost these items go when the server answers one of the
+    /// connection's tries. A try can hang, so they also go by themselves after the longest wait.
     @ObservationIgnored private var unreached: [String: Set<String>] = [:]
     init(store: LocalStore, now: @escaping () -> Date = { .now }) { self.store = store; self.now = now }
 
@@ -66,7 +62,6 @@ import os
     func waitingDecisions(_ server: String) -> WaitingDecisions { WaitingDecisions(kinds: (try? store.outgoing.waitingKinds(server: server)) ?? []) }
     func reviewSummaries(_ server: String) -> [OutgoingStore.Summary] { (try? store.outgoing.reviewSummaries(server: server)) ?? [] }
 
-    /// Messages that go by themselves. One that needs a tap does not count.
     func waitingMessages(_ server: String) -> Int {
         ((try? store.outgoing.allSummaries(server: server)) ?? []).count { $0.kind == "message" && $0.state == "waiting" }
     }
@@ -74,7 +69,6 @@ import os
     // MARK: Saving
 
     func save(_ work: PendingWork, server: String) throws { try store.outgoing.save(work, server: server) }
-    /// `capturedDraft` clears the draft that this work came from, in the same save.
     func enqueue(_ work: PendingWork, api: APIClient, capturedDraft: OutgoingStore.DraftCapture? = nil) throws {
         let server = LocalStore.server(api.baseURL)
         var frozen = try Self.freezeDecision(work)
@@ -121,7 +115,6 @@ import os
         Task { await drain(api: api) }
     }
 
-    /// Undo takes a decision back before any submit began. Its note stays in the draft.
     @discardableResult
     func undoDecision(_ id: String, server: String) async throws -> Bool {
         try await store.writeOutgoing(server: server) { try $0.removeUnsentDecision(server: server, id: id) }
@@ -240,8 +233,8 @@ import os
         guard connectionLost, unreached[server]?.contains(id) == true else { return wait.deadline }
         return wait.deadline.addingTimeInterval(Self.maximumRetryDelay - wait.delay)
     }
-    /// The server can be reached again. A wait that ends here is no attempt, and an item that the
-    /// server answered without settling keeps its own wait.
+    /// A wait that ends here is no attempt, and an item that the server answered without settling
+    /// keeps its own wait.
     func serverAnswered(_ server: String) {
         guard let released = unreached.removeValue(forKey: server), !released.isEmpty else { return }
         for id in released { backoff[server]?[id] = nil }
@@ -448,7 +441,6 @@ import os
                         && (($0.state == "sent" && backgroundReplies[server]?[$0.id] != nil)
                             || due($0.id, server: server, connectionLost: lost) <= now())
                 }
-                // Result reads share one slot independent of both send lanes.
                 if !reading, let row = ready.first(where: { $0.state == "sent" }) {
                     visited.insert(row.state + row.id)
                     reading = true
@@ -487,8 +479,7 @@ import os
         // 507 comes only from an upload: the home has no space for the file.
         !error.isUpdateRequired && ((400..<500).contains(error.status) || error.status == 507) && ![408, 429].contains(error.status)
     }
-    /// A network fault, a write that the home did not admit, or an answer that Tailscale gave
-    /// in place of a home that restarts.
+    /// An answer that Tailscale gave in place of a home that restarts did not reach the home.
     private static func didNotReachHome(_ error: Error) -> Bool {
         if let error = error as? APIError, error.beforeSend || error.homeDidNotAnswer { return true }
         return ServerReadFailure.isPassing(error)
@@ -576,9 +567,8 @@ import os
         }
     }
 
-    /// What the server says about the refused message that a resend replaces: the newest one that
-    /// has a row, because a replacement can fail before it reaches the server. Nil: the resend
-    /// goes to another conversation, or the server does not know.
+    /// The newest refused message that has a row counts, because a replacement can fail before it
+    /// reaches the server.
     private func refusal(replacedBy work: PendingWork, owner: ConversationOwner, api: APIClient) async throws -> (sequence: Int?, outcome: OwnerSendOutcome?)? {
         guard let ids = work.priorMessageIDs, let newest = ids.last,
               let conversationID = work.refusedConversationID ?? work.message?.conversationId else { return nil }
@@ -599,7 +589,6 @@ import os
         return (receipt?.sourceSequence, outcome)
     }
 
-    /// Whether the message goes out without the place of the refused one.
     private func givesUpOnRefusal(_ error: any Error, id: String, server: String) async -> Bool {
         guard (error as? URLError)?.code == .timedOut, networkAvailable else { return false }
         let timeouts = try? await store.writeOutgoing(server: server) { try $0.countRefusalQuestionTimeout(server: server, id: id) }
@@ -613,7 +602,6 @@ import os
             do {
                 let refusal = try await refusal(replacedBy: work, owner: owner, api: api)
                 if let outcome = refusal?.outcome, outcome.savedSessionMissing == true {
-                    // Every copy is refused too, so this one does not go out.
                     try await store.writeOutgoing(server: server) {
                         try $0.settle(server: server, id: work.id, state: .failed,
                             note: "Not delivered · " + (outcome.reason ?? ConversationDelivery.refusalText(outcome.refusalReason)), restoreRejectedMessageDraft: true, savedSessionMissing: true)
@@ -663,7 +651,6 @@ import os
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
                     note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: conversationID, restoreRejectedMessageDraft: true) }
             case _ where result.accepted:
-                // A first result read is due immediately, even after a long send backoff.
                 backoff[server]?[work.id] = nil
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
             default:

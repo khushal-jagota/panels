@@ -21,7 +21,6 @@ struct FocusReplyLayouts {
     }
 
     private var request: Request?
-    /// What the current text was measured for.
     var measuredFor: Request? { request }
     private(set) var documents: [String: PanelsMarkdownMemo.Styled] = [:]
     var previous = ConversationThreadLayout(rows: [], lens: .focus)
@@ -129,8 +128,6 @@ private extension PanelsMarkdownMemo.Styled {
     }
 }
 
-/// Keep the measured space even when the native view is out of range. The screen comes from
-/// the thread list that hosts the row, or else from the enclosing SwiftUI scroll view.
 struct FocusSlice<Content: View>: View {
     var selected = false
     var margin: CGFloat = 1

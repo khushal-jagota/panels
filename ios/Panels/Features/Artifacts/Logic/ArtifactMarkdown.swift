@@ -19,7 +19,6 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         func flush() {
             if !paragraph.isEmpty { add(.paragraph, paragraph.joined(separator: "\n")); paragraph = [] }
             if !quote.isEmpty {
-                // An empty `>` line at an edge adds nothing.
                 let text = quote.joined(separator: "\n").trimmingCharacters(in: .newlines)
                 if !text.isEmpty { add(.quote, text) }
                 quote = []
@@ -61,7 +60,6 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
     }
 
     private struct Fence {
-        /// The opening run (three or more backticks or tildes) and the text after it.
         let run: Substring, info: Substring
 
         init?(opening line: String) {
@@ -74,7 +72,6 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         func closes(_ line: String) -> Bool { line.count >= run.count && line.allSatisfy { $0 == run.first } }
     }
 
-    /// The prose and the fenced code of a quote, in order. An empty line starts a new paragraph of the prose.
     var quoteParts: [(text: String, isCode: Bool)] {
         var parts: [(text: String, isCode: Bool)] = []
         var lines: [String] = []
@@ -100,7 +97,6 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         return parts
     }
 
-    /// The inline text of a block that is not code or a table.
     func inlineText(baseURL: URL?) -> AttributedString {
         guard kind == .quote else { return InlineMarkdown.render(text, baseURL: baseURL) }
         var result = AttributedString()
@@ -121,7 +117,6 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         guard lines.count > 1, lines[0].contains("|"),
               lines[1].range(of: #"^\s*\|?\s*:?-{3,}"#, options: .regularExpression) != nil else { return nil }
         return ([lines[0]] + Array(lines.dropFirst(2))).map { line in
-            // `\|` is a bar in the cell's text, also inside code. U+0000 cannot occur in Markdown text.
             var cells = line.replacingOccurrences(of: "\\|", with: "\0").components(separatedBy: "|")
                 .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\0", with: "|") }
             if cells.first == "" { cells.removeFirst() }; if cells.last == "" { cells.removeLast() }
@@ -176,8 +171,6 @@ struct ArtifactChart: Equatable, Sendable {
     }
     let block: PageJSON
     let series: [Series]
-    /// One entry per label, in the order of the first series. A label that only a later series has goes
-    /// before the next label that both have, or at the end. Full dates go in date order.
     let data: [PageChartDatum]
 
     var isLine: Bool { block.kind == "line" }

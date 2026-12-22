@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// One open edit of a skill's description or instructions. It keeps the text that the home sent,
-/// so that a change made somewhere else in the meantime is not lost.
+/// It keeps the text that the home sent, so that a change made somewhere else in the meantime is
+/// not lost.
 @MainActor @Observable final class SkillEdit: Identifiable {
     enum Field: String, Sendable { case description, instructions = "markdown_body" }
     let skill: String
@@ -22,8 +22,8 @@ import Observation
 
     var changed: Bool { text != opened }
 
-    /// True when the home holds the text. A refusal keeps the text and what it started from: with
-    /// the newer text as its start, the next save would replace that text with no warning.
+    /// A refusal keeps the text and what it started from: with the newer text as its start, the
+    /// next save would replace that text with no warning.
     func save(using client: APIClient) async -> Bool {
         guard !isSaving else { return false }
         isSaving = true; error = nil

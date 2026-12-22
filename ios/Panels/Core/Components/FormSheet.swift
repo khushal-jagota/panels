@@ -5,7 +5,6 @@ import SwiftUI
     private(set) var error: String?
     @ObservationIgnored private let confirmed = ConfirmedAction()
     var unconfirmed: Bool { confirmed.unconfirmed }
-    /// What the sheet says when the home's answer never came.
     private let lostAnswer: String
     init(lostAnswer: String = ServerActionFailure.notConfirmed) { self.lostAnswer = lostAnswer }
 
@@ -39,10 +38,8 @@ import SwiftUI
     }
 }
 
-/// A page that a sheet pushes over its form.
 struct SheetPage {
     let shown: Binding<Bool>
-    /// The page runs a server action, so the sheet must stay.
     let busy: Bool
     let content: () -> AnyView
 }
@@ -53,9 +50,7 @@ struct SheetForm<Content: View>: View {
     var canConfirm = true
     var cancelTitle = "Cancel"
     var hasUnsavedChanges = false
-    /// False when the content shows the reason itself, beside its own button.
     var showsError = true
-    /// The sheet opens at full height, where nothing shines through.
     var isFullHeight = false
     @State private var confirmDiscard = false
     let action: SheetAction
@@ -108,7 +103,6 @@ struct CheckRow: View {
     let label: String
     let selected: Bool
     var busy = false
-    /// An optional Reviewer face before the label. Hidden at accessibility sizes.
     var face: ReviewerAvatar? = nil
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize

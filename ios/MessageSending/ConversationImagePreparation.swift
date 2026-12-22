@@ -20,9 +20,7 @@ enum ConversationImagePreparation {
             }
         }
     }
-    /// Every photo and file of the result is on disk under `root`. A photo that changes gets a
-    /// new file, because another draft can still name the old one.
-    /// The observer lets the host test pin the executor boundary around actual image work.
+    /// A photo that changes gets a new file, because another draft can still name the old one.
     nonisolated static func prepare(_ pieces: [ConversationSend.Piece], alreadyPrepared: [ConversationSend.Piece] = [], in root: URL,
                                     imageWorkStarted: @escaping @Sendable () -> Void = {}) async throws -> [ConversationSend.Piece] {
         try await Task.detached(priority: .userInitiated) {
@@ -38,7 +36,6 @@ enum ConversationImagePreparation {
         }.value
     }
 
-    /// Keep compressed bytes until the total is known. Only the final photo becomes a file.
     struct Photo: Sendable {
         let data: Data
         let mediaType: String

@@ -137,9 +137,8 @@ extension NavigationPresentation {
 }
 
 extension NavigationPresentation {
-    /// Who reviews a proposal now, when the view shows it still waiting but held by someone
-    /// other than the owner. Nil when it no longer waits. A move gives the proposal a new
-    /// number, so its Ticket, field and filing time identify it here.
+    /// A move gives the proposal a new number, so its Ticket, field and filing time identify it
+    /// here.
     func movedReviewer(for item: ReviewItem, in snapshot: ViewSnapshot) -> MovedReviewer? {
         guard item.isProposal else { return nil }
         var row: ViewTicketValue?
@@ -165,14 +164,12 @@ extension NavigationPresentation {
 }
 
 extension NavigationPresentation {
-    /// Why this proposal does not wait any more, when the view knows it.
     func settledReason(_ version: ProposalVersion, in snapshot: ViewSnapshot) -> String? {
         for case .ticket(let id, let row) in snapshot.content.records where id == version.ticketID {
             return row.integrityError == nil ? version.settledReason(gate: row.gatingField, pending: row.proposalCreatedAt) : nil
         }
         return nil
     }
-    /// Whether the view shows this exact proposal waiting for the owner.
     func waitsForOwner(_ item: ReviewItem, in snapshot: ViewSnapshot) -> Bool {
         guard proposalWaits(item, in: snapshot) == true else { return false }
         return snapshot.content.records.contains { record in

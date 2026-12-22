@@ -34,7 +34,6 @@ enum VideoAttachments {
                 return saved
             }
         }
-        // Remove on a video in preparation stops its compression.
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 

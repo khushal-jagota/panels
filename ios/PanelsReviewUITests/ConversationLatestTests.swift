@@ -31,7 +31,6 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(output.waitForExistence(timeout: 3), "The step did not open")
         try await Task.sleep(for: .seconds(1))
         if !baseline { XCTAssertEqual(step.frame.minY, place, accuracy: 2, "The opened step moved") }
-        // The row leaves the screen and its cell shows another row. It comes back as the reader left it.
         for _ in 0..<4 { thread.swipeDown(velocity: .fast) }
         XCTAssertFalse(step.exists && step.isHittable, "The opened step did not leave the screen")
         latest.tap()
@@ -146,11 +145,10 @@ final class ConversationLatestTests: XCTestCase {
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "latest-keyboard-landing"; capture.lifetime = .keepAlways; add(capture)
 
-        // The offline banner arrives with the keyboard up: the draft, the keyboard and Latest stay usable.
         ConnectionHook.networkOff.post()
         let banner = app.otherElements["connection-banner.offline"]
         XCTAssertTrue(banner.waitForExistence(timeout: 8))
-        try await Task.sleep(for: .seconds(1)) // The banner's entrance lands.
+        try await Task.sleep(for: .seconds(1))
         XCTAssertTrue(app.keyboards.firstMatch.exists, "The banner dismissed the keyboard")
         XCTAssertEqual(input.value as? String, "Keep my draft")
         XCTAssertTrue(input.isHittable, "The banner pushed the composer away")

@@ -146,7 +146,7 @@ final class SystemScreenTests: XCTestCase {
     func testAnEmptyListKeepsTheSavedSetupUntilTheCardArrives() throws {
         let saved = ModelChoice(backend: "claude", model: "sonnet", effort: "high")
         let sonnet = #"{"model_id":"sonnet","enabled":true}"#
-        for opened in [saved, ModelChoice()] { // Worker setup, then the chat sheet.
+        for opened in [saved, ModelChoice()] {
             var picks = opened
             picks.fill(from: saved, in: try cards(""))
             XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
@@ -158,7 +158,6 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual([late.model, late.effort], ["sonnet", "high"], "The list has the card but not the saved model")
         late.fill(from: saved, in: try cards(sonnet))
         XCTAssertEqual([late.model, late.effort], ["sonnet", "high"])
-        // The User taps away while the card is missing, comes back to it and picks another model.
         let both = try cards(sonnet + #",{"model_id":"opus","enabled":true}"#)
         var tapped = saved
         tapped.fill(from: saved, in: [])
@@ -186,7 +185,6 @@ final class SystemScreenTests: XCTestCase {
             picks.dropMissingEffort(in: list)
             XCTAssertEqual(picks.effort, "", "A listed model still loses a level that it does not have")
         }
-        // The next list has the same model under its short name.
         let alias = try cards(#"{"model_id":"opus-old","resolved_model_id":"claude-opus-5-5","enabled":true}"#)
         var renamed = ModelChoice()
         renamed.fill(from: saved, in: try cards(opus))
@@ -502,7 +500,6 @@ private final class MachineContractStub: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         if Self.offline { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
-        // A 404 makes a versioned read take the ordinary route, where the contracts below stand.
         if ["/api/resource-body", "/api/resource-versions"].contains(request.url!.path) {
             client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data("{}".utf8)); client?.urlProtocolDidFinishLoading(self)

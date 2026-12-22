@@ -302,9 +302,8 @@ enum UsagePresentation {
 
 enum UsageResources {
     static let accounts = ResourceRegistration<UsageAccounts>(key: "/api/conversation/usage/accounts")
-    /// The one refresh of the Usage page and the Sidebar. It answers as the run starts, and each
-    /// account then settles as its machines answer. The reasons it failed, or nil when the server
-    /// changed or the task ended meanwhile.
+    /// The refresh answers as the run starts, and each account then settles as its machines
+    /// answer.
     @MainActor static func refreshAccounts(using client: APIClient, in resources: ResourceOwner) async -> [String]? {
         let server = resources.server
         var failures: [String] = []

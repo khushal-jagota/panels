@@ -51,7 +51,7 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: ["starting_branch": branch])
     }
 
-    /// Returns the sentence that the web shows. The check asks the Worker's machine, so it can be slow.
+    /// The check asks the Worker's machine, so it can be slow.
     func recheckWorkerCleanup(_ ticketID: String) async throws -> String {
         struct Cleanup: Decodable { let complete: Bool; let reason: String }
         let data = try await ticketWrite("/api/tickets/\(ticketID)/recheck-worker-cleanup", method: "POST",

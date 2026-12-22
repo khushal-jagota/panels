@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// One part of a proposal, under its label.
 struct CardPartView: View {
     let drawn: DrawnPart
-    /// A fact, or a part of an item. Its label is small.
     var isSmall = false
     var inItem = false
 
@@ -65,7 +63,6 @@ private struct CardHTMLPart: View {
     }
 }
 
-/// What a part holds, in the form of its kind.
 private struct CardValue: View {
     let drawn: DrawnPart
     let inItem: Bool
@@ -100,7 +97,6 @@ private struct CardValue: View {
     }
 }
 
-/// Markdown of one line.
 private struct CardLine: View {
     let source: String
     @Environment(\.cardPlace) private var place
@@ -112,7 +108,6 @@ private struct CardLine: View {
 
 // MARK: Rows that scroll sideways
 
-/// The dots name the picture or the item that stands first.
 private struct CardStrip<Content: View>: View {
     let count: Int
     let spacing: CGFloat
@@ -213,7 +208,6 @@ private struct CardPicture: View {
             let size = picture.size
             switch form {
             case .strip:
-                // The top of a tall picture says most.
                 let height = 228 * size.height / max(size.width, 1)
                 Image(uiImage: picture).resizable().frame(width: 228, height: height).frame(height: min(444, height), alignment: .top).clipped()
             case .grid: Image(uiImage: picture).resizable().scaledToFit()
@@ -222,7 +216,7 @@ private struct CardPicture: View {
         } else { PanelsTheme.Web.border.frame(height: 180) }
     }
 
-    /// The size in points is the size in pixels, as on the web. A large picture is read smaller.
+    /// The size in points is the size in pixels, as on the web.
     nonisolated private static func decode(_ data: Data) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -276,7 +270,6 @@ private struct CardItem: View {
 
 // MARK: Table
 
-/// A table stays a table while its rows fit. On a narrow card, a row of long cells is a block.
 private struct CardTable: View {
     let columns: [String]
     let rows: [[String]]
@@ -320,7 +313,6 @@ private struct CardTable: View {
         .modifier(ReviewStrip())
     }
 
-    /// Each column gets room for its text, and a wide card shares what is left.
     private var widths: [CGFloat] {
         func size(_ text: String) -> CGFloat { textWidth(text, PanelsTheme.TypeScale.readingSize) }
         let texts = columns.indices.map { at in [columns[at]] + rows.map { InlineMarkdown.label(cell($0, at)) } }

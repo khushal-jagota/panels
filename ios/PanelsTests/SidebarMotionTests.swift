@@ -18,8 +18,6 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertNil(fade(width: 200, height: 48, stacked: true))
     }
 
-    // After a new start, a card reads its stored picture without a drawing step. A picture from
-    // older drawing code is not shown, and its file goes.
     @MainActor func testAStoredPictureIsReadyAfterANewStartUntilTheDrawingCodeChanges() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }

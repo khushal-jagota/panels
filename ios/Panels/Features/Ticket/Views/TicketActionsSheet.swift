@@ -13,7 +13,6 @@ struct TicketActionsSheet: View {
     @State private var progress: String?
     @State private var opened: PageAction?
     @State private var moveStarted = false
-    /// The last recheck's answer. The sheet stays open to show it, and stays usable while the check runs.
     @State private var cleanup: String?
     @State private var cleanupFailed = false
     @State private var rechecking = false
@@ -144,9 +143,7 @@ struct TicketActionsSheet: View {
 }
 
 extension APIClient {
-    /// Checks, asks and deletes. The ••• sheet and the long-press menu share it. The question has its
-    /// own window, so it shows over any page or sheet. True when the Ticket is gone.
-    /// `progress` gets the work that runs now, and nil while the question waits.
+    /// The question has its own window, so it shows over any page or sheet.
     @MainActor func deleteTicketAfterQuestion(_ id: String, title: String, progress: (String?) -> Void = { _ in }) async -> Bool {
         defer { progress(nil) }
         progress("Checking Ticket…")
@@ -182,7 +179,6 @@ private extension TicketDeletion {
         }
     }
 
-    /// The question has the title in its heading. The other answers name the Ticket here.
     func message(for name: String) -> String {
         switch self {
         case .confirm(let preview, let changed):

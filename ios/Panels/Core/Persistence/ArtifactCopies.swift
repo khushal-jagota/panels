@@ -29,8 +29,7 @@ actor ArtifactCopies {
     private let maximumAge: TimeInterval
     private let now: @Sendable () -> Date
     private var loaded: [String: Entry]?
-    /// From the erase after Remove until Start again. A read that was already running can end
-    /// after the erase, and its file must not stay.
+    /// A read that was already running can end after the erase, and its file must not stay.
     private var refusesSaves = false
 
     init(directory: URL, byteLimit: Int = ArtifactCopies.byteLimit, maximumAge: TimeInterval = ArtifactCopies.maximumAge,
@@ -140,8 +139,6 @@ actor ArtifactCopies {
         loaded = index; persist()
     }
 
-    /// After Remove: the copies and their index leave, and none is kept until `acceptSaves`.
-    /// Throws when the copies stay on disk.
     func eraseAll() throws {
         refusesSaves = true
         loaded = nil
@@ -149,7 +146,6 @@ actor ArtifactCopies {
         try FileManager.default.removeItem(at: directory)
     }
 
-    /// Start again.
     func acceptSaves() { refusesSaves = false }
 
     private func remove(_ key: String, from index: inout [String: Entry]) {

@@ -29,7 +29,6 @@ struct OrchestratorView: View {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? RoleName.manager, owner: .manager(currentManagerID))
                     if settled, let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap, requestedAt: contentResource.value?.recapRequestedAt ?? detail.recapRequestedAt)
-                            // Nobody can write a new recap for an archived Manager.
                             .modifier(RecapMenu(target: store.archivedAt(currentManagerID) == nil ? Principal(kind: "manager", id: currentManagerID) : nil, refresh: load))
                             .modifier(ProseLinkNavigation(dock: .conversation(.manager(currentManagerID))))
                         WorkMoveLine(owner: mover) { moveOpen = true }
@@ -78,7 +77,6 @@ struct OrchestratorView: View {
 
 }
 
-/// The Manager's Goal, closed until a tap opens it in place, as on the web.
 private struct ManagerGoalRow: View {
     let goal: String
     @Environment(AppStore.self) private var store

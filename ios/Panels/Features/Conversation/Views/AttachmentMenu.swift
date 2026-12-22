@@ -20,7 +20,6 @@ private struct PickedVideo: Transferable, Sendable {
     }
 }
 
-/// Which picker is open, and the draft where the User opened it.
 struct AttachmentPicking {
     var draft: ConversationModel?
     var photos = false, camera = false, files = false
@@ -147,7 +146,6 @@ struct AttachmentPickers: ViewModifier {
         }
     }
 
-    /// A picker failure can appear on a tile. The box or note plays the haptic of its own line.
     private func attaching(to model: ConversationModel, _ work: @escaping @MainActor () async -> Void) {
         model.composerError = nil
         let failures = model.attachments.filter { $0.preparationError != nil }.count

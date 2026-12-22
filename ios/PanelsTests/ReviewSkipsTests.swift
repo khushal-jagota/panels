@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import Panels
 
-/// Unsent offline skips and server-driven passes on iOS.
-/// Accepted skips are evaluated on the server (`GET /api/review/queue`); the phone only persists
-/// unsent skips until `POST /api/review-skips` accepts them or names one that it cannot read.
 final class ReviewSkipsTests: XCTestCase {
     private let proposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalID: 1)
     private func message(_ conversation: String, owner: String = "a", since: Double = 2, latest: Int?, skipped: Bool = false) -> ReviewItem {
@@ -44,8 +41,8 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertEqual(Set(many.limited(to: 2).keys.map(\.id)), ["t2", "t3"])
     }
 
-    /// Distinct risk: an offline skip is lost across a relaunch, a server restart, a failed save or
-    /// a failure that is not about it, or one unreadable skip is retried forever.
+    /// Risk: an offline skip is lost across a relaunch, a server restart, a failed save or a
+    /// failure that is not about it, or one unreadable skip is retried forever.
     @MainActor func testOfflineSkipsSurviveRelaunchTakeOverAndFailuresAndEndOnlyWhenNamed() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -72,13 +69,11 @@ final class ReviewSkipsTests: XCTestCase {
         let offline = await skips.sendPending()
         XCTAssertFalse(offline)
 
-        // The home restarts twice, and then it sends its lasting name.
         let revised = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalID: 2)
         let restarted = store(second)
         XCTAssertTrue(restarted.pendingList.isEmpty, "Without a lasting name, a restart is another server")
         restarted.enqueue(revised, at: 3, whole: false)
 
-        // The save under the lasting name fails first, so the old records stay.
         let encodedFirst = try XCTUnwrap(try saved(first)?.payload)
         var records: [ReviewSkipStore.Name: Data] = [first: encodedFirst]
         var full = true
@@ -93,7 +88,6 @@ final class ReviewSkipsTests: XCTestCase {
         unsaved.enqueue(revised, at: 3, whole: false)
         XCTAssertEqual(Set(records.keys), [home])
 
-        // A record that cannot be read is not written over, and nothing is cleaned.
         records = [first: encodedFirst, home: encodedFirst]
         for unreadable in [home, first] {
             let blind = ReviewSkipStore(home, load: { name in
@@ -105,7 +99,6 @@ final class ReviewSkipsTests: XCTestCase {
             XCTAssertEqual(records, [first: encodedFirst, home: encodedFirst])
         }
 
-        // Another home's lasting name on this address is not an old name.
         let other = ReviewSkipStore.Name.scope("other")
         try local.put(server: "https://one", kind: other.kind, id: other.id, data: encodedFirst)
         let named = store(home)
@@ -117,7 +110,6 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertNil(try saved(second))
         XCTAssertNotNil(try saved(other))
 
-        // An ended sign-in, a proxy's answer, and a number outside the batch keep every skip.
         server.offline = false
         let failures: [any Error] = [APIError(status: 401, message: "Sign in"), APIError(status: 400, message: "Server returned HTTP 400."),
                                      APIError(status: 404, message: "Not found"), ReviewSkipRefusal(index: 2), ReviewSkipRefusal(index: -1)]
@@ -131,7 +123,6 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertNil(APIClient.reviewSkipRefusal(status: 400, data: Data(#"{"error":{"code":"validation","message":"invalid","detail":{}}}"#.utf8)))
         XCTAssertNil(APIClient.reviewSkipRefusal(status: 502, data: Data("<html></html>".utf8)))
 
-        // The owner skips the named card again while the batch is out: nothing ends, and the sending stops.
         server.failure = nil
         server.unreadable = chief.historyKey
         server.whileOut = { named.enqueue(chief, at: 5, whole: true) }
@@ -139,7 +130,6 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertFalse(renewed)
         XCTAssertEqual(named.pendingList.keys, [ticketA, chief.historyKey])
 
-        // Now the named skip ends, the other goes, and a skip made while the batch is out follows.
         let reply = message("a-c", latest: 5)
         server.whileOut = { named.enqueue(reply, at: 6, whole: true) }
         let online = await named.sendPending()
@@ -151,7 +141,6 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertNil(try saved(home), "Cleared once accepted")
         XCTAssertTrue(store(home).pendingList.isEmpty)
 
-        // The home gets its lasting name while a batch is out. The batch is accepted, or it fails.
         server.unreadable = nil
         for fails in [false, true] {
             records = [:]
@@ -177,7 +166,6 @@ final class ReviewSkipsTests: XCTestCase {
             XCTAssertEqual(records, [:], "The old record does not come back")
         }
 
-        // The home steps back to a release without a lasting name, and then it returns.
         let stepping = store(home)
         stepping.enqueue(chief, at: 7, whole: true)
         stepping.open(second)
@@ -312,8 +300,8 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertEqual(session.summary.headline, "All clear.")
     }
 
-    /// Distinct risk: an offline skip does not hide the card across a relaunch a server
-    /// restart closes the pass, or another server gets the old one's pass state.
+    /// Risk: an offline skip does not hide the card across a relaunch, a server restart closes
+    /// the pass, or another server gets the old one's pass state.
     @MainActor func testOfflineSkipSplitsPassesAcrossRelaunchAndOnlyAnotherServerResetsState() {
         let saved = Saved()
         saved.offline = true
@@ -336,7 +324,6 @@ final class ReviewSkipsTests: XCTestCase {
         relaunched.startPass(.skipped)
         XCTAssertEqual(relaunched.shown?.id, proposal.id)
 
-        // The home restarts and sends its lasting name, and then it restarts again. The pass stays open.
         for installation in ["install-2", "install-3"] {
             relaunched.update(review: review(items, installation: installation, scope: "home"), store: app, savedWork: ReviewSavedWork(), session: 0, connected: false)
             XCTAssertEqual(relaunched.shown?.id, proposal.id)
@@ -344,7 +331,6 @@ final class ReviewSkipsTests: XCTestCase {
             XCTAssertEqual(relaunched.summary, ReviewSummary(newCount: 1, skippedCount: 1))
         }
 
-        // Another home answers, and later a home without a lasting name: Review starts over from its summary.
         for scope in ["other", nil] {
             relaunched.startPass(.new)
             relaunched.update(review: review(items, installation: "install-4", scope: scope), store: app, savedWork: ReviewSavedWork(), session: 0, connected: false)

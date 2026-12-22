@@ -128,7 +128,6 @@ final class ConversationThreadLayout: RandomAccessCollection {
 
 extension ConversationRow {
     var isTurnFailure: Bool { body?.kind == "turn_ended" && body?.ending == "failed" }
-    /// The note drawn under a row: a step's, or a failure or longer wait of the User's message.
     /// A brief delivery update that clears on its own, "Delivery unconfirmed", draws no line and
     /// no gap, and is not new output for Latest (the User's rule, 21 Dec).
     var drawnNote: String? {

@@ -69,7 +69,6 @@ struct VPSView: View {
                 }
                 if let sample = latest.sample { MoreSelectableText(VPSPresentation.machine(sample), style: .footnote, color: PanelsTheme.muted) }
             }
-            // The round corner of the row cuts text at its edge.
             .padding(.horizontal, PanelsTheme.Space.lg)
         }.padding(.bottom, PanelsTheme.Space.sm)
     }
@@ -229,7 +228,6 @@ private struct VPSInstrumentCard: View {
     }
 }
 
-/// The pieces of a trend in the space that it gets. A piece with one sample is a dot.
 private struct VPSTrendShape: Shape {
     let pieces: [[VPSTrend.Point]]
     let top: Double

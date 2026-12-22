@@ -18,8 +18,8 @@ final class ArtifactDockTests: XCTestCase {
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
         }
-        /// Reads only the dock, in the lower third of the screen: the page behind can still slide away,
-        /// and the name of its Ticket holds "Offline". One snapshot, so nothing leaves while it is read.
+        /// Reads only the lower third, because the page behind can still slide away and the name
+        /// of its Ticket holds "Offline". One snapshot, so nothing leaves while it is read.
         func noCover(_ screen: String) throws {
             let root = try app.snapshot()
             func words(_ element: XCUIElementSnapshot) -> [String] {
@@ -47,7 +47,6 @@ final class ArtifactDockTests: XCTestCase {
         var ticketFile: XCUIElement {
             app.otherElements.matching(NSPredicate(format: "identifier == 'ticket-artifacts' AND label == 'dock-proof.md'")).firstMatch
         }
-        /// A saved copy draws at once, before any read could time out.
         func drawsFromCopy(_ content: XCUIElement, _ screen: String) {
             XCTAssertTrue(content.waitForExistence(timeout: 3), "\(screen) draws its saved copy")
         }

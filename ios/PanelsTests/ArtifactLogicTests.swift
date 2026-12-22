@@ -45,13 +45,11 @@ final class ArtifactLogicTests: XCTestCase {
             ("#/agents/chief-of-staff", .chief),
             ("/#/review", .review),
             ("\(base)/#/review?ticket=t_linked", .ticket("t_linked")),
-            // The web's own forms: a Ticket opened from a Manager, an open file, a conversation.
             ("/#/workspace/manager/m_9/t_linked", .ticket("t_linked")),
             ("#/workspace/item/m_9/t_linked", .ticket("t_linked")),
             ("\(base)/#/workspace/t_linked?source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", plan(.init(kind: .ticket, id: "t_linked"))),
             ("/#/workspace/manager/m_9/t_linked?conversation=c_1&source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", plan(.init(kind: .ticket, id: "t_linked"))),
             ("/#/workspace/chief-of-staff?source=chief&path=artifacts%2Fplan.md", plan(.chief)),
-            // A file of another owner, or a path that is not safe, leaves the page itself.
             ("/#/workspace/t_linked?source=ticket&ticket=t_other&path=artifacts%2Fplan.md", .ticket("t_linked")),
             ("/#/workspace/t_linked?source=ticket&ticket=t_linked&path=..%2Fplan.md", .ticket("t_linked")),
             ("/#/workspace/t_linked?path=artifacts%2Fplan.md", .ticket("t_linked")),
@@ -235,7 +233,6 @@ final class ArtifactLogicTests: XCTestCase {
         let table = try XCTUnwrap(document.measuredTables[1])
         XCTAssertEqual(table.map(\.count), [2, 2])
         for slice in [try XCTUnwrap(document.measured[0])] + table.joined() {
-            // The view that draws it, set up as `PanelsSelectableText` sets it up.
             let view = UITextView()
             view.isScrollEnabled = false; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0
             view.attributedText = slice.text
@@ -406,8 +403,8 @@ final class ArtifactLogicTests: XCTestCase {
         }
     }
 
-    /// The wait for a file, on a clock the test moves. A file on screen is the view's own fact, so
-    /// here a late file is a read that still accepts an answer after the message.
+    /// A file on screen is the view's own fact, so here a late file is a read that still accepts
+    /// an answer after the message.
     func testFileWaitShowsTheRingThenTheMessageAndStartsAgain() async throws {
         let start = ContinuousClock.now
         var wait = FileWait()
@@ -443,7 +440,6 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertGreaterThan(ArtifactFileProtocol.lastTimeout, 30, "The read goes on after the message")
     }
 
-    /// While the connection banner shows a loss it gives the reason, and the file loads by itself later.
     func testFileWaitLeavesTheReasonToTheConnectionBanner() {
         func shown(_ place: FileWait.Place?, loss: Bool = true, quiet: Bool = false) -> FileWait.Place? {
             FileWait.shown(place, duringLoss: loss, quiet: quiet)
@@ -458,7 +454,6 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(shown(.notServed), .notServed)
     }
 
-    /// Bytes that arrive keep the ring, and a return of the connection never starts that read again.
     @MainActor func testFileWaitKeepsAReadThatArrives() async throws {
         let start = ContinuousClock.now
         var wait = FileWait()

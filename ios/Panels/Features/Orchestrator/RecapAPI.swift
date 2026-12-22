@@ -1,7 +1,6 @@
 import Foundation
 
 extension ConversationDelivery {
-    /// What a refused recap request says. Any other fate reached the server and says nothing.
     var recapNote: String? { fate == "refused" ? "Not delivered · " + Self.refusalText(refusalReason) : nil }
 }
 

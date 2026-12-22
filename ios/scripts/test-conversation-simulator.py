@@ -511,7 +511,6 @@ def main() -> int:
             )
             items = stub.items if full else [item for item in stub.items if not item.get("full_only")]
             return {
-                # A long conversation: the newest page has an earlier one before it.
                 "page": {"items": items, "older": {
                     "projection_version": 1,
                     "lens": lens,

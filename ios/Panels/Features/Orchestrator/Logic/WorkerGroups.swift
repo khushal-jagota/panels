@@ -87,7 +87,6 @@ enum TicketRowMark: String {
         }
     }
 
-    /// `decided`: the owner's decision is saved on this phone, so the row asks for nothing.
     static func visible(for ticket: some GroupedWorker, health: ExecutorHealth?, decided: Bool = false) -> Self? {
         if ticket.conversationSignal?.messageForOwner == true { return .message }
         if ticket.awaitingApproval && !decided { return .review }

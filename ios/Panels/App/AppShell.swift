@@ -16,7 +16,6 @@ struct AppShell: View {
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
     @State private var sidebar = SidebarPresentation()
     @State private var sidebarWidth: CGFloat = 0
-    /// The time that iOS gives to a save after the app leaves the screen.
     @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     @State private var arrivals = 0
     @State private var cardClose: SidebarCardClose?
@@ -128,8 +127,9 @@ struct AppShell: View {
                 saveWorkerTypes()
             }
         }
-        // Owner override: a destination change selects; pushes and back navigation give a light impact.
-        // One observer, because Settings and a notification change both at once.
+        // Khushal chose that a destination change gives a selection haptic, and that pushes and
+        // back navigation give a light impact. One observer, because Settings and a notification
+        // change both at once.
         .onChange(of: ShownPage(destination: destination, path: currentPath)) { old, new in
             Haptics.play(old.destination != new.destination ? .selection : .tap)
         }
@@ -174,8 +174,6 @@ struct AppShell: View {
         }
     }
 
-    /// "Tell me when it's back" outside the app: a local notification, only while the app is
-    /// still running but not on screen, and only when notifications are already allowed.
     private func tellHomeIsBack() {
         guard UIApplication.shared.applicationState != .active else { return }
         let name = ServerConnectionBanner.serverName(store.baseURL)
@@ -188,7 +186,6 @@ struct AppShell: View {
         }
     }
 
-    /// A text of a Worker type saves when the person leaves it, and that includes the app.
     private func saveWorkerTypes() {
         endSavingTime()
         savingTime = UIApplication.shared.beginBackgroundTask { endSavingTime() }

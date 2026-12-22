@@ -1,10 +1,7 @@
 import Foundation
 
-/// One part of a Worker type that a person can change. `nil` as the stage of the guidance is
-/// the text across the workflow.
 enum WorkerTypePart: Hashable, Sendable {
     case guidance(String?), questions(String), name(String), ownership(String)
-    /// The stage itself, with its result field: a stage that a person adds, removes or puts back.
     case stage(String)
     case order
 
@@ -17,8 +14,7 @@ enum WorkerTypePart: Hashable, Sendable {
     }
 }
 
-/// One Worker type as the home sent it. The home wants the full record back, so this keeps the
-/// parts that the app does not know.
+/// The home wants the full record back, so this keeps the parts that the app does not know.
 struct WorkerTypeRecord: Codable, Equatable, Sendable {
     private(set) var raw: PageJSON
 
@@ -36,10 +32,8 @@ struct WorkerTypeRecord: Codable, Equatable, Sendable {
         var isPaired: Bool { ownership == "user" || ownership == "paired" }
         var isCommand: Bool { ownership == "command" }
         var isDone: Bool { raw["is_terminal"].bool == true }
-        /// Brief stays first and Done stays last.
         var canMove: Bool { !isDone && id != "needs_brief" }
         fileprivate var field: String { raw["gating_field"].text }
-        /// The value of a part of this stage.
         subscript(part: WorkerTypePart) -> PageJSON? {
             switch part {
             case .guidance: .string(guidance)
@@ -57,7 +51,6 @@ struct WorkerTypeRecord: Codable, Equatable, Sendable {
     var stages: [Stage] { raw["stages"].array.map(Stage.init) }
     func stage(_ id: String) -> Stage? { stages.first { $0.id == id } }
 
-    /// The value of a part. Nil if its stage is not here. A stage that is not here has the value null.
     subscript(part: WorkerTypePart) -> PageJSON? {
         switch part {
         case .order: return .array(stages.map { .string($0.id) })
@@ -69,7 +62,6 @@ struct WorkerTypeRecord: Codable, Equatable, Sendable {
         }
     }
 
-    /// `after` is the stage above a new one.
     mutating func set(_ part: WorkerTypePart, to value: PageJSON, after: String? = nil) {
         switch part {
         case .guidance(nil): raw["guidance"] = value
@@ -82,7 +74,6 @@ struct WorkerTypeRecord: Codable, Equatable, Sendable {
             change(id) { $0["label"] = value }
             raw["fields"] = .array(raw["fields"].array.map { $0.id == field ? $0.setting("label", value) : $0 })
         case .order:
-            // Stages that the order does not name keep their places.
             let here = stages, ids = value.array.map(\.text).filter { id in here.contains { $0.id == id } }
             var next = ids.makeIterator()
             setStages(here.map { ids.contains($0.id) ? stage(next.next()!)!.raw : $0.raw })
@@ -105,7 +96,6 @@ struct WorkerTypeRecord: Codable, Equatable, Sendable {
         raw["stages"] = .array(raw["stages"].array.map { var stage = $0; if stage.id == id { body(&stage) }; return stage })
     }
 
-    /// The result fields follow the order of the stages.
     private mutating func setStages(_ next: [PageJSON]) {
         raw["stages"] = .array(next)
         let fields = raw["fields"].array, used = stages.map(\.field)

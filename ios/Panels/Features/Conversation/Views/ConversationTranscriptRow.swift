@@ -1,10 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// What the reader opened in this thread. A row that leaves the screen loses its cell, so the
-/// thread keeps this, and the row comes back as the reader left it.
+/// A row that leaves the screen loses its cell, so the thread keeps what the reader opened.
 @MainActor @Observable final class ConversationOpenedRows {
-    /// Rows that the reader changed from how they arrive. A key request arrives open, all others closed.
     private var changed: Set<String> = []
     func isOpen(_ row: ConversationRow) -> Binding<Bool> {
         let id = row.id, arrivesOpen = row.presentation == .credential
@@ -12,17 +10,14 @@ import UIKit
                        set: { if $0 != arrivesOpen { self.changed.insert(id) } else { self.changed.remove(id) } })
     }
 
-    /// Full tool outputs the reader asked for, by the sequence that names each one.
     private(set) var fullOutputs: [Int: String] = [:]
-    /// The list row that shows each output, oldest output first.
     @ObservationIgnored private var outputRows: [(sequence: Int, row: String?)] = []
     func keepOutput(_ text: String, sequence: Int, row: String?) {
         outputRows.removeAll { $0.sequence == sequence }
         outputRows.append((sequence, row))
         fullOutputs[sequence] = text
     }
-    /// Over the limit, the oldest outputs off screen leave memory. Their rows stay open at the
-    /// shortened output. A row on screen keeps its output, so nothing changes size under the reader.
+    /// A row on screen keeps its output, so nothing changes size under the reader.
     func trimOutputs(visible: Set<String>) {
         // A page that covers the thread reports no rows, and the reader comes back to these.
         guard !visible.isEmpty else { return }
@@ -38,7 +33,6 @@ import UIKit
 
 extension EnvironmentValues {
     @Entry var conversationOpenedRows: ConversationOpenedRows? = nil
-    /// The list row that holds this view: a step's run, or the row itself.
     @Entry var conversationListRow: String? = nil
 }
 
@@ -179,8 +173,6 @@ struct ConversationTranscriptRow: View {
 
     @ViewBuilder private var tool: some View {
         if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil, row.body == nil || row.body?.kind != "tool_call" {
-            // A deferred step: its words load when it is read. Nobody asked for them, so a lost
-            // connection says nothing here.
             let failure = model.bodyErrors[item.key]
             ConversationItemRow(line: .init(mark: .icon(.info), label: "Step", preview: failure?.lost == false ? failure?.text ?? "Loading" : "Loading"))
                 .task { await model.loadBody(item, using: store.client) }

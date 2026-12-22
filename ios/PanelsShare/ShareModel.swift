@@ -22,7 +22,7 @@ import Observation
     /// One identity for this message at this destination, so Try Again cannot send it twice.
     private var senderMessageID = UUID().uuidString
     private var sentAt = Date()
-    /// The uploads of this message by file, reserved or finished, kept through a failed transfer.
+    /// Uploads are kept through a failed transfer.
     private var uploads: [String: String] = [:]
     /// Try Again reuses the first POST body, because the server can already hold the message.
     private var frozenBody: ConversationSendBody?

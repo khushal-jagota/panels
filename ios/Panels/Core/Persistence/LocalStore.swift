@@ -15,16 +15,14 @@ import SwiftData
     }
 }
 
-/// A page that shows a draft's files.
 @MainActor protocol DraftFilesPage: AnyObject {
     var filesDraft: LocalStore.FilesDraft { get }
-    /// The page's own list, while its last save failed.
     var unsavedFiles: [ConversationSend.Piece]? { get }
     func showFiles(_ files: [ConversationSend.Piece])
 }
 
-/// A box that shows a draft's text. When spoken words arrive, the saved draft and
-/// every open box of that draft update in one step on the main thread.
+/// When spoken words arrive, the saved draft and every open box of that draft update in one step
+/// on the main thread.
 @MainActor protocol DraftTextPage: AnyObject {
     var textDraft: LocalStore.FilesDraft { get }
     func showDraft(_ text: String)
@@ -43,18 +41,17 @@ import SwiftData
     private var startupError: Error?
     @ObservationIgnored private var videoStartupSweep: Task<Void, Never>?
     private let beforeSave: (() throws -> Void)?
-    /// The store file, and the folder whose other files belong to this store.
     private let location: URL
     private let onPayloadDecode: (() -> Void)?
     private(set) var workRevision = 0
     private var outgoingRevisions: [String: Int] = [:]
     func outgoingRevision(_ server: String) -> Int { outgoingRevisions[server, default: 0] }
     var saveError: String?
-    /// The saves that failed and did not work since, with the reason. Another save that works
-    /// leaves them, so the warning stays while something is not saved.
+    /// Another save that works leaves the failed ones, so the warning stays while something is
+    /// not saved.
     @ObservationIgnored private var failedSaves: [String: String] = [:]
-    /// True from the start of an erase after Remove until Start again. A screen that leaves
-    /// during the erase can try to save on its way out; nothing new is kept then.
+    /// A screen that leaves during the erase can try to save on its way out; nothing new is kept
+    /// then.
     private(set) var refusesWrites = false
     struct WritesRefused: LocalizedError {
         var errorDescription: String? { "This iPhone was removed, so it keeps nothing new." }
@@ -91,7 +88,6 @@ import SwiftData
             }
         }
     }
-    /// 1 GiB: room for four files of the largest size.
     nonisolated static let lowSpace: Int64 = 1024 * 1024 * 1024
     nonisolated private static func isLowOnSpace(_ directory: URL) -> Bool {
         guard let free = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage else { return false }
@@ -190,7 +186,6 @@ import SwiftData
     }
 
     private func outgoingChanged(_ server: String, taken: [String]) {
-        // The outbox holds these words now, so nothing is left to save under their drafts.
         if !failedSaves.isEmpty { settled(taken.flatMap { [Self.key(server, "draft", $0), Self.key(server, "attachments", $0)] }) }
         outgoingRevisions[server, default: 0] += 1
         workRevision += 1
@@ -222,7 +217,6 @@ import SwiftData
         let context = try readContext()
         return try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
     }
-    /// Each question of an ask has its own draft, and one answer sends the files of all of them.
     nonisolated static let questionDraftPrefix = "answer:"
     nonisolated static func key(_ server: String, _ kind: String, _ id: String) -> String { [server, kind, id].joined(separator: "\u{1f}") }
     private func readContext() throws -> ModelContext {
@@ -302,11 +296,8 @@ import SwiftData
         if kind != "cache" { workRevision += 1 }
         if !failedSaves.isEmpty { settled(ids.map { Self.key(server, kind, $0) }) }
     }
-    /// False when the store could not open. Its files can then be deleted from disk.
     var isOpen: Bool { container != nil }
 
-    /// After Remove: every saved record and unsent message leaves, and every file beside
-    /// the store, such as recordings and artifact copies. The store itself stays open.
     func eraseAll() throws {
         guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
         try durableWrites.withLock {
@@ -315,8 +306,7 @@ import SwiftData
             try context.delete(model: OutgoingMetadata.self)
             try context.save()
         }
-        // Every other file in the store's folder, such as recordings and videos. A file that
-        // stays fails the erase, so the app never says it erased what it still holds.
+        // A file that stays fails the erase, so the app never says it erased what it still holds.
         let manager = FileManager.default
         for file in try manager.contentsOfDirectory(at: location.deletingLastPathComponent(), includingPropertiesForKeys: nil)
         where !file.lastPathComponent.hasPrefix(location.lastPathComponent) {
@@ -341,15 +331,12 @@ import SwiftData
     /// Drafts whose files were carried to a new ID in this run. Preparation of a file ends
     /// with the app, so this is not saved.
     @ObservationIgnored var carriedDrafts: [String: String] = [:]
-    /// Copies a draft's files to its new ID. A file still in preparation follows them.
     func carryAttachments(server: String, from old: String, to new: String) {
         carriedDrafts[Self.key(server, "attachments", old)] = new
-        // A failed save shows in `saveError`.
         guard let files = try? record(server: server, kind: "attachments", id: old)?.payload,
               (try? record(server: server, kind: "attachments", id: new)) == nil else { return }
         try? put(server: server, kind: "attachments", id: new, data: files)
     }
-    /// Where a file that was picked for this draft belongs now.
     func attachmentsDraft(server: String, id: String) -> String {
         var id = id
         while let next = carriedDrafts[Self.key(server, "attachments", id)] { id = next }
@@ -361,7 +348,6 @@ import SwiftData
 
     // MARK: Files in preparation
 
-    /// The draft that a file belongs to. A page with no server keeps its files in memory only.
     struct FilesDraft: Equatable { let server: String?; let id: String }
     struct FilePreparation: Identifiable {
         enum Kind { case photo, video, file }
@@ -369,7 +355,6 @@ import SwiftData
         let draft: FilesDraft
         let fileName: String
         let kind: Kind
-        /// Stops the load and the wait for it.
         let cancel: @MainActor () -> Void
         var progress: Double = 0
     }
@@ -383,7 +368,6 @@ import SwiftData
         filesInPreparation.append(FilePreparation(id: identity, draft: draft, fileName: fileName, kind: kind, cancel: cancel))
     }
     func isInPreparation(_ id: UUID) -> Bool { filesInPreparation.contains { $0.id == id } }
-    /// The User removed the file before it was ready.
     func removePreparation(_ id: UUID) {
         guard let at = filesInPreparation.firstIndex(where: { $0.id == id }) else { return }
         filesInPreparation.remove(at: at).cancel()
@@ -393,7 +377,6 @@ import SwiftData
         filesInPreparation[at].progress = progress
     }
     func endPreparation(_ id: UUID) { filesInPreparation.removeAll { $0.id == id } }
-    /// A reviewer change can carry a note to a new draft while its file is prepared.
     func currentDraft(_ draft: FilesDraft) -> FilesDraft {
         guard let server = draft.server else { return draft }
         return FilesDraft(server: server, id: attachmentsDraft(server: server, id: draft.id))
@@ -409,15 +392,13 @@ import SwiftData
             page.showDraft(text)
         }
     }
-    /// The list of a page of this draft whose last save failed. It holds files that no saved list has.
     func unsavedFiles(of draft: FilesDraft) -> [ConversationSend.Piece]? {
         for case let page as any DraftFilesPage in filesPages.allObjects where page.filesDraft == draft {
             if let files = page.unsavedFiles { return files }
         }
         return nil
     }
-    /// Saves a draft's list with a file that finished, and shows it on every open page of the
-    /// draft. A page that kept its older list saved it over the new file.
+    /// A page that kept its older list saved it over the new file.
     func saveFinishedFile(_ files: [ConversationSend.Piece], server: String, id: String) throws {
         try put(server: server, kind: "attachments", id: id, data: JSONEncoder().encode(files))
         for case let page as any DraftFilesPage in filesPages.allObjects where page.filesDraft == FilesDraft(server: server, id: id) {

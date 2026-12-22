@@ -23,12 +23,10 @@ struct AgentActionsSheet: View {
     @State private var running: String?
     @State private var opened: PageAction?
     @State private var moveStarted = false
-    /// The archive or delete question. It stays while its page slides away.
     @State private var retirement: ManagerRetirementModel?
     @State private var asks = false
     @State private var askHeight: CGFloat?
     @Environment(\.dismiss) private var dismiss
-    /// The Review card that opens this sheet did not read the Manager, so the sheet does.
     private var content: ResourceHandle<ManagerDocumentContent>? {
         target.kind == "manager" ? store.resources.handle(ManagerResources.content(target.id)) : nil
     }

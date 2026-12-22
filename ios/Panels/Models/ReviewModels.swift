@@ -312,7 +312,7 @@ enum ReviewQueueEntry: Decodable, Equatable, Sendable {
 struct ReviewQueueResponse: Decodable, Equatable, Sendable {
     let available: Bool
     let installationId: String?
-    /// The server's name that stays the same after a restart. An older home sends none.
+    /// An older home sends none.
     let scope: String?
     let counts: ReviewQueueCounts?
     let entries: [ReviewQueueEntry]
@@ -392,11 +392,9 @@ struct ReviewResponse: Equatable, Sendable {
     /// Ticket IDs that also hold an unread message or an ask, so deciding their proposal alone
     /// does not clear the Ticket entry from the Review badge.
     var ticketsWithMessagesOrAsk: Set<String> = []
-    /// The start of the server that the queue came from.
     var installationId: String? = nil
     /// The server's lasting name. Offline skips are stored under it, or under `installationId` without it.
     var scope: String? = nil
-    /// The queue is not stale: a read or a version check confirmed it, and nothing marked it old since.
     var current = false
     var entryTotal = 0
 
@@ -432,7 +430,6 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
 
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
-    /// A refused decision with a note that no waiting proposal can show. Only the phone makes it.
     static let returnedType = "returned"
     var isReturned: Bool { reviewItemType == Self.returnedType }
     func unreadRunIsCovered(through: Int) -> Bool {

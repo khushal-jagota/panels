@@ -79,7 +79,6 @@ def main():
         fail_preference=False,
         dropped_reply_id=None,
         hide_receipts=False,
-        # Fictional apps on the Devices list. The phone under test is added as This iPhone.
         devices=[
             dict(kind="desktop", device_id="fern-mac", name="Fern's Mac", added_at=1779706800,
                  last_used_at=1783162800, this_device=False),
@@ -214,7 +213,6 @@ def main():
                     ),
                 )
                 if name == "reply-refused":
-                    # Use the current conversation for the retry controls.
                     payload["reply"]["conversation_id"] = "c_replacement"
                 if name == "approval":
                     payload["aps"]["alert"] = dict(

@@ -1,8 +1,6 @@
 import SwiftUI
 import UserNotifications
 
-/// The "This device" card: whether this iPhone gets notifications, its connection to the home,
-/// and the way to iOS Settings.
 struct NotificationDeviceSettings: View {
     @Environment(AppStore.self) private var store
     @Environment(NotificationController.self) private var notifications

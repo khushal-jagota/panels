@@ -64,7 +64,7 @@ struct ReviewAskCard: View {
     }
 }
 
-/// Send answer, from either screen. The decision itself also runs in the host tests, which have no haptics.
+/// The decision itself also runs in the host tests, which have no haptics.
 extension ReviewAskDecision {
     func submitAnswer(api: APIClient, current: @escaping () -> Bool, resolved: @escaping () -> Void) {
         Task {
@@ -80,7 +80,6 @@ struct AgentAskForm: View {
     var refusal: String? = nil
     var review = false
     var textLimit: CGFloat = 180
-    /// The chat box records, or turns speech into text.
     var recording = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var textHeight: CGFloat = 48
@@ -138,7 +137,6 @@ struct AgentAskForm: View {
                         let question = input.questions[decision.chatQuestionIndex]
                         requestText { questionView(question) }.id(question.questionId)
                         filesNote(question)
-                        // A listed choice can complete the answer without a draft in the box.
                         if decision.canDecline || !question.takesWords {
                             ReviewButtonRow {
                                 if decision.canDecline { declineButton(input) }

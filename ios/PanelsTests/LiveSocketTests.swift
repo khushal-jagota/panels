@@ -128,17 +128,15 @@ final class LiveSocketTests: XCTestCase {
         XCTAssertEqual(last["op"] as? String, "unsubscribe")
     }
 
-    /// Risk: a quiet but good connection is replaced, or a dead one looks alive. One missed
-    /// signal keeps the socket, and silence ends it.
+    /// Risk: a quiet but good connection is replaced, or a dead one looks alive.
     func testOneMissedSignalKeepsTheSocketAndSilenceEndsIt() async throws {
         XCTAssertEqual(LiveSocket.silence, Duration.seconds(15) * 2.5, "Two signals of 15 seconds can go missing")
         let transport = FakeLiveTransport()
-        // A signal each 1.6 seconds here, with room for two missed ones, as with the real numbers.
         let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!), transport: transport, silence: .seconds(4))
         let changes = await socket.changes()
         let connection = try await transport.opened()
         connection.deliver(envelope(1, "ready", data: "{}"))
-        try await Task.sleep(for: .milliseconds(2500)) // The signal at 1.6 seconds is missing.
+        try await Task.sleep(for: .milliseconds(2500))
         XCTAssertFalse(connection.isClosed)
         connection.deliver(envelope(2, "heartbeat"))
         try await Task.sleep(for: .milliseconds(2500))
@@ -148,8 +146,8 @@ final class LiveSocketTests: XCTestCase {
         XCTAssertTrue(connection.isClosed)
     }
 
-    /// Risk: readers of one dead connection count as several failures, or ask the server
-    /// without a pause. They ask again at once here, and one socket opens after the owner's wait.
+    /// Risk: readers of one dead connection count as several failures, or ask the server without
+    /// a pause.
     func testReadersAskAgainAtOnceAndReturnTogetherOnTheNextTry() async throws {
         let server = URL(string: "https://owner.invalid")!
         let owner = await ServerConnection(server: server)
@@ -187,7 +185,6 @@ final class LiveSocketTests: XCTestCase {
         XCTAssertEqual(second.sent.value.filter { $0.contains("again-") }.count, 3)
         XCTAssertEqual(transport.count, 2)
 
-        // The app returned: the old socket goes without a wait, and what was asked on it ends.
         await owner.begin()
         await socket.replace()
         XCTAssertTrue(second.isClosed)
@@ -239,7 +236,6 @@ final class LiveSocketTests: XCTestCase {
                 continue
             }
             if name == "device removed" {
-                // The same holds after Remove, until the person starts again.
                 do { for try await _ in again {}; XCTFail("A removed device must not reconnect") }
                 catch { XCTAssertEqual((error as? APIError)?.status, 410) }
                 DeviceRemoval.startAgain()

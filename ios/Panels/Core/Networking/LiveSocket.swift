@@ -1,14 +1,7 @@
 import Foundation
 
-// One WebSocket carries every live feed of the phone: the change signal and each
-// subscription (navigation view, conversation view tail). The contract is
-// `server/live_updates/contracts.ts`; `docs/live-updates.md` describes it in prose.
-//
-// This type only moves frames. `ServerConnection` decides when the socket opens again. When the
-// socket ends, each open stream ends with an error and its reader asks again at once, from its
-// own cursor. The request waits here until the next socket is ready. If the server ends or
-// refuses one stream on a good connection, its reader keeps its own wait. The server replays
-// nothing.
+// The contract is `server/live_updates/contracts.ts` (see `docs/live-updates.md`). The server
+// replays nothing.
 
 struct LiveEnvelope: Sendable {
     let seq: Int
@@ -72,7 +65,6 @@ struct URLSessionLiveTransport: LiveSocketTransport {
                 throw error
             }
         }
-        /// The proxy refused the handshake, because the home behind it did not answer.
         private var proxyAnswer: APIError? {
             guard let http = task.response as? HTTPURLResponse, http.homeDidNotAnswer else { return nil }
             return APIError(status: http.statusCode, message: "Server returned HTTP \(http.statusCode).", homeDidNotAnswer: true)
@@ -117,10 +109,8 @@ actor LiveSocket {
     private let transport: any LiveSocketTransport
     private let silence: Duration
     private var connection: (any LiveSocketConnection)?
-    /// The device ID that the open connection carried.
     private var deviceID: String?
     private var generation = 0
-    /// The owner's name for the open connection.
     private var attempt: ServerConnection.Attempt?
     /// The owner hears of a loss before the readers do, and no socket opens in that moment.
     private var reporting = false
@@ -201,8 +191,8 @@ actor LiveSocket {
         }
     }
 
-    /// The app returned, or the network did. The old socket can be dead and still look open, so
-    /// its streams end and their readers ask again. A request that was not sent yet stays.
+    /// The old socket can be dead and still look open, so its streams end and their readers ask
+    /// again. A request that was not sent yet stays.
     func replace() {
         guard connection != nil || opening != nil else { return }
         let sent = subscriptions.filter { $0.value.sent }, watching = ready ? watchers : [:]
@@ -265,8 +255,8 @@ actor LiveSocket {
         if let data = envelope.data { subscription.continuation.yield(LiveEvent(kind: envelope.kind, data: data)) }
     }
 
-    /// The one place a socket ends. The owner hears of it once, however many streams were open.
-    /// Then every stream is told, so a reader that asks the owner finds the connection lost.
+    /// The owner hears of an ended socket once, however many streams were open. Then every stream
+    /// is told, so a reader that asks the owner finds the connection lost.
     private func end(_ generation: Int, _ error: Error) async {
         guard generation == self.generation else { return }
         let failure = Self.failure(error, server: api.baseURL, deviceID: deviceID)
@@ -301,8 +291,6 @@ actor LiveSocket {
         connection?.close(); connection = nil
     }
 
-    /// "Update needed" uses the existing update flow, and "device removed" erases this iPhone.
-    /// Every other close is a drop.
     private static func failure(_ error: Error, server: URL, deviceID: String?) -> Error {
         if case LiveSocketError.closed(let code) = error, code == 4001 {
             NativeBuildGate.requireUpdate(server)
@@ -367,8 +355,8 @@ private struct AnyDetail: Decodable {
 }
 
 extension APIClient {
-    /// The first frame: who this phone is, in the shape of the `X-Panels-Client` header.
-    /// It carries the ID of its own request, so it never makes one during an erase.
+    /// The first frame has the shape of the `X-Panels-Client` header. It carries the ID of its
+    /// own request, so it never makes one during an erase.
     func liveHello(deviceID: String) throws -> String {
         let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header(id: deviceID).utf8))
         let data = try JSONSerialization.data(withJSONObject: ["op": "hello", "client": identity], options: [.sortedKeys])

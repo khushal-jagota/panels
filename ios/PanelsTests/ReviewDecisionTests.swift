@@ -23,7 +23,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(legacyShape.removeValue(forKey: "field") as? String, field)
         try assertSharedDecisionBody(legacyShape, named: name)
     }
-    /// The shared copies of this phone. `setupDecision` starts it again.
     private var resources: ResourceOwner!
 
     private func setupDecision() async throws -> (ReviewDecision, APIClient, ReviewItem) {
@@ -80,7 +79,6 @@ import UniformTypeIdentifiers
         await decision.load(item: item, api: api, resources: resources)
         XCTAssertNil(decision.error)
 
-        // The card with no proposal shows the reason at once, not only after another answer.
         let unread = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field,
                                 title: item.title, waitingSince: item.waitingSince + 1)
         let empty = ReviewDecision()
@@ -89,13 +87,10 @@ import UniformTypeIdentifiers
         XCTAssertEqual(empty.error, URLError(.serverCertificateUntrusted).localizedDescription)
     }
 
-    /// A first read that fails says so, but only after the home answers something else.
     func testFailedFirstReadIsReportedOnlyOnceTheHomeAnswers() async throws {
         let (_, api, item) = try await setupDecision()
-        // No saved copy matches this item, so the card has no proposal to show.
         let unread = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field,
                                 title: item.title, waitingSince: item.waitingSince + 1)
-        // Nor does the phone hold the Ticket, so no version check runs beside the read.
         func emptyPhone(_ api: APIClient) -> ResourceOwner {
             ResourceOwner(api: api, cacheStore: LocalStore(url: FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString).appendingPathComponent("phone.store")))
@@ -141,7 +136,7 @@ import UniformTypeIdentifiers
         XCTAssertFalse(decision.ticketIsCurrent, "A read that failed leaves an older copy")
     }
 
-    /// The home `7f7ffcd08`, before review plans. `next` is the Stage after the one that waits.
+    /// The home `7f7ffcd08`, before review plans.
     private func setupOlderHome(next: String, field: String? = nil, last: Bool = false) async throws -> (ReviewDecision, APIClient, ReviewItem) {
         let (loaded, api, item) = try await setupDecision()
         let ticket = try XCTUnwrap(loaded.ticket)
@@ -275,7 +270,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(ReviewStub.state.sharedTicketReads, bodies, "The version did not move, so only the version was asked")
         XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, reads)
 
-        // The Ticket page or the version check brings the new plan while this card is open.
         let copy = resources.handle(TicketResources.detail(item.ticketId))
         let owner = ["kind": "owner", "id": "owner"], stage = try XCTUnwrap(decision.ticket?.stage)
         ReviewStub.state.change(["stage_reviewers": [stage: owner, "needs_implementation": owner]])
@@ -285,7 +279,6 @@ import UniformTypeIdentifiers
         await decision.load(item: item, api: api, resources: resources)
         XCTAssertTrue(decision.planIsCurrent(resources))
 
-        // The navigation reports a change before the shared copy asks for its version.
         decision.ticketChanged()
         XCTAssertFalse(decision.planIsCurrent(resources))
         await decision.load(item: item, api: api, resources: resources)
@@ -460,7 +453,6 @@ import UniformTypeIdentifiers
         _ = try await decision.scopeChange.save(api: api, ticket: mine, holder: mine.manager, note: "  ")
         XCTAssertNil(try lastBody()["review_note"])
 
-        // After a lost answer, the saved move counts, and a next stage with the same Reviewer does not.
         var home = try await api.ticket(old.id)
         XCTAssertNotEqual(home.pendingProposal?.proposalID, mine.pendingProposal?.proposalID)
         XCTAssertTrue(DecisionScopeChange.moved(mine, to: mine.manager, in: home))
@@ -481,7 +473,6 @@ import UniformTypeIdentifiers
                                          createdAt: proposal.createdAt, proposalID: number))
         }
         XCTAssertFalse(held(proposal.proposalID))
-        // An approval without a note holds no draft.
         try LocalStore.shared.outgoing.enqueue(PendingWork(id: "waits", created: .now, kind: .approval, ticketID: ticket.id,
             proposal: proposal), server: server)
         XCTAssertTrue(held(proposal.proposalID))
@@ -504,7 +495,6 @@ import UniformTypeIdentifiers
             guard let saved = try LocalStore.shared.record(server: server, kind: "attachments", id: id) else { return [] }
             return try JSONDecoder().decode([ConversationSend.Piece].self, from: saved.payload).map(\.fileName)
         }
-        // The note has files and no words.
         let attached = await decision.noteAttachments.attach(Data("Map".utf8), type: .plainText, fileName: "map.txt")
         XCTAssertTrue(attached)
         let started = expectation(description: "The second file is in preparation"), release = DispatchSemaphore(value: 0)
@@ -587,7 +577,6 @@ import UniformTypeIdentifiers
             try outgoing.enqueue(PendingWork(id: id, created: .now, kind: .voice, audioFile: id + ".m4a", draftID: draftID(steps)), server: server)
         }
         let map = ConversationSend.Piece(piece: "file", data: "TWFw", mediaType: "text/plain", fileName: "map.txt")
-        // The first load names this note as the one to follow.
         XCTAssertEqual(load(0), "")
         try LocalStore.shared.put(server: server, kind: "attachments", id: draftID(0), data: JSONEncoder().encode([map]))
         try record("finished", 0)
@@ -602,7 +591,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(load(2), "Dictated words More words", "A later load tries again")
         XCTAssertEqual(try files(2), ["map.txt"])
 
-        // A note that was written while the earlier one waited is the newest, so it is the one that follows.
         try record("held", 2)
         XCTAssertEqual(load(3), "")
         LocalStore.shared.saveDraft("Newer words", server: server, id: draftID(3))
@@ -841,9 +829,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(restored.noteAttachments.attachments.first?.mediaType, "text/plain")
     }
 
-    /// A refused note, and Review over the versions that come after it. The Ticket's proposal
-    /// has the number 1 here, and each later version comes one second later. A card without a
-    /// positive proposal number has no version, so the version before the Ticket's gets 1.
     @MainActor private struct RefusedNote {
         let api: APIClient, item: ReviewItem, store: AppStore, session = ReviewSession(), savedWork = ReviewSavedWork()
         var server: String { LocalStore.server(api.baseURL) }
@@ -862,7 +847,6 @@ import UniformTypeIdentifiers
         func open(_ version: Int, handoff: Int = 0) {
             _ = DecisionGuidance.restoreNote(server: server, ticketID: item.ticketId, proposal: proposal(version, handoff: handoff), takesRefused: true)
         }
-        /// The read before the card opens.
         func readAhead(_ version: Int, handoff: Int = 0) -> String {
             DecisionGuidance.restoreNote(server: server, ticketID: item.ticketId, proposal: proposal(version, handoff: handoff))
         }
@@ -886,8 +870,7 @@ import UniformTypeIdentifiers
     }
 
     /// Risk: the newer version is open when the refusal arrives. The note then moves under the
-    /// reader, or the refusal never shows. Leaving the card opens it again with its reason, and
-    /// a decision on it leaves the refusal as its own card.
+    /// reader, or the refusal never shows.
     func testRefusalForAnOpenNewerVersionIsTheNextCard() async throws {
         let review = try await refusedNote()
         try review.decide("old", 1)
@@ -903,7 +886,6 @@ import UniformTypeIdentifiers
         XCTAssertNotEqual(review.session.exits, presentation, "The card opens again")
         XCTAssertEqual(review.reason, "A newer version came in. This is it.")
 
-        // The reader decides the newer version before the refusal reached it.
         try review.decide("newer", 2)
         review.session.resolve(review.card(2)); review.update([review.card(2)]); review.session.finishExit(review.card(2))
         XCTAssertEqual(review.session.shown?.isReturned, true)
@@ -930,7 +912,6 @@ import UniformTypeIdentifiers
         for readAhead in [false, true] {
             let (loaded, api, item) = try await setupDecision()
             let number = try XCTUnwrap(loaded.proposal?.proposalID), server = LocalStore.server(api.baseURL)
-            // The newer version was never open on this phone.
             for entry in try LocalStore.shared.records(server: server, kind: "draft") {
                 try LocalStore.shared.remove(server: server, kind: "draft", id: entry.key.components(separatedBy: "\u{1f}").last!)
             }
@@ -1030,8 +1011,7 @@ import UniformTypeIdentifiers
     }
 
     /// Risk: a decision with a note is refused while no proposal waits, and the owner believes
-    /// that the note arrived. It is one card until it is dismissed, also after a day and a
-    /// restart. One whose box the owner emptied stays on the phone for ever.
+    /// that the note arrived.
     func testRefusedNoteOfADoneTicketStaysACardUntilItIsDismissed() async throws {
         let review = try await refusedNote()
         try review.decide("old", 1, .failed)
@@ -1049,7 +1029,6 @@ import UniformTypeIdentifiers
             XCTAssertEqual(returned.text, "The visible proposal changed", "The phone does not know this Ticket's state")
             XCTAssertEqual(try LocalStore.shared.note(server: review.server, id: XCTUnwrap(returned.draftID))?.text, "Please split the screens")
         }
-        // Dismiss.
         try LocalStore.shared.outgoing.dismissDecision(server: review.server, id: "old")
         XCTAssertTrue(restarted().cards.isEmpty)
 
@@ -1309,7 +1288,6 @@ import UniformTypeIdentifiers
         XCTAssertTrue(opened.ready)
 
         opened.revisionDraft = "Keep my note"
-        // The Worker starts and asks. The home can also send the proposal in parts, or in parts that this app does not know.
         for kind in ["text", "from-a-newer-home"] {
             var proposal: [String: Any] = ["field": item.field, "body": "A newer version", "proposed_by": read.proposedBy,
                                            "created_at": revised.waitingSince, "proposal_id": read.proposalID + 1]
@@ -1375,7 +1353,6 @@ import UniformTypeIdentifiers
             XCTAssertTrue(saved)
             XCTAssertEqual(Outbox.shared.entries("https://review.invalid").map(\.ticketID), ["second"])
         }
-        // The first start after the update can hold no copy. The card waits, as before a first read.
         let unread = ReviewDecision()
         await unread.load(item: card("never-read"), api: lost, resources: offline)
         XCTAssertNil(unread.proposal)
@@ -1428,8 +1405,8 @@ import UniformTypeIdentifiers
         XCTAssertTrue(decision.ticketIsCurrent)
     }
 
-    /// Risk: the shared copy stays old, so the User approves a proposal that changed, and after the
-    /// refusal the same old copy comes back. The note must stay, and the card must show the new proposal.
+    /// Risk: the shared copy stays old, so the User approves a proposal that changed, and after
+    /// the refusal the same old copy comes back.
     func testAnOldSharedCopyCannotApproveAChangedProposal() async throws {
         let (loaded, api, item) = try await setupDecision()
         let old = try XCTUnwrap(loaded.proposal), server = LocalStore.server(api.baseURL)
@@ -1461,7 +1438,6 @@ import UniformTypeIdentifiers
         await settle(api)
         XCTAssertEqual(Outbox.shared.entries(server).last?.state, .failed, "The home refuses the old proposal")
 
-        // The queue can still name the old proposal. Its card does not start with the old copy again.
         update([card])
         let returned = session.decisions.decision(for: card)
         let reads = ReviewStub.state.scopeTicketReads.count
@@ -1578,22 +1554,18 @@ private final class ReviewStubState: @unchecked Sendable {
     private var ticketReadRequests: [URLRequest] = []
     var scopeTicketReads: [URLRequest] { lock.withLock { ticketReadRequests } }
     private var readsBeforeFailure = 0
-    /// The shared read answers with this older Ticket and its version until it is nil.
     private var oldSharedTicket: (data: Data, version: Int)?
     func keepSharedTicket() { lock.withLock { oldSharedTicket = (ticket, version) } }
     private var sharedTicketReadCount = 0
     var sharedTicketReads: Int { lock.withLock { sharedTicketReadCount } }
-    /// The version checks get no answer until the test ends.
     var holdsVersionChecks: Bool {
         get { lock.withLock { holding } }
         set { lock.withLock { holding = newValue } }
     }
     private var holding = false
-    /// The next read of the Ticket fails, and the version checks before it.
     func failNextTicketRead(_ code: URLError.Code = .networkConnectionLost, after reads: Int = 0) {
         lock.withLock { nextTicketReadFailure = code; readsBeforeFailure = reads }
     }
-    /// Nil sends null, as a home that knows the field does.
     func setReviewNote(_ note: String?) {
         lock.withLock {
             var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
@@ -1614,7 +1586,6 @@ private final class ReviewStubState: @unchecked Sendable {
     func reset(ticket: Data, manifest: Data) {
         lock.withLock { self.ticket = ticket; self.manifest = manifest; olderHome = nil; recorded = []; stubUploads = StubUploads(); failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; nextTicketReadFailure = nil; ticketReadRequests = []; oldSharedTicket = nil; holding = false }
     }
-    /// The Ticket changes, and its proposal does not.
     func change(_ fields: [String: Any]) {
         lock.withLock {
             let object = (try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]).merging(fields) { _, new in new }
@@ -1651,7 +1622,6 @@ private final class ReviewStubState: @unchecked Sendable {
         nextTicketReadFailure = nil
         return code
     }
-    /// Answers as the home before review plans, which gives and takes no plan.
     private var olderHome: (ticket: Data, takesPlainApproval: Bool)?
     func useOlderHome(takesPlainApproval: Bool, manifest: Data) {
         lock.withLock {
@@ -1670,7 +1640,6 @@ private final class ReviewStubState: @unchecked Sendable {
             ticket = try! JSONSerialization.data(withJSONObject: object)
         }
     }
-    /// The Worker proposed again: new words, a new number and a later time.
     func replaceProposal() {
         lock.withLock {
             var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
@@ -1682,7 +1651,6 @@ private final class ReviewStubState: @unchecked Sendable {
             ticket = try! JSONSerialization.data(withJSONObject: object)
         }
     }
-    /// The proposal is approved elsewhere, and the next stage waits for the same Reviewer.
     func fileNextStage() {
         replaceProposal()
         lock.withLock {

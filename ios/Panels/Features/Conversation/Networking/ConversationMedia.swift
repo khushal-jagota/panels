@@ -1,8 +1,6 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// A validated original, retained while its viewer needs the file.
-/// A downloaded file disappears when neither presentation needs it. A saved folder copy stays.
 final class ConversationMediaFile: Sendable {
     let url: URL
     let owned: Bool

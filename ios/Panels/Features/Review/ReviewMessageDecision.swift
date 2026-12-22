@@ -107,9 +107,8 @@ extension APIClient {
     /// messages the owner has never seen.
     private(set) var presentedThrough: Int?
     func present(through: Int) { presentedThrough = through }
-    /// Offline, before a read works, use the newest message to the owner when the
-    /// saved view was built. The card shows only its title and recap, and Mark read reads
-    /// through this bound, so a later message stays unread. A read run always wins.
+    /// Offline, before a read works, Mark read reads only through the newest message to the owner
+    /// when the saved view was built, so a later message stays unread. A read run always wins.
     private(set) var windowBound: Int?
     var markReadThrough: Int { presentedThrough ?? windowBound ?? 0 }
     /// What Skip covers: the run on screen, or the window's bound before any read. A message
@@ -147,14 +146,9 @@ extension APIClient {
     }
     var accepted: Bool { acceptedReplyThrough != nil }
 
-    /// The queue supplies the address and whether it is still the
-    /// owner's current conversation, so the unread run is the only read. A read
-    /// already in flight is awaited rather than repeated.
-    ///
-    /// `shownAt` is when the card came on screen. A run read before then reads again,
-    /// because messages can join it after a read-ahead. The earlier run stays on screen
-    /// meanwhile. Mark read waits for the new read, and a reply uses the presentation
-    /// that was on screen at the tap.
+    /// A run read before the card came on screen reads again, because messages can join it after
+    /// a read-ahead. Mark read waits for the new read, and a reply uses the presentation that was
+    /// on screen at the tap.
     func load(item: ReviewItem, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
         await settled()
         guard !Task.isCancelled else { return }
@@ -181,7 +175,6 @@ extension APIClient {
         } catch {
             guard !Task.isCancelled else { return }
             loadedMark = nil
-            // The connection banner covers outages. A server fault stays beside the copy.
             note = ServerReadFailure.note(error)
             self.error = note
             if !messages.isEmpty { return }
@@ -312,9 +305,8 @@ extension APIClient {
     }
 }
 
-/// One screen's reply and Mark read on a message card. The card and an artifact opened from
-/// it each own one on the card's shared ReviewMessageDecision, so a covered card never
-/// finishes for the screen on top.
+/// The card and an artifact opened from it each own one on the card's shared
+/// ReviewMessageDecision, so a covered card never finishes for the screen on top.
 @MainActor @Observable final class ReviewMessageActions {
     var capturing = false
     private(set) var finished = false

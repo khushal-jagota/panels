@@ -78,19 +78,14 @@ extension ReviewSkipList: Codable {
     }
 }
 
-/// Our server cannot read one skip of a batch. `index` counts in the order that the app sent.
 struct ReviewSkipRefusal: Error, Equatable {
     let index: Int
 }
 
-/// Persists and flushes unsent Review skips for the server that answers at one address.
-/// Accepted skips live on the server and arrive pre-evaluated on `GET /api/review/queue`.
 @MainActor final class ReviewSkipStore {
-    /// The server that a list of unsent skips belongs to.
     enum Name: Hashable, Sendable {
-        /// The server's lasting name.
         case scope(String)
-        /// What a home without `scope` sends. It is new at each start of the server.
+        /// A home without `scope` sends this. It is new at each start of the server.
         case installation(String)
 
         var kind: String {
@@ -117,10 +112,8 @@ struct ReviewSkipRefusal: Error, Equatable {
     private let send: Send
     private var name: Name
     private var pending: [Name: ReviewSkipList] = [:]
-    /// Old names whose skips the open list holds, until their own records are gone.
     private var takenOver: Set<Name> = []
     private var sending = false
-    /// `open` ran while the last batch was out.
     private var reopened = false
 
     init(_ name: Name, load: @escaping (Name) throws -> Data?, save: @escaping (Name, Data?) -> Bool,
@@ -170,7 +163,6 @@ struct ReviewSkipRefusal: Error, Equatable {
         }, send: send)
     }
 
-    /// Unsent skips waiting to reach the open server.
     var pendingList: ReviewSkipList { pending[name] ?? ReviewSkipList() }
 
     /// Names the server that answers now. A batch that is out finishes first, and the skips of this name follow it.
@@ -240,7 +232,6 @@ struct ReviewSkipRefusal: Error, Equatable {
         try load(name).flatMap { try? JSONDecoder().decode(ReviewSkipList.self, from: $0) } ?? ReviewSkipList()
     }
 
-    /// Moves the skips that wait under old names of this address to the lasting name.
     private func takeOverInstallations() throws {
         var list = pendingList
         let held = pending.keys.filter { $0.kind == Self.installationKind }
@@ -283,7 +274,6 @@ extension APIClient {
         try Self.validate(response, data: data)
     }
 
-    /// The one skip that our server names in a refusal. Nil for every other answer.
     static func reviewSkipRefusal(status: Int?, data: Data) -> ReviewSkipRefusal? {
         struct Body: Decodable {
             struct Failure: Decodable {

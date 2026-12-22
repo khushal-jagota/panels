@@ -147,7 +147,6 @@ final class TicketTests: XCTestCase {
         try await client.editResult(ticket.id, field: "brief", value: "New brief", replacing: "First brief\n")
     }
 
-    // The saved note's state sits in a screen file, so its two tests need the iPhone build.
     #if os(iOS)
     @MainActor func testTicketNoteRestoresForExactProposalAndFreezesVisibleSnapshot() async throws {
         let ticket = try ticket()

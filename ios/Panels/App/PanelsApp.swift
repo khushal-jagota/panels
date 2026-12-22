@@ -29,8 +29,6 @@ import SwiftUI
     }
 }
 
-/// What the app makes from its saved data: the open home's store, the entry that picks the
-/// screen, and the notifications. `start` makes it once, when iOS lets the app read that data.
 @MainActor @Observable final class OpenedApp {
     static let start = AppStart(canRead: { SavedDataAccess.canRead([LocalStore.file, SavedDataAccess.settingsFile]) },
                                 restoreSettings: { SavedDataAccess.restoreSettings() },
@@ -39,14 +37,12 @@ import SwiftUI
     let notifications = NotificationController.shared
     // An erase that a kill interrupted finishes before anything reaches a home.
     var store = DeviceErase.pending ? nil : AppStore.openSavedHome()
-    /// The first connection, the open home, or the removed screen.
     let entry = AppEntry(home: AppStore.configuredBaseURL, erasePending: DeviceErase.pending, effects: .init(
         saved: { SettingsServerAddress.saved() },
         save: { SettingsServerAddress.save($0) },
         erase: { await DeviceErase.run() },
         keepsWrites: { DeviceErase.keepsWrites($0) },
         firstConnection: { FirstConnection(resume: $0) }))
-    /// A link that arrived while the app waited for the first unlock.
     var heldLink: URL?
 }
 
@@ -88,7 +84,6 @@ private struct OpenedAppView: View {
                     "\(HomeCheck.name(left)) did not answer, so this iPhone could not stop its notifications. It tries again each time you open the app. If \(HomeCheck.name(left)) is an old address of the Regular Staff that you use now, there is nothing to do.")
                 if !Task.isCancelled { notifications.toldAboutLeftHome() }
             }
-            // The home refused this iPhone. Any request or the live socket can learn it.
             .onReceive(NotificationCenter.default.publisher(for: DeviceRemoval.notification).receive(on: RunLoop.main)) { note in
                 // Only the saved home's refusal erases, not a late answer from a home this app left.
                 guard let home = note.object as? URL, entry.refused(by: home) else { return }
@@ -116,7 +111,6 @@ private struct OpenedAppView: View {
     }
 
     private func followLink(_ url: URL) {
-        // The removed screen takes no link until the person chooses Start again.
         guard entry.acceptsLinks else { return }
         if let home = ConnectLink.homeAddress(from: url) { opened(home); return }
         guard url == ReviewActivityAttributes.reviewURL,
@@ -124,8 +118,6 @@ private struct OpenedAppView: View {
         notifications.receivedTap(NotificationOpen(id: UUID(), serverURL: server, destination: .review(ticketID: nil)))
     }
 
-    /// A connect link from the Camera or a code from the scanner. A new home asks first, with
-    /// the home it would replace. Before any home is saved, Connect starts the first connection.
     @discardableResult private func opened(_ home: URL) -> Bool {
         ConnectRoute(saved: { store?.baseURL }, firstConnection: entry.firstConnection,
                      ask: { home, current, connect in
@@ -145,7 +137,6 @@ private struct OpenedAppView: View {
             AppShell().environment(store)
         } else {
             FirstConnectionView(connection: entry.firstConnection, scanned: opened)
-                // A new first connection after Start again is a new view, with nothing left from before.
                 .id(ObjectIdentifier(entry.firstConnection))
                 .onChange(of: entry.firstConnection.connectedHome) { _, home in
                     guard let home else { return }

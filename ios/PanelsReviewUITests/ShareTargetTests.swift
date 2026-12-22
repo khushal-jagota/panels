@@ -75,7 +75,7 @@ final class ShareTargetTests: XCTestCase {
         XCTAssertTrue(host.navigationBars["Regular Staff"].waitForNonExistence(timeout: 60), host.debugDescription)
     }
 
-    /// Picks Regular Staff in the system share sheet; its icon can sit past the first few apps.
+    /// The Regular Staff icon can sit past the first few apps in the share sheet.
     @MainActor private func openPanels(in host: XCUIApplication) {
         let target = host.cells.matching(NSPredicate(format: "label == 'Regular Staff'")).firstMatch
         let row = host.collectionViews.firstMatch

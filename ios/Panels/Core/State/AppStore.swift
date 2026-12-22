@@ -28,13 +28,11 @@ import SwiftUI
                          save: { try await current().saveWorkerType($0, editedFrom: $1) },
                          saved: { record in
                              handle.accept(record)
-                             // The list shows the number of stages.
                              if types.value != nil { Task { await types.refreshNow() } }
                          })
         }
     }
     func saveWorkerTypes() async { await workerTypes.saveAll() }
-    /// The model list of a machine. An unknown machine means the owner's own.
     func modelCatalog(_ owner: ConversationOwner = .chief, machineID: String?) -> ResourceHandle<TicketBackendCatalog> {
         // Reading the address moves each screen to the new home's list after a server switch.
         _ = baseURL
@@ -42,7 +40,6 @@ import SwiftUI
     }
 
     var restartingWorkers: Set<String> = []
-    /// The last Manager that this phone deleted. The shell leaves its pages.
     private(set) var deletedManager: DeletedManager?
     var sidebarCards = SidebarCards()
     let updateActions = UpdateActionsState()
@@ -80,7 +77,7 @@ import SwiftUI
     var review: ReviewResponse? { reviewQueueResource.value?.reviewResponse(current: !reviewQueueResource.isStale) }
     private(set) var viewFreshAt: Date?
     var counts: ViewCounts?
-    /// Working Tickets from the latest live navigation view; nil on older homes or before live updates arrive.
+    /// Nil on older homes or before live updates arrive.
     private(set) var workingTickets: [ViewWorkingTicket]?
     /// Last resolved crews per parent ID, so a card keeps its crew while a remote machine's health is pending.
     @ObservationIgnored private var lastWorkingCrews: [String: [String]?]?
@@ -92,8 +89,6 @@ import SwiftUI
         return resources.handle(ChiefResources.executorHealth(machineId)).value
     }
 
-    /// Resolved working crews for every card, computed once per sidebar body without mutating state.
-    /// While disconnected (`!followsChanges`), returns the last known crews unchanged.
     var resolvedWorkingCrews: [String: [String]?]? {
         WorkingCrewsResolver.resolve(
             tickets: workingTickets,
@@ -113,7 +108,6 @@ import SwiftUI
         )
     }
 
-    /// Saves the latest connected crews so a temporary connection drop keeps them intact.
     func rememberWorkingCrews(_ crews: [String: [String]?]?) {
         guard followsChanges, let crews else { return }
         lastWorkingCrews = crews
@@ -136,16 +130,14 @@ import SwiftUI
     /// good while the view still waits for its snapshot (`serverConnection.state`).
     enum ViewState: Equatable {
         case opening
-        /// The current stream delivered its snapshot.
         case current
-        /// The stream failed, until the next snapshot.
         case reopening
     }
     private(set) var viewState = ViewState.opening {
         didSet { serverConnection.liveUpdates(arriving: followsChanges) }
     }
-    /// Live updates arrive now. Without them a failed read waits for the connection and
-    /// offers no Try again of its own.
+    /// Without live updates a failed read waits for the connection and offers no Try again of its
+    /// own.
     var followsChanges: Bool { viewState == .current }
     private(set) var connectionSession = 0
     private(set) var revision = 0
@@ -164,11 +156,9 @@ import SwiftUI
     private var replacementScheduled = false
     private var freshStreamRequested = false
     private var streamsOpened = 0
-    /// Pulls that wait for a stream opened after `after` to show its snapshot, or to end without one.
     private var pulls: [UUID: (after: Int, landed: AsyncStream<Void>.Continuation)] = [:]
     private var streamRequest: ViewRequest? { activeStream?.request }
     private var reconnectRequested = false
-    /// The wait before the next stream, after the server ended or refused one on a good connection.
     private var viewWait: Task<Void, Never>?
     private var viewReading = false
     private var viewReadsStarted = 0
@@ -214,7 +204,7 @@ import SwiftUI
         return SettingsServerAddress.saved()
     }
 
-    /// Restore local work synchronously. A failed check never replaces it with setup.
+    /// A failed check never replaces local work with setup.
     static func openSavedHome(session: URLSession = .shared) -> AppStore? {
         configuredBaseURL.map { AppStore(baseURL: $0, session: session) }
     }
@@ -242,7 +232,6 @@ import SwiftUI
         let probe = HomeLocation.probeSession(session)
         do {
             if let known = saved.location {
-                // Join the socket and first reads. A move comes back through the owner with its first reply.
                 guard let first else {
                     try await client.verifyHome(fresh: false)
                     return nil
@@ -263,22 +252,18 @@ import SwiftUI
                 }
             }
         } catch {
-            // Normal connection recovery owns retries and the outage banner.
         }
         return nil
     }
 
     enum HomeChange: Equatable {
         case changed
-        /// The new home is not ready, so this iPhone still uses the one it had.
         case kept(HomeCheck.Problem)
-        /// Canceled, or a later change or a removal came first.
         case dropped
     }
     private var homeChanges = 0
 
-    /// The one way to another home, from a scanned code, a link or a typed address. The new home
-    /// answers first. Saved work stays on this iPhone, apart for each home.
+    /// The new home answers first. Saved work stays on this iPhone, apart for each home.
     func changeHome(to home: URL, move: MoveQuestion? = nil) async -> HomeChange {
         homeChanges += 1
         let change = homeChanges
@@ -286,11 +271,12 @@ import SwiftUI
             guard home == move.destination else { return .dropped }
             return await acceptMove(move, change: change)
         }
-        // The same address again. A new start of its live updates would wait for the next foreground.
+        // For the same address, a new start of its live updates would wait for the next
+        // foreground.
         if home.absoluteString == baseURL.absoluteString { return .changed }
         if LocalStore.origin(home) == LocalStore.origin(baseURL) { return .changed }
-        // A Connect link can open its question before the launch check finds a move.
-        // Ask the old address alongside the normal check. Only its own hint can carry the drafts.
+        // A Connect link can open its question before the launch check finds a move. Ask the old
+        // address alongside the normal check; only its own hint can carry the drafts.
         async let answer = HomeCheck.ask(home, session: session)
         if let saved = SettingsServerAddress.selection(), saved.address == baseURL, saved.location == nil,
            saved.address.scheme == "https",
@@ -310,7 +296,6 @@ import SwiftUI
             do {
                 try SettingsServerAddress.select(SavedHome(address: home, location: proof), newDeviceID: newDeviceID)
             } catch { return .kept(.unreachable) }
-            // This home accepts the iPhone, also if it refused it earlier in this run.
             DeviceRemoval.startAgain()
             configure(baseURL: home)
 #if os(iOS)
@@ -344,7 +329,6 @@ import SwiftUI
         endPulls(through: .max)
         let previous = live
         Task { await previous.retire() }
-        // Readers bind to the address. The display and edits belong to the home.
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast
@@ -559,15 +543,12 @@ import SwiftUI
         }
     }
 
-    /// When the Manager was archived, or nil while it is in use. The live row knows first, then
-    /// its page, then the list in Settings that opened the page.
     func archivedAt(_ managerID: String) -> Double? {
         if let row = presentation?.managersById[managerID] { return row.archivedAt }
         if let page = resources.handle(ManagerResources.detail(managerID)).value { return page.archivedAt }
         return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
     }
 
-    /// Ends an archive or a delete that this phone asked for.
     func managerLeft(_ id: String, _ outcome: ManagerRetirementModel.Outcome) {
         if outcome.deleted { deletedManager = DeletedManager(id: id, ticketIDs: outcome.ticketIDs) }
         resources.invalidate([ManagerResources.archived.key])
@@ -578,7 +559,7 @@ import SwiftUI
         }
     }
 
-    /// Nil when the server restored the Manager. The live view can bring its row a moment later.
+    /// The live view can bring the restored Manager's row a moment later.
     func restoreManager(_ id: String) async -> String? {
         if let failure = await client.restoreManager(id) { return failure }
         await resources.handle(ManagerResources.detail(id)).refresh()
@@ -671,10 +652,9 @@ import SwiftUI
 
     fileprivate enum ViewStreamEnd { case cancelled, ended(admitted: Bool), refused(admitted: Bool), failed }
 
-    /// Mirrors web/src/lib/navigation/views/owner.ts: one stream per scope generation.
-    /// A gap, an obsolete frame, a reset or a closed stream needs a fresh snapshot, which
-    /// a new stream sends first. After a lost connection the view asks again at once, and the
-    /// connection's owner says when that goes out. On a good connection the view has its own waits.
+    /// Mirrors web/src/lib/navigation/views/owner.ts: one stream per scope generation. A gap, an
+    /// obsolete frame, a reset or a closed stream needs a fresh snapshot, which a new stream
+    /// sends first.
     private func followView(_ generation: Int) async {
         var failures = 0
         while !Task.isCancelled, generation == runGeneration {
@@ -781,9 +761,9 @@ import SwiftUI
         let api = client
         async let settingsRead: () = readSettings(probing: false)
         if running {
-            // A replacement for the current scope is already on its way, and its snapshot is
-            // the fresh one: a pull in quick succession shares it, so no third stream opens. The
-            // same holds for a first stream, which waits for the connection while that is lost.
+            // A replacement stream already on its way for the current scope brings the fresh
+            // snapshot, so a quick second pull shares it and no third stream opens. The same
+            // holds for a first stream that waits for a lost connection.
             let after: Int
             if let pending = pendingStream, pending.request == viewRequest { after = pending.id - 1 }
             else if let active = activeStream, !followsChanges { after = active.id - 1 }
@@ -812,9 +792,6 @@ import SwiftUI
         for pull in pulls.values where pull.after < stream { pull.landed.finish() }
     }
 
-    /// Refresh after confirmed writes. Chief settings and update status read again. The
-    /// view follows its stream, which carries the write; a stream that is not current reconnects now. Without a
-    /// foreground stream, one snapshot is read. A return of the network follows no write.
     func refresh(afterWrite: Bool = true) async {
         guard !Task.isCancelled else { return }
         if afterWrite { resources.invalidate([chiefResource.key, reviewQueueResource.key]) }

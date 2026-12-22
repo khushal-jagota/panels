@@ -19,7 +19,6 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(after.moved, "Parent")
         XCTAssertEqual(after.waits, false, "A decision on the old number never goes to the moved proposal")
         XCTAssertFalse(after.owner)
-        // None of these moved, and none of them holds the card.
         for change: [String: Any] in [
             ["ceiling_holder": manager, "proposal_id": 2, "proposal_created_at": 6], ["ceiling_holder": manager, "proposal_id": 2, "gating_field": "consequences"],
             ["ticket_status": "agent_owned", "proposal_field": NSNull(), "proposal_created_at": NSNull()],

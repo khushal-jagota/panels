@@ -133,7 +133,6 @@ import XCTest
     }
 
     /// Risk: a waiting decision shows a spinner with no end, or words that no banner explains.
-    /// The words come from the banner on screen, and a message that waits keeps the banner's own.
     func testWaitingDecisionWordsFollowTheBanner() throws {
         let (store, directory) = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -157,7 +156,6 @@ import XCTest
         XCTAssertFalse(one.messagesWait, "A read mark is not a message")
         XCTAssertNil(ConnectionWait(.backOnline), "Nothing about decisions shows on return")
 
-        // The Ticket page: quiet, then without a spinner, then with the banner's reason.
         XCTAssertNil(try status(nil, after: 1))
         XCTAssertEqual(try status(nil, after: 2), SavedDecisionStatus(title: "Approved", detail: "Sending…"))
         XCTAssertEqual(try status(.offline, after: 0), SavedDecisionStatus(title: "Approved", detail: "Goes when you’re back online"))
@@ -172,7 +170,6 @@ import XCTest
         try outbox.save(PendingWork(id: "message", created: saved, kind: .message, owner: .chief, message: message), server: "a")
         XCTAssertTrue(outbox.waitingDecisions("a").messagesWait)
 
-        // Each state ends: sent has no line, and a refusal gives the note and buttons back.
         try store.outgoing.settle(server: "a", id: "approval", state: .sent)
         XCTAssertEqual(try status(nil, after: 60), SavedDecisionStatus(title: "Approved"))
         try store.outgoing.settle(server: "a", id: "note", state: .failed, note: "Not sent · sign in")

@@ -1,27 +1,21 @@
 import Foundation
 
-/// The wait for one file: nothing for a second, then the ring, and a message if the read fails.
-/// After 30 seconds with no answer the message comes too, while the read goes on, so a late file
-/// still appears. Once bytes arrive the ring stays: `readLimit` ends a read that stops.
-/// The web states the same rule in `FileWait.svelte`.
+/// Once bytes arrive the ring stays, and `readLimit` ends a read that stops. The web states the
+/// same wait rule in `FileWait.svelte`.
 struct FileWait: Equatable, Sendable {
     static let ringDelay: Duration = .seconds(1)
     static let answerLimit: Duration = .seconds(30)
-    /// How long a file read accepts silence from the server. It outlasts the message.
+    /// The read limit outlasts the message.
     static let readLimit: TimeInterval = RequestLimits.extended
 
-    /// What stands in the place of the file.
     enum Place: Equatable, Sendable {
         case ring, noAnswer, failed(reason: String?), notServed
-        /// It did not load, and the connection banner says why. See `shown`.
         case lost
     }
 
     private(set) var place: Place?
-    /// Counts the loads. Each one starts the wait from the beginning.
     private(set) var load = 0
     private(set) var started = ContinuousClock.now
-    /// Changes when the file must be read again. A view reads the file in a task with this id.
     private(set) var read = 0
     private var answered = false
     private var connectionReturned = false
@@ -32,15 +26,14 @@ struct FileWait: Equatable, Sendable {
 
     mutating func readAgain() { read += 1 }
 
-    /// The first bytes of this load are in, so "No answer yet" is not true.
     mutating func answer(load: Int) {
         guard load == self.load else { return }
         answered = true
         if place == .noAnswer { place = .ring }
     }
 
-    /// The connection or the app came back. A read that has no message goes on, so no download
-    /// starts again from zero. If it fails later, the failure is old and the file is read once more.
+    /// When the connection returns, a read that has no message goes on, so no download starts
+    /// again from zero. If it fails later, the failure is old and the file is read once more.
     mutating func returned() {
         connectionReturned = true
         switch place {
@@ -49,7 +42,6 @@ struct FileWait: Equatable, Sendable {
         }
     }
 
-    /// The time moved on. A failure already says more than the time can.
     mutating func update(at now: ContinuousClock.Instant = .now) {
         switch place {
         case nil, .ring, .noAnswer:
@@ -69,9 +61,6 @@ struct FileWait: Equatable, Sendable {
         return false
     }
 
-    /// What a place shows while the connection banner explains a loss. The file loads by itself
-    /// when the connection returns, so it has no reason and no button. A `quiet` place, inside
-    /// other text, shows nothing.
     static func shown(_ place: Place?, duringLoss: Bool, quiet: Bool) -> Place? {
         guard duringLoss else { return place }
         if quiet { return nil }
@@ -81,7 +70,6 @@ struct FileWait: Equatable, Sendable {
         }
     }
 
-    /// What VoiceOver says when the place changes.
     static func spoken(_ place: Place, name: String) -> String {
         switch place {
         case .ring: "Loading \(name)"

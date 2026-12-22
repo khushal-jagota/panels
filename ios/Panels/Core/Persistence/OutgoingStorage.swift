@@ -36,11 +36,8 @@ import SwiftData
     var askID: String?
     var notificationReply: Bool = false
     var replyOutcomeKnown: Bool = false
-    /// The row of the refused message that this one replaces, saved with the first attempt.
     var refusedSequence: Int? = nil
-    /// How often the question for that row timed out while the phone had a connection.
     var refusalQuestionTimeouts: Int = 0
-    /// The server refused it because the conversation lost its saved session.
     var savedSessionMissing: Bool = false
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
@@ -140,7 +137,6 @@ final class OutgoingStore {
             savedSessionMissing = value.savedSessionMissing
         }
         var refused: Bool { state == PendingWork.State.failed.rawValue }
-        /// Failed without a settling answer from the server. Try Again sends it again with the same identity.
         var gaveUp: Bool { refused && unsettledAttempts > 0 }
         /// It gave up after a send began, so the server may already hold it. An upload runs
         /// before the send: when that fails for good, nothing reached the server.
@@ -159,7 +155,6 @@ final class OutgoingStore {
     private let beforeSave: (() throws -> Void)?
     private let onPayloadDecode: (() -> Void)?
     private let changed: (String, [String]) -> Void
-    /// The drafts whose words the current transaction took over.
     private var takenDrafts: [String] = []
     private let failed: (Error) -> Void
     init(container: ModelContainer, writes: NSLock, beforeSave: (() throws -> Void)? = nil,
@@ -193,9 +188,9 @@ final class OutgoingStore {
         if context.hasChanges { try context.save() }
     }
 
-    /// Older builds saved the bytes of a photo or file inside the record. The files are complete on
-    /// disk before one save makes a record name them, so a stop at any point leaves the old
-    /// save. A record that fails stays as it is, and the next launch tries it again.
+    /// Older builds saved the bytes of a photo or file inside the record. The files are complete
+    /// on disk before one save makes a record name them, so a stop at any point leaves the old
+    /// save.
     static func moveInlineFiles(in container: ModelContainer, root: URL, beforeSave: (() throws -> Void)? = nil) {
         let kinds = ["attachments", "outbox"], inline = Data(#""data":""#.utf8)
         let reading = makeContext(container)
@@ -214,7 +209,6 @@ final class OutgoingStore {
             }()
         }
     }
-    /// Nil when the record must stay as it is.
     private static func withFilesMoved(_ record: LocalRecord, in context: ModelContext, root: URL) throws -> Data? {
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
         let server = record.server, key = record.key
@@ -340,7 +334,6 @@ final class OutgoingStore {
         let kinds = ["approval", "sendBack"]
         return try sorted(#Predicate { $0.server == server && kinds.contains($0.kind) })
     }
-    /// The kinds of everything that waits to go, one for each item.
     func waitingKinds(server: String) throws -> [String] {
         try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && $0.state == "waiting" })).map(\.kind)
     }
@@ -412,9 +405,8 @@ final class OutgoingStore {
         return try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { kinds.contains($0.kind) }))
             .filter { !unused.contains($0.key) }.map { ($0.kind, $0.payload) }
     }
-    /// The conversation pages keep the IDs of the messages that they show from the server here.
     nonisolated static let settledMessagesKind = "settled-messages"
-    /// The keys of sent work. A page still shows a sent message from this phone until it is settled.
+    /// A page still shows a sent message from this phone until it is settled.
     nonisolated private static func sentWorkOnNoPage(in context: ModelContext) throws -> Set<String> {
         let kind = settledMessagesKind
         var settled: [String: Set<String>] = [:]
@@ -519,14 +511,12 @@ final class OutgoingStore {
         let row = LocalRecord(key: key, server: server, kind: "outbox", payload: try encoder.encode(work), updated: .now)
         let metadata = OutgoingMetadata(key: key, server: server, work: work, sequence: try sequence ?? nextSequence(server))
         if [.sent, .failed].contains(work.state) { metadata.expiresAt = Self.expiry(metadata, state: work.state, completed: work.completed ?? work.created) }
-        // A new decision on the same version answers for the one that came back to it.
         if work.state == .waiting, let version = Summary(metadata).version, let ticketID = work.ticketID {
             for saved in try decisionSummaries(server: server, ticketID: ticketID) where saved.refused && saved.version == version {
                 try delete(server: server, id: saved.id)
             }
         }
         context.insert(row); context.insert(metadata)
-        // A decision holds its note and an answer its words. A recording only adds to its draft.
         if work.kind != .voice {
             takenDrafts += ([work.draftID] + (work.askAnswer?.questions.map(\.draftID) ?? [])).compactMap { $0 }
         }
@@ -627,7 +617,6 @@ final class OutgoingStore {
             if !row.attempted { row.attempted = true; if let refusedSequence { row.refusedSequence = refusedSequence } }
         }
     }
-    /// Returns the new count.
     func countRefusalQuestionTimeout(server: String, id: String) throws -> Int {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == "waiting" else { throw StoreError.invalidTransition }
@@ -709,7 +698,7 @@ final class OutgoingStore {
             return true
         }
     }
-    /// Returns whether it changed. The note comes too, because a receipt can fail the message first, without a reason.
+    /// The note comes too, because a receipt can fail the message first, without a reason.
     func markSavedSessionMissing(server: String, id: String, note: String) throws -> Bool {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == PendingWork.State.failed.rawValue, !row.savedSessionMissing else { return false }
@@ -792,15 +781,12 @@ final class OutgoingStore {
             return Array(files)
         }
     }
-    /// A refused decision has no end date while its note is there. Once the owner emptied its box,
-    /// it leaves after the same day as other finished work.
     private func endEmptyRefusal(_ saved: Summary, server: String, now: Date) throws {
         guard let draftID = saved.draftID, try savedNote(server: server, id: draftID) == nil else { return }
         let box = try captureDraft(server: server, id: draftID)
         let emptied = [saved.completed ?? saved.created, box.text?.updated, box.attachments?.updated].compactMap { $0 }.max() ?? now
         if emptied.addingTimeInterval(Self.finishedLifetime) <= now { try delete(server: server, id: saved.id) }
     }
-    /// Spoken words join a draft with one space. Empty words change nothing.
     nonisolated static func joinVoiceTranscript(_ transcript: String, to draft: String) -> String {
         let spoken = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spoken.isEmpty else { return draft }
@@ -830,8 +816,8 @@ final class OutgoingStore {
             row.state = "waiting"; row.note = ""; row.unsettledAttempts = 0; row.expiresAt = nil
         }
     }
-    /// Undo. `beginAttempt` takes the same lock, so either the decision leaves the outbox or its
-    /// submit begins. Returns whether it left.
+    /// `beginAttempt` takes the same lock, so either the decision leaves the outbox or its submit
+    /// begins.
     func removeUnsentDecision(server: String, id: String) throws -> Bool {
         try transaction(server) {
             guard let row = try metadata(server, id), Summary(row).canUndo else { return false }
@@ -854,7 +840,6 @@ final class OutgoingStore {
         if try raw(server, "draft", id) != nil { try writeDraft("", server: server, id: id, updated: now) }
         if try raw(server, "attachments", id) != nil { try writeAttachments(Data("[]".utf8), server: server, id: id, updated: now) }
     }
-    /// The owner sent or dismissed a returned note: the decision and its note leave together.
     func dismissDecision(server: String, id: String, now: Date = .now) throws {
         try transaction(server) {
             guard let saved = try summary(server: server, id: id), saved.isDecision, saved.refused else { return }
@@ -862,9 +847,8 @@ final class OutgoingStore {
             try delete(server: server, id: id)
         }
     }
-    /// A version on screen takes a refused decision with its note, once: the row belongs to that
-    /// version from now on, so no later one finds it. `index` names the box that a change of
-    /// Reviewer follows, see `DecisionGuidance.restoreNote`.
+    /// A version on screen takes a refused decision with its note only once: the row belongs to
+    /// that version from then on, so no later one finds it.
     func returnDecision(server: String, to version: ProposalVersion, index: String, now: Date = .now) throws {
         try transaction(server) {
             func note(_ id: String) -> SavedNote? { try? savedNote(server: server, id: id) }

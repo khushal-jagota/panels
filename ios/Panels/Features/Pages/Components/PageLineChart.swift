@@ -307,7 +307,7 @@ struct PageLineChart: View {
                         var stroke = Path()
                         for run in runs where !run.isEmpty { stroke.addLines(run.count == 1 ? [run[0], CGPoint(x: run[0].x + 0.01, y: run[0].y)] : run) }
                         let shading: GraphicsContext.Shading = line.stops.map { .linearGradient(Gradient(stops: $0), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)) } ?? .color(line.color)
-                        if line.dashed { layer.opacity = p * 0.65 } // The web's strength for a target line.
+                        if line.dashed { layer.opacity = p * 0.65 }
                         layer.stroke(stroke, with: shading, style: line.dashed ? StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round, dash: [4, 5]) : StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     }
                     for (line, cy) in dots {

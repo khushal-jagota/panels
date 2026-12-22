@@ -9,12 +9,10 @@ import Observation
         }
     }
     var sheet: DecisionSheet?
-    /// The note holds the keyboard.
     var noteFocused = false
     var busyAction: String?
     var error: String?
     var savedDecision: OutgoingStore.Summary?
-    /// Why the last decision here came back, until the next one is saved.
     var returned: ReturnedDecision? { savedDecision.flatMap { $0.refused ? ReturnedDecision($0) : nil } }
     var snapshot: Snapshot?
     let noteAttachments = ConversationModel()
@@ -77,10 +75,8 @@ import Observation
         if !pending && !preparing { busyAction = nil }
     }
 
-    /// The outbox change brings the note and its buttons back.
     func undo() async {
         guard let server, let savedDecision, savedDecision.canUndo else { return }
-        // A failed save shows above the page.
         _ = try? await Outbox.shared.undoDecision(savedDecision.id, server: server)
     }
 
@@ -201,7 +197,6 @@ struct TicketDecisionHost: ViewModifier {
         content
             .onChange(of: LocalStore.server(store.baseURL) + identity, initial: true) { _, _ in
                 if let proposal { decision.load(presentation: presentation, proposal: proposal, api: store.client) }
-                // Its proposal is gone, so nothing on this page waits for that decision any more.
                 else { decision.sheet = nil; decision.savedDecision = nil }
             }
             .onAppear { decision.reloadNote() }
@@ -223,8 +218,8 @@ struct TicketDecisionHost: ViewModifier {
     }
 }
 
-/// The docked message box rides on the keyboard. The system scrolls a focused field clear of the
-/// keyboard only, so the page scrolls the note and its buttons clear of the message box too.
+/// The system scrolls a focused field clear of the keyboard only, so the page scrolls the note
+/// and its buttons clear of the docked message box too.
 struct TicketNoteInSight: ViewModifier {
     static let target = "ticket-decision"
     let decision: TicketDecisionState
@@ -254,7 +249,6 @@ struct TicketDecisionDock: View {
     @Bindable var decision: TicketDecisionState
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
-    /// Moves on once, when the first moments after a decision are over.
     @State private var now = Date.now
     private var nextStage: String? { presentation.manifest.advance?[presentation.ticket.stage] }
 

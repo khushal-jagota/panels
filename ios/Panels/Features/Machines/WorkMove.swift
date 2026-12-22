@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// The Ticket, Manager or The Boss that a move takes to another machine. The Boss has no id.
 struct WorkMoveOwner: Codable, Hashable, Sendable {
     let kind: String
     let id: String?
@@ -17,7 +16,6 @@ struct WorkMoveOwner: Codable, Hashable, Sendable {
     }
 }
 
-/// The server keeps each move's record, so a move shows after a relaunch and on every device.
 struct WorkMoveOperation: Codable, Equatable, Sendable {
     struct Phase: Codable, Equatable, Sendable {
         let phase: String
@@ -45,7 +43,7 @@ struct WorkMoveOperation: Codable, Equatable, Sendable {
 }
 struct WorkMoveOperations: Codable, Sendable { let operations: [WorkMoveOperation] }
 
-/// One owner's newest move. The steps, limits and words match web/src/lib/machines/workMoves.ts.
+/// The steps, limits and words match web/src/lib/machines/workMoves.ts.
 struct WorkMoveProgress: Equatable, Sendable {
     enum StepState: Equatable, Sendable { case pending, active, done, failed, skipped }
     struct Step: Identifiable, Equatable, Sendable {
@@ -62,7 +60,6 @@ struct WorkMoveProgress: Equatable, Sendable {
     let operation: WorkMoveOperation
     let item: WorkMoveOperation.Item
 
-    /// A bulk move from the web also carries the progress of each owner in it.
     init?(_ operations: [WorkMoveOperation], owner: WorkMoveOwner) {
         let own = operations.filter { $0.items.contains { $0.owner == owner } }
         guard let operation = own.max(by: { $0.startedAtMs < $1.startedAtMs }),
@@ -72,10 +69,8 @@ struct WorkMoveProgress: Equatable, Sendable {
 
     var active: Bool { operation.finishedAtMs == nil && item.result == nil }
     var error: String? { item.result?.error }
-    /// The work stayed where it was, so the same move can run again.
     var canRetry: Bool { error != nil && item.result?.moved == false }
 
-    /// A bulk move runs one item after another. An item that did not start waits its turn.
     private var waiting: Bool {
         item.result == nil && item.phase == "queued" && item.conversationId == nil
             && operation.items.first { $0.result == nil }?.owner != item.owner
@@ -92,7 +87,6 @@ struct WorkMoveProgress: Equatable, Sendable {
         guard item.result == nil, !waiting else { return nil }
         return item.phase == "queued" ? (item.conversationId == nil ? 0 : 4) : Self.steps[item.phase]
     }
-    /// The step that ran when the move failed. Nil when it failed before a step ran.
     private var failedStep: Int? {
         guard error != nil else { return nil }
         let last = item.phases.count - (item.phases.last?.phase == "failed" ? 1 : 0) - 1
@@ -100,7 +94,6 @@ struct WorkMoveProgress: Equatable, Sendable {
         return step(ofPhaseAt: last)
     }
 
-    /// `now` is nil until the home confirms the move. A phase that runs then has no time.
     func steps(now: Double?) -> [Step] {
         var ms = [Double?](repeating: nil, count: Self.slowAfterMs.count)
         if !waiting {
@@ -121,7 +114,6 @@ struct WorkMoveProgress: Equatable, Sendable {
         }
     }
 
-    /// From the first phase to the last, or to now while the move runs.
     func totalMs(now: Double) -> Double {
         let end = item.result == nil ? now : item.phases.last.map { $0.finishedAtMs ?? $0.startedAtMs } ?? now
         return max(0, end - (item.phases.first?.startedAtMs ?? now))
@@ -133,7 +125,6 @@ struct WorkMoveProgress: Equatable, Sendable {
         return result.moved ? "Moved to \(destination)" : "Already on \(destination)"
     }
 
-    /// What the User does after a failure. It says that the turn stopped only if it did.
     func nextStep(source: String?) -> String? {
         guard let result = item.result, result.error != nil else { return nil }
         if result.moved { return "Nothing was lost. Fix the problem above, then choose “New conversation” on this \(item.owner.noun)." }
@@ -141,7 +132,6 @@ struct WorkMoveProgress: Equatable, Sendable {
         return "Nothing was lost.\(stopped) Fix the problem above, then try again."
     }
 
-    /// Tenths from the start: `12.3s`, then `1m 04.3s`.
     static func duration(_ ms: Double) -> String {
         let tenths = max(0, Int(ms / 100))
         if tenths < 600 { return "\(tenths / 10).\(tenths % 10)s" }
@@ -150,15 +140,15 @@ struct WorkMoveProgress: Equatable, Sendable {
     }
 }
 
-/// The moves that this phone started or saw run, each with the machine it left. The server does
-/// not record that machine. A finished move stays here until its sheet closes, so a failure
-/// still shows if it came while the app was closed. A running move never depends on this.
+/// The server does not record the machine that a move left, so this phone keeps it. A finished
+/// move stays until its sheet closes, so a failure still shows if it came while the app was
+/// closed.
 @MainActor @Observable final class WorkMoveMemory {
     static let shared = WorkMoveMemory()
     private static let key = "workMoves.watched"
     @ObservationIgnored private let defaults: UserDefaults
     private var sources: [String: String]
-    /// The moves that the home confirmed since the app opened. Before that, a saved copy can be old.
+    /// Before the home confirms a move, a saved copy of it can be old.
     private(set) var confirmed: Set<String> = []
     func confirm(_ operationID: String) { confirmed.insert(operationID) }
 
@@ -213,7 +203,6 @@ extension APIClient {
         let data = try await reviewWrite("/api/work-moves/operations", body: Body(machineId: machineID))
         return try Self.decoder().decode(WorkMoveOperation.self, from: data)
     }
-    /// The server accepts the move and runs it on its own. Its record then carries the progress.
     func moveWork(_ owner: WorkMoveOwner, to machineID: String) async throws -> WorkMoveOperation {
         struct Body: Encodable { let owner: WorkMoveOwner; let machineId: String }
         let data = try await reviewWrite("/api/work-moves/operations", body: Body(owner: owner, machineId: machineID))

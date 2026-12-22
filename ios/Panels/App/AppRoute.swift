@@ -7,15 +7,11 @@ enum ArtifactDock: Hashable {
     case reviewMessage(itemID: String)
 }
 
-/// The pages behind the Settings list that have no route of their own above it.
 enum SettingsPage: Hashable {
     case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends
     case staffMember(StaffMember)
-    /// One Worker type, by its key.
     case workerType(String)
-    /// One stage of a Worker type. Without a stage, the text across the workflow.
     case workerTypeStage(type: String, stage: String?)
-    /// The text of one skill, by its name.
     case skill(String)
 }
 
@@ -31,7 +27,6 @@ enum AppRoute: Hashable {
     case usage, vps, settings, updates, devices
     case settingsPage(SettingsPage)
 
-    /// A page path up to the first page of a deleted Manager, or of a Ticket that went with it.
     static func path(_ path: [AppRoute], without deleted: DeletedManager) -> [AppRoute] {
         Array(path.prefix { !$0.belongs(to: deleted) })
     }

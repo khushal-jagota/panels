@@ -4,16 +4,13 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// The conversation's type sizes.
 enum ConversationTypography {
-    /// What people and agents write, and the app's own words and controls: 15 points.
     static let body = Font.subheadline
     static var metadataFont: UIFont {
         UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: PanelsTheme.Item.metaSize))
     }
 }
 extension View {
-    /// The secondary words beside a message.
     func conversationMetadata() -> some View {
         panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
     }
@@ -98,16 +95,11 @@ extension View {
     }
 }
 
-/// A picture, video or file in the chat. Every source loads through ChatPreviews, has the
-/// same states, and draws in one box whose size is fixed before the picture loads, so rows
-/// never move. In Focus a far-away tile keeps its box and starts nothing until it comes near.
+/// The box's size is fixed before the picture loads, so rows never move.
 struct ConversationMediaTile: View {
     enum Source {
-        /// A file attached to a message. An own picture shows its sent copy until the stored one loads.
         case attached(ConversationBody.Piece, conversationID: String?, sent: ConversationSend.Piece? = nil)
-        /// A link to a file in a conversation. Until its kind is known, the box waits with a spinner.
         case link(ConversationFileLink, ConversationItem.LinkedMedia?)
-        /// A picture or video in a folder.
         case folder(ArtifactTarget)
     }
 
@@ -139,14 +131,12 @@ struct ConversationMediaTile: View {
     }
 }
 
-/// What a tile shows and where its file is, for any source.
 private struct ConversationMediaItem {
     enum Kind { case image, video, file }
     let kind: Kind
     var opening: FileOpening { folder?.kind ?? .chat(name, image: kind == .image, video: kind == .video) }
     let name: String
     let fileName: String?
-    /// The box's known shape. A folder file has none, so its box takes the full height.
     let box: ConversationBody.Piece?
     let sent: ConversationSend.Piece?
     let folder: ArtifactTarget?
@@ -182,8 +172,6 @@ private struct ConversationMediaItem {
     }
 }
 
-/// The tile's one loader and its one set of states: the preview, the original for the
-/// viewer, and an error. A tile that has not loaded reads again on the next connection.
 private struct ConversationMediaLoad: View {
     let item: ConversationMediaItem
     @Environment(AppStore.self) private var store
@@ -299,8 +287,6 @@ private struct ConversationMediaLoad: View {
         }
     }
 
-    /// The original, when the server has no preview yet. A folder file draws its saved copy
-    /// first, then the server's file when it changed.
     private func readOriginal(_ url: URL, client: APIClient, identity: String) async throws -> ChatPreviews.Preview {
         guard let target = item.folder else {
             return try await preview(of: client.downloadChatOriginal(url, fileName: item.fileName))

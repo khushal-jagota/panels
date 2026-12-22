@@ -229,10 +229,7 @@ private struct HomeCompatibilityCover: View {
     }
 }
 
-/// The one connection reason that covers the app: without Tailscale, nothing reaches the
-/// home. The cover leaves by itself when the home answers again.
 private struct TailscaleOffView: View {
-    /// The decisions that wait for Tailscale, in words.
     let saved: String?
     let continueOffline: () -> Void
 
@@ -264,9 +261,6 @@ private struct TailscaleOffView: View {
     }
 }
 
-/// Each page carries the banner below its own navigation bar, so the bar's buttons stay usable.
-/// Sheets carry it too, below their own bar. A screen shown before the app has a server has
-/// no store, and no banner.
 struct ServerConnectionBannerInset: ViewModifier {
     @Environment(AppStore.self) private var store: AppStore?
     @Environment(ReviewSavedWork.self) private var savedWork: ReviewSavedWork?
@@ -277,8 +271,8 @@ struct ServerConnectionBannerInset: ViewModifier {
     }
 }
 
-/// Opens Tailscale when iOS reports a handler for its undocumented scheme, otherwise its
-/// App Store page, which offers Open when the app is installed.
+/// Opens Tailscale when iOS reports a handler for its undocumented scheme, otherwise its App
+/// Store page.
 @MainActor enum TailscaleApp {
     static func open() {
         let app = URL(string: "tailscale://")!
@@ -287,20 +281,15 @@ struct ServerConnectionBannerInset: ViewModifier {
     }
 }
 
-/// No network, Tailscale put aside, or a home that does not answer leaves the app usable:
-/// a banner says why on every page. Saved work stays readable and the outbox sends when it can.
 struct ServerConnectionBanner: View {
     let connection: ServerConnection
     let server: URL
     let waiting: WaitingDecisions?
-    /// Set when only decisions wait. Otherwise the banner keeps its own words.
     private var decisions: String? {
         guard let waiting, !waiting.messagesWait else { return nil }
         return ConnectionWait(connection.banner).flatMap(waiting.goes)
     }
 
-    /// The Tailscale machine name, the first part of its address, as the prototype names it.
-    /// A numeric address stays whole.
     static func serverName(_ server: URL) -> String {
         guard let host = server.host, !host.isEmpty else { return "the server" }
         guard let first = host.split(separator: ".").first, first.contains(where: \.isLetter) else { return host }
@@ -358,7 +347,6 @@ struct ServerConnectionBanner: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.subheadline)
-        // The banner sits above every page, so the largest sizes would push the page away.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 14).padding(.vertical, 12)
         .panelsCard(PanelsTheme.raised, radius: 14)

@@ -16,7 +16,6 @@ extension APIClient {
     private(set) var state: ReviewAskState?
     private(set) var loaded = false
     var error: String?
-    /// The read got no answer over the connection, and nothing saved stands in for it.
     private(set) var readLost = false
     private(set) var selected: [String: [String]] = [:]
     private(set) var editors: [String: ConversationModel] = [:]
@@ -26,7 +25,6 @@ extension APIClient {
     private var waitingSince: Double?
     private var server: String?
     private(set) var operation: OutgoingStore.Summary?
-    /// The saved operation declines the question.
     private(set) var savedDecline = false
     var saved: Bool { operation.map { !$0.refused } ?? false }
     var deliveryUncertain: Bool { operation?.mayHaveReachedServer == true }
@@ -217,7 +215,6 @@ extension APIClient {
 
     var chatQuestionIndex = 0
 
-    /// He chose or wrote something for at least one question.
     var started: Bool { selected.values.contains { !$0.isEmpty } || editors.values.contains { $0.hasDraft || $0.preparingPhoto } }
 
     var complete: Bool {
@@ -236,14 +233,12 @@ extension APIClient {
         return !values.isEmpty || editor?.attachments.isEmpty == false
     }
 
-    /// The question takes words only, and a file is attached.
     func filesRefused(for question: ReviewAskState.Question) -> Bool {
         question.textOnly == true && editors[question.questionId]?.attachments.isEmpty == false
     }
 
     var canDecline: Bool { userInput?.canDecline == true }
     var declineReady: Bool { canDecline && available && !editors.values.contains { $0.preparingPhoto || $0.hasPendingVoice } }
-    /// A decline deletes words, a choice or a file that the User entered.
     var declineLosesAnswer: Bool {
         userInput?.questions.contains { !answers(for: $0).isEmpty || editors[$0.questionId]?.attachments.isEmpty == false } ?? false
     }

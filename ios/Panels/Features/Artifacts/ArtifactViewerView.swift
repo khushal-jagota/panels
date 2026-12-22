@@ -27,9 +27,7 @@ struct ArtifactViewerView: View {
     @State private var loadVersion = 0
     @State private var renderVersion = 0
     @State private var htmlReloadSignal = 0
-    /// The text of the page that loads now is in.
     @State private var webReady = false
-    /// A page is on screen. A reload keeps it there until the new one draws.
     @State private var pageDrawn = false
     @State private var desktopPreview = false
     @State private var pageSource: ArtifactPageSource?
@@ -51,8 +49,8 @@ struct ArtifactViewerView: View {
         return nil
     }
 
-    /// A page on screen says nothing about a reload that fails. Only the ring shows that a slow
-    /// one is on its way. A page the server no longer has gives way to the server's answer.
+    /// A page on screen says nothing about a reload that fails. A page the server no longer has
+    /// gives way to the server's answer.
     private var pageWait: FileWait.Place? {
         guard !webReady else { return nil }
         guard pageDrawn else { return wait.place }
@@ -77,7 +75,6 @@ struct ArtifactViewerView: View {
             } else { Color.clear }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // An HTML page has its own wait, below its width control.
         .fileWait($wait, place: document == nil && htmlURL == nil ? wait.place : nil, name: pageName) { reloadPreview() }
         .modifier(ArtifactDockSurface(dock: dock, conversationID: conversationID, textEntry: textEntry))
         .panelsScreen()
@@ -135,12 +132,11 @@ struct ArtifactViewerView: View {
                 conversationID = nil
             }
         }
-        // A page on its copy goes back to the server's page once the connection is back.
         .onChange(of: store.serverConnection.state) { _, state in
             if state == .connected, pageSource != nil, let remote = try? store.client.artifactURL(target) { showServerPage(remote) }
         }
         // Until the server's file was read, the next connection reads again. A page keeps a load
-        // that still runs, in `loadPage`. Another file keeps it through its wait.
+        // that still runs, in `loadPage`.
         .task(id: "\(target.id)|\(loadVersion)|\(isFresh ? 0 : isPage ? store.connectionSession : wait.read)") { await load() }
     }
 
@@ -271,8 +267,6 @@ struct ArtifactViewerView: View {
         pageSource = nil; serverPageFailed = false; htmlURL = remote; currentHTMLURL = remote
         wait.start(); webReady = false; pageDrawn = false; renderVersion += 1
     }
-    /// The artifact's own page did not load. A saved copy takes its place when the server could
-    /// not be reached.
     private func pageFailed(_ error: any Error) {
         serverPageFailed = true
         if (error as? APIError)?.status == 404 {
@@ -282,7 +276,6 @@ struct ArtifactViewerView: View {
         let load = wait.load
         Task {
             if ServerReadFailure.isPassing(error), await openCopy() { return }
-            // A newer load has its own answer.
             guard wait.load == load else { return }
             // The connection returned while this load ran, and that left the load alone.
             if wait.fail(error) {
@@ -290,11 +283,9 @@ struct ArtifactViewerView: View {
             }
         }
     }
-    /// A link or a download took the place of the load. A page on screen stays, with no ring.
     private func otherFailed(_ error: any Error) {
         if pageDrawn { webReady = true } else { pageFailed(error) }
     }
-    /// The system ended the page's process, so nothing is on screen.
     private func pageStopped() {
         serverPageFailed = true; webReady = false; pageDrawn = false
         wait.start(); wait.fail(APIError(status: 0, message: "The preview stopped. Try loading it again."))
