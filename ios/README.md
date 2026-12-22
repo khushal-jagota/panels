@@ -669,8 +669,9 @@ share one visual identity and position. Only a refusal shows: a "Not delivered"
 line with its reason under the message, Try again, and a "…" menu with Edit, Choose
 another model when the model was the reason, Copy error and Dismiss. Suppressed
 delivery says why the message was not delivered. Only the full conversation shows
-the queue above the composer. Long queues scroll in place. After a relaunch,
-the queue still offers Steer in and removal for each message the server holds.
+the queue tray above the composer. It shows three lines, or two with the keyboard up.
+Scroll for older messages, tap a line to read it, or use its X to remove it.
+An open line and its context menu offer Steer on supported backends during a turn.
 Receipts settle delivery even when
 the corresponding row falls outside the loaded window. An uncertain receipt
 adds no caption to a message or Worker step and leaves Focus and Latest alone.

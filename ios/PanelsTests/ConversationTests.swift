@@ -1407,7 +1407,7 @@ import UniformTypeIdentifiers
 
     func testHeldPromptRecoveredWithoutDuplicatingLocalQueue() async throws {
         let model = ConversationModel()
-        let json = #"{"backend_key":"codex","model":"sol","reasoning_effort":"medium","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"message-1","text":"Waiting"}]}"#
+        let json = #"{"backend_key":"codex","model":"sol","reasoning_effort":"medium","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"message-1","sender_label":"You","text":"Waiting"}]}"#
         let configuration = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(json.utf8))
         model.applyConfiguration(configuration)
         model.applyConfiguration(configuration)
@@ -1417,10 +1417,12 @@ import UniformTypeIdentifiers
         model.selectedModel = "user-selection"
         model.applyConfiguration(configuration)
         XCTAssertEqual(model.selectedModel, "user-selection")
-        let held = json.replacingOccurrences(of: #""text":"Waiting""#, with:
-            #""queue_reason":"attachment","content":[{"piece":"text","text":"See"},{"piece":"image","file_name":"Garden.png"},{"piece":"file","file_name":"Notes.txt"}]"#)
+        XCTAssertNil(model.heldPrompts.first?.queueSender)
+        let held = json.replacingOccurrences(of: #""sender_label":"You","text":"Waiting""#, with:
+            #""sender_label":"Release notes","queue_reason":"attachment","content":[{"piece":"text","text":"See"},{"piece":"image","file_name":"Garden.png"},{"piece":"file","file_name":"Notes.txt"}]"#)
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
         XCTAssertEqual(model.heldPrompts.map(\.heldPromptId), ["held-1"])
+        XCTAssertEqual(model.heldPrompts.first?.queueSender, "Release notes")
         XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See · Garden.png · Notes.txt")
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
         // Risk: a backend that cannot join a running turn still offers Steer, or an older
@@ -1428,11 +1430,16 @@ import UniformTypeIdentifiers
         XCTAssertTrue(configuration.supportsSteer, "A view without supports_steer keeps Steer")
         XCTAssertTrue(model.supportsSteer)
         XCTAssertEqual(model.deliveryMode, "steer")
+        XCTAssertEqual(model.queueSteer, .disabled)
+        let running = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}"#
+        model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(running.utf8))
+        XCTAssertEqual(model.queueSteer, .enabled)
         let withoutSteer = json.replacingOccurrences(of: #""model":"sol""#, with: #""supports_steer":false,"model":"sol""#)
         let refused = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(withoutSteer.utf8))
         XCTAssertFalse(refused.supportsSteer)
         model.applyConfiguration(refused)
         XCTAssertFalse(model.supportsSteer)
+        XCTAssertEqual(model.queueSteer, .hidden)
         XCTAssertEqual(model.deliveryMode, "queue", "Steer is not offered, so it is not the kept choice")
     }
 

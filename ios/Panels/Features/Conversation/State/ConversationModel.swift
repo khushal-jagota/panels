@@ -641,6 +641,11 @@ import UniformTypeIdentifiers
     var deliveryMode = "steer"
     /// The conversation's backend can join a running turn, as the server last said.
     var supportsSteer = true
+    enum QueueSteer { case hidden, disabled, enabled }
+    var queueSteer: QueueSteer {
+        guard supportsSteer else { return .hidden }
+        return status?.turnRunning == true ? .enabled : .disabled
+    }
     var attachments: [ConversationSend.Piece] = [] {
         didSet {
             composerRevision += 1

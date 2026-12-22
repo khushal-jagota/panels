@@ -2,6 +2,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
 
+extension ConversationLayout {
+    @MainActor static func usesCard(_ model: ConversationModel, _ speech: ConversationSpeech) -> Bool {
+        (!model.draft.isEmpty || !model.attachments.isEmpty) && !speech.recording && !speech.transcribing
+    }
+}
+
 struct ConversationComposer: View {
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
@@ -32,7 +38,7 @@ struct ConversationComposer: View {
     @State private var commandRequest = 0
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var stopsTurn: Bool { !reviewReply && model.status?.turnRunning == true && model.draft.isEmpty && model.attachments.isEmpty && !speech.recording }
-    private var card: Bool { (!model.draft.isEmpty || !model.attachments.isEmpty) && !speech.recording && !speech.transcribing }
+    private var card: Bool { ConversationLayout.usesCard(model, speech) }
     private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
     private var replySending: Bool { reviewReply && model.sending }
 
