@@ -1,10 +1,10 @@
-/** Mirrors conversation/video_uploads/contracts.py. Video bytes never enter JSON sends. */
+/** Mirrors server/conversation/attachment_uploads/contracts.ts. File bytes never enter JSON sends. */
 export type UploadDestination = {
   kind: "chief" | "manager" | "ticket" | "conversation";
   id: string;
   expected_conversation_id: string | null;
 };
-export type VideoUploadStatus = {
+export type AttachmentUploadStatus = {
   upload_id: string;
   destination: UploadDestination;
   filename: string;
@@ -15,13 +15,16 @@ export type VideoUploadStatus = {
   expires_at: number;
   error: string | null;
 };
-export type VideoUploadAdapter = {
-  reserve(destination: UploadDestination, file: File, signal: AbortSignal): Promise<VideoUploadStatus>;
-  transfer(uploadId: string, file: File, signal: AbortSignal, progress: (bytes: number) => void): Promise<VideoUploadStatus>;
-  status(uploadId: string): Promise<VideoUploadStatus>;
+export type AttachmentUploadAdapter = {
+  reserve(destination: UploadDestination, file: File, signal: AbortSignal): Promise<AttachmentUploadStatus>;
+  transfer(uploadId: string, file: File, signal: AbortSignal, progress: (bytes: number) => void): Promise<AttachmentUploadStatus>;
+  /** Copy a file that a conversation keeps into a new ready upload, on the server. */
+  copy(destination: UploadDestination, stored: { conversationId: string; storedFileId: string; fileName: string }): Promise<AttachmentUploadStatus>;
+  status(uploadId: string): Promise<AttachmentUploadStatus>;
   cancel(uploadId: string): Promise<void>;
 };
-export type PendingVideo = {
+/** A file of any type on its way through an upload. */
+export type PendingAttachment = {
   /** Stable when a composer reuses numeric ids or a file name. */
   fileKey?: string;
   id: number;
@@ -51,12 +54,7 @@ export type ComposerSendContext = {
   expectedConversationId: string | null;
   destination?: UploadDestination;
   /** Files still on their way, sent as upload pieces once they are ready. */
-  uploads?: PendingVideo[];
+  uploads?: PendingAttachment[];
   /** The composer state the send came from, so Edit can put it back. */
   attempt?: import("../../../components/conversation/composer/draftTransaction").ComposerSendAttempt;
 };
-
-/** The existing streamed transfer also carries images and arbitrary files. */
-export type PendingAttachment = PendingVideo;
-export type AttachmentUploadAdapter = VideoUploadAdapter;
-export type AttachmentUploadStatus = VideoUploadStatus;

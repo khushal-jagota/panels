@@ -1,5 +1,6 @@
 /** Owner upload transport. Bytes stream to the same durable service used by adoption. */
 import type { FastifyPluginAsync } from 'fastify';
+import { stat } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { HttpError } from '../../core/http/errors.ts';
@@ -7,14 +8,15 @@ import { numeric_value } from '../../core/http/numeric_json.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
 import { read_manager } from '../../managers/data.ts';
 import { Fields, body_fields, object } from '../http/intake.ts';
+import { MessageFileMissing } from '../record/message_files.ts';
 import { mutable_conversation } from '../routes.ts';
 import type { ConversationHttpRuntime } from '../routes.ts';
-import { VideoUploadError } from './contracts.ts';
-import type { ReserveVideoUpload, UploadDestination } from './contracts.ts';
-import type { VideoUploadService } from './service.ts';
+import { AttachmentUploadError } from './contracts.ts';
+import type { ReserveAttachmentUpload, UploadDestination } from './contracts.ts';
+import type { AttachmentUploadService } from './service.ts';
 
-function reserve_body(value: unknown): ReserveVideoUpload {
-  const fields = body_fields(value);
+type BodyFields = ReturnType<typeof body_fields>;
+function destination_field(fields: BodyFields): UploadDestination | null {
   const raw = fields.body.destination;
   let destination: UploadDestination | null = null;
   if (!('destination' in fields.body))
@@ -31,6 +33,11 @@ function reserve_body(value: unknown): ReserveVideoUpload {
     }
     fields.issues.push(...nested.issues);
   }
+  return destination;
+}
+function reserve_body(value: unknown): ReserveAttachmentUpload {
+  const fields = body_fields(value);
+  const destination = destination_field(fields);
   const filename = fields.text('filename');
   const number = numeric_value(fields.body.byte_count);
   const count_fields = new Fields({
@@ -51,16 +58,33 @@ function reserve_body(value: unknown): ReserveVideoUpload {
   fields.finish();
   return { destination: destination!, filename: filename!, byte_count: byte_count! };
 }
+/** A file that a conversation keeps, named so that a new message can carry it. */
+function copy_body(value: unknown) {
+  const fields = body_fields(value);
+  const destination = destination_field(fields);
+  const filename = fields.text('filename');
+  const conversation_id = fields.text('conversation_id');
+  const stored_file_id = fields.text('stored_file_id');
+  fields.extras(['destination', 'filename', 'conversation_id', 'stored_file_id']);
+  fields.finish();
+  return {
+    destination: destination!,
+    filename: filename!,
+    conversation_id: conversation_id!,
+    stored_file_id: stored_file_id!,
+  };
+}
 async function upload_answer<T>(operation: () => T | Promise<T>): Promise<T> {
   try {
     return await operation();
   } catch (error) {
-    if (error instanceof VideoUploadError) throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError)
+      throw new HttpError(error.status_code, error.message);
     throw error;
   }
 }
-export function createVideoUploadRoutes(
-  service: VideoUploadService,
+export function createAttachmentUploadRoutes(
+  service: AttachmentUploadService,
   runtime: ConversationHttpRuntime | null,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
@@ -90,6 +114,23 @@ export function createVideoUploadRoutes(
         const body = reserve_body(request.body);
         authorize(body.destination);
         return service.reserve(services.identity(request).principal, body);
+      }),
+    );
+    app.post('/copies', async (request) =>
+      upload_answer(async () => {
+        if (runtime === null) throw new HttpError(503, 'conversation system is unavailable');
+        const { conversation_id, stored_file_id, ...upload } = copy_body(request.body);
+        authorize(upload.destination);
+        let path: string;
+        try {
+          path = runtime.core.options.message_files.path_of(conversation_id, stored_file_id);
+          await stat(path);
+        } catch (error) {
+          if (error instanceof MessageFileMissing || (error instanceof Error && 'code' in error))
+            throw new HttpError(404, 'The stored file is missing.');
+          throw error;
+        }
+        return service.copy(services.identity(request).principal, upload, path);
       }),
     );
     app.get<{ Params: { upload_id: string } }>('/:upload_id', async (request) =>

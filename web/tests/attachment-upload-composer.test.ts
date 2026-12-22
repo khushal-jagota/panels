@@ -3,9 +3,9 @@ import { queuedMessageLabel } from "../src/lib/conversation/heldPrompts";
 import { recordedContent } from "../src/lib/conversation/sentMessages/parts";
 import { describe, expect, it, vi } from "vitest";
 import { beginComposerSend, restoreRefusedComposerSend, type ComposerDraft } from "../src/components/conversation/composer/draftTransaction";
-import { AttachmentTransfers, VideoTransfers, pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, attachmentTransfersFor, liveAttachmentDrafts, clearAttachmentDraft } from "../src/lib/conversation/videoUploads/uploads";
-import type { PendingVideo, UploadDestination, VideoUploadAdapter, VideoUploadStatus } from "../src/lib/conversation/videoUploads/contracts";
-import { SentMessageLedger, BYTE_LIMIT_NOTES, UPLOAD_RETRY_WAITS_MILLISECONDS } from "../src/lib/conversation/sentMessages/ledger.svelte";
+import { AttachmentTransfers, AttachmentTransfers, pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, attachmentTransfersFor, liveAttachmentDrafts, clearAttachmentDraft } from "../src/lib/conversation/attachmentUploads/uploads";
+import type { PendingAttachment, UploadDestination, AttachmentUploadAdapter, AttachmentUploadStatus } from "../src/lib/conversation/attachmentUploads/contracts";
+import { SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from "../src/lib/conversation/sentMessages/ledger.svelte";
 import { recallSentMessages, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import type { OwnerSendBody } from "../src/lib/conversation/wire";
@@ -13,22 +13,22 @@ import type { OwnerSendBody } from "../src/lib/conversation/wire";
 const destination: UploadDestination = {kind: "ticket", id: "t_video", expected_conversation_id: null};
 // A real File: a video gets a local address for its first frame, which needs a Blob.
 const file = Object.assign(new File(["x".repeat(100)], "recording.mp4", {type: "video/mp4"}), {privateBytes: "never persist these"});
-function video(): PendingVideo {
+function video(): PendingAttachment {
   return {id: 1, fileName: file.name, byteCount: 100, mediaType: file.type, destination: {...destination}, receivedBytes: 0, phase: "uploading", file};
 }
-function draft(attachment?: PendingVideo, text = "captured words"): ComposerDraft {
-  return {text, pendingImages: [], pendingFiles: [], pendingVideos: attachment ? [attachment] : [],
-    attachmentOrder: attachment ? [{kind: "video", id: attachment.id}] : [], runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
+function draft(attachment?: PendingAttachment, text = "captured words"): ComposerDraft {
+  return {text, pendingImages: [], pendingFiles: [], pendingUploads: attachment ? [attachment] : [],
+    attachmentOrder: attachment ? [{kind: "upload", id: attachment.id}] : [], runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
 }
 /** A composer send waiting in the ledger, as the conversation makes it. */
-function entry(attachment?: PendingVideo, messageId = "first", sentAt = 1): SentMessage {
+function entry(attachment?: PendingAttachment, messageId = "first", sentAt = 1): SentMessage {
   const attempt = beginComposerSend(draft(attachment), {backendKey: "codex", model: "first-model", reasoningEffort: "high"});
   return {messageId, restored: false, conversationId: null, content: attempt.content.filter(piece => piece.piece === "text"),
     senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: sentAt, composerAttempt: attempt,
     ...(attachment ? {uploads: [attachment]} : {}), fate: {kind: "waiting"},
     request: {conversation_id: null, sender_label: "owner", mode: "queue", sender_message_id: messageId, sent_at_unix_milliseconds: sentAt}};
 }
-function status(upload_id = "upload-1"): VideoUploadStatus {
+function status(upload_id = "upload-1"): AttachmentUploadStatus {
   return {upload_id, destination, filename: file.name, byte_count: file.size, received_bytes: file.size,
     state: "ready", media_type: file.type, expires_at: 123456, error: null};
 }
@@ -73,9 +73,9 @@ describe("video attachment send intent", () => {
 
   it("upload completion before Send never submits; after Send the ledger tries a dropped upload again by itself", async () => {
     tabStorage();
-    const transfer = deferred<VideoUploadStatus>();
+    const transfer = deferred<AttachmentUploadStatus>();
     let attempts = 0;
-    const adapter: VideoUploadAdapter = {
+    const adapter: AttachmentUploadAdapter = {
       reserve: vi.fn(async () => status(`upload-${++attempts}`)),
       transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return status("upload-2");}),
       status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
@@ -83,7 +83,7 @@ describe("video attachment send intent", () => {
     const ledger = new SentMessageLedger("retry", null, adapter);
     const sent: string[] = [];
     ledger.useTransport(async body => { sent.push(body.sender_message_id!); return {fate: "accepted", conversation_id: "c"} as never; });
-    const uploads = new VideoTransfers(adapter, () => ledger.touch());
+    const uploads = new AttachmentTransfers(adapter, () => ledger.touch());
     const attachment = uploads.create(file, 1, destination);
     const firstUpload = uploads.start(attachment);
     await Promise.resolve(); expect(attachment.phase).toBe("validating");
@@ -104,9 +104,9 @@ describe("video attachment send intent", () => {
 
   it("a page that closes stops its draft's transfer, not a sent message's", async () => {
     tabStorage();
-    const sentFile = deferred<VideoUploadStatus>();
+    const sentFile = deferred<AttachmentUploadStatus>();
     const signals = new Map<string, AbortSignal>();
-    const adapter: VideoUploadAdapter = {
+    const adapter: AttachmentUploadAdapter = {
       reserve: vi.fn(async (_destination, selected) => status(selected.name)),
       transfer: vi.fn(async (id, _file, signal) => { signals.set(id, signal); return id === "sent.mp4" ? sentFile.promise : new Promise<never>(() => undefined); }),
       status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
@@ -139,7 +139,7 @@ describe("video attachment send intent", () => {
     await ledger.pump(); expect(ids()).toEqual([]);
     const restoration = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 1, 1, 0);
     expect(restoration.restored).toBe(true); expect(restoration.draft.text).toBe("captured words");
-    expect(restoration.draft.pendingVideos?.[0]?.uploadId).toBe("ready-token");
+    expect(restoration.draft.pendingUploads?.[0]?.uploadId).toBe("ready-token");
   });
 
   it("a message that waits for the person steps aside, so later sends go", async () => {
@@ -177,17 +177,6 @@ describe("video attachment send intent", () => {
     } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 
-  it("a removed message releases its image reservation", async () => {
-    tabStorage();
-    const ledger = new SentMessageLedger("bytes", null);
-    const image = (messageId: string): SentMessage => ({...entry(undefined, messageId),
-      content: [{piece: "image", media_type: "image/png", data: "A".repeat(4 * 1024 * 1024)}], fate: {kind: "waiting", paused: "Kept"}});
-    expect(await ledger.add(image("big"))).toBeNull();
-    expect(await ledger.add(image("next"))).toBe(BYTE_LIMIT_NOTES.images);
-    await ledger.apply({kind: "remove", messageId: "big"});
-    expect(await ledger.add(image("next"))).toBeNull();
-  });
-
   it("reload retains its transcript time, text, and ready metadata, and the message goes on by itself", async () => {
     const store = tabStorage();
     const attachment = video(); attachment.phase = "ready"; attachment.uploadId = "saved-token";
@@ -197,7 +186,7 @@ describe("video attachment send intent", () => {
     const [recalled] = await recallSentMessages("owner");
     expect(recalled?.sentAtUnixMilliseconds).toBe(1772000000000);
     expect(recalled?.composerAttempt?.draftBeforeSend.text).toBe("captured words");
-    expect(recalled?.composerAttempt?.draftBeforeSend.pendingVideos?.[0]?.uploadId).toBe("saved-token");
+    expect(recalled?.composerAttempt?.draftBeforeSend.pendingUploads?.[0]?.uploadId).toBe("saved-token");
     expect(recalled?.fate).toEqual({kind: "waiting"});
     const {ledger, ids} = ledgerSending("owner");
     await ledger.load();
@@ -227,7 +216,7 @@ it("keeps a pending streamed file across composer remounts and clears its ready 
   const store = new Map<string, string>();
   vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key)}});
-  const transfer = deferred<VideoUploadStatus>();
+  const transfer = deferred<AttachmentUploadStatus>();
   const adapter = { reserve: vi.fn(async () => status("shared-file")), transfer: vi.fn(async () => transfer.promise), status: vi.fn(async () => status("shared-file")), cancel: vi.fn(async () => {}) };
   const firstOwner = attachmentTransfersFor("artifact-draft", adapter);
   const pending = firstOwner.create(file, 1, destination);
@@ -254,8 +243,8 @@ it("keeps a pending streamed file across composer remounts and clears its ready 
 // Upload progress reaches 100% before the PUT returns its terminal status. The component
 // observes validating then, but only the live transfer can decide its ready/failed outcome.
 it("does not race a live validating PUT with a status GET, and deduplicates resumed validation", async () => {
-  const uploading = deferred<VideoUploadStatus>();
-  const resumed = deferred<VideoUploadStatus>();
+  const uploading = deferred<AttachmentUploadStatus>();
+  const resumed = deferred<AttachmentUploadStatus>();
   const adapter = { reserve: vi.fn(async () => status("live-file")),
     transfer: vi.fn(async (_id: string, selected: File, _signal: AbortSignal, progress: (bytes: number) => void) => {progress(selected.size); return uploading.promise;}),
     status: vi.fn(async () => resumed.promise), cancel: vi.fn(async () => {}) };
@@ -281,10 +270,10 @@ it("does not race a live validating PUT with a status GET, and deduplicates resu
 // Existing reload cases serialize token metadata only. This case proves that the actual
 // local File and an explicitly refused reservation return to the upload owner together.
 it("restores File bytes after screen replacement and resumes only proven refused reservations", async () => {
-  const { prepareAttachmentUpdateHandoff, restoreAttachmentUpdateHandoff } = await import("../src/lib/conversation/videoUploads/updateHandoff");
-  const { recallDraftVideo, rememberDraftVideo } = await import("../src/lib/conversation/videoUploads/localSends");
+  const { prepareAttachmentUpdateHandoff, restoreAttachmentUpdateHandoff } = await import("../src/lib/conversation/attachmentUploads/updateHandoff");
+  const { recallDraftUploads, rememberDraftUploads } = await import("../src/lib/conversation/attachmentUploads/localSends");
   tabStorage();
-  const adapter: VideoUploadAdapter = {
+  const adapter: AttachmentUploadAdapter = {
     reserve: vi.fn(async () => status("restored-reservation")),
     transfer: vi.fn(async (_id, bytes) => {expect(await bytes.text()).toBe("preserved-file-bytes"); return status("restored-reservation");}),
     status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
@@ -293,11 +282,11 @@ it("restores File bytes after screen replacement and resumes only proven refused
   const attachment = original.create(new File(["preserved-file-bytes"], "update.txt"), 8123, destination);
   const reserved = original.create(new File(["preserved-file-bytes"], "reserved.txt"), 8124, destination);
   reserved.uploadId = "reserved-before-update";
-  rememberDraftVideo("update-test", [attachment, reserved]);
+  rememberDraftUploads("update-test", [attachment, reserved]);
   await prepareAttachmentUpdateHandoff();
   original.dispose();
   await restoreAttachmentUpdateHandoff([]);
-  const attachments = recallDraftVideo("update-test");
+  const attachments = recallDraftUploads("update-test");
   expect(await attachments[0]!.file!.text()).toBe("preserved-file-bytes");
   const owner = new AttachmentTransfers(adapter, () => undefined);
   owner.restore(attachments);
@@ -318,7 +307,7 @@ it("restores File bytes after screen replacement and resumes only proven refused
 // one whose bytes are gone steps out of the line, and the messages behind it go.
 it("starts a sent file again after a reload from its kept bytes, and lets a message whose bytes are gone step out", async () => {
   tabStorage();
-  const adapter: VideoUploadAdapter = {
+  const adapter: AttachmentUploadAdapter = {
     reserve: vi.fn(async () => status("after-reload")), transfer: vi.fn(async () => status("after-reload")),
     status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
   };

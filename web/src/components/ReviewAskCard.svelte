@@ -21,8 +21,8 @@
   import RequestRecapAction from "./RequestRecapAction.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
   import { releasePendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
-  import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
-  import { clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
+  import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
+  import { clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";

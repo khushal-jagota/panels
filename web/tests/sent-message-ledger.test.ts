@@ -11,7 +11,7 @@ import {
   type SentMessage, type SentMessageFate, type SentMessageInput
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
-import type { PendingAttachment, VideoUploadAdapter, VideoUploadStatus } from '../src/lib/conversation/videoUploads/contracts';
+import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
 import { tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
@@ -210,8 +210,8 @@ describe('the ledger', () => {
     return { id, fileName: `file-${id}.png`, byteCount: 4, mediaType: 'image/png', receivedBytes: 0, phase: 'uploading',
       destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' }, file: new File(['abcd'], `file-${id}.png`), ...extra };
   }
-  function uploadService(transfer: VideoUploadAdapter['transfer']): VideoUploadAdapter {
-    const ready = (upload_id: string): VideoUploadStatus => ({ upload_id, destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' },
+  function uploadService(transfer: AttachmentUploadAdapter['transfer']): AttachmentUploadAdapter {
+    const ready = (upload_id: string): AttachmentUploadStatus => ({ upload_id, destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' },
       filename: 'f', byte_count: 4, received_bytes: 4, state: 'ready', media_type: 'image/png', expires_at: 0, error: null });
     let next = 0;
     return { reserve: vi.fn(async () => ready(`u${++next}`)), transfer: vi.fn(transfer), status: vi.fn(async id => ready(id)), cancel: vi.fn(async () => undefined) };

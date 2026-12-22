@@ -2,86 +2,53 @@
  *
  * A refused message is in the record, words and attachments both: the server kept the
  * files it was sent before it refused the delivery. Sending it again is a new message
- * with the same content, so each kept file is read back from the conversation and goes
- * out with its own bytes, the one shape a sent piece carries.
- *
- * A file the composer could never have sent this way (a video, which travels by upload,
- * or anything over the per-message file size) is not read back: such a message is not
- * offered for sending again rather than being sent without it.
+ * with the same content. The server copies each kept file into a new upload, so any file
+ * that went once can go again, and no bytes pass through this browser.
  */
-import { conversationFileHref, type MessagePiece, type SentMessagePiece } from "./wire";
-import { clientFetch } from "../clientIdentity";
-import { ATTACHMENT_READ_LIMIT_MS } from "../requestLimit/config";
-import { MAX_CONVERSATION_MESSAGE_FILE_BYTES } from "./pendingFiles";
-import { MAX_CONVERSATION_MESSAGE_IMAGE_BYTES } from "./pendingImages";
+import type { MessagePiece } from "./wire";
+import type { AttachmentUploadAdapter, PendingAttachment, UploadDestination } from "./attachmentUploads/contracts";
+import { attachmentUploadAdapter } from "./attachmentUploads/adapter";
+import { copyStoredFile } from "./attachmentUploads/copies";
 
-/** Whether every piece of this recorded message can go out again as it went the first time. */
-function recordedPieceCanBeResent(piece: MessagePiece): boolean {
-  return piece.piece !== "file"
-    || (!/^(video|audio)\//.test(piece.media_type) && piece.byte_count <= MAX_CONVERSATION_MESSAGE_FILE_BYTES);
-}
-
-export function recordedContentCanBeResent(content: readonly MessagePiece[]): boolean {
-  return content.length > 0 && content.every(recordedPieceCanBeResent);
-}
-
-function bytesAsBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let at = 0; at < bytes.length; at += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + chunkSize));
-  }
-  return btoa(binary);
-}
-
-export const ATTACHMENT_NOT_READ_BACK = "An attachment could not be read back from the conversation, so nothing was sent.";
-
-/** The recorded message as pieces to send: its words as they were, and each kept file
- *  read back from the conversation that kept it. Throws, sending nothing, when any file
- *  cannot be read back whole. */
-export async function sentPiecesFromRecorded(
+/** The kept files of a recorded message as ready uploads. When one cannot be copied, the
+ *  copies already made are dropped and nothing is sent. */
+export async function uploadsFromRecorded(
   conversationId: string,
   content: readonly MessagePiece[],
-  read: (href: string, init?: RequestInit) => Promise<Response> = (href, init) => clientFetch(href, init, ATTACHMENT_READ_LIMIT_MS)
-): Promise<SentMessagePiece[]> {
-  if (!recordedContentCanBeResent(content)) throw new Error(ATTACHMENT_NOT_READ_BACK);
-  const pieces: SentMessagePiece[] = [];
-  for (const piece of content) {
-    if (piece.piece === "text") {
-      pieces.push({ piece: "text", text: piece.text });
-      continue;
+  destination: UploadDestination,
+  adapter: AttachmentUploadAdapter = attachmentUploadAdapter
+): Promise<PendingAttachment[]> {
+  const uploads: PendingAttachment[] = [];
+  try {
+    for (const piece of content) {
+      if (piece.piece !== "text") uploads.push(await copyStoredFile(conversationId, piece, destination, uploads.length + 1, adapter));
     }
-    const response = await read(conversationFileHref(conversationId, piece.stored_file_id), { credentials: "same-origin" });
-    if (!response.ok) throw new Error(ATTACHMENT_NOT_READ_BACK);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const limit = piece.piece === "image" ? MAX_CONVERSATION_MESSAGE_IMAGE_BYTES : MAX_CONVERSATION_MESSAGE_FILE_BYTES;
-    if (bytes.length === 0 || bytes.length > limit) throw new Error(ATTACHMENT_NOT_READ_BACK);
-    const data = bytesAsBase64(bytes);
-    if (piece.piece === "image") {
-      pieces.push({ piece: "image", data, media_type: piece.media_type, ...(piece.file_name ? { file_name: piece.file_name } : {}) });
-    } else {
-      pieces.push({ piece: "file", data, media_type: piece.media_type, file_name: piece.file_name });
-    }
+    return uploads;
+  } catch (error) {
+    dropUploads(uploads, adapter);
+    throw error;
   }
-  return pieces;
 }
 
-/** Restore everything still available. The failed row keeps any piece that needs reattachment. */
-export async function editablePiecesFromRecorded(
+/** Every kept file that can still be copied. Edit brings these back, and the box asks for the rest. */
+export async function editableUploadsFromRecorded(
   conversationId: string,
   content: readonly MessagePiece[],
-  read?: Parameters<typeof sentPiecesFromRecorded>[2]
-): Promise<{pieces: SentMessagePiece[]; needsReattachment: boolean}> {
-  const pieces: SentMessagePiece[] = [];
+  destination: UploadDestination,
+  adapter: AttachmentUploadAdapter = attachmentUploadAdapter
+): Promise<{ uploads: PendingAttachment[]; needsReattachment: boolean }> {
+  const uploads: PendingAttachment[] = [];
+  let needsReattachment = false;
   for (const piece of content) {
-    if (!recordedPieceCanBeResent(piece)) continue;
-    try {
-      pieces.push(...await sentPiecesFromRecorded(conversationId, [piece], read));
-    } catch {
-      // Edit can still recover the other pieces. A send requires every piece.
-    }
+    if (piece.piece === "text") continue;
+    try { uploads.push(await copyStoredFile(conversationId, piece, destination, uploads.length + 1, adapter)); }
+    catch { needsReattachment = true; }
   }
-  return {pieces, needsReattachment: pieces.length !== content.length};
+  return { uploads, needsReattachment };
+}
+
+export function dropUploads(uploads: readonly PendingAttachment[], adapter: AttachmentUploadAdapter = attachmentUploadAdapter): void {
+  for (const upload of uploads) if (upload.uploadId) void adapter.cancel(upload.uploadId).catch(() => undefined);
 }
 
 /** Given by the live conversation to the messages in it. `available` says whether this

@@ -1,7 +1,7 @@
 import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
 import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
 import { routes as messages } from '../message_delivery/routes.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import {
   attachment_test_core,
   prove_message_attachment_delivery,
@@ -411,7 +411,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     executor: registry,
     previews,
     conversationSystem: attachment_core,
-    uploads: new VideoUploadService(database, path),
+    uploads: new AttachmentUploadService(database, path),
     areas: [
       { prefix: '', routes: previews.routes },
       { prefix: '/api', routes: messages },

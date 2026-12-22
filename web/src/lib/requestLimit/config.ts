@@ -26,7 +26,7 @@ export const WORKER_CLEANUP_RECHECK_LIMIT_MS = 60_000;
 export const WORK_MOVE_LIMIT_MS = 120_000;
 /** Move everything moves one owner after another, and the server sets no limit for it. */
 export const WORK_MOVE_EVERYTHING_LIMIT_MS = 600_000;
-/** A kept picture or file of up to ten mebibytes, read back to send it again. */
-export const ATTACHMENT_READ_LIMIT_MS = 120_000;
+/** The server copies a kept file of up to 250 MiB, to send it again. */
+export const ATTACHMENT_COPY_LIMIT_MS = 120_000;
 /** How long a control that closes on save waits for its screen to show the saved value. */
 export const SCREEN_REFRESH_WAIT_MS = 2_000;

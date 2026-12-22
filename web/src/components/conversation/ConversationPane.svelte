@@ -1,6 +1,6 @@
 <script lang="ts">
   import { arrive, leave } from "../../lib/motion/presence";
-  import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
@@ -358,8 +358,8 @@
   export function editPendingSend(id: string): Promise<boolean> {
     return composerHandle?.editPendingSend(id) ?? Promise.resolve(false);
   }
-  export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
-    return composerHandle?.takeBackUnsentMessage(content) ?? false;
+  export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = []): boolean {
+    return composerHandle?.takeBackUnsentMessage(content, uploads) ?? false;
   }
   let composerErrorNote = $derived(activityUncertain && errorNote !== null && errorNote === readError ? null : errorNote);
 
