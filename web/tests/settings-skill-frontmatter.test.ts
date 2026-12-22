@@ -21,10 +21,11 @@ describe("splitSkillFrontmatter", () => {
     const skill = (markdown_body: string) => ({ name: "panels-manager", description: "Supervise.", markdown_body });
     const live = new SvelteMap([["skill", skill(stored)]]);
     const onSave = vi.fn().mockRejectedValue(new Error("This skill changed since you opened it."));
-    const page = mount(SettingsSkillSections, { target: document.body, props: {
+    const props = {
       get skill() { return live.get("skill")!; },
       rowIdPrefix: "agents:manager", descriptionAriaLabel: "Description", bodyAriaLabel: "Body", bodyPlaceholder: "", onSave
-    } });
+    };
+    const page = mount(SettingsSkillSections, { target: document.body, props });
     const button = (label: string) => [...document.querySelectorAll("button")].filter((item) => item.textContent === label).at(-1)!;
     flushSync();
     button("Edit").click();
@@ -37,8 +38,18 @@ describe("splitSkillFrontmatter", () => {
     button("Save").click();
     await expect.poll(() => document.body.textContent).toContain("changed since you opened it");
     expect(onSave).toHaveBeenCalledExactlyOnceWith("markdown_body", `${frontmatter}# Typed\n`, stored);
+    // Risk: Escape or another page drops the typed text, or the kept text saves over the newer skill.
+    document.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    flushSync();
     expect(document.querySelector("textarea")!.value).toBe("# Typed\n");
     await unmount(page);
+    const again = mount(SettingsSkillSections, { target: document.body, props });
+    flushSync();
+    expect(document.querySelector("textarea")!.value).toBe("# Typed\n");
+    button("Save").click();
+    await expect.poll(() => onSave.mock.calls.length).toBe(2);
+    expect(onSave).toHaveBeenLastCalledWith("markdown_body", `${frontmatter}# Typed\n`, stored);
+    await unmount(again);
   });
 
   it("leaves a body without frontmatter as it is, past its blank opening lines", () => {

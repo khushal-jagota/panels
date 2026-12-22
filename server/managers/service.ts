@@ -26,6 +26,7 @@ import {
   quarantine_manager_files,
   restore_quarantined_files,
   purge_quarantined_files,
+  remove_moving_home,
 } from '../files/lifecycle.ts';
 class LifecycleLock {
   private tail: Promise<void> = Promise.resolve();
@@ -179,8 +180,10 @@ export function delete_manager(
       );
     } finally {
       // The save decides, also when a later step fails.
-      if (saved) purge_quarantined_files(quarantined);
-      else restore_quarantined_files(quarantined);
+      if (saved) {
+        purge_quarantined_files(quarantined);
+        remove_moving_home(db_path, id);
+      } else restore_quarantined_files(quarantined);
     }
   });
 }

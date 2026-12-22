@@ -38,13 +38,26 @@ export function localServerAddress(): string {
   return process.env.PANELS_LOCAL_SERVER_ADDRESS ?? DEFAULT_LOCAL_SERVER_ADDRESS;
 }
 
+const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '[::1]'];
+
+/** Whether a stored address is this Mac's own loopback, where a home on this Mac listens. */
+export function isLoopbackAddress(address: string | null): boolean {
+  if (!address) return false;
+  try {
+    const url = new URL(address);
+    return url.protocol === 'http:' && LOOPBACK_HOSTS.includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** Normalize what a person typed to a scheme and host. A bare host means HTTPS, as a Tailscale address is. */
 function normalize(typed: string): string | null {
   const text = typed.trim();
   if (!text) return null;
   try {
     const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
-    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    const loopback = LOOPBACK_HOSTS.includes(url.hostname);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) return null;
     if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return null;
     return url.origin;
@@ -54,7 +67,7 @@ function normalize(typed: string): string | null {
 }
 
 /** Ask the address for `/api/meta`. A Panels server answers with its release in `app_sha`. */
-async function checkServer(address: string): Promise<ServerAddressResult> {
+export async function checkServer(address: string): Promise<ServerAddressResult> {
   try {
     const response = await net.fetch(`${address}/api/meta`, {
       // Chromium can keep a 410, so after Remove a stored answer refuses this Mac's new identity too.

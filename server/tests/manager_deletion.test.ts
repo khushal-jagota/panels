@@ -154,6 +154,11 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     ),
   );
 
+  // This Manager moved, and its home still waits here for the new machine.
+  const moving_home = join(dirname(f.database_path), 'moving-homes', garden);
+  mkdirSync(moving_home, { recursive: true });
+  writeFileSync(join(moving_home, 'a'.repeat(64)), 'KEY=fictional');
+
   // The agreement holds while its facts hold. A recap and a turn that ends are not its facts.
   const agreed = preview();
   expect(agreed).toMatchObject({ title: 'Garden', open: 5, done: 0 });
@@ -280,6 +285,7 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     pending_proposal: { body: 'Plan.' },
   });
   expect(ids(db, 'managers')).toEqual([orchard]);
+  expect(existsSync(moving_home)).toBe(false);
   expect(existsSync(folder)).toBe(false);
   expect(answers).toEqual({
     restore: 'manager not found',

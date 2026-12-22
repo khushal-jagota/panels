@@ -4,6 +4,7 @@
   import { createEmployeeConfigurationEditor } from "../../../lib/conversation/employeeConfigurationEditor.svelte";
   import { mutateJson } from "../../../lib/mutate";
   import { queries } from "../../../lib/queryCatalogue";
+  import { saveFailureText } from "../../../lib/settings/saveFailure";
   import { same } from "../../../lib/settings/workflowEdits";
   import type { EmployeeConfigurationSnapshot, WorkerManagementDetail, WorkerManagementSettings } from "../../../lib/types";
   import { errorMessage } from "../../../lib/ui";
@@ -46,7 +47,7 @@
   const face = $derived(editor.savedPicker.face ? editor.savedPicker
     : { ...editor.savedPicker, face: editor.savedPicker.backendName, modelFace: editor.savedPicker.backendName });
   $effect(() => {
-    if (editor.saveError) error = errorMessage(editor.saveError) === CHANGED ? CHANGED : "Could not save. Regular Staff did not change the model.";
+    if (editor.saveError) error = errorMessage(editor.saveError) === CHANGED ? CHANGED : saveFailureText(editor.saveError, "Could not save. Regular Staff did not change the model.");
     else error = editor.backendsError ? errorMessage(editor.backendsError) : null;
   });
 </script>

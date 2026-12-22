@@ -1168,6 +1168,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description:
           'Refuse to file unless the Ticket is at this Stage. Give the Stage or its field, for example needs_implementation or implementation.',
       }),
+      option('read_note', '--read-note <NUMBER>', integer(1), {
+        description:
+          'Say that you read the note of the last decision, by the number of its proposal. Needed only for a note that came during your turn.',
+      }),
       json_output(),
     ]),
     { audience: 'worker' },
@@ -1238,8 +1242,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description:
           'Parts to print. Separate them by spaces or commas. If a result has parts, RESULT.PART prints one of them, and RESULT.design.html prints the HTML that draws its card.',
       }),
-      option('send_back', '--send-back', boolean, {
-        description: 'Read the current send-back reason and its delivery status.',
+      option('decision', '--decision', boolean, {
+        description: 'Read the last decision, its full note, and whether the note arrived.',
       }),
       json_output(),
     ],
