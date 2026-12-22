@@ -104,6 +104,24 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(run.steps.map(\.detail), ["Signed in as ben@work.example.", ServerActionFailure.notConfirmed])
     }
 
+    // Risk: a lost answer starts a second install, or a sign-in starts on a machine that still has no agent.
+    @MainActor func testAMissingAgentIsInstalledOnceBeforeItsSignIn() async throws {
+        let machine = Installs(), home = SignInHome()
+        let missing = BackendCard(backendKey: "codex", installed: false, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [], canSignIn: true, canInstall: true)
+        let machines = ["new", "refuses"].map { BackendMachine(machineID: $0, name: $0, available: true, card: missing) }
+        XCTAssertEqual(BackendRowActions(machines, signsOut: true, chosen: "new").needSignIn, ["new"])
+        var requests = home.requests
+        requests.install = { try await machine.install($0, $1) }
+        let run = BackendSignInRun(backend: "codex", action: .signIn, machines: machines, requests: requests) { _ in }
+        await run.run()
+        let numbers = await machine.numbers
+        XCTAssertEqual(numbers.count, 3)
+        XCTAssertEqual(Set(numbers).count, 1)
+        XCTAssertEqual(home.log, ["start new"])
+        XCTAssertEqual(run.steps.map(\.detail), ["Signed in as ana@work.example.", "Not installed. The machine is away."])
+        XCTAssertEqual(run.steps.map(\.installFailed), [false, true])
+    }
+
     // Risk: the app loses the answer of an update that the machine put in its queue. Then Update shows again.
     @MainActor func testAnUpdateThatLostItsAnswerFollowsTheQueueOfTheNewCard() async throws {
         let queued = BackendUpdate(outcome: "queued", updateId: "u1", workers: 2, detail: "Waits for 2 Workers")
@@ -169,9 +187,9 @@ final class SettingsPagesTests: XCTestCase {
     private func signIn(_ machine: String, _ state: String) -> BackendSignIn {
         .init(sessionId: "s-" + machine, state: state, verificationUrl: nil, userCode: "ABCD", detail: nil, accountLabel: "ana@work.example")
     }
-    func run(_ action: BackendSignInAction, on ids: [String]) -> BackendSignInRun {
-        let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
-        let requests = BackendSignInRequests(
+    var requests: BackendSignInRequests {
+        BackendSignInRequests(
+            install: { _, _ in .init(outcome: "succeeded", detail: "Installed.") },
             start: { id in await MainActor.run { self.log.append("start " + id); self.running.insert(id); self.onStart(); return self.signIn(id, "pending") } },
             read: { id in await MainActor.run { self.running.contains(id) ? self.signIn(id, self.confirms ? "confirmed" : "pending") : nil } },
             cancel: { id, session in await MainActor.run { self.log.append("cancel \(id) \(session)"); return nil } },
@@ -179,8 +197,21 @@ final class SettingsPagesTests: XCTestCase {
             signOut: { id in try await MainActor.run { self.log.append("out " + id); if self.refusesSignOut.contains(id) { throw APIError(status: 409, message: "Busy.") } } },
             login: { _ in nil },
             pause: { _ in await Task.yield() })
+    }
+    func run(_ action: BackendSignInAction, on ids: [String]) -> BackendSignInRun {
+        let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
         return BackendSignInRun(backend: "codex", action: action, machines: ids.map { .init(machineID: $0, name: $0, available: true, card: card) },
                                 requests: requests) { self.log.append("reload " + $0) }
+    }
+}
+
+private actor Installs {
+    private(set) var numbers: [String] = []
+    func install(_ machine: String, _ number: String) throws -> BackendUpdate {
+        if machine == "refuses" { throw APIError(status: 503, message: "The machine is away.") }
+        numbers.append(number)
+        if numbers.count == 1 { throw URLError(.networkConnectionLost) }
+        return numbers.count == 2 ? .init(outcome: "queued", detail: "Installing") : .init(outcome: "succeeded", detail: "Installed.")
     }
 }
 
