@@ -105,7 +105,7 @@ struct AgentAskForm: View {
             if decision.state?.waiting == true {
                 if review {
                     HStack(spacing: 6) {
-                        Text(decision.permission == nil ? "Needs User answer" : "Needs User permission")
+                        Text(decision.permission == nil ? UserAttentionLabel.answer : UserAttentionLabel.permission)
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         Text("· From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
                     }.panelsScaledFont(size: 13, weight: .medium)

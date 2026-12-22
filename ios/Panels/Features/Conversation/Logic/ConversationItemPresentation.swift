@@ -196,7 +196,7 @@ enum ConversationItemPresentation {
         let questions = body.questions ?? []
         let preview = permission ? body.title : questions.isEmpty ? nil : questions.count == 1 ? questions[0].question : "\(questions.count) questions"
         let label: String
-        if waiting { label = permission ? "Needs User permission" : "Needs User answer" }
+        if waiting { label = permission ? UserAttentionLabel.permission : UserAttentionLabel.answer }
         else if open { label = permission ? "Permission request" : "Question" }
         else if permission {
             let answered = permissionAnswerLabel(body.answeredOptionLabel)

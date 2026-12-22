@@ -28,8 +28,8 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .approval: "Needs User review"
-        case .answer: "Needs User answer"
+        case .approval: UserAttentionLabel.review
+        case .answer: UserAttentionLabel.answer
         case .yours: "Paired"
         case .errored: "Errored"
         case .agent: "Staff owned"
