@@ -118,7 +118,7 @@ export async function build_linux_publication(
       readFile(join(sealed, RUNTIME_INVENTORY_PATH)),
     );
     const runtime_inventory_sha256 = createHash('sha256').update(native_bytes).digest('hex');
-    await phase('admission', () =>
+    const agents = await phase('admission', () =>
       prove_built_runtime(sealed, manifest, execution.child_processes),
     );
     await phase('revalidate', () => validate(sealed));
@@ -149,7 +149,7 @@ export async function build_linux_publication(
         package_count: inventory.packages.length,
         missing_own_licenses: inventory.missing_own_licenses,
       },
-      admission: { status: 'passed', seconds: phases.admission! },
+      admission: { status: 'passed', seconds: phases.admission!, agents },
       producer_node: process.version,
       phases_seconds: phases,
       unproven: [

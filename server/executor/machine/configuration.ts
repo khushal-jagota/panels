@@ -115,6 +115,8 @@ export const MACHINE_DOWNLOAD_RETRY_INITIAL_SECONDS = 5;
 export const MACHINE_DOWNLOAD_RETRY_MAX_SECONDS = 300;
 export const MAC_HANDOVER_CLOSE_RETRY_MAX_SECONDS = 60;
 export const MACHINE_RUNTIME_READY_TIMEOUT_SECONDS = 60;
+/** Inside the ready limit, so the update stops with this step's own reason. */
+export const KEEP_RELEASE_AGENTS_TIMEOUT_SECONDS = 45;
 export const MACHINE_UPDATE_TERMINATE_SECONDS = 10;
 export const LINUX_UPDATE_TERMINATE_SECONDS = STOP_SECONDS + 10;
 export const MAX_MAC_RUNTIME_ARCHIVE_BYTES = 2 * 1024 ** 3;

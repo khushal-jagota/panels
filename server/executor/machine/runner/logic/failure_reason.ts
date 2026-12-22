@@ -19,6 +19,7 @@ export function failure_reason(error: unknown): string {
     [/^Workspace registration failed/, 'Workspace registration failed'],
     [/^Ticket workspace changed/, 'Ticket workspace changed during start'],
     [/^Canonical skill bootstrap failed/, 'Skill setup failed'],
+    [/^This conversation needs an agent\./, 'Agent not installed on this machine'],
     [/^This machine cannot run the .+ backend\./, 'Unsupported backend on this machine'],
     [/Listener ownership/i, 'Cannot identify the listener'],
     [/no worktree/i, 'Ticket worktree not found'],

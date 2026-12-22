@@ -1,5 +1,5 @@
 import { local_action } from './contracts.ts';
-import { managed_root, managed_advisory } from './bundled.ts';
+import { is_release_copy, managed_root, managed_advisory } from './bundled.ts';
 import type { ProbeRecipe } from '../../drivers/core/status.ts';
 import type { AccountInstall } from '../../drivers/core/account_install.ts';
 import type { BackendProbeEnvironment, BackendUpdateAdvisory } from './contracts.ts';
@@ -56,7 +56,7 @@ export async function update_advisory(
   if (
     environment.install_bundled &&
     recipe.registry_package_name &&
-    (executable_path.includes('/agent_backends/node_modules/') || managed || read_only)
+    (is_release_copy(executable_path) || managed || read_only)
   )
     return managed_advisory(
       npm_source(installation?.registry_package ?? recipe.registry_package_name, account_install),

@@ -16,7 +16,7 @@ import { AntigravityModelCatalog } from '../../drivers/antigravity/runtime/catal
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
-import { create_machine_adapter_host, load_executor_drivers } from './adapters.ts';
+import { NO_AGENT, create_machine_adapter_host, load_executor_drivers } from './adapters.ts';
 import { BUILT_IN_DRIVERS } from '../../drivers/built_in.ts';
 
 const { claude_launches, antigravity_flavors } = vi.hoisted(() => ({
@@ -61,7 +61,7 @@ function mac_host(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'd
     one_shot_children: {} as OwnedOneShotChildren,
     worker_supervision: {} as WorkerSupervisionRuntime,
     environment: { HOME: home, ...environment },
-    executable_path: () => null,
+    executable_path: (name) => '/synthetic/bin/' + name,
     platform,
   });
 }
@@ -123,6 +123,18 @@ test('a backend this build has no driver for is refused, not launched as another
   expect(() => host.factory(start)).toThrow(BackendSpawnFailed);
   expect(() => host.native_skill_home('hermes')).toThrow(
     'This machine cannot run the hermes backend.',
+  );
+  const empty = create_machine_adapter_host({
+    drivers,
+    panels_server_url: 'http://127.0.0.1:9',
+    child_processes: {} as OwnedChildProcesses,
+    one_shot_children: {} as OwnedOneShotChildren,
+    worker_supervision: {} as WorkerSupervisionRuntime,
+    environment: { HOME: home },
+    executable_path: () => null,
+  });
+  expect(() => empty.factory({ backend_key: 'codex' } as ResolvedConversationStart)).toThrow(
+    new BackendSpawnFailed(NO_AGENT),
   );
 });
 

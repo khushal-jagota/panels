@@ -432,6 +432,8 @@ const RESEND_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> = 
   command_cannot_join_running_turn: WHILE_A_TURN_RUNS
 };
 
+const NO_AGENT = /^This conversation needs an agent\./;
+
 /** Whether a message refused for this reason offers Resend. */
 export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolean {
   return RESEND_NEXT_STEPS[reason] !== undefined;
@@ -447,6 +449,10 @@ export function promptOutcomeStatus(
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
     return { tone: "neutral", title: "Discarded without being delivered", detail: null };
+  }
+  // The machine's own sentence names the next step, and another model needs an agent too.
+  if (row.reason === "backend_did_not_start" && NO_AGENT.test(row.sentence)) {
+    return { tone: "error", title: messageNotDelivered(row.sentence), detail: null };
   }
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {

@@ -1,11 +1,12 @@
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { managed_root } from '../../conversation/snapshot/bundled.ts';
+import { RELEASE_COPY, managed_root } from '../../conversation/snapshot/bundled.ts';
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import {
   executable_override,
+  has_account_copy,
   selected_executable,
 } from '../../conversation/snapshot/environment.ts';
 import { BUILT_IN_DRIVERS } from '../../drivers/built_in.ts';
@@ -62,17 +63,24 @@ export interface MachineAdapterHost {
   factory(start: ResolvedConversationStart, launch?: LaunchLease): BackendChildFactory;
   native_skill_home(backend: string): AccountSkillHome;
 }
+/** The chat shows this. It says "agent" for the Boss, a Manager and a Worker alike. */
+export const NO_AGENT = 'This conversation needs an agent. Install one in Settings, Backends.';
 function cannot_run(backend: string): BackendSpawnFailed {
   return new BackendSpawnFailed(`This machine cannot run the ${backend} backend.`);
 }
 export function create_machine_adapter_host(options: MachineAdapterOptions): MachineAdapterHost {
   const environment: NodeJS.ProcessEnv = { ...(options.environment ?? process.env) };
-  // Last, so a Worker finds the `gh` that Regular Staff installed only if there is no other.
-  const own_gh = join(
-    managed_root(join(environment.HOME ?? homedir(), '.local'), 'gh'),
-    'current/bin',
+  // Last, so a Worker finds the `gh` that Regular Staff installed only if there is no other. The
+  // same for an agent kept from a release: Workers ran it by name from that release's folder.
+  const own_folders = [
+    'gh',
+    ...options.drivers
+      .map(({ manifest }) => manifest.executable.name)
+      .filter((name) => has_account_copy(name, environment, [RELEASE_COPY])),
+  ].map((name) =>
+    join(managed_root(join(environment.HOME ?? homedir(), '.local'), name), 'current/bin'),
   );
-  environment.PATH = environment.PATH ? `${environment.PATH}${delimiter}${own_gh}` : own_gh;
+  environment.PATH = [environment.PATH, ...own_folders].filter(Boolean).join(delimiter);
   const expand = (path: string) => expand_executor_path(path, environment);
   const macos = (options.platform ?? process.platform) === 'darwin';
   const drivers: MachineDriver[] = options.drivers.map((driver) => {
@@ -119,6 +127,7 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       const driver = driver_of(start.backend_key);
       const host = driver.host;
       const executable = host.executable;
+      if (executable === driver.manifest.executable.name) throw new BackendSpawnFailed(NO_AGENT);
       launch?.select(executable);
       return driver.executor.child_factory({
         ...host,

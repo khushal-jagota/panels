@@ -177,7 +177,6 @@ export async function build_native_mini_homes(base: string, execution: ReleaseEx
         requested_sha: sha,
         output_directory: output,
         production_node_modules: join(inputs, 'server/node_modules'),
-        agent_backends_root: join(inputs, 'agent_backends'),
         web_dist: join(inputs, 'web/dist'),
       },
       { public_cli_entrypoint: 'server/native_probe_cli.mjs' },

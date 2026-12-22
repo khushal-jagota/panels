@@ -22,12 +22,7 @@ export async function home_service_environment(
       if (executable) directories.push(dirname(resolve(executable)));
     }
   }
-  directories.push(
-    '/usr/local/bin',
-    '/usr/bin',
-    '/bin',
-    join(root, 'app/agent_backends/node_modules/.bin'),
-  );
+  directories.push('/usr/local/bin', '/usr/bin', '/bin');
   if (host.system === 'darwin') directories.push('/usr/sbin', '/sbin');
   const environment: Record<string, string> = {
     HOME: host.account_home,

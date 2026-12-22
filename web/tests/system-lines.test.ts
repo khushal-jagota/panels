@@ -102,6 +102,11 @@ describe("a message's system lines", () => {
     const line = html.slice(html.indexOf('class="c2-undelivered'));
     expect(line).toContain('role="alert"');
     expect(line).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start<\/span>/);
+    // A machine without an agent says what to do, and offers no other model.
+    const no_agent = draw({ ...base, kind: "prompt_refused", reason: "backend_did_not_start",
+      sentence: "This conversation needs an agent. Install one in Settings, Backends." });
+    expect(no_agent).toMatch(/ · <\/span>This conversation needs an agent\. Install one in Settings, Backends<\/span>/);
+    expect(no_agent).not.toContain("data-conversation-status-choose-model");
     // The backend's words are behind Copy error, not a Details disclosure.
     expect(html).not.toContain("data-conversation-status-details");
     expect(line).toContain('aria-haspopup="menu"');

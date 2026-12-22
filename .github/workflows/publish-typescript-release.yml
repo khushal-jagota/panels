@@ -306,14 +306,13 @@ jobs:
           printf '{}\n' > "$PLAN_CONFIG_PATH"
           git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$PUBLICATION_ROOT/inputs"
           NODE_ENV=production "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix server ci
-          NODE_ENV=production "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix agent_backends install
           "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix web ci
           "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix web run build
           scripts/dev npm --prefix server ci
           node server/environments/release/mac_home_main.ts \
             --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" --output "$PUBLICATION_ROOT/home-release" \
             --node-modules "$PUBLICATION_ROOT/inputs/server/node_modules" \
-            --agent-backends "$PUBLICATION_ROOT/inputs/agent_backends" --web-dist "$PUBLICATION_ROOT/inputs/web/dist" \
+            --web-dist "$PUBLICATION_ROOT/inputs/web/dist" \
             --public-cli-entrypoint server/cli/main.ts
           MAC_HOME
       - name: Upload the checked Darwin home archive

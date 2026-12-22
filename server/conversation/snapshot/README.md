@@ -48,6 +48,11 @@ without a person can call it. The owner check is in the home's route. `environme
 copy only when the override, PATH, the account's tool folders and the vendor's own place find
 nothing.
 
+`keep_release_copy.ts` makes a copy from the files of an older release, which still carried agents.
+The new machine runtime runs it before it takes over
+(`server/executor/machine/runtime/keep_previous_agents.ts`), with the environment that the previous
+runtime had. So it finds the copy that was in use. An error stops the update.
+
 The machine selects the updater from the current installation. An in-place update
 holds new starts on that installation and its aliases until the last Worker exits
 and the update finishes. Cancel releases held starts before the write.

@@ -71,15 +71,15 @@ test('app archives write both shared-inode paths as regular files with complete 
   try {
     const { file } = await release_fixture(root);
     const bytes = '#!/bin/sh\nprintf provider\n';
-    await file('agent_backends/claude', bytes, 0o755);
-    await link(join(root, 'agent_backends/claude'), join(root, 'agent_backends/claude-copy'));
+    await file('server/claude', bytes, 0o755);
+    await link(join(root, 'server/claude'), join(root, 'server/claude-copy'));
     const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
     manifest.artifact_digest = await digest_app_artifact(root);
     await file('manifest.json', JSON.stringify(manifest));
     await create_app_archive(root, archive);
     const bodies = new Map<string, Buffer[]>();
     const members = new ArchiveMembers('extraction', (entry, member) => {
-      if (member.path.startsWith('agent_backends/claude')) {
+      if (member.path.startsWith('server/claude')) {
         bodies.set(member.path, []);
         entry.on('data', (chunk: Buffer) => bodies.get(member.path)!.push(chunk));
       }
@@ -88,7 +88,7 @@ test('app archives write both shared-inode paths as regular files with complete 
     members.finish();
     expect(
       members.members
-        .filter((member) => member.path.startsWith('agent_backends/claude'))
+        .filter((member) => member.path.startsWith('server/claude'))
         .map(({ type }) => type),
     ).toEqual(['File', 'File']);
     expect([...bodies.values()].map((chunks) => Buffer.concat(chunks).toString())).toEqual([

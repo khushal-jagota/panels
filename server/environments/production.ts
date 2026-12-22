@@ -81,6 +81,9 @@ export const create_production_environment_operations: ProductionEnvironmentFact
     app_root: application_root,
     service_unit,
     async ensure_home_machine(root, unit, revision) {
+      const { keep_agents_of_previous_home } =
+        await import('../executor/machine/runtime/keep_previous_agents.ts');
+      await keep_agents_of_previous_home(root, environment);
       const { ensure_upgrade_machine } = await import('../installation/upgrade_machine.ts');
       const { production_home_dependencies } = await import('../installation/production.ts');
       await ensure_upgrade_machine(

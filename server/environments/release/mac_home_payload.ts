@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { MAC_STATIC_FILES } from '../../executor/machine/packaging/configuration.ts';
 import { is_record } from '../../core/records.ts';
+import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import type { ReleaseExecution } from './contracts.ts';
 import type { MacHomePayloadOptions } from './mac_home_contracts.ts';
 import { HOME_WEB_SOURCE_FILES } from './configuration.ts';
@@ -37,10 +38,14 @@ export async function compose_mac_home_payload(
     exported_source: exported,
     app,
     production_node_modules: modules,
-    agent_backends_root: providers,
     web_dist: web,
   } = options;
   await production_packages(exported, modules);
+  const unused = new Set(
+    BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []).map((path) =>
+      join(modules, relative('server/node_modules', path)),
+    ),
+  );
   const copy = async (from: string, to: string) => {
     assert_release_execution(execution);
     await mkdir(dirname(to), { recursive: true });
@@ -51,7 +56,8 @@ export async function compose_mac_home_payload(
       force: false,
       // better-sqlite3 13.1.1 selects darwin-arm64 in its default loader, and its unused x64
       // prebuild cannot enter this arm64-only Mach-O closure.
-      filter: (path) => path !== join(modules, 'better-sqlite3/prebuilds/darwin-x64.node'),
+      filter: (path) =>
+        path !== join(modules, 'better-sqlite3/prebuilds/darwin-x64.node') && !unused.has(path),
     });
   };
   await mkdir(app, { mode: 0o700 });
@@ -70,8 +76,6 @@ export async function compose_mac_home_payload(
     },
   });
   await copy(modules, join(app, 'server/node_modules'));
-  for (const name of ['package.json', 'node_modules'])
-    await copy(join(providers, name), join(app, 'agent_backends', name));
   await copy(web, join(app, 'web/dist'));
   await copy(join(exported, 'assets'), join(app, 'assets'));
   for (const name of HOME_WEB_SOURCE_FILES) await copy(join(exported, name), join(app, name));
