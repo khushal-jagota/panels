@@ -8,7 +8,7 @@
 import { expect, it } from "vitest";
 
 import { BackendSignInSheet, type SheetPorts, type SheetState } from "../src/lib/conversation/backendSignInSheet";
-import type { BackendSignIn } from "../src/lib/conversation/wire";
+import { ConversationWireError, type BackendSignIn } from "../src/lib/conversation/wire";
 
 function signIn(machineId: string, overrides: Partial<BackendSignIn> = {}): BackendSignIn {
   return {
@@ -178,4 +178,105 @@ it("leaving while a pasted code is on its way cancels the sign-in", async () => 
   sheet.leave();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(cancels).toEqual(["session-vps"]);
+});
+
+// Risk: a page that closes ends a sign-in that another device started and still shows. Close
+// ends it, as it always did.
+it("a start shows the sign-in already running, and only Close cancels it, not the page going away", async () => {
+  const theirs = signIn("vps", { session_id: "theirs" });
+  const { sheet, cancels, answerStart } = held(theirs);
+  answerStart({ sign_in: theirs });
+  await expect.poll(() => sheet.current().signIn.signIn?.session_id).toBe("theirs");
+  sheet.pageCloses();
+  expect(cancels).toEqual([]);
+  sheet.leave();
+  await expect.poll(() => cancels).toEqual(["theirs"]);
+});
+
+/** One machine whose answers a test changes as it goes. `runTimer` fires the next armed timer. */
+function flaky() {
+  const bench = {
+    server: null as BackendSignIn | null,
+    cancels: [] as string[],
+    timers: [] as Array<() => void>,
+    start: async (): Promise<{ sign_in: BackendSignIn }> => ({ sign_in: bench.server! }),
+    cancelProblem: null as Error | null,
+    open: () => {
+      const sheet = new BackendSignInSheet("claude", "Claude Code", "sign_in", [{ machineId: "flaky", name: "VPS 1" }], ports, () => {});
+      void sheet.run();
+      return sheet;
+    },
+    settle: () => new Promise(resolve => setTimeout(resolve, 0)),
+    runTimer: async () => { bench.timers.shift()!(); await bench.settle(); }
+  };
+  const ports: SheetPorts = {
+    machine: () => ({
+      start: () => bench.start(),
+      read: async () => ({ sign_in: bench.server }),
+      cancel: async (_key, id) => {
+        bench.cancels.push(id);
+        if (bench.cancelProblem) throw bench.cancelProblem;
+        return { sign_in: signIn("flaky", { state: "ended" }) };
+      },
+      submitReturnUrl: () => new Promise(() => {})
+    }),
+    signOut: async () => {},
+    reloadCards: async () => {},
+    setTimer: run => { bench.timers.push(run); return run; },
+    clearTimer: handle => { bench.timers = bench.timers.filter(run => run !== handle); }
+  };
+  return bench;
+}
+const lost = () => new ConversationWireError("The server could not be reached.", 0);
+
+// Risk: a cancel lost on a bad connection leaves the sign-in waiting for 15 minutes. A new try
+// must also never end the sign-in that a sheet opened since then shows.
+it("a lost cancel is sent again until it is answered, but not once a newer sheet shows that sign-in", async () => {
+  const bench = flaky();
+  bench.start = async () => ({ sign_in: bench.server = signIn("flaky", { session_id: "one" }) });
+  bench.cancelProblem = lost();
+  const closed = bench.open();
+  await bench.settle();
+  closed.leave();
+  await bench.settle();
+  await bench.runTimer();
+  expect(bench.cancels).toEqual(["one", "one"]);
+  bench.cancelProblem = new ConversationWireError("That sign-in is no longer in force.", 409);
+  await bench.runTimer();
+  expect(bench.cancels).toHaveLength(3);
+  expect(bench.timers).toEqual([]);
+
+  bench.cancelProblem = lost();
+  const closedAgain = bench.open();
+  await bench.settle();
+  closedAgain.leave();
+  await bench.settle();
+  const [tryAgain] = bench.timers.splice(0);
+  bench.open();
+  await bench.settle();
+  tryAgain!();
+  await bench.settle();
+  expect(bench.cancels).toHaveLength(4);
+});
+
+// Risk: the home stops waiting at 60 s while the agent still starts. The sheet says "failed",
+// and the sign-in then waits on the machine unseen. A refusal started nothing, so a sign-in that
+// appears after one belongs to another device.
+it("a start that got no answer cancels the sign-in that then appears, and a refused start cancels nothing", async () => {
+  for (const [problem, cancelled] of [
+    [new ConversationWireError("The selected machine did not answer.", 504), ["late"]],
+    [new ConversationWireError("Claude Code did not offer a sign-in link in time.", 503), []]
+  ] as const) {
+    const bench = flaky();
+    bench.server = signIn("flaky", { session_id: "earlier", state: "ended" });
+    bench.start = async () => { throw problem; };
+    const sheet = bench.open();
+    await bench.settle();
+    expect(sheet.current().steps[0]).toMatchObject({ status: "failed", detail: problem.message });
+    if (cancelled.length) await bench.runTimer();
+    expect(bench.cancels).toEqual([]);
+    bench.server = signIn("flaky", { session_id: "late" });
+    while (bench.timers.length) await bench.runTimer();
+    expect(bench.cancels).toEqual(cancelled);
+  }
 });

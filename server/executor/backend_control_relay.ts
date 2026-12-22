@@ -105,8 +105,9 @@ export class HomeBackendControlRelay implements MachineBackendControls {
             : BACKEND_CONTROL_LIMIT_SECONDS,
         { signal },
       );
+      // The machine can still run the request, so this differs from its own refusal (503).
       if (result?.backend_result == null)
-        throw new HttpError(503, 'The selected machine did not answer.');
+        throw new HttpError(504, 'The selected machine did not answer.');
       const error = result.backend_result.error;
       if (error && typeof error === 'object' && !Array.isArray(error))
         throw new HttpError(

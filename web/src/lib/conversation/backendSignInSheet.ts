@@ -17,6 +17,7 @@ import {
   signOutBackend,
   startBackendSignIn,
   submitBackendSignInReturnUrl,
+  ConversationWireError,
   type BackendSignIn,
   type ConversationBackendKey
 } from "./wire";
@@ -83,6 +84,23 @@ function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
   underWay.set(key, settled);
   void settled.then(() => { if (underWay.get(key) === settled) underWay.delete(key); });
   return turn;
+}
+
+/** How long to wait before each new try at a cancel that was lost, or at a read after a start
+ *  that failed here. Together they outlast the 60 s an agent has to show its sign-in link. */
+const TRY_AGAIN_MS = [2_000, 10_000, 20_000, 30_000];
+
+/** What is being tried again for a machine and agent. A start that answers ends it: the sheet
+ *  that asked for the start shows that sign-in, which an old try must not cancel. */
+const tryingAgain = new Map<string, object>();
+
+/** The sign-ins that this page is known to have started, by session id. */
+const startedHere = new Set<string>();
+
+/** Whether the server refused, so the machine did not take the request on. A home that got no
+ *  answer from the machine (504), or a request with no answer at all, says nothing about it. */
+function isRefusal(problem: unknown): boolean {
+  return problem instanceof ConversationWireError && problem.status !== 0 && problem.status !== 504;
 }
 
 export class BackendSignInSheet {
@@ -153,10 +171,54 @@ export class BackendSignInSheet {
     if (step && this.action === "switch") void this.reload(step.machineId);
   }
 
-  /** Cancels a sign-in after the sheet left, so nobody reads the answer. The server ends a
-   *  sign-in by itself in time if the cancel does not arrive. */
+  /** The page itself goes away: a reload, a closed tab or a closed window. There is no later
+   *  moment, so this sends the cancel at once and never again. It ends only a sign-in that this
+   *  page started: another device can still show one that this page joined. */
+  pageCloses(): void {
+    const step = this.state.current === null ? undefined : this.state.steps[this.state.current];
+    const signIn = this.state.signIn.signIn;
+    if (step && signIn !== null && signInIsPending(signIn) && startedHere.has(signIn.session_id))
+      void this.ports.machine(step.machineId).cancel(this.backendKey, signIn.session_id).catch(() => {});
+  }
+
+  /** Cancels a sign-in that no sheet shows, and tries again when the cancel is lost. The server
+   *  ends a sign-in by itself in time if no cancel arrives. Runs in turn. */
   private async cancelUnseen(machineId: string, sessionId: string): Promise<void> {
-    await this.ports.machine(machineId).cancel(this.backendKey, sessionId).catch(() => {});
+    const cancel = () => this.ports.machine(machineId).cancel(this.backendKey, sessionId).then(
+      () => true,
+      // A sign-in that is no longer in force needs no cancel. An unavailable machine does.
+      problem => problem instanceof ConversationWireError && problem.status >= 400 && problem.status < 500
+    );
+    if (!await cancel()) this.tryAgain(machineId, cancel);
+  }
+
+  /** Runs `attempt` after each wait, in turn, until it answers true or a later start answers. */
+  private tryAgain(machineId: string, attempt: () => Promise<boolean>): void {
+    const key = this.turnKey(machineId);
+    const mine = {};
+    tryingAgain.set(key, mine);
+    const stop = () => { if (tryingAgain.get(key) === mine) tryingAgain.delete(key); };
+    const wait = (index: number): void => {
+      if (index === TRY_AGAIN_MS.length) return stop();
+      this.ports.setTimer(() => void inTurn(key, async () => {
+        if (tryingAgain.get(key) !== mine) return;
+        if (await attempt()) stop();
+        else wait(index + 1);
+      }), TRY_AGAIN_MS[index]!);
+    };
+    wait(0);
+  }
+
+  /** A start that failed here can still run on the machine, which names the sign-in only once
+   *  the agent shows its link. So this reads until one shows that was not there before. */
+  private cancelWhenFound(machineId: string, before: BackendSignIn | null): void {
+    this.tryAgain(machineId, async () => {
+      const answer = await this.ports.machine(machineId).read(this.backendKey).catch(() => null);
+      const found = answer?.sign_in ?? null;
+      if (found === null || found.session_id === before?.session_id) return false;
+      if (signInIsPending(found)) await this.cancelUnseen(machineId, found.session_id);
+      return true;
+    });
   }
 
   private turnKey(machineId: string): string {
@@ -174,10 +236,18 @@ export class BackendSignInSheet {
     const machine = this.ports.machine(machineId);
     const before = await machine.read(this.backendKey).catch(() => null);
     if (this.left) throw new Error("The sheet left before the sign-in started.");
-    const answer = await machine.start(this.backendKey);
+    let answer: { sign_in: BackendSignIn };
+    try {
+      answer = await machine.start(this.backendKey);
+    } catch (problem) {
+      if (before !== null && !isRefusal(problem)) this.cancelWhenFound(machineId, before.sign_in);
+      throw problem;
+    }
     const { session_id: sessionId } = answer.sign_in;
-    if (this.left && signInIsPending(answer.sign_in) && before !== null && before.sign_in?.session_id !== sessionId)
-      await this.cancelUnseen(machineId, sessionId);
+    const isNew = before !== null && before.sign_in?.session_id !== sessionId;
+    if (isNew) startedHere.add(sessionId);
+    if (!this.left) tryingAgain.delete(this.turnKey(machineId));
+    else if (isNew && signInIsPending(answer.sign_in)) await this.cancelUnseen(machineId, sessionId);
     return answer;
   }
 
@@ -215,8 +285,6 @@ export class BackendSignInSheet {
       const session = new BackendSignInSession({
         ...this.ports.machine(machineId),
         start: () => inTurn(this.turnKey(machineId), () => this.startOn(machineId)),
-        // The sheet re-reads the machine's cards itself once the step settles.
-        reloadCards: async () => {},
         setTimer: (run, ms) => this.ports.setTimer(run, ms),
         clearTimer: handle => this.ports.clearTimer(handle)
       }, next => {
