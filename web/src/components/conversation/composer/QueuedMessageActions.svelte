@@ -161,7 +161,7 @@
             title="Put this into the turn that is already running"
             disabled={busy || !running}
             onclick={() => { if (showSteer && running) void act(() => onPromote?.("steer")); }}
-          >Steer now</button>
+          >Steer</button>
         {/if}
       {/if}
       {#if onEdit}

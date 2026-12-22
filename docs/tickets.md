@@ -6,7 +6,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 
 ## What a Ticket is made of
 
-- **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow.
+- **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow. Both can include review questions.
 - **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the intake: the original ask, its boundaries, and advice that should stay readable beside the later stages.
 - **A Reviewer for each unfinished stage.** None accepts the proposal automatically. The User or the direct supervisor can review it.
 - **An assignment** to Chief or one ordinary Manager. This is who the work sits under.
@@ -37,13 +37,15 @@ Worker files a proposal for the current stage
 
 A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Regular Staff never repeats a proposal commit after an uncertain result.
 
-The creator can submit the initial Brief. After creation, only the Ticket’s own Worker files proposals. The owner, Chief and current Manager can decide them. The proposal resolver is the only writer that makes stage text canonical and moves a stage. Each approval moves one stage.
+After creation, only the Ticket’s Worker files proposals. The User, The Boss and the current Manager can decide them. Only the proposal resolver records approved text and advances stages.
 
 Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. No further review clears all later reviews. On the final stage, acceptance completes the Ticket. Consequences follows the same rule when present.
 
 Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and request its review. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to The Boss. The Worker names the User or the new Ticket’s supervisor as Reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the Reviewer decides the Brief, even a direct message cannot start the new Worker.
 
 Other creators can leave the Brief blank for the Worker to draft. They can set all Reviewers at creation. At least one stage must require review. The default requests review at every stage. A creation ceiling sets earlier stages to None and applies the same Reviewer from the chosen stage onward.
+
+A Manager or The Boss gets the stage’s review questions with the proposal notice, even after a transfer. They require no answers. User Review omits them.
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 

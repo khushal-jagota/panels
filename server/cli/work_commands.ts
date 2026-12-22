@@ -1,4 +1,6 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+import { worker_stage } from '../worker_types/guidance.ts';
+import { questions_for_review } from '../tickets/logic/review_questions.ts';
 import { model_name } from '../conversation/logic/model_name.ts';
 import { capped_failure_text } from '../conversation/logic/backend_events.ts';
 import type { WorkingAgents } from '../navigation/views/contracts.ts';
@@ -202,11 +204,13 @@ function emit_record(
   parts: RecordParts,
   names: readonly string[],
   human_header: Body = header,
+  review_questions: readonly string[] = [],
 ): CommandResult {
   let projection: Body;
   const requested = record_parts(inv, names);
   try {
     projection = project_record(header, parts, requested);
+    if (review_questions.length) projection.review_questions = review_questions;
   } catch (error) {
     const no_route = (requested ?? []).includes('rejection')
       ? 'Revision feedback arrives in the Worker prompt. No panels command reads it.'
@@ -295,6 +299,7 @@ async function ticket_parts(
   inv: Invocation,
   data: Body,
   names: readonly string[],
+  worker_view: boolean,
 ): Promise<RecordParts> {
   const parts: RecordParts = new Map();
   for (const field of data.workflow.fields)
@@ -306,7 +311,15 @@ async function ticket_parts(
           : undefined,
       }),
     );
-  parts.set('workflow', part(data.workflow ?? null));
+  const workflow = data.workflow;
+  parts.set(
+    'workflow',
+    part(
+      worker_view && workflow.stages
+        ? { ...workflow, stages: workflow.stages.map(worker_stage) }
+        : workflow,
+    ),
+  );
   parts.set('proposal', part(data.pending_proposal ?? null));
   parts.set('recap', part(data.recap ?? ''));
   for (const field of new Set(record_parts(inv, names) ?? [])) {
@@ -348,7 +361,20 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
       ['send_back'],
       human,
     );
-  return emit_record(inv, header, await ticket_parts(inv, data, positional), positional, human);
+  const reader = caller(inv);
+  const holder = data.ceiling_holder;
+  const reviewing =
+    data.pending_proposal &&
+    ((reader?.kind === 'chief' && holder?.kind === 'chief') ||
+      (reader?.kind === 'manager' && holder?.kind === 'manager' && reader.id === holder.id));
+  return emit_record(
+    inv,
+    header,
+    await ticket_parts(inv, data, positional, !named || reader?.kind === 'ticket'),
+    positional,
+    human,
+    reviewing ? questions_for_review(data.workflow, data.stage) : [],
+  );
 }
 /** skill edit and worker-type skill: a description, a body, or both. */
 async function skill_patch(inv: Invocation): Promise<Body> {
@@ -508,11 +534,13 @@ async function list_tickets(inv: Invocation): Promise<CommandResult> {
 }
 async function list_managers(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
-  if (v.settled && v.all) fail_validation(inv, 'use only one of --settled or --all');
+  if ([v.settled, v.all, v.archived].filter(Boolean).length > 1)
+    fail_validation(inv, 'use only one of --settled, --all, or --archived');
   const data = await send(inv, 'GET', '/api/managers', {
     params: drop_none({
       detail: 'summary',
-      settled: v.all ? null : !!v.settled,
+      settled: v.all || v.archived ? null : !!v.settled,
+      archived: v.archived ? true : null,
       search: v.search,
       project: v.project,
       project_id: v.project_id,
@@ -524,7 +552,7 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
     inv,
     Array.isArray(data.managers) &&
       data.managers.every((row: Body) => has(row, 'ticket_needs')) &&
-      (v.settled || v.all || has(data.page, 'not_shown')),
+      (v.settled || v.all || v.archived || has(data.page, 'not_shown')),
   );
   if (v.as_json) return emit(data, true, '');
   const managers: Body[] = data.managers;
@@ -534,7 +562,8 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
     const table = columns(
       managers.map((row) => [
         scalar(row.id),
-        scalar(row.title) + (row.settled ? ' | settled' : ''),
+        scalar(row.title) +
+          (row.archived_at != null ? ' | archived' : row.settled ? ' | settled' : ''),
         need_counts_display(row.ticket_needs),
       ]),
     );
@@ -543,6 +572,8 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
     output.push(numeric_value(page.match_count) ? 'No results at this offset.' : 'No matches.');
   const settled = numeric_value(page.not_shown?.settled) ?? 0;
   if (settled) output.push(`Not shown: ${settled} settled. Add --settled or --all.`);
+  const archived = numeric_value(page.not_shown?.archived) ?? 0;
+  if (archived) output.push(`Not shown: ${archived} archived. Add --archived.`);
   if (!page.complete) output.push(...paging_lines(page));
   return raw(output.join('\n') + '\n');
 }
@@ -574,6 +605,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
   for (const key of ['id', 'title', 'project_id', 'project'])
     if (key in data) header[key] = data[key];
   header.settled = data.settled;
+  if (data.archived_at != null) header.archived_at = data.archived_at;
   for (const key of ['page_revision', 'page_character_count'])
     if (key in data) header[key] = data[key];
   if (data.manager != null)
@@ -1314,8 +1346,40 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return manager_show(inv);
     case 'manager delete':
       if (!v.yes) fail_validation(inv, 'permanent deletion requires --yes');
-      data = await send(inv, 'DELETE', `/api/managers/${v.manager_id}`);
-      return emit(data, as_json, `${scalar(v.manager_id)} permanently deleted`);
+      if (v.tickets_to != null && v.delete_tickets)
+        fail_validation(inv, 'use only one of --tickets-to or --delete-tickets');
+      data = await send(inv, 'DELETE', `/api/managers/${v.manager_id}`, {
+        params: drop_none({
+          tickets_to: v.tickets_to,
+          delete_tickets: v.delete_tickets ? true : null,
+        }),
+      });
+      return emit(
+        data,
+        as_json,
+        `${scalar(v.manager_id)} permanently deleted` +
+          (data.moved_ticket_ids?.length
+            ? `. ${plural(data.moved_ticket_ids.length, 'Ticket', 'Tickets')} moved to ${scalar(v.tickets_to ?? 'chief')}`
+            : '') +
+          (data.deleted_ticket_ids?.length
+            ? `. ${plural(data.deleted_ticket_ids.length, 'Ticket', 'Tickets')} deleted`
+            : ''),
+      );
+    case 'manager archive':
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, {
+        json_body: drop_none({ tickets_to: v.tickets_to }),
+      });
+      return emit(
+        data,
+        as_json,
+        `${scalar(v.manager_id)} archived` +
+          (data.moved_ticket_ids.length
+            ? `. ${plural(data.moved_ticket_ids.length, 'open Ticket', 'open Tickets')} moved to ${scalar(v.tickets_to)}`
+            : ''),
+      );
+    case 'manager restore':
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/restore`);
+      return emit(data, as_json, `${scalar(v.manager_id)} active`);
     case 'manager set': {
       const value = await read_text(inv, {
         inline: 'value',

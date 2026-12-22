@@ -132,7 +132,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       return kept;
     }
     let active = this.tasks.get(backend_key);
-    if (active && refresh && !active.refresh) {
+    if (active && refresh && (!active.refresh || options.after_change)) {
       try {
         await observe_executor_wait(active.promise, signal);
       } catch (error) {

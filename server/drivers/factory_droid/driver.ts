@@ -26,9 +26,10 @@ export const factory_droid_driver: AgentDriver<null> = {
         'Install Factory Droid and put `droid` on PATH or set PLAN_DROID_EXECUTABLE.',
       identity_arguments: null,
       login_command: 'droid',
-      registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      registry_package_name: 'droid',
+      homebrew_packages: ['droid'],
+      native_path_marker: '/.local/bin/droid',
+      native_update_command: ['droid', 'update'],
       manual_only_detail: 'Update Factory Droid on the machine that runs it.',
     },
     // droid signs in from its terminal app, then goes on to its main screen.

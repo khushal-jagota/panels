@@ -9,7 +9,7 @@
  * or anything over the per-message file size) is not read back: such a message is not
  * offered for sending again rather than being sent without it.
  */
-import { conversationFileHref, type MessagePiece, type SentMessagePiece } from "./wire";
+import { conversationFileHref, type MessagePiece, type PromptDeliveryMode, type SentMessagePiece } from "./wire";
 import { clientFetch } from "../clientIdentity";
 import { ATTACHMENT_READ_LIMIT_MS } from "../requestLimit/config";
 import { MAX_CONVERSATION_MESSAGE_FILE_BYTES } from "./pendingFiles";
@@ -93,6 +93,6 @@ export type ResendRecordedMessage = {
    *  refused bubble folds away once that prompt is recorded. */
   edit?(conversationId: string, content: readonly MessagePiece[]): Promise<boolean>;
   editLocal?(id: string): Promise<boolean>;
-  resend(conversationId: string, content: readonly MessagePiece[], refusedSequence?: number): Promise<boolean>;
+  resend(conversationId: string, content: readonly MessagePiece[], mode: PromptDeliveryMode, refusedSequence?: number): Promise<boolean>;
 };
 export const RESEND_RECORDED_MESSAGE = Symbol("conversation-resend-recorded-message");

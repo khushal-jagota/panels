@@ -265,6 +265,8 @@ export function derive(
         title: t.title,
         project_id: t.project_id,
         settled: Boolean(t.settled),
+        // Only an archived Manager carries the field, so every other stored record keeps its hash.
+        ...(t.archived_at == null ? {} : { archived_at: t.archived_at }),
         sidebar_position: t.sidebar_position,
       };
       if (version >= 3)
