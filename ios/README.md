@@ -412,7 +412,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -443,8 +443,9 @@ and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
-machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
-Move machine. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
+machine and Copy link. Managers also offer Settle or Reopen, Archive and Delete, and a settled
+Manager has no Move machine. An archived Manager offers Restore, Copy link and Delete. Archive and Delete push their
+question inside the same sheet. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
 
 A long press on a Ticket row, a Manager card, The Boss card or a Settled row opens the iOS
 context menu with the actions that a right-click has on the web. Copy is first. Delete ticket is
@@ -503,12 +504,14 @@ Settings is one list. The Regular Staff server row at its top shows what the hom
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
 Below are three groups: Appearance and Notifications, then Staff, Worker types and
-Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
+Archived and Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 
 An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
 Machine failures have one retry action that uses each machine’s own target.
+Archived lists the archived Managers, the last archived first. A name opens the page to read. Each
+row has Restore, and its menu has Delete.
 Update actions run once and never enter the message outbox.
 
 Schedules reads `/api/schedules`: each Manager's saved schedules, with the next run and the
@@ -1214,6 +1217,15 @@ Back returns to the source, and the viewer retains
 the source conversation or Review controls. Global Settings uses the Chief conversation.
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
+
+An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
+composer. A message that waited offline is refused, and its words stay in the composer for a new Send after Restore.
+
+`ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
+(`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the
+Tickets changed, the sheet shows the server's reason and the new numbers. After an answer that did not arrive,
+the app only reads the Manager. If it is still there, the sheet shows “Deletion status unknown” with Check again,
+and never that the delete failed. Only a new press sends a second delete.
 
 Ordinary Ticket and Manager files still use the native reader.
 Checklist item deadlines can be edited in place. Markdown keeps its links.

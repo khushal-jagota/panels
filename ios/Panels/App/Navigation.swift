@@ -105,6 +105,7 @@ struct RouteDestination: View {
         case .workerType(let type): WorkerTypeDetailView(workerType: type)
         case .skill(let name): SettingsSkillView(name: name)
         case .schedules: SchedulesView()
+        case .archived: ArchivedManagersView()
         case .machines: MachinesView()
         case .backends: BackendsView()
         }
