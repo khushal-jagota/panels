@@ -31,20 +31,23 @@ export function createRoutes(
       );
       return { epoch, resources };
     });
-    app.get<{ Querystring: { key?: string } }>('/resource-body', async (request, reply) => {
-      const query = scalarQueries(request.query);
-      if (!requiredQuery(query.key, 'key', reply)) return;
-      const key = checkedKey(query.key);
-      return services.database.read((sql) => {
-        const snapshot =
-          services.allowsResourceKey?.(key) === false
-            ? null
-            : capture(providers, sql, request, key);
-        if (snapshot === null)
-          throw new PlannerError('not_found', 'unregistered resource', { key });
-        return { epoch, key, revision: snapshot.revision, body: snapshot.read() };
-      });
-    });
+    app.get<{ Querystring: { key?: string; held?: string } }>(
+      '/resource-body',
+      async (request, reply) => {
+        const query = scalarQueries(request.query);
+        if (!requiredQuery(query.key, 'key', reply)) return;
+        const key = checkedKey(query.key);
+        return services.database.read((sql) => {
+          const snapshot =
+            services.allowsResourceKey?.(key) === false
+              ? null
+              : capture(providers, sql, request, key);
+          if (snapshot === null)
+            throw new PlannerError('not_found', 'unregistered resource', { key });
+          return { epoch, key, revision: snapshot.revision, body: snapshot.read(query.held) };
+        });
+      },
+    );
   };
 }
 export const routes = createRoutes(providers);

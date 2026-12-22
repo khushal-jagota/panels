@@ -17,10 +17,18 @@ export const MAX_UNPACKED_BYTES = 8 * 1024 ** 3;
 /** GitHub keeps the repository ID through a rename. */
 export const REPOSITORY_API = 'https://api.github.com/repositories/1308911820';
 
+/**
+ * Release files have fixed addresses here, which need no API. The publisher,
+ * server/environments/release/installation_files.ts, keeps the file that starts an install.
+ */
+const RELEASE_FILES = `https://github.com/${REPOSITORY}/releases/download`;
+export const NEWEST_RELEASE_FILE = `${RELEASE_FILES}/installation-files/newest.json`;
+
 /** What the setup needs to download and check one home release. */
 export interface MacHomeRelease {
   assetId: number;
-  /** The size of `mac-home.zip`, as GitHub lists it. */
+  address: string;
+  /** The size of `mac-home.zip`, as the release states it. */
   size: number | null;
   archiveSha256: string;
   revision: string;
@@ -47,11 +55,17 @@ function assets(release: Json): Json[] {
   return Array.isArray(release.assets) ? release.assets.filter(isObject) : [];
 }
 
-/** Check a release and its publication.json. Null when the release has no package for this Mac. */
-function trustedMacHomeRelease(release: Json, publication: unknown): MacHomeRelease | null {
+/**
+ * Check a release and its publication.json. Null when the release has no package for this Mac.
+ * An install from a fixed address has no release record. The address holds the tag and the file
+ * name, so GitHub can give only that file of that release.
+ */
+function trustedMacHomeRelease(listed: Json | null, publication: unknown): MacHomeRelease | null {
   const original = isObject(publication) ? publication : {};
   const source = isObject(original.source_run) ? original.source_run : {};
   const { source_sha: sha, run_id: runId, run_attempt: attempt } = source;
+  const tag = `server-${String(sha)}-${String(runId)}-${String(attempt)}`;
+  const release = listed ?? { tag_name: tag };
   if (
     source.repository !== REPOSITORY
     || source.event !== 'push'
@@ -61,8 +75,7 @@ function trustedMacHomeRelease(release: Json, publication: unknown): MacHomeRele
     || !text(sha, SHA)
     || !text(runId, COUNT)
     || !text(attempt, COUNT)
-    || release.tag_name !== `server-${sha}-${runId}-${attempt}`
-    || release.target_commitish !== sha
+    || (listed !== null && (listed.tag_name !== tag || listed.target_commitish !== sha))
     || original.publication_run_id !== Number(runId)
     || original.expires_at !== null
     || !isObject(original.manifest)
@@ -76,7 +89,7 @@ function trustedMacHomeRelease(release: Json, publication: unknown): MacHomeRele
       !isObject(entry)
       || entry.artifact_source !== 'github-release'
       || !Number.isSafeInteger(entry.artifact_id)
-      || !assets(release).some((asset) => asset.id === entry.artifact_id && asset.name === name)
+      || listed !== null && !assets(listed).some((asset) => asset.id === entry.artifact_id && asset.name === name)
       || !text(entry.archive_sha256, DIGEST)
     )
       refuse(release, `its publication names another file as ${name}`);
@@ -95,13 +108,32 @@ function trustedMacHomeRelease(release: Json, publication: unknown): MacHomeRele
     || manifest.app_sha !== sha
   )
     refuse(release, 'its server package is for another system or version');
-  const asset = assets(release).find((item) => item.id === selected.artifact_id)!;
+  const size = listed === null
+    ? selected.artifact_size
+    : assets(listed).find((item) => item.id === selected.artifact_id)!.size;
   return {
     assetId: selected.artifact_id as number,
-    size: typeof asset.size === 'number' ? asset.size : null,
+    address: listed === null
+      ? `${RELEASE_FILES}/${tag}/mac-home.zip`
+      : `${REPOSITORY_API}/releases/assets/${String(selected.artifact_id)}`,
+    size: typeof size === 'number' ? size : null,
     archiveSha256: selected.archive_sha256 as string,
     revision: sha,
   };
+}
+
+/**
+ * The release that the file at the fixed address names. Null when only the list can tell: GitHub
+ * gave no file, or the release has no package for this Mac. A file that fails a check throws, and
+ * never leads to the list.
+ */
+export function macHomeReleaseAtFixedAddress(file: string | null): MacHomeRelease | null {
+  if (file === null) return null;
+  let publication: unknown;
+  try { publication = JSON.parse(file); } catch { publication = null; }
+  if (!isObject(publication))
+    throw new Error('The file for first installs failed its trust check: it is not readable.');
+  return trustedMacHomeRelease(null, publication);
 }
 
 /** Published server releases, newest first. GitHub's own list order is not that order. */
