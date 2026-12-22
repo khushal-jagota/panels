@@ -1,7 +1,6 @@
-/** Rail actions share a physical scroller, but each action owns its page intent. */
+/** Each paged rail list owns its page intent. */
 export interface ScrollWindowRestoration {
   surface: HTMLElement;
-  priority: "parent" | "card";
   /** Check the rendered page and retire an intent whose anchor disappeared. */
   eligible(): boolean;
   restore(): void;
@@ -17,8 +16,8 @@ export interface ScrollWindowCoordinator {
   captureBeforePublication(): void;
   /** Temporarily exclude native layout anchoring while explicit intents own this surface. */
   holdNativeAnchoring(surface: HTMLElement): () => void;
-  /** Restore at most one owner per scroller. Return only eligible deferred work. */
-  flush(): boolean;
+  /** Restore each list whose page has arrived. */
+  flush(): void;
   dispose(): void;
 }
 
@@ -60,26 +59,10 @@ export function createScrollWindowCoordinator(): ScrollWindowCoordinator {
       };
     },
     flush() {
-      if (disposed) return false;
-      const ready = new Map<HTMLElement, ScrollWindowRestoration[]>();
-      for (const entry of entries) {
-        if (!entry.eligible()) continue;
-        const owners = ready.get(entry.surface) ?? [];
-        owners.push(entry);
-        ready.set(entry.surface, owners);
-      }
-      let deferred = false;
-      for (const owners of ready.values()) {
-        const winner = owners.find(entry => entry.priority === "parent") ?? owners[0];
-        winner.restore();
-        // The losing intent remains owned by its action. The controller starts
-        // another explicit publication phase after this beat, even without data.
-        deferred ||= owners.some(entry => entry !== winner && entry.eligible());
-      }
-      // Publication itself can clamp any registered surface, even without a winner.
-      // Reset every baseline without changing a deferred intent's held offset.
+      if (disposed) return;
+      for (const entry of entries) if (entry.eligible()) entry.restore();
+      // Publication itself can clamp any registered surface, even one that restores nothing.
       for (const entry of entries) entry.synchronize();
-      return deferred;
     },
     dispose() {
       disposed = true;

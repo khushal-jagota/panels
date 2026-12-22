@@ -64,6 +64,17 @@ export function workspaceAttentionGroups(cards: readonly WorkItemTicketFacts[]):
   });
 }
 
+/** The first rows of the list, card by card. The cards that follow show their headers. */
+export function firstRailRows(rail: WorkspaceRail, count: number): WorkspaceRail {
+  let left = count;
+  const cut = (groups: WorkspaceTicketGroup[]) => groups.flatMap((group) => {
+    const cards = group.cards.slice(0, left);
+    left -= cards.length;
+    return cards.length ? [{...group, cards}] : [];
+  });
+  return {...rail, chiefGroups: cut(rail.chiefGroups), items: rail.items.map((item) => ({...item, groups: cut(item.groups)}))};
+}
+
 /** Keep survivors in their presented order, then append arrivals and re-entries. */
 export function stabilizeRailGroups(next: WorkspaceTicketGroup[], previous: WorkspaceTicketGroup[]): WorkspaceTicketGroup[] {
   return next.map((group) => {

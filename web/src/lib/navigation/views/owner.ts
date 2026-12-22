@@ -41,7 +41,7 @@ export function windowIdentity(window:ViewWindowRequest):string {
 export function defaultViewRequest(locale='en-US'):ViewRequest {
   return {projection_version:VIEW_PROJECTION_VERSION,scope_generation:0,locale,selected:null,selected_conversation_id:null,windows:[
     viewWindow('rail_parents',null,{limit:60}),
-    viewWindow('rail_tickets',{kind:'chief',id:'chief'}),
+    viewWindow('active_tickets',null,{limit:0}),
     viewWindow('unread',null,{limit:20}),
   ]};
 }
@@ -66,6 +66,8 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   /** Scope changes sent on the active stream and not yet answered, oldest first. */
   let sentScopes:{scope:ViewRequest;resolve:()=>void;reject:(error:Error)=>void}[]=[];
   let reconnect:ReturnType<typeof setTimeout>|undefined;
+  /** The first read of a new stream, until it answers. */
+  let starting:Promise<void>|undefined;
   let demandScheduled=false;
   let scopeOperation:{scope:number;promise:Promise<void>}|undefined;
   let priorityWindow:string|undefined;
@@ -159,13 +161,21 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const generation=lose('snapshot');
     activeRequest=request;
     const signal=controller.signal;
-    await new Promise<void>((resolve,reject)=>{
+    const read=new Promise<void>((resolve,reject)=>{
       const abort=()=>{signal.removeEventListener('abort',abort);reject(new Error('Obsolete navigation read'));};
       signal.addEventListener('abort',abort,{once:true});
       connect(generation,()=>{signal.removeEventListener('abort',abort);resolve();},error=>{signal.removeEventListener('abort',abort);reject(error);});
     });
+    starting=read;
+    try{await read;}finally{if(starting===read)starting=undefined;}
   }
   function replaceScopeRaw():Promise<void> {
+    // The first answer holds the whole sidebar. A page that asks for its rows meanwhile waits for
+    // it: a second start would drop that answer and send the list again.
+    if(starting) {
+      const scope=request;
+      return starting.then(()=>{if(disposed||request!==scope)throw new Error('Obsolete navigation scope');return replaceScopeRaw();});
+    }
     if(!state.effective?.runtimeCurrent || state.connection!=='subscribed')return startStreamRaw();
     cancelPending();clearTimeout(reconnect);
     // The active stream takes the new scope in place, and the server sends only the rows this page lacks.
@@ -263,16 +273,13 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
       for(const window of entry.windows)windows.set(windowIdentity(window),{...window});
     }
     base.windows=[...windows.values()];
-    // Parent windows decide which sidebar cards get Ticket windows. Keep both
-    // independent of the selected page, so a rescope keeps the same rail rows.
+    // The sidebar's Tickets come whole and take no share. Its Managers go first,
+    // independent of the selected page, so a rescope keeps the same cards.
     const parents=base.windows.filter(window=>window.section==='rail_parents'||window.section==='settled');
-    const sidebar=base.windows.filter(window=>window.section==='rail_tickets');
     const page=base.windows.filter(window=>window.section==='children'||window.section==='unread');
     const priority=(a:ViewWindowRequest,b:ViewWindowRequest)=>
       Number(windowIdentity(b)===priorityWindow)-Number(windowIdentity(a)===priorityWindow);
-    const remaining=VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET);
-    const sidebarRows=allocateRows(sidebar,Math.ceil(remaining/2));
-    allocateRows(page.sort(priority),remaining-sidebarRows);
+    allocateRows(page.sort(priority),VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET));
     if(priorityWindow)base.windows.sort(priority);
     // Demand is metadata only. Pages never accumulate when a surface replaces its window.
     if(JSON.stringify({...base,scope_generation:0})===JSON.stringify({...request,scope_generation:0}))return;

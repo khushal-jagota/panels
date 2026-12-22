@@ -23,17 +23,24 @@ function snapshot(root: HTMLElement | null): Map<string, Part> {
   canvas.width = canvas.height = 1;
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
   const backgrounds = new Map<HTMLElement, string>();
+  // Rows share a few colours. A canvas read is slow, so each pair of colours is mixed once.
+  const mixed = new Map<string, string>();
   function background(node: HTMLElement | null): string {
     if (!node) return "rgb(255, 255, 255)";
     const cached = backgrounds.get(node);
     if (cached) return cached;
     const behind = background(node.parentElement);
-    context.fillStyle = behind;
-    context.fillRect(0, 0, 1, 1);
-    context.fillStyle = getComputedStyle(node).backgroundColor;
-    context.fillRect(0, 0, 1, 1);
-    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-    const color = `rgb(${r}, ${g}, ${b})`;
+    const own = getComputedStyle(node).backgroundColor;
+    const pair = `${behind} ${own}`;
+    let color = mixed.get(pair);
+    if (color === undefined) {
+      context.fillStyle = behind;
+      context.fillRect(0, 0, 1, 1);
+      context.fillStyle = own;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+      mixed.set(pair, (color = `rgb(${r}, ${g}, ${b})`));
+    }
     backgrounds.set(node, color);
     return color;
   }
@@ -46,10 +53,19 @@ function snapshot(root: HTMLElement | null): Map<string, Part> {
   }));
 }
 
+/** Everything a presentation draws that can move or recolour a part: the cards, and each row's
+ *  place, words and mark. */
+function drawnParts({ rail, settledOpen }: WorkspaceRailPresentation): string {
+  const rows = (groups: WorkspaceRail["chiefGroups"]) => groups.map((group) => [group.key, group.cards.map((card) =>
+    [card.id, card.title, card.group, card.conversation_signal?.working, card.conversation_signal?.message_for_owner])]);
+  return JSON.stringify([rows(rail.chiefGroups), rail.items.map((item) => [item.id, item.title, rows(item.groups)]),
+    settledOpen && rail.settledItems.map((item) => [item.id, item.title])]);
+}
+
 /** Defer structure during motion or hover; conversation facts stay live during hover. */
 export function createRailMotionController(root: () => HTMLElement | null,
   read: () => WorkspaceRailPresentation, apply: (presentation: WorkspaceRailPresentation) => void,
-  flushPageRestoration: () => boolean = () => false,
+  flushPageRestoration: () => void = () => {},
   capturePageRestoration: () => void = () => {}) {
   let pending: WorkspaceRailPresentation | null = null;
   let frozen = false;
@@ -98,8 +114,19 @@ export function createRailMotionController(root: () => HTMLElement | null,
   async function drain(): Promise<void> {
     if (busy || holding() || disposed || !pending) return;
     busy = true;
-    markBusy();
     let next = {...pending, rail: stabilizeWorkspaceRail(pending.rail, read().rail)}; pending = null;
+    // A page change brings the same list again. Nothing moves then, so nothing is measured.
+    if (drawnParts(next) === drawnParts(read())) {
+      capturePageRestoration();
+      present(next);
+      await tick();
+      if (disposed) return;
+      flushPageRestoration();
+      busy = false;
+      void drain();
+      return;
+    }
+    markBusy();
     const beforeExit = measure();
     const remaining = new Set<string>(["card:chief", "settled-section", ...next.rail.items.map((item) => `card:${item.id}`)]);
     for (const groups of [next.rail.chiefGroups, ...next.rail.items.map((item) => item.groups)])
@@ -134,14 +161,19 @@ export function createRailMotionController(root: () => HTMLElement | null,
     present(next);
     await tick();
     if (disposed) return;
-    const deferredPageRestoration = flushPageRestoration();
+    flushPageRestoration();
     const last = measure();
     // A part that left is gone from the page: end its move, so nothing keeps it or its card's mark.
     for (const part of first.values()) if (!part.node.isConnected) release(part.node);
+    // The list holds every active Ticket, and most rows are out of sight. Those take their new
+    // place at once: a movement for each of them would hold up the page for nothing.
+    const frame = root()?.getBoundingClientRect();
+    const inSight = ({ rect }: Part) => !frame || (rect.top + rect.height > frame.top && rect.top < frame.top + frame.height);
     const isRow = (key: string) => key.startsWith("row:") || key.startsWith("settled:");
     for (const [key, part] of last) {
       if (key === "settled-section") continue;
       const old = first.get(key);
+      if (!inSight(part) && !(old && inSight(old)) && !isMoving(part.node)) continue;
       if (!old) {
         void moveRailPart(part.node, { opacity: 1, y: 0 }, "move", { from: { opacity: 0, y: -4 }, delay: isRow(key) ? MAKE_ROOM_MS : 0 });
         continue;
@@ -175,7 +207,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
         if (mark) blend(mark, [colors(old.mark), colors(part.mark)], "move");
       }
     }
-    if (deferredPageRestoration && !disposed) pending ??= read();
     busy = false;
     markBusy();
     void drain();

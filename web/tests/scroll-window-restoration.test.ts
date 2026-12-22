@@ -3,49 +3,17 @@ import {createScrollWindowCoordinator,type ScrollWindowRestoration} from '../src
 import {navigationScrollWindow,type ScrollWindowOptions} from '../src/lib/navigation/views/scrollWindow';
 import {viewWindow} from '../src/lib/navigation/views/owner';
 import type {ViewWindow} from '../src/lib/navigation/contracts';
-import {createRailMotionController,type WorkspaceRailPresentation} from '../src/lib/workspaceRailMotion';
-import {buildWorkspaceRail} from '../src/lib/workspaceRail';
 
 afterEach(()=>vi.unstubAllGlobals());
 
 describe('one restoration phase per physical scroller',()=>{
-  it('gives priority only to eligible parents and explicitly defers the losing card',()=>{
-    const coordinator=createScrollWindowCoordinator(),surface={} as HTMLElement,calls:string[]=[];
-    const entry=(name:string,priority:'parent'|'card',ready:boolean):ScrollWindowRestoration & {ready:boolean}=>({
-      surface,priority,ready,dispose(){calls.push('dispose '+name)},eligible(){return this.ready},
-      restore(){calls.push('restore '+name);this.ready=false},synchronize(){calls.push('sync '+name)},
-    });
-    const card=entry('card','card',true),parent=entry('parent','parent',false);
-    coordinator.register(card);coordinator.register(parent);
-    expect(coordinator.flush()).toBe(false);
-    expect(calls.filter(v=>v.startsWith('restore'))).toEqual(['restore card']);
-    expect(calls.filter(v=>v.startsWith('sync'))).toEqual(['sync card','sync parent']);
-    card.ready=true;parent.ready=true;calls.length=0;
-    expect(coordinator.flush()).toBe(true);
-    expect(calls.filter(v=>v.startsWith('restore'))).toEqual(['restore parent']);
-    expect(card.ready).toBe(true);expect(coordinator.flush()).toBe(false);
-    expect(calls.filter(v=>v.startsWith('restore'))).toEqual(['restore parent','restore card']);
-    coordinator.dispose();
-  });
-  it('automatically starts the losing card phase even when both pages share one publication',async()=>{
-    const coordinator=createScrollWindowCoordinator(),surface={} as HTMLElement,calls:string[]=[];
-    for(const priority of ['card','parent'] as const){let ready=true;coordinator.register({surface,priority,
-      eligible:()=>ready,restore(){calls.push(priority);ready=false},synchronize(){},dispose(){ready=false}})}
-    let state:WorkspaceRailPresentation={rail:buildWorkspaceRail([]),settledOpen:false,scrollPublication:{publicationId:7,windows:[]}};
-    const applied:number[]=[];
-    const motion=createRailMotionController(()=>null,()=>state,next=>{state=next;applied.push(next.scrollPublication!.publicationId!)},()=>coordinator.flush());
-    try {
-      motion.update(state);for(let i=0;i<30;i++)await Promise.resolve();
-      expect(calls).toEqual(['parent','card']);expect(applied).toEqual([7,7]);
-    } finally {motion.dispose();coordinator.dispose()}
-  });
   it('retires disappearing registrations and disposal, while independent surfaces proceed',()=>{
     const coordinator=createScrollWindowCoordinator(),restore=vi.fn(),dispose=vi.fn();
-    const entry=():ScrollWindowRestoration=>({surface:{} as HTMLElement,priority:'card',dispose,eligible:()=>true,restore,synchronize:()=>{}});
+    const entry=():ScrollWindowRestoration=>({surface:{} as HTMLElement,dispose,eligible:()=>true,restore,synchronize:()=>{}});
     const remove=coordinator.register(entry());remove();
     coordinator.register(entry());coordinator.register(entry());coordinator.flush();expect(restore).toHaveBeenCalledTimes(2);
     coordinator.dispose();const count=dispose.mock.calls.length;
-    coordinator.register(entry());expect(coordinator.flush()).toBe(false);
+    coordinator.register(entry());coordinator.flush();
     expect(restore).toHaveBeenCalledTimes(2);expect(dispose).toHaveBeenCalledTimes(count);
   });
 });
@@ -73,12 +41,12 @@ function actionFixture(coordinated=true) {
   vi.stubGlobal('getComputedStyle',(node:unknown)=>({overflowY:node===surface?'auto':'visible'}));
   const coordinator=createScrollWindowCoordinator(),move=vi.fn();
   const page=(cursor:string|null=null,direction:'after'|'before'='after',ids=['a','b']):ViewWindow=>({
-    window_id:'stable-window',request:viewWindow('rail_tickets',{kind:'manager',id:'owner'},{anchor:cursor,direction}),
+    window_id:'stable-window',request:viewWindow('rail_parents',null,{anchor:cursor,direction}),
     members:ids.map(id=>({kind:'ticket' as const,id})),total:3,previous:'prev',next:'next',forward_overlap:'next',backward_overlap:'prev',
   });
   const options=(publicationId=1,window=page(),members=window.members.map(key=>key.id)):ScrollWindowOptions=>({
     window,selector:'row',key:node=>(node as unknown as {id:string}).id,move,
-    pageRestoration:coordinated?{coordinator,priority:'card',publicationId,members}:undefined,
+    pageRestoration:coordinated?{coordinator,publicationId,members}:undefined,
   });
   const action=navigationScrollWindow(root as unknown as HTMLElement,options());
   const press=(key='End')=>{const e=new Event('keydown',{cancelable:true});Object.defineProperty(e,'key',{value:key});root.dispatchEvent(e);return e};
@@ -135,23 +103,6 @@ describe('pending page retains admitted user movement',()=>{
       f.action.update(f.options(3,f.page('next','after',['a','c'])));
       f.coordinator.flush();expect(f.surface.scrollTop).toBe(120);
     } finally {f.dispose()}
-  });
-  it('preserves a deferred card offset across a parent write and later user travel',()=>{
-    const f=actionFixture();let parent:ReturnType<typeof navigationScrollWindow>|undefined;
-    try {
-      const parentRoot=f.newRoot();
-      parent=navigationScrollWindow(parentRoot as unknown as HTMLElement,{...f.options(),pageRestoration:{...f.options().pageRestoration!,priority:'parent'}});
-      f.press();const event=new Event('keydown',{cancelable:true});Object.defineProperty(event,'key',{value:'End'});parentRoot.dispatchEvent(event);
-      f.coordinator.captureBeforePublication();f.surface.scrollHeight=1000;
-      f.rows([{id:'a',top:110},{id:'c',top:140}]);
-      const next=f.options(2,f.page('next','after',['a','c']));
-      f.action.update(next);parent.update({...next,pageRestoration:{...next.pageRestoration!,priority:'parent'}});
-      expect(f.coordinator.flush()).toBe(true);expect(f.surface.scrollTop).toBe(100);
-      f.surface.scrollTop=115;f.surface.dispatchEvent(new Event('scroll'));
-      f.coordinator.captureBeforePublication();
-      f.rows([{id:'a',top:210},{id:'c',top:240}]);
-      expect(f.coordinator.flush()).toBe(false);expect(f.surface.scrollTop).toBe(215);
-    } finally {parent?.destroy();f.dispose()}
   });
   it('shares native anchoring ownership and restores its exact inline policy on retirement and disposal',()=>{
     const f=actionFixture();try {
@@ -240,7 +191,7 @@ describe('explicit intent waits for the actual rendered page',()=>{
       expect(surface.writes).toEqual([]);
       action.update(options(2,page('next','after',['a','c']),['a','b']));coordinator.flush();
       expect(surface.writes).toEqual([]);
-      action.update(options(2,page('next','after',['a','c'])));expect(coordinator.flush()).toBe(false);
+      action.update(options(2,page('next','after',['a','c'])));coordinator.flush();
       expect(surface.writes).toEqual([30]);coordinator.flush();f.frame();expect(surface.writes).toEqual([30]);
     } finally {f.dispose()}
   });

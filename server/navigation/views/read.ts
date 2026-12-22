@@ -20,16 +20,16 @@ import type {
 } from '../../../web/src/lib/navigation/contracts.ts';
 import { coverage } from '../data/registry.ts';
 import { SCHEMA_VERSION } from '../contracts.ts';
-import { compact, digest, ORDERING_GENERATION } from '../logic/json.ts';
+import { compact, digest, ORDERING_GENERATION, rowText } from '../logic/json.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { windowKey } from '../logic/view.ts';
 import { VIEW_CONFIG } from './configuration.ts';
-import type { Key, WindowPosition, WorkingTask, WorkingAgents } from './contracts.ts';
-import { project, ticket_presentation } from './logic.ts';
+import type { Fact, Key, WindowPosition, WorkingTask, WorkingAgents } from './contracts.ts';
+import { project, sectionKey, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 import { orderedRows } from './ordered.ts';
 import type { OrderedRows } from './ordered.ts';
-import { parentManagerSettled, record } from './review.ts';
+import { record } from './review.ts';
 const identity = (key: Key): string => compact(key);
 function sortPairs(left: Key, right: Key): number {
   return binaryCompare(left[0], right[0]) || binaryCompare(left[1], right[1]);
@@ -97,6 +97,76 @@ function decode(binding: string, value: string): WindowPosition {
     throw new Error('invalid navigation anchor');
   }
 }
+/**
+ * Every Ticket that a sidebar card shows, in one query with its conversation. The projection keeps
+ * the membership per card: not Done, backlogged or Blocked, and not under a settled Manager.
+ */
+function activeTickets(sql: ReadSql, locale: string) {
+  const [first, last] = ['["rail_tickets",', '["rail_tickets"-'];
+  return sql.all<{
+    id: string;
+    ticket: string;
+    conversation_id: string | null;
+    conversation: string | null;
+  }>(
+    `SELECT m.id, t.value AS ticket, c.id AS conversation_id, c.value AS conversation
+    FROM navigation_view_memberships m
+    JOIN navigation_view_index i ON i.kind='ticket' AND i.id=m.id
+    JOIN navigation_records t ON t.kind='ticket' AND t.id=m.id
+    LEFT JOIN navigation_records c ON c.kind='conversation' AND c.id=i.conversation_id
+    WHERE m.section_key>=? AND m.section_key<? AND m.section_key LIKE '%,"all","all"]'
+      AND m.profile='current' AND m.locale=? ORDER BY m.id`,
+    [first, last, locale],
+  );
+}
+/**
+ * A Ticket goes out with what the server decides about it, from the conversation record that the
+ * same read sends beside it.
+ */
+function ticketRow(id: string, raw: Fact, conversation: Fact | null, settled: boolean): ViewRecord {
+  const row = project({ kind: 'ticket', id, value: raw } as NavigationRecord);
+  const presentation = ticket_presentation(raw, conversation?.attention?.current ?? null, settled);
+  Object.assign(row.value, presentation, {
+    stage_display: {
+      label: currentStageLabel(presentation, raw.is_backlogged),
+      mark: currentStageMark(
+        stageMarkerStatus(presentation.group, raw.ticket_status),
+        !!raw.gating_field &&
+          raw.proposal_field === raw.gating_field &&
+          presentation.group !== 'blocked',
+      ),
+    },
+  });
+  return row;
+}
+/** The records that a page needs to show this one. */
+function dependencies([kind]: Key, raw: Fact, full: boolean): Key[] {
+  if (kind === 'address')
+    return [
+      [raw.owner_kind, raw.owner_id],
+      ['conversation', raw.conversation_id],
+    ];
+  if (!['ticket', 'manager', 'chief'].includes(kind)) return [];
+  const needed: Key[] = [];
+  if (raw.conversation_id) needed.push(['conversation', raw.conversation_id]);
+  if (raw.project_id && (kind !== 'manager' || full)) needed.push(['project', raw.project_id]);
+  if (kind === 'ticket')
+    needed.push(raw.manager_kind === 'chief' ? ['chief', 'chief'] : ['manager', raw.manager_id]);
+  return needed;
+}
+interface ActiveRow {
+  ticket: string;
+  conversation: string | null;
+  settled: boolean;
+  raw: Fact;
+  row: ViewRecord;
+  conversationRow: ViewRecord | null;
+}
+/**
+ * The active Tickets of the last read, by Ticket. Most writes change one Ticket, so the next read
+ * makes only that row again. An entry counts only while its stored texts are the same.
+ */
+let lastActiveRows = new Map<string, ActiveRow>();
 interface PendingWindow {
   window: ViewWindowRequest;
   key: string;
@@ -111,7 +181,21 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   const sourceCoverage = continuity(sql);
   const records = new Map<string, ViewRecord>();
   const keys = new Map<string, Key>();
+  // The whole active Ticket list is outside the budgets below, which bound the pages.
+  const unbudgeted = new Set<string>();
   let used = 0;
+  // Tickets share parents, Projects and conversations. One read parses each record once.
+  const facts = new Map<string, Fact | null>();
+  function fact(key: Key): Fact | null {
+    const encoded = identity(key);
+    let value = facts.get(encoded);
+    if (value === undefined) facts.set(encoded, (value = record(sql, key)));
+    return value;
+  }
+  const parentSettled = (ticket: Fact): boolean =>
+    ticket.manager_kind === 'manager' &&
+    !!ticket.manager_id &&
+    Boolean(fact(['manager', ticket.manager_id])?.settled);
   const recordBytes =
     VIEW_CONFIG.maximum_bytes - Math.min(128 * 1024, Math.floor(VIEW_CONFIG.maximum_bytes / 4));
   function closure(key: Key, settledOnly: boolean): Map<string, ViewRecord> {
@@ -126,49 +210,20 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
         (item[0] !== 'manager' || !full || 'recap_reference' in existing.value)
       )
         continue;
-      const raw = record(sql, item);
+      const raw = fact(item);
       if (raw === null) throw new NavigationUnavailable('navigation view dependency is absent');
-      const row = project({ kind: item[0], id: item[1], value: raw } as NavigationRecord, !full);
-      // A Ticket goes out with what the server decides about it, from the conversation record
-      // this same read sends beside it.
-      if (item[0] === 'ticket') {
-        const presentation = ticket_presentation(
-          raw,
-          raw.conversation_id
-            ? (record(sql, ['conversation', raw.conversation_id])?.attention?.current ?? null)
-            : null,
-          parentManagerSettled(sql, raw),
-        );
-        Object.assign(row.value, presentation, {
-          stage_display: {
-            label: currentStageLabel(presentation, raw.is_backlogged),
-            mark: currentStageMark(
-              stageMarkerStatus(presentation.group, raw.ticket_status),
-              !!raw.gating_field &&
-                raw.proposal_field === raw.gating_field &&
-                presentation.group !== 'blocked',
-            ),
-          },
-        });
-      }
+      const row =
+        item[0] === 'ticket'
+          ? ticketRow(
+              item[1],
+              raw,
+              raw.conversation_id ? fact(['conversation', raw.conversation_id]) : null,
+              parentSettled(raw),
+            )
+          : project({ kind: item[0], id: item[1], value: raw } as NavigationRecord, !full);
       found.set(encoded, row);
       keys.set(encoded, item);
-      if (['ticket', 'manager', 'chief'].includes(item[0])) {
-        if (raw.conversation_id)
-          pending.push({ key: ['conversation', raw.conversation_id], full: true });
-        if (raw.project_id && (item[0] !== 'manager' || full))
-          pending.push({ key: ['project', raw.project_id], full: true });
-        if (item[0] === 'ticket')
-          pending.push({
-            key: raw.manager_kind === 'chief' ? ['chief', 'chief'] : ['manager', raw.manager_id],
-            full: true,
-          });
-      } else if (item[0] === 'address') {
-        pending.push(
-          { key: [raw.owner_kind, raw.owner_id], full: true },
-          { key: ['conversation', raw.conversation_id], full: true },
-        );
-      }
+      for (const needed of dependencies(item, raw, full)) pending.push({ key: needed, full: true });
     }
     return found;
   }
@@ -178,10 +233,13 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       newKeys = 0;
     for (const [key, row] of additional) {
       const old = records.get(key);
-      size += Buffer.byteLength(compact(row)) - (old ? Buffer.byteLength(compact(old)) : 0);
+      size += Buffer.byteLength(rowText(row)) - (old ? Buffer.byteLength(rowText(old)) : 0);
       if (!old) newKeys++;
     }
-    if (records.size + newKeys > VIEW_CONFIG.maximum_records || used + size > recordBytes) {
+    if (
+      records.size - unbudgeted.size + newKeys > VIEW_CONFIG.maximum_records ||
+      used + size > recordBytes
+    ) {
       if (required)
         throw new NavigationUnavailable('selected navigation content exceeds its budget');
       return false;
@@ -189,6 +247,50 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
     for (const [key, row] of additional) records.set(key, row);
     used += size;
     return true;
+  }
+  const active: ViewWindow['members'] = [];
+  function activeRow(key: Key, row: ViewRecord): void {
+    const encoded = identity(key);
+    records.set(encoded, row);
+    keys.set(encoded, key);
+    unbudgeted.add(encoded);
+  }
+  if (value.windows.some((window) => window.section === 'active_tickets')) {
+    const rows = activeTickets(sql, value.locale);
+    const held = new Map<string, ActiveRow>();
+    for (const { id, ticket, conversation_id, conversation } of rows) {
+      let entry = lastActiveRows.get(id);
+      const raw = entry?.ticket === ticket ? entry.raw : (JSON.parse(ticket) as Fact);
+      const settled = parentSettled(raw);
+      if (
+        entry?.ticket !== ticket ||
+        entry.conversation !== conversation ||
+        entry.settled !== settled
+      ) {
+        const value = conversation === null ? null : (JSON.parse(conversation) as Fact);
+        entry = {
+          ticket,
+          conversation,
+          settled,
+          raw,
+          row: ticketRow(id, raw, value, settled),
+          conversationRow:
+            value &&
+            project({ kind: 'conversation', id: conversation_id, value } as NavigationRecord),
+        };
+        // The digest and every stream compare this text, so it is made here once.
+        for (const row of [entry.row, entry.conversationRow]) if (row) rowText(row);
+      }
+      held.set(id, entry);
+      const key: Key = ['ticket', id];
+      activeRow(key, entry.row);
+      if (entry.conversationRow)
+        activeRow(['conversation', conversation_id!], entry.conversationRow);
+      for (const needed of dependencies(key, raw, true))
+        for (const [encoded, row] of closure(needed, false)) activeRow(keys.get(encoded)!, row);
+      active.push({ kind: 'ticket', id });
+    }
+    lastActiveRows = held;
   }
   admit(['chief', 'chief'], true);
   const selected = value.selected;
@@ -211,6 +313,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   }
   const pendingWindows: PendingWindow[] = [];
   for (let window of value.windows) {
+    if (window.section === 'active_tickets') continue;
     const key = windowKey(window);
     const binding = digest([
       key,
@@ -279,7 +382,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       )
         item.accepted.push(item.rows[position]);
     }
-  const windows: ViewWindow[] = pendingWindows.map((item) => {
+  const pages: ViewWindow[] = pendingWindows.map((item) => {
     const { window, key, binding, backward, total, accepted, order } = item;
     if (backward) accepted.reverse();
     function continuation(row: WindowPosition, direction: '<' | '>'): string | null {
@@ -319,16 +422,32 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
     compact(['running_conversations', 'out_claims', 'review', 'unread', 'settled'].sort())
   )
     throw new NavigationUnavailable('navigation aggregates are incomplete');
-  const content: ViewContent = {
-    records: [...records]
-      .sort(([left], [right]) => sortPairs(keys.get(left)!, keys.get(right)!))
-      .map(([, row]) => row),
-    windows,
-    counts: globals as unknown as ViewCounts,
-  };
-  if (Buffer.byteLength(compact(content)) > VIEW_CONFIG.maximum_bytes)
+  const sorted = [...records].sort(([left], [right]) =>
+    sortPairs(keys.get(left)!, keys.get(right)!),
+  );
+  const counts = globals as unknown as ViewCounts;
+  const budgeted = sorted.reduce(
+    (total, [key, row]) =>
+      unbudgeted.has(key) ? total : total + Buffer.byteLength(rowText(row)) + 1,
+    Buffer.byteLength(compact({ records: [], windows: pages, counts })),
+  );
+  if (budgeted > VIEW_CONFIG.maximum_bytes)
     throw new NavigationUnavailable('navigation content and metadata exceed the view budget');
-  return [sourceCoverage, content];
+  const windows = value.windows.map((request): ViewWindow =>
+    request.section === 'active_tickets'
+      ? {
+          window_id: digest(windowKey(request)),
+          request,
+          members: active,
+          total: active.length,
+          previous: null,
+          next: null,
+          forward_overlap: null,
+          backward_overlap: null,
+        }
+      : pages.shift()!,
+  );
+  return [sourceCoverage, { records: sorted.map(([, row]) => row), windows, counts }];
 }
 
 // A start event gives the task's age. There are no per-task progress events.

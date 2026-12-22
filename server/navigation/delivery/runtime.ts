@@ -7,7 +7,7 @@ import type {
   ViewRequest,
 } from '../../../web/src/lib/navigation/contracts.ts';
 import type { NavigationAuthority } from '../contracts.ts';
-import { compact } from '../logic/json.ts';
+import { compact, rowText } from '../logic/json.ts';
 import { windowKey } from '../logic/view.ts';
 import { coverage } from '../data/registry.ts';
 import { DELIVERY } from './configuration.ts';
@@ -76,14 +76,14 @@ export function difference(
   const { event: _event, mode: _mode, content, ...common } = current;
   if (!rescope && current.content_version === previous.content_version)
     return { ...common, event: 'checkpoint', previous_coverage: previous.coverage };
-  const old = new Map(previous.content.records.map((row) => [key(row.kind, row.id), compact(row)]));
+  const old = new Map(previous.content.records.map((row) => [key(row.kind, row.id), rowText(row)]));
   const fresh = new Set(content.records.map((row) => key(row.kind, row.id)));
   return {
     ...common,
     event: rescope ? 'rescope' : 'patch',
     previous_coverage: previous.coverage,
     previous_content_version: previous.content_version,
-    upserts: content.records.filter((row) => old.get(key(row.kind, row.id)) !== compact(row)),
+    upserts: content.records.filter((row) => old.get(key(row.kind, row.id)) !== rowText(row)),
     evictions: previous.content.records
       .filter((row) => !fresh.has(key(row.kind, row.id)))
       .map(({ kind, id }) => ({ kind, id })),
@@ -117,6 +117,8 @@ class ScopedStream {
   private previous: CurrentViewSnapshot;
   private keys: Set<string>;
   private sections = new Set<string>();
+  /** This view holds the active Tickets of every card, so a change to any card concerns it. */
+  private wholeSidebar = false;
   private nextScope: { request: ViewRequest; snapshot: () => CurrentViewSnapshot } | undefined;
   private closed = false;
   private sending = true;
@@ -170,6 +172,7 @@ class ScopedStream {
   }
   private scope(request: ViewRequest): void {
     this.sections = new Set(request.windows.map(windowKey));
+    this.wholeSidebar = request.windows.some((window) => window.section === 'active_tickets');
   }
   /** The client changed its scope. The next send compares the new view with what this stream sent. */
   rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void {
@@ -204,7 +207,10 @@ class ScopedStream {
     this.dirty ||=
       value.aggregate ||
       [...value.keys].some((item) => this.keys.has(item)) ||
-      [...value.sections].some((item) => this.sections.has(item));
+      [...value.sections].some(
+        (item) =>
+          this.sections.has(item) || (this.wholeSidebar && item.startsWith('["rail_tickets",')),
+      );
     void this.flush();
   }
   private flush(): Promise<void> {

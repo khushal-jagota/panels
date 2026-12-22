@@ -19,6 +19,8 @@ export function visibleSpinner(node: HTMLElement, turning: boolean) {
     });
     observer.observe(node);
   }
-  update(turning);
+  // A mark that has not turned yet has nothing to stop. To ask for its animations makes the browser
+  // work out every style on the page, once for each row of a long list.
+  if (turning) update(true);
   return { update, destroy: stop };
 }
