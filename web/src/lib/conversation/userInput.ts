@@ -6,6 +6,7 @@ import type {
 } from "./wire";
 import { pendingUploadsAsPieces } from "./attachmentUploads/pieces";
 import type { PendingAttachment } from "./attachmentUploads/contracts";
+import { recallDraftUploads } from "./attachmentUploads/localSends";
 import { pendingFilesAsPieces, type PendingConversationFile } from "./pendingFiles";
 import { pendingImagesAsPieces, type PendingConversationImage } from "./pendingImages";
 
@@ -17,6 +18,16 @@ export function pendingAnswerAttachments(
   return [...pendingImagesAsPieces(images), ...pendingFilesAsPieces(files), ...pendingUploadsAsPieces(uploads)].filter(
     (piece): piece is UserInputAttachment => piece.piece === "image" || piece.piece === "file" || piece.piece === "attachment_upload"
   );
+}
+
+/** Why an answer cannot go yet, when the agent takes words only and files are attached to it. */
+export function filesRefusedNote(
+  questions: readonly UserInputQuestion[],
+  attachmentsByQuestion: Record<string, readonly UserInputAttachment[]>
+): string | null {
+  return questions.some((question) => question.text_only && attachmentsByQuestion[question.question_id]?.length)
+    ? "This question takes words only. Remove the attached files to answer it."
+    : null;
 }
 
 export type UserInputDraft = {
@@ -67,7 +78,7 @@ export function completeUserInputAnswers(
     const given = userInputAnswerFor(draft, question);
     const attachments = attachmentsByQuestion[question.question_id] ?? [];
     if (given.length === 0 && (!question.allow_other || attachments.length === 0)) return null;
-    if (attachments.length && !question.allow_other) return null;
+    if (attachments.length && (!question.allow_other || question.text_only)) return null;
     answers[question.question_id] = { answers: given, ...(attachments.length ? { attachments } : {}) };
   }
   return answers;
@@ -131,6 +142,33 @@ export function clearUserInputDraft(conversationId: string, requestId: string): 
   writeComposerDraft(userInputStorageKey(conversationId, requestId), "");
 }
 
+/** A file of an answer: as it goes out, or as a draft still holds it. */
+type AnswerFile = UserInputAttachment | PendingAttachment;
+function fileNames(file: AnswerFile): string[] {
+  return ["upload_id" in file ? file.upload_id : undefined, "uploadId" in file ? file.uploadId : undefined,
+    "fileKey" in file ? file.fileKey : undefined].filter((name): name is string => typeof name === "string");
+}
+
+/** Whether a decline throws away something that the person put into this answer: a choice, words or a
+ *  file, on any of its questions. Chat and Review ask first when it does. A message that the question
+ *  only borrowed does not count, because it goes back to the box. */
+export function declineLosesAnswer(
+  questions: readonly UserInputQuestion[],
+  draft: UserInputDraft,
+  files: readonly AnswerFile[],
+  borrowed: { words: string | undefined; files: readonly AnswerFile[] }
+): boolean {
+  const borrowedFiles = new Set(borrowed.files.flatMap(fileNames));
+  return files.some((file) => !fileNames(file).some((name) => borrowedFiles.has(name)))
+    || questions.some((question, position) => {
+      const words = (draft.other[question.question_id] ?? "").trim();
+      return Boolean(draft.selected[question.question_id]?.length)
+        || words !== "" && !(position === 0 && words === borrowed.words?.trim());
+    });
+}
+
+/** A fresh question inherits the current composer draft. A reload restores its exact pager.
+ *  A question that takes words only leaves the draft's files alone. */
 export function initialUserInputDraft(
   request: { requestId: string; questions: readonly UserInputQuestion[] },
   saved: SavedUserInputDraft | null,
@@ -142,7 +180,7 @@ export function initialUserInputDraft(
   return { requestId: request.requestId, step: 0,
     inheritedText: first?.allow_other && ownWords ? ownWords : undefined,
     draft: first && first.allow_other && ownWords !== null ? withOwnAnswer(emptyUserInputDraft(), first, ownWords) : emptyUserInputDraft(),
-    attachmentsByQuestion: first && first.allow_other && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
+    attachmentsByQuestion: first && first.allow_other && !first.text_only && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
 }
 
 export function finishUserInputDraft(
@@ -166,5 +204,58 @@ export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
     .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
 }
 
+/** The box's files that an answer did not carry. */
+export function filesNotInAnswer(
+  answers: UserInputAnswers,
+  images: readonly PendingConversationImage[],
+  files: readonly PendingConversationFile[],
+  uploads: readonly PendingAttachment[]
+): { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[] } {
+  const sentPieces = new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? []).map((piece) => JSON.stringify(piece))));
+  const sentUploads = answeredUploadIds(answers);
+  return {
+    images: images.filter((image) => !sentPieces.has(JSON.stringify(pendingAnswerAttachments([image], [])[0]))),
+    files: files.filter((file) => !sentPieces.has(JSON.stringify(pendingAnswerAttachments([], [file])[0]))),
+    uploads: uploads.filter((upload) => !(upload.uploadId && sentUploads.has(upload.uploadId)))
+  };
+}
+
+/** Whether two records are one file. Two different files can carry the same local number. */
+function sameUpload(one: PendingAttachment, other: PendingAttachment): boolean {
+  if (one.fileKey !== undefined && other.fileKey !== undefined) return one.fileKey === other.fileKey;
+  if (one.uploadId !== undefined && other.uploadId !== undefined) return one.uploadId === other.uploadId;
+  return one.fileKey === other.fileKey && one.uploadId === other.uploadId && one.id === other.id && one.fileName === other.fileName;
+}
+
+/** The files and those of `more` that they lack, each once and with its own local number. */
+export function withMissingUploads(files: PendingAttachment[], more: readonly PendingAttachment[]): PendingAttachment[] {
+  const all = [...files];
+  for (const file of more) {
+    if (all.some((each) => sameUpload(each, file))) continue;
+    all.push(all.some((each) => each.id === file.id) ? { ...file, id: Math.max(...all.map((each) => each.id), ...more.map((each) => each.id)) + 1 } : file);
+  }
+  return all.length === files.length ? files : all;
+}
+
+/** Pending file metadata uses the existing upload draft store, under its exact answer. */
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;
+
+/** The files that Review attached to an answer, in the same store. */
+export const reviewUploadDraftKey = (conversationId: string, requestId: string, questionId: string): string =>
+  `answer:${conversationId}:${requestId}:${questionId}`;
+
+/** The files of the message that a question borrowed the box from, in the same store. */
+export const followUpUploadDraftKey = (composerKey: string, requestId: string): string => `${composerKey}:follow-up:${requestId}`;
+
+/** The files that either view saved for an answer. Neither view draws the files of the other one. */
+export function savedAnswerFiles(
+  composerKey: string,
+  conversationId: string,
+  request: { requestId: string; questions: readonly UserInputQuestion[] }
+): PendingAttachment[] {
+  return request.questions.flatMap(({ question_id }) => [
+    ...recallDraftUploads(userInputUploadDraftKey(composerKey, conversationId, request.requestId, question_id)),
+    ...recallDraftUploads(reviewUploadDraftKey(conversationId, request.requestId, question_id))
+  ]);
+}

@@ -515,6 +515,8 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
       id: f.ticketId,
       ask: { pending_ask: { kind: 'user_input', ...ask } },
     });
+    // An ordinary question carries neither mark of a form that takes only words and can be declined.
+    expect(waiting()?.ask?.pending_ask).toStrictEqual({ kind: 'user_input', ...ask });
     // Distinct risk: an answer to the newer of two questions hid the older one, which still waits.
     const add = (sequence: number, kind: string, payload: object) =>
       f.database.write((tx) =>
@@ -525,8 +527,17 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
         ]),
       );
     f.held.inputs.set('request-2', []);
-    add(2, 'user_input_requested', { ...ask, request_id: 'request-2' });
-    expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-2' } } });
+    const form = {
+      request_id: 'request-2',
+      can_decline: true,
+      questions: ask.questions.map((question) => ({
+        ...question,
+        allow_other: true,
+        text_only: true,
+      })),
+    };
+    add(2, 'user_input_requested', form);
+    expect(waiting()?.ask?.pending_ask).toStrictEqual({ kind: 'user_input', ...form });
     f.held.inputs.delete('request-2');
     add(3, 'user_input_answered', { request_id: 'request-2', answers: [] });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-1' } } });

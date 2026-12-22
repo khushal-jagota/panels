@@ -12,6 +12,7 @@ import {
   onlineBackup,
 } from '../../core/database/index.ts';
 import { bootstrap_application } from '../../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../../worker_types/shipped.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { DEFAULT_LAUNCH } from '../../drivers/built_in.ts';
 import { load_worker_runtime_definitions } from '../../worker_types/configuration.ts';
@@ -253,9 +254,10 @@ export async function seed_populated_fixture(
   const schema = JSON.parse(
     await readFile(join(source, 'server/core/database/application_schema.json'), 'utf8'),
   ) as ApplicationSchemaSeed;
-  const fresh = createDatabaseFromSeed(database_path, schema, (tx) =>
-    bootstrap_application(tx, Math.floor(Date.now() / 1000)),
-  );
+  const fresh = createDatabaseFromSeed(database_path, schema, (tx) => {
+    bootstrap_application(tx, Math.floor(Date.now() / 1000));
+    seed_shipped_worker_types(tx);
+  });
   try {
     checkpointDatabase(fresh, 'TRUNCATE');
   } finally {

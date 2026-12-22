@@ -42,6 +42,7 @@ interface NativeState {
   nextTurn: number;
   resumes: number;
   memory: string;
+  history?: string[];
   interrupt_settled?: boolean;
 }
 const nativeState: NativeState =
@@ -136,6 +137,19 @@ function coreMessage(message: Record<string, unknown>): boolean {
   } else if (message.method === 'thread/resume') {
     nativeState.resumes += 1;
     saveNative();
+    if (process.env.UNIT17_LARGE_HISTORY === '1') {
+      if (params.excludeTurns === true) {
+        answer({ thread: { id: nativeThread, ephemeral: false }, model: 'synthetic-model' });
+      } else {
+        // Without excludeTurns, the ordinary resume reply exceeds the 50 MiB client ceiling.
+        const huge = 'x'.repeat(52_500_000);
+        answer({
+          thread: { id: nativeThread, ephemeral: false, turns: [{ id: 'old', output: huge }] },
+          model: 'synthetic-model',
+        });
+      }
+      return true;
+    }
     unconsumedNotifications('deprecationNotice', 'thread/status/changed');
     answer({
       thread: {
@@ -245,6 +259,18 @@ function coreMessage(message: Record<string, unknown>): boolean {
     const content = (params.input as { type: string; text?: string }[])
       .map((piece) => piece.text ?? '')
       .join('\n');
+    if (process.env.UNIT17_LARGE_HISTORY === '1') {
+      nativeState.history = [...(nativeState.history ?? []), content];
+      saveNative();
+      answer({ turn: { id: nativeTurn, status: 'inProgress' } });
+      send({
+        method: 'turn/started',
+        params: { threadId: nativeThread, turn: { id: nativeTurn, status: 'inProgress' } },
+      });
+      nativeText(`history:${nativeState.history.join('|')}`);
+      nativeEnded();
+      return true;
+    }
     const artifact = /^Write the Worker artifact (before-update|after-rollback)\.txt\.$/m.exec(
       content,
     );

@@ -93,6 +93,7 @@ export interface ThreadStartParams {
 }
 export interface ThreadResumeParams extends ThreadStartParams {
   threadId: string;
+  excludeTurns?: boolean;
 }
 export interface TurnStartParams {
   threadId: string;

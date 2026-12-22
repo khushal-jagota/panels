@@ -108,7 +108,7 @@ export interface ViewStepDecision {
   in_focus: boolean;
 }
 
-export type PromptDeliveryRefusalReason = "no_such_conversation" | "backend_did_not_start" | "model_resolution_failed" | "session_did_not_load" | "write_to_backend_failed" | "no_running_turn_to_steer_into" | "backend_cannot_steer" | "command_cannot_join_running_turn" | "remote_steer_not_delivered" | "running_turn_changed_before_steer" | "running_turn_cannot_accept_steer" | "message_cannot_be_steered" | "backend_rejected_steer" | "backend_rejected_prompt" | "stopped_before_delivery";
+export type PromptDeliveryRefusalReason = "no_such_conversation" | "backend_did_not_start" | "model_resolution_failed" | "session_did_not_load" | "write_to_backend_failed" | "attachment_not_supported" | "no_running_turn_to_steer_into" | "backend_cannot_steer" | "command_cannot_join_running_turn" | "remote_steer_not_delivered" | "running_turn_changed_before_steer" | "running_turn_cannot_accept_steer" | "message_cannot_be_steered" | "backend_rejected_steer" | "backend_rejected_prompt" | "stopped_before_delivery";
 
 export interface RefusedPromptRowBody {
   kind: "prompt_refused";
@@ -119,6 +119,8 @@ export interface RefusedPromptRowBody {
   requested_mode?: PromptDeliveryMode;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
   /** Present when the refused prompt opened a Ticket's Worker step. */
   worker_step?: ViewWorkerStepOpener;
 }
@@ -193,6 +195,8 @@ export interface UserInputQuestion {
   options: Array<UserInputOption>;
   multi_select: boolean;
   allow_other: boolean;
+  /** The answer is words only: the agent cannot take a file with it. */
+  text_only?: true;
 }
 
 export interface UserInputAnswer {
@@ -204,8 +208,10 @@ export interface UserInputAnswer {
 export interface UserInputRowBody {
   kind: "user_input";
   request_id: string;
+  /** Whether a person may decline the whole request. Absent on an older row means no decline. */
+  can_decline?: boolean;
   questions: Array<UserInputQuestion>;
-  state: "live" | "answered" | "failed" | "dead";
+  state: "live" | "answered" | "declined" | "failed" | "dead";
   dead_reason: AskDeadReason | null;
   answers: Array<UserInputAnswer> | null;
   failure_detail: string | null;
@@ -235,6 +241,8 @@ export interface TurnEndingRowBody {
   ending: ConversationTurnEnding;
   error_summary: string | null;
   automatic_compaction_result: AutomaticCompactionResult | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
 }
 
 export interface MarkerRowBody {

@@ -16,6 +16,7 @@ export interface SetupNote {
 export interface HeldTask {
   readonly text: string;
   readonly message_id: string;
+  readonly failed_starts: number;
 }
 function write_note(db_path: string, note: SetupNote): void {
   const path = note_path(db_path);
@@ -59,10 +60,14 @@ export function finish_home_setup(db_path: string, first_task: string | null): v
     ...(first_task === null ? {} : { first_task: held(first_task) }),
   });
 }
-const held = (text: string): HeldTask => ({ text, message_id: 'first_task_' + randomUUID() });
-export function hold_first_task(db_path: string, text: string): void {
+const held = (text: string, failed_starts = 0): HeldTask => ({
+  text,
+  message_id: 'first_task_' + randomUUID(),
+  failed_starts,
+});
+export function hold_first_task_again(db_path: string, text: string, failed_starts: number): void {
   const note = read_note(db_path);
-  if (note) write_note(db_path, { ...note, first_task: held(text) });
+  if (note) write_note(db_path, { ...note, first_task: held(text, failed_starts) });
 }
 export function remove_home_setup(db_path: string): void {
   rmSync(note_path(db_path), { force: true });
