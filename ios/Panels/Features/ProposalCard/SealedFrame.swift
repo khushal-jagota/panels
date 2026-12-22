@@ -1,4 +1,5 @@
 import Observation
+import SwiftUI
 import WebKit
 
 /// HTML of an agent or an author, live in its own web view. `SealedPage` says what it can reach.
@@ -13,9 +14,9 @@ import WebKit
     private(set) var takesDrag: Bool?
     /// Changes when the HTML must run. A view runs it in a task with this id.
     private(set) var attempt = 0
-    /// Closes the full screen, for a press of Escape in the HTML.
-    @ObservationIgnored var close: () -> Void = {}
-    @ObservationIgnored var open: (URL) -> Void = { _ in }
+    /// Values and not closures, because a closure of a view holds this frame, and then its HTML never ends.
+    @ObservationIgnored var isFull: Binding<Bool>?
+    @ObservationIgnored var openURL: OpenURLAction?
 
     @ObservationIgnored private let page: SealedPage
     @ObservationIgnored fileprivate let home: URL
@@ -28,6 +29,7 @@ import WebKit
     @ObservationIgnored private var shrink: Task<Void, Never>?
 
     private static let answerSeconds = 8
+    private static let askSeconds = 4
     /// No HTML on the card runs in this script world or sees it.
     private static let world = WKContentWorld.world(name: "panels-card")
     private static let pageDoor = "sealedPage"
@@ -43,19 +45,41 @@ import WebKit
         if webView == nil {
             guard case .loading = phase else { return }
             let html = try await read()
+            let document = await page.document(html, title: title, theme: theme, holds: holds)
             let view = try await makeView()
             try Task.checkCancellation()
             self.files = files; self.theme = theme
             answered = false
             webView = view; phase = .running
-            view.loadHTMLString(page.document(html, title: title, theme: theme, holds: holds), baseURL: nil)
+            view.loadHTMLString(document, baseURL: nil)
         }
-        // Counted in steps, because the time that the app sleeps does not count.
-        for _ in 0..<Self.answerSeconds {
-            if answered { return }
-            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        while let view = webView {
+            guard try await hearsAnswer() else {
+                if webView === view { stop("did not answer") }
+                return
+            }
+            try await Task.sleep(for: .seconds(Self.askSeconds))
+            guard webView === view else { return }
+            // The HTML and the relay share one thread, so the relay is silent when the HTML hangs.
+            answered = false
+            view.callAsyncJavaScript("return true", in: nil, in: Self.world) { [weak self, weak view] _ in
+                if let self, view === self.webView { answered = true }
+            }
         }
-        if !answered { stop("did not answer") }
+    }
+
+    /// Counted in steps, because the time that the app sleeps does not count.
+    private func hearsAnswer() async throws -> Bool {
+        var seconds = 0
+        while !answered {
+            if seconds == Self.answerSeconds { return false }
+            try await Task.sleep(for: .seconds(1))
+            #if os(iOS)
+            if UIApplication.shared.applicationState != .active { continue }
+            #endif
+            seconds += 1
+        }
+        return true
     }
 
     func runAgain() { didRestart = false; restart() }
@@ -81,6 +105,7 @@ import WebKit
         content.add(blocks)
         content.add(door, contentWorld: Self.world, name: Self.pageDoor)
         content.add(door, contentWorld: Self.world, name: Self.touchDoor)
+        content.addUserScript(WKUserScript(source: SealedPage.noDirectConnections, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         content.addUserScript(WKUserScript(source: SealedPage.relay(home: home), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         content.addUserScript(WKUserScript(source: SealedPage.touches, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
         #if os(iOS)
@@ -110,10 +135,13 @@ import WebKit
     fileprivate func hear(_ message: SealedPage.Message) {
         switch message {
         case .ready: answered = true
-        case .close: close()
+        case .close: isFull?.wrappedValue = false
         case .height(let height): fit(height)
         case .link(let link):
-            if let url = SealedPage.target(of: link, home: home, files: files) { open(url) }
+            if let url = SealedPage.target(of: link, home: home, files: files) {
+                isFull?.wrappedValue = false
+                openURL?(url)
+            }
         }
     }
 

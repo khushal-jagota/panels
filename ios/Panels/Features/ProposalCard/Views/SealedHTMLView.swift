@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
 /// HTML of an agent or an author on a card, with its wait, its full screen and its note when it
@@ -46,8 +47,8 @@ struct SealedHTMLView<Instead: View>: View {
             catch { if !Task.isCancelled { wait.fail(error) } }
         }
         .onAppear {
-            frame.close = { isFull = false }
-            frame.open = { url in isFull = false; openURL(url) }
+            frame.isFull = $isFull
+            frame.openURL = openURL
         }
         .onChange(of: scheme) { _, scheme in frame.show(.init(scheme)) }
         .onChange(of: isFull) { _, full in if full { inFull = true } }

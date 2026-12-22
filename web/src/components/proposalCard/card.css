@@ -1,3 +1,4 @@
+/* The iPhone app carries this file too, so test a change there as well. */
 /* The standard look of a proposal with parts. The page uses it, and so does the sealed frame of
  * an author's design. The frame has no tokens of Panels, so each colour also names its own. */
 .sp-box { container: sp / inline-size; min-width: 0; }

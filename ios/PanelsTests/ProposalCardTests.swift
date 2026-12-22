@@ -1,9 +1,10 @@
+import WebKit
 import XCTest
 @testable import Panels
 
 /// Risk: a card shows a part in the wrong place or loses one, a value of an agent becomes HTML in
 /// a design, or a link in HTML opens the home. The web proves the same rules in
-/// `web/tests/proposal-card.test.ts`, with the same cases.
+/// `web/tests/proposal-card.test.ts`, with the same cases. HTML can also run on after its card is gone.
 final class ProposalCardTests: XCTestCase {
     private func card(_ design: String, edited: String = "null") throws -> ProposalCard {
         let source = """
@@ -77,7 +78,23 @@ final class ProposalCardTests: XCTestCase {
         // The web view loads the first page, and other sites only inside a frame.
         func loads(_ address: String, main: Bool) -> Bool { SealedPage.mayLoad(URL(string: address), inMainFrame: main, home: home) }
         XCTAssertEqual(["about:blank", site, whole].map { loads($0, main: true) }, [true, false, false])
-        XCTAssertEqual(["about:srcdoc", site, whole, "https://panels.test.:1/", "http://example.com", "file:///etc/hosts"].map { loads($0, main: false) },
-                       [true, true, false, false, false, false])
+        XCTAssertEqual(["about:srcdoc", "about:srcdoc#two", site, whole, "https://panels.test.:1/", "http://example.com", "file:///etc/hosts"].map { loads($0, main: false) },
+                       [true, true, true, false, false, false, false])
+    }
+
+    @MainActor func testHTMLEndsWithItsCard() async throws {
+        weak var web: WKWebView?
+        weak var gone: SealedFrame?
+        do {
+            let frame = SealedFrame(page: SealedPage(baseCSS: "", script: ""), home: URL(string: "https://panels.test")!)
+            let run = Task { try? await frame.run(title: "Test", holds: .part, theme: .init(isDark: false, colors: [:])) { "<p>One</p>" } }
+            for _ in 0..<200 where frame.webView == nil { try await Task.sleep(for: .milliseconds(25)) }
+            web = frame.webView; gone = frame
+            XCTAssertNotNil(web)
+            run.cancel()
+            await run.value
+        }
+        for _ in 0..<100 where web != nil || gone != nil { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertNil(web); XCTAssertNil(gone)
     }
 }
