@@ -7,7 +7,7 @@ import UIKit
     @ObservationIgnored private(set) var policy = ConversationScrollPolicy()
     private(set) var showLatest = false
     private(set) var hasNewOutput = false
-    /// The thread stands where a field inside it needs it. Latest would lie over the buttons of its card.
+    /// A field on screen inside the thread has the keyboard. Latest would lie over the buttons of its card.
     fileprivate(set) var editsField = false
     /// Rows at least partly on screen, published when the set changes.
     var visibleRowIDs: Set<String> = []
@@ -338,10 +338,22 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         }
 
         /// The place to go back to when the keyboard of a field inside the thread closes.
-        private var placeBeforeField: ConversationThreadListLayout.Anchor? {
-            didSet {
-                let edits = placeBeforeField != nil
-                if let scroll, scroll.editsField != edits { scroll.editsField = edits }
+        private var placeBeforeField: ConversationThreadListLayout.Anchor?
+
+        private var editedField: (id: String, cell: ConversationThreadCell, field: UITextField)? {
+            for case let cell as ConversationThreadCell in view.visibleCells {
+                if let id = cell.shows?.id, let field = cell.contentView.editedField { return (id, cell, field) }
+            }
+            return nil
+        }
+
+        /// Waits for the next turn: a height changes inside SwiftUI's own update of the list too, and
+        /// SwiftUI can drop a state that changes in the middle of it.
+        private func publishEditsField() {
+            Task { [weak self] in
+                guard let self, let scroll else { return }
+                let edits = editedField != nil
+                if scroll.editsField != edits { scroll.editsField = edits }
             }
         }
 
@@ -349,14 +361,12 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         /// far as the field and the end of its row, where the card's buttons are, need to stand above it.
         /// If both do not fit, the field stays. False if no field here has the keyboard.
         @discardableResult private func showField() -> Bool {
-            for case let cell as ConversationThreadCell in view.visibleCells {
-                guard let id = cell.shows?.id, let field = cell.contentView.editedField else { continue }
-                if placeBeforeField == nil { placeBeforeField = layout.currentAnchor() }
-                let label = field.convert(field.bounds, to: cell).minY - 32
-                owning { layout.show(id, from: label) }
-                return true
-            }
-            return false
+            publishEditsField()
+            guard let (id, cell, field) = editedField else { return false }
+            if placeBeforeField == nil { placeBeforeField = layout.currentAnchor() }
+            let label = field.convert(field.bounds, to: cell).minY - 32
+            owning { layout.show(id, from: label) }
+            return true
         }
 
         func scrollToLatest(animated: Bool) {
@@ -503,6 +513,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         }
 
         private func endGesture() {
+            publishEditsField()
             othersMove?.cancel()
             othersMove = nil
             if scroll?.policy.userScrolling == true { scroll?.update { $0.endGesture(distance: distanceFromLatest) } }
