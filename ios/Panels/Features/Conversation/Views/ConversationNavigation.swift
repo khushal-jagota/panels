@@ -1156,10 +1156,13 @@ struct ConversationModelSheet: View {
                         Picker("Backend", selection: Binding(get: { backend }, set: { selectBackend($0); Haptics.play(.selection) })) {
                             if selected == nil { Text("Choose a backend").tag(backend) }
                             ForEach(backends) { entry in
-                                HStack {
+                                let name = entry.label(in: store.drivers)
+                                if backends.count <= 3 {
+                                    Text(name).tag(entry.id)
+                                } else {
                                     ConversationBackendMark(backend: entry.id)
-                                    if backends.count <= 3 { Text(entry.label(in: store.drivers)) }
-                                }.tag(entry.id)
+                                        .accessibilityLabel(name).tag(entry.id)
+                                }
                             }
                         }.pickerStyle(.segmented).disabled(locked)
                     }
