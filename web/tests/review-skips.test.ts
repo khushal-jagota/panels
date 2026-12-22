@@ -108,7 +108,7 @@ async function openTab(
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-const failure = async (status: number, ours = false, detail?: unknown) =>
+const failure = async (status?: number, ours = false, detail?: unknown) =>
   new (await import('../src/lib/api')).PlannerFetchError('failed', ours ? 'validation' : 'http_error', {
     status,
     isPlannerError: ours,
@@ -200,12 +200,41 @@ describe('unsent review skip buffer', () => {
     } finally {
       vi.useRealTimers();
     }
+    // A card has one request at a time. A skip that changes on its way goes again, with all its marks.
+    const held = new Map<string, string>();
+    const answers: Array<(accepted: boolean) => void> = [];
+    const slow = await openTab(held, {
+      server: 'server-1',
+      send: (entries) =>
+        new Promise((accept, drop) =>
+          answers.push((accepted) => (accepted ? accept(entries) : drop(new Error('dropped')))),
+        ),
+    });
+    slow.skip('server-1', { kind: 'conversation', id: 'c', marks: emptyMarks({ messages: { c: 4 } }) });
+    slow.skip('server-1', { kind: 'conversation', id: 'c', marks: emptyMarks({ asks: { c: 9 } }) });
+    expect(slow.sent).toHaveLength(1);
+    answers[0]!(true);
+    await settle();
+    expect(slow.sent[1]?.[0]?.marks).toEqual(emptyMarks({ messages: { c: 4 }, asks: { c: 9 } }));
+    expect(held.size).toBe(1);
+    // The connection returns before the request of the old one ends. The next request does not wait.
+    slow.connect(false);
+    slow.connect(true);
+    expect(slow.sent).toHaveLength(2);
+    answers[1]!(false);
+    await settle();
+    expect(slow.sent).toHaveLength(3);
+    answers[2]!(true);
+    await settle();
+    expect(held.size).toBe(0);
+    expect(slow.sent).toHaveLength(3);
+
     // The server refuses a whole request and names the one skip that it cannot read. Only that one ends.
     const ids = ['x', 'bad', 'y'];
     const storage = new Map(
       ids.map((id) => {
         const key = skipKey({ kind: 'ticket', id });
-        return [`panels:review-skips-unsent:server-1:${key}`, stringifySkips({ [key]: skipEntry(id, Date.now()) })];
+        return [`panels:outbox:review-skips:server-1:${key}`, stringifySkips({ [key]: skipEntry(id, Date.now()) })];
       }),
     );
     const refused = await openTab(storage, {
@@ -228,6 +257,8 @@ describe('unsent review skip buffer', () => {
     try {
       for (const [status, ours, wait] of [
         [500, false, 5_000], [408, false, 5_000], [429, false, 5_000],
+        // No answer came, though the live connection is up.
+        [undefined, false, 5_000],
         // A proxy answers these, or our server refuses the request and not the skip.
         [403, false, 5_000], [404, false, 5_000], [403, true, 5_000],
         // The sign-in ended. No timer runs, and the next connection sends it.
@@ -250,6 +281,11 @@ describe('unsent review skip buffer', () => {
         await vi.advanceTimersByTimeAsync(5_000 + 10_000 + 20_000 + 5 * 30_000);
         expect(tab.sent, label).toHaveLength(wait === null ? 1 : 9);
         expect(tab.pendingIds('server-1'), label).toEqual(['x']);
+        // A new connection sends at once, and its first wait is short again.
+        tab.connect(false);
+        tab.connect(true);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(tab.sent, label).toHaveLength(wait === null ? 2 : 11);
         // A new skip of another card does not wait for it.
         failing = false;
         tab.skip('server-1', { kind: 'ticket', id: 'y', marks: emptyMarks() });
@@ -300,10 +336,9 @@ describe('unsent review skip buffer', () => {
         expect(a.pendingIds('server-1')).toEqual(['x', 'y']);
       }
 
-      // The released build reads and sends exactly this, so a step back loses nothing.
       expect(Object.fromEntries([...storage].map(([name, saved]) => [name, JSON.parse(saved)]))).toEqual(
         Object.fromEntries([x, y].map((skip) => [
-          `panels:review-skips-unsent:server-1:["ticket","${skip.id}"]`,
+          `panels:outbox:review-skips:server-1:["ticket","${skip.id}"]`,
           { version: 1, entries: { [`["ticket","${skip.id}"]`]: { ...skip, at: expect.any(Number), whole: true } } },
         ])),
       );
@@ -328,18 +363,16 @@ describe('unsent review skip buffer', () => {
     const recent = stringifySkips({
       [skipKey({ kind: 'ticket', id: 'r' })]: skipEntry('r', Date.now()),
     });
+    const waiting = (server: string, id: string) => `panels:outbox:review-skips:${server}:["ticket","${id}"]`;
     const cleanupStorage = new Map([
-      ['panels:review-skips-unsent:server-old', abandoned],
-      ['panels:review-skips-unsent:server-live', recent],
+      [waiting('server-old', 'q'), abandoned],
+      [waiting('server-live', 'r'), recent],
     ]);
     const cleaner = await openTab(cleanupStorage);
     expect(cleaner.pendingIds('server-1')).toEqual([]);
-    expect(cleanupStorage.has('panels:review-skips-unsent:server-old')).toBe(false);
-    expect(cleanupStorage.has('panels:review-skips-unsent:server-live')).toBe(true);
+    expect([...cleanupStorage.keys()]).toEqual([waiting('server-live', 'r')]);
     // An older send must not clear a skip that another tab advanced before the answer.
     expect(cleaner.pendingIds('server-live')).toEqual(['r']);
-    // The one name from before 13 December becomes one name for each target.
-    expect([...cleanupStorage.keys()]).toEqual(['panels:review-skips-unsent:server-live:["ticket","r"]']);
     let answer = () => {};
     const sender = await openTab(cleanupStorage, {
       server: 'server-live',
@@ -357,6 +390,22 @@ describe('unsent review skip buffer', () => {
     expect(retry.sent.flat()).toMatchObject([updated]);
     await settle();
     expect(cleanupStorage.size).toBe(0);
+
+    // Risk: older builds named the server by a name that ended with each start, so a restart stranded a
+    // skip. Both older shapes are taken over. The press comes before the sidebar names the server.
+    const restarted = new Map([
+      ['panels:review-skips-unsent:started-1', recent],
+      ['panels:review-skips-unsent:started-2:["ticket","x"]', stringifySkips({ [skipKey(x)]: skipEntry('x', 5, x.marks) })],
+    ]);
+    const upgraded = await openTab(restarted, offline);
+    upgraded.skip('server-1', y);
+    expect([...restarted.keys()].sort()).toEqual(['r', 'x', 'y'].map((id) => waiting('server-1', id)));
+    const early = await openTab(restarted);
+    early.skip('server-1', y);
+    early.store.sendTo('server-1');
+    await settle();
+    expect(new Set(early.sent.flat().map((entry) => entry.id))).toEqual(new Set(['r', 'x', 'y']));
+    expect(restarted.size).toBe(0);
   });
 });
 
@@ -386,6 +435,7 @@ describe('projectWebReviewQueue', () => {
     const unavailable: ReviewQueueResponse = {
       available: false,
       installation_id: null,
+      scope: null,
       entries: [],
       counts: null,
     };
@@ -403,7 +453,8 @@ describe('projectWebReviewQueue', () => {
     const messageMark = emptyMarks({ messages: { c2: 8 } });
     const response: Extract<ReviewQueueResponse, { available: true }> = {
       available: true,
-      installation_id: 'server-1',
+      installation_id: 'started-1',
+      scope: 'server-1',
       entries: [
         {
           kind: 'ticket',

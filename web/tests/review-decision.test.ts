@@ -142,6 +142,9 @@ it("counts once after the app closed offline and two windows opened, also when o
   const right = await open(true);
   await settle();
   expect(counted).toHaveLength(0);
+  // The send of one window is still on its way, and the other's own wait ends. Without the lock, both send.
+  await settle(10_000);
+  expect(transport.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
   left.close();
   await settle(10_000);
   expect(counted).toHaveLength(1);

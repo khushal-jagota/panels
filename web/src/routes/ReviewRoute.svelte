@@ -82,7 +82,7 @@
   let returnError = $state<unknown>(null);
   let chiefMessageBusy = $state(false);
 
-  const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.installation_id : null);
+  const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.scope : null);
   const pendingSkips = $derived(reviewSkips.unseen(skipScope));
   $effect(() => {
     const queue = reviewQueueQuery.data;

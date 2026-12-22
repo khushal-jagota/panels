@@ -70,7 +70,7 @@
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
   $effect(() => {
     const view = navigation.selectors.effective;
-    if (view?.runtimeCurrent) reviewSkips.sendTo(view.publication.authority.permit.installation_id);
+    if (view?.runtimeCurrent) reviewSkips.sendTo(view.publication.authority.permit.scope);
   });
   const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
   // The server's Review count, less the cards that left with a decision the server does not have yet.

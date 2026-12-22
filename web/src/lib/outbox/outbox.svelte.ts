@@ -1,6 +1,6 @@
 import { isRemovedHere } from "../deviceRemoval";
 import { afterFailure, retryDelay } from "../review/sendFailure";
-import { createSender, SEND_LIMIT_MS } from "./sender";
+import { createSender, SEND_LIMIT_MS, type Connection } from "./sender";
 
 // The outbox holds work on this device until the server has it. Each entry belongs to one server
 // and one target. It is in local storage before it goes, which a reload, an update and a restart
@@ -10,8 +10,10 @@ export type Entries<Entry> = Record<string, Entry>;
 
 /** What the outbox must know of one kind of work. */
 export interface OutboxKind<Entry extends { at: number }> {
-  /** Every storage name of this kind starts with it. The server and the target follow. */
+  /** Every storage name of this kind starts with it. The server's lasting name and the target follow. */
   prefix: string;
+  /** Names of older builds. Their entries are taken over, whatever server name they have. */
+  olderPrefix: string;
   read(saved: string | null): Entries<Entry>;
   write(entries: Entries<Entry>): string;
   /** Two entries of one target become one, in either order. */
@@ -36,7 +38,9 @@ export class Outbox<Entry extends { at: number }> {
   #server: string | null = null;
   #waiting = new Map<string, Entries<Entry>>();
   #accepted = new Map<string, Entries<Entry>>();
-  #serverErrors = new Map<string, number>();
+  /** Failures on this connection. The ones before it say nothing about it. */
+  #failures = new Map<string, number>();
+  #failuresOf: Connection | null = null;
   #version = $state(0);
 
   constructor(kind: OutboxKind<Entry>) {
@@ -44,7 +48,7 @@ export class Outbox<Entry extends { at: number }> {
     this.#sender = createSender<void>({
       waiting: () => this.#server === null ? [] : Object.keys(this.#open(this.#server)),
       together: kind.together,
-      send: (targets, { signal }) => this.#send(this.#server!, targets, signal),
+      send: (targets, connection) => this.#send(this.#server!, targets, connection),
     });
   }
 
@@ -56,7 +60,7 @@ export class Outbox<Entry extends { at: number }> {
     return () => { stop(); window.removeEventListener("storage", heard); };
   }
 
-  /** Name the server that this page talks to, and send what waits for it. */
+  /** Name the server that this page talks to, and send what waits for it. The name must outlast a restart. */
   sendTo(server: string): void {
     if (server === this.#server) return;
     this.#server = server;
@@ -66,13 +70,16 @@ export class Outbox<Entry extends { at: number }> {
 
   add(server: string, target: string, entry: Entry): void {
     if (isRemovedHere()) return;
-    this.#server ??= server;
     const entries = this.#open(server);
     let next = entries[target] ? this.#kind.merge(entries[target], entry) : entry;
     try { next = this.#save(server, target, next); }
     catch { /* Storage is blocked or full. The entry lasts for this visit. */ }
     this.#show(server, { ...entries, [target]: next });
-    this.#sender.send([target]);
+    // Before the sidebar names the server, the older entries go with this one.
+    if (this.#server === null) {
+      this.#server = server;
+      this.#sender.sendWaiting();
+    } else this.#sender.send([target]);
   }
 
   /** What the server does not have yet. */
@@ -98,7 +105,9 @@ export class Outbox<Entry extends { at: number }> {
     this.#version += 1;
   }
 
-  async #send(server: string, targets: string[], signal: AbortSignal): Promise<void> {
+  async #send(server: string, targets: string[], connection: Connection): Promise<void> {
+    const { signal } = connection;
+    if (this.#failuresOf !== connection) { this.#failuresOf = connection; this.#failures.clear(); }
     const entries = this.#open(server);
     const sent = targets.flatMap(target => entries[target] ? [[target, entries[target]] as const] : []);
     if (!sent.length) return;
@@ -111,13 +120,12 @@ export class Outbox<Entry extends { at: number }> {
         this.#sender.sendAfter(sent.filter(entry => entry !== refused).map(([target]) => target), 0);
         return;
       }
-      // Nothing else ends an entry, however often it fails. The wait between two tries grows to a limit.
-      const errors = Math.max(...sent.map(([target]) => this.#serverErrors.get(target) ?? 0));
-      const next = afterFailure(error, errors, Infinity);
-      if (next.do === "hold") return;
-      const serverErrors = next.do === "wait" ? next.serverErrors : errors + 1;
-      for (const [target] of sent) this.#serverErrors.set(target, serverErrors);
-      if (!signal.aborted) this.#sender.sendAfter(sent.map(([target]) => target), retryDelay(serverErrors));
+      // Nothing else ends an entry, however often it fails. The next connection sends it at once.
+      if (signal.aborted || afterFailure(error, 0).do === "hold") return;
+      // Each failure counts, also a request with no answer, so the wait grows to its limit.
+      const failures = 1 + Math.max(...sent.map(([target]) => this.#failures.get(target) ?? 0));
+      for (const [target] of sent) this.#failures.set(target, failures);
+      this.#sender.sendAfter(sent.map(([target]) => target), retryDelay(failures));
       return;
     }
     this.#accepted.set(server, this.#merged(this.#accepted.get(server) ?? NONE, Object.fromEntries(sent)));
@@ -129,7 +137,7 @@ export class Outbox<Entry extends { at: number }> {
     const left = { ...this.#open(server) };
     const changed: string[] = [];
     for (const [target, entry] of sent) {
-      this.#serverErrors.delete(target);
+      this.#failures.delete(target);
       this.#unsave(server, target, entry);
       if (left[target] && this.#text(target, left[target]) !== this.#text(target, entry)) changed.push(target);
       else delete left[target];
@@ -204,26 +212,22 @@ export class Outbox<Entry extends { at: number }> {
   }
 
   #load(server: string): Entries<Entry> {
-    let entries: Entries<Entry> = {};
+    const { prefix, olderPrefix, read, merge } = this.#kind;
+    const entries: Entries<Entry> = {};
     try {
       const storage = window.localStorage;
-      // Before 13 December 2026, one name held every entry of a server.
-      const single = this.#kind.prefix + server;
-      entries = this.#kind.read(storage.getItem(single));
-      for (const [target, entry] of Object.entries(entries)) this.#save(server, target, entry);
-      storage.removeItem(single);
-
+      const names = Array.from({ length: storage.length }, (_, index) => storage.key(index)!);
       const start = this.#name(server);
       const others = new Map<string, { newest: number; names: string[] }>();
-      for (const name of Array.from({ length: storage.length }, (_, index) => storage.key(index)!)) {
-        if (!name.startsWith(this.#kind.prefix)) continue;
-        const saved = this.#kind.read(storage.getItem(name));
+      for (const name of names) {
+        if (!name.startsWith(prefix)) continue;
+        const saved = read(storage.getItem(name));
         if (name.startsWith(start)) {
           const target = name.slice(start.length);
           if (saved[target]) entries[target] = saved[target];
           continue;
         }
-        const other = name.slice(this.#kind.prefix.length).split(":", 1)[0]!;
+        const other = name.slice(prefix.length).split(":", 1)[0]!;
         const group = others.get(other) ?? { newest: 0, names: [] };
         group.names.push(name);
         group.newest = Math.max(group.newest, ...Object.values(saved).map(entry => entry.at));
@@ -231,6 +235,14 @@ export class Outbox<Entry extends { at: number }> {
       }
       for (const { newest, names } of others.values())
         if (Date.now() - newest > ABANDONED_MS) for (const name of names) storage.removeItem(name);
+      for (const name of names) {
+        if (!name.startsWith(olderPrefix)) continue;
+        for (const [target, entry] of Object.entries(read(storage.getItem(name)))) {
+          entries[target] = entries[target] ? merge(entries[target], entry) : entry;
+          this.#save(server, target, entry);
+        }
+        storage.removeItem(name);
+      }
     } catch { /* Storage is blocked or full. What was read so far still goes. */ }
     return this.#limited(server, entries);
   }

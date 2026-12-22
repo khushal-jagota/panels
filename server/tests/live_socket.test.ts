@@ -354,6 +354,8 @@ test('revoking the producer ends an open navigation subscription and reattachmen
   const fresh = (await client.next(3)).data as CurrentViewSnapshot;
   expect(fresh.mode).toBe('current');
   expect(fresh.authority.permit.installation_id).not.toBe(old.authority.permit.installation_id);
+  // A device keeps its unsent skips under this name, so it must outlast a restart.
+  expect(fresh.authority.permit.scope).toBe(old.authority.permit.scope);
   expect(fresh.authority.delivery_session_id).toBe(old.authority.delivery_session_id);
 });
 

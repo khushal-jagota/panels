@@ -54,7 +54,7 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   const { reviewSkips, skipCard } = await import('../src/lib/review/skipStore.svelte');
   const skip = { kind: 'ticket', id: 't', marks: { proposal: null, messages: {}, asks: {} } } as const;
   skipCard('server', skip);
-  expect([...values.keys()].filter((name) => name.startsWith('panels:review-skips-unsent:'))).toHaveLength(1);
+  expect([...values.keys()].filter((name) => name.startsWith('panels:outbox:review-skips:'))).toHaveLength(1);
   request.mockImplementation(async () => refusal('device_removed'));
   expect((await (await second.clientFetch('/api/tickets')).json()).error.code).toBe('device_removed');
   await vi.waitFor(() => expect(values.size).toBe(0));

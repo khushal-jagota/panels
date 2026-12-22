@@ -8,7 +8,9 @@ import { limitSkips, parseSkips, SKIP_LIMIT, skipKey, stringifySkips } from './s
 
 /** A repeat is safe without a question first: the server merges a skip with the one it has. */
 export const reviewSkips = new Outbox<ReviewSkipEntry>({
-  prefix: 'panels:review-skips-unsent:',
+  prefix: 'panels:outbox:review-skips:',
+  // Older builds named the server by `installation_id`, which is new at each start of the server.
+  olderPrefix: 'panels:review-skips-unsent:',
   read: parseSkips,
   write: stringifySkips,
   merge: merge_entry,
