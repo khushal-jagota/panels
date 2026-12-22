@@ -66,6 +66,8 @@ const resources = new Set([
 ]);
 const workspaceResource =
   /^\/api\/(?:tickets\/[^/?]+\/workspace(?:\/fields\/[^/?]+)?|managers\/[^/?]+\/workspace-content)$/;
+// The names that a chat's rows show.
+const titleResource = /^\/api\/(?:tickets|managers)\/[^/?]+\/title$/;
 // A Manager page's Ticket lists, as summaries. `/api/tickets` is readable here, so its pages are too.
 const ticketListResource = /^\/api\/tickets\?detail=summary(?:&|$)/;
 
@@ -90,7 +92,12 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
       return attachments === undefined || (Array.isArray(attachments) && attachments.length === 0);
     },
     allowsResourceKey(key) {
-      return resources.has(key) || workspaceResource.test(key) || ticketListResource.test(key);
+      return (
+        resources.has(key) ||
+        workspaceResource.test(key) ||
+        titleResource.test(key) ||
+        ticketListResource.test(key)
+      );
     },
     // One small budget covers the whole home, independent of proxy or client headers.
     admitTraffic() {

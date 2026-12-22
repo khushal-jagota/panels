@@ -91,6 +91,23 @@ import XCTest
         XCTAssertNil(next.visible)
     }
 
+    #if !SWIFT_PACKAGE
+    /// A name with no file in the app draws a card without its scene, and nothing reports it.
+    func testEveryCardPictureIsInTheApp() throws {
+        let offer = try XCTUnwrap(status(["machines": []]).sidebarCard(busy: false))
+        let problem = try XCTUnwrap(status().sidebarCard(busy: false))
+        let receipt = try XCTUnwrap(status(["state": "up_to_date", "writes_admitted": true, "machines": [], "attempt": [
+            "attempt_id": "new-attempt", "state": "done", "to_sha": "running-sha",
+            "interruption": ["stops_agents": false, "agents": [], "machine_ids": []]
+        ]]).sidebarReceipt(observed: "new-attempt"))
+        let named = ["update", "cant-reach", "back-again", "add-iphone", "iphone-added", "another-computer",
+                     "notifications", "old-iphone"].map {
+            SidebarCard(id: $0, kind: .setup, size: .medium, picture: $0, title: $0)
+        }
+        for card in [offer, problem, receipt] + named { XCTAssertNotNil(card.pictureFile, card.id) }
+    }
+    #endif
+
     func testForegroundStatusReadsContinueAfterUnchangedAnswers() async throws {
         let idle: [String: Any] = ["state": "up_to_date", "allowed_actions": [], "app_sha": "running",
                                   "machines": [], "available_machines": [], "client_versions": [],

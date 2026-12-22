@@ -1,4 +1,5 @@
 /** Server-side static data about a driver. Readable without loading the driver's runtime. */
+import type { SignInRecipe, SignOutRecipe } from './sign_in.ts';
 import type { ProbeRecipe } from './status.ts';
 
 /** One native tool a release admission runs to prove the tool starts on this system. */
@@ -63,4 +64,8 @@ export interface DriverManifest {
     readonly admission_commands?: readonly AdmissionCommand[];
   };
   readonly status_recipe: ProbeRecipe;
+  /** How the shared engine signs this agent in on a machine. Absent: the driver's own or none. */
+  readonly sign_in?: SignInRecipe;
+  /** How the shared engine signs this agent out. Absent: Regular Staff cannot sign it out. */
+  readonly sign_out?: SignOutRecipe;
 }

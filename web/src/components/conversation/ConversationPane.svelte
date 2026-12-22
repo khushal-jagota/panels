@@ -1,6 +1,6 @@
 <script lang="ts">
   import { arrive, leave } from "../../lib/motion/presence";
-  import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
@@ -62,6 +62,7 @@
     workerSetup = null,
     roleLabel = "Worker",
     backendKey = null,
+    machineId = null,
     conversationExists = false,
     workspaceFolder = null,
     rows = [],
@@ -99,6 +100,7 @@
     sendAvailable = true,
     showRunPicker = true,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     pastConversationsLabel = "Conversation",
@@ -143,6 +145,8 @@
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
     roleLabel?: "Worker" | "Manager" | "Chief";
     backendKey?: ConversationBackendKey | null;
+    /** The machine the conversation runs on, for a Sign in pressed in a failed turn. Null: the home. */
+    machineId?: string | null;
     /** Whether there is a conversation yet, which is what fixes its backend. Holding an id
      *  is not one existing, so only whoever has read the record can say. */
     conversationExists?: boolean;
@@ -202,6 +206,8 @@
     /** A historical transcript is visible through this single boundary. No mutation
      *  control is rendered inside it. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, for the options menu to offer beside its own
      *  actions. Empty for an owner that keeps one, and then no picker is drawn. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -289,7 +295,7 @@
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
     ? { lastBoundaryFailed: reader.status.rest.last_boundary_failed, latestKind: reader.status.rest.latest_happened?.kind ?? null }
     : { lastBoundaryFailed: lastTurnFailedFrom(rows), latestKind: rows.at(-1)?.kind ?? null }));
-  // The newest thing that happened is the turn being stopped: "Interrupted" until the next turn.
+  // The newest thing that happened is the turn being stopped: "Stopped" until the next turn.
   let headInterrupted = $derived(outgoingMessages.length > 0 ? false : interruptedFrom(reader?.status
     ? reader.status.rest.latest_happened as { kind: string; ending?: string } | null
     : rows.findLast(row => row.kind === "turn_ended" || row.kind === "turn_stopped" || row.kind === "prompt") as { kind: string; ending?: string } | undefined));
@@ -355,8 +361,8 @@
   export function editPendingSend(id: string): Promise<boolean> {
     return composerHandle?.editPendingSend(id) ?? Promise.resolve(false);
   }
-  export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
-    return composerHandle?.takeBackUnsentMessage(content) ?? false;
+  export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = []): boolean {
+    return composerHandle?.takeBackUnsentMessage(content, uploads) ?? false;
   }
   let composerErrorNote = $derived(activityUncertain && errorNote !== null && errorNote === readError ? null : errorNote);
 
@@ -622,6 +628,8 @@
   class="chat-panel"
   data-conversation-pane
   data-conversation-id={conversationId}
+  data-conversation-backend={backendKey ?? undefined}
+  data-conversation-machine={machineId ?? undefined}
   data-conversation-read-only={readOnly ? "true" : undefined}
   data-conversation-read-only-boundary={readOnly ? "true" : undefined}
   data-conversation-state={conversationState}
@@ -750,7 +758,7 @@
   {/snippet}
   {#if readOnly}
     <div class="conversation-read-only" data-conversation-read-only-notice>
-      Past conversation · read only
+      {#if readOnlyNotice}{@render readOnlyNotice()}{:else}Past conversation · read only{/if}
     </div>
   {:else}
     <ConversationComposer

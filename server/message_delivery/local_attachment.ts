@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { MAX_VIDEO_BYTES } from '../conversation/video_uploads/configuration.ts';
+import { MAX_ATTACHMENT_BYTES } from '../conversation/attachment_policy.ts';
 
 export async function with_message_attachment<T>(
   path: string,
@@ -12,7 +12,7 @@ export async function with_message_attachment<T>(
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new Error('Choose a regular file.');
-    if (stat.size > MAX_VIDEO_BYTES) throw new Error('File exceeds the 250 MiB limit.');
+    if (stat.size > MAX_ATTACHMENT_BYTES) throw new Error('File exceeds the 250 MiB limit.');
     async function* chunks() {
       if (stat.size === 0) return;
       const stream = handle.createReadStream({ autoClose: false, end: stat.size - 1 });

@@ -117,6 +117,14 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     const operations: string[] = [];
     let available = true;
     let sign_in_state = 'pending';
+    let queued = false;
+    const queue_entry = {
+      outcome: 'queued',
+      update_id: 'sample',
+      workers: 2,
+      detail: 'Update waiting for 2 Workers',
+      output_tail: '',
+    };
     const catalog_snapshot = vi.fn(async (_key: unknown, _options: unknown) => snapshot);
     const runtime: BackendHttpRuntime = {
       database: backend_database,
@@ -151,7 +159,21 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
             operations.push(request.operation);
             if (!available) throw new Error('machine absent');
             if (request.operation === 'capabilities')
-              return { can_sign_in: true, reports_allowance_usage: true };
+              return {
+                can_sign_in: true,
+                reports_allowance_usage: true,
+                ...(queued ? { update: queue_entry } : {}),
+              };
+            if (request.operation === 'update_backend') {
+              expect(request.allow_queue).toBe(true);
+              queued = true;
+              return queue_entry;
+            }
+            if (request.operation === 'cancel_update') {
+              expect(request.update_id).toBe('sample');
+              queued = false;
+              return { outcome: 'cancelled', detail: 'Cancelled', output_tail: '' };
+            }
             if (request.operation === 'refresh_usage') return JSON.parse(JSON.stringify(usage(23)));
             if (request.operation === 'sign_in_read') return { sign_in: { state: sign_in_state } };
             return { sign_in: null };
@@ -227,6 +249,22 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(home_sign_in).not.toHaveBeenCalled();
       if (machine_id !== HOME_MACHINE_ID)
         expect(state.read_usage(key, HOME_MACHINE_ID)?.windows[0]?.used_percent).toBe(91);
+      const update = '/api/conversation/backends/codex/update';
+      const selection = '?machine_id=' + machine_id;
+      const count = catalog_snapshot.mock.calls.length;
+      expect((await app.inject({ method: 'POST', url: update + selection })).json()).toEqual(
+        queue_entry,
+      );
+      expect(
+        (await app.inject({ method: 'GET', url: update + '/sample' + selection })).json(),
+      ).toEqual(queue_entry);
+      expect(catalog_snapshot.mock.calls).toHaveLength(count);
+      const refreshed = (await app.inject({ method: 'GET', url: path + '&refresh=true' })).json();
+      expect(refreshed.backends[0].pending_update).toEqual(queue_entry);
+      const cancel = { method: 'DELETE', url: update + '/sample' + selection } as const;
+      expect((await app.inject(cancel)).json().outcome).toBe('cancelled');
+      expect((await app.inject(cancel)).statusCode).toBe(409);
+      expect(operations.filter((operation) => operation === 'cancel_update')).toHaveLength(1);
       available = false;
       const cached = (await app.inject({ method: 'GET', url: path })).json().backends[0];
       expect(cached.cached_usage.windows[0].used_percent).toBe(17);
@@ -639,6 +677,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
   async (machine_id) => {
     const claude_key = parse_backend_instance_id('claude');
     const antigravity_key = parse_backend_instance_id('antigravity');
+    const silent_key = parse_backend_instance_id('opencode');
     const reset = '2026-11-30T21:02:00Z';
     const bucket = (id: string, window: string, remaining: number, at: string) => ({
       id,
@@ -730,11 +769,24 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           ],
         },
       ],
+      [silent_key, { ...snapshot, backend_key: silent_key }],
     ]);
     const database = fixture();
     database.write((tx) => seed_machine_lease(tx, machine_id));
     const state = new BackendStateStore(database);
-    const backend_ids = [key, claude_key, antigravity_key];
+    const backend_ids = [key, claude_key, antigravity_key, silent_key];
+    const usage_asked: string[] = [];
+    // Older servers saved this for each backend that does not report usage.
+    state.keep_usage_result(
+      {
+        backend_key: silent_key,
+        outcome: 'unavailable',
+        detail: 'This backend does not report allowance.',
+        observed_at: null,
+        windows: [],
+      },
+      machine_id,
+    );
     const runtime: BackendHttpRuntime = {
       database,
       backend_state: state,
@@ -762,8 +814,12 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         available: true,
         async request(request) {
           if (request.operation === 'capabilities')
-            return { can_sign_in: false, reports_allowance_usage: true };
+            return {
+              can_sign_in: false,
+              reports_allowance_usage: request.backend_key !== silent_key,
+            };
           if (request.operation !== 'refresh_usage') return {};
+          usage_asked.push(request.backend_key);
           if (request.backend_key === key) throw new Error('Codex did not answer');
           const allowance_usage = sources.get(request.backend_key)!;
           return run_backend_request(request, { allowance_usage, status: {} as never });
@@ -789,6 +845,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
               backend_ids,
               backend_state: state,
               recorded_usage: {} as never,
+              allowance_refresh: {
+                backends: runtime,
+                run: (operation) => operation(),
+                announce: () => {},
+              },
             }),
           },
         ],
@@ -805,6 +866,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         { backend_key: 'claude', outcome: 'succeeded', detail: null },
         { backend_key: 'antigravity', outcome: 'succeeded', detail: null },
       ]);
+      // Every model list is renewed. Only the backends that report usage are asked for it.
+      expect(
+        refreshed.json().backends.map((card: { backend_key: string }) => card.backend_key),
+      ).toEqual(backend_ids);
+      expect(usage_asked).toEqual([key, claude_key, antigravity_key]);
       const limits = (
         await app.inject({
           method: 'GET',
@@ -865,6 +931,17 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         },
       ]);
       expect(every.readings[0].limits).toEqual(limits.claude);
+      // The one refresh asks the same backends, and the saved row of the other one never shows.
+      usage_asked.length = 0;
+      await app.inject({ method: 'POST', url: '/api/conversation/usage/refresh' });
+      await vi.waitFor(() => expect(state.usage_refresh.view().members).toEqual([]));
+      expect(usage_asked).toEqual([key, claude_key, antigravity_key]);
+      const { accounts } = (
+        await app.inject({ method: 'GET', url: '/api/conversation/usage/accounts' })
+      ).json();
+      expect(
+        new Set(accounts.map((account: { backend_key: string }) => account.backend_key)),
+      ).toEqual(new Set([key, claude_key, antigravity_key]));
       // A card shows the account its machine signs in to now. Sign back in to the account the
       // figures were read for.
       database.write((tx) => save_machine_model_list(tx, machine_id, cards.get(claude_key)!));

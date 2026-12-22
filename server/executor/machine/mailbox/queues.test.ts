@@ -10,7 +10,9 @@ test('a preview request journals the machine answer as its command result', asyn
   const request = { ticket_id: 't_preview', generation: 'a'.repeat(32), port: 5173 };
   const register = vi.fn(async () => ({ error: 'Listener ownership is missing or shared.' }));
   const finish = vi.fn(async () => {});
+  const report_failure = vi.fn();
   const queues = new MachineCommandQueues({
+    report_failure,
     runner: { admission_stopped: false },
     catalog: {},
     previews: { register },
@@ -28,6 +30,10 @@ test('a preview request journals the machine answer as its command result', asyn
   });
   await vi.waitFor(() => expect(finish).toHaveBeenCalledOnce());
   expect(register).toHaveBeenCalledExactlyOnceWith(request);
+  expect(report_failure).toHaveBeenCalledExactlyOnceWith(
+    'command_failed',
+    'Open preview: Cannot identify the listener',
+  );
   const [command_id, bytes] = finish.mock.calls[0] as unknown as [string, Buffer];
   expect(command_id).toBe('preview');
   expect(decode_json(bytes, 'CommandResult').preview_result).toEqual({

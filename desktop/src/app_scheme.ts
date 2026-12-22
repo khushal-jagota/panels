@@ -8,6 +8,7 @@ import { net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { serverAddress } from './server_address';
+import { workspace } from './failures/report';
 import { desktopIdentityHeaders } from './client_identity';
 import { DESKTOP_UPDATE_HOST } from './updates/configuration';
 import { SCREENS_HOST } from './screens/configuration';
@@ -91,7 +92,18 @@ function refuseWritesFromOtherSites(): void {
   session.defaultSession.webRequest.onBeforeRequest({ urls: [`panels://${SCREENS_HOST}/*`] }, (details, callback) => {
     const write = details.method !== 'GET' && details.method !== 'HEAD';
     const fromTheApp = details.frame?.origin === `panels://${SCREENS_HOST}`;
+    if (fromTheApp && details.frame?.parent === null && new URL(details.url).pathname.startsWith('/api/'))
+      workspace?.request(details.id);
     callback({ cancel: write && !fromTheApp && isForwarded(new URL(details.url)) });
+  });
+  // Only completed requests from this navigation count. A native probe, headers
+  // alone or a reply from a previous document cannot prove workspace contact.
+  const api = { urls: [`panels://${SCREENS_HOST}/api/*`] };
+  session.defaultSession.webRequest.onCompleted(api, details => {
+    workspace?.complete(details.id, details.statusCode >= 200 && details.statusCode < 300);
+  });
+  session.defaultSession.webRequest.onErrorOccurred(api, details => {
+    workspace?.complete(details.id, false);
   });
 }
 

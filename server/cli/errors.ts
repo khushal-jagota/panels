@@ -27,7 +27,9 @@ const recovery: Record<string, string> = {
   'ticket assign': 'panels ticket assign TICKET_ID --manager MANAGER_ID|--chief',
   'ticket show': 'panels ticket show [TICKET_ID] [PART_NAMES...]',
   'manager create': 'panels manager create --title TEXT --project-id PROJECT_ID',
-  'manager delete': 'panels manager delete MANAGER_ID --yes',
+  'manager archive': 'panels manager archive MANAGER_ID --tickets-to chief|MANAGER_ID',
+  'manager delete':
+    'panels manager delete MANAGER_ID --yes [--tickets-to chief|MANAGER_ID | --delete-tickets]',
   'manager set': 'panels manager set MANAGER_ID FIELD < VALUE_FILE',
   'manager show': 'panels manager show [MANAGER_ID] [PART_NAMES...]',
   'project set': 'panels project set PROJECT_ID FIELD < VALUE_FILE',

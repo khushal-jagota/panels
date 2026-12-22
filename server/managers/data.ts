@@ -1,3 +1,4 @@
+import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 /** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
@@ -14,6 +15,8 @@ import {
   forget_notification_subject,
 } from '../notifications/attention.ts';
 import { requireAbove } from '../core/authority/service.ts';
+import { hand_over_sources } from '../measure_sources/responsibility.ts';
+import { drop_notices_to_manager } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { new_manager_default_avatar } from './avatars.ts';
 import type { Avatar, ManagerColour } from './logic/avatar.ts';
@@ -22,7 +25,10 @@ import type {
   ManagerLaunchConfiguration,
   ManagerRead,
   ManagerPageDocument,
+  ManagerTicketFate,
+  TicketHolder,
 } from './contracts.ts';
+import { CHIEF_HOLDER } from './contracts.ts';
 interface ManagerRow {
   id: string;
   title: string;
@@ -35,6 +41,7 @@ interface ManagerRow {
   manager_model: string;
   manager_reasoning_effort: string | null;
   settled: number;
+  archived_at: number | null;
   created_at: number;
   updated_at: number;
   launch_configuration_is_explicit: number;
@@ -60,6 +67,7 @@ export function read_manager(sql: ReadSql, id: string): ManagerRead {
     project_id: row.project_id,
     project_name: row.project_name,
     settled: Boolean(row.settled),
+    archived_at: row.archived_at,
     created_at: row.created_at,
     updated_at: row.updated_at,
     page: row.page ? (parse_numeric_json(row.page) as ManagerPageDocument) : null,
@@ -225,8 +233,86 @@ export function update_manager(
   }
   return read_manager(tx, id).item;
 }
-export function require_manager_can_delete(sql: ReadSql, id: string): Manager {
+/** A Manager's Tickets that are not done. Backlogged Tickets count: their work can resume. */
+export function open_ticket_ids(sql: ReadSql, manager_id: string): string[] {
+  return sql
+    .all<{ id: string }>(
+      "SELECT id FROM tickets WHERE manager_id=? AND stage!='done' ORDER BY id",
+      [manager_id],
+    )
+    .map((row) => row.id);
+}
+export function manager_ticket_ids(sql: ReadSql, manager_id: string): string[] {
+  // Blocked Tickets are usually newer than their blockers. Newest first keeps a delete of all of
+  // them from releasing a Ticket that it deletes next.
+  return sql
+    .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY created_at DESC,id', [
+      manager_id,
+    ])
+    .map((row) => row.id);
+}
+/** The holder that takes a Manager's Tickets must be The Boss or another Manager in use. */
+function require_ticket_destination(sql: ReadSql, manager_id: string, to: TicketHolder): void {
+  if (to.kind === 'chief') return;
+  if (to.id === manager_id)
+    throw new PlannerError('validation', 'Choose The Boss or another Manager for the Tickets.');
+  const target = read_manager(sql, to.id).item;
+  if (target.archived_at !== null) throw manager_is_archived(target);
+}
+/** A damaged Ticket cannot change its holder. Say so before the Manager stops. */
+function require_tickets_can_move(sql: ReadSql, ticket_ids: readonly string[]): void {
+  for (const id of ticket_ids) {
+    const damaged = sql.get<{ title: string }>(
+      'SELECT title FROM tickets WHERE id=? AND integrity_error_reason IS NOT NULL',
+      [id],
+    );
+    if (damaged)
+      throw new PlannerError(
+        'validation',
+        `Ticket "${damaged.title}" is damaged and cannot move. Repair or delete it first.`,
+        { ticket_id: id },
+      );
+  }
+}
+export function manager_is_archived(manager: { id: string; title: string }): PlannerError {
+  return new PlannerError(
+    'validation',
+    `Manager "${manager.title}" is archived. Restore it before you message it or give it work.`,
+    { manager_id: manager.id },
+  );
+}
+export function require_manager_can_archive(
+  sql: ReadSql,
+  id: string,
+  principal: Principal,
+  to: TicketHolder | null,
+): Manager {
   const item = read_manager(sql, id).item;
+  requireAbove(sql, principal, { kind: 'manager', id });
+  if (item.archived_at !== null)
+    throw new PlannerError('validation', `Manager "${item.title}" is already archived.`, {
+      manager_id: id,
+    });
+  if (to !== null) require_ticket_destination(sql, id, to);
+  const open = open_ticket_ids(sql, id);
+  require_tickets_can_move(sql, open);
+  if (to === null && open.length)
+    throw new PlannerError(
+      'validation',
+      `Manager "${item.title}" has open Tickets. Choose who takes them with tickets_to: chief for The Boss, or a Manager id.`,
+      { manager_id: id, ticket_ids: open },
+    );
+  return item;
+}
+export function require_manager_can_delete(
+  sql: ReadSql,
+  id: string,
+  tickets: ManagerTicketFate | null = null,
+): Manager {
+  const item = read_manager(sql, id).item;
+  if (tickets?.kind === 'move') require_ticket_destination(sql, id, tickets.to);
+  if (tickets?.kind === 'move') require_tickets_can_move(sql, manager_ticket_ids(sql, id));
+  if (tickets !== null) return item;
   if (
     sql.get(
       "SELECT 1 FROM measure_sources WHERE responsible_kind='manager' AND responsible_manager_id=? LIMIT 1",
@@ -235,17 +321,65 @@ export function require_manager_can_delete(sql: ReadSql, id: string): Manager {
   )
     throw new PlannerError(
       'validation',
-      'Manager is responsible for measure sources; reassign them first',
+      'Manager is responsible for measure sources; reassign them first, or name who takes them with tickets_to',
+      { manager_id: id },
     );
-  const tickets = sql.all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [
+  const owned = manager_ticket_ids(sql, id);
+  if (owned.length)
+    throw new PlannerError(
+      'validation',
+      'manager has child tickets; choose who takes them with tickets_to, or delete them with delete_tickets',
+      { manager_id: id, ticket_ids: owned },
+    );
+  return item;
+}
+/** Another holder takes this Manager's Tickets, the reviews it held on them, and its sources. */
+export function hand_over_manager_work(
+  tx: TransactionSql,
+  id: string,
+  scope: 'open' | 'all',
+  o: { to: TicketHolder; principal: Principal; now: number },
+): string[] {
+  const ticket_ids = scope === 'open' ? open_ticket_ids(tx, id) : manager_ticket_ids(tx, id);
+  apply(tx, 'manager_tickets_handed_over', ticket_ids, o);
+  hand_over_sources(tx, { kind: 'manager', id }, o.to, o.now);
+  return ticket_ids;
+}
+/** The caller stopped the agent. Open Tickets and sources move in the same write. */
+export function archive_manager_rows(
+  tx: TransactionSql,
+  id: string,
+  options: { tickets_to: TicketHolder | null; principal: Principal; now: number },
+): { manager: Manager; moved_ticket_ids: string[] } {
+  const { principal, now, tickets_to } = options;
+  const moved_ticket_ids = hand_over_manager_work(tx, id, 'open', {
+    to: tickets_to ?? CHIEF_HOLDER,
+    principal,
+    now,
+  });
+  pause_schedules(tx, id, 'archived');
+  drop_notices_to_manager(tx, id);
+  tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
+  return { manager: read_manager(tx, id).item, moved_ticket_ids };
+}
+/** Back to its old sidebar place, active, with the conversation it had. */
+export function restore_manager(
+  tx: TransactionSql,
+  id: string,
+  options: { principal: Principal; now: number },
+): Manager {
+  const item = read_manager(tx, id).item;
+  requireAbove(tx, options.principal, { kind: 'manager', id });
+  if (item.archived_at === null)
+    throw new PlannerError('validation', `Manager "${item.title}" is not archived.`, {
+      manager_id: id,
+    });
+  tx.run('UPDATE managers SET settled=0, archived_at=NULL, updated_at=? WHERE id=?', [
+    options.now,
     id,
   ]);
-  if (tickets.length)
-    throw new PlannerError('validation', 'manager has child tickets', {
-      manager_id: id,
-      ticket_ids: tickets.map((row) => row.id),
-    });
-  return item;
+  resume_schedules(tx, id, options.now, 'archived');
+  return read_manager(tx, id).item;
 }
 export function delete_manager_rows(
   tx: TransactionSql,
@@ -262,8 +396,10 @@ export function delete_manager_rows(
       'Manager cannot be deleted while it holds a Ticket ceiling',
       { manager_id: id, held_ticket_id: held.id },
     );
+  remove_schedules(tx, id);
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
+  drop_notices_to_manager(tx, id);
   forget_notification_subject(tx, 'manager', id);
   forget_notification_subject(tx, 'agent', item.manager_agent_key);
   return { manager_id: id, title: item.title };
@@ -276,6 +412,12 @@ export function set_manager_settled(
   if (id === 'chief') throw new PlannerError('validation', 'The Boss can never be settled');
   const manager = read_manager(tx, id).item;
   requireAbove(tx, options.principal, { kind: 'manager', id });
+  if (manager.archived_at !== null)
+    throw new PlannerError(
+      'validation',
+      `Manager "${manager.title}" is archived. Restore it with panels manager restore ${id}.`,
+      { manager_id: id },
+    );
   const now = options.clock.nowUnix();
   tx.run('UPDATE managers SET settled=?, updated_at=? WHERE id=?', [
     Number(options.settled),
@@ -283,11 +425,14 @@ export function set_manager_settled(
     id,
   ]);
   // The parent changes whether its current conversations need an answer, even without a new event.
-  if (manager.settled !== options.settled)
+  if (manager.settled !== options.settled) {
+    if (options.settled) pause_schedules(tx, id, 'settled');
+    else resume_schedules(tx, id, now, 'settled');
     for (const ticket of tx.all<{ id: string }>(
       "SELECT id FROM tickets WHERE manager_id=? AND conversation_id IS NOT NULL AND stage!='done' AND is_backlogged=0 AND integrity_error_reason IS NULL",
       [id],
     ))
       capture_ticket_attention(tx, ticket.id, now);
+  }
   return read_manager(tx, id).item;
 }

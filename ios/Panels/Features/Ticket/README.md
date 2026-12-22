@@ -33,7 +33,7 @@ A file from the proposal opens with its note and decisions. Replacement or appro
 Other files keep their usual conversation controls.
 
 Approve keeps all later choices. Review at a later stage skips earlier reviews and sets that stage’s Reviewer.
-No further review clears all later choices. The last proposal takes one tap.
+The last proposal takes one tap.
 Reviewer edits and approvals carry the original plan so that the server can refuse stale changes.
 Settings require a connection. The protected Outbox preserves decisions and checks their receipts.
 

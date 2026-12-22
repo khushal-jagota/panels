@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { VideoUploadService } from '../../../../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../../../../conversation/attachment_uploads/service.ts';
 import { clear_abandoned_server_state } from '../../../../core/abandoned_state_cleanup.ts';
 import { require_application_schema } from '../../../../core/database/admission.ts';
 import type { ApplicationSchemaSeed } from '../../../../core/database/contracts.ts';
@@ -150,7 +150,7 @@ export async function check_upgraded_home(path: string, before: ReturnType<typeo
   require_application_schema(path);
   const db = createDatabase(path);
   try {
-    new VideoUploadService(db, path, { now: () => 20 }).recover_and_cleanup();
+    new AttachmentUploadService(db, path, { now: () => 20 }).recover_and_cleanup();
     db.read((sql) => {
       assert.deepEqual(sql.all('SELECT * FROM pragma_foreign_key_check'), []);
       before.check(sql);

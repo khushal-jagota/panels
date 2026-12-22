@@ -153,7 +153,7 @@ export function ceilingOptionsFor(
   }));
 }
 
-/** Both approval and limit edits start with the current Stage. */
+/** Both approval and limit edits start with the current Stage. Done takes no review, so it is not a choice. */
 export function ceilingPickerChoices(
   lc: Lifecycle | null,
   currentStage: string | null
@@ -161,7 +161,7 @@ export function ceilingPickerChoices(
   return ceilingOptionsFor(
     lc,
     currentStage || lc?.ceilingRange[0] || "needs_brief"
-  ).map((option) => ({ value: option.value, name: option.value === "done" ? "No further review" : option.label }));
+  ).filter((option) => option.value !== "done").map((option) => ({ value: option.value, name: option.label }));
 }
 
 /** The final report advances directly to the terminal stage. */

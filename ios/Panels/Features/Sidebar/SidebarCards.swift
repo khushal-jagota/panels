@@ -30,6 +30,10 @@ struct SidebarCard: Identifiable, Equatable {
     static let confirmationSeconds: TimeInterval = 8
 
     var isStep: Bool { kind == .setup || kind == .otherDevice || kind == .cleanup }
+    /// The bundled file. The web app names its pictures the same way.
+    var pictureFile: String? {
+        picture.flatMap { Bundle.main.path(forResource: $0, ofType: "webp", inDirectory: "sidebar-cards") }
+    }
     var priority: Int {
         if phase == .done { return 2 }
         switch kind {
@@ -110,7 +114,7 @@ extension PanelsUpdateStatus {
         if state == "failed" || machineFailure != nil {
             let machine = state == "failed" ? nil : machineFailure
             let retry = machine?.canRetry ?? canRetryServer
-            return SidebarCard(id: "failure", kind: .problem, size: .large, picture: "update",
+            return SidebarCard(id: "failure", kind: .problem, size: .large, picture: "cant-reach",
                                title: machine?.title ?? copy.failed.card, pill: retry ? copy.failed.retry : nil,
                                action: retry ? (machine == nil ? .retryServer : .retryMachines) : nil, phase: progress)
         }

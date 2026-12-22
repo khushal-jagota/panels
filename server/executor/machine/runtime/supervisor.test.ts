@@ -24,7 +24,7 @@ import {
 } from '../configuration.ts';
 import { FilesService } from '../files.ts';
 import { atomic_record } from './records.ts';
-import { supervise } from './supervisor.ts';
+import { supervise, timestamp_lines } from './supervisor.ts';
 import { runtime_archive } from '../updates/testing/runtime_archive.ts';
 import { LINUX_EXECUTOR } from '../../../environments/release/contracts.ts';
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
@@ -393,8 +393,18 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
             row.handoff === join(root, 'updates/handoff.json'),
         ),
       ).toBe(true);
-      if (service_boot) expect(existsSync(join(root, 'updates/failure.json'))).toBe(false);
-      else
+      if (service_boot) {
+        expect(existsSync(join(root, 'updates/failure.json'))).toBe(false);
+        // A supervisor log line can span writes, even in the middle of a UTF-8 character.
+        const log = timestamp_lines();
+        const bytes = Buffer.from('café\nnext\npartial');
+        log.write(bytes.subarray(0, 4));
+        log.end(bytes.subarray(4));
+        const stamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z /;
+        const lines = String(log.read()).split('\n');
+        expect(lines.every((line) => stamp.test(line))).toBe(true);
+        expect(lines.map((line) => line.replace(stamp, ''))).toEqual(['café', 'next', 'partial']);
+      } else
         expect(JSON.parse(readFileSync(join(root, 'updates/failure.json'), 'utf8'))).toMatchObject({
           request_id: kept ? 'interrupted' : 'trial',
           phase: 'reverted',

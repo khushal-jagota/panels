@@ -1,9 +1,13 @@
+import { retain_release } from './releases.ts';
+import { local_command, machine_configuration } from '../../drivers/core/machine_configuration.ts';
+import { is_record } from '../../core/records.ts';
 /** Production machine I/O stays outside card and route policy. */
+import { managed_root, install_bundled, original_installation } from './bundled.ts';
 import { BackendCommands } from './commands.ts';
 import { cli_search_folders } from './cli_locations.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
-import { accessSync, constants, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, realpathSync, statSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, delimiter } from 'node:path';
 import type { BackendProbeEnvironment, CommandOutcome, ProbeCommandOptions } from './contracts.ts';
@@ -72,6 +76,29 @@ function executable_file(path: string): boolean {
     return false; // Not an executable file.
   }
 }
+// Follow the managed link only in place of its original package. A different native tool
+// on PATH still wins. Return a release path so later link swaps cannot redirect a launch.
+export function selected_executable(
+  name: string,
+  path: string,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): string {
+  if (name.includes('/')) return path;
+  const local = join(environment.HOME ?? homedir(), '.local');
+  const current = join(managed_root(local, name), 'current');
+  if (!executable_file(join(current, 'bin', name))) return path;
+  try {
+    const prefix = realpathSync(current);
+    if (
+      readFileSync(join(prefix, 'source'), 'utf8') !==
+      original_installation(path, realpathSync(path))
+    )
+      return path;
+    return join(prefix, 'bin', name);
+  } catch {
+    return path;
+  }
+}
 /**
  * The command on PATH. When PATH misses it, the owner's own Node tool folders (see
  * `cli_locations.ts`), and only a file the running account owns.
@@ -83,13 +110,16 @@ export function backend_executable_path(
   const choices = name.includes('/')
     ? [expand(name, environment)]
     : (environment.PATH ?? '').split(delimiter).map((directory) => join(directory || '.', name));
-  for (const path of choices)
-    if (executable_file(path)) return isAbsolute(path) ? path : resolve(path);
+  for (const path of choices) {
+    if (!executable_file(path)) continue;
+    return selected_executable(name, isAbsolute(path) ? path : resolve(path), environment);
+  }
   if (name.includes('/')) return null;
   const uid = process.geteuid?.();
   for (const folder of cli_search_folders(environment.HOME ?? homedir())) {
     const path = join(folder, name);
-    if (executable_file(path) && file_owner(path) === uid) return path;
+    if (executable_file(path) && file_owner(path) === uid)
+      return selected_executable(name, path, environment);
   }
   return null;
 }
@@ -119,7 +149,8 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
         : executable_override(executable, this.environment, (value) =>
             expand(value, this.environment),
           );
-    if (override !== undefined) return file(override) ? override : null;
+    if (override !== undefined)
+      return file(override) ? selected_executable(name, override, this.environment) : null;
     return this.on_path(name);
   }
   real_path(path: string): string {
@@ -156,13 +187,38 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
       return false;
     }
   }
+  site_updater(path: string) {
+    try {
+      const config = machine_configuration('backend-updates.json');
+      if (is_record(config)) return local_command(config[path]);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        console.warn(
+          'Check the owner, permissions and contents of /etc/panels/backend-updates.json.',
+        );
+    }
+    return undefined;
+  }
+  install_bundled(
+    name: string,
+    pkg: string,
+    previous: Pick<import('./contracts.ts').BackendSnapshot, 'executable_path' | 'version'>,
+    options: ProbeCommandOptions,
+  ) {
+    return install_bundled(this, name, pkg, previous, options);
+  }
   async run(argv: readonly string[], options: ProbeCommandOptions): Promise<CommandOutcome> {
     require_production_io();
-    return this.commands.run(
-      argv,
-      { timeout_seconds: options.timeout_seconds, signal: options.signal },
-      driver_environment(this.environment, options.home),
-    );
+    const release = retain_release(argv[0] ?? '');
+    try {
+      return await this.commands.run(
+        argv,
+        { timeout_seconds: options.timeout_seconds, signal: options.signal },
+        driver_environment(this.environment, options.home),
+      );
+    } finally {
+      release();
+    }
   }
   async latest_released_version(
     package_name: string,

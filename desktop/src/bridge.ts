@@ -21,8 +21,10 @@ export type ServerAddressResult =
 export interface DesktopClientIdentity {
   kind: 'desktop';
   device_id: string;
+  name: string;
   version: string;
   bridge_version: number;
+  failure_records_version: 1;
 }
 
 /** What the page needs to open its own WebSocket: the server and who the app is. */
@@ -58,6 +60,11 @@ export interface PanelsBridge {
   liveConnection(): Promise<LiveConnection | null>;
   /** Subscribe to native resume events and return a function that removes the listener. */
   onResume?(listener: (resumedAt: number) => void): () => void;
+  /**
+   * The home refused this Mac as removed. The native side asks the home again and, if it says so,
+   * erases the app and returns to setup. Answers whether it erased.
+   */
+  checkDeviceRemoved(): Promise<boolean>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
 }
