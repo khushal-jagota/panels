@@ -1311,7 +1311,7 @@ test('a retained admission after Stop releases the next queued message without r
   }
 });
 
-async function queue_behind_running_turn() {
+async function queue_behind_first_prompt(options: { delivered: boolean } = { delivered: true }) {
   const { text_message_content } = await import('../conversation/message_content.ts');
   const f = await remote_fixture();
   const accept = (target: typeof f.command) =>
@@ -1328,7 +1328,7 @@ async function queue_behind_running_turn() {
       },
       target,
     );
-  await accept(f.command);
+  if (options.delivered) await accept(f.command);
   for (const [id, text] of [
     ['first-queued', 'check the build'],
     ['second-queued', 'then write the notes'],
@@ -1350,7 +1350,7 @@ const queued_ids = ['first-queued', 'second-queued'];
 test('queued messages reach the retained session once and in order across two home restarts', async () => {
   const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
   const { TurnEnded } = await import('../conversation/backends/contracts.ts');
-  const f = await queue_behind_running_turn();
+  const f = await queue_behind_first_prompt();
   const first = f.restore(false);
   resume_recipient_deliveries(first.core);
   await first.core.shutdown({ deadline: performance.now() / 1000 + 2 });
@@ -1381,6 +1381,39 @@ test('queued messages reach the retained session once and in order across two ho
   }
 });
 
+// Risk: the hold for a lost session also holds the first messages of a conversation whose first
+// launch failed, and that hold never clears. The new agent also needs its role text.
+// The 'missing session' case below is the counterpart.
+test('messages queued behind a failed first launch go out once and in order after a restart', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const f = await queue_behind_first_prompt({ delivered: false });
+  f.end_run();
+  const restarted = f.restore(false);
+  try {
+    expect(restarted.store.has_delivered_prompt('core')).toBe(false);
+    resume_recipient_deliveries(restarted.core);
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    const [, prompt] = f.prompts;
+    expect(JSON.stringify(prompt.arguments)).toMatch(
+      /Role.*one.*check the build.*then write the notes/,
+    );
+    // The old core's send stays open until its own launch answers, so nothing awaits it here.
+    const accepted = f.accept(prompt);
+    const delivered = () =>
+      restarted.store
+        .read_events_after('core', 0)
+        .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : []));
+    await vi.waitFor(() => expect(delivered()).toEqual(['sender', ...queued_ids]));
+    await restarted.core.wait_until_quiescent();
+    expect(f.prompts).toHaveLength(2);
+    expect(await restarted.core.held_prompts('core')).toEqual([]);
+    await Promise.all([accepted, f.accept(f.command)]);
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
 // Risk: the restored queue sends a message that an earlier Stop, a lost session or an
 // uncertain delivery must hold.
 test.each(['stop', 'missing session', 'uncertain delivery'])(
@@ -1388,7 +1421,7 @@ test.each(['stop', 'missing session', 'uncertain delivery'])(
   async (reason) => {
     const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
     const { TurnEnded } = await import('../conversation/backends/contracts.ts');
-    const f = await queue_behind_running_turn();
+    const f = await queue_behind_first_prompt();
     if (reason === 'stop') {
       const { record_cancellation, finish_cancellation } =
         await import('../conversation/cancellations.ts');

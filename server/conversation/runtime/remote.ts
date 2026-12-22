@@ -316,7 +316,6 @@ export function restore_retained_run(
   if (retained === undefined) return;
   state.delivery_uncertain = retained.delivery_uncertain;
   state.retained_child_reference = retained.retirement_confirmed ? null : retained.reference;
-  state.has_delivered_prompt = true;
   state.last_ended_turn_token =
     admitted_runs(factory, listed).find(
       (run) => run.reference.conversation_id === state.record.conversation_id,
@@ -415,11 +414,13 @@ export function initialize_retained_runs(
       ...read_held_prompts(host.options.store.start_admission_database, record.conversation_id),
     );
     restore_cancellation(host, state);
-    // A new agent cannot continue a session that was never saved, so its queue stays held.
+    // A new agent cannot continue a conversation whose session was never saved, so its queue
+    // stays held. Before the first delivered prompt there is nothing to continue.
     if (
       state.child === null &&
       record.vendor_session_cursor === null &&
-      state.held_prompts.length > 0
+      state.held_prompts.length > 0 &&
+      host.options.store.has_delivered_prompt(record.conversation_id)
     )
       state.stop_hold ??= 'load_failed';
     host.conversations.set(record.conversation_id, state);
