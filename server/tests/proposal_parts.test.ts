@@ -44,10 +44,10 @@ test('a proposal in parts keeps its content and its own files, and later filings
   const database = fixture();
   const db_path = fixture_path(database);
   const uploads = new AttachmentUploadService(database, db_path, { now: () => now });
-  const structured = () => {
+  const structured = (parts = structure) => {
     const { id, workflow, stage } = create(database);
     const stages = workflow.stages.map((s) =>
-      s.id === stage ? { ...s, structure, design: {} } : s,
+      s.id === stage ? { ...s, structure: parts, design: {} } : s,
     );
     database.write((tx) =>
       tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [
@@ -79,6 +79,17 @@ test('a proposal in parts keeps its content and its own files, and later filings
         files: sent_files(tx, () => uploads, ticket, files),
       }),
     );
+  // Older saved stages can use IDs that new types refuse. Read both the filed and the omitted part.
+  const legacy = structured([
+    { id: '__proto__', label: 'Route', kind: 'text', guidance: 'Name a place.' },
+    { id: 'constructor', label: 'Days', kind: 'number', guidance: 'Count days.', optional: true },
+  ]);
+  file('=== __proto__\nOslo', {}, legacy);
+  const old = read(database, legacy);
+  expect(old.pending_proposal!.body).toContain('Oslo');
+  const legacy_values = database.read((sql) => filed_card(sql, old, field))!.card.values;
+  expect(legacy_values['__proto__']).toBe('Oslo');
+  expect(legacy_values['constructor']).toBeUndefined();
   const refusal = (...args: Parameters<typeof file>) => {
     try {
       file(...args);
