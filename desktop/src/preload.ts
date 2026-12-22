@@ -47,7 +47,11 @@ const bridge: PanelsBridge = {
     return () => { ipcRenderer.removeListener(SCROLL_END_CHANNEL, receive); };
   },
   checkDeviceRemoved: () => call('checkDeviceRemoved'),
-  useServerAddress: (address, continueSharing) => call('useServerAddress', address, continueSharing),
+  useServerAddress: (address, continueSharing, askThisMac) => call('useServerAddress', address, continueSharing, askThisMac),
+  offerThisMac: () => call('offerThisMac'),
+  thisMacQuestion: () => call('thisMacQuestion'),
+  leaveThisMac: () => call('leaveThisMac'),
+  joinThisMac: () => call('joinThisMac'),
   shareLink: () => call('shareLink'),
   setUpThisMac: () => call('setUpThisMac'),
   thisMacSetup: () => call('thisMacSetup'),
