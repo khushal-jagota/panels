@@ -12,8 +12,9 @@ cp ios/Panels/Core/Navigation/NavigationViewContracts.swift ios/Panels/Core/Netw
   ios/Panels/Features/More/Settings/SettingsModels.swift ios/Panels/Features/More/Settings/SkillEdit.swift ios/Panels/Features/More/Devices/DevicesModels.swift ios/Panels/Core/AgeText.swift \
   ios/Panels/Features/More/Schedules/ScheduleModels.swift ios/Panels/Features/More/Machines/MachineModels.swift ios/Panels/Features/More/Updates/UpdateModels.swift ios/Panels/Features/More/Backends/BackendModels.swift ios/Panels/Features/More/Backends/BackendsModel.swift ios/Panels/Features/More/Backends/BackendSignInRun.swift "$build/Sources/Panels/"
 cp ios/Panels/Features/Orchestrator/Logic/WorkerGroups.swift "$build/Sources/Panels/"
+cp ios/Panels/Features/More/WorkerTypes/WorkerTypeRecord.swift ios/Panels/Features/More/WorkerTypes/WorkerTypeEditor.swift ios/Panels/Features/Pages/Models/PageContracts.swift "$build/Sources/Panels/"
 cp ios/Panels/Core/FormattedText/FormattedTextSource.swift ios/Panels/Core/FormattedText/FormattedTextDocument.swift "$build/Sources/Panels/"
-cp ios/PanelsTests/SyncMainTests.swift ios/PanelsTests/SystemScreenTests.swift ios/PanelsTests/SettingsPagesTests.swift ios/PanelsTests/LaunchModelTests.swift ios/PanelsTests/FormattedTextTests.swift "$build/Tests/PanelsTests/"
+cp ios/PanelsTests/SyncMainTests.swift ios/PanelsTests/SystemScreenTests.swift ios/PanelsTests/SettingsPagesTests.swift ios/PanelsTests/LaunchModelTests.swift ios/PanelsTests/FormattedTextTests.swift ios/PanelsTests/WorkerTypeTests.swift "$build/Tests/PanelsTests/"
 cat > "$build/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
 import PackageDescription

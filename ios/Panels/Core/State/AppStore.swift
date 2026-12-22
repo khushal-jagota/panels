@@ -14,6 +14,22 @@ import SwiftUI
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
     /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
+    /// Edits of Worker types that this home does not have yet. No other home gets them.
+    private let workerTypes = WorkerTypeEditors()
+    func workerTypeEditor(_ type: String) -> WorkerTypeEditor {
+        _ = baseURL
+        return workerTypes.editor(type) { [client, resources] in
+            let handle = resources.handle(SettingsResources.workerType(type)), types = resources.handle(SettingsResources.workerTypes)
+            return .init(read: { try await client.workerType(type) },
+                         save: { try await client.saveWorkerType($0, editedFrom: $1) },
+                         saved: { record in
+                             handle.accept(record)
+                             // The list shows the number of stages.
+                             if types.value != nil { Task { await types.refreshNow() } }
+                         })
+        }
+    }
+    func saveWorkerTypes() async { await workerTypes.saveAll() }
     /// The model list of a machine. An unknown machine means the owner's own.
     func modelCatalog(_ owner: ConversationOwner = .chief, machineID: String?) -> ResourceHandle<TicketBackendCatalog> {
         // Reading the address moves each screen to the new home's list after a server switch.
@@ -218,6 +234,7 @@ import SwiftUI
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
         sidebarCards = SidebarCards()
         updateActions.reset()
+        workerTypes.close()
         resources.configure(api: client)
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
@@ -233,6 +250,7 @@ import SwiftUI
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]
+        workerTypes.close()
         closeStreams()
     }
 

@@ -136,11 +136,6 @@ private struct SettingsSwitchDetail: View {
     let retryIdentifier: String
     let retry: () async -> Void
 
-    /// The words for a lost connection already say what happened to the change.
-    static func words(_ failure: String, mark: String) -> String {
-        [ServerActionFailure.notDone, ServerActionFailure.notConfirmed].contains(failure) ? failure : "Not saved" + mark + failure
-    }
-
     var body: some View {
         // Full width, so a short description still leaves the failure the whole line.
         Text(description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
@@ -150,9 +145,9 @@ private struct SettingsSwitchDetail: View {
             .overlay(alignment: .topLeading) {
                 if let failure {
                     HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                        Text(Self.words(failure, mark: " · ")).foregroundStyle(PanelsTheme.error)
+                        Text(ServerActionFailure.unsaved(failure)).foregroundStyle(PanelsTheme.error)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityLabel(Self.words(failure, mark: ". "))
+                            .accessibilityLabel(ServerActionFailure.unsaved(failure, mark: ". "))
                         // Borderless, so a tap on the rest of the row does not retry.
                         // The save clears the failure as it starts, so the description returns at once.
                         Button("Try again") { Task { await retry() } }
@@ -185,7 +180,7 @@ struct SettingsSwitchRow: View {
             }
         }
         .tint(tint)
-        .systemCopyText(title + "\n" + (failure.map { SettingsSwitchDetail.words($0, mark: ": ") } ?? description))
+        .systemCopyText(title + "\n" + (failure.map { ServerActionFailure.unsaved($0, mark: ": ") } ?? description))
         .disabled(isSaving)
         .accessibilityIdentifier(identifier)
     }

@@ -32,6 +32,9 @@ extension PanelsTheme {
     static let raised = Color(dark: 0x1c1c1c, light: Paper.card)
     static let chip = Color(dark: 0x1c1c1c, light: Paper.well)
     static let dock = Color(dark: 0x1c1c1c, light: Paper.page)
+    /// --stage-ground: a text that a person edits in place.
+    static let well = Color(dark: 0x090909, light: Paper.well)
+    static let wellRadius: CGFloat = 22
     static let recessed = Color(dark: 0x111111, light: Paper.well)
     static let track = Color(dark: 0x111111, light: Paper.control)
     static let strong = Color(dark: 0xf2f2f2, light: Paper.strong)

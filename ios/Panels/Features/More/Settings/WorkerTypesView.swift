@@ -21,7 +21,10 @@ struct WorkerTypesView: View {
                     Section {
                         ForEach(rows, id: \.worker.id) { row in
                             SettingsLink(route: .settingsPage(.workerType(row.worker.workerType)), copies: row.label + "\n" + row.words.text) {
-                                SettingsRow(row.label, detail: stages(of: row.worker)) { SettingsModelValue(words: row.words) }
+                                SettingsRow(row.label, detail: stages(of: row.worker)) {
+                                    if store.workerTypeEditor(row.worker.workerType).hasProblem { WorkerTypeProblemDot() }
+                                    SettingsModelValue(words: row.words)
+                                }
                             }
                         }
                     }.listRowBackground(PanelsTheme.raised)
@@ -47,45 +50,5 @@ struct WorkerTypesView: View {
         async let workers: Void = workersResource.refreshNow()
         async let types: Void = typesResource.refreshNow()
         _ = await (workers, types)
-    }
-}
-
-/// One Worker type: its model, and its skill to read. "Build Worker types on iPhone" replaces the inside of this page.
-struct WorkerTypeDetailView: View {
-    let workerType: String
-    @Environment(AppStore.self) private var store
-    @State private var choosingModel = false
-    private var resource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
-    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(machineID: nil) }
-    private var worker: SettingsWorker? { resource.value?.workers.first { $0.workerType == workerType } }
-
-    var body: some View {
-        List {
-            if let worker {
-                let configuration = worker.launchDefaults
-                let words = store.modelWords(configuration, in: catalog.value)
-                let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend)
-                // The mark shows the backend. VoiceOver and Copy say its name.
-                let said = ["Model", backend, words.text == backend ? nil : words.text].compactMap { $0 }
-                Section {
-                    Button { choosingModel = true } label: {
-                        SettingsRow("Model") {
-                            HStack(spacing: PanelsTheme.Space.sm) { SettingsModelValue(words: words, backend: configuration.employeeBackend); SettingsChevron() }
-                        }
-                    }.foregroundStyle(.primary).accessibilityLabel(said.joined(separator: ", ")).systemCopyText(said.joined(separator: "\n"))
-                        .sheet(isPresented: $choosingModel) { LaunchModelSheet(.workerType(workerType), saved: configuration) }
-                }.listRowBackground(PanelsTheme.raised)
-                Section {
-                    SettingsLink(route: .settingsPage(.skill(worker.specialistSkillName)), copies: worker.specialistSkillName) { Text("Role skill") }
-                }.listRowBackground(PanelsTheme.raised)
-                Section { MoreSelectableText("Manage configuration on the web.", style: .footnote, color: PanelsTheme.faint) }
-                    .listRowBackground(PanelsTheme.raised)
-            } else {
-                ReadPlaceholder(label: "Reading the Worker type…", error: resource.error) { await resource.refreshNow() }
-            }
-        }
-        .panelsNavigationTitle(worker.map { InlineMarkdown.label($0.label) } ?? "Worker type").panelsScreen()
-        .resourceDemand(resource).resourceDemand(catalog)
-        .panelsRefreshable { await resource.refreshNow() }
     }
 }

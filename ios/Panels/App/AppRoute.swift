@@ -15,6 +15,8 @@ enum SettingsPage: Hashable {
     case staffMember(StaffMember)
     /// One Worker type, by its key.
     case workerType(String)
+    /// One stage of a Worker type. Without a stage, the text across the workflow.
+    case workerTypeStage(type: String, stage: String?)
     /// The text of one skill, by its name.
     case skill(String)
 }
