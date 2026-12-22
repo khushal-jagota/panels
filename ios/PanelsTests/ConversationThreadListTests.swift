@@ -239,24 +239,6 @@ import XCTest
         XCTAssertEqual(try XCTUnwrap(thread.drawnTop("r2")) + 80, thread.visibleBottom, accuracy: 0.5, "and on the shorter one")
     }
 
-    // Added for the tall-row display gaps. Risk: a row taller than two screens is built again each
-    // time it comes back, because its cell went to other rows. On the device each build took
-    // 24-48 ms, a display gap. Proving the gap itself takes the 36-drag device run.
-    func testATallRowKeepsItsCellWhileTheReaderIsAway() async throws {
-        var start = rows("r", 60)
-        start.insert(Row(id: "tall", height: 2000), at: 20)
-        let thread = try await thread(start)
-        let tall = IndexPath(item: 20, section: 0)
-        try await read(thread, at: "tall", top: 100)      // measured
-        try await read(thread, at: "r50", top: 100)
-        try await read(thread, at: "tall", top: 100)
-        let cell = try XCTUnwrap(thread.view.cellForItem(at: tall))
-        try await read(thread, at: "r55", top: 100)
-        XCTAssertFalse(thread.view.visibleCells.contains(cell), "Away, the tall row's cell shows no other row")
-        try await read(thread, at: "tall", top: 300)
-        XCTAssertTrue(thread.view.cellForItem(at: tall) === cell, "Back, the tall row has the cell it had")
-    }
-
     // F8 of "Find iPhone regressions and faults". Risk: the User's own send while reading history
     // leaves the sent row out of sight. The thread returns to Latest as the row arrives.
     func testOwnSendWhileReadingHistoryReachesTheEnd() async throws {
@@ -305,6 +287,23 @@ import XCTest
         thread.rows.composer = 300
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r20"), 100, accuracy: 0.5, "A reader in history stays on their row")
+    }
+
+    // Manager review of #2062, item 2. Risk: a status bar tap moves the thread without a drag, so
+    // the policy still follows. Rows measured on the way, or a new row, pull the reader back down,
+    // and Latest never shows.
+    func testStatusBarTapLeavesLatestLikeADrag() async throws {
+        let thread = try await thread(rows("r", 60))
+        let view = thread.view
+        XCTAssertTrue(view.delegate?.scrollViewShouldScrollToTop?(view) ?? true)
+        view.setContentOffset(CGPoint(x: 0, y: -view.adjustedContentInset.top), animated: false)
+        view.delegate?.scrollViewDidScrollToTop?(view)
+        try await settle(view)
+        XCTAssertEqual(thread.top("r0"), 0, accuracy: 0.5, "The tap reached the top")
+        thread.rows.rows.append(Row(id: "new", height: 80))
+        try await settle(view)
+        XCTAssertEqual(thread.top("r0"), 0, accuracy: 0.5, "A new row does not pull the reader back down")
+        XCTAssertTrue(thread.scroll.policy.showLatest, "and Latest shows")
     }
 
     // Replaces testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives.

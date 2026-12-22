@@ -942,8 +942,8 @@ import UniformTypeIdentifiers
     func testOnlyLastingNotesAreDrawnUnderTheUsersMessage() {
         XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationDelivery.unconfirmedNote).drawnNote)
         XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered").drawnNote, "Not delivered")
-        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered · no longer applicable").drawnNote,
-                       "Not delivered · no longer applicable")
+        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationItemPresentation.discardedNote).drawnNote,
+                       ConversationItemPresentation.discardedNote, "A discarded message keeps its note")
         XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: nil).drawnNote)
         XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Delivery unconfirmed").drawnNote, "Only the User's messages and steps carry notes")
     }

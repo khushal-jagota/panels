@@ -151,28 +151,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             let registration = UICollectionView.CellRegistration<ConversationThreadCell, String> { [weak self] cell, _, id in
                 self?.configure(cell, id)
             }
-            dataSource = UICollectionViewDiffableDataSource(collectionView: view) { [weak self] view, indexPath, id in
-                guard let self, let kept = self.keptCell(id, at: indexPath) else {
-                    return view.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
-                }
-                let cell = view.dequeueReusableCell(withReuseIdentifier: kept, for: indexPath) as! ConversationThreadCell
-                self.configure(cell, id)
-                return cell
+            dataSource = UICollectionViewDiffableDataSource(collectionView: view) { view, indexPath, id in
+                view.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
             }
-        }
-
-        /// A tall row keeps a cell of its own. Its content is built once, and not again each time
-        /// the row comes back: one build took a display frame or more. A row on screen keeps the
-        /// cell it has until it leaves, so an update reuses that cell.
-        private var keptCells: Set<String> = []
-
-        private func keptCell(_ id: String, at indexPath: IndexPath) -> String? {
-            let identifier = "kept:" + id
-            if keptCells.contains(identifier) { return identifier }
-            guard layout.isTall(id), !view.indexPathsForVisibleItems.contains(indexPath) else { return nil }
-            keptCells.insert(identifier)
-            view.register(ConversationThreadCell.self, forCellWithReuseIdentifier: identifier)
-            return identifier
         }
 
         /// Each row's content revision, new when the row arrives, its entry changes or the rows
@@ -380,11 +361,19 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             if !isMoving { publishVisibleRows() }
         }
 
-        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { beginMove() }
+
+        /// The reader moves the thread, by a drag or a tap on the status bar. It stops following
+        /// and cancels a move to Latest that has not landed.
+        private func beginMove() {
             scroll?.update { $0.beginGesture() }
             dragStarted()
             setMoving(true)
         }
+
+        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool { beginMove(); return true }
+
+        func scrollViewDidScrollToTop(_ scrollView: UIScrollView) { endGesture() }
 
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
             if !decelerate { endGesture() }
@@ -424,12 +413,8 @@ final class ConversationThreadCollectionView: UICollectionView {
     }
 }
 
-/// A vertical stack of rows. It keeps every row's measured height, so a row that leaves the
-/// screen comes back at the same height. Rows not measured yet use an estimate, and a
-/// measurement that differs moves the scroll place by the same amount when the row is above
-/// the anchor, in the same pass.
-/// A row is measured at the list's width before it is placed, so its real height lands in the
-/// same layout pass as its arrival.
+/// A row of the thread. It is measured at the list's width before it is placed, so its real
+/// height lands in the same layout pass as its arrival.
 final class ConversationThreadCell: UICollectionViewCell {
     struct Shows: Equatable { let id: String; let revision: Int }
     /// The row and revision this cell's content shows.
@@ -445,6 +430,10 @@ final class ConversationThreadCell: UICollectionViewCell {
     }
 }
 
+/// A vertical stack of rows. It keeps every row's measured height, so a row that leaves the
+/// screen comes back at the same height. Rows not measured yet use an estimate, and a
+/// measurement that differs moves the scroll place by the same amount when the row is above
+/// the anchor, in the same pass.
 final class ConversationThreadListLayout: UICollectionViewLayout {
     enum Anchor: Equatable {
         /// The newest line stays at the bottom edge.
@@ -517,10 +506,6 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         frames.indices.compactMap { frames[$0].intersects(rect) ? attributes(at: $0) : nil }
     }
-
-    /// A row taller than two screens, which keeps its cell once built: a collection view builds
-    /// a row in the frame it reaches the screen, and a reply this tall took longer than a frame.
-    func isTall(_ id: String) -> Bool { (heights[id] ?? 0) > 2 * visibleHeight }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
         frames.indices.contains(indexPath.item) ? attributes(at: indexPath.item) : nil

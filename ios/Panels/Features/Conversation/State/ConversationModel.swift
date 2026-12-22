@@ -53,7 +53,7 @@ import UniformTypeIdentifiers
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
         preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; retryAliases = [:]; supersededIDs = []; clearedMessageDrafts = [:]; refusedSequences = [:]
+        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; clearedMessageDrafts = [:]; refusedSequences = [:]
         sendFailure = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
@@ -111,7 +111,7 @@ import UniformTypeIdentifiers
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
         heldPrompts = []; error = nil; loadingOlder = false
-        outgoing = []; retryAliases = [:]; supersededIDs = []
+        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]
         outgoingText = [:]; outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
@@ -439,6 +439,16 @@ import UniformTypeIdentifiers
     /// after it settled, however many messages settle in that time. That is longer than the
     /// outbox keeps a sent message (one day), so an ID never leaves before its message does.
     @ObservationIgnored private var settledMessageIDs: [String: Date] = [:]
+    /// Where a receipt said a settled message's row is.
+    @ObservationIgnored private var settledSequences: [String: Int] = [:]
+    /// The newest page reaches past a settled message's row without holding it: more rows came
+    /// after it than one page holds. The row is in the history and will not arrive, so the
+    /// bubble must not wait for it.
+    private func passedWithoutRow(_ id: String) -> Bool {
+        guard let sequence = settledSequences[id], !hasNewerHistory, loadedConversationID == conversationID,
+              let newest = items.compactMap(\.sourceSequence).max() else { return false }
+        return newest >= sequence
+    }
     static let settledMessageLifetime = 2 * OutgoingStore.finishedLifetime
     private static let settledKind = "settled-messages"
     private static func readSettled(_ store: LocalStore, server: String, now: Date = .now) -> [String: Date] {
@@ -474,7 +484,9 @@ import UniformTypeIdentifiers
         let settled = Set(settledMessageIDs.keys)
         // A sent message leaves once its server row is here. A settled one not on screen, as at
         // a reopen, leaves too: its row is in the history. One on screen waits for its row.
-        func leaves(_ id: String) -> Bool { received.contains(id) || (settled.contains(id) && previous[id] == nil) }
+        func leaves(_ id: String) -> Bool {
+            received.contains(id) || (settled.contains(id) && (previous[id] == nil || passedWithoutRow(id)))
+        }
         func rendered(_ work: PendingWork) -> Outgoing {
             if let prior = work.priorMessageIDs, let first = prior.first {
                 supersededIDs.formUnion(prior); retryAliases[work.id] = first
@@ -1498,8 +1510,9 @@ import UniformTypeIdentifiers
         let received = Set(items.compactMap(\.senderMessageId))
         let local = Set(outgoing.map(\.id))
         settle(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId).filter { local.contains($0) })
+        // A settled message leaves with the update that brings its row, or that passes it.
         outgoing.removeAll { message in
-            guard received.contains(message.id) else { return false }
+            guard received.contains(message.id) else { return passedWithoutRow(message.id) }
             // A refusal remains retryable even after its server row arrives.
             let delivered = items.first(where: { $0.senderMessageId == message.id })?.body?.value?.kind == "prompt"
             if delivered {
@@ -1535,6 +1548,10 @@ import UniformTypeIdentifiers
 
     private func applyReceipts(_ receipts: [ConversationReceipt]) {
         settle(receipts.filter { $0.fate == "prompt" }.map(\.senderMessageId))
+        for receipt in receipts where receipt.fate == "prompt" { settledSequences[receipt.senderMessageId] = receipt.sourceSequence }
+        // The page can pass the row before the receipt says where the row is.
+        let received = Set(items.compactMap(\.senderMessageId))
+        outgoing.removeAll { !received.contains($0.id) && passedWithoutRow($0.id) }
         for receipt in receipts {
             switch receipt.fate {
             case "prompt": setNote(receipt.senderMessageId, nil)

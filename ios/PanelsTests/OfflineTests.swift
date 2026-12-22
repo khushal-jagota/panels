@@ -780,6 +780,55 @@ import XCTest
         XCTAssertTrue(model.outgoing.isEmpty)
     }
 
+    /// Manager review of #2062, item 3. Risk: more rows than one page holds come after a sent
+    /// message before this phone reads them. Its row never arrives, and the bubble that waits
+    /// for it stays at the end for good.
+    func testSentMessageLeavesWhenTheNewestPageHasPassedItsRow() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        func reply(_ sequence: Int) -> [String: Any] {
+            ["kind": "row", "key": "e\(sequence)", "source_sequence": sequence, "order": ["sequence": sequence, "slot": 0],
+             "body": ["kind": "inline", "value": ["kind": "agent_message", "text": "Reply \(sequence)"]]]
+        }
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        func send(_ id: String) async throws {
+            try LocalStore.shared.outgoing.enqueue(message(id), server: shared)
+            await Outbox.shared.drain(api: api)
+            model.syncOutbox()
+            XCTAssertTrue(model.outgoing.contains { $0.id == id })
+        }
+        func refresh() async throws {
+            await model.refresh(using: api, transcript: true)
+            try await Task.sleep(for: .milliseconds(200))      // the receipt read that follows
+        }
+        OfflineProtocol.state.viewItems = [reply(2)]
+        try await send("sent")
+        OfflineProtocol.state.viewReceipts = ["sent": "prompt"]
+        OfflineProtocol.state.viewReceiptSequences = ["sent": 3]
+        try await refresh()
+        XCTAssertEqual(model.outgoing.map(\.id), ["sent"], "The page ends before its row: the bubble waits")
+        OfflineProtocol.state.viewItems = [reply(9)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertTrue(model.outgoing.isEmpty, "The page starts after its row: the bubble leaves")
+        model.syncOutbox()
+        XCTAssertTrue(model.outgoing.isEmpty, "and an outbox update does not bring it back")
+
+        // The page can pass the row before the receipt arrives.
+        try await send("late")
+        OfflineProtocol.state.viewReceipts = ["late": "prompt"]
+        OfflineProtocol.state.viewReceiptSequences = ["late": 8]
+        try await refresh()
+        XCTAssertTrue(model.outgoing.isEmpty, "The bubble leaves with the receipt")
+    }
+
     /// Home answers at acceptance, so a refusal usually arrives later, in the transcript. The
     /// message fails again with that refusal; Try Again sends it once under a new ID that names
     /// the refused row, which then folds away.
@@ -1329,6 +1378,8 @@ private final class OfflineState: @unchecked Sendable {
         var viewItems: [[String: Any]] = []
         /// Delivery receipts by sender message ID.
         var viewReceipts: [String: String] = [:]
+        /// The source sequence of a receipt's row.
+        var viewReceiptSequences: [String: Int] = [:]
         var createdConversation: String?
         var requests: [String] = []
         var reads: [(String, Int)] = []
@@ -1365,6 +1416,7 @@ private final class OfflineState: @unchecked Sendable {
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
     var viewReceipts: [String: String] { get { value(\.viewReceipts) } set { store(\.viewReceipts, newValue) } }
+    var viewReceiptSequences: [String: Int] { get { value(\.viewReceiptSequences) } set { store(\.viewReceiptSequences, newValue) } }
     var createdConversation: String? { get { value(\.createdConversation) } set { store(\.createdConversation, newValue) } }
     var answerFate: String { get { value(\.answerFate) } set { store(\.answerFate, newValue) } }
     var answerReceipts: [String: String] { get { value(\.answerReceipts) } set { store(\.answerReceipts, newValue) } }
@@ -1495,7 +1547,11 @@ private final class OfflineState: @unchecked Sendable {
                 return try JSONSerialization.data(withJSONObject: ["receipt": receipt])
             }
             if path.hasSuffix("/view/receipts") {
-                return try JSONSerialization.data(withJSONObject: ["receipts": values.viewReceipts.map { ["sender_message_id": $0.key, "fate": $0.value] }])
+                return try JSONSerialization.data(withJSONObject: ["receipts": values.viewReceipts.map { id, fate in
+                    var receipt: [String: Any] = ["sender_message_id": id, "fate": fate]
+                    receipt["source_sequence"] = values.viewReceiptSequences[id]
+                    return receipt
+                }])
             }
             if path.hasSuffix("/view") {
                 let input: Any = values.pendingUserInput.map { ["kind": "user_input", "request_id": $0, "row_key": "input", "source_sequence": 2] } ?? NSNull()
