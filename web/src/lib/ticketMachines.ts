@@ -20,7 +20,7 @@ export type ExecutorRefusal = {
 };
 // What the server last heard from the machine's lease. `since_ms` is when that began:
 // continuous presence, the going-to-sleep lease, the last lease, or the refusal.
-export type MachinePresence = "present" | "asleep" | "not_heard_from" | "never" | "refused";
+export type MachinePresence = "present" | "not_heard_from" | "never" | "refused";
 export type WorkerCleanupUncertainty = {
   ticket_id: string; conversation_id: string; reason: string;
   /** The Boss or the Manager of a record without a Ticket. */
@@ -72,7 +72,6 @@ function machineClockTime(at: number, now: number, timeZone?: string): string {
 export function machinePresenceLabel(health: MachineStatus | undefined, now: number = Date.now(), timeZone?: string, name = "The machine"): string | null {
   const since = health?.since_ms == null ? "" : ` since ${machineClockTime(health.since_ms, now, timeZone)}`;
   switch (health?.presence) {
-    case "asleep": return `Asleep${since}`;
     case "not_heard_from": return `Not heard from${since}`;
     case "never": return `${name} has not connected yet.`;
     case "refused": return health.refusal ? `${name} ${health.refusal.reason}` : null;
@@ -91,7 +90,7 @@ export function machineTicketActivityLabel(health: MachineStatus | undefined, ti
   if (ticket.locale !== EXTERNAL_LOCALE) return null;
   const presence = health?.presence;
   if (presence === "refused") return health?.refusal ? `${name} ${health.refusal.reason}` : null;
-  if (presence !== "asleep" && presence !== "not_heard_from" && presence !== "never") return null;
+  if (presence !== "not_heard_from" && presence !== "never") return null;
   if (ticket.conversation_signal?.working) return `Paused: ${name} is away`;
   return ticket.group === "agent" ? `Waiting for ${name}` : null;
 }

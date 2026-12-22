@@ -8,10 +8,10 @@ const none = { tickets: [], total: 0 };
 
 it("draws the sidebar's groups in its order, then Backlogged and Done, and hides empty groups", () => {
   const groups = ticketsCardGroups(
-    [group("agent", [ticket("a")]), group("empty", [ticket("e")]), group("awaiting_approval", [ticket("p")]), group("errored", [])],
+    [group("agent", [ticket("a")]), group("empty", [ticket("e")]), group("awaiting_approval", [ticket("p")]), group("status_awaiting_approval", [ticket("m")]), group("errored", [ticket("x")]), group("blocked", [])],
     { tickets: [], total: 2 }, none);
   expect(groups.map((g) => [g.key, g.label])).toEqual([
-    ["awaiting_approval", "Needs User review"], ["agent", "Staff owned"], ["empty", "Empty"], ["backlog", "Backlogged"]]);
+    ["awaiting_approval", "Needs User review"], ["errored", "Errored"], ["status_awaiting_approval", "Needs Manager review"], ["agent", "Worker owned"], ["empty", "Empty"], ["backlog", "Backlogged"]]);
   expect(ticketsCardGroups([group("agent", [])], none, none)).toEqual([]);
 });
 

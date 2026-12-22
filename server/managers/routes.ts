@@ -21,7 +21,8 @@ import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 import { order_manager } from './order.ts';
-import { read_avatars } from './avatars.ts';
+import { read_avatars, read_manager_avatar } from './avatars.ts';
+import { renew_draft_for_look } from '../packages/data.ts';
 import { parse_avatar_choice, parse_colour } from './logic/avatar_choice.ts';
 import {
   parse_launch_configuration,
@@ -376,7 +377,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         identity.principal,
         target,
         parsed,
-        async (body, remember_destination, recording_receipt) => {
+        async (body, recording_receipt) => {
           const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
           const admission = attachment_send_admission(
             database,
@@ -394,14 +395,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             clock,
             identity,
             target,
-            remember_destination(
-              admission !== null
-                ? (id) => admission.content(id)
-                : (id) =>
-                    conversation_message_content(files, id, body.content, {
-                      sender_message_id: body.sender_message_id,
-                    }),
-            ),
+            admission !== null
+              ? (id) => admission.content(id)
+              : (id) =>
+                  conversation_message_content(files, id, body.content, {
+                    sender_message_id: body.sender_message_id,
+                  }),
             body.mode,
             {
               admission,
@@ -518,7 +517,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         edits.project_id =
           resolveProject(tx, body_opt_str(body, 'project_id'), body_opt_str(body, 'project'))?.id ??
           null;
-      data.update_manager(tx, request.params.item_id, { edits, clock, avatar, colour });
+      const { item_id } = request.params;
+      const look = () => JSON.stringify(read_manager_avatar(tx, item_id));
+      const look_before = avatar === undefined && colour === undefined ? null : look();
+      data.update_manager(tx, item_id, { edits, clock, avatar, colour });
+      if (look_before !== null && look() !== look_before) renew_draft_for_look(tx, item_id);
       return views.manager_detail(tx, request.params.item_id);
     });
   });

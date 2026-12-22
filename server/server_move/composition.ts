@@ -1,7 +1,15 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { Config } from '../core/config.ts';
+import {
+  APNS_KEY_FILE,
+  CREDENTIAL_KEY_FILE,
+  is_loopback_address,
+  UPDATE_TOKEN_FILE,
+  VOICE_KEY_FILE,
+} from '../core/moved_settings.ts';
 import { update_repository_configuration } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
@@ -37,6 +45,31 @@ export async function probe_new_address(origin: string, path: string): Promise<u
   return response.json();
 }
 
+/**
+ * The new service starts without the old one's variables, so each secret goes to the place where
+ * the new server looks by itself. It travels like the other state files, on the same private path.
+ */
+export async function secrets_to_move(
+  config: Pick<
+    Config,
+    'credential_key_path' | 'apns' | 'voice_transcription_base_url' | 'voice_transcription_api_key'
+  >,
+  update_token: string | null,
+): Promise<Record<string, Buffer>> {
+  const secrets: Record<string, Buffer> = {};
+  if (existsSync(config.credential_key_path))
+    secrets[CREDENTIAL_KEY_FILE] = await readFile(config.credential_key_path);
+  if (config.apns) secrets[APNS_KEY_FILE] = await readFile(config.apns.key_path);
+  if (update_token && existsSync(update_token))
+    secrets[UPDATE_TOKEN_FILE] = await readFile(update_token);
+  if (
+    config.voice_transcription_api_key &&
+    !is_loopback_address(config.voice_transcription_base_url)
+  )
+    secrets[VOICE_KEY_FILE] = Buffer.from(config.voice_transcription_api_key + '\n');
+  return secrets;
+}
+
 export function create_server_move(input: {
   readonly config: Config;
   readonly database: Database;
@@ -59,9 +92,9 @@ export function create_server_move(input: {
       server_root: data_directory,
       database_path: input.database_path,
       credential_key_path: config.credential_key_path,
-      apns_key_path: config.apns?.key_path ?? null,
-      update_token_path: update_token && existsSync(update_token) ? update_token : null,
     }),
+    settings: config.moved_settings,
+    secrets: () => secrets_to_move(config, update_token ?? null),
     revision: config.app_sha,
     canonical_origin: config.trusted_ingress_canonical_origin,
     trusted_ingress:

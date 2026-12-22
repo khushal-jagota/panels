@@ -16,6 +16,13 @@ import { createDatabase } from '../core/database/index.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { decision_routes } from '../tickets/decision_routes.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
+import { install_request_lifetime } from '../core/http/lifetime.ts';
+import { install_server_link } from '../server_link/http.ts';
+import {
+  MOVE_NUMBER_HEADER,
+  SERVER_ID_HEADER,
+  type ServerLocation,
+} from '../server_link/contracts.ts';
 import { DESKTOP_APP_ORIGIN, installMiddleware } from '../core/http/middleware.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -79,6 +86,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         }));
         scope.post('/projects', async () => ({ ok: true }));
         scope.post('/review-skips', async () => ({ ok: true }));
+        scope.post('/worker-types', async () => ({ ok: true }));
+        scope.delete('/worker-types/:worker_type', async () => ({ ok: true }));
+        scope.patch('/skills/:name', async () => ({ ok: true }));
         scope.get('/identity-proof', async (request) => services.identity(request));
         scope.post('/measures/read', async () => ({ ok: true }));
         scope.post('/datasets/read', async () => ({ ok: true }));
@@ -115,6 +125,19 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         headers === otherHeaders || headers === workerHeaders ? 400 : 200,
       );
     }
+    // Risk: a Manager that may save a Worker type can also remove one or edit a skill, or a Worker
+    // can save one.
+    for (const [method, url, headers, status] of [
+      ['POST', '/api/worker-types', managerHeaders, 200],
+      ['POST', '/api/worker-types', chiefHeaders, 200],
+      ['POST', '/api/worker-types', workerHeaders, 400],
+      ['DELETE', '/api/worker-types/coding', managerHeaders, 400],
+      ['DELETE', '/api/worker-types/coding', chiefHeaders, 200],
+      ['PATCH', '/api/skills/panels-worker', managerHeaders, 400],
+    ] as const)
+      expect((await app.inject({ method, url, headers })).statusCode, `${method} ${url}`).toBe(
+        status,
+      );
     const owner = await app.inject({
       method: 'PATCH',
       url: '/api/tickets/t',
@@ -390,7 +413,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
 });
 
 // Distinct risk: the desktop app cannot write or stream, another origin gains CORS access, or
-// the home answers to a name that is not its own.
+// the home answers to a name that is not its own. Or a refused request goes on: the server refuses
+// inside a hook, and the next hook ran when a new hook held the answer for a moment.
 // Existing cases send no Origin. Inject covers the real hook, including a hijacked stream.
 test('the desktop app origin may write and stream; other origins stay refused', async () => {
   const app = Fastify();
@@ -495,5 +519,59 @@ test('the desktop app origin may write and stream; other origins stay refused', 
     }
   } finally {
     await app.close();
+  }
+
+  // A refusal ends the request, however long a later hook holds its answer. Without that, the next
+  // hooks run on a refused request and can change its status.
+  const whole = Fastify();
+  const lifetime = install_request_lifetime(whole);
+  let location: ServerLocation = {
+    state: 'active',
+    server_id: 'server_here',
+    server_url: 'https://panels.example',
+    move_number: 1,
+  };
+  let went_on = 0;
+  installCompatibility(whole);
+  install_server_link(whole, () => location);
+  installMiddleware(whole, { ...config, app_sha: 'a'.repeat(40), home_name: null });
+  whole.addHook('onSend', async (_request, _reply, payload) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    return payload;
+  });
+  whole.addHook('preParsing', async (_request, _reply, payload) => {
+    went_on++;
+    return payload;
+  });
+  for (const url of ['/api/write', '/api/executor/lease', '/api/chief/conversation/send'])
+    whole.post(url, async () => ({ ok: true }));
+  const refused = async (status: number, url: string, headers: Record<string, string>) => {
+    const reply = await whole.inject({ method: 'POST', url, headers, payload: {} });
+    expect(reply.statusCode, `${url} ${JSON.stringify(headers)}`).toBe(status);
+    expect(went_on, `${url} ${JSON.stringify(headers)}`).toBe(0);
+  };
+  try {
+    await refused(403, '/api/write', { host: 'other.example' });
+    await refused(400, '/api/write', { 'x-panels-client': 'not json' });
+    await refused(409, '/api/write', { 'x-panels-app-sha': 'b'.repeat(40) });
+    await refused(426, '/api/write', { 'x-panels-ios-build': '3' });
+    await refused(413, '/api/chief/conversation/send', { 'content-length': '99999999' });
+    await refused(404, '/api/unknown', {});
+    await refused(409, '/api/executor/lease', {
+      [SERVER_ID_HEADER]: 'another',
+      [MOVE_NUMBER_HEADER]: '1',
+    });
+    location = { ...location, state: 'moved' };
+    await refused(503, '/api/write', {});
+    location = { ...location, state: 'active' };
+    expect((await whole.inject({ method: 'POST', url: '/api/write', payload: {} })).json()).toEqual(
+      { ok: true },
+    );
+    expect(went_on).toBe(1);
+    went_on = 0;
+    lifetime.seal();
+    await refused(503, '/api/write', {});
+  } finally {
+    await whole.close();
   }
 });

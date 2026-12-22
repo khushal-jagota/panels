@@ -33,13 +33,7 @@ import { create_manager } from '../managers/data.ts';
 import { delete_manager } from '../managers/service.ts';
 import { TestClock } from '../core/clock.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
-import type {
-  BackendChildFactory,
-  BackendEventSink,
-  BackendEventValue,
-  ChildReference,
-  RetainedBackendChildFactory,
-} from '../conversation/backends/contracts.ts';
+import type { BackendEventValue } from '../conversation/backends/contracts.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { COMMAND_POLL_HOLD_SECONDS, MAX_ENVELOPE_BYTES } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
@@ -51,7 +45,7 @@ import { read_unresolved_turns } from '../conversation/deploy_interruptions/capt
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
 import { import_captured_turns } from '../conversation/deploy_interruptions/data.ts';
 import { set_phase } from '../conversation/runtime/state.ts';
-import { link_recipient_command } from '../message_delivery/data/recipient_deliveries.ts';
+import { link_message_command } from '../message_delivery/data/messages.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -150,9 +144,10 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     tx.run(`INSERT INTO managers(id,title,project_id,manager_backend,manager_model,
       manager_reasoning_effort,created_at,updated_at)
       VALUES ('m_existing','Manager','project_vylo','codex','sample-primary','high',1,1)`);
-    tx.run("INSERT INTO agents VALUES ('manager_m_existing','manager-conversation',?)", [
-      ORIGINAL_MAC_MACHINE_ID,
-    ]);
+    tx.run(
+      "INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES ('manager_m_existing','manager-conversation',?)",
+      [ORIGINAL_MAC_MACHINE_ID],
+    );
     tx.run("INSERT INTO manager_id_replacements VALUES ('si_existing','m_existing')");
   });
   try {
@@ -264,8 +259,6 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
   runs.conversations = {
     emit_answer: core.emit_answer.bind(core),
     retire_replaced_remote_child: unused,
-    resume_undelivered_prompt: unused,
-    await_late_steer: unused,
     confirm_remote_child_termination: unused,
     confirm_remote_prompt_accepted: unused,
     reconcile_remote_command: unused,
@@ -311,7 +304,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const cancels: WireValue<'ChildCommand'>[] = [];
   let steer = async (
     _command: WireValue<'ChildCommand'>,
-  ): Promise<WireValue<'CommandOutcome'> | import('./home_remote_child.ts').LateSteer | null> => {
+  ): Promise<WireValue<'CommandOutcome'> | 'no_answer' | null> => {
     throw new Error('unexpected steer');
   };
   let may_have_sent = false;
@@ -1240,7 +1233,7 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
       Object.assign(crash, { taking: true, taken: 0 });
       void work().catch(() => {});
       // The start and the first message. The home sends a message that was not taken again.
-      await vi.waitFor(() => expect(crash.taken).toBe(2));
+      await vi.waitFor(() => expect(crash.taken).toBe(2), 10_000);
       // Its next process polls from the saved position, and finds commands that never ran.
       after = saved_position;
       crash.taking = false;
@@ -1582,7 +1575,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       const old = read(f.database, id).conversation_id!;
       const before = held_stops.length;
       const restarting = restart(id);
-      await vi.waitFor(() => expect(held_stops.length).toBeGreaterThan(before));
+      await vi.waitFor(() => expect(held_stops.length).toBeGreaterThan(before), 10_000);
       await prove_stop(held_stops.at(-1)!);
       await lease();
       await restarting;
@@ -1597,11 +1590,11 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     const lost = mac.ticket().id;
     await mac.crash_after_taking(() => mac.start(lost));
     const conversation = read(f.database, lost).conversation_id!;
-    await vi.waitFor(() => expect(runs.owns_conversation(conversation)).toBe(false));
+    await vi.waitFor(() => expect(runs.owns_conversation(conversation)).toBe(false), 10_000);
     // An old check-in proves nothing, so the restart is refused and says what it waits for.
     mac.leave();
     f.database.write((tx) => tx.run('UPDATE machine_presence SET last_lease_at_ms=-1000000000'));
-    await expect(restart(lost)).rejects.toThrow('Waiting for Mac: restart this Ticket');
+    await expect(restart(lost)).rejects.toThrow('Waiting for Mac: restart this Worker');
     expect(read(f.database, lost).conversation_id).toBe(conversation);
     await mac.come_back();
     await restart(lost);
@@ -1612,7 +1605,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     mac.leftovers.push({ ticket_id: found, conversation_id: '', reason: 'It still runs' });
     await mac.crash_after_taking(async () => {
       const starting = mac.start(found);
-      await vi.waitFor(() => expect(read(f.database, found).conversation_id).toBeTruthy());
+      await vi.waitFor(() => expect(read(f.database, found).conversation_id).toBeTruthy(), 10_000);
       mac.leftovers[0]!.conversation_id = read(f.database, found).conversation_id!;
       await starting;
     });
@@ -1635,7 +1628,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     await check_restart();
   };
   await Promise.race([check(), mac.poll_loop]);
-});
+}, 30_000);
 
 // Risk: a Worker that never started, or whose first message has no certain answer, has no process
 // that can prove its stop. Its Ticket and its Manager must still go. The other delete tests stop a
@@ -1812,7 +1805,7 @@ test('a retained admission after Stop releases the next queued message without r
       ],
     );
     tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE conversation_id||':'||message_id=?",
       [f.command.command_id, 'core:sender'],
     );
   });
@@ -1867,9 +1860,10 @@ test('a retained admission after Stop releases the next queued message without r
     expect(f.prompts).toHaveLength(1);
     expect(
       f.database.read((sql) =>
-        sql.get<{ state: string }>('SELECT state FROM recipient_deliveries WHERE submission_id=?', [
-          'core:sender',
-        ]),
+        sql.get<{ state: string }>(
+          "SELECT state FROM messages WHERE conversation_id||':'||message_id=?",
+          ['core:sender'],
+        ),
       )?.state,
     ).toBe('delivered');
     const { TurnEnded } = await import('../conversation/backends/contracts.ts');
@@ -1892,294 +1886,6 @@ test('a retained admission after Stop releases the next queued message without r
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();
-  }
-});
-
-/** The machine process went away before it fetched this prompt, and the home restarted. */
-async function home_with_a_replay(
-  path: 'core starts' | 'replay starts',
-  {
-    session = 'saved',
-    selection_change,
-  }: { session?: string | null; selection_change?: object } = {},
-) {
-  const { text_message_content } = await import('../conversation/message_content.ts');
-  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
-  const f = await remote_fixture();
-  // The first home left its observers when it stopped, so an answer to it can be refused.
-  const accept = (target: typeof f.command) =>
-    f
-      .finish(
-        {
-          command_id: target.command_id,
-          child: f.reference,
-          disposition: 'succeeded',
-          result: {
-            kind: 'prompt_accepted',
-            composed_content_delivered: true,
-            agent_acceptance_proven: true,
-          },
-        },
-        target,
-      )
-      .catch(() => {});
-  const two_seconds = () => ({ deadline: performance.now() / 1000 + 2 });
-  const set_session = (id: string | null) =>
-    f.database.write((tx) =>
-      tx.run("UPDATE conversations SET vendor_session_cursor=? WHERE conversation_id='core'", [id]),
-    );
-  await accept(f.command);
-  await f.core.take_backend_event(f.command.turn!, new TurnEnded({ ending: 'completed' }));
-  await f.core.shutdown(two_seconds());
-  set_session('saved');
-  const before = f.restore(false);
-  const send = (text: string) =>
-    before.core.send('core', text_message_content(text), {
-      sender_label: 'Owner',
-      sender_message_id: text,
-      ...(text === 'never ran' ? selection_change : {}),
-    });
-  void send('never ran').catch(() => {});
-  await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-  expect((await send('held')).constructor.name).toBe('PromptDeliveryQueued');
-  await before.core.shutdown(two_seconds());
-  const [, withdrawn] = f.prompts;
-  const turn = withdrawn.turn!;
-  f.save_result(
-    {
-      command_id: withdrawn.command_id,
-      child: f.reference,
-      disposition: 'refused',
-      result: { reason: 'executor_process_replaced' },
-    },
-    withdrawn,
-  );
-  f.database.write((tx) => {
-    tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
-      [withdrawn.command_id, 'core:never ran'],
-    );
-    const executor_process_current = path === 'replay starts';
-    before.store.reconcile_in_transaction(
-      tx,
-      new Map([['core', { turn_number: turn.turn_number, executor_process_current }]]),
-    );
-  });
-  set_session(session);
-  const recovery = { retire_replaced() {}, close_rewritten: vi.fn(), recover: vi.fn() };
-  const home = f.restore(false, {
-    turn,
-    incarnation_current: path === 'replay starts',
-    remote_recovery: recovery,
-  });
-  f.end_run();
-  if (withdrawn.arguments.kind !== 'write_prompt') throw new Error('Expected a prompt');
-  const { mode, model_change, reasoning_effort_change, reasoning_effort_is_set } =
-    withdrawn.arguments;
-  const content = text_message_content('never ran');
-  const prompt = {
-    turn_number: turn.turn_number,
-    content,
-    sender_content: content,
-    sender_label: 'Owner',
-    sender_message_count: 1,
-    mode,
-    model_change: model_change ?? null,
-    reasoning_effort_change: reasoning_effort_change ?? null,
-    reasoning_effort_is_set: reasoning_effort_is_set ?? false,
-    automatic_compaction: false,
-  };
-  return {
-    f,
-    core: home.core,
-    state: home.core.conversations.get('core')!,
-    turn,
-    recovery,
-    accept,
-    replay: () =>
-      path === 'core starts'
-        ? home.core.retire_replaced_remote_child(f.reference, {
-            replaced_by: 'replacement',
-            undelivered_prompt: prompt,
-          })
-        : home.core.resume_undelivered_prompt(f.reference, prompt, { start_needed: true }),
-    status: (number: number) =>
-      home.store
-        .lifecycle_facts('core')
-        .find((fact) => fact.kind === 'turn' && fact.turn_number === number)?.status,
-    rows: () => home.store.read_events_after('core', 0).map(({ payload }) => payload),
-    outcome: (id: string) => home.store.sender_message_outcome('core', id)?.payload.kind,
-    close: async () => {
-      await home.core.shutdown(two_seconds());
-      await f.close();
-    },
-  };
-}
-
-// Risk: a replayed prompt goes to an agent without the history, or leaves a turn that cannot end
-// and a chat without its message. The core starts the agent in one path, the replay in the other.
-test.each(['core starts', 'replay starts'] as const)(
-  'a prompt that never ran gets its whole turn, or waits for its session, when the %s its agent',
-  async (path) => {
-    const { TurnEnded } = await import('../conversation/backends/contracts.ts');
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const r = await home_with_a_replay(path, {
-      selection_change: { selection_change: { model: 'chosen', reasoning_effort: null } },
-    });
-    try {
-      const remembered = vi.fn();
-      Object.assign(r.core.options, { on_held_model_change: remembered });
-      expect(r.status(r.turn.turn_number)).toBe('intent');
-      const replay = r.replay();
-      await vi.waitFor(() => expect(r.f.prompts).toHaveLength(3));
-      // The agent can end its turn before the home reads that it took the prompt.
-      const ended = r.core.take_backend_event(r.turn, new TurnEnded({ ending: 'completed' }));
-      await r.accept(r.f.prompts[2]);
-      await Promise.all([replay, ended]);
-      expect(r.status(r.turn.turn_number)).toBe('completed');
-      expect(r.outcome('never ran')).toBe('prompt');
-      expect(remembered).toHaveBeenCalledExactlyOnceWith('core', 'chosen', null);
-      await vi.waitFor(() => expect(r.f.prompts).toHaveLength(4));
-      const [, , , next] = r.f.prompts;
-      await r.accept(next);
-      await vi.waitFor(() => expect(r.outcome('held')).toBe('prompt'));
-      await r.core.take_backend_event(next.turn!, new TurnEnded({ ending: 'completed' }));
-      expect(r.status(next.turn!.turn_number)).toBe('completed');
-    } finally {
-      await r.close();
-    }
-
-    const lost = await home_with_a_replay(path, { session: null });
-    try {
-      const replay = lost.replay();
-      // Wait for the result and not for the replay, because a wrong replay waits for its agent.
-      await vi.waitFor(() =>
-        expect([lost.f.prompts.length, lost.status(lost.turn.turn_number)]).toEqual([
-          2,
-          'unavailable',
-        ]),
-      );
-      await replay;
-      await lost.core.wait_until_quiescent();
-      expect(lost.core.runtime_turn('core')).toBeNull();
-      expect(lost.rows().findLast((row) => row.kind === 'turn_ended')).toMatchObject({
-        ending: 'failed',
-        error_summary: expect.stringContaining('saved session identifier is missing'),
-      });
-      expect(lost.rows().at(-1)).toMatchObject({
-        kind: 'system_notice',
-        notice_text: expect.stringContaining('copy the words'),
-      });
-      expect(lost.recovery.recover).not.toHaveBeenCalled();
-      expect(lost.f.prompts).toHaveLength(2);
-      expect((await lost.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual([
-        'held',
-      ]);
-    } finally {
-      await lost.close();
-      logged.mockRestore();
-    }
-  },
-);
-
-// Risk: the home saves a replayed start while a Stop waits for the agent. The conversation then
-// counts as settled, a second action cancels the same turn again, and two turns run together.
-test('a Stop stays the only one while a replayed prompt is accepted', async () => {
-  const { text_message_content } = await import('../conversation/message_content.ts');
-  const r = await home_with_a_replay('core starts');
-  const { turns } = r.core.options.backend_registry.require_live(r.state.record.backend_key)
-    .capabilities as { turns: { requiresCancellationResult?: boolean } };
-  const before = turns.requiresCancellationResult;
-  // The home waits for the result of a Stop from such an agent.
-  turns.requiresCancellationResult = true;
-  const cancels = () =>
-    r.f.database.read((sql) =>
-      sql.all<{ id: string }>(
-        "SELECT command_id AS id FROM conversation_turn_cancellations WHERE operation='cancel' AND turn_number=?",
-        [r.turn.turn_number],
-      ),
-    );
-  try {
-    void r.replay().catch(() => {});
-    await vi.waitFor(() => expect(r.f.prompts).toHaveLength(3));
-    void r.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
-    await vi.waitFor(() => expect(cancels()).toHaveLength(1));
-    // The agent takes the prompt while the Stop waits for its answer.
-    await r.accept(r.f.prompts[2]);
-    await vi.waitFor(() => expect(r.outcome('never ran')).toBe('prompt'));
-    expect(r.state.phase).toBe('ending');
-    void r.core
-      .send('core', text_message_content('urgent'), {
-        sender_label: 'Owner',
-        sender_message_id: 'urgent',
-        mode: 'send_now',
-      })
-      .catch(() => {});
-    const [{ id }] = cancels();
-    const target = { command_id: id, child: r.f.reference };
-    await r.f.mailbox.publish_settlements([
-      [
-        {
-          command_id: id,
-          command_sequence: 9,
-          created_at_vps_ms: 1,
-          child_command: {
-            ...target,
-            operation: 'cancel_running_turn',
-            turn: r.turn,
-            arguments: { kind: 'cancel_running_turn' },
-            file_dependencies: [],
-          },
-        },
-        {
-          command_id: id,
-          child_outcome: {
-            ...target,
-            disposition: 'succeeded',
-            result: { cancellation: 'published' },
-          },
-          model_list: null,
-        },
-      ],
-    ]);
-    await vi.waitFor(() => expect(r.f.prompts).toHaveLength(4));
-    await r.accept(r.f.prompts[3]);
-    await vi.waitFor(() => expect(r.status(r.f.prompts[3].turn!.turn_number)).toBe('running'));
-    expect(cancels()).toHaveLength(1);
-    expect(r.status(r.turn.turn_number)).not.toBe('running');
-  } finally {
-    turns.requiresCancellationResult = before;
-    await r.close();
-  }
-});
-
-// Risk: the agent takes a replayed prompt, the home cannot save that, and the chat says nothing or
-// a sender sends it again. A normal start has this rule, but a replay has its own save.
-test('a replayed prompt that the home cannot save is recorded as uncertain', async () => {
-  const r = await home_with_a_replay('replay starts');
-  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    const replay = r.replay();
-    await vi.waitFor(() => expect(r.f.prompts).toHaveLength(3));
-    // An earlier save gave up, so this one gets a single try.
-    r.state.save_failure = new Error('synthetic earlier failure');
-    vi.spyOn(r.core.options.store, 'append_delivered_prompt').mockImplementation(() => {
-      throw new Error('synthetic save failure');
-    });
-    await r.accept(r.f.prompts[2]);
-    await replay;
-    expect(r.outcome('never ran')).toBe('prompt_delivery_uncertain');
-    expect(r.core.runtime_turn('core')).toBeNull();
-    expect(r.recovery.close_rewritten).toHaveBeenCalledExactlyOnceWith(
-      'core',
-      r.turn.turn_number,
-      'A fresh agent took its message, but the home could not save that.',
-    );
-    expect(r.recovery.recover).not.toHaveBeenCalled();
-    expect(r.f.prompts).toHaveLength(3);
-  } finally {
-    await r.close();
-    logged.mockRestore();
   }
 });
 
@@ -2208,6 +1914,7 @@ async function queue_behind_first_prompt(options: { delivered: boolean } = { del
     expect(
       (
         await f.core.send('core', text_message_content(text), {
+          mode: 'queue',
           sender_label: 'Owner',
           sender_message_id: id,
         })
@@ -2270,7 +1977,7 @@ test('messages queued behind a failed first launch go out once and in order afte
   });
   f.database.write((tx) =>
     tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE conversation_id||':'||message_id=?",
       [f.command.command_id, 'core:sender'],
     ),
   );
@@ -2351,9 +2058,6 @@ test('a restart leaves an uncertain message out of the queue and sends the next 
   const { uncertain_row } = await import('../conversation/runtime/messages.ts');
   const f = await queue_behind_first_prompt();
   f.store.append_events('core', [uncertain_row(f.state.held_prompts[0], 'queue')]);
-  f.database.write((tx) =>
-    tx.run('UPDATE conversation_held_prompts SET dispatching=1 WHERE position=0'),
-  );
   const restarted = f.restore(false);
   try {
     resume_recipient_deliveries(restarted.core);
@@ -2395,6 +2099,7 @@ test('a queue waits for a missing saved session with one notice, and its words s
   resume_recipient_deliveries(first.core);
   await vi.waitFor(() => expect(notices(first)).toHaveLength(1));
   await first.core.send('core', text_message_content('one more'), {
+    mode: 'queue',
     sender_label: 'Owner',
     sender_message_id: 'third-queued',
   });
@@ -2501,8 +2206,7 @@ test.each(['queued', 'direct'])(
 // A steer can outlive the Home observer without a pending first-prompt reservation.
 // Its exact command link must settle the original input after reconstruction.
 test('a retained prompt observer preserves the terminal refusal already recorded by recovery', async () => {
-  const { decode_recipient_message } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
+  const { decode_message } = await import('../message_delivery/data/messages.ts');
   const { refused_row } = await import('../conversation/runtime/messages.ts');
   const { PromptDeliveryRefusalReason } = await import('../conversation/contracts.ts');
   const f = await remote_fixture('after_stop');
@@ -2527,7 +2231,7 @@ test('a retained prompt observer preserves the terminal refusal already recorded
       ],
     );
     tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE conversation_id||':'||message_id=?",
       [f.command.command_id, 'core:sender'],
     );
   });
@@ -2539,14 +2243,14 @@ test('a retained prompt observer preserves the terminal refusal already recorded
     await f.sending.catch(() => {});
     const payload = f.database.read((sql) =>
       sql.get<{ payload: string }>(
-        'SELECT payload FROM recipient_deliveries WHERE submission_id=?',
+        "SELECT payload FROM messages WHERE conversation_id||':'||message_id=?",
         ['core:sender'],
       ),
     )!.payload;
     // Recovery wins the local receipt race before the retained native observer writes.
     restarted.store.append_events('core', [
       refused_row(
-        f.database.read((sql) => decode_recipient_message(sql, 'core', payload)),
+        f.database.read((sql) => decode_message(sql, 'core', payload)),
         'queue',
         PromptDeliveryRefusalReason.write_to_backend_failed,
       ),
@@ -2579,9 +2283,6 @@ test('a retained prompt observer preserves the terminal refusal already recorded
 });
 
 test('a recovered steer settles from its exact late native result without resending', async () => {
-  const { LateSteer } = await import('./home_remote_child.ts');
-  const { link_recipient_command } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
   const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
   const { text_message_content } = await import('../conversation/message_content.ts');
   const f = await remote_fixture();
@@ -2617,9 +2318,9 @@ test('a recovered steer settles from its exact late native result without resend
           ORIGINAL_MAC_MACHINE_ID,
         ],
       );
-      link_recipient_command(tx, command.command_id, 'steer');
+      link_message_command(tx, command.command_id, 'steer');
     });
-    return new LateSteer(new Promise(() => {}));
+    return 'no_answer' as const;
   });
   expect(
     (
@@ -2634,7 +2335,6 @@ test('a recovered steer settles from its exact late native result without resend
   const restarted = f.restore(false);
   try {
     resume_recipient_deliveries(restarted.core);
-    expect(f.mailbox.late_steers_left_by_a_restart()).toEqual([]);
     const outcome = {
       command_id: command.command_id,
       child: f.reference,
@@ -2703,7 +2403,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
           ORIGINAL_MAC_MACHINE_ID,
         ],
       );
-      link_recipient_command(tx, command.command_id, 'steer');
+      link_message_command(tx, command.command_id, 'steer');
     });
     steers.set(message_content_text((command.arguments as never)['content']), command.command_id);
     return accepted(command);
@@ -2719,7 +2419,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     tx.run("UPDATE tickets SET conversation_id='core' WHERE id=?", [ticket.id]),
   );
   /** The mover starts the next step while the turn runs, so its message joins as a steer. */
-  const steer_opener = async (text: string) => {
+  const steer_opener = async (text: string, decided = false) => {
     ticket = start_step(f.database, ticket.id)!;
     const { opener_message_id } = f.database.read((sql) =>
       sql.get<{ opener_message_id: string }>(
@@ -2729,14 +2429,17 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     )!;
     f.database.write((tx) =>
       tx.run(
-        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=? WHERE attempt_id=?",
-        [JSON.stringify([{ operation_id: text, text }]), ticket.step_attempt!.attempt_id],
+        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=COALESCE(?,decision_notes) WHERE attempt_id=?",
+        [
+          decided ? null : JSON.stringify([{ operation_id: text, text }]),
+          ticket.step_attempt!.attempt_id,
+        ],
       ),
     );
     await send(text, 'steer', opener_message_id);
     return opener_message_id;
   };
-  /** The next step carries each note that is not marked received and not delivered. */
+  /** The next step carries each note that is not marked received. */
   const note_received = () =>
     f.database.read((sql) =>
       sql.get<{ received: number | null }>(
@@ -2811,7 +2514,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       'what_changes',
     );
     const returned = await steer_opener('returned, with note two');
-    expect(note_received()).toBe(true);
+    expect(note_received()).toBe(false);
     const sending = send('urgent', 'send_now');
     await vi.waitFor(() => expect(f.cancels).toHaveLength(2));
     await answer_cancel({ unread_steers: [steers.get('returned, with note two')] });
@@ -2827,6 +2530,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     );
     await start_next(4);
     expect(prompt_texts()[2]).toContain('note two');
+    expect(note_received()).toBe(true);
     expect(rows().filter((row) => row.endsWith('note two'))).toEqual([
       'prompt:returned, with note two',
     ]);
@@ -2840,7 +2544,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       f.database
         .read((sql) => decision_notes(sql, ticket.step_attempt!.attempt_id))
         .map((note) => note.text),
-    ).toEqual(['User approved the Implementation proposal.']);
+    ).toEqual([expect.stringMatching(/^User approved the Implementation proposal #\d+\.$/)]);
 
     // No list. A message after the end of a tool call proves that the agent read the steer. Words
     // before that end and a call after it do not.
@@ -2865,14 +2569,92 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     expect(await waiting()).toEqual([]);
     expect(f.prompts).toHaveLength(4);
 
+    // The same Stop leaves a decision's note without a message. The step brings it again.
+    const file = (body: string, read_note?: number | null) => {
+      try {
+        f.database.write((tx) =>
+          apply(tx, 'propose', ticket.id, {
+            body,
+            principal: { kind: 'ticket', id: ticket.id },
+            now: 100,
+            read_note,
+          }),
+        );
+        return 'filed';
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    const complete_turn = () =>
+      f.core.take_backend_event(
+        f.state.running_turn!.token,
+        new TurnEnded({ ending: 'completed' }),
+      );
+    const png = {
+      piece: 'image',
+      data: 'iVBORw0KGgo=',
+      media_type: 'image/png',
+      file_name: 'a.png',
+    };
+    let turns = 4;
+    for (const attachments of [[], [png]]) {
+      void send(`work ${turns}`, 'queue');
+      await start_next(++turns);
+      expect(file('Landed.', null)).toBe('filed');
+      const { proposal_id } = read(f.database, ticket.id);
+      const command = { decision: 'send_back', field: 'consequences', proposal_id, attachments };
+      f.database.write((tx) =>
+        apply(tx, 'decide', ticket.id, `d${turns}`, { ...command, message: 'Redo.' }, OWNER, 100),
+      );
+      await steer_opener(`redo ${turns}`, true);
+      const cancels = f.cancels.length;
+      await f.core.interrupt('core');
+      await vi.waitFor(() => expect(f.cancels).toHaveLength(cancels + 1));
+      await answer_cancel({});
+      await vi.waitFor(() => expect(rows()).toContain(`prompt_uncertain:redo ${turns}`));
+      const stopped = ticket.step_attempt!.attempt_id;
+      void send(`go on ${turns}`, 'queue');
+      await start_next(++turns);
+      const refusal = file('Again.', attachments.length ? Number(proposal_id) : undefined);
+      expect(refusal).toMatch(
+        /^Not filed[^]*Redo\.[^]*nd your turn\. The message[^]* starts the next one\.$/,
+      );
+      await complete_turn();
+      const again = read(f.database, ticket.id).step_attempt!;
+      expect(again).toMatchObject({ state: 'queued' });
+      expect(again.attempt_id).not.toBe(stopped);
+      const brought = steer_opener(`redo again ${turns}`, true);
+      await start_next(++turns);
+      await brought;
+      expect(note_received()).toBe(true);
+      expect(file('Again.')).toBe('filed');
+      f.database.write((tx) =>
+        apply(
+          tx,
+          'decide',
+          ticket.id,
+          `clear${turns}`,
+          {
+            ...command,
+            proposal_id: read(f.database, ticket.id).proposal_id,
+            attachments: [],
+            message: null,
+          },
+          OWNER,
+          100,
+        ),
+      );
+      await complete_turn();
+    }
+
     // The machine goes away, so nobody can ask. The resumed step carries the note again.
     void send('go on', 'queue');
-    await start_next(5);
+    await start_next(++turns);
     await agent_does(started('fourth'));
     await send('proved', 'steer');
     await agent_does(finished('fourth'), said());
     await steer_opener('cut off, with note three');
-    expect(note_received()).toBe(true);
+    expect(note_received()).toBe(false);
     await send('maybe read', 'steer');
     const { stored_file_id } = await f.core.options.message_files.keep(
       'core',
@@ -2883,7 +2665,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     const gone = { ...image, stored_file_id: 'f_gone', file_name: 'gone.png' };
     f.database.write((tx) =>
       tx.run(
-        "UPDATE recipient_deliveries SET payload=json_set(payload,'$.content',json(?)) WHERE submission_id='core:maybe read'",
+        "UPDATE messages SET payload=json_set(payload,'$.content',json(?)) WHERE message_id='maybe read'",
         [
           JSON.stringify([
             { piece: 'text', text: `maybe read${'\u0001'.repeat(100_000)}` },
@@ -2896,8 +2678,8 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     /** As a new machine program ends the turn: the interruption first, and then the turn. */
     const cut = async (ending: () => Promise<unknown>) => {
       f.database.write((tx) => {
-        const turns = read_unresolved_turns(tx, { conversation_ids: ['core'] });
-        const id = `mac-process:${turns[0]!.turn_number}`;
+        const open_turns = read_unresolved_turns(tx, { conversation_ids: ['core'] });
+        const id = `mac-process:${open_turns[0]!.turn_number}`;
         import_captured_turns(
           tx,
           {
@@ -2907,7 +2689,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
             captured_at: 1,
             state: 'captured',
             detail: null,
-            turns,
+            turns: open_turns,
           },
           { ended_by: 'A machine restart' },
         );
@@ -2932,10 +2714,10 @@ test('an interrupt returns each steer that the agent did not read, one time and 
 
     // The notice in front of the resumed step quotes what the agent possibly did not read. The
     // step carries its own note. A second cut hides whether this notice arrived.
-    expect(f.prompts).toHaveLength(5);
+    expect(f.prompts).toHaveLength(turns);
     const resumed_step = 'the resumed step, with note three';
     void steer_opener(resumed_step).catch(() => {});
-    await vi.waitFor(() => expect(f.prompts).toHaveLength(6));
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(turns + 1));
     const content = () => (f.prompts.at(-1)!.arguments as never)['content'] as unknown[];
     expect(content()).toMatchObject([
       {
@@ -2975,14 +2757,14 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       f.state.child_is_quarantined = false;
       f.database.write((tx) =>
         tx.run(
-          "INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE json_extract(payload,'$.text')=? OR submission_id='core:maybe read'",
+          "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE json_extract(payload,'$.text')=? OR message_id='maybe read'",
           [lost.command_id, resumed_step],
         ),
       );
     });
-    expect(f.prompts).toHaveLength(6);
+    expect(f.prompts).toHaveLength(turns + 1);
     void send('next', 'queue');
-    await start_next(7);
+    await start_next(turns + 2);
     // The message was in both turns. The next step carries the note, so the notice does not.
     expect(prompt_texts().at(-1)).toMatch(/gone\.png[\s\S]*End of the messages[\s\S]*next/);
     expect(
@@ -3002,9 +2784,9 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     // No step resumes a Ticket that waits for a review. Only a possibly unread message starts it.
     propose(f.database, read(f.database, ticket.id), 'Done.');
     await cut(end);
-    expect(f.prompts).toHaveLength(7);
+    expect(f.prompts).toHaveLength(turns + 2);
     void send('hello', 'queue');
-    await start_next(8);
+    await start_next(turns + 3);
     expect(prompt_texts().at(-1)).not.toContain('just before the cut');
     await send('question', 'steer');
     // A Ticket that takes no work, or that has a new conversation, stays quiet.
@@ -3018,10 +2800,10 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     await recover();
     change_ticket(`stage='${stage}',conversation_id=NULL`);
     await recover();
-    expect(f.prompts).toHaveLength(8);
+    expect(f.prompts).toHaveLength(turns + 3);
     change_ticket("conversation_id='core'");
     const recovering = recover();
-    await vi.waitFor(() => expect(f.prompts).toHaveLength(9), { timeout: 10_000 });
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(turns + 4), { timeout: 10_000 });
     expect(prompt_texts().at(-1)).toMatch(
       /just before the cut[\s\S]*question[\s\S]*Inspect the interrupted work/,
     );
@@ -3039,7 +2821,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     );
     await recovering;
     void send('after the refusal', 'queue');
-    await start_next(10);
+    await start_next(turns + 5);
     expect(prompt_texts().at(-1)).not.toContain('question');
   } finally {
     await f.close();

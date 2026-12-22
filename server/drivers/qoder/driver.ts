@@ -7,6 +7,7 @@ export const qoder_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('qoder'),
   client: {
     label: 'Qoder CLI',
+    account_name: 'Qoder',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#18a878',
   },

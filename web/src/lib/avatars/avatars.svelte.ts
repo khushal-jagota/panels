@@ -38,3 +38,9 @@ export async function saveAvatar(owner: AvatarOwner, avatar: Avatar, colour: Ava
   else
     await mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(owner.id)}`, { method: "PATCH", body });
 }
+
+/** The Boss has another look than the one he came with. Then the live one sits in the office. */
+export function bossLooksDifferent(data: AvatarsResponse | undefined): boolean {
+  const saved = savedEntry(data, { kind: "chief" }), look = shownAvatar(data, { kind: "chief" });
+  return !!saved && !!look && !(sameAvatar(look.avatar, saved.avatar_default) && look.colour === saved.colour_default);
+}

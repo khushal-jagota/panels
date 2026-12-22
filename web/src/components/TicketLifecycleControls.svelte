@@ -67,7 +67,7 @@
     moveMachine: () => move?.openDialog(),
     saveStartingBranch: branch => void saveStartingBranch(branch),
     recheckCleanup: () => void act(async () => {
-      cleanupNote = "Checking Worker cleanup…";
+      cleanupNote = "Checking cleanup…";
       cleanupNote = workerCleanupMessage(await recheckWorkerCleanup(ticket.id));
     })
   }));

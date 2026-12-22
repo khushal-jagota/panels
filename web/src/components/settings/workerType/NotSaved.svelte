@@ -1,6 +1,7 @@
 <script lang="ts">
   import { PlannerFetchError } from "../../../lib/api";
   import { fold } from "../../../lib/motion/fold";
+  import { CHANGED_ELSEWHERE, NO_CLEAR_ANSWER } from "../../../lib/settings/saveFailure";
   import type { ChoiceNote, Edit, WorkflowSaves } from "../../../lib/settings/workflowSaves.svelte";
   import { errorMessage } from "../../../lib/ui";
   import Button from "../../Button.svelte";
@@ -29,9 +30,10 @@
       ]
     };
     if (edit?.state === "gone") return { text: "Not saved · This stage was removed.", actions: [] };
-    if (note?.kind === "changed") return { text: "Not saved · This changed somewhere else.", actions: [] };
+    if (note?.kind === "changed") return { text: CHANGED_ELSEWHERE, actions: [] };
+    if (note?.kind === "partGone") return { text: "Not saved · This part was removed.", actions: [] };
     if (note?.kind === "failed") return { text: "Could not save. Regular Staff did not change the stages.", actions: [] };
-    if (note?.kind === "unknown") return { text: "The server did not answer. The change can still be saved.", actions: [] };
+    if (note?.kind === "unknown") return { text: NO_CLEAR_ANSWER, actions: [] };
     if (note) return { text: errorMessage(note.error), actions: [] };
     return null;
   });

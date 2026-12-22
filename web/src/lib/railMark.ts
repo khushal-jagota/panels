@@ -1,11 +1,22 @@
-import { USER_REVIEW, MANAGER_REVIEW, USER_ANSWER } from "../../../server/tickets/logic/status_presentation";
+import { TICKET_GROUPS, USER_REVIEW, MANAGER_REVIEW, USER_ANSWER } from "../../../server/tickets/logic/status_presentation";
 import type { WorkItemTicketFacts } from "./workItemPresentation";
 
 export type RailMarkKind = "review" | "message" | "answer" | "paired" | "errored" | "working" | "running_command" | "setting_up" | "agent_review";
 
 export type RailMark = { kind: RailMarkKind; name: string; place: RailMarkPlace };
 
-export const RAIL_MARK_PLACES = ["review", "approval_message", "dot", "paired", "errored", "agent_review", "working", "idle"] as const;
+const placesByGroup = {
+  awaiting_approval: ["review", "approval_message"],
+  awaiting_answer: ["dot"],
+  assigned: ["paired"],
+  errored: ["errored"],
+  status_awaiting_approval: ["agent_review"],
+  agent: ["working"],
+  empty: ["idle"]
+} as const;
+export const RAIL_MARK_PLACES = TICKET_GROUPS.flatMap((key) =>
+  key in placesByGroup ? [...placesByGroup[key as keyof typeof placesByGroup]] : []
+);
 export type RailMarkPlace = (typeof RAIL_MARK_PLACES)[number];
 
 /** Khushal chose this order: one mark per row, the most important first. */

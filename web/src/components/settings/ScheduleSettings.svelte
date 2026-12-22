@@ -24,7 +24,7 @@
           {@const last = row.last_at === null ? null : when(row.last_at, zone, "date") + " · " + outcome(row)}
           <SettingsRow
             label={row.name}
-            description={`${row.kind === "wake" ? "Manager wake" : "Ticket"} · ${cadence(row.timing)} · ${place}`}
+            description={`${row.kind === "wake" ? "Manager wake" : "Worker"} · ${cadence(row.timing)} · ${place}`}
             value={{
               text: row.next_at === null ? "No further runs" : "Next · " + when(row.next_at, zone),
               detail: last,
@@ -34,7 +34,7 @@
         {/each}
       </SettingsSection>
     {:else}
-      <SettingsSection first><p class="settings-none">No Tickets or Manager wakes are scheduled.</p></SettingsSection>
+      <SettingsSection first><p class="settings-none">No Workers or Manager wakes are scheduled.</p></SettingsSection>
     {/each}
   </SettingsRead>
 </SettingsPage>

@@ -8,7 +8,7 @@
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** One composer and viewport survive movement between the reserved dock and full conversation. */
-  import type {ConversationViewReader,ViewReaderAnchor} from '../../lib/conversation/view/reader.svelte';
+  import {compareItems,type ConversationViewReader,type ViewReaderAnchor} from '../../lib/conversation/view/reader.svelte';
   import { tick, setContext, type Snippet } from "svelte";
   import { registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
@@ -32,7 +32,6 @@
   import { askShape, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import {
-    conversationThreadItemsForLens,
     nextConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
@@ -111,6 +110,7 @@
     lens = $bindable("focus"),
     conversationState = $bindable(null),
     waitingOnPage = null,
+    answerShowsOnPage = false,
     emptyState,
     reader = null,
     viewAnchor = $bindable(null),
@@ -231,6 +231,8 @@
     /** A decision for the person that the page shows above the dock (a proposal awaiting
      *  their approval). The dock's line then says the conversation waits on them. */
     waitingOnPage?: "approval" | null;
+    /** The page shows what the message changes, so a sent message must not cover it. */
+    answerShowsOnPage?: boolean;
     emptyState?: Snippet;
     onSend: (
       content: SentMessagePiece[],
@@ -288,7 +290,7 @@
 
   let turnStartedAt = $derived(reader?.status
     ? reader.workStartedAt
-    : conversationThreadItemsForLens(rows, rowsForLens, lens).filter(item => item.kind === "turn").at(-1)?.startedAtUnixMilliseconds ?? null);
+    : reader?.pages.flatMap(page => page.items).filter(item => item.kind === "turn").sort(compareItems).at(-1)?.started_at_unix_milliseconds ?? null);
 
   // The opened pane's top bar says who the conversation is with and what it is doing. At rest
   // the bar is not drawn: the dock's status line says the same there.
@@ -813,7 +815,7 @@
         return () => {
           if (!current()) return;
           if (messages.transcript.some(message => message.messageId === id)) viewport?.composed(id);
-          if (conversationState === "rest") conversationState = "opened";
+          if (conversationState === "rest" && !answerShowsOnPage) conversationState = "opened";
         };
       }}
       {onStop}

@@ -8,6 +8,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { StageDesign } from '../tickets/logic/proposal_parts/contracts.ts';
 import { names_saved_design } from '../tickets/logic/proposal_parts/settings.ts';
 import type { StageDefinition } from './contracts.ts';
+import { check_stage_settings } from './store.ts';
 
 export function read_stage_design(sql: ReadSql, sha256: string): string | null {
   return (
@@ -25,12 +26,15 @@ export function keep_stage_designs<
     if (!design || !('html' in design)) return stage;
     const { html } = design;
     if (names_saved_design(html)) {
-      if (read_stage_design(tx, html) === null)
+      const kept = read_stage_design(tx, html);
+      if (kept === null)
         throw new PlannerError(
           'validation',
-          `This Panels does not have the design of "${stage.label}". Send its HTML file too.`,
+          `This Regular Staff installation does not have the design of "${stage.label}". Send its HTML file too.`,
           { stage: stage.id },
         );
+      // The parts can be new, and the design still names the old ones.
+      check_stage_settings(stage, { ...stage, design: { html: kept } });
       return stage;
     }
     const sha256 = createHash('sha256').update(html).digest('hex');
@@ -40,12 +44,14 @@ export function keep_stage_designs<
   return { ...workflow, stages };
 }
 
-/** Remove the designs that no Worker type, Ticket or schedule names. Runs when the server starts. */
+/** Remove the designs that no Worker type, Ticket, schedule or change of The Boss names. Runs when the server starts. */
 export function remove_unused_stage_designs(tx: TransactionSql): void {
   tx.run(
     `DELETE FROM stage_designs WHERE NOT EXISTS (
        SELECT 1 FROM tickets WHERE instr(workflow_json,stage_designs.sha256)
        UNION ALL SELECT 1 FROM worker_types WHERE instr(definition_json,stage_designs.sha256)
-       UNION ALL SELECT 1 FROM manager_schedules WHERE instr(ticket,stage_designs.sha256))`,
+       UNION ALL SELECT 1 FROM manager_schedules WHERE instr(ticket,stage_designs.sha256)
+       UNION ALL SELECT 1 FROM proposal_messages
+         WHERE instr(before_json,stage_designs.sha256) OR instr(after_json,stage_designs.sha256))`,
   );
 }

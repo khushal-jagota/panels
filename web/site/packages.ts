@@ -36,7 +36,7 @@ function draw_list(): void {
 const guidance = (text: string) => text.trim() ? html`<h4>Guidance</h4><div class="md">${markdown(text)}</div>` : null;
 function stage_text(stage: Stage): Html {
   if (stage.ends) return html`<h3>${stage.name}</h3><p class="end">The work ends here.</p>`;
-  return html`<h3>${stage.name}<small>${stage.paired ? "Paired" : "Staff owned"}</small></h3>${guidance(stage.text)}${
+  return html`<h3>${stage.name}<small>${stage.paired ? "Paired" : "Worker owned"}</small></h3>${guidance(stage.text)}${
     stage.questions.length ? html`<h4>Review questions</h4><ol class="qs">${stage.questions.map((question, index) => html`<li><i>${index + 1}</i>${question}</li>`)}</ol>` : null}`;
 }
 interface Part { mark: string; name: string; text: Html; }

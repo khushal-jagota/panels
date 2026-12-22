@@ -42,6 +42,10 @@ import {
 import { sequence_expired } from '../omissions.ts';
 
 export class ViewBodyChanged extends Error {}
+/** The page of the caller is old: its cursor or scope no longer fits this view. */
+export class ViewPageStale extends Error {}
+/** The caller asked for a body, or a part of one, that no page ever names. */
+export class ViewBodyRequestInvalid extends Error {}
 
 function* wire_fragments(value: unknown): Generator<string> {
   if (value === null || typeof value !== 'object') {
@@ -105,7 +109,8 @@ export function _row_record(sql: ReadSql, conversation_id: string, sequence: num
   const row = new Selection(sql, conversation_id).at(sequence)?.rows.get(sequence);
   if (!row) {
     raise_if_expired(sql, conversation_id, sequence);
-    throw new Error('View row is absent');
+    // A resend folds the refused message away, so an open page can still name its row.
+    throw new ViewBodyChanged('View row is absent');
   }
   return row;
 }
@@ -453,7 +458,7 @@ export function read_page(
   const cursor = options.cursor ?? null;
   const stopped = options.stopped ?? false;
   if ((scope.kind === 'timeline') !== (scope.key === null)) {
-    throw new Error('History scope key does not match its kind');
+    throw new ViewPageStale('History scope key does not match its kind');
   }
   if (
     cursor !== null &&
@@ -462,7 +467,7 @@ export function read_page(
       cursor.scope.kind !== scope.kind ||
       cursor.scope.key !== scope.key)
   ) {
-    throw new Error('History cursor does not match the requested view');
+    throw new ViewPageStale('History cursor does not match the requested view');
   }
   const descending = (options.direction ?? 'older') === 'older';
   let latest: string | null | undefined;
@@ -532,7 +537,7 @@ function reference_source(
 ): ['row' | 'detail' | 'plan', string, number] {
   const match = /^(row|detail|plan):([0-9]+)$/.exec(reference.body_id);
   if (match === null) {
-    throw new Error('Unsupported body reference');
+    throw new ViewBodyRequestInvalid('Unsupported body reference');
   }
   return [match[1] as 'row' | 'detail' | 'plan', match[2], Number(match[2])];
 }
@@ -559,7 +564,7 @@ export function read_body_chunk(
   if (kind === 'plan') {
     const source = _payload(sql, conversation_id, sequence);
     if (source.kind !== 'plan_updated') {
-      throw new Error('Source is not a plan');
+      throw new ViewBodyRequestInvalid('Source is not a plan');
     }
     encoded = Buffer.from(encode_wire({ entries: source.entries }));
     current = {
@@ -581,7 +586,7 @@ export function read_body_chunk(
     throw new ViewBodyChanged('Body source version changed');
   }
   if (offset < 0 || offset > encoded.byteLength) {
-    throw new Error('Body offset is outside the source');
+    throw new ViewBodyRequestInvalid('Body offset is outside the source');
   }
   let end = Math.min(offset + BODY_CHUNK_BYTES, encoded.byteLength);
   while (end < encoded.byteLength && (encoded[end] & 0xc0) === 0x80) {
@@ -593,7 +598,7 @@ export function read_body_chunk(
       encoded.subarray(offset, end),
     );
   } catch (error) {
-    throw new Error('Body offset is not a UTF-8 boundary', { cause: error });
+    throw new ViewBodyRequestInvalid('Body offset is not a UTF-8 boundary', { cause: error });
   }
   return { reference: current, offset, text, next_offset: end < encoded.byteLength ? end : null };
 }
@@ -610,7 +615,7 @@ export function body_content(
   if (kind === 'plan') {
     const source = _payload(sql, conversation_id, sequence);
     if (source.kind !== 'plan_updated') {
-      throw new Error('Source is not a plan');
+      throw new ViewBodyRequestInvalid('Source is not a plan');
     }
     value = { entries: source.entries };
     version = String(sequence);

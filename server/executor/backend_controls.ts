@@ -141,6 +141,9 @@ export async function run_backend_request(
             ...repository,
           })),
         };
+      case 'github_install_git':
+        await github!.install_git();
+        return {};
       case 'github_use_for_git':
         await github!.use_for_git();
         return {};

@@ -13,6 +13,7 @@ import type {
   ServerMoveReportReply,
 } from '../../../server_move/contracts.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
+import { parse_left_out } from '../../../server_move/logic/run.ts';
 import { is_record } from '../../../core/records.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
 import { failure_detail } from '../failure_detail.ts';
@@ -84,6 +85,13 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
     !(is_record(ingress) && text(ingress.provider) && typeof ingress.allowed_login === 'string')
   )
     invalid('move instruction');
+  // A run that the version before saved has none, and its switch must still finish.
+  const settings = value.settings ?? {};
+  const local_settings = value.local_settings ?? [];
+  if (!Array.isArray(local_settings) || !local_settings.every((item) => typeof item === 'string'))
+    invalid('move instruction');
+  if (!is_record(settings) || !Object.values(settings).every((item) => typeof item === 'string'))
+    invalid('move instruction');
   return {
     move_id: value.move_id,
     phase: value.phase as ServerMovePhase,
@@ -96,6 +104,8 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
       ingress === null
         ? null
         : { provider: ingress.provider as string, allowed_login: ingress.allowed_login as string },
+    settings: settings as Record<string, string>,
+    local_settings: local_settings as string[],
   };
 }
 export function valid_relative_path(value: string): boolean {
@@ -117,7 +127,8 @@ export function parse_files(value: unknown, complete: boolean): ServerMoveFiles 
       invalid('file list');
     manifest[path] = digest;
   }
-  return { complete, manifest };
+  const left_out = parse_left_out(value.left_out);
+  return { complete, manifest, ...(left_out === undefined ? {} : { left_out }) };
 }
 export function parse_report_reply(value: unknown): ServerMoveReportReply {
   if (!is_record(value) || typeof value.commit !== 'boolean') invalid('report answer');
@@ -189,6 +200,7 @@ export function install_request(
     revision: instruction.package.revision,
     data_directory: paths.data_directory,
     trusted_ingress: instruction.trusted_ingress,
+    settings: instruction.settings,
     held: {
       move_id: instruction.move_id,
       target_machine_id: machine_id,

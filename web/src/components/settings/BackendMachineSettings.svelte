@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
+  import { copyToClipboard } from "../../lib/clipboard";
   import Button from "../Button.svelte";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
@@ -220,10 +221,9 @@
 
   let copiedCommand = $state<string | null>(null);
   async function copyCommand(command: string): Promise<void> {
-    await navigator.clipboard.writeText(command).then(() => {
-      copiedCommand = command;
-      setTimeout(() => (copiedCommand = null), COPIED_MARK_MS);
-    }, () => {});
+    if (!await copyToClipboard(command)) return;
+    copiedCommand = command;
+    setTimeout(() => (copiedCommand = null), COPIED_MARK_MS);
   }
 
   onMount(() => {

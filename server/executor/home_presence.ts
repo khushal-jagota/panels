@@ -13,7 +13,6 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource, TrackedWait } from '../stalls/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import {
-  NEEDS_UPDATE,
   ProtocolRefused,
   refusal_reason_for_versions,
   supports_executor_versions,
@@ -63,7 +62,6 @@ function empty_record(): PresenceRecord {
     last_contact_at_ms: null,
     last_lease_at_ms: null,
     continuous_since_ms: null,
-    going_to_sleep_at_ms: null,
     lease: null,
     refusal: null,
   };
@@ -406,17 +404,6 @@ export class MachinePresenceService {
         Math.max(at - this.clock(), 0),
       );
   }
-  refuse_old_websocket(): Promise<void> {
-    this.admit();
-    return this.own(() =>
-      this.keep_refusal({
-        reason: NEEDS_UPDATE,
-        peer_identity: null,
-        server_identity: this.server_identity(),
-        refused_at_ms: this.clock(),
-      }),
-    );
-  }
   private async keep_refusal(refusal: ExecutorRefusal): Promise<void> {
     const stored = this.get_record()?.refusal ?? null;
     if (
@@ -527,6 +514,9 @@ export class MachinePresenceService {
   }
   brings_ticket_files(): boolean {
     return this.get_record()?.lease?.brings_ticket_files === true;
+  }
+  brings_homes(): boolean {
+    return this.get_record()?.lease?.brings_homes === true;
   }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();

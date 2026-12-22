@@ -355,8 +355,6 @@ async function presence_control(action: Action): Promise<unknown> {
       return p.accept_lease(action.args[0] as WireTypes['LeaseRequest']);
     case 'contact':
       return p.record_contact();
-    case 'refuse':
-      return p.refuse_old_websocket();
     case 'fence':
       return p.require_current(action.args[0] as Parameters<typeof p.require_current>[0]);
     case 'activity':
@@ -663,9 +661,6 @@ async function execute(action: Action): Promise<unknown> {
     case 'inspect':
       return {
         open: mailbox.open_command_ids_of(action.child),
-        withdrawn: mailbox.prompt_withdrawn_at_replacement(action.child, action.turn),
-        rewritten: mailbox.prompts_written_again(),
-        late: mailbox.late_steers_left_by_a_restart(),
         start: mailbox.start_of(action.child),
         input: mailbox.command_for_input(action.key),
         row: mailbox.command_row(action.key),

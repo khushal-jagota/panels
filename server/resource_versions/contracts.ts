@@ -16,7 +16,8 @@ export interface ResourceBodyResponse {
 }
 export interface ResourceSnapshot {
   revision: string;
-  read(): unknown;
+  /** `held` names the long text that the reader already has. Only some bodies can leave it out. */
+  read(held?: string): unknown;
 }
 export interface ResourceProvider {
   capture(sql: ReadSql, request: FastifyRequest, key: string): ResourceSnapshot | null;

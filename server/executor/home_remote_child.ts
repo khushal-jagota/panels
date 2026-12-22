@@ -1,6 +1,8 @@
 import type { moved_files_request } from '../ticket_workspaces/moved_files.ts';
+import type { awaited_home_request } from '../work_moves/homes_data.ts';
 import type { ExecutorCancellation } from '../conversation/cancellations.ts';
 /** VPS backend adapter. The Mac retains native process ownership; calls create mailbox rows. */
+import { CommandSettlementReason } from './contracts.ts';
 import { randomUUID } from 'node:crypto';
 import * as backend from '../conversation/backends/contracts.ts';
 import { wire_selection_fields } from '../conversation/logic/run_choice.ts';
@@ -36,13 +38,6 @@ export type SkillSnapshotSupplier = (
 export type WorkspaceRepositorySupplier = (
   start: ResolvedConversationStart,
 ) => WireTypes['WorkspaceRepository'] | null;
-/** A fetched steer with no timely outcome. True later proves that it never reached its turn. */
-export class LateSteer {
-  readonly not_delivered: Promise<boolean>;
-  constructor(not_delivered: Promise<boolean>) {
-    this.not_delivered = not_delivered;
-  }
-}
 export interface RemoteChildCommands {
   start_command(child: ChildReference): WireTypes['ChildCommand'] | null;
   put(command: WireTypes['ChildCommand']): Promise<boolean>;
@@ -56,9 +51,10 @@ export interface RemoteChildCommands {
   prepare_steer_files?(
     command: WireTypes['ChildCommand'],
   ): Promise<WireTypes['CommandOutcome'] | null>;
+  /** A machine that fetched a steer and gave no answer in time can still answer later. */
   deliver_steer(
     command: WireTypes['ChildCommand'],
-  ): Promise<WireTypes['CommandOutcome'] | LateSteer | null>;
+  ): Promise<WireTypes['CommandOutcome'] | 'no_answer' | null>;
   stop(command: WireTypes['ChildCommand']): Promise<WireTypes['CommandOutcome']>;
   save_answer(command: WireTypes['ChildCommand']): Promise<boolean>;
   cancel_initial_delivery(child: ChildReference, command_ids: readonly string[]): Promise<boolean>;
@@ -69,6 +65,8 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
     throw new backend.RemoteCommandUncertain(outcome.command_id);
   if (outcome.disposition !== 'refused') return;
   const result = outcome.result;
+  if (result.reason === CommandSettlementReason.executor_process_replaced)
+    throw new backend.MachineProcessReplaced(REPLACED_MESSAGE);
   const error_name = String(
     Object.hasOwn(result, 'error_type') ? result.error_type : 'BackendSpawnFailed',
   );
@@ -102,10 +100,10 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
   );
 }
 const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
-/** Says when the machine must bring a moved Ticket's files before its Worker starts. */
+/** Says when the machine must bring a moved Ticket's files or a moved home before the start. */
 type TicketFilesSupplier = (
   start: ResolvedConversationStart,
-) => ReturnType<typeof moved_files_request>;
+) => ReturnType<typeof moved_files_request> | ReturnType<typeof awaited_home_request>;
 export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;
@@ -175,7 +173,6 @@ export class MachineRemoteChild implements BackendChild {
       operation: arguments_.kind,
       turn,
       arguments: arguments_,
-      file_dependencies: [],
     };
   }
   private async put_initial(command: WireTypes['ChildCommand']): Promise<boolean> {
@@ -255,7 +252,7 @@ export class MachineRemoteChild implements BackendChild {
       if (error instanceof ProtocolRefused) throw new backend.BackendSpawnFailed(error.message);
       throw error;
     }
-    if (!placed) throw new backend.BackendSpawnFailed(REPLACED_MESSAGE);
+    if (!placed) throw new backend.MachineProcessReplaced(REPLACED_MESSAGE);
     if (options.require_session_load) await this.observe_session_load(command);
   }
   async observe_session_load(command = this.commands.start_command(this.reference)): Promise<void> {
@@ -297,7 +294,7 @@ export class MachineRemoteChild implements BackendChild {
       if (error instanceof ProtocolRefused) throw new backend.PromptWriteRefused(error.message);
       throw error;
     }
-    if (!placed) throw new backend.PromptWriteRefused(REPLACED_MESSAGE);
+    if (!placed) throw new backend.MachineProcessReplaced(REPLACED_MESSAGE);
     return this.observe_prompt(command);
   }
   resume_prompt_admission(turn: TurnToken): Promise<backend.BackendPromptAccepted> {
@@ -369,7 +366,7 @@ export class MachineRemoteChild implements BackendChild {
       refusal_reason: PromptDeliveryRefusalReason.remote_steer_not_delivered,
     });
     if (!this.commands.machine_is_present()) return not_delivered;
-    let outcome: WireTypes['CommandOutcome'] | LateSteer | null;
+    let outcome: WireTypes['CommandOutcome'] | 'no_answer' | null;
     try {
       outcome = await this.commands.deliver_steer(
         this.command(
@@ -388,11 +385,8 @@ export class MachineRemoteChild implements BackendChild {
       throw error;
     }
     if (outcome === null) return not_delivered;
-    if (outcome instanceof LateSteer)
-      return new backend.BackendSteerUncertain({
-        composed_content_delivered: null,
-        not_delivered: outcome.not_delivered,
-      });
+    if (outcome === 'no_answer')
+      return new backend.BackendSteerUncertain({ composed_content_delivered: null });
     const delivered = outcome.result.composed_content_delivered;
     if (outcome.disposition === 'uncertain')
       return new backend.BackendSteerUncertain({
@@ -478,7 +472,6 @@ export class MachineRemoteChild implements BackendChild {
       operation: arguments_.kind,
       turn: answer.ask.turn,
       arguments: arguments_,
-      file_dependencies: [],
     };
     let saved: boolean;
     try {

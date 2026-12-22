@@ -41,7 +41,7 @@
   import { workingCrews } from "../lib/crew/workingCrews.svelte";
   import { railFocus } from "../lib/railFocus.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { isDesktopWindow, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
+  import { isDesktopWindow, stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
@@ -107,7 +107,7 @@
   });
   const seamColour = $derived.by<string | null>(() => {
     if (onReview) return seamColourOf(null, avatars.data);
-    if (externalPane) return null;
+    if (externalPane) return stagePackageColour.current;
     if (opening.markedTicketId) return seamTicketColour;
     if (managerId) return seamColourOf(managerId, avatars.data);
     if (opening.chiefMarked) return seamColourOf(null, avatars.data);
@@ -122,7 +122,7 @@
     const replacement = selection.kind === "manager"
       ? { ...selection, id: current }
       : { ...selection, openedFromManagerId: current };
-    window.location.replace(workspaceAddress(replacement, address.view, address.openFile, address.selectedConversationId));
+    window.location.replace(workspaceAddress(replacement, address.openFile, address.selectedConversationId));
   });
   let allCards = $derived(workspace?.tickets ?? []);
   let railWindows=$state<Record<string,{anchor:string;direction:'before'|'after'}>>({});
@@ -320,11 +320,11 @@
     if (event.key === "Home") { event.preventDefault(); setWidth(null); }
   }
   function openFileOnTicket(file: ViewerTarget | null): void {
-    window.location.hash = workspaceAddress(address.selection, address.view, file, address.selectedConversationId);
+    window.location.hash = workspaceAddress(address.selection, file, address.selectedConversationId);
   }
-  const chiefHref = $derived(workspaceAddress({ kind: "chief" }, opening.view));
+  const chiefHref = workspaceAddress({ kind: "chief" });
   function ticketHref(id: string, insideItemId: string | null): string {
-    return workspaceAddress(insideItemId ? { kind: "ticket", id, openedFromManagerId: insideItemId } : { kind: "ticket", id }, opening.view);
+    return workspaceAddress(insideItemId ? { kind: "ticket", id, openedFromManagerId: insideItemId } : { kind: "ticket", id });
   }
   function managerHref(id: string): string { return workspaceAddress({ kind: "manager", id }); }
   function selectCard(id: string, insideItemId: string | null): void { window.location.hash = ticketHref(id, insideItemId); }
@@ -487,6 +487,7 @@
               {#await managerView() then view}
 <view.default
                 itemId={managerId}
+                page={address.selection.kind === "manager" ? address.selection.page : undefined}
                 requestedConversationId={address.selectedConversationId ?? null}
                 workspaceResource={{
                   data: selectedItemWorkspace.data,

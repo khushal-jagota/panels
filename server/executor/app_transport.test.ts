@@ -12,14 +12,12 @@ import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
-  readdirSync,
   readFileSync,
   mkdirSync,
-  realpathSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { MachineServerLink } from '../server_link/machine.ts';
 import { FILE_TRANSFER_STALL_SECONDS } from './configuration.ts';
 import { write_credential } from './credential_file.ts';
@@ -44,8 +42,6 @@ import { loadConfig } from '../core/config.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { clear_abandoned_server_state } from '../core/abandoned_state_cleanup.ts';
-import { InboxStore } from './data/inbox.ts';
-import { FileStaging } from './home_files.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID, parse_identity } from '../execution_identity.ts';
@@ -241,8 +237,6 @@ test('a machine reports work and saves files for its own Tickets only', async ()
   const conversations = {
     emit_answer: unexpected,
     retire_replaced_remote_child: unexpected,
-    resume_undelivered_prompt: unexpected,
-    await_late_steer: unexpected,
     confirm_remote_child_termination: unexpected,
     confirm_remote_prompt_accepted: unexpected,
     reconcile_remote_command: unexpected,
@@ -393,69 +387,12 @@ test('a machine reports work and saves files for its own Tickets only', async ()
       await submitted;
       submit.mockRestore();
     }
-    // Risk: an update moves the upload folder of Mac 1. A half-finished upload in the old folder
-    // goes at the start, so the home must ask for the file again and must not take the item.
-    const waiting = create(database);
-    const child = {
-      executor_incarnation: identity.executor_incarnation,
-      child_id: 'waiting-child',
-      conversation_id: 'waiting-conversation',
-    };
-    registry
-      .get(ORIGINAL_MAC_MACHINE_ID)!
-      .runs.store.register_child(child, 'ticket', waiting.id, 1);
-    const waiting_file = {
-      scope: 'ticket' as const,
-      owner_id: waiting.id,
-      relative_path: 'artifacts/report.txt',
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      byte_count: bytes.byteLength,
-    };
-    const item = {
-      sender_id: 'waiting-child',
-      sequence: 1,
-      submission_id: 'waiting-output',
-      conversation_id: child.conversation_id,
-      kind: 'backend_event' as const,
-      payload: { child },
-      file_dependencies: [waiting_file],
-    };
+    // A half-finished upload in the old folder of Mac 1 goes at the start.
     const old_folder = join(dirname(path), 'executor-uploads');
-    const staging = new FileStaging(path, ORIGINAL_MAC_MACHINE_ID);
-    const inbox = new InboxStore(database, staging);
-    const old_name = basename(await staging.staged_file(waiting_file));
     mkdirSync(old_folder, { recursive: true });
-    for (const name of [old_name, `.incoming-${old_name}`])
-      writeFileSync(join(old_folder, name), bytes.subarray(0, 6));
+    writeFileSync(join(old_folder, '.incoming-old'), bytes.subarray(0, 6));
     await clear_abandoned_server_state(path);
     expect(existsSync(old_folder)).toBe(false);
-    await expect(inbox.publish_file_dependencies(item, identity)).rejects.toMatchObject({
-      name: 'MissingFiles',
-      manifests: [waiting_file],
-    });
-    const sent_again = await app.inject({
-      method: 'PUT',
-      url: `/api/executor/uploads/${waiting_file.sha256}`,
-      remoteAddress: '127.0.0.1',
-      headers: {
-        ...headers,
-        'Content-Type': 'application/octet-stream',
-        'X-Panels-File-Upload': Buffer.from(
-          JSON.stringify({ child, manifest: waiting_file }),
-        ).toString('base64url'),
-      },
-      payload: bytes,
-    });
-    expect(sent_again.statusCode).toBe(204);
-    expect(readdirSync(old_folder)).toEqual([ORIGINAL_MAC_MACHINE_ID]);
-    const published = await inbox.publish_file_dependencies(item, identity);
-    try {
-      const receipt = inbox.accept(item, () => ({ saved: true }), 1, { identity, published });
-      expect(receipt.disposition).toBe('accepted');
-    } finally {
-      await published.close();
-    }
-    expect(readFileSync(served(waiting.id))).toEqual(bytes);
     expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     expect(readFileSync(served(own.id))).toEqual(bytes);
     const refused = await request('PUT', foreign.id, 'artifacts/report.txt');

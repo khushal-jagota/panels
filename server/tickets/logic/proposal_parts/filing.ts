@@ -262,8 +262,8 @@ export function editable_text(structure: ProposalStructure, filed_text: string):
   );
 }
 
-/** What the agent reads before it writes. */
-export function filing_instructions(structure: ProposalStructure): string {
+/** Each part, as the agent writes it. */
+export function part_instructions(structure: ProposalStructure): string {
   const parts = structure.map((part) => {
     const optional = part.optional ? '   (optional: leave out the line if you have nothing)' : '';
     const rule = is_items(part)
@@ -272,9 +272,13 @@ export function filing_instructions(structure: ProposalStructure): string {
     return `=== ${part.id}${optional}\n${rule}`;
   });
   return [
-    `File this stage with panels ticket propose, as one text on stdin. It has ${structure.length} part${structure.length === 1 ? '' : 's, in this order'}.\nStart each part with its === line. Write only that part's content below it.`,
+    `It has ${structure.length} part${structure.length === 1 ? '' : 's, in this order'}.\nStart each part with its === line. Write only that part's content below it.`,
     ...parts,
   ].join('\n\n');
+}
+/** What the agent reads before it writes. */
+export function filing_instructions(structure: ProposalStructure): string {
+  return `File this stage with panels ticket propose, as one text on stdin. ${part_instructions(structure)}`;
 }
 
 /** What the agent reads when Panels still has its last text. */
@@ -282,7 +286,7 @@ export function change_instructions(structure: ProposalStructure, field: string)
   const items = structure.filter(is_items).map((part) => `"${part.id}"`);
   const html = structure.find((part) => part.kind === 'html');
   return [
-    'Panels kept your last text. File only the parts that change. All other parts stay as they are.',
+    'Regular Staff kept your last text. File only the parts that change. All other parts stay as they are.',
     'To remove an optional part, send its === line with nothing below it.',
     ...(items.length ? [`Send all of ${items.join(', ')} again if one of them changes.`] : []),
     ...(html

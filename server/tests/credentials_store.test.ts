@@ -195,6 +195,8 @@ test('private HTTP parsing rejects malformed bytes without secret reflection for
   });
   registerArea(app, { prefix: '/api', routes }, { database, config, clock: buildClock(config) });
   try {
+    const listed = await app.inject({ method: 'GET', url: '/api/credentials' });
+    expect(listed.json().page.limit).toBe(30);
     const invalidBytes = Buffer.concat([
       Buffer.from('{"scheme":"local","name":"invalid","auth_kind":"bearer","secret":{"token":"'),
       Buffer.from([0xff]),

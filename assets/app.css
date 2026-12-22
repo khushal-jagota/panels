@@ -3875,8 +3875,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   max-width: 100%;
 }
 /* Every gap is a margin on an item, set by what the item is and what came before it.
- * The projected transcript names each item's place with data-rhythm; the plain transcript is
- * read by its elements. Both render through a display: contents wrapper
+ * The projected transcript names each item's place with data-rhythm. A line without one is
+ * read by its element. The transcript is a display: contents wrapper
  * ([data-conversation-transcript]), so the thread's items are its children, not the content
  * box's, and every rule names that level. */
 :where(.chat-thread-content, .chat-thread-content > [data-conversation-transcript]) > :where(:not([data-conversation-transcript], [data-conversation-history-edge])) + :where(:not([data-conversation-history-edge])) { margin-block-start: var(--cv-gap-block); }
@@ -4829,10 +4829,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
     :is(#key,
       /* proposal card */
       .sp-full, .sp-close,
+      /* setup */
+      button.join, button.home,
       /* sidebar */
       .identity, .worker-row, .settled-row, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
       /* pages */
-      .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .machine-swatches button, .sign-in-machine, .github-code button, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .stage-path-item, .question-remove, .usage-card-refresh, .clear[data-clear],
+      .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .package-card:not(:has(button:hover)), .make-package, .machine-swatches button, .sign-in-machine, .github-code button, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .stage-path-item, .question-remove, .proposal-shape, .usage-card-refresh, .clear[data-clear],
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
       .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
       /* conversation */
@@ -4865,7 +4867,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
 
   /* On a raised surface, or over a fill of its own, the step is smaller. */
-  :is(#key, .chat-overflow-item, .command-row,
+  :is(#key, .chat-overflow-item, .command-row, .package-card,
     .button--secondary, .button--quiet, .button--outline, .cv-button--secondary, .cv-btn--secondary, .chat-foot .listbox-picker-trigger, .cv-ask-stop, .k-btn.second, .c2-failed-next > button) { --key-step:var(--key-step-raised); --key-step-press:var(--key-step-raised-press); }
   /* These stand on a picture, so they are the same in both themes. */
   :is(#key, .chat-att-x, .media-viewer-button) { --key-step:rgb(255 255 255 / 8%); --key-step-press:rgb(255 255 255 / 4%); --key-press-fill:transparent; }
@@ -4873,7 +4875,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .command-row.current):hover { background:none; }
 
   /* Selected, or its menu is open: held down. */
-  :is(#key, .settings-sections-item[aria-current], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
+  :is(#key, .settings-sections-item[aria-current], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], button.home[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
     .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
     background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); transition:var(--key-motion);
   }

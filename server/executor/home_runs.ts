@@ -13,13 +13,10 @@ import type {
   BackendEventSink,
   ChildReference,
   RetainedBackendChildFactory,
-  RetainedBackendRun,
 } from '../conversation/backends/contracts.ts';
 import { record_cancellation } from '../conversation/cancellations.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
-import type { UndeliveredTurnPrompt } from '../conversation/record/contracts.ts';
-import { close_machine_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
-import { admit_remote_integer, admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
+import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -35,13 +32,11 @@ import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
-import { native_message_content } from './backend_events.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import type { WireValue } from './contracts.ts';
 import { ExecutorStore } from './data/runs.ts';
 import type { ChildOwner } from './data/runs.ts';
 import { agents_to_stop_again, is_revoked } from './data/agent_revocation.ts';
-import { steer_never_arrived } from './data/mailbox.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import {
   STEER_DELIVERY_LIMIT_SECONDS,
@@ -55,7 +50,8 @@ import type { MachineRunConversations } from './run_contracts.ts';
 import { read_canonical_skill_snapshot } from './data/skills.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
-import { LateSteer, MachineRemoteChild } from './home_remote_child.ts';
+import { MachineRemoteChild } from './home_remote_child.ts';
+import { awaited_home_request } from '../work_moves/homes_data.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
 interface Drain {
   reference: ChildReference;
@@ -70,26 +66,6 @@ const MAILBOX_SETTLEMENTS = new Set<string>([
   CommandSettlementReason.steer_delivery_limit_passed,
   CommandSettlementReason.delivery_withdrawn,
 ]);
-function undelivered(
-  turn: RetainedBackendRun['turn'],
-  prompt: WireValue<'WritePrompt'>,
-): UndeliveredTurnPrompt {
-  return {
-    turn_number: admit_remote_turn(turn).turn_number,
-    content: native_message_content(prompt.content),
-    sender_content: native_message_content(prompt.sender_content),
-    sender_label: prompt.sender_label,
-    sender_message_count: admit_remote_integer(
-      prompt.sender_message_count ?? 1,
-      'Remote sender message count',
-    ),
-    mode: prompt.mode,
-    model_change: prompt.model_change ?? null,
-    reasoning_effort_change: prompt.reasoning_effort_change ?? null,
-    reasoning_effort_is_set: prompt.reasoning_effort_is_set ?? false,
-    automatic_compaction: prompt.automatic_compaction ?? false,
-  };
-}
 export class MachineRuns {
   readonly machine_id: string;
   readonly store: ExecutorStore;
@@ -210,11 +186,20 @@ export class MachineRuns {
     if (owner.kind !== 'ticket') return null;
     return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
   };
-  /** After a move, each start brings the files until the machine has them all. */
+  /** After a move, each start brings the files or the home until the machine has them all. */
   private awaited_files = (start: ResolvedConversationStart) => {
     this.admit();
     const owner = this.require_current_owner(start);
-    if (owner.kind !== 'ticket') return {};
+    if (owner.kind === 'conversation') return {};
+    if (owner.kind !== 'ticket') {
+      const request = this.database.read((sql) => awaited_home_request(sql, owner.id));
+      // Older machine code would start the agent in an empty home.
+      if (request.home_list !== undefined && !this.presence.brings_homes())
+        throw new BackendSpawnFailed(
+          'Update this machine, then send a message again. Its machine code cannot bring the moved home.',
+        );
+      return request;
+    }
     const request = this.database.read((sql) => moved_files_request(sql, owner.id));
     // Older machine code would start the Worker without the files.
     if (request.bring_ticket_files && !this.presence.brings_ticket_files())
@@ -267,7 +252,7 @@ export class MachineRuns {
     }
     if (actor === 'chief') {
       if (principal?.kind !== 'chief')
-        throw new BackendSpawnFailed("Machine runs require the Chief's current conversation");
+        throw new BackendSpawnFailed("Machine runs require The Boss's current conversation");
       return { kind: 'chief', id: principal.id };
     }
     if (actor === 'manager') {
@@ -425,7 +410,7 @@ export class MachineRuns {
   }
   deliver_steer(
     command: WireValue<'ChildCommand'>,
-  ): Promise<WireValue<'CommandOutcome'> | LateSteer | null> {
+  ): Promise<WireValue<'CommandOutcome'> | 'no_answer' | null> {
     return this.own(async () => {
       if (!(await this.put(command))) return null;
       let result = await this.mailbox.wait_result(
@@ -447,8 +432,7 @@ export class MachineRuns {
           signal: this.cancellation.signal,
         });
         this.continue_work();
-        if (result === null)
-          return new LateSteer(this.own(() => this.steer_not_delivered(command.command_id), true));
+        if (result === null) return 'no_answer';
       }
       const outcome = result.child_outcome ?? null;
       return outcome === null ||
@@ -458,12 +442,6 @@ export class MachineRuns {
         ? null
         : outcome;
     });
-  }
-  private async steer_not_delivered(command_id: string): Promise<boolean> {
-    const result = await this.mailbox.wait_result(command_id, null, {
-      signal: this.cancellation.signal,
-    });
-    return steer_never_arrived(result?.child_outcome ?? null);
   }
   stop(command: WireValue<'ChildCommand'>): Promise<WireValue<'CommandOutcome'>>;
   stop(options: StopOptions): Promise<void>;
@@ -687,11 +665,7 @@ export class MachineRuns {
     return { kind: binding[0] as Principal['kind'], id: binding[1] };
   }
   owns_conversation(conversation_id: string): boolean {
-    return this.store
-      .retained_runs()
-      .some(
-        (run) => run.reference.conversation_id === conversation_id && !run.retirement_confirmed,
-      );
+    return this.store.has_open_run(conversation_id);
   }
   validate_stop(outcome: WireValue<'CommandOutcome'>): void {
     const row = this.mailbox.command_row(outcome.command_id);
@@ -744,60 +718,10 @@ export class MachineRuns {
   }
   resume_replacement_drains(): Promise<void> {
     return this.own(async () => {
-      const conversations = this.require_conversations();
-      for (const [
-        conversation_id,
-        sequence,
-        command_id,
-        never_arrived,
-      ] of this.mailbox.late_steers_left_by_a_restart()) {
-        this.continue_work();
-        const native_sequence = admit_remote_integer(sequence, 'Remote steer sequence');
-        const verdict =
-          never_arrived === null
-            ? this.own(() => this.steer_not_delivered(command_id), true)
-            : Promise.resolve(never_arrived);
-        await conversations.await_late_steer(conversation_id, native_sequence, verdict);
-      }
-      this.continue_work();
+      this.require_conversations();
       const current = this.presence.current_identity();
-      if (current === null) return;
-      await this.incarnation_replaced('', current.executor_incarnation);
-      this.continue_work();
-      this.close_rewritten_interruptions();
-      for (const [
-        child,
-        turn_number,
-        prompt,
-        written,
-        started,
-      ] of this.mailbox.prompts_written_again()) {
-        if (!written)
-          void this.own(
-            () =>
-              conversations.resume_undelivered_prompt(
-                child,
-                undelivered({ conversation_id: child.conversation_id, turn_number }, prompt),
-                { start_needed: !started },
-              ),
-            true,
-          );
-      }
+      if (current !== null) await this.incarnation_replaced('', current.executor_incarnation);
     });
-  }
-  private close_rewritten_interruptions(conversation_id: string | null = null): void {
-    this.continue_work();
-    for (const [child, turn_number, _prompt, written] of this.mailbox.prompts_written_again()) {
-      if (written && (conversation_id === null || conversation_id === child.conversation_id))
-        this.database.write((tx) =>
-          close_machine_interruption_of_turn(
-            tx,
-            child.conversation_id,
-            turn_number,
-            'Its message was written again to a fresh agent.',
-          ),
-        );
-    }
   }
   private start_drain(reference: ChildReference, current: string): Drain {
     this.continue_work();
@@ -850,17 +774,7 @@ export class MachineRuns {
   }
   private async retire_replaced(reference: ChildReference, replaced_by: string): Promise<void> {
     const conversations = this.require_conversations();
-    this.close_rewritten_interruptions(reference.conversation_id);
-    const run = this.store.retained_runs().find((run) => same_reference(run.reference, reference));
-    const prompt =
-      run === undefined
-        ? null
-        : this.mailbox.prompt_withdrawn_at_replacement(reference, run.turn.turn_number);
-    await conversations.retire_replaced_remote_child(reference, {
-      replaced_by,
-      undelivered_prompt:
-        prompt === null || run === undefined ? null : undelivered(run.turn, prompt),
-    });
+    await conversations.retire_replaced_remote_child(reference, { replaced_by });
   }
   private async retry(
     step: string,

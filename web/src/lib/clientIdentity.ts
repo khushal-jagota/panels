@@ -70,7 +70,7 @@ export function clientIdentityHeaders(headers?: HeadersInit): Record<string, str
  * Every request has a time limit. A request that names no limit gets the ordinary one.
  * At the limit the request ends with a `RequestLimitError`.
  */
-export async function clientFetch(input: string, init: RequestInit = {}, limitMs = REQUEST_LIMIT_MS, transport: RequestTransport = "auto"): Promise<Response> {
+export async function clientFetch(input: string, init: RequestInit = {}, limitMs = REQUEST_LIMIT_MS, transport: RequestTransport = "auto", keptInOutbox = false): Promise<Response> {
   const relative = /^\/(api|files)(\/|$)/.test(input);
   const sameServer = typeof location !== 'undefined' && (() => {
     try {
@@ -91,7 +91,7 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
     });
     if (transport === "http") return http();
     return liveRequest(input, init, signal, transport === "identified-send" ? http : undefined) ?? http();
-  });
+  }, keptInOutbox);
   if (!local) return response;
   return response.then(async (answer) => {
     if (await isDeviceRemoved(answer)) deviceRemoved();
@@ -106,7 +106,7 @@ export function isSignInWrite(method: string, path: string): boolean {
 }
 
 /** Fetch and progress uploads share one admission boundary. */
-export async function withUpdateWritePause(input: string, init: RequestInit, dispatch: () => Promise<Response>): Promise<Response> {
+export async function withUpdateWritePause(input: string, init: RequestInit, dispatch: () => Promise<Response>, keptInOutbox = false): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   let path = input;
   let local = /^\/(api|files)(\/|$)/.test(input);
@@ -130,15 +130,15 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
     code: "update_in_progress", message: "Wait for the update to finish, then try again."
   } }, { status: 503 });
   // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
-  // A decision waits in memory too: `review/decision.ts` keeps it and is the only one that sends it.
-  // So does a voice recording: `voiceNotes` keeps it, and words sent for later would reach no draft.
-  const keepable = !path.startsWith("/api/credentials/") && path !== "/api/conversation/voice-transcriptions" && !/^\/api\/tickets\/[^/]+\/decision-operations\//.test(path);
+  // The outbox keeps its own writes and sends them again, so a copy here would be a second sender.
+  // A voice recording waits in memory too. `voiceNotes` keeps it, and words sent for later would reach no draft.
+  const keepable = !keptInOutbox && !path.startsWith("/api/credentials/") && path !== "/api/conversation/voice-transcriptions";
   let retained: string | null = null;
   try {
     for (;;) {
       if (updateWrite && (get(updatePause).blocked || isUpdateScreenReplacement())) {
         if (ticketDelete) return Response.json({ error: {
-          code: "update_in_progress", message: "Wait for the update to finish before Ticket deletion."
+          code: "update_in_progress", message: "Wait for the update to finish before you delete a Worker."
         } }, { status: 503 });
         if (signInWrite) return refuseSignIn();
         if (keepable) retained ??= await retainRefusedWrite(input, init);

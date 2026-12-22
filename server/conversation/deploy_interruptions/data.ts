@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { manager_agent_key } from '../../managers/data.ts';
+import { supervisor_agent_key, supervisor_with_id } from '../../managers/supervisors.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import {
@@ -10,7 +10,7 @@ import type { DeploymentRecoveryReference } from '../contracts.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { DeliverySettlement, OpenRunTurn } from '../record/contracts.ts';
 import { MessageText, type MessageContent } from '../message_content.ts';
-import { uncertain_messages_of_turns } from '../../message_delivery/data/recipient_deliveries.ts';
+import { uncertain_messages_of_turns } from '../../message_delivery/data/messages.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import {
   has_undelivered_notes,
@@ -358,7 +358,7 @@ export function admit_bound_delivery(
   return [
     new MessageText({
       text:
-        '[Panels deployment interruption context]\n' +
+        '[Regular Staff deployment interruption context]\n' +
         details.join('\n') +
         '\nThe previous work did not resume automatically. Inspect current work before repeating any external action. Do not replay unknown prompts or permission answers.',
     }),
@@ -533,13 +533,7 @@ function owner_blocker(sql: ReadSql, row: InterruptionRow, automatic: boolean): 
       : null;
   }
   if (row.owner_kind === 'chief' || row.owner_kind === 'manager') {
-    let key: string;
-    try {
-      key = row.owner_kind === 'chief' ? 'chief_of_staff' : manager_agent_key(row.owner_id!);
-    } catch (error) {
-      if (!(error instanceof PlannerError)) throw error;
-      return `the Manager conversation identity conflicts: ${error.message}`;
-    }
+    const key = supervisor_agent_key(supervisor_with_id(row.owner_id!));
     const agent = sql.get<{ conversation_id: string | null }>(
       'SELECT conversation_id FROM agents WHERE agent_key=?',
       [key],
@@ -665,22 +659,4 @@ export function admit_recovery(
       : new Map(references.map((ref) => [ref.interruption_id, sender_message_id])),
   );
   return null;
-}
-
-export function close_machine_interruption_of_turn(
-  tx: TransactionSql,
-  conversation_id: string,
-  turn_number: number | bigint,
-  outcome: string,
-): void {
-  const rows = tx.all<{ interruption_id: string }>(
-    "SELECT interruption_id FROM deploy_interruptions WHERE source_conversation_id=? AND turn_number=? AND deployment_id LIKE 'mac-process:%' AND recovery_state IN ('awaiting_action','unable_to_resume') ORDER BY rowid",
-    [conversation_id, turn_number],
-  );
-  for (const row of rows) {
-    tx.run(
-      "UPDATE deploy_interruptions SET recovery_state='closed',detail=detail||? WHERE interruption_id=?",
-      [' ' + outcome, row.interruption_id],
-    );
-  }
 }

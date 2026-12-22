@@ -29,7 +29,7 @@ test('conversation search prints a usable message reference and continuation', a
             sequence: 25,
             created_at: 86400,
             title: 'Release notes',
-            sender_label: 'owner',
+            sender_label: 'User',
             excerpt: 'A new release.',
           },
         ],
@@ -543,8 +543,54 @@ test('ticket show and approve respect the review assignment, and send-back sends
       },
     });
 
-    const pending = detail('implementation');
+    // The supervisor's own note reaches no agent. A CLI that can name a note always says so.
+    request
+      .mockResolvedValueOnce(detail('consequences'))
+      .mockResolvedValueOnce(APPLIED)
+      .mockResolvedValueOnce({ id: 't_cli' });
+    expect((await run(['ticket', 'approve', 't_cli', '--note', 'Good.'], manager)).stdout).toBe(
+      't_cli approved consequences. The Ticket is Done. No agent receives your note. It stays in the Ticket: panels ticket show t_cli --decision\n',
+    );
+    const own = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_cli' };
+    for (const [args, read_note] of [
+      [[], null],
+      [['--read-note', '2'], 2],
+    ] as const) {
+      request.mockResolvedValueOnce({ id: 't_cli', filed_stage: 'needs_brief' });
+      const filed = await run(['ticket', 'propose', '--message', 'Done.', ...args], own);
+      expect(filed.exit_code, filed.stderr).toBe(0);
+      expect(post()[3]?.json_body).toEqual({ body: 'Done.', read_note });
+    }
+    const old_option = await run(['ticket', 'show', '--send-back'], own);
+    expect(old_option).toMatchObject({
+      exit_code: 2,
+      stderr: expect.stringContaining('--decision'),
+    });
+
+    const pending: Record<string, unknown> = detail('implementation');
     request.mockResolvedValue(pending);
+    for (const [decision, line] of [
+      [null, 'none yet'],
+      [
+        { decision: 'accepted_automatically', field_label: 'Brief', proposal_id: null },
+        'Regular Staff accepted the Brief without a review.',
+      ],
+      [
+        {
+          decision: 'send_back',
+          actor_label: 'The Boss',
+          field_label: 'Brief',
+          proposal_id: 4,
+          delivery: 'read',
+        },
+        'The Boss sent back the Brief proposal #4, with a note. Read it: panels ticket show t_cli --decision',
+      ],
+    ] as const) {
+      pending.decision = decision;
+      expect((await run(['ticket', 'show', 't_cli'], manager)).stdout).toContain(
+        `\n  decision: ${line}\n`,
+      );
+    }
     const show = ['ticket', 'show'];
     const summary = await run([...show, 't_cli'], manager);
     expect(summary.exit_code, summary.stderr).toBe(0);
@@ -857,7 +903,7 @@ test('ticket history --previous shows a refused message once in the old conversa
       exit_code: 0,
       stdout: '#7 1970-01-01 00:01 User [Not delivered · The model is disabled]: Check the file\n',
     });
-    expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
+    expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/history');
     expect(request.mock.lastCall?.[3]?.params).toMatchObject({ message_rows: 1 });
   } finally {
     request.mockRestore();

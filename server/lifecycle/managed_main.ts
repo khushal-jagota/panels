@@ -25,6 +25,6 @@ try {
     port: context.port,
   });
 } catch (error) {
-  console.error(error instanceof Error ? error.message : 'Panels managed startup failed');
+  console.error(error instanceof Error ? error.message : 'Regular Staff managed startup failed');
   process.exitCode = 1;
 }

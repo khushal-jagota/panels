@@ -1,18 +1,13 @@
-import { createHash } from 'node:crypto';
-import type {
-  NavigationRecord,
-  ViewContentReference,
-  ViewRecord,
-} from '../../../web/src/lib/navigation/contracts.ts';
+import type { NavigationRecord, ViewRecord } from '../../../web/src/lib/navigation/contracts.ts';
 import type { Fact, Key } from './contracts.ts';
 import type { TicketNeed } from '../../tickets/contracts.ts';
 import { compact } from '../logic/json.ts';
 import {
   TICKET_GROUPS,
+  NEED_BY_GROUP,
   decide_ticket_presentation,
   ticket_actions,
   ticketIsTerminal,
-  type TicketGroup,
   type TicketPresentation as SharedTicketPresentation,
 } from '../../tickets/logic/status_presentation.ts';
 import { VIEW_CONFIG } from './configuration.ts';
@@ -66,28 +61,15 @@ export function project(
     } as ViewRecord;
   }
   if (kind === 'ticket' || kind === 'manager') {
-    Object.assign(value, projectRecap(kind, id, value));
+    value.recap = projectRecap(value);
   }
   return { kind, id, value } as ViewRecord;
 }
-export function projectRecap(
-  kind: 'ticket' | 'manager',
-  id: string,
-  value: Fact,
-): { recap: string; recap_reference: ViewContentReference | null } {
+export function projectRecap(value: Fact): string {
   const recap = String(value.recap ?? '');
-  const size = Buffer.byteLength(recap);
-  if (size > VIEW_CONFIG.inline_recap_bytes) {
-    return {
-      recap: String(value.recap_preview ?? ''),
-      recap_reference: {
-        owner: { kind, id },
-        version: createHash('sha256').update(recap).digest('hex'),
-        utf8_bytes: size,
-      },
-    };
-  }
-  return { recap, recap_reference: null };
+  return Buffer.byteLength(recap) > VIEW_CONFIG.inline_recap_bytes
+    ? String(value.recap_preview ?? '')
+    : recap;
 }
 export type TicketPresentation = SharedTicketPresentation & {
   needs: TicketNeed;
@@ -95,22 +77,6 @@ export type TicketPresentation = SharedTicketPresentation & {
   awaiting_answer: boolean;
 };
 export { ticketIsTerminal };
-const NEED_BY_GROUP: Record<TicketGroup, TicketNeed> = {
-  awaiting_approval: 'owner_approval',
-  awaiting_answer: 'owner_answer',
-  assigned: 'owner_stage',
-  awaiting_reply: 'owner_reply',
-  status_awaiting_approval: 'agent_approval',
-  agent: 'working',
-  empty: 'ready',
-  blocked: 'blocked',
-  errored: 'errored',
-  backlog: 'backlog',
-  done: 'done',
-};
-export function ticket_need(value: Fact, attention: Fact | null): TicketNeed {
-  return ticket_presentation(value, attention).needs;
-}
 export function ticket_presentation(
   value: Fact,
   attention: Fact | null,

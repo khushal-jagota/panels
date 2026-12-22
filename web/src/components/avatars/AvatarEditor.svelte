@@ -6,7 +6,7 @@
   import { AVATAR_CHARACTERS, AVATAR_EYES, MANAGER_COLOURS, type Avatar, type AvatarColour } from "../../../../server/managers/logic/avatar";
   import { queries } from "../../lib/queryCatalogue";
   import { clearDraft, ownerKey, sameAvatar, saveAvatar, savedEntry, setDraft, shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";
-  import { avatarLabel } from "../../lib/avatars/labels";
+  import { AVATAR_COLOUR_NAMES, avatarLabel } from "../../lib/avatars/labels";
   import { canvasPixels, colourIndex, loadFelt, paintFelt } from "../../lib/avatars/felt";
   import { closeEditorMotion, liftAvatar, measureEditorHero, motionReduced, openEditorMotion, playAvatar, pressAvatar, windAvatar, type AvatarMotion } from "../../lib/avatars/motion";
   import { desktopPopovers, openPopover, popoverOut } from "../../lib/motion/popover";
@@ -29,7 +29,6 @@
   const visibleColour = $derived(preview ?? chosenColour);
   const colours = $derived<readonly AvatarColour[]>(owner.kind === "chief" ? ["colour-steel", "colour-gold", ...MANAGER_COLOURS] : MANAGER_COLOURS);
   const colourColumns = $derived(colours.length / 2);
-  const colourNames = ["Pink", "Crimson", "Orange", "Viridian", "Blue", "Cobalt", "Violet", "Leaf", "Magenta", "Rose", "Azure", "Chocolate", "Purple", "Gold", "Steel"];
   const swatches: HTMLButtonElement[] = [];
 
   $effect(() => {
@@ -39,7 +38,7 @@
   function chooseColour(colour: AvatarColour) {
     chosenColour = colour;
     preview = undefined;
-    status = colourNames[colourIndex(colour)];
+    status = AVATAR_COLOUR_NAMES[colourIndex(colour)];
   }
 
   let pop = $state<HTMLElement>();
@@ -229,10 +228,10 @@
   {#if draft}
     <div class="avatar-editor-controls">
       <div class="avatar-editor-field">
-        <div class="avatar-editor-line"><span>Colour</span><span class="avatar-editor-current">{colourNames[colourIndex(visibleColour)]}</span></div>
+        <div class="avatar-editor-line"><span>Colour</span><span class="avatar-editor-current">{AVATAR_COLOUR_NAMES[colourIndex(visibleColour)]}</span></div>
         <div class="avatar-editor-set swatches" style:--columns={colourColumns} role="radiogroup" aria-label="Colour">
           {#each colours as colour, index (colour)}
-            {@const label = colourNames[colourIndex(colour)]}
+            {@const label = AVATAR_COLOUR_NAMES[colourIndex(colour)]}
             <button type="button" class="swatch" bind:this={swatches[index]} role="radio" aria-label={label} title={label}
               aria-checked={chosenColour === colour} tabindex={chosenColour === colour ? 0 : -1}
               onpointerenter={(event) => { if (event.pointerType !== "touch") preview = colour; }}

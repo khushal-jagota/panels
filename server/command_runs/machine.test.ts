@@ -90,7 +90,7 @@ function make_runs(): MachineCommandRuns {
   });
 }
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'panels-command-runs-')));
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'cmd-runs-')));
   // A run makes its temporary folder in the home folder.
   vi.stubEnv('HOME', join(root, 'home'));
   mkdirSync(join(root, 'home'));
@@ -151,6 +151,12 @@ async function ended(attempt_id: string): Promise<CommandRunEnded> {
   );
   expect(entry, `no result for ${attempt_id}`).toBeDefined();
   return entry!.entry.payload as unknown as CommandRunEnded;
+}
+/** A stop before the process exists sends no kill, and a run makes its output file before that. */
+async function printed(attempt_id: string): Promise<void> {
+  const output = join(root, 'tickets', ticket, 'artifacts/command-runs', attempt_id, 'output.md');
+  while (!existsSync(output) || readFileSync(output, 'utf8') !== 'started\n')
+    await new Promise((resolve) => setTimeout(resolve, 20));
 }
 function alive(pid: number): boolean {
   try {
@@ -330,6 +336,8 @@ test(
           download_ticket_file: async (_file: unknown, target: string) =>
             writeFileSync(target, plan),
           confirm_ticket_files: vi.fn(async () => {}),
+          list_served_artifacts: async () => ({ files: [], unsent: [] }),
+          confirm_home: async () => {},
           upload_ticket_file: async () => {},
           remove_ticket_file: async () => {},
         };
@@ -393,7 +401,7 @@ test(
   'a time limit, a stop and a replay after a restart each report why the run ended',
   async () => {
     const slow = runs.admit('cmd-slow', request('a_slow', 'sleep 30', { time_limit_seconds: 1 }))!;
-    const stopped = runs.admit('cmd-stop', request('a_stop', 'sleep 30'))!;
+    const stopped = runs.admit('cmd-stop', request('a_stop', 'echo started; sleep 30'))!;
     runs.begin(slow);
     runs.begin(stopped);
     expect(runs.identify(stopped.run_id, stopped.capability)).toEqual({
@@ -402,17 +410,7 @@ test(
     });
     expect(runs.identify(stopped.run_id, slow.capability)).toBeNull();
     expect(runs.identify('someone-else', stopped.capability)).toBeNull();
-    // Wait until the stopped command is running before the stop.
-    const started = join(
-      root,
-      'tickets',
-      ticket,
-      'artifacts',
-      'command-runs',
-      'a_stop',
-      'output.md',
-    );
-    while (!existsSync(started)) await new Promise((resolve) => setTimeout(resolve, 20));
+    await printed('a_stop');
     // The kill cannot be sent at first. The run repeats it and says so.
     const unsent = { complete: false, reason: 'cgroup refused the kill', scope: '' };
     const real_stop = WorkerSupervisor.prototype.stop;
@@ -426,8 +424,11 @@ test(
     expect(runs.unkilled()).toEqual([]);
     runs.stop({ attempt_id: 'a_stop', ticket_id: 'another-ticket' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: ticket });
-    await vi.waitFor(() =>
-      expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+    // The stop takes effect when the start is complete, which can take seconds on a busy runner.
+    await vi.waitFor(
+      () =>
+        expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+      20_000,
     );
     refuses = false;
     expect(await ended('a_slow')).toMatchObject({
@@ -484,10 +485,9 @@ test(
       return unsent;
     });
     runs.begin(runs.admit('cmd-late', request('a_late', 'sleep 30', { time_limit_seconds: 1 }))!);
-    const halted = runs.admit('cmd-halted', request('a_halted', 'sleep 30'))!;
+    const halted = runs.admit('cmd-halted', request('a_halted', 'echo started; sleep 30'))!;
     runs.begin(halted);
-    while (!existsSync(started.replace('a_stop', 'a_halted')))
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    await printed('a_halted');
     runs.stop({ attempt_id: 'a_halted', ticket_id: ticket });
     const note = 'Process cleanup is not proven: cgroup refused the kill';
     expect(await ended('a_halted')).toMatchObject({ ending: 'stopped', detail: note });

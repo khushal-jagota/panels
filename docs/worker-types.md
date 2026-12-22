@@ -20,9 +20,9 @@ Paired stages are marked with `*`.
 | Research | A framed question and a sourced synthesis | Research Plan, Findings |
 | Exploration | An unclear question worked through with the person | Understanding\*, Research Plan, Findings, Answer\*, Proposed Follow-up |
 | Product design | Flows and interactive artifacts before a coding handoff | Wireframe, Design |
-| Initiative planning | Turning a confirmed direction into a set of Tickets | Rough Split into Parts, Question Tree, Question Answers\*, Proposed Tickets |
+| Initiative planning | Turning a confirmed direction into a set of Tickets | Rough Split into Parts, Question Tree, Question Answers\*, Proposed Workers |
 | Initiative review | Reviewing a delivered initiative and agreeing follow-up | Review, Feedback\*, Follow-ups |
-| New worker | Designing and landing another Worker type | Purpose and Boundaries\*, Stages, What Good Looks Like at Each Stage, Model and Effort\*, Drafting |
+| New Worker type | Designing and landing another Worker type | Purpose and Boundaries\*, Stages, What Good Looks Like at Each Stage, Model and Effort\*, Drafting |
 
 The Paired stages are where the person's view is the product. Exploration does not race ahead of a shared picture, and does not declare its answer alone. Planning settles open questions with the User before Tickets are proposed. On types with no Paired stage, a person stays involved through stage reviews, for example at What Changes.
 
@@ -32,7 +32,7 @@ A few retired types remain readable on old Tickets. They cannot be used for new 
 
 The database rows are the registry. When a Panels is created, one step (`seed_shipped_worker_types`) saves the shipped types and their skills. A restart does not bring back types that a person deleted. A Panels can have no types. Then a Ticket needs its own stages, a backend and a model. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
 
-Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the server refuses the second save, even if they edited different stages. A refusal leaves the entire preset and its generated guidance unchanged.
+Settings and the command both require the original version for edits. Only a new preset can omit it. This is [the rule for every edit in Settings](design.md). The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the server refuses the second save, even if they edited different stages. A refusal leaves the entire preset and its generated guidance unchanged.
 
 On the page of a Worker type in Settings, each change saves by itself. The page sends one save at a time, on the record that the last answer returned, so quick changes do not conflict with each other. After a refusal, the page reads the stored record and compares only the part that the person edited:
 
@@ -53,9 +53,23 @@ Removing a type stops new Tickets of it. Existing Tickets keep running on their 
 
 Each stage can have instructions for the Worker and review questions for a Manager or The Boss. The same editor and rules apply to both. The Worker’s guide and specialist skill include only the instructions. A creator can add questions after the preset’s questions for one Ticket. Its skill and launch defaults stay intact.
 
-A saved stage can also hold the structure of its proposal and the design of its card. The Worker reads the structure with its workflow guide and at the start of the stage. A custom workflow for one Ticket can set both, and Regular Staff keeps the HTML of a design while a Ticket or a schedule uses it. A saved Worker type cannot take them yet.
+A saved stage can also hold the structure of its proposal and the design of its card. The Worker reads the structure with its workflow guide and at the start of the stage. A custom workflow for one Ticket can set both, and so can a saved Worker type. Regular Staff keeps the HTML of a design while a Ticket, a schedule or a Worker type uses it. A change reaches new Tickets only.
 
-A [package](managers.md#packages) carries complete types to another home and saves them through this same path. The official Coding package has Coder, Debugger, Designer, Explorer, Planner and Initiative reviewer. They are separate from the shipped types and have their own names. The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
+An author works with commands, so a new card needs no release:
+
+1. `panels structure schema` prints how to write both.
+2. `panels structure preview` checks the file, draws the card on web and on a phone, and prints the text that the Worker will read.
+3. `panels structure save` puts the file on one stage of a saved Worker type. A file without a design removes the design that the stage had, and the answer says so.
+
+On the Worker type page, each stage shows this card in its part "Proposal". It is the card that Review shows, with the words of the last approved result of that stage. A part that this result cannot fill shows the sample of `panels structure preview`. A person presses a part for its settings, drags it to another place, or adds a new one from the row of shapes. A card with its own HTML has no shapes, and only The Boss or a command can change it. Each change goes into the same line of saves as the rest of the page. It holds only what changed: some fields of one part, a new part, a removal or the order. So Undo takes back that one change and leaves a later change by somebody else.
+
+The Worker type page has a field for The Boss at each stage. A message from it goes to The Boss as a normal message of the User, with one more line: the stage and the message ID. The message is the User's yes to that one change, so The Boss does not ask again. `panels structure show MESSAGE_ID --out DIR` writes the parts and the card of that stage to files. `panels structure answer MESSAGE_ID --input-json DIR/shape.json` saves the change and the answer together. Without a file, it only answers. Each message takes one answer, for that stage only. The server refuses the answer if the stage changed after The Boss read it. The page shows the answer, and Undo, until the User closes it.
+
+A Manager can save a whole Worker type, not only the parts and the card of a stage: also its stages, instructions, models and the skill that comes from them. The Manager must first get the User's yes to the exact change. The server does not check that yes. Only the User and The Boss can delete a Worker type.
+
+`panels worker-type show NAME --out DIR` writes a complete copy: the record, and one HTML file for each design. `panels worker-type save` takes that copy, also in another Regular Staff. It refuses a record whose HTML file is missing.
+
+A [package](managers.md#packages) carries types to another home and saves them through this same path. It refuses a type with a structure, a design or a command stage. Copy such a type with `worker-type show --out` and `worker-type save`. The official Coding package has Coder, Debugger, Designer, Explorer, Planner and Initiative reviewer. They are separate from the shipped types and have their own names. The New Worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
 ## Decisions that shape it
 
@@ -71,5 +85,6 @@ A [package](managers.md#packages) carries complete types to another home and sav
 - `server/worker_types/shipped_worker_types.json`: the seed, read by `server/worker_types/shipped.ts`.
 - `web/src/components/settings/WorkerSettings.svelte`: Settings → Workers, the types and their defaults.
 - `web/src/components/settings/workerType/`: the page of one type, its path of stages and the open stage. `web/src/lib/settings/workflowSaves.svelte.ts` holds its line of saves.
+- `web/src/components/settings/workerType/proposal/`: the card of a stage as a person changes it, with the shapes and the message to The Boss. `web/src/lib/settings/proposalEdits.ts` holds the changes, and `server/proposal_editor/` the messages and the example.
 
 _Last verified: 2026-12-22._
