@@ -165,13 +165,11 @@ test('the mover reopens unsent notices and reaches online Managers while offline
           tx.get("SELECT summary FROM needs WHERE kind='schedule_wake' AND state='open'");
         edit({ times: ['11:01'] });
         expect.soft(waiting()).toBeTruthy();
-        expect
-          .soft(edit({ note: 'Old wake' }))
-          .toMatchObject({
-            last_at: first,
-            result: 'skipped',
-            reason: expect.stringMatching(/note changed/i),
-          });
+        expect.soft(edit({ note: 'Old wake' })).toMatchObject({
+          last_at: first,
+          result: 'skipped',
+          reason: expect.stringMatching(/note changed/i),
+        });
         expect(waiting()).toBeFalsy();
         run_due(tx, schedule(tx, actor, name).id, schedule(tx, actor, name).next_at!);
         // Keep only the newest failure for each schedule in the same held batch.
