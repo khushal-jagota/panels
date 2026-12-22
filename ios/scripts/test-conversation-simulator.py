@@ -196,6 +196,7 @@ class Stub:
             for i in range(18)
         ]
         self.items.append(row("welcome", "The plan is ready. What should I work on next?"))
+        self.queue_review = False
         self.pending: list[dict[str, Any]] = []
         self.live: dict[str, Any] | None = None
         self.offline = False
@@ -507,7 +508,8 @@ def main() -> int:
             with (output / "stub-requests.log").open("a") as log:
                 log.write(fmt % args + "\n")
 
-        def conversation_view(self, full: bool) -> dict[str, Any]:
+        def conversation_view(self, lens: str) -> dict[str, Any]:
+            full = lens == "full"
             latest = stub.items[-1]["body"]["value"]
             live = stub.live if full else None
             output = (
@@ -526,7 +528,13 @@ def main() -> int:
             # Only Full shows a row marked full_only, so a lens change grows the thread above the end.
             items = stub.items if full else [item for item in stub.items if not item.get("full_only")]
             return {
-                "page": {"items": items, "older": None},
+                # A long conversation: the newest page has an earlier one before it.
+                "page": {"items": items, "older": {
+                    "projection_version": 1,
+                    "lens": lens,
+                    "scope": {"kind": "timeline", "key": None},
+                    "order": {"sequence": 1, "slot": 0},
+                }},
                 "coverage": {"through_sequence": len(stub.items)},
                 "status": {
                     "authority": "current",
@@ -570,10 +578,10 @@ def main() -> int:
                             navigation_snapshot(json.loads(subscription["params"]["view"]))))]
                     # The app applies tail frames instead of reading /view again. A snapshot
                     # frame may arrive at any point, so the stub sends its current view.
-                    full = subscription["params"].get("lens") == "full"
+                    lens = subscription["params"].get("lens", "focus")
                     with stub.lock:
                         stub.tick()
-                        return [("snapshot", json.dumps(self.conversation_view(full)))]
+                        return [("snapshot", json.dumps(self.conversation_view(lens)))]
                 live_socket_stub.serve(
                     self, frames, periods={"navigation": 1, "conversation_view": 0.5},
                     changes=False, alive=lambda: not stub.offline,
@@ -669,6 +677,15 @@ def main() -> int:
                 stub.stop_clip()
                 self.respond({})
                 return
+            if review and path == "/proof/queue":
+                with stub.lock:
+                    stub.queue_review = True
+                    stub.items.extend([
+                        row("example", "Run this check:\n\n```swift\nprint(42)\n```"),
+                        row("removed", "Skip the appendix", True, "removed", "prompt_discarded"),
+                    ])
+                self.respond({})
+                return
             if path == "/proof/recovery":
                 with stub.lock:
                     recovery = row(
@@ -757,6 +774,11 @@ def main() -> int:
                     )
                     detail["full_only"] = True
                     stub.items.insert(10, detail)
+                    # The thread draws only the rows in sight, so this row near the end shows
+                    # that Full loaded while the one above grows the thread out of sight.
+                    note = row("full-note", "Full note: a short row that only the Full view shows.")
+                    note["full_only"] = True
+                    stub.items.append(note)
                     stub.items.append({
                         "kind": "row",
                         "key": "proposal",
@@ -837,8 +859,11 @@ def main() -> int:
                         }
                     )
                 elif path.endswith("/view"):
-                    full = parse_qs(urlparse(self.path).query).get("lens") == ["full"]
-                    self.respond(self.conversation_view(full))
+                    lens = parse_qs(urlparse(self.path).query).get("lens", ["focus"])[0]
+                    self.respond(self.conversation_view(lens))
+                elif path.endswith("/view/pages"):
+                    earlier = [row(f"earlier-{i}", f"Earlier note {i} from last week.") for i in range(1, 41)]
+                    self.respond({"items": earlier, "older": None})
                 elif path.endswith("/backends"):
                     self.respond(backends_body())
                 elif path.endswith("/conversations/stub") or path.endswith("/start-values"):
@@ -855,7 +880,11 @@ def main() -> int:
                             "reasoning_effort": "medium",
                             "latest_sequence": len(stub.items),
                             "owner_read_through_sequence": len(stub.items),
-                            "held_prompts": [
+                            "held_prompts": [{
+                                "held_prompt_id": "photo",
+                                "sender_message_id": "photo",
+                                "content": [{"piece": "image", "file_name": "Garden.png"}],
+                            }] if stub.queue_review else [
                                 {
                                     "held_prompt_id": p["id"],
                                     "sender_message_id": p["id"],

@@ -121,9 +121,10 @@ struct PanelsMarkdown: View {
                 switch block.kind {
                 case .code:
                     ScrollView(.horizontal) {
-                        FocusTextSlice(layout: layout).padding(.vertical, 10).padding(.horizontal, 12)
+                        FocusTextSlice(layout: layout).padding(.vertical, 10).padding(.leading, 12).padding(.trailing, 40)
                     }
                     .background(FocusMarkdown.agent.well, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
                 case .quote:
                     HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
                         Rectangle().fill(PanelsTheme.Web.tertiary).frame(width: 2, height: layout.size.height)
@@ -139,14 +140,18 @@ struct PanelsMarkdown: View {
             }
         }
         ForEach(document.files) { file in
+            let media = media(for: file)
             let pending = linkedMedia?[file.id] == nil && detected[file.id] == nil
-            LinkedConversationMedia(file: file, media: media(for: file), pending: pending, nearbyOnly: focus == .agent)
-                .id(baseURL)
+            if pending || file.piece(media) != nil {
+                ConversationMediaTile(.link(file, media), nearbyOnly: focus == .agent).id(baseURL)
+            }
         }
         ForEach(document.media) { target in
-            let tile = ArtifactInlineMediaPreview(target: target, chat: chatMedia || textSize == .conversation).id(baseURL)
-            if focus == .agent { FocusMediaSlice { tile } }
-            else { tile }
+            if chatMedia || textSize == .conversation {
+                ConversationMediaTile(.folder(target), nearbyOnly: focus == .agent).id(baseURL)
+            } else {
+                ArtifactInlineMediaPreview(target: target).id(baseURL)
+            }
         }
     }
 
@@ -159,9 +164,10 @@ struct PanelsMarkdown: View {
                 ScrollView(.horizontal) {
                     PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(focus.ink))
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.vertical, 10).padding(.horizontal, 12)
+                        .padding(.vertical, 10).padding(.leading, 12).padding(.trailing, 40)
                 }
                 .background(focus.well, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
             } else if textSize == .conversation {
                 // A code block in the conversation: the well, radius 12, 12.5-point mono,
                 // and an icon-only copy button at its top right.
@@ -316,34 +322,6 @@ private struct MarkdownTableLayout: Layout {
                 x += width
             }
             y += height
-        }
-    }
-}
-
-/// Keep the proportions from the first layout for this link. A late HEAD or
-/// a completed row can identify the media without resizing a visible message.
-private struct LinkedConversationMedia: View {
-    let file: ConversationFileLink
-    let media: ConversationItem.LinkedMedia?
-    let pending: Bool
-    let nearbyOnly: Bool
-    @State private var initial: ConversationItem.LinkedMedia?
-
-    init(file: ConversationFileLink, media: ConversationItem.LinkedMedia?, pending: Bool, nearbyOnly: Bool) {
-        self.nearbyOnly = nearbyOnly
-        self.file = file
-        self.media = media
-        self.pending = pending
-        _initial = State(initialValue: media)
-    }
-
-    var body: some View {
-        if let media, let piece = file.piece(.init(kind: media.kind, width: initial?.width, height: initial?.height)) {
-            let tile = ConversationMediaTile(piece: piece, conversationID: file.conversation)
-            if nearbyOnly { FocusMediaSlice(piece: piece) { tile } }
-            else { tile }
-        } else if pending {
-            ConversationMediaBox { RingSpinner(size: .compact) }
         }
     }
 }
@@ -554,7 +532,6 @@ private struct ArtifactChartView: View {
 /// This view never receives a non-media file, so prose cannot open one in full.
 private struct ArtifactInlineMediaPreview: View {
     let target: ArtifactTarget
-    let chat: Bool
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var document: ArtifactDocument?
@@ -565,17 +542,11 @@ private struct ArtifactInlineMediaPreview: View {
     @State private var playing = false
     private var video: Bool { ArtifactInlineMedia.isVideo(target) }
 
-    private var limit: CGFloat {
-        chat ? ConversationBody.Piece.mediaBoxMaximumHeight : PanelsTheme.inlineArtifactMediaHeight
-    }
-    private var cached: UIImage? {
-        guard chat else { return nil }
-        return store.chatPreviews.image(for: try? store.client.artifactURL(target))
-    }
+    private var limit: CGFloat { PanelsTheme.inlineArtifactMediaHeight }
 
     var body: some View {
         ConversationMediaBox(limit: limit) {
-            if let image = image ?? cached {
+            if let image {
                 Button {
                     if video { playing = true } else { follow() }
                 } label: {
@@ -613,35 +584,17 @@ private struct ArtifactInlineMediaPreview: View {
     private func follow() {
         if let url = try? store.client.artifactURL(target) { openURL(url) }
     }
-    /// Keep the saved copy visible while the server checks its version. Only a
-    /// successful refresh enters the shared preview cache.
-    private func readOriginal(_ client: APIClient) async throws -> ChatPreviews.Preview {
-        var preview = ChatPreviews.Preview(image: image, artifact: document)
-        try await loadArtifact(target, client: client, shown: document) { result in
-            try Task.checkCancellation()
-            let photo = ArtifactInlineMedia.isPhoto(target)
-            let loaded = photo ? UIImage(contentsOfFile: result.localURL.path) : nil
-            if photo, loaded == nil {
-                throw APIError(status: 0, message: "This image could not be opened.")
-            }
-            preview = .init(image: loaded, artifact: result)
-            image = loaded; document = result; error = nil
-        }
-        return preview
-    }
-
+    /// Keep the saved copy visible while the server checks its version.
     private func load() async {
         do {
-            if chat {
-                let client = store.client
-                let url = try client.artifactURL(target)
-                let preview = try await store.chatPreviews.load(url, client: client) {
-                    try await readOriginal(client)
-                }
+            try await loadArtifact(target, client: store.client, shown: document) { result in
                 try Task.checkCancellation()
-                image = preview.image; document = preview.artifact; error = nil
-            } else {
-                _ = try await readOriginal(store.client)
+                let photo = ArtifactInlineMedia.isPhoto(target)
+                let loaded = photo ? UIImage(contentsOfFile: result.localURL.path) : nil
+                if photo, loaded == nil {
+                    throw APIError(status: 0, message: "This image could not be opened.")
+                }
+                image = loaded; document = result; error = nil
             }
             isFresh = true
         } catch {

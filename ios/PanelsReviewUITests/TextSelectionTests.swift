@@ -167,7 +167,7 @@ final class TextSelectionTests: XCTestCase {
         // when XCTest reports it as hittable. Bring its selection handles clear.
         let bar = app.buttons["conversation-actions"]
         if message.frame.minY < bar.frame.maxY + 32 {
-            let thread = app.scrollViews["conversation-thread"]
+            let thread = app.collectionViews["conversation-thread"]
             let start = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.35))
             let end = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.65))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
