@@ -297,7 +297,7 @@ struct TicketArtifactDecision: View {
                     TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
                 }
                 .modifier(TicketDecisionHost(presentation: presentation, decision: decision) {
-                    await resource.refresh(); await store.refresh()
+                    await resource.refreshNow(); await store.refresh()
                 })
             }
         }

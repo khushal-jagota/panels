@@ -645,9 +645,10 @@ import SwiftUI
 
     /// Refresh after confirmed writes. Chief settings and update status read again. The
     /// view follows its stream, which carries the write; a stream that is not current reconnects now. Without a
-    /// foreground stream, one snapshot is read.
-    func refresh() async {
+    /// foreground stream, one snapshot is read. A return of the network follows no write.
+    func refresh(afterWrite: Bool = true) async {
         guard !Task.isCancelled else { return }
+        if afterWrite { resources.invalidate([chiefResource.key, reviewQueueResource.key]) }
         isLoading = view == nil && chief == nil
         defer { isLoading = false }
         if connection != "Following changes" { reconnectRequested = true }

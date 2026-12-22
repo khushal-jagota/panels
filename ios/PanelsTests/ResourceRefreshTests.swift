@@ -1524,6 +1524,40 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         owner.stop()
     }
 
+    /// Risk: a read that began before a change is shown as the answer to it. A Manager's
+    /// workspace has no version, so nothing corrects that page later.
+    func testChangeDuringAReadIsAnsweredByOneNewerRead() async throws {
+        let transport = OwnerTransport(); await transport.holdFirst()
+        let owner = owner(transport)
+        let handle = owner.handle(ResourceRegistration<String>(key: "/api/manager", versioned: false))
+        handle.acquire(); defer { handle.release(); owner.stop() }
+        try await until { await transport.count == 1 }
+        await transport.setBody("server change")
+        let signals = (0..<2).map { _ in Task { await handle.refreshAfterServerChange(); return handle.value } }
+        for _ in 0..<10 { await Task.yield() }
+        var count = await transport.count
+        XCTAssertEqual(count, 1, "A signal lets the running read end")
+        await transport.finishFirst()
+        for signal in signals { let shown = await signal.value; XCTAssertEqual(shown, "server change", "The caller waits for the newer read") }
+        count = await transport.count
+        XCTAssertEqual(count, 2, "Two signals give one more read")
+
+        // A person's action replaces a running read at once, and answers the signal that waits too.
+        await transport.holdFirst()
+        let page = Task { await handle.refresh(); return handle.value }
+        try await until { await transport.count == 3 }
+        let signal = Task { await handle.refreshAfterServerChange(); return handle.value }
+        for _ in 0..<10 { await Task.yield() }
+        await transport.setBody("own save")
+        await handle.refreshNow()
+        XCTAssertEqual(handle.value, "own save")
+        await transport.finishFirst()
+        for caller in [page, signal] { let shown = await caller.value; XCTAssertEqual(shown, "own save") }
+        for _ in 0..<10 { await Task.yield() }
+        count = await transport.count
+        XCTAssertEqual(count, 4, "One new read answers the person and the signal")
+    }
+
     /// A Sidebar choice starts the page's reads before the page builds. The page's own demand,
     /// during the read or after it, takes that read instead of a second one.
     func testOpenedReadAnswersThePageThatMountsAfterTheChoice() async throws {

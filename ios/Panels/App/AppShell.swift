@@ -136,7 +136,7 @@ struct AppShell: View {
             store.serverConnection.networkAvailable = available
             if available, scenePhase == .active {
                 store.resources.resumeActiveReads()
-                Task { await store.refresh() }
+                Task { await store.refresh(afterWrite: false) }
             }
         }
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {

@@ -263,7 +263,7 @@ struct WorkerRestartButton: View {
         defer { store.restartingWorkers.remove(ticketID) }
         do {
             try await store.client.restartWorker(ticketID)
-            await resource.refresh()
+            await resource.refreshNow()
             await store.refresh()
         } catch { failure = error.localizedDescription }
     }

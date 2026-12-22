@@ -204,7 +204,7 @@ extension AppStore {
         let shown = updateActions.error
         Task {
             guard api.baseURL == baseURL else { return }
-            await updateActions.perform(action, status: status, api: api) { await resource.refresh() }
+            await updateActions.perform(action, status: status, api: api) { await resource.refreshNow() }
             // Success means the server accepted the request; the update itself reports on this page.
             if updateActions.error == nil { Haptics.play(.success) } else { Haptics.playError(shown: shown, now: updateActions.error) }
         }

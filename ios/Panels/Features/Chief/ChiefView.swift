@@ -47,7 +47,7 @@ struct ChiefView: View {
         .accessibilityIdentifier("chief-screen")
     }
 
-    private func load() async { await resource.refresh() }
+    private func load() async { await resource.refreshNow() }
 
 }
 

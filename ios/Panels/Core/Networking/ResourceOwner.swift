@@ -67,6 +67,9 @@ fileprivate struct ResourceDecoder: Sendable {
     /// An explicit invalidation or an expired deadline asked for a full read. A stored revision
     /// may not cover that change, so a matching version check does not clear `isStale`.
     @ObservationIgnored var invalidated = false
+    /// The server said that this resource changed after the running read began. Only
+    /// `refreshAfterServerChange` sets it; the deadline timer owns its own retry.
+    @ObservationIgnored var changedDuringRead = false
     @ObservationIgnored var acceptedDeadline: Double?
     @ObservationIgnored var expiredResponses = 0
     // The deadline timer owns this retry, even when foreground recovery resets network backoff.
@@ -124,11 +127,22 @@ fileprivate struct ResourceDecoder: Sendable {
             self?.release()
         }
     }
+    /// Joins a running read, or starts one. A caller that knows of a change uses one of the
+    /// two calls below, because a running read can be older than that change.
     func refresh() async {
         await owner?.refresh(entry)
     }
+    /// For a change that a person made or asked to see: see `ResourceOwner.invalidate(_:)`.
+    func refreshNow() async {
+        owner?.invalidate([entry.key])
+        await owner?.refresh(entry)
+    }
+    /// For a change that the server reported: see `ResourceOwner.invalidate(_:)`.
+    func refreshAfterServerChange() async {
+        await owner?.refreshAfterServerChange(entry)
+    }
     /// Brings the copy on screen up to date. A held versioned copy is read again only when the
-    /// version check finds it changed. Use `refresh()` when the caller knows that it changed.
+    /// version check finds it changed.
     func revalidate() async {
         await owner?.revalidate(entry, since: entry.openedAt ?? Date())
     }
@@ -395,11 +409,19 @@ struct ResourceDeadlineClock: Sendable {
     func invalidate(where affected: (String) -> Bool) {
         invalidate(entries.values.filter { $0.server == server && affected($0.key) }.map(\.key))
     }
+    /// Who caused the read decides what happens to one that already runs. A person's action
+    /// (this call) stops it and reads again at once, so nobody waits for a read that hangs.
+    /// A server signal (`refreshAfterServerChange`) lets it end and then reads once more,
+    /// because signals can come fast enough to stop every read.
     func invalidate(_ keys: [String]) {
         for entry in entries.values where entry.server == server && keys.contains(entry.key) {
             entry.isStale = true; entry.invalidated = true; supersede(entry)
-            if entry.demands > 0 { Task { await self.refresh(entry) } }
+            if entry.demands > 0 { startRead(entry) }
         }
+    }
+    fileprivate func refreshAfterServerChange(_ entry: ResourceEntry) async {
+        if entry.task != nil { entry.changedDuringRead = true }
+        await refresh(entry)
     }
     private var reconnectPending = false
     private var signalPending = false
@@ -545,15 +567,24 @@ struct ResourceDeadlineClock: Sendable {
     fileprivate func refresh(_ entry: ResourceEntry, automatic: Bool = false) async {
         guard entry.server == server else { return }
         if automatic, entry.awaitingDeadlineRetry || Date() < entry.retryAt { return }
-        if let task = entry.task { await task.value; return }
+        if entry.task == nil { startRead(entry) }
+        // The read that replaces or follows this one answers the caller too.
+        var last: Task<Void, Never>?
+        while let task = entry.task, task != last { await task.value; last = task }
+    }
+    private func startRead(_ entry: ResourceEntry) {
         let expected = generation, readGeneration = entry.generation, api = api
         let task = Task { [weak self] in
             guard let self else { return }
             guard expected == generation, readGeneration == entry.generation, !Task.isCancelled else { return }
             // Retire this read before a due timer can join it instead of starting the next read.
             defer {
-                if expected == generation, readGeneration == entry.generation { entry.task = nil }
+                if expected == generation, readGeneration == entry.generation {
+                    entry.task = nil
+                    if entry.changedDuringRead { startRead(entry) }
+                }
             }
+            entry.changedDuringRead = false
             entry.lastAttempt = fallbackNow
             for attempt in 0..<2 {
                 do {
@@ -600,8 +631,9 @@ struct ResourceDeadlineClock: Sendable {
                     }
                     if entry.epoch != epoch { entry.epoch = epoch }
                     if entry.revision != revision { entry.revision = revision }
-                    if entry.isStale != (revision == nil) { entry.isStale = revision == nil }
-                    entry.invalidated = false
+                    let stale = revision == nil || entry.changedDuringRead
+                    if entry.isStale != stale { entry.isStale = stale }
+                    entry.invalidated = entry.changedDuringRead
                     if entry.failure != nil { entry.failure = nil }
                     entry.lastUsed = Date()
                     entry.failures = 0; entry.retryAt = .distantPast
@@ -631,7 +663,6 @@ struct ResourceDeadlineClock: Sendable {
             }
         }
         entry.task = task
-        await task.value
     }
     /// Revisions are opaque (including JSON dependency tokens). A confirmation probe
     /// distinguishes a body newer than the earlier probe from an obsolete body.

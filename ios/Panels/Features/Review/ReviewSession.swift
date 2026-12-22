@@ -371,7 +371,7 @@ struct ReviewQueue: Equatable, Sendable {
         let installation = skipScope.installation
         Task { [weak self] in
             guard await skipStore.sendPending(installation), let self, self.skipStore === skipStore else { return }
-            await store.reviewQueueResource.refresh()
+            await store.reviewQueueResource.refreshNow()
             guard self.skipStore === skipStore else { return }
             self.queue.pendingSkips = skipStore.pendingList(installation)
             self.reconcile()
