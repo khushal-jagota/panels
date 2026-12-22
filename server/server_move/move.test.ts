@@ -1,20 +1,22 @@
 /**
  * New boundaries, no existing coverage: the old server's pause and its complete list with a
  * database copy, the lift after a failure, restart recovery, and the held server's commit
- * and target-only admission on its local executor link. Reuses the Ticket database seed,
+ * and target-only admission on its local executor link. The copy runs in a real child process:
+ * its limit, its failures and its snapshot under check-ins. Reuses the Ticket database seed,
  * a private temporary server folder, and Fastify with one loopback and one socket listener.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import type { SpawnOptions } from 'node:child_process';
 import { request as http_request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import Fastify from 'fastify';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { loadConfig } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
-import { createDatabase, onlineBackup } from '../core/database/index.ts';
+import { createDatabase, onlineBackup, verifyDatabaseIntegrity } from '../core/database/index.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { open_executor_link } from '../core/http/executor_link.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
@@ -22,20 +24,29 @@ import { sha256_file } from '../environments/server_state/checksums.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { now_ms } from '../executor/clock.ts';
+import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
+import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { initialize_server_location, read_server_location } from '../server_link/data.ts';
 import type { ServerMoveHeldMarker } from './contracts.ts';
 import {
   SERVER_MOVE_ATTEMPT_FILE,
+  SERVER_MOVE_DIRECTORY,
   SERVER_MOVE_HELD_FILE,
   SERVER_MOVE_HELD_IDENTITY_PATH,
+  SERVER_MOVE_PAUSE_LIMIT_SECONDS,
 } from './contracts.ts';
 import { HeldServerMove } from './held_service.ts';
 import { startup_move_hold } from './hold.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
 import { create_server_move_executor_routes } from './routes.ts';
 import { ServerMoveCoordinator } from './service.ts';
+import { state_copy_in_child } from './state_copy.ts';
+import type { StateCopy } from './state_copy.ts';
 
 const revision = 'c'.repeat(40);
+/** A real child process can be slow on a busy machine. */
+const WAIT = { timeout: 60_000, interval: 10 };
 const folders: string[] = [];
 const databases: Database[] = [];
 afterEach(() => {
@@ -90,6 +101,7 @@ function coordinator(
   folder: Folder,
   probe: (origin: string) => Promise<unknown>,
   held_answers: () => boolean = () => true,
+  options: { copy_state?: StateCopy; now?: () => number } = {},
 ) {
   const archive = join(folder.root, 'package.tar.gz');
   writeFileSync(archive, 'package');
@@ -117,6 +129,8 @@ function coordinator(
     write_admission: folder.admission,
     update_running: () => false,
     packages,
+    copy_state: options.copy_state ?? state_copy_in_child(new OneShotChildren()),
+    now: options.now,
     probe: async (origin, path) =>
       path !== SERVER_MOVE_HELD_IDENTITY_PATH
         ? probe(origin)
@@ -127,12 +141,30 @@ function coordinator(
   });
   return move;
 }
+/** A lease write that the pause admits, with a count that the copy can show. */
+function check_in(folder: Folder, count: number) {
+  folder.database.write((tx) =>
+    tx.run(
+      "UPDATE machine_presence SET identity_json=json_set(identity_json,'$.check_in',?) WHERE machine_id=?",
+      [count, folder.target.machine_id],
+    ),
+  );
+}
+function last_check_in(folder: Folder, database: Database): number {
+  return database.read(
+    (sql) =>
+      sql.get<{ count: number }>(
+        "SELECT json_extract(identity_json,'$.check_in') AS count FROM machine_presence WHERE machine_id=?",
+        [folder.target.machine_id],
+      )!.count,
+  );
+}
 async function until(check: () => boolean) {
   for (let index = 0; index < 200 && !check(); index++) await new Promise((r) => setTimeout(r, 10));
   expect(check()).toBe(true);
 }
 
-test('the pause holds the server and lists the database copy; the commit and the switch make it the responder', async () => {
+test('the pause holds the server and lists the database copy with every earlier write while machines check in; the commit and the switch make it the responder', async () => {
   const folder = await server_folder();
   let answer: unknown = { ...folder.location, server_url: 'https://new.example' };
   let held_answers = true;
@@ -165,8 +197,24 @@ test('the pause holds the server and lists the database copy; the commit and the
     /not listed/,
   );
 
-  // A write after the copy is not in the list: the copy holds the record as it was paused.
-  const files = await move.pause(folder.target.machine_id, view.move_id);
+  // Check-ins go on in the pause. The copy holds every write from before it.
+  const before_pause = 50;
+  let count = 0,
+    during_copy = 0,
+    paused = false;
+  while (count < before_pause) check_in(folder, ++count);
+  const pausing = move.pause(folder.target.machine_id, view.move_id).finally(() => {
+    paused = true;
+  });
+  while (!paused) {
+    check_in(folder, ++count);
+    if (existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, view.move_id, 'planner.db')))
+      during_copy++;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const files = await pausing;
+  expect(during_copy).toBeGreaterThan(0);
+  expect(last_check_in(folder, folder.database)).toBe(count);
   expect(await move.pause(folder.target.machine_id, view.move_id)).toBe(files);
   expect(folder.admission.sealed && folder.admission.reason === 'move').toBe(true);
   expect(move.holds_work()).toBe(true);
@@ -180,6 +228,10 @@ test('the pause holds the server and lists the database copy; the commit and the
   const database_file = move.file(folder.target.machine_id, view.move_id, 'planner.db');
   expect(database_file.path).not.toBe(folder.database_path);
   expect(await sha256_file(database_file.path)).toBe(files.manifest['planner.db']);
+  verifyDatabaseIntegrity(database_file.path);
+  const copied = createDatabase(database_file.path);
+  expect(last_check_in(folder, copied)).toBeGreaterThanOrEqual(before_pause);
+  copied.close();
 
   // The old server answers its own server link the same way: only the held identity counts.
   held_answers = false;
@@ -279,6 +331,102 @@ test('a restart fails a paused run and lifts nothing; a committing run stays hel
   expect(held_admission.writes_closed).toBe(true);
   await committing.stop();
 });
+
+/** A move that is ready to pause, with its copy process and clock. */
+async function copying_move(folder: Folder, options: Parameters<typeof coordinator>[3] = {}) {
+  const move = coordinator(folder, async () => null, undefined, options);
+  const { move_id } = move.start(folder.target.machine_id, {
+    server_url: 'https://new.example',
+    port: 8767,
+  });
+  await until(() => move.view()?.phase === 'copying');
+  return { move, move_id, copy_folder: join(folder.root, SERVER_MOVE_DIRECTORY, move_id) };
+}
+
+test('a slow copy ends at the limit, and writes open again with no late step; a copy that crashes or cannot start ends the same way', async () => {
+  const folder = await server_folder();
+  // Like the native copy, this one never yields its thread. It would also make its folder again.
+  const entry = join(folder.root, 'endless_copy.mjs');
+  const pid_file = join(folder.root, 'copy.pid');
+  writeFileSync(
+    entry,
+    `import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+const { copy } = JSON.parse(process.argv[2]);
+const wait = new Int32Array(new SharedArrayBuffer(4));
+appendFileSync(copy, 'part');
+writeFileSync(${JSON.stringify(pid_file)}, String(process.pid));
+for (;;) {
+  mkdirSync(dirname(copy), { recursive: true });
+  appendFileSync(copy, 'part');
+  Atomics.wait(wait, 0, 0, 1);
+}
+`,
+  );
+  let late_ms = 0;
+  const { move, move_id, copy_folder } = await copying_move(folder, {
+    copy_state: state_copy_in_child(new OneShotChildren(), entry),
+    now: () => now_ms() + late_ms,
+  });
+  const pausing = move.pause(folder.target.machine_id, move_id);
+  const refused = expect(pausing).rejects.toThrow(/did not complete/);
+  await vi.waitFor(() => expect(readFileSync(pid_file, 'utf8')).toMatch(/^\d+$/), WAIT);
+  expect(existsSync(join(copy_folder, 'planner.db'))).toBe(true);
+  expect(folder.admission.sealed).toBe(true);
+
+  late_ms = SERVER_MOVE_PAUSE_LIMIT_SECONDS * 1000;
+  await vi.waitFor(() => expect(folder.admission.writes_admitted).toBe(true), WAIT);
+  expect(move.view()).toMatchObject({
+    move_id,
+    phase: 'failed',
+    failure: expect.stringMatching(/older than 300 seconds/),
+  });
+  // The next move starts at once, while the first one still ends its copy.
+  const next = move.start(folder.target.machine_id, {
+    server_url: 'https://new.example',
+    port: 8767,
+  });
+  await refused;
+  expect(() => process.kill(Number(readFileSync(pid_file, 'utf8')), 0)).toThrow(/ESRCH/);
+  await vi.waitFor(() => expect(move.view()?.phase).toBe('copying'), WAIT);
+  expect(move.view()).toMatchObject({ move_id: next.move_id, failure: null });
+  expect(folder.admission.writes_admitted && !move.holds_work()).toBe(true);
+  expect(existsSync(copy_folder)).toBe(false);
+  await move.report(folder.target.machine_id, next.move_id, { state: 'failed', reason: 'done' });
+  await move.stop();
+
+  // A copy process that crashes or cannot start ends its move the same way.
+  const crash = join(folder.root, 'crash.mjs');
+  writeFileSync(
+    crash,
+    `import { writeFileSync } from 'node:fs';
+writeFileSync(JSON.parse(process.argv[2]).copy, 'part');
+process.kill(process.pid, 'SIGKILL');
+`,
+  );
+  const children = new OneShotChildren();
+  const no_program = {
+    spawn: (_command: string, args: readonly string[], options: SpawnOptions) =>
+      children.spawn(join(folder.root, 'no-program'), args, options),
+  } as unknown as OwnedOneShotChildren;
+  for (const [copy_state, failure] of [
+    [state_copy_in_child(children, crash), /without an answer \(SIGKILL\)/],
+    [state_copy_in_child(children, join(folder.root, 'no-entry.mjs')), /without an answer \(1\)/],
+    [state_copy_in_child(no_program), /without an answer/],
+  ] as const) {
+    const failed = await copying_move(folder, { copy_state });
+    await expect(failed.move.pause(folder.target.machine_id, failed.move_id)).rejects.toThrow(
+      failure,
+    );
+    expect(failed.move.view()).toMatchObject({
+      phase: 'failed',
+      failure: expect.stringMatching(failure),
+    });
+    expect(folder.admission.writes_admitted && !failed.move.holds_work()).toBe(true);
+    expect(existsSync(failed.copy_folder)).toBe(false);
+    await failed.move.stop();
+  }
+}, 120_000);
 
 function local_request(
   socket_path: string | null,

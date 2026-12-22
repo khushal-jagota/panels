@@ -7,7 +7,6 @@ import { mkdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
-import { onlineBackup, verifyDatabaseIntegrity } from '../core/database/index.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { ChecksumManifest, ServerStatePaths } from '../environments/server_state/contracts.ts';
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
@@ -42,6 +41,7 @@ import {
 } from './configuration.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
+import type { StateCopy } from './state_copy.ts';
 import {
   MOVE_BLOCKS_UPDATE,
   PAUSE_TOO_LONG,
@@ -55,6 +55,7 @@ import {
   notice_applies,
   parse_move_report,
   parse_move_request,
+  pause_begun,
   pause_expired,
   report_decision,
   start_refusal,
@@ -78,6 +79,8 @@ export interface ServerMoveCoordinatorOptions {
   /** An update attempt that is not settled, a live installer lock, or closed writes. */
   readonly update_running: () => boolean;
   readonly packages: ServerPackageCache;
+  /** Settles only after nothing writes the copy any more, also when its signal aborts. */
+  readonly copy_state: StateCopy;
   /** One HTTPS JSON read of `<origin><path>`. Null when the path answers 404. */
   readonly probe: (origin: string, path: string) => Promise<unknown>;
   readonly emit_change: () => void;
@@ -126,6 +129,8 @@ export class ServerMoveCoordinator {
   private listed: ChecksumManifest | null = null;
   private complete: ServerMoveFiles | null = null;
   private pausing: Promise<ServerMoveFiles> | null = null;
+  /** Settles when the current pause no longer writes its copy folder. It never rejects. */
+  private copying: Promise<void> = Promise.resolve();
   private run_lifetime = new AbortController();
   private pause_timer: ReturnType<typeof setInterval> | undefined;
   private probe_timer: ReturnType<typeof setInterval> | undefined;
@@ -349,42 +354,50 @@ export class ServerMoveCoordinator {
 
   private async make_pause(attempt: ServerMoveAttempt): Promise<ServerMoveFiles> {
     const { write_admission: admission } = this.options;
+    const { signal } = this.run_lifetime;
     const move_id = attempt.move_id;
-    const paused_at_ms = this.now();
     // Writes, sends, workspace saves, machine receipts and uploads are refused from here, and
     // mailbox polls are held, as at a frozen startup.
     admission.close('move', 'sealed', move_id);
     try {
+      this.write(pause_begun(attempt, this.now()));
+      this.start_pause_timer();
       const drain = AbortSignal.any([
-        this.run_lifetime.signal,
+        signal,
         AbortSignal.timeout(SERVER_MOVE_DRAIN_SECONDS * 1000),
       ]);
       await admission.drain(drain);
-      this.run_lifetime.signal.throwIfAborted();
+      signal.throwIfAborted();
       if (!admission.drained)
         throw new Error(
           `running operations did not finish within ${SERVER_MOVE_DRAIN_SECONDS} seconds`,
         );
-      const copy = this.copy_path(move_id);
-      await rm(this.copy_directory(move_id), { recursive: true, force: true });
-      await mkdir(this.copy_directory(move_id), { recursive: true, mode: 0o700 });
-      await onlineBackup(this.options.database_path, copy);
-      verifyDatabaseIntegrity(copy);
-      const manifest = await server_state_manifest(this.options.state_paths(), {
-        database_copy: copy,
-      });
+      const copied = this.copy_state(move_id, signal);
+      this.copying = copied.then(
+        () => {},
+        () => {},
+      );
+      const manifest = await copied;
       if (!this.is_phase(move_id, 'copying')) throw new Error('the move ended during the pause');
       const files: ServerMoveFiles = { complete: true, manifest };
-      this.write(transition(this.current!, 'paused', this.now(), { paused_at_ms }));
+      this.write(transition(this.current!, 'paused', this.now()));
       this.complete = files;
-      this.start_pause_timer();
       return files;
     } catch (error) {
-      await this.fail(move_id, `The pause did not complete: ${message(error)}`);
-      // A copy that finished after another failure removed the folder goes too.
+      // The copy goes first: on a full disk it can leave no room for the record of the failure.
       await this.remove_copy(move_id);
+      await this.fail(move_id, `The pause did not complete: ${message(error)}`);
       throw conflict(`The pause did not complete: ${message(error)}`);
     }
+  }
+
+  private async copy_state(move_id: string, signal: AbortSignal): Promise<ChecksumManifest> {
+    await rm(this.copy_directory(move_id), { recursive: true, force: true });
+    await mkdir(this.copy_directory(move_id), { recursive: true, mode: 0o700 });
+    return this.options.copy_state(
+      { paths: this.options.state_paths(), copy: this.copy_path(move_id) },
+      signal,
+    );
   }
 
   async report(machine_id: string, move_id: string, body: unknown): Promise<ServerMoveReportReply> {
@@ -514,11 +527,13 @@ export class ServerMoveCoordinator {
     console.warn(`The server move ${move_id} failed: ${failure}`);
     this.run_lifetime.abort();
     this.stop_pause_timer();
-    // A pause still copying ends on its own; a next run never waits for it.
+    // The abort ends a pause that still copies. Writes and a next run never wait for it.
+    const { copying } = this;
     this.pausing = null;
     this.listed = this.complete = null;
     // A stopping server keeps its admission sealed. Its restart starts without the pause.
     if (!this.stopped) this.lift(move_id);
+    await copying;
     await this.remove_copy(move_id);
     return true;
   }
