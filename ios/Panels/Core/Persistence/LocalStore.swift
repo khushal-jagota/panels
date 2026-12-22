@@ -53,7 +53,7 @@ import SwiftData
     init(url: URL? = nil, cacheWrite: (@Sendable () throws -> Void)? = nil, beforeSave: (() throws -> Void)? = nil, onPayloadDecode: (() -> Void)? = nil) {
         self.beforeSave = beforeSave
         self.onPayloadDecode = onPayloadDecode
-        let location = url ?? Self.directory.appendingPathComponent("phone.store")
+        let location = url ?? Self.file
         self.location = location
         do {
             if url == nil { Self.removeRetiredStore() }
@@ -100,6 +100,7 @@ import SwiftData
         if let path = ProcessInfo.processInfo.environment["PANELS_STORE_DIRECTORY"] { return URL(fileURLWithPath: path) }
         return URL.applicationSupportDirectory.appendingPathComponent("PanelsPhoneStore", isDirectory: true)
     }
+    nonisolated static var file: URL { directory.appendingPathComponent("phone.store") }
     /// Earlier builds kept a migrated store and its recordings here. This build starts
     /// fresh: their drafts, unsent work and recordings are dropped once.
     nonisolated static let retiredDirectory = URL.applicationSupportDirectory.appendingPathComponent("PanelsPhone", isDirectory: true)
