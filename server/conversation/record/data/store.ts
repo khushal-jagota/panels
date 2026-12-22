@@ -63,13 +63,11 @@ import type {
   AppendOptions,
   EventMutation,
   EventTransactionResult,
-  PreparedAttention,
   DeliveredPromptOptions,
   OpenRunTurn,
   ConversationRecordStore,
   AcceptedRecordEvent,
   RecordCommitParticipant,
-  ConversationAttentionFacts,
   WorkerStepMemoryNote,
   PromptAdmission,
   DeliveryEvidence,
@@ -948,30 +946,6 @@ export class ConversationStore
     return row;
   }
 
-  #prepare_attention(tx: TransactionSql, conversation_id: string): PreparedAttention | null {
-    const prepare = this.#participants.prepare_attention;
-    return prepare === undefined ? null : synchronously(() => prepare(tx, conversation_id));
-  }
-
-  #finish_attention(
-    tx: TransactionSql,
-    conversation_id: string,
-    prepared: PreparedAttention | null,
-    written: readonly StoredConversationEvent[],
-    occurred_at: number,
-  ): void {
-    if (prepared !== null) {
-      const current = this.#require_record(tx, conversation_id);
-      synchronously(() =>
-        prepared(tx, {
-          written,
-          owner_read_through_sequence: current.owner_read_through_sequence,
-          occurred_at,
-        }),
-      );
-    }
-  }
-
   #participate(
     tx: TransactionSql,
     conversation_id: string,
@@ -1093,7 +1067,6 @@ export class ConversationStore
     if (payloads.length === 0 && (options.lifecycle?.length ?? 0) === 0) {
       return [];
     }
-    const prepared = this.#prepare_attention(tx, conversation_id);
     const written = this.#insert_rows(tx, conversation_id, payloads, options);
     if (written.length === 0) {
       this.#participate(tx, conversation_id, written);
@@ -1136,7 +1109,6 @@ export class ConversationStore
         [options.owner_read_through_sequence, conversation_id],
       );
     }
-    this.#finish_attention(tx, conversation_id, prepared, written, last.created_at);
     this.#participate(tx, conversation_id, written);
     return written;
   }
@@ -1191,7 +1163,6 @@ export class ConversationStore
     const prompts = [options.prompt, ...(options.extra_prompts ?? [])];
     const payloads = options.model_change === null ? prompts : [options.model_change, ...prompts];
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       const written = this.#insert_rows(tx, conversation_id, payloads, {
         lifecycle: options.lifecycle,
         recording_receipt: options.recording_receipt,
@@ -1219,13 +1190,6 @@ export class ConversationStore
           [through, conversation_id],
         );
       }
-      this.#finish_attention(
-        tx,
-        conversation_id,
-        prepared,
-        written,
-        written[written.length - 1].created_at,
-      );
       this.#participate(tx, conversation_id, written);
       return { value: written, payloads };
     });
@@ -1252,7 +1216,6 @@ export class ConversationStore
       throw new Error('through_sequence must be non-negative');
     }
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       tx.run(
         'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,MIN(?,latest_sequence)) ' +
           'WHERE conversation_id=?',
@@ -1261,9 +1224,6 @@ export class ConversationStore
       const row = tx.get<ConversationRow>('SELECT * FROM conversations WHERE conversation_id=?', [
         conversation_id,
       ]);
-      if (row !== undefined) {
-        this.#finish_attention(tx, conversation_id, prepared, [], this.integer_now());
-      }
       return { value: row === undefined ? null : record(row), payloads: [], always_announce: true };
     });
   }
@@ -1362,7 +1322,6 @@ export class ConversationStore
     } = {},
   ): PromptAdmission {
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       const discarded: PromptDiscardedEventPayload[] = [];
       const decisions = messages.map((message) => {
         // A held message that carries a need goes only while the need still wants it.
@@ -1458,9 +1417,6 @@ export class ConversationStore
           : [];
       if (discarded.length > 0 || lifecycle.length > 0) {
         const written = this.#insert_rows(tx, conversation_id, discarded, { lifecycle });
-        if (discarded.length > 0) {
-          this.#finish_attention(tx, conversation_id, prepared, written, this.integer_now());
-        }
         this.#participate(tx, conversation_id, written);
       }
       return {
@@ -1661,49 +1617,6 @@ export class ConversationStore
             .map(({ conversation_id }) => [
               conversation_id,
               this.native_timer_turn_refusal(sql, conversation_id),
-            ]),
-        ),
-    );
-  }
-
-  attention_facts(
-    conversation_ids: readonly string[],
-  ): ReadonlyMap<string, ConversationAttentionFacts> {
-    const ids = [...new Set(conversation_ids)];
-    if (ids.length === 0) {
-      return new Map();
-    }
-    return this.database.read(
-      (sql) =>
-        new Map(
-          sql
-            .all<{
-              conversation_id: string;
-              owner_read_through_sequence: number;
-              latest_owner_message: number | null;
-              has_live_background_task: number;
-              last_turn_ending: string | null;
-            }>(
-              'SELECT c.conversation_id,c.owner_read_through_sequence,e.latest_owner_message,' +
-                'EXISTS(SELECT 1 FROM conversation_background_tasks b WHERE b.conversation_id=c.conversation_id) AS has_live_background_task,' +
-                "(SELECT CASE WHEN te.kind='turn_ended' THEN json_extract(te.payload,'$.ending') ELSE NULL END " +
-                "FROM conversation_events te WHERE te.conversation_id=c.conversation_id AND te.kind IN ('prompt','turn_ended') " +
-                'AND te.sequence>COALESCE((SELECT a.through_sequence FROM conversation_error_acknowledgements a ' +
-                'WHERE a.conversation_id=c.conversation_id),0) ORDER BY te.sequence DESC LIMIT 1) AS last_turn_ending ' +
-                'FROM conversations c LEFT JOIN (SELECT conversation_id,MAX(sequence) AS latest_owner_message ' +
-                "FROM conversation_events WHERE kind='message_to_owner' GROUP BY conversation_id) e ON e.conversation_id=c.conversation_id " +
-                `WHERE c.conversation_id IN (${ids.map(() => '?').join(',')}) ORDER BY c.conversation_id`,
-              ids,
-            )
-            .map((row) => [
-              row.conversation_id,
-              {
-                unread_message_to_owner:
-                  row.latest_owner_message !== null &&
-                  row.latest_owner_message > row.owner_read_through_sequence,
-                last_turn_failed: row.last_turn_ending === 'failed',
-                has_live_background_task: Boolean(row.has_live_background_task),
-              },
             ]),
         ),
     );

@@ -11,7 +11,8 @@ import {
 } from '../conversation/events.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { row_body } from '../conversation/views/logic/bodies.ts';
-import { conversation_attention } from '../notifications/attention.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
+import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 
 const allow = new PermissionAskOption({
   option_id: 'allow',
@@ -28,9 +29,23 @@ const deny = new PermissionAskOption({
 // whose asks and answers cross the same core path as every backend's, local or remote.
 // `next` holds the switch's next reads, so a test can turn it off between two of them.
 async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
+  let producer: SignalPublicationCoordinator | undefined;
   const f = setup({
-    core: { dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on },
+    database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
+    core: {
+      dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on,
+      save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
+    },
   });
+  /** Each published answer to "does this wait on the User?". */
+  const published: boolean[] = [];
+  producer = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+    published: (_tx, _id, attention) => published.push(attention.awaiting_answer),
+  });
+  producer.bind_runtime((id) => f.core.runtime_turn(id));
+  producer.initialize();
   await f.start();
   await f.send();
   const child = await f.child;
@@ -54,18 +69,18 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
       .map((row) => row.payload)
       .filter((payload): payload is T => payload instanceof type);
   const pending_ask = () =>
-    f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.pending_ask);
+    f.database.read((sql) => current_attention(sql, ['core']).get('core')!.awaiting_answer);
   const waiting = () => [...f.core.runtime_turn('core')!.pending_permission_ask_ids];
   const answer_calls = async () =>
     (await child.inspect()).calls
       .filter((call) => call.command === 'answer_permission_ask')
       .map((call) => call.arguments?.option_id);
-  return { f, child, raise, rows, pending_ask, waiting, answer_calls };
+  return { f, child, raise, rows, pending_ask, published, waiting, answer_calls };
 }
 
 test('Dangerous mode allows an ask at once; a failed or switched-off answer and the next ask wait; agents restart', async () => {
   const dangerous_mode: { on: boolean; next?: boolean[] } = { on: true };
-  const { f, child, raise, rows, pending_ask, waiting, answer_calls } =
+  const { f, child, raise, rows, pending_ask, published, waiting, answer_calls } =
     await conversation(dangerous_mode);
   await child.configure('answer_permission_ask', { barrier: 'answer' });
   await raise('first');
@@ -133,6 +148,21 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   expect(waiting()).toHaveLength(2);
   expect(rows(PermissionAnsweredEventPayload)).toHaveLength(2);
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny']);
+
+  // The switch goes on while both asks wait on people, and the agent refuses both answers. Each ask
+  // stayed open all the time: a close and a new opening would send a second alert for it.
+  for (const _ of waiting())
+    await child.configure('answer_permission_ask', {
+      error: { name: 'PermissionAnswerWriteFailed', message: 'The agent refused the answer.' },
+    });
+  published.length = 0;
+  dangerous_mode.on = true;
+  await f.core.settle_permission_asks_for_dangerous_mode();
+  expect(await answer_calls()).toEqual(['allow', 'allow', 'deny', 'allow', 'allow']);
+  expect(waiting()).toHaveLength(2);
+  expect(pending_ask()).toBe(true);
+  expect(published).not.toContain(false);
+  dangerous_mode.on = false;
 
   // A backend that fixes Dangerous mode at its start, as Letta Code and MastraCode do, gets a
   // fresh child before the next message after the switch changed. The running turn ends first.
