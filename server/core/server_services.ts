@@ -52,6 +52,7 @@ import { run_automatic_recovery } from '../conversation/deploy_interruptions/coo
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
+import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
 import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { capture_conversation_attention } from '../notifications/attention.ts';
@@ -534,10 +535,17 @@ export class ServerServices {
     if (!core) return;
     uploads.recover_and_cleanup();
     this.assert_startup_open();
+    const clean_proposal_files = () =>
+      remove_unnamed_proposal_files(
+        () => context.database.read(stored_proposal_files),
+        context.config.db_path,
+      );
     this.attachment_cleanup_timer = setInterval(() => {
       if (this.lifetime.isClosing() || this.attachment_cleanup_work !== undefined) return;
       this.attachment_cleanup_work = core.write_admission.lease('save', async (admitted) => {
-        if (admitted) uploads.recover_and_cleanup();
+        if (!admitted) return;
+        uploads.recover_and_cleanup();
+        await clean_proposal_files();
       });
       void this.attachment_cleanup_work
         .catch((error) => {

@@ -11,6 +11,7 @@ import { write_bindings } from '../../start_admission/index.ts';
 import type { AdmissionDatabase, StartRequest } from '../../start_admission/contracts.ts';
 import { AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS } from '../../runtime/configuration.ts';
 import { read_ticket } from '../../../tickets/data/index.ts';
+import { has_current_filed_text } from '../../../tickets/data/filed_texts.ts';
 import {
   conversation_holds_an_unanswered_memory_loss,
   new_memory_notice_message_id,
@@ -923,10 +924,11 @@ export class ConversationStore
       for (const sender_message_id of sender_message_ids) {
         const ticket_id = worker_step_ticket(sql, conversation_id, sender_message_id);
         if (ticket_id === null) continue;
+        const ticket = read_ticket(sql, ticket_id);
         return {
           after_sender_message_id: sender_message_id,
           sender_message_id: new_memory_notice_message_id(),
-          text: worker_step_memory_loss_prompt(read_ticket(sql, ticket_id)),
+          text: worker_step_memory_loss_prompt(ticket, has_current_filed_text(sql, ticket)),
         };
       }
       return null;
