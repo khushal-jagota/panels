@@ -589,20 +589,20 @@ export function steers_without_proof_of_reading(
  * A withdrawn prompt never reached the agent, and the notice says that already. A doubt gives a
  * delivery a new attempt, so this joins on the submission alone.
  */
-export function uncertain_messages_of_turn(
+export function uncertain_messages_of_turns(
   sql: ReadSql,
   conversation_id: string,
-  turn_number: number,
+  turn_numbers: readonly number[],
 ): readonly (Message & { sent_at_ms: number })[] {
   return sql
     .all<{ payload: string; created_at_ms: number }>(
       'SELECT r.payload,MIN(c.created_at_ms) AS created_at_ms ' +
         'FROM executor_commands c JOIN recipient_delivery_commands d ON d.command_id=c.command_id ' +
         'JOIN recipient_deliveries r ON r.submission_id=d.submission_id ' +
-        "WHERE c.conversation_id=? AND c.turn_number=? AND r.state='uncertain' " +
+        "WHERE c.conversation_id=? AND c.turn_number IN (SELECT value FROM json_each(?)) AND r.state='uncertain' " +
         "AND (c.operation='steer' OR (c.operation='write_prompt' AND c.state!='withdrawn')) " +
         'GROUP BY r.submission_id ORDER BY r.delivery_order',
-      [conversation_id, turn_number],
+      [conversation_id, JSON.stringify(turn_numbers)],
     )
     .map((row) => {
       const message = decode_recipient_message(sql, conversation_id, row.payload);

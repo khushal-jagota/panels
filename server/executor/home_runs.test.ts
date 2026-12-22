@@ -26,6 +26,7 @@ import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { explicit_start } from '../conversation/start_admission/index.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
 import { create_manager } from '../managers/data.ts';
 import { delete_manager } from '../managers/service.ts';
@@ -39,7 +40,7 @@ import type {
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
-import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
+import { COMMAND_POLL_HOLD_SECONDS, MAX_ENVELOPE_BYTES } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MailboxStallSource, repeat_stop, tracked_waits } from './data/mailbox.ts';
@@ -1890,7 +1891,8 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       ),
     );
   const start_next = async (count: number) => {
-    await vi.waitFor(() => expect(f.prompts).toHaveLength(count));
+    // An automatic start on a busy machine tries again after 1, 2 and 4 seconds.
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(count), { timeout: 10_000 });
     await vi.waitFor(() => expect(f.mailbox.has_waiter(f.prompts.at(-1)!.command_id)).toBe(true));
     await f.finish(accepted(f.prompts.at(-1)!), f.prompts.at(-1)!);
     await vi.waitFor(() => expect(f.state.phase).toBe('running'));
@@ -1992,7 +1994,13 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     f.database.write((tx) =>
       tx.run(
         "UPDATE recipient_deliveries SET payload=json_set(payload,'$.content',json(?)) WHERE submission_id='core:maybe read'",
-        [JSON.stringify([{ piece: 'text', text: 'maybe read' }, image, gone])],
+        [
+          JSON.stringify([
+            { piece: 'text', text: `maybe read${'\u0001'.repeat(100_000)}` },
+            image,
+            gone,
+          ]),
+        ],
       ),
     );
     /** As a new machine program ends the turn: the interruption first, and then the turn. */
@@ -2042,13 +2050,13 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     expect(content()).toMatchObject([
       {
         text: expect.stringMatching(
-          /just before the cut[\s\S]*From Owner, at .* UTC:\nmaybe read$/,
+          /\n1 message came just before the cut[\s\S]*From Owner, at .* UTC:\nmaybe read\u0001+$/,
         ),
       },
       { stored_file_id },
       {
         text: expect.stringMatching(
-          /"gone\.png"[\s\S]*missing now[\s\S]*resumed step, with note three$/,
+          /"gone\.png"[\s\S]*missing now[\s\S]*too long[\s\S]*End of the messages from before the cut\.\n\nthe resumed step, with note three$/,
         ),
       },
     ]);
@@ -2058,6 +2066,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
         .match(/note three/g),
     ).toHaveLength(1);
     expect(prompt_texts().at(-1)).not.toContain('proved');
+    expect(prompt_texts().at(-1)!.length).toBeLessThan(MAX_ENVELOPE_BYTES / 2);
     const lost = f.prompts.at(-1)!;
     await cut(async () => {
       await f.finish(
@@ -2076,7 +2085,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       f.state.child_is_quarantined = false;
       f.database.write((tx) =>
         tx.run(
-          "INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE json_extract(payload,'$.text')=?",
+          "INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE json_extract(payload,'$.text')=? OR submission_id='core:maybe read'",
           [lost.command_id, resumed_step],
         ),
       );
@@ -2084,15 +2093,22 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     expect(f.prompts).toHaveLength(6);
     void send('next', 'queue');
     await start_next(7);
-    expect(content()[0]).toMatchObject({ text: expect.stringContaining('maybe read') });
-    expect(prompt_texts().at(-1)).toMatch(
-      /gone\.png[\s\S]*From Owner[\s\S]*resumed step[\s\S]*next/,
-    );
+    // The message was in both turns. The next step carries the note, so the notice does not.
+    expect(prompt_texts().at(-1)).toMatch(/gone\.png[\s\S]*End of the messages[\s\S]*next/);
     expect(
       prompt_texts()
         .at(-1)!
-        .match(/note three/g),
+        .match(/maybe read/g),
     ).toHaveLength(1);
+    expect(prompt_texts().at(-1)).not.toMatch(/resumed step|note three/);
+    f.database.write((tx) =>
+      apply(tx, 'worker_restarted', ticket.id, { killed_conversation_id: null, now: 100 }),
+    );
+    expect(
+      f.database.read((sql) =>
+        decision_notes(sql, read(f.database, ticket.id).step_attempt!.attempt_id),
+      ),
+    ).toMatchObject([{ text: 'cut off, with note three' }]);
 
     // No step resumes a Ticket that waits for a review. Only a possibly unread message starts it.
     propose(f.database, read(f.database, ticket.id), 'Done.');
@@ -2102,14 +2118,41 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     await start_next(8);
     expect(prompt_texts().at(-1)).not.toContain('just before the cut');
     await send('question', 'steer');
-    const recovering = cut(end);
-    await start_next(9);
-    await recovering;
+    // A Ticket that takes no work, or that has a new conversation, stays quiet.
+    const change_ticket = (change: string) =>
+      f.database.write((tx) => tx.run(`UPDATE tickets SET ${change} WHERE id=?`, [ticket.id]));
+    const { stage } = read(f.database, ticket.id);
+    const recover = () => recover_conversations(f.core, f.database, { conversation_ids: ['core'] });
+    change_ticket('is_backlogged=1');
+    await cut(end);
+    change_ticket("is_backlogged=0,stage='done'");
+    await recover();
+    change_ticket(`stage='${stage}',conversation_id=NULL`);
+    await recover();
+    expect(f.prompts).toHaveLength(8);
+    change_ticket("conversation_id='core'");
+    const recovering = recover();
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(9), { timeout: 10_000 });
     expect(prompt_texts().at(-1)).toMatch(
       /just before the cut[\s\S]*question[\s\S]*Inspect the interrupted work/,
     );
     expect(prompt_texts().at(-1)).not.toMatch(/maybe read|hello/);
+    const refused = f.prompts.at(-1)!;
+    await vi.waitFor(() => expect(f.mailbox.has_waiter(refused.command_id)).toBe(true));
+    await f.finish(
+      {
+        command_id: refused.command_id,
+        child: f.reference,
+        disposition: 'refused',
+        result: { error_type: 'PromptRefused', error_message: 'too large' },
+      },
+      refused,
+    );
+    await recovering;
+    void send('after the refusal', 'queue');
+    await start_next(10);
+    expect(prompt_texts().at(-1)).not.toContain('question');
   } finally {
     await f.close();
   }
-});
+}, 30_000);

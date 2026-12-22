@@ -1145,7 +1145,7 @@ export function may_start_turn(
   return ticket_turn_refusal(sql, ticket.id, sender);
 }
 
-function ticket_turn_refusal(
+export function ticket_turn_refusal(
   sql: ReadSql,
   ticket_id: string,
   sender: Principal | null,
