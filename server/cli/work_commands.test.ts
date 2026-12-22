@@ -420,6 +420,7 @@ test('ticket show and approve respect the review assignment, and send-back sends
     manager_id: supervisor.kind === 'manager' ? supervisor.id : null,
     ceiling_holder: assigned,
     pending_proposal: { field, proposal_id: 2 },
+    review_note: 'Is the total right?',
     workflow: {
       fields: [],
       stages: [
@@ -561,17 +562,21 @@ test('ticket show and approve respect the review assignment, and send-back sends
     const show = ['ticket', 'show'];
     const summary = await run([...show, 't_cli'], manager);
     expect(summary.exit_code, summary.stderr).toBe(0);
-    expect(summary.stdout).toMatch(/\n\nReview questions\n1. Do the columns match\?\n$/);
+    expect(summary.stdout).toMatch(
+      /\n\nReview questions\n1. Do the columns match\?\n2. Is the total right\? \(from the User\)\n$/,
+    );
     const result = await run([...show, 't_cli', 'proposal', '--json'], manager);
     const projection = JSON.parse(result.stdout);
-    expect(projection.review_questions).toEqual([question]);
+    expect(projection.review_questions).toEqual([question, 'Is the total right? (from the User)']);
     expect(projection.parts.proposal.value).toEqual(pending.pending_proposal);
     expect((await run([...show, 't_cli'], chief)).stdout).not.toContain(question);
     const ownWorker = { ...worker, PLAN_TICKET_ID: 't_cli' };
     for (const args of [['workflow'], ['t_cli', 'workflow', 'proposal', '--json']]) {
       const own = (await run([...show, ...args], ownWorker)).stdout;
       expect(own).toContain('Export the report.');
-      expect(own).not.toMatch(/review_questions|Review questions|Do the columns|Other stage/);
+      expect(own).not.toMatch(
+        /review_questions|Review questions|Do the columns|Other stage|review_note|Is the total/,
+      );
     }
   } finally {
     request.mockRestore();

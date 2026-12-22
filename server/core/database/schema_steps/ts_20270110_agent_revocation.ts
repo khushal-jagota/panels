@@ -5,7 +5,7 @@ import type { SchemaStepBody } from './contracts.ts';
  * mark stays after a restore, so the old process never gets its rights back.
  */
 export const agent_revocation_step: SchemaStepBody = {
-  revision: 'ts_20270109_agent_revocation',
+  revision: 'ts_20270110_agent_revocation',
   apply(tx) {
     tx.run('ALTER TABLE executor_child_assignments ADD COLUMN revoked_at_ms INTEGER');
     tx.run(

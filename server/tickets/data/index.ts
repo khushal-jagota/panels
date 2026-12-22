@@ -20,7 +20,7 @@ import {
   type RunChoice,
 } from '../../conversation/logic/run_choice.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
-import { add_review_questions } from '../logic/review_questions.ts';
+import { add_review_questions, with_review_note } from '../logic/review_questions.ts';
 import { validate_workflow } from '../logic/rules/workflow.ts';
 import {
   workflow_from_preset,
@@ -550,8 +550,10 @@ export function _apply_decision(
           { blocking_ticket_id: t.id, blocked_ticket_id: b.blocked_ticket_id },
         );
   const stored = _ticket_row(tx, t.id);
+  const review_ended =
+    d.stage !== t.stage || !equal(d.stage_reviewers[t.stage], t.stage_reviewers[t.stage]);
   tx.run(
-    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,done_at=CASE WHEN stage<>? THEN ? ELSE done_at END,stage=?,stage_reviewers=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
+    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,done_at=CASE WHEN stage<>? THEN ? ELSE done_at END,stage=?,stage_reviewers=?,workflow_json=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
     [
       o.title ?? t.title,
       codec.replace_declared_values(stored.field_values, d.field_values, field_ids(t)),
@@ -562,6 +564,8 @@ export function _apply_decision(
       d.stage === 'done' ? now : null,
       d.stage,
       JSON.stringify(d.stage_reviewers),
+      // An approval ends the review. A send-back by the User also takes it.
+      review_ended ? workflow_after_review(t) : stored.workflow_json,
       d.ceiling,
       principal_to_json(d.ceiling_holder),
       now,
@@ -800,6 +804,10 @@ export function set_ticket_backlog(
     ]);
   return load_ticket_for_write(tx, id);
 }
+/** A note belongs to one Reviewer's review, so a move or the end of the review replaces it. */
+function workflow_after_review(t: Ticket, note = ''): string {
+  return workflow_to_json(with_review_note(t.workflow, t.stage, note));
+}
 function write_ticket_edit(
   tx: TransactionSql,
   t: Ticket,
@@ -821,6 +829,16 @@ function write_ticket_edit(
       (Object.hasOwn(edit.stage_reviewers ?? {}, stage) || !equal(p, t.stage_reviewers[stage]))
     )
       review_holder(tx, p, t.id, manager_kind, manager_id);
+  const review_moved = !equal(plan.stage_reviewers[t.stage], t.stage_reviewers[t.stage]);
+  if (
+    edit.review_note &&
+    !(t.pending_proposal && review_moved && plan.stage_reviewers[t.stage]?.kind !== 'owner')
+  )
+    throw new PlannerError(
+      'validation',
+      'A review note goes with a move of a waiting review to The Boss or a Manager.',
+    );
+  if (review_moved) changes.workflow_json = workflow_after_review(t, edit.review_note);
   if (!equal(plan.stage_reviewers, t.stage_reviewers)) {
     changes.stage_reviewers = JSON.stringify(plan.stage_reviewers);
     changes.ceiling = plan.ceiling;
@@ -851,6 +869,8 @@ export function edit_ticket(
 ): Ticket {
   const t = load_ticket_for_write(tx, id),
     e = o.edit;
+  if (e.review_note && o.principal.kind !== 'owner')
+    throw new PlannerError('agent_forbidden', 'Only the User can write a review note.');
   const title = e.title ?? t.title,
     deadline = 'deadline' in e ? e.deadline! : t.deadline;
   let manager_id = 'manager_id' in e ? e.manager_id! : t.manager_id,

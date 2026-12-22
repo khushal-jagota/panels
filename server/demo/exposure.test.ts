@@ -197,10 +197,28 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
 test('the iPhone Manager screen can read its page and workspace, and a chat can read names', async () => {
   const managers = await request('GET', '/api/managers?detail=summary');
   const managerID = (await managers.json()).managers[0].id;
+  // Give the demo conversation the identity a real Manager launch records.
+  const current = 'demo-opening-planning';
+  const database = new BetterSqlite3(config.db_path);
+  try {
+    const identity = JSON.stringify([
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', managerID],
+    ]);
+    database
+      .prepare('UPDATE conversations SET identity_environment_variables=? WHERE conversation_id=?')
+      .run(identity, current);
+  } finally {
+    database.close();
+  }
+  const workspace = await request('GET', `/api/managers/${managerID}/workspace`);
+  expect(workspace.status).toBe(200);
+  expect((await workspace.json()).conversation_history).toEqual([
+    { conversation_id: current, created_at: expect.any(Number) },
+  ]);
   for (const path of [
     `/api/managers/${managerID}/page`,
     `/api/managers/${managerID}/page/readings?part=0&chart_ranges=%7B%7D`,
-    `/api/managers/${managerID}/workspace`,
     `/api/managers/${managerID}/workspace-content`,
     `/api/resource-body?key=${encodeURIComponent(`/api/managers/${managerID}/title`)}`,
     `/api/resource-body?key=${encodeURIComponent(`/api/tickets/${ticketID}/title`)}`,

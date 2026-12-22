@@ -181,14 +181,23 @@ describe('ported Python measure rules', () => {
       expect(ctx.expression(formula, day, 'UTC').coverage_status).toBe('not_applicable');
     }
   });
-  it.each([
-    [true, null, null],
-    [null, Infinity, null],
-    [2, 2, null],
-    [3, 2, null],
-    [null, null, ' '],
-  ])('rejects malformed coverage %s %s %s', (start, end, limitation) => {
-    expect(() => validate_coverage(start, end, limitation)).toThrow();
+  it('rejects malformed coverage bounds and a blank limitation', () => {
+    const rows: [unknown, unknown, unknown][] = [
+      [true, null, null],
+      [null, Infinity, null],
+      [2, 2, null],
+      [3, 2, null],
+      [null, null, ' '],
+    ];
+    const accepted = rows.filter((row) => {
+      try {
+        validate_coverage(...row);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    expect(accepted).toEqual([]);
   });
   it('arithmetic follows corrections, missing and zero', () => {
     const formula = binary(
