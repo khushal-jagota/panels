@@ -64,12 +64,15 @@ struct WorkerTypeDetailView: View {
             if let worker {
                 let configuration = worker.launchDefaults
                 let words = store.modelWords(configuration, in: catalog.value)
+                let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend)
+                // The mark shows the backend. VoiceOver and Copy say its name.
+                let said = ["Model", backend, words.text == backend ? nil : words.text].compactMap { $0 }
                 Section {
                     Button { choosingModel = true } label: {
                         SettingsRow("Model") {
                             HStack(spacing: PanelsTheme.Space.sm) { SettingsModelValue(words: words, backend: configuration.employeeBackend); SettingsChevron() }
                         }
-                    }.foregroundStyle(.primary).systemCopyText("Model\n" + words.text)
+                    }.foregroundStyle(.primary).accessibilityLabel(said.joined(separator: ", ")).systemCopyText(said.joined(separator: "\n"))
                         .sheet(isPresented: $choosingModel) { LaunchModelSheet(.workerType(workerType), saved: configuration) }
                 }.listRowBackground(PanelsTheme.raised)
                 Section {

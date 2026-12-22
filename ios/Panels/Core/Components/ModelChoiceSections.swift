@@ -18,6 +18,8 @@ struct ModelChoiceSections: View {
     @Binding var picks: ModelChoice
     var locked = false
     var canUse = true
+    /// Why the last press did not save. It stands beside the button, because the list above can be long.
+    var saveError: String?
     let use: (TicketBackend) -> Void
     @Environment(AppStore.self) private var store
     private var backends: [TicketBackend] { catalog.value?.pickerChoices() ?? [] }
@@ -60,6 +62,7 @@ struct ModelChoiceSections: View {
             Section("Reasoning") { Picker("Reasoning", selection: Binding(get: { picks.effort }, set: { picks.effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
         }
         if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
+        if let saveError { Text(saveError).textSelection(.enabled).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("sheet-error") }
         Button { if let selected { use(selected) } } label: {
             Text("Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44)
         }.listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(choice == nil || !canUse)
