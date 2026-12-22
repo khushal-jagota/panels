@@ -392,8 +392,9 @@ and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
-machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
-Move machine. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
+machine and Copy link. Managers also offer Settle or Reopen, Archive and Delete, and a settled
+Manager has no Move machine. An archived Manager offers Restore, Copy link and Delete. Archive and Delete push their
+question inside the same sheet. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
 
 A long press on a Ticket row, a Manager card, The Boss card or a Settled row opens the iOS
 context menu with the actions that a right-click has on the web. Copy is first. Delete ticket is

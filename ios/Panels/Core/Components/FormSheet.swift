@@ -38,6 +38,14 @@ import SwiftUI
     }
 }
 
+/// A page that a sheet pushes over its form.
+struct SheetPage {
+    let shown: Binding<Bool>
+    /// The page runs a server action, so the sheet must stay.
+    let busy: Bool
+    let content: () -> AnyView
+}
+
 /// The standard sheet: a grouped inset Form with Cancel, a title and an optional confirm button.
 struct SheetForm<Content: View>: View {
     let title: String
@@ -48,6 +56,7 @@ struct SheetForm<Content: View>: View {
     @State private var confirmDiscard = false
     let action: SheetAction
     var confirm: () -> Void = {}
+    var page: SheetPage? = nil
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
 
@@ -60,6 +69,7 @@ struct SheetForm<Content: View>: View {
                 content
             }
             .disabled(action.busy)
+            .navigationDestination(isPresented: page?.shown ?? .constant(false)) { page?.content() }
             .modifier(ServerConnectionBannerInset())
             .panelsNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -83,7 +93,7 @@ struct SheetForm<Content: View>: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(action.busy || hasUnsavedChanges)
+        .interactiveDismissDisabled(action.busy || hasUnsavedChanges || page?.busy == true)
     }
 }
 
