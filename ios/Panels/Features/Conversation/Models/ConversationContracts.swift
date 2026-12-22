@@ -132,6 +132,11 @@ struct ConversationBodyChunk: Decodable, Sendable {
     let text: String
     let nextOffset: Int?
 }
+private func otherSenderLabel(_ label: String?) -> String? {
+    guard let label, !["You", "owner"].contains(label) else { return nil }
+    return label
+}
+
 struct ConversationBody: Equatable, Codable, Sendable {
     let kind: String
     let content: [Piece]?
@@ -288,7 +293,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var isOwnerPrompt: Bool {
         guard isPrompt else { return false }
         if let sender { return sender.kind == "owner" }
-        return senderLabel == nil || ["You", "owner"].contains(senderLabel!)
+        return otherSenderLabel(senderLabel) == nil
     }
     /// A message Panels wrote itself, not an agent or a person.
     var isFromPanels: Bool {
@@ -423,10 +428,7 @@ struct ConversationConfiguration: Decodable, Sendable {
         let senderMessageId: String?
         let content: [ConversationBody.Piece]
         let senderLabel: String?
-        var queueSender: String? {
-            guard let senderLabel, !["You", "owner"].contains(senderLabel) else { return nil }
-            return senderLabel
-        }
+        var queueSender: String? { otherSenderLabel(senderLabel) }
         var queueLabel: String {
             content.compactMap { part in
                 if part.piece == "text" { return part.text }

@@ -539,7 +539,7 @@ private struct ConversationControls: View {
         VStack(spacing: hasRequest ? 8 : -8) {
             if isPage, !model.heldPrompts.isEmpty {
                 ConversationQueueTray(model: model, keyboardUp: keyboardUp,
-                                      card: ConversationLayout.usesCard(model, speech),
+                                      card: ConversationLayout.usesCard(model, speech), attachedToComposer: !hasRequest,
                                       changingID: changingQueue, change: changeQueue)
                     .transition(.queueFold)
             }
