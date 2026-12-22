@@ -8,7 +8,6 @@ import { queries } from "../../queryCatalogue";
 import { railFocus } from "../../railFocus.svelte";
 import { workspaceListRecap } from "../../workspaceRail";
 import type { NavigationPresentation } from "../presentation";
-import { selectedRecap } from "./recap.svelte";
 
 export function holderPreview(source: () => { holder: PreviewHolder | null; visible: boolean; workspace: NavigationPresentation | null }, crews: ReturnType<typeof workingCrews>) {
   const chiefSettings = createQuery(() => queries.chiefSettings());
@@ -20,8 +19,6 @@ export function holderPreview(source: () => { holder: PreviewHolder | null; visi
   const ticket = $derived(holder?.kind === "ticket" ? workspace?.ticketsById.get(holder.id) ?? null : null);
   const manager = $derived(holder?.kind === "manager" ? workspace?.managersById.get(holder.id) ?? null : null);
   const chief = $derived(holder?.kind === "chief" ? workspace?.chief ?? null : null);
-  const recap = selectedRecap(() => (ticket ?? manager)?.recap_reference, () => source().visible);
-  const worker = $derived(ticket && recap.body !== undefined ? { ...ticket, recap: recap.body } : ticket);
   const headline = $derived(!holder || holder.kind === "ticket" ? null : headlineFor(headlines.data?.headlines, { kind: holder.kind, id: holder.id }));
 
   // On the large cards the preview also says what the crew shows. A settled Manager has no card.
@@ -33,9 +30,9 @@ export function holderPreview(source: () => { holder: PreviewHolder | null; visi
 
   return {
     get staff() { return staff; },
-    get worker() { return worker; },
-    get title() { return worker?.title ?? manager?.title ?? chief?.label; },
-    get recap() { return workspaceListRecap(chief ? chiefSettings.data?.recap : recap.body ?? manager?.recap); },
+    get worker() { return ticket; },
+    get title() { return ticket?.title ?? manager?.title ?? chief?.label; },
+    get recap() { return workspaceListRecap(chief ? chiefSettings.data?.recap : manager?.recap); },
     get recapUpdatedAt() { return chief ? chiefSettings.data?.recap_updated_at : manager?.recap_updated_at; },
     get signal() { return (chief ?? manager)?.conversation_signal; },
     get conversationId() { return (chief ?? manager)?.conversation_id; },

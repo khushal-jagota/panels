@@ -51,6 +51,21 @@ def host_target() -> str:
     raise ValueError("Use an Apple Silicon Mac or a Linux x86_64 machine.")
 
 
+# This check runs before the download, so it cannot read server/installation/service_definition.ts.
+# A test in server/installation/home.test.ts holds these names equal to that description.
+HOME_LAUNCH_AGENTS = ("", ".machine", ".backup", ".maintenance", ".stall-watchdog")
+HOME_UNITS = (
+    ".service",
+    ".machine.service",
+    ".backup.service",
+    ".backup.timer",
+    ".maintenance.service",
+    ".maintenance.timer",
+    ".stall-watchdog.service",
+    ".stall-watchdog.timer",
+)
+
+
 def preflight(args: argparse.Namespace, target: str) -> None:
     """Refuse host and namespace conflicts before downloads or installation writes."""
     if not hasattr(tarfile, "data_filter"):
@@ -98,7 +113,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         suffixes = (
             ("",)
             if args.command == "join"
-            else ("", ".backup", ".maintenance", ".stall-watchdog")
+            else HOME_LAUNCH_AGENTS
         )
         labels = tuple(args.service + suffix for suffix in suffixes)
         for label in labels:
@@ -138,20 +153,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         services = (
             [args.service]
             if args.command == "join"
-            else [
-                *(
-                    args.service + suffix
-                    for suffix in (
-                        ".service",
-                        ".backup.service",
-                        ".backup.timer",
-                        ".maintenance.service",
-                        ".maintenance.timer",
-                        ".stall-watchdog.service",
-                        ".stall-watchdog.timer",
-                    )
-                ),
-            ]
+            else [args.service + suffix for suffix in HOME_UNITS]
         )
         for service in services:
             unit = Path.home() / ".config/systemd/user" / service

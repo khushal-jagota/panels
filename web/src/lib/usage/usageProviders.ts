@@ -26,6 +26,3 @@ export function usageSourceColor(key: UsageProviderKind, drivers: readonly Drive
   // Codex's near-white cannot be seen on paper, so the light theme gives it ink (tokens.css).
   return color === "#e6e6e6" ? "var(--usage-near-white)" : color;
 }
-
-// NativeWind red-500/amber-500 from UsageLimitsSection.tsx:70–74.
-export const ALLOWANCE_COLOR = { low: "#ef4444", warning: "#f59e0b" };

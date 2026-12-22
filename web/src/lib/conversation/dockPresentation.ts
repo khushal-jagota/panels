@@ -1,3 +1,4 @@
+import { copyToClipboard } from "../clipboard";
 import { linkLabels } from "../markdownLinks";
 import { USER_REVIEW, USER_ANSWER } from "../../../../server/tickets/logic/status_presentation";
 import { unified } from 'unified';
@@ -167,10 +168,9 @@ export function dockStatusFrom(facts: {
 
 /** Copies a fact (the workspace path) for the person. Says whether it landed, so the control
  * only says "Copied" when it did. */
-export async function copyText(
+export function copyText(
   text: string,
   clipboard: Pick<Clipboard, 'writeText'> | undefined = globalThis.navigator?.clipboard
 ): Promise<boolean> {
-  if (!clipboard) return false;
-  try { await clipboard.writeText(text); return true; } catch { return false; }
+  return copyToClipboard(text, clipboard);
 }

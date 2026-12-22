@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { attempt_path, FileUpdateAttemptStore } from '../../updates/attempts.ts';
-import { unit_value } from '../units.ts';
+import { unit_command } from '../../../installation/service_definition.ts';
 
 interface Options {
   base: string;
@@ -38,7 +38,7 @@ export async function overlap_installed_linux_trial(options: Options) {
   );
   await writeFile(
     drop_in,
-    '[Service]\nExecStartPre=' + [gate, entered, release].map(unit_value).join(' ') + '\n',
+    '[Service]\nExecStartPre=' + unit_command([gate, entered, release]) + '\n',
     { flag: 'wx' },
   );
   const started = performance.now();

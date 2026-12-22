@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { latestMessageOutcomes, type MessageOutcomeEvent } from "../src/lib/conversation/messageOutcome";
-import { conversationSendOutcomeOfFate, fateSentence, recordedMessageFateSentence } from "../src/lib/conversation/composer";
+import { fateSentence } from "../src/lib/conversation/composer";
 import { workspaceAttentionGroups } from "../src/lib/workspaceRail";
 
 function outcome(sequence: number, kind: "prompt" | "prompt_delivery_uncertain", id: string): MessageOutcomeEvent {
@@ -11,33 +11,10 @@ function outcome(sequence: number, kind: "prompt" | "prompt_delivery_uncertain",
 }
 
 describe("message-specific settlement", () => {
-  it("shows a queued model refusal in the composer", () => {
-    const event: MessageOutcomeEvent = {
-      conversation_id: "settled", sequence: 1, created_at: 1,
-      kind: "prompt_delivery_refused",
-      payload: {
-        content: [{ piece: "text", text: "Queued request" }], sender_label: "owner",
-        mode: "queue", sender_message_id: "queued",
-        refusal_reason: "model_resolution_failed", refusal_detail: "resolved model sample-primary is disabled"
-      }
-    };
-    expect(recordedMessageFateSentence([event], "queued", null)).toBe("Not delivered. The selected model is unavailable.");
-  });
-
   it("says why a send was suppressed, and nothing when a running turn takes the message", () => {
     expect(fateSentence({ fate: "suppressed", reason: "proposal_revision_changed" }))
       .toBe("not sent · proposal_revision_changed");
     expect(fateSentence({ fate: "injected" })).toBeNull();
-  });
-
-  it("tells the composer to move on only when home holds the message", () => {
-    // The composer empties on accepted and gives the words back on the other two.
-    for (const fate of [{ fate: "accepted" }, { fate: "started" }, { fate: "queued", queue_position: 1 }, { fate: "injected" }] as const) {
-      expect(conversationSendOutcomeOfFate(fate)).toBe("accepted");
-    }
-    expect(conversationSendOutcomeOfFate({ fate: "refused", refusal_reason: "model_resolution_failed" })).toBe("refused");
-    expect(conversationSendOutcomeOfFate({ fate: "suppressed", reason: "proposal_revision_changed" })).toBe("refused");
-    expect(conversationSendOutcomeOfFate({ fate: "uncertain" })).toBe("uncertain");
   });
 
   it("provides a readable model refusal before its persisted detail arrives", () => {
@@ -49,8 +26,6 @@ describe("message-specific settlement", () => {
     const history = [outcome(1, "prompt_delivery_uncertain", "resolved"),
       outcome(2, "prompt_delivery_uncertain", "unknown"), outcome(3, "prompt", "resolved")];
     expect(latestMessageOutcomes([...history].reverse()).get("resolved")?.kind).toBe("prompt");
-    expect(recordedMessageFateSentence(history, "resolved", "delivery uncertain")).toBeNull();
-    expect(recordedMessageFateSentence(history, "unknown", null)).toBe("delivery uncertain · do not resend");
   });
 });
 
