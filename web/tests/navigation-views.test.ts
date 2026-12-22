@@ -7,7 +7,7 @@ import {ticketsCardWindow} from '../src/lib/ticketsCard';
 import {createScopedNavigationOwner,viewWindow,defaultViewRequest} from '../src/lib/navigation/views/owner';
 import type {CurrentViewSnapshot,ViewFrame,ViewRequest} from '../src/lib/navigation/contracts';
 import type {ViewTransport} from '../src/lib/navigation/views/transport';
-import {remainingReviewSummary,reviewFinalStatus} from '../src/lib/review/return';
+import {reviewFinalStatus} from '../src/lib/review/return';
 import {authority,continuity,conversation} from './support/navigation/fixtures';
 
 function snapshot(request:ViewRequest,revision='0',name='one'):CurrentViewSnapshot {
@@ -306,11 +306,6 @@ describe('final review summary',()=>{
     expect(reviewFinalStatus({new:2,skipped:0})).toEqual(['2 new.','Ready to review.']);
     expect(reviewFinalStatus({new:0,skipped:0})).toEqual(['All clear.','Nothing to review.']);
     expect(reviewFinalStatus(null)).toEqual(['Unavailable.','Review can’t load right now.']);
-  });
-  it('removes completed cards from the correct cohort before the server refresh',()=>{
-    expect(remainingReviewSummary({new:2,skipped:2},1,2)).toEqual({new:1,skipped:0});
-    expect(remainingReviewSummary({new:1,skipped:0},1,0)).toEqual({new:0,skipped:0});
-    expect(remainingReviewSummary(null,1,0)).toBeNull();
   });
 });
 

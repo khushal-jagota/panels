@@ -7,9 +7,10 @@ import type {
   LegacyTicketListFilters,
   Ticket,
   TicketListFilters,
+  TicketFieldApproval,
   TicketNeed,
 } from './contracts.ts';
-import { settled_ticket_group } from './logic/status_presentation.ts';
+import { approvalLabel, settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
@@ -76,6 +77,11 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
       .map((r) => ({ ticket_id: r.ticket_id, title: r.title, stage: r.stage, href: r.href })),
   };
 }
+function approval_label(approval: TicketFieldApproval): string {
+  return approval.principal?.kind === 'manager'
+    ? approval.display_label
+    : approvalLabel(approval, false);
+}
 export function ticket_json(ticket: Ticket, _now = 0): Json {
   const workflow = workflow_manifest(
     ticket.workflow,
@@ -117,7 +123,12 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
       : {}),
     conversation_id: ticket.conversation_id,
     field_values: { ...ticket.field_values },
-    field_approvals: ticket.field_approvals,
+    field_approvals: Object.fromEntries(
+      Object.entries(ticket.field_approvals).map(([field, approval]) => [
+        field,
+        { ...approval, display_label: approval_label(approval) },
+      ]),
+    ),
     pending_proposal:
       ticket.pending_proposal === null
         ? null
@@ -205,7 +216,7 @@ function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
     field_label: ticket.workflow.fields.find(({ id }) => id === field)?.label ?? field,
     proposal_id: null,
     actor: approval.principal,
-    actor_label: approval.display_label,
+    actor_label: approval_label(approval),
     message: null,
     attachment_count: 0,
     delivery: null,

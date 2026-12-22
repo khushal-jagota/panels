@@ -753,9 +753,9 @@ export function file_proposal_with_stage(
 function explicit_approval(sql: ReadSql, p: Principal): TicketFieldApproval {
   let name =
     p.kind === 'owner'
-      ? 'Owner'
+      ? 'User'
       : p.kind === 'chief'
-        ? 'Chief'
+        ? 'The Boss'
         : sql.get<{
             title: string;
           }>('SELECT title FROM managers WHERE id=?', [p.id])?.title;

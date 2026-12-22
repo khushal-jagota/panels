@@ -63,8 +63,8 @@ it('keeps chart metadata separate from sanitized HTML and associates nested code
 });
 
 it('gives a second compared series its own hue, not a dimmer step of the first', async () => {
-  const { comparisonColor } = await import('../src/lib/charts/components/bar-chart');
-  expect(comparisonColor({ name: 'Second', points: [] }, 1, 'composition')).toBe('var(--chart-series-orange)');
-  expect(comparisonColor({ name: 'Third', points: [] }, 2, 'composition')).toBe('var(--chart-series-teal)');
-  expect(comparisonColor({ name: 'Named', points: [], color: 'blue' }, 1, 'composition')).toBe('var(--chart-series-blue)');
+  const { seriesColor } = await import('../src/lib/charts/components/indicators');
+  expect(seriesColor({ name: 'Second', points: [] }, 1)).toBe('var(--chart-series-orange)');
+  expect(seriesColor({ name: 'Third', points: [] }, 2)).toBe('var(--chart-series-teal)');
+  expect(seriesColor({ name: 'Named', points: [], color: 'blue' }, 1)).toBe('var(--chart-series-blue)');
 });

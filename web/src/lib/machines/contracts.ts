@@ -11,6 +11,7 @@ export interface Machine {
   available: boolean;
   running_workers: number | null;
   waiting_tickets: number;
+  server_address_command?: string | null;
 }
 export interface MachinesResponse { machines: Machine[] }
 

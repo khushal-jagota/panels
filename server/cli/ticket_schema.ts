@@ -11,7 +11,7 @@ const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
   stage_review_questions:
     'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
-  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.`,
+  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Regular Staff runs the text in the worktree, and its output is the proposal. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.`,
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model:
     'Model on that backend, for example the one that you run on. A workflow without a Worker type needs a backend and a model.',
@@ -106,7 +106,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
           gating_field: 'checks',
           is_terminal: false,
           ownership_mode: 'command',
-          instructions: 'Panels runs the tests. Their output is the proposal.',
+          instructions: 'Regular Staff runs the tests. Their output is the proposal.',
           command: {
             text: 'npm test',
             time_limit_seconds: 1800,

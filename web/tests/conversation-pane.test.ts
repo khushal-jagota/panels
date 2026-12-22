@@ -2,7 +2,8 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import PaneWithQueryClient from "./fixtures/PaneWithQueryClient.svelte";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
-import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
+import type { ConversationViewItem, CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
+import type { ConversationViewReader } from "../src/lib/conversation/view/reader.svelte";
 
 const base = { conversationId: "c-1", draftKey: "conversation-pane", onSend: async () => "accepted" as const };
 const ask = { askId: "a-1", title: "Upload build 41", detail: null, options: [{ option_id: "allow", label: "Allow once", option_kind: "allow_once" as const }] };
@@ -43,11 +44,22 @@ describe("a waiting ask in the docked conversation", () => {
 // Risk: a pending key request taking over the composer again.
 describe("a pending key request", () => {
   it("stays in Chat as its card, and the composer keeps its text box", () => {
-    const rows = [
-      { key: "e1", kind: "credential_request" as const, sequence: 1, createdAt: 1, request: keyRequest },
-      { key: "e2", kind: "credential_request" as const, sequence: 2, createdAt: 2, request: { ...keyRequest, request_id: "r-2", provider: "PostHog" } }
+    const row = (key: string, sequence: number, value: CredentialRequestRowBody): ConversationViewItem => ({
+      kind: "row", key, row_kind: "credential_request", sender_message_id: null, source_sequence: sequence,
+      order: { sequence, slot: 0 }, changed_through_sequence: sequence, created_at: sequence, turn_key: null, work_group_key: null,
+      fold_rule: "never", body: { kind: "inline", value }
+    });
+    const items = [
+      row("e1", 1, keyRequest),
+      row("e2", 2, { ...keyRequest, request_id: "r-2", provider: "PostHog" })
     ];
-    const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened", rows } }).body;
+    const reader = {
+      id: "c-1", lens: "focus", coverage: 2, entryPhase: "ready", restorationAnchor: null, restorationAttempt: 0,
+      pages: [{ conversation_id: "c-1", protocol_version: 1, projection_version: 1, lens: "focus", scope: { kind: "timeline", key: null }, items, older: null, newer: null, body_bytes: 0 }],
+      status: null, discardedBodies: 0,
+      isExpanded: () => false, expand: async () => {}, load: async () => {}, textBodyReady: () => {}, failTextRestoration: () => {}, body: async () => "", receipts: async () => ({ receipts: [] })
+    } as unknown as ConversationViewReader;
+    const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened", reader } }).body;
     expect(body.match(/data-credential-request="r-[12]"/g)).toEqual(['data-credential-request="r-1"', 'data-credential-request="r-2"']);
     const box = body.indexOf("data-conversation-box");
     expect(box).toBeGreaterThan(-1);
@@ -70,6 +82,17 @@ describe("the header", () => {
       expect(body).not.toContain('data-conversation-system-mark="spinner"');
     }
   });
+});
+
+it("draws a first message and its refusal before any conversation exists", () => {
+  const first = { ...held("first", "Start here"), fromServer: false, conversationId: null };
+  const draw = (fate: SentMessage["fate"]) => render(PaneWithQueryClient, { props: {
+    ...base, conversationId: "", conversationState: "opened", ownSenderLabel: "owner", outgoingMessages: [{ ...first, fate }], onSendHeldPromptAgain: async () => {}
+  } }).body;
+  expect(draw({ kind: "sending" })).toContain('data-conversation-outgoing="first"');
+  const refused = draw({ kind: "refused", reason: "Not delivered. The machine is away.", detail: "" });
+  expect(refused).toContain('data-undelivered="" data-conversation-outgoing="first"');
+  expect(refused).toContain('data-conversation-held-send-again="first"');
 });
 
 describe("queued messages in the pane", () => {

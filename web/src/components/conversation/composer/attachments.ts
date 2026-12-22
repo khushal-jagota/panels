@@ -29,11 +29,6 @@ export function orderedComposerAttachments(
   });
 }
 
-export function attachmentExtension(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return (dot < 0 ? "" : name.slice(dot + 1).toUpperCase()).slice(0, 4) || "FILE";
-}
-
 export function attachmentKindLabel(fileName: string, mediaType = ""): string {
   return friendlyFileType(fileName, mediaType);
 }

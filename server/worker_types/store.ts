@@ -130,7 +130,7 @@ export function check_stage_settings(
   return settings;
 }
 /** A stage from an author, who can give it a structure and a design. */
-export function new_stage(raw: unknown): StageDefinition {
+export function stage_from_author(raw: unknown): StageDefinition {
   if (!record(raw)) return stage(raw);
   const { structure, design, ...rest } = raw;
   const parsed = stage(rest);
@@ -235,7 +235,7 @@ export function definition_from_json(raw: string, saved = true): WorkerTypeDefin
   return {
     worker_type: text(p.worker_type, 'worker type id'),
     label: text(p.label, 'label'),
-    stages: p.stages.map((s) => (saved ? saved_stage(s) : new_stage(s))),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage_from_author(s))),
     fields: p.fields.map(field),
     worker_profile: profile(p.profile),
     guidance: p.guidance,
@@ -349,7 +349,7 @@ function workflow_from_dict(
   const result = {
     label: text(p.label, 'workflow label'),
     guidance: p.guidance,
-    stages: p.stages.map((s) => (saved ? saved_stage(s) : new_stage(s))),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage_from_author(s))),
     fields: p.fields.map(field),
     specialist_skill,
   };

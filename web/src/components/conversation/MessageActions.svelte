@@ -1,5 +1,6 @@
 <script lang="ts">
   import { messageCopyText, messageTimeLabel } from "../../lib/conversation/transcript";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   let { content, createdAt = null }: {
     content: readonly { piece: string; text?: string }[];
@@ -10,12 +11,7 @@
   let copied = $state<"idle" | "copied" | "failed">("idle");
   let timer: ReturnType<typeof setTimeout> | null = null;
   async function copy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(copyText);
-      copied = "copied";
-    } catch {
-      copied = "failed";
-    }
+    copied = await copyToClipboard(copyText) ? "copied" : "failed";
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => { timer = null; copied = "idle"; }, COPIED_MARK_MS);
   }

@@ -378,10 +378,10 @@ async function ticket_parts(
 function decision_line(decision: Body | null, show: string): string {
   if (decision === null) return 'none yet';
   if (decision.decision === 'accepted_automatically')
-    return `Panels accepted the ${decision.field_label} without a review.`;
+    return `Regular Staff accepted the ${decision.field_label} without a review.`;
   // A decision from before Panels kept them. Only the approval is known.
   if (decision.proposal_id === null)
-    return `${decision.actor_label}: the ${decision.field_label}. Panels has no record of a note.`;
+    return `${decision.actor_label}: the ${decision.field_label}. Regular Staff has no record of a note.`;
   const verb = decision.decision === 'approve' ? 'approved' : 'sent back';
   return (
     `${decision.actor_label} ${verb} the ${decision.field_label} proposal #${scalar(decision.proposal_id)}, ` +
@@ -1163,10 +1163,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         `Machine ${scalar(data.machine_id)} registered. Its credential, shown once: ${scalar(data.credential)}`,
       );
     case 'machine join-command': {
-      const { validate_server_url } = await import('../executor/machine/configuration.ts');
+      const { validate_server_address } = await import('../server_link/logic.ts');
       let home_url: string;
       try {
-        home_url = validate_server_url(v.home_url);
+        home_url = validate_server_address(v.home_url);
       } catch (error) {
         return fail_validation(inv, error instanceof Error ? error.message : 'Invalid home origin');
       }

@@ -29,7 +29,7 @@ test('the Chief hears an early review move before the current stage auto-approve
       to: 'chief',
       kind: 'notice',
       text: expect.stringContaining(
-        `The User took over the Implementation review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
+        `User took over the Implementation review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
       ),
     },
   ]);
@@ -274,7 +274,7 @@ test('a holder move hands the parked proposal to the new holder', async () => {
   const [notice, ...more] = world.take();
   expect(more).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
-  expect(notice!.text).toContain('The User moved the review of Behavior Ticket to you.');
+  expect(notice!.text).toContain('User moved the review of Behavior Ticket to you.');
   expect(notice!.text).toContain('filed a proposal for');
   const question = `Review questions\n  1. ${note} (from the User)`;
   expect(notice!.text).toContain(question);
@@ -302,7 +302,7 @@ test('a holder move hands the parked proposal to the new holder', async () => {
       to: `manager:${manager}`,
       kind: 'notice',
       text: expect.stringContaining(
-        `The User took over the What Changes review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
+        `User took over the What Changes review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
       ),
     },
   ]);

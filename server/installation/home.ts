@@ -554,7 +554,16 @@ export async function install_home(
     if (!request.skip_command_link) await require_absent_command(command_link);
     await check_home_port(request.port);
     assert_release_execution(deps.execution);
-    if (exists) remove_unfinished_home(root_path, request.service, deps.execution);
+    if (exists)
+      remove_unfinished_home(
+        {
+          system: deps.system,
+          account_home: deps.account_home,
+          root: root_path,
+          service: request.service,
+        },
+        deps.execution,
+      );
     deps.report_step?.('Checking the release.');
     const temporary = (attempt.temporary = await admission_directory(files, root_path));
     await admit_release(request, temporary, deps);

@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
 import { REPO_ROOT, WAIT_MS, api, decide, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
+import type { ServerHandle } from '../support/server.ts';
 import { launchDesktopApp, waitForScreens, type DesktopApp } from '../support/desktop.ts';
 import { createTicketConversation, post } from '../support/conversation.ts';
 import { createVideoFixture } from '../support/video.ts';
@@ -94,10 +95,11 @@ async function keptByScreens(desktop: DesktopApp) {
   return desktop.app.evaluate(async ({ BrowserWindow }) => {
     const { webContents } = BrowserWindow.getAllWindows()[0]!;
     await webContents.loadURL('panels://app/assets/tokens.css');
-    return webContents.executeJavaScript(`(async () => ({
+    const files = await webContents.session.getCacheSize();
+    return webContents.executeJavaScript(`(async () => ({ files: ${files},
       session: Object.keys(sessionStorage), local: Object.keys(localStorage),
       databases: (await indexedDB.databases()).map(({ name }) => name), caches: await caches.keys(),
-    }))()`) as Promise<{ session: string[]; local: string[]; databases: string[]; caches: string[] }>;
+    }))()`) as Promise<{ files: number; session: string[]; local: string[]; databases: string[]; caches: string[] }>;
   });
 }
 const sessionText = (page: Page) => () => page.evaluate(() => JSON.stringify({ ...sessionStorage }));
@@ -126,7 +128,19 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
     };
   }, oldServer);
 }
-const NOTHING_KEPT = { session: [], local: [], databases: [], caches: [] };
+const openedFilesSize = (desktop: DesktopApp) => () =>
+  desktop.app.evaluate(({ session }) => session.defaultSession.getCacheSize());
+
+/** Open one file of a Ticket, so that the native side keeps a copy of it. */
+async function openFile(desktop: DesktopApp, server: ServerHandle, ticketId: string): Promise<void> {
+  const folder = join(server.root, 'files/tickets', ticketId, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'opened.html'), '<h1>Opened</h1>');
+  expect(await desktop.window.evaluate((url) => fetch(url).then((answer) => answer.text()),
+    `/files/tickets/${ticketId}/artifacts/opened.html`)).toBe('<h1>Opened</h1>');
+  await expect.poll(openedFilesSize(desktop)).toBeGreaterThan(0);
+}
+const NOTHING_KEPT = { files: 0, session: [], local: [], databases: [], caches: [] };
 
 /** Keep one decision in each place that holds one: waiting, refused, put back, and its files. Returns
  *  what each place then holds. */
@@ -767,6 +781,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect(savedMark(page)).toHaveCount(0, { timeout: WAIT_MS });
     await expect.poll(() => savedSession(page), { timeout: WAIT_MS }).toContain('Saved ticket after the change');
 
+    await openFile(second, server, ticketId);
     // Work for this server's Chief: a message with no answer, one that waits behind it, and a draft.
     await recordServerChange(second, server.base);
     await page.evaluate(() => (location.hash = '#/workspace/chief-of-staff'));
@@ -788,6 +803,7 @@ test('the app reopens with the last session, marks it until the server replaces 
 
   // With the server gone, the last session still shows at once, with its mark.
   const other = await serverFactory({ appRoot: desktopScreensRoot });
+  const otherTicket = (await api.post(other, '/api/tickets', newTicket('Ticket of the other server'))).id as string;
   await stopServer(server);
   const third = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
   try {
@@ -822,7 +838,8 @@ test('the app reopens with the last session, marks it until the server replaces 
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
 
-    // The old Chief's draft and waiting message came along, so they are there to be dropped.
+    // The old Chief's opened file, draft and waiting message came along, so they are there to be dropped.
+    expect(await openedFilesSize(third)()).toBeGreaterThan(0);
     await expect.poll(sessionText(page), { timeout: WAIT_MS }).toContain('Waiting for the old Chief');
     expect(await sessionText(page)()).toContain('Draft for the old Chief');
     expect(await keepDecision(page, ticketId)).toHaveLength(4);
@@ -896,6 +913,7 @@ test('the app reopens with the last session, marks it until the server replaces 
 
     // Remove on this Mac: the open page writes as it leaves, and that goes too.
     await words.fill('Draft before Remove');
+    await openFile(third, other, otherTicket);
     expect(await keepDecision(page, ticketId)).toHaveLength(4);
     keepFailureLog(third, other.base);
     await page.evaluate(() => addEventListener('pagehide', () => {

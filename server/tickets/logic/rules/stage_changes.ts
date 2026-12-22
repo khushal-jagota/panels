@@ -6,7 +6,7 @@ import type {
   TicketWorkflowDefinition,
   WorkflowDefinition,
 } from '../../../worker_types/contracts.ts';
-import { new_stage } from '../../../worker_types/store.ts';
+import { stage_from_author } from '../../../worker_types/store.ts';
 import type { StageReviewers, Ticket, TicketEdit } from '../../contracts.ts';
 import { parse_principal } from '../principals.ts';
 import { eligible_holder } from './review.ts';
@@ -120,7 +120,7 @@ export function change_stages(
     const old = same && gone.has(same) ? same : undefined;
     let stage: StageDefinition;
     try {
-      stage = new_stage(stage_input(old?.id ?? id, given, old));
+      stage = stage_from_author(stage_input(old?.id ?? id, given, old));
     } catch (error) {
       problem(words(error));
       continue;

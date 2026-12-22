@@ -80,11 +80,11 @@ export function compose_worker_step_prompt(
         'proposal until the discussion has enough shared understanding. ' +
         (waits_for_review
           ? 'The Reviewer decides on the proposal. '
-          : 'Panels accepts the proposal automatically after the discussion. ')
+          : 'Regular Staff accepts the proposal automatically after the discussion. ')
       : `take the next step and propose the '${field}' field. ` +
         (waits_for_review
           ? 'The Reviewer decides on the proposal. '
-          : 'Panels accepts the proposal automatically. ')) +
+          : 'Regular Staff accepts the proposal automatically. ')) +
     "Do the work that this Stage's instructions ask for before you propose. " +
     'Do not repeat an external action that is already complete. ' +
     `Stage owner: ${owner_label}.`;
@@ -99,7 +99,7 @@ export function compose_worker_step_prompt(
     ];
   if (before?.ownership_mode === 'command' && options.previous_command_run)
     instruction =
-      `The Stage before this one, '${before.label}', was a command that Panels ran. ` +
+      `The Stage before this one, '${before.label}', was a command that Regular Staff ran. ` +
       `Its run record is in your Ticket folder at artifacts/${options.previous_command_run.run_record}/ ` +
       `and its accepted output is the '${before.gating_field}' field. ` +
       (options.previous_command_run.checkout_changed

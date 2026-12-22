@@ -2,7 +2,6 @@ import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, send } from '../../cli/http.ts';
 import { scalar_text } from '../../cli/text.ts';
 import { type NumericJSON, numeric_value } from '../../core/http/numeric_json.ts';
-import { senderName } from '../logic/sender_name.ts';
 import type { SearchResults } from './contracts.ts';
 
 export async function run_conversation_search(inv: Invocation): Promise<CommandResult> {
@@ -16,7 +15,7 @@ export async function run_conversation_search(inv: Invocation): Promise<CommandR
     params,
   });
   const lines = results.messages.flatMap((message) => [
-    `${new Date(numeric_value(message.created_at)! * 1000).toISOString()}  ${message.source_kind === 'chief' ? 'The Boss' : message.title}  ·  ${senderName(message.sender_label)}`,
+    `${new Date(numeric_value(message.created_at)! * 1000).toISOString()}  ${message.title}  ·  ${message.sender_label}`,
     `  ${message.excerpt.replace(/\s+/g, ' ')}`,
     `  ${message.conversation_id} #${scalar_text(message.sequence)}`,
   ]);

@@ -46,7 +46,7 @@ Say what you did not check. Keep the text in proportion to the work. Do not merg
       owner: 'worker',
       instructions: `Finish the approved work. Follow the way that the repository brings changes in. If it uses pull requests, open one into the starting branch of the Ticket, or into the default branch if the Ticket names none. Merge it when its required checks pass. If there is a conflict, solve it and check again what it touched.
 
-Stop the services that you started. Leave the worktree for Panels to remove.
+Stop the services that you started. Leave the worktree for Regular Staff to remove.
 
 Do not release to the people who use the product. That is a separate decision of the User. If a merge itself starts a release, ask the User before you merge.
 

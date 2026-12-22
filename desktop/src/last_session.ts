@@ -71,9 +71,9 @@ function storeLastSession(next: LastSession): void {
 /**
  * Make the last session belong to this server, and answer whether it did before. The same server
  * keeps it at a new address. Another server has other Tickets, so a session kept for a different
- * one is deleted first: all that the screens keep, the native connection log and the last
- * screen. If the delete fails, this throws, and the session still names the old server. Leave
- * the screens first, because an open page can write its data back.
+ * one is deleted first: the opened files, all that the screens keep, the native connection log
+ * and the last screen. If the delete fails, this throws, and the session still names the old
+ * server. Leave the screens first, because an open page can write its data back.
  */
 export async function keepLastSessionFor(server: string, id: string | null): Promise<boolean> {
   if (lastSessionIsFor(server, id)) {
@@ -82,6 +82,8 @@ export async function keepLastSessionFor(server: string, id: string | null): Pro
     storeLastSession({ ...kept, server, id: id ?? kept.id });
     return true;
   }
+  // The copies of opened files, which `clearStorageData` does not touch.
+  await session.defaultSession.clearCache();
   // Every kind of storage. This also clears the window's session storage, which Electron has no name for.
   await session.defaultSession.clearStorageData({ origin: `panels://${SCREENS_HOST}` });
   forgetConnectionLog();

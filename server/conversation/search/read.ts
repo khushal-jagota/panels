@@ -1,3 +1,4 @@
+import { senderName } from '../logic/sender_name.ts';
 import { searchScope } from '../../core/authority/logic.ts';
 import BetterSqlite3 from 'better-sqlite3';
 import { assert_test_database_path } from '../../core/test_paths.ts';
@@ -24,10 +25,10 @@ interface IndexedHit extends Hit {
 }
 
 const CHIEF_CONVERSATIONS = `
-  SELECT conversation_id, 'chief', 'chief', 'Chief' FROM agents
+  SELECT conversation_id, 'chief', 'chief', 'The Boss' FROM agents
     WHERE agent_key='chief_of_staff' AND conversation_id IS NOT NULL
   UNION
-  SELECT conversation_id, 'chief', 'chief', 'Chief' FROM conversations
+  SELECT conversation_id, 'chief', 'chief', 'The Boss' FROM conversations
     WHERE EXISTS (
       SELECT 1 FROM json_each(CASE WHEN json_valid(identity_environment_variables)
                                   THEN identity_environment_variables ELSE '[]' END)
@@ -246,8 +247,14 @@ function search_page(
         ? hit.source_kind === 'ticket'
           ? 'Worker'
           : hit.title
-        : (sender_label.get(hit.conversation_id, hit.sequence)?.label ?? 'Unknown sender');
-    return { ...hit, sender_label: label, excerpt: short_excerpt(snippet.excerpt) };
+        : senderName(
+            sender_label.get(hit.conversation_id, hit.sequence)?.label ?? 'Unknown sender',
+          );
+    return {
+      ...hit,
+      sender_label: label,
+      excerpt: short_excerpt(snippet.excerpt),
+    };
   });
   return {
     messages,
