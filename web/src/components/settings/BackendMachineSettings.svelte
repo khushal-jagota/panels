@@ -260,6 +260,9 @@
           {/snippet}
           {#snippet after()}
             {@const logins = loginLine(backend.key)}
+            {#if snapshot?.installed === false && !backendCanBeInstalled(snapshot) && snapshot.diagnoses[0]}
+              <p class="backend-logins" data-backend-manual-install={backend.key}>{snapshot.diagnoses[0]}</p>
+            {/if}
             {#if logins}
               <p class="backend-logins" data-backend-logins={backend.key}>{logins}</p>
             {/if}

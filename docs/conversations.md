@@ -84,6 +84,16 @@ Each machine’s executor asks its installed tools for model choices in the same
 
 The picker uses the tool’s names. A new choice outside the last list triggers a fresh check on that machine. Staff start with the selected model or the machine’s last reported default. If neither exists, the tool chooses its default at session start. Regular Staff checks the reported model before the first prompt and records it with that prompt. A start never requests a model list. If the list lacks the model, the tool decides whether it works. Claude can resolve a saved choice outside its menu. Disabled choices stay unavailable.
 
+### Install an agent
+
+Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User can start an install. The request names an agent and a machine, and nothing else.
+
+An agent's manifest says where it comes from: its npm package, an archive that its vendor publishes, or the vendor's install script. Everything comes over HTTPS. npm checks its packages, and Regular Staff checks an archive against the vendor's checksum. A script runs with a new, empty folder as its home, so it cannot change the person's shell files or settings. Hermes Agent publishes no checksum. Mistral Vibe, Letta Code and your own ACP agent have no install here. Their rows say what to do.
+
+The copy goes under `~/.local/share/panels/backends/`, and it is the last place that a machine looks. A copy that the person has, or adds later, always wins. The person's own terminal does not find ours. No version is fixed: an install takes the current one, and Update later does the same again.
+
+Closing the sheet does not stop an install, but no sign-in starts after it.
+
 ### Update a backend
 
 In Settings → Backends, select a machine. Choose Update beside the tool. The User and The Boss can update one tool at a time on the home or a connected machine.
