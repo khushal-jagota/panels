@@ -1632,14 +1632,14 @@ async function home_with_a_replay(
         target,
       )
       .catch(() => {});
-  const deadline = () => ({ deadline: performance.now() / 1000 + 2 });
+  const two_seconds = () => ({ deadline: performance.now() / 1000 + 2 });
   const set_session = (id: string | null) =>
     f.database.write((tx) =>
       tx.run("UPDATE conversations SET vendor_session_cursor=? WHERE conversation_id='core'", [id]),
     );
   await accept(f.command);
   await f.core.take_backend_event(f.command.turn!, new TurnEnded({ ending: 'completed' }));
-  await f.core.shutdown(deadline());
+  await f.core.shutdown(two_seconds());
   set_session('saved');
   const before = f.restore(false);
   const send = (text: string) =>
@@ -1651,7 +1651,7 @@ async function home_with_a_replay(
   void send('never ran').catch(() => {});
   await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
   expect((await send('held')).constructor.name).toBe('PromptDeliveryQueued');
-  await before.core.shutdown(deadline());
+  await before.core.shutdown(two_seconds());
   const [, withdrawn] = f.prompts;
   const turn = withdrawn.turn!;
   f.save_result(
@@ -1719,7 +1719,7 @@ async function home_with_a_replay(
     rows: () => home.store.read_events_after('core', 0).map(({ payload }) => payload),
     outcome: (id: string) => home.store.sender_message_outcome('core', id)?.payload.kind,
     close: async () => {
-      await home.core.shutdown(deadline());
+      await home.core.shutdown(two_seconds());
       await f.close();
     },
   };
