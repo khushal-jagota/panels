@@ -12,6 +12,8 @@ import { routes as managers } from '../managers/routes.ts';
 import { create, fixture, fixture_path, manager } from './ticket_fixture.ts';
 import { TicketListResources } from '../tickets/resource_versions.ts';
 import type { FastifyRequest } from 'fastify';
+import type { ReadSql, SqlValue } from '../core/database/contracts.ts';
+import { list_ticket_summaries } from '../tickets/views.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
 async function setup() {
@@ -141,6 +143,22 @@ function add_awkward_tickets(f: Awaited<ReturnType<typeof setup>>) {
         for (const broken of [true, false])
           add([held, stage, backlog, broken].join(), held, stage, backlog, broken);
 }
+/** The steps that SQLite takes for each statement of one read. */
+function plans(sql: ReadSql, read: (sql: ReadSql) => unknown): string[] {
+  const steps: string[] = [];
+  const explain = (text: string, params?: readonly SqlValue[]) =>
+    steps.push(
+      ...sql
+        .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params as SqlValue[])
+        .map((row) => row.detail),
+    );
+  read({
+    ...sql,
+    all: (text: string, params?: SqlValue[]) => (explain(text, params), sql.all(text, params)),
+    get: (text: string, params?: SqlValue[]) => (explain(text, params), sql.get(text, params)),
+  } as ReadSql);
+  return steps;
+}
 const holders = (held: string): [string, (row: Placed) => boolean][] => {
   const kind = (row: Placed) => row.manager?.kind ?? row.manager_kind;
   return [
@@ -223,6 +241,23 @@ test('the live list orders by need, pages after need filtering, and counts what 
       needs: 'waiting',
       allowed: expect.arrayContaining(['owner_approval', 'done']),
     });
+
+    // Distinct risk: the answers stay right when SQLite reads every Ticket or every summary for
+    // one list, and only the live server gets slow. The plan is the one place that shows it.
+    for (const scope of ['live', 'all'] as const)
+      for (const manager of [null, { kind: 'manager', id: f.held } as const]) {
+        const filters = { manager, scope, machine_id: null, unblocked: false, needs: [] };
+        const rest = { stages: [], excluded_stages: [], worker_types: [], search: null };
+        const steps = f.database.read((sql) =>
+          plans(sql, (seen) => list_ticket_summaries(seen, { ...filters, ...rest }, null, null)),
+        );
+        const reads = steps.filter((step) => !step.startsWith('USE TEMP B-TREE'));
+        expect(reads.length).toBeGreaterThan(3);
+        for (const step of reads)
+          expect(step).toMatch(
+            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_/,
+          );
+      }
 
     add_awkward_tickets(f);
     const read = (scope: string) => f.get(`/tickets?detail=summary&limit=100&scope=${scope}`);

@@ -236,9 +236,10 @@ function summary_records(
   const text = search ? ',t.recap,t.field_values,t.pending_proposal' : '';
   const { where, params } = listed_where(listed);
   // The index picks and orders the Tickets, then each summary is one lookup. Left to choose, SQLite
-  // walks through the long text of every Ticket to its `done_at`, so the query names both steps.
+  // walks through the long text of every Ticket to its `done_at`, or builds an index of every
+  // summary for one request. So the query names both steps.
   return sql.all<SummaryRecord>(
-    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r ON r.kind='ticket' AND r.id=t.id LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') WHERE ${where} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
+    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') WHERE ${where} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
     params,
   );
 }
