@@ -173,6 +173,10 @@ character lives in the frame (the seams, the dark ground between the panels) and
   Unread messages take priority. The dots stay still with reduced motion. Idle cards have no bubble.
   The iPhone keeps the rich scene colors at all times.
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
+- **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
+  in dark mode, warm gray in light mode. It has no colour family, and the Manager editor does not offer it. It shows only
+  where someone reads or picks a Reviewer: 20 px on the Reviewer key and in the lists, 24 px in Move review. The role
+  always stands beside the face, for the User as for a Manager and The Boss. Everywhere else the User is text.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
@@ -196,7 +200,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   white words on hover.
 - **Controls under the pointer.** A few controls keep their look at rest. On hover they rise like
   the other keys and take a deep fill with white ink: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
-  button violet, and Approve and Send it back cobalt. A dim Send stays grey.
+  button violet, and Approve, Send it back and the Reviewer key cobalt. With its panel open, Approve or the Reviewer key is held down like any other menu key. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops every animation.
 
 ## Motion

@@ -497,6 +497,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
 
   const approvalCard = page.locator('[data-approval-block]');
   await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('The Boss');
+  await expect(approvalCard.locator('[data-reviewer-heading] [data-felt]')).toBeVisible();
   await approvalCard.locator('a[href*="proposal-note.md"]').click();
 
   const artifact = page.locator('[data-ticket-artifact]');
@@ -526,6 +527,14 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     timeout: WAIT_MS,
   });
   await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('User');
+  // The User's drawing has its own colours for each theme, and a theme change repaints it in place.
+  const userFace = approvalCard.locator('[data-reviewer-heading] [data-user-avatar]');
+  const drawing = (): Promise<string> => userFace.evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const dark = await drawing();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(drawing).not.toBe(dark);
   await expect(artifact).toBeVisible();
   await expect(bar).toBeVisible();
   await expect(noteInput).toHaveValue(draftNote);

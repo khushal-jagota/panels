@@ -19,7 +19,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 A recap is 80 characters at most. The server refuses a recap that names an internal ID: a Ticket or Manager ID, a Git commit hash, or a UUID. The refusal is one line that says what to rewrite. Manager and Chief recaps follow the same rule. Recaps stored before the rule stay as they are, and an empty recap is always allowed.
 
 The Ticket page shows one row per result on desktop and iPhone. The current row opens first.
-The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. Select a Reviewer to change only that stage. The Review card has the same header.
+The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. On an unfinished stage, a small face stands beside the role: the User, The Boss or the assigned Manager. Select a Reviewer to change only that stage. The Review card has the same header.
 Each completed result opens for review or correction.
 
 ## How a stage advances
