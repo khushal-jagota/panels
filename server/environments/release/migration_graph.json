@@ -294,6 +294,9 @@
     "ts_20270106_one_attention": [
       "ts_20270105_manager_archive"
     ],
+    "ts_20270108_manager_schedules": [
+      "ts_20270106_one_attention"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
