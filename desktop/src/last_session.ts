@@ -44,3 +44,9 @@ export async function keepLastSessionFor(server: string): Promise<void> {
   last = { server, hash: '' };
   writeJson('last_session.json', last);
 }
+
+/** The same server now answers at another address, so its session moves there whole. */
+export function moveLastSession(server: string): void {
+  lastSession().server = server;
+  writeJson('last_session.json', lastSession());
+}

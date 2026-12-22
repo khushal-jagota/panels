@@ -63,6 +63,20 @@ A person who already uses Regular Staff on another computer can join it with no 
 
 The app checks the address before it stores it. HTTP works only on loopback. Remote addresses require HTTPS. An address cannot contain credentials, a path, a query, or a fragment. "Change Server…" opens the same flow, with Cancel to return to the current server.
 
+Settings → Add iPhone shows one code for the iPhone's Camera. The code is a link to `https://regularstaff.com/connect` with the home's Tailscale Serve address after `#`, so the site never receives it. The address comes from the server, which reads its own `trusted_ingress_canonical_origin`, because the app's saved address can be a loopback address that a phone cannot use. A home without one gets a short message instead of a code, except in the case below. "Send link instead" opens the Mac share menu, AirDrop or Messages, through the bridge call `shareLink`. That call accepts only a connect link. A browser uses its own share or copies the link.
+
+A home on this Mac gets its Tailscale address from the app. This is the case when the app's saved address is loopback and the home has no Tailscale address. Add iPhone and Add a machine then say that the app sets up Tailscale, and Continue opens sharing steps in setup. After the person chooses "Turn on sharing" there, these steps do section 4 of the [installation guide](../ops/mac-home/installation.md#4-reach-the-home-from-a-different-device) for the person:
+
+1. The Tailscale check, as in first setup.
+2. The app reads this Mac's Tailscale login and address from `tailscale status --json`, so the person types nothing. Before the home changes, the app checks everything that can stop the sequence: Tailscale is running, this Mac is not tagged, MagicDNS and HTTPS certificates are on, and Serve does not already use port 443 for something else.
+3. The home writes the three trusted ingress settings into its own config file, through `POST /api/machines/home-address`, and restarts through its supervisor.
+4. The app waits until loopback is no longer the owner, then runs `tailscale serve --bg --https=443` to the home.
+5. The app checks that the home answers it as the owner at the Tailscale address. Then it stores that address and keeps the last session, because it is the same home.
+
+Both owner checks ask for a join command with an empty body, which never makes a machine. The owner gets a `validation` error, and any other caller gets `agent_forbidden`. A read cannot tell them apart, because anyone may read.
+
+The order matters. Serve forwards callers to loopback, and until the settings take effect, the home treats loopback callers as the owner. After the settings, loopback is no longer the owner, so the app cannot go back. It keeps the step that it reached in `home_sharing.json` and continues from there on the next try or the next launch, with no second question. The sharing calls arrived in bridge version 7. When it ends, the workspace opens again on the same screen, and Add iPhone or Add a machine opens again.
+
 Setup uses the same Svelte build at `panels://setup`, a separate origin with no forwarding of `/api` or `/files`. Its entry does not start the workspace or server queries. Only this origin can change the server through the bridge. When the workspace cannot reach the server, the sidebar shows a compact warning. Its information dialog offers the saved address, retry, and a link to setup. A red dot on the sidebar button signals the warning when the sidebar is hidden. The last session stays visible. The existing change stream restores fresh data after recovery.
 
 ## The connection log
@@ -139,7 +153,7 @@ The native side holds a live stream to the server, `/api/notifications/desktop`,
 
 ## Artifacts and the bridge
 
-Artifact HTML runs at the screens' own origin, so a script in an artifact can reach the bridge. The address read and `liveConnection` are available in the app and setup. The identity that `liveConnection` returns holds version facts, not authority, and an artifact's own requests already carry it. All calls that can change the server, and the Tailscale check, answer only a top-level page at `panels://setup`. A frame check alone does not protect them: an artifact can call `parent.panels` in the app’s top frame. The separate setup origin protects the calls. The bundled Update page uses its own top-level origin, with no server or artifact content. That page alone can confirm or retry a native update.
+Artifact HTML runs at the screens' own origin, so a script in an artifact can reach the bridge. The address read and `liveConnection` are available in the app and setup. The identity that `liveConnection` returns holds version facts, not authority, and an artifact's own requests already carry it. All calls that can change the server answer only a top-level page at `panels://setup`. This includes the Tailscale check and the sharing steps. From the app, an artifact can only call `openHomeSharing`. That call reads nothing. It works only right after a click, and only for a home on this Mac. It opens setup's sharing steps, which change nothing until the person chooses "Turn on sharing" on the setup page. An artifact cannot click there. A frame check alone does not protect them: an artifact can call `parent.panels` in the app’s top frame. The separate setup origin protects the calls. The bundled Update page uses its own top-level origin, with no server or artifact content. That page alone can confirm or retry a native update.
 
 ## Where the code lives
 

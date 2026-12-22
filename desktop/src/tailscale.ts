@@ -57,6 +57,24 @@ function statusOutput(): Promise<string> {
   });
 }
 
+/** What one Tailscale command printed and whether it succeeded. A tool that cannot run fails. */
+export interface TailscaleCommandResult {
+  ok: boolean;
+  output: string;
+}
+
+/** Run the Tailscale command-line tool, with the same stand-in rule as the status read. */
+export function runTailscale(args: string[], timeout: number): Promise<TailscaleCommandResult> {
+  return new Promise((resolve) => {
+    execFile(
+      process.env.PANELS_TAILSCALE_CLI ?? TAILSCALE_CLI,
+      args,
+      { env: { ...process.env, TAILSCALE_BE_CLI: '1' }, timeout, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout, stderr) => resolve({ ok: !error, output: `${String(stdout ?? '')}${String(stderr ?? '')}`.trim() }),
+    );
+  });
+}
+
 async function statusRunning(): Promise<boolean> {
   return statusSaysRunning(await statusOutput());
 }

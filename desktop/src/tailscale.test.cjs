@@ -65,3 +65,84 @@ test('setup cannot look when the status is missing, not running, names no accoun
   }
   assert.deepEqual(await findTailscaleHomes({ ...status, Peer: undefined }, never), { kind: 'searched', account: 'mira@example.com', homes: [] });
 });
+
+// Sharing a home on this Mac. Serve that starts before the home trusts only the Tailscale login
+// makes every device on the account its owner, and a wrong plan trusts the wrong login. The
+// account, devices and home are fictional, and no Tailscale or home runs.
+const { sharingPlan, shareHome, TAILSCALE_DNS_SETTINGS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'home_sharing.js'));
+
+const home = 'http://127.0.0.1:8790';
+const running = {
+  BackendState: 'Running',
+  Self: { DNSName: 'mira-air.tail3f9c2.ts.net.', UserID: 7 },
+  User: { 7: { LoginName: 'mira@example.com' } },
+  CertDomains: ['mira-air.tail3f9c2.ts.net'],
+  CurrentTailnet: { MagicDNSEnabled: true },
+};
+const plan = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+const servingHome = { TCP: { 443: { HTTPS: true } }, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: home } } } } };
+
+test('the plan takes the login and address from Tailscale, and says what must change first', () => {
+  assert.deepEqual(sharingPlan(running, {}, home), plan);
+  assert.deepEqual(sharingPlan(running, servingHome, home), plan);
+  assert.deepEqual(sharingPlan({ ...running, CertDomains: null }, {}, home), { kind: 'https-off', settings: TAILSCALE_DNS_SETTINGS });
+  assert.deepEqual(sharingPlan({ ...running, CurrentTailnet: { MagicDNSEnabled: false } }, {}, home).kind, 'https-off');
+  for (const status of [null, { ...running, BackendState: 'NeedsLogin' }, { ...running, Self: { ...running.Self, Tags: ['tag:server'] } }, { ...running, User: {} }])
+    assert.equal(sharingPlan(status, {}, home).kind, 'problem', JSON.stringify(status));
+  const otherProxy = { ...servingHome, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } } };
+  const extraPath = { ...servingHome, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: home }, '/files': { Path: '/tmp' } } } } };
+  for (const serve of [otherProxy, extraPath]) assert.equal(sharingPlan(running, serve, home).kind, 'problem');
+});
+
+function fakeSteps(overrides = {}) {
+  const calls = [];
+  let pending = null;
+  let restarted = false;
+  const steps = {
+    home,
+    status: async () => running,
+    serveStatus: async () => ({}),
+    pending: () => pending,
+    remember: (value) => { calls.push(value ? 'remember' : 'forget'); pending = value; },
+    setHome: async () => { calls.push('setHome'); restarted = true; return null; },
+    loopbackOwner: async () => { calls.push('owner?'); return restarted ? 'refused' : 'owner'; },
+    serve: async () => { calls.push('serve'); return null; },
+    ownerAnswersAt: async (origin) => { calls.push(`answers ${origin}`); return true; },
+    switchTo: async (origin) => { calls.push(`switch ${origin}`); },
+    wait: async () => {},
+    ...overrides,
+  };
+  return { steps, calls, pendingNow: () => pending, setPending: (value) => { pending = value; } };
+}
+
+test('Serve starts only after loopback stops being the owner, and the app moves last', async () => {
+  const run = fakeSteps();
+  assert.deepEqual(await shareHome(run.steps), { kind: 'shared', address: plan.origin });
+  assert.deepEqual(run.calls, ['remember', 'setHome', 'owner?', 'serve', `answers ${plan.origin}`, `switch ${plan.origin}`, 'forget']);
+
+  // The home never stops trusting loopback: Serve must not start.
+  const stuck = fakeSteps({ loopbackOwner: async () => null });
+  const result = await shareHome(stuck.steps);
+  assert.equal(result.kind, 'problem');
+  assert.equal(result.changed, true);
+  assert.ok(!stuck.calls.includes('serve'));
+  assert.deepEqual(stuck.pendingNow(), plan);
+});
+
+test('a home that refuses keeps nothing, and a stopped run continues without asking the home again', async () => {
+  const refused = fakeSteps({ setHome: async () => 'This home already trusts a Tailscale login.' });
+  assert.deepEqual(await shareHome(refused.steps), { kind: 'problem', problem: 'This home already trusts a Tailscale login.' });
+  assert.equal(refused.pendingNow(), null);
+
+  const resumed = fakeSteps({ loopbackOwner: async () => 'refused' });
+  resumed.setPending(plan);
+  assert.equal((await shareHome(resumed.steps)).kind, 'shared');
+  assert.ok(!resumed.calls.includes('setHome'));
+  assert.ok(!resumed.calls.includes('remember'));
+
+  // A stopped run for a home that never took the settings, such as a reinstalled one, starts again.
+  const reinstalled = fakeSteps();
+  reinstalled.setPending(plan);
+  assert.equal((await shareHome(reinstalled.steps)).kind, 'shared');
+  assert.deepEqual(reinstalled.calls.slice(0, 4), ['owner?', 'forget', 'remember', 'setHome']);
+});

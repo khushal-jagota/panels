@@ -14,6 +14,7 @@ import {
   powerMonitor,
   session,
   shell,
+  ShareMenu,
   type IpcMainInvokeEvent,
   type WebContents,
   type MenuItemConstructorOptions,
@@ -32,11 +33,13 @@ import {
   selectScreenPresentation,
   registerAppScheme,
 } from './app_scheme';
-import { bridgeChannel, RESUME_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult, type ThisMacSetupView } from './bridge';
+import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type HomeSharingPurpose, type HomeSharingResult, type ServerAddressResult, type ThisMacSetupView } from './bridge';
 import { ThisMacSetup } from './this_mac/setup';
-import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
+import { keepLastSessionFor, lastScreenUrl, moveLastSession, rememberLastScreen } from './last_session';
+import { shareHome } from './home_sharing';
+import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
 import { holdNotificationStream } from './notifications';
-import { checkServer, checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
+import { checkServer, checkServerAddress, isLoopbackAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
@@ -87,6 +90,9 @@ let modal: ReturnType<typeof updateModal> | null = null;
 let protecting = false;
 let recoveryUrl: string | null = null;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
+// Set while setup shows its sharing steps for the home on this Mac, and kept for one run.
+let sharingPurpose: HomeSharingPurpose | null = null;
+let sharingRun: Promise<HomeSharingResult> | null = null;
 
 const updateRun = desktopUpdateRun({
   address: serverAddress,
@@ -372,12 +378,39 @@ async function openRoute(route: string): Promise<void> {
 /** The last screen if the app holds a server. Otherwise ask where the server lives. */
 async function firstPage(updated: boolean): Promise<string> {
   const stored = serverAddress();
+  // A sharing that stopped after the home changed: loopback is no owner now, so finish it first.
+  const pending = pendingHomeSharing();
+  if (pending && pending.home === stored) {
+    sharingPurpose = pending.purpose;
+    return ADDRESS_PAGE_URL;
+  }
   if (stored) {
     // A switch that stopped part way still leaves the old server's session to delete.
     await keepLastSessionFor(stored).catch(() => undefined);
     return updated ? withUpdatedMark(lastScreenUrl()) : lastScreenUrl();
   }
   return ADDRESS_PAGE_URL;
+}
+
+/** The same home now answers at its Tailscale address. Its session stays, as it is the same home. */
+async function moveToSharedAddress(origin: string): Promise<void> {
+  moveLastSession(origin);
+  storeServerAddress(origin);
+  updateRun.stop();
+  shellUpdates?.serverChanged();
+}
+
+/** Share the home on this Mac through Tailscale, then open the screens at the new address. */
+async function shareHomeOnThisMac(purpose: HomeSharingPurpose, contents: WebContents): Promise<HomeSharingResult> {
+  const home = serverAddress();
+  if (!home || !isLoopbackAddress(home)) return { kind: 'problem', problem: 'Regular Staff does not run on this Mac.' };
+  const result = await shareHome(macSharingSteps(home, purpose, moveToSharedAddress));
+  if (result.kind === 'shared') {
+    sharingPurpose = null;
+    holdNotificationStream(openRoute);
+    if (!contents.isDestroyed()) await openScreensWindow(lastScreenUrl(), true);
+  }
+  return result;
 }
 
 /** Use a typed address. A different server's session is deleted before the address is stored. */
@@ -547,6 +580,7 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('returnToServer'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can return to the server.');
+    sharingPurpose = null;
     if (serverAddress()) void event.sender.loadURL(lastScreenUrl());
   });
   ipcMain.handle(bridgeChannel('tailscaleIsOn'), (event) => {
@@ -560,6 +594,29 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('openTailscaleApp'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can open Tailscale.');
     await shell.openPath(TAILSCALE_APP);
+  });
+  // The workspace may only send the person to setup's sharing steps, after a click. Setup runs
+  // them, so no workspace page, and no artifact in it, reads Tailscale or changes the server.
+  ipcMain.handle(bridgeChannel('openHomeSharing'), (event, purpose: unknown) => {
+    if (!fromAppOrAddressPage(event) || new URL(event.senderFrame!.url).host !== SCREENS_HOST)
+      throw new Error('Only the app can open sharing.');
+    if (purpose !== 'iphone' && purpose !== 'computer') throw new Error('Unknown sharing purpose.');
+    if (!userJustActed(lastUserAction.get(event.sender) ?? 0, Date.now())) return false;
+    if (modal || updateRun.current() || !isLoopbackAddress(serverAddress())) return false;
+    sharingPurpose = purpose;
+    void event.sender.loadURL(ADDRESS_PAGE_URL);
+    return true;
+  });
+  ipcMain.handle(bridgeChannel('homeSharingStart'), (event) => {
+    if (!fromAddressPage(event)) throw new Error('Only setup can read the sharing purpose.');
+    return sharingPurpose ? { purpose: sharingPurpose, resuming: pendingHomeSharing() !== null } : null;
+  });
+  ipcMain.handle(bridgeChannel('shareThisHome'), (event) => {
+    if (!fromAddressPage(event)) throw new Error('Only setup can share the home.');
+    if (!sharingPurpose) throw new Error('Open sharing from Add iPhone or Add a machine.');
+    if (updateRun.current()) throw new Error('Finish the update before sharing.');
+    sharingRun ??= shareHomeOnThisMac(sharingPurpose, event.sender).finally(() => { sharingRun = null; });
+    return sharingRun;
   });
   ipcMain.handle(bridgeChannel('storedServerAddress'), (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the server address.');
@@ -590,13 +647,20 @@ function answerBridgeCalls(): void {
     }
     return result;
   });
+  // Only a connect link, so an artifact cannot put other text in the share menu.
+  ipcMain.handle(bridgeChannel('shareLink'), (event, link: unknown) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can share a link.');
+    if (typeof link !== 'string' || !link.startsWith(`${IPHONE_CONNECT_PAGE}#`)) throw new Error('Only an iPhone connect link can be shared.');
+    const window = BrowserWindow.fromWebContents(event.sender);
+    new ShareMenu({ urls: [link] }).popup(window ? { window } : {});
+  });
 }
 
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change server address…',
     enabled: !modal && !updateRun.current(),
-    click: () => openWindow(ADDRESS_PAGE_URL),
+    click: () => { sharingPurpose = null; openWindow(ADDRESS_PAGE_URL); },
   };
   const checkForUpdates: MenuItemConstructorOptions = {
     label: 'Check for Updates…',

@@ -23,10 +23,10 @@
   /**
    * The "Get Tailscale" step. Show it only after `tailscaleStepNeeded()` says so. It asks again
    * every two seconds and calls `onready` by itself, a moment after Tailscale is on.
-   * `purpose` is "server" when this Mac reaches a server, and "join" when it joins a Regular
-   * Staff that the person already uses.
+   * `purpose` is "server" when this Mac reaches a server, "join" when it joins a Regular
+   * Staff that the person already uses, and "share" when other devices will reach this Mac.
    */
-  let { purpose, onready }: { purpose: "server" | "join"; onready: () => void } = $props();
+  let { purpose, onready }: { purpose: "server" | "join" | "share"; onready: () => void } = $props();
 
   const CHECK_EVERY_MS = 2000;
   const SHOW_ON_MS = 1200;
@@ -60,7 +60,9 @@
 <p class="lead">
   {purpose === "join"
     ? "This Mac finds your Regular Staff through Tailscale, a free app that links your own devices privately. Sign in with the same account as your other devices."
-    : "This Mac reaches your server through Tailscale, a free app that links your own devices privately."}
+    : purpose === "share"
+      ? "Your other devices reach this Mac through Tailscale, a free app that links your own devices privately. They all need it, so start on this Mac."
+      : "This Mac reaches your server through Tailscale, a free app that links your own devices privately."}
   It will ask to add a VPN: that is how Tailscale links your devices. Click Allow.
 </p>
 {#if !on}

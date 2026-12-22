@@ -108,13 +108,15 @@ panels project create --name "My project" --repository-url https://github.com/OW
 
 The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
 
-Make the first project before step 4. After step 4, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
+Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
 For a private Project repository, configure Git access for each machine account that runs its Tickets. Check that account's access with `git ls-remote` before starting a Ticket. Configure push access only on machines that need it for approved work.
 
 ### 4. Reach the home from a different device
 
 The home listens on loopback. Tailscale Serve supplies HTTPS and the caller's login from your other devices.
+
+On a Mac, the Regular Staff app can do this step for you. In Settings, choose Add iPhone or Add a machine, then Continue, then Turn on sharing. The app takes the login and address from Tailscale. The home restarts once. Turn on MagicDNS and HTTPS certificates for your tailnet first, or the app asks you to. The steps below do the same by hand, and they are the way for a Linux home.
 
 Configure owner access before you start Serve. Until the settings take effect, the server treats loopback callers as the owner.
 
@@ -130,15 +132,15 @@ Configure owner access before you start Serve. Until the settings take effect, t
 
    Set the allowed login to the exact Tailscale login for the owner.
 4. Restart the home. On Linux, run `systemctl --user restart com.panels.home.service` with your home service name. On Mac, use the stop and start steps below.
-5. Check that the owner-only endpoint below returns HTTP 403 on loopback. The empty request cannot create a machine.
+5. Check that the owner-only endpoint below refuses loopback with `agent_forbidden`. The empty request cannot create a machine. The owner gets a `validation` error for it instead.
 
    ```sh
-   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
+   curl --silent --show-error \
      --header 'Content-Type: application/json' --data '{}' \
      http://127.0.0.1:8767/api/machines/join-command
    ```
 
-   Use your home port if it differs. If the result differs from 403, keep the route closed and check the settings.
+   Use your home port if it differs. If the answer does not contain `agent_forbidden`, keep the route closed and check the settings.
 6. Run `tailscale serve --bg http://127.0.0.1:8767` with your home port. Check the origin with `tailscale serve status`.
 
 Open the HTTPS address on a different device signed in to the allowed login. See [authority](../../docs/authority.md) for what the login decides.

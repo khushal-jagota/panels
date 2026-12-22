@@ -14,6 +14,12 @@ import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { routes } from './routes.ts';
 import { authenticate_executor } from './executor_credentials.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { request_control } from '../lifecycle/control.ts';
+
+vi.mock('../lifecycle/control.ts', () => ({ request_control: vi.fn(async () => ({})) }));
 
 test('join command refuses invalid admission before issuance and registers after the grant commits', async () => {
   const database = fixture();
@@ -181,6 +187,81 @@ test('machine list counts only live Tickets: a done or backlogged Ticket adds to
     expect(mac.available).toBe(false);
     expect(mac.waiting_tickets).toBe(1);
   } finally {
+    await app.close();
+  }
+});
+
+/* A wrong write here stops the home from starting again under its supervisor, or trusts the
+   wrong login. The config file and the supervisor's socket are fictional; nothing restarts. */
+test('the home writes its Tailscale settings, keeps its other settings, and restarts after it answers', async () => {
+  const database = fixture();
+  const folder = mkdtempSync(join(tmpdir(), 'home-address-'));
+  const config_path = join(folder, 'config.yaml');
+  writeFileSync(config_path, JSON.stringify({ port: 8790, update_repository: 'example/home' }));
+  const config = loadConfig(undefined, {
+    PLAN_TEST_MODE: '1',
+    PLAN_DB_PATH: fixture_path(database),
+  });
+  vi.stubEnv('PLAN_CONFIG_PATH', config_path);
+  vi.stubEnv('PLAN_SERVER_CONTROL_SOCKET', join(folder, 'control.sock'));
+  const restart = vi.mocked(request_control);
+  restart.mockClear();
+  const app = Fastify();
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
+    else reply.send(error);
+  });
+  await app.register(routes, {
+    database,
+    config,
+    clock: buildClock(config),
+    identity: () => ({ principal: OWNER, conversationId: null }),
+  });
+  const send = (payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: '/machines/home-address', payload });
+  const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+  try {
+    for (const payload of [
+      {},
+      { ...settings, extra: 1 },
+      { ...settings, login: 'mira @example.com' },
+      { ...settings, origin: 'http://mira-air.tail3f9c2.ts.net' },
+      { ...settings, origin: 'https://mira-air.tail3f9c2.ts.net/path' },
+      { ...settings, origin: 'https://panels.example.com' },
+    ])
+      expect((await send(payload)).statusCode, JSON.stringify(payload)).toBe(400);
+    expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
+      port: 8790,
+      update_repository: 'example/home',
+    });
+    expect(restart).not.toHaveBeenCalled();
+
+    const reply = await send(settings);
+    expect(reply.statusCode).toBe(200);
+    expect(reply.json()).toEqual({ restarting: true });
+    expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
+      port: 8790,
+      update_repository: 'example/home',
+      trusted_ingress_provider: 'tailscale',
+      trusted_ingress_allowed_login: settings.login,
+      trusted_ingress_canonical_origin: settings.origin,
+    });
+    // The new file loads, so the home starts again with it.
+    expect(loadConfig(config_path, {}).trusted_ingress_allowed_login).toBe(settings.login);
+    expect(restart).toHaveBeenCalledExactlyOnceWith(join(folder, 'control.sock'), {
+      version: 1,
+      operation: 'restart',
+    });
+
+    // A home that already trusts a login keeps it.
+    config.trusted_ingress_provider = 'tailscale';
+    expect((await send({ ...settings, login: 'other@example.com' })).statusCode).toBe(400);
+    expect(JSON.parse(readFileSync(config_path, 'utf8')).trusted_ingress_allowed_login).toBe(
+      settings.login,
+    );
+    expect(restart).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllEnvs();
     await app.close();
   }
 });

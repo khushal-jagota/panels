@@ -97,12 +97,13 @@ import UIKit
             previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
             // End editing before another window becomes key. Draft owners keep the text.
             anchorWindow?.endEditing(true)
-            hiddenWindows = scene.windows.map { ($0, $0.accessibilityElementsHidden) }
+            // A connect question above the cover stays reachable with VoiceOver.
+            hiddenWindows = scene.windows.filter { $0.windowLevel < ConnectionWindowLevel.cover }.map { ($0, $0.accessibilityElementsHidden) }
             for (window, _) in hiddenWindows { window.accessibilityElementsHidden = true }
             let hosting = UIHostingController(rootView: root)
             hosting.view.accessibilityViewIsModal = true
             let window = UIWindow(windowScene: scene)
-            window.windowLevel = .alert + 1
+            window.windowLevel = ConnectionWindowLevel.cover
             window.rootViewController = hosting
             window.accessibilityViewIsModal = true
             self.hosting = hosting

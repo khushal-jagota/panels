@@ -29,6 +29,26 @@ export type TailscaleHomeSearch =
   | { kind: 'searched'; account: string; homes: TailscaleHome[] };
 
 /**
+ * How sharing this Mac's home over Tailscale ended. `https-off`: the Tailscale account has no
+ * HTTPS certificates or MagicDNS yet, which `settings` turns on. A problem with `changed` came
+ * after the home took its new settings: the app can no longer go back to it at its loopback
+ * address, and a new run continues where this one stopped.
+ */
+export type HomeSharingResult =
+  | { kind: 'shared'; address: string }
+  | { kind: 'https-off'; settings: string }
+  | { kind: 'problem'; problem: string; changed?: true };
+
+/** What the person was adding when the workspace sent them to share the home. */
+export type HomeSharingPurpose = 'iphone' | 'computer';
+
+/**
+ * Why setup opened for sharing. `resuming`: an earlier run already changed the home, so setup
+ * continues it at once. Otherwise setup waits for the person to start it on the setup page.
+ */
+export type HomeSharingStart = { purpose: HomeSharingPurpose; resuming: boolean };
+
+/**
  * Setting up Regular Staff on this Mac, as the native side reports it.
  * `found` means a server already answers on this Mac, at `address`: connect to it instead.
  * `done` means the new home answers at `address`, and the app has opened it.
@@ -98,8 +118,23 @@ export interface PanelsBridge {
   findTailscaleHomes?(): Promise<TailscaleHomeSearch>;
   /** Setup only: open the Tailscale app, so that the person can switch accounts. Bridge version 5. */
   openTailscaleApp?(): Promise<void>;
+  /**
+   * App only, after a click: open setup's sharing steps for a home on this Mac, and say whether
+   * it did. Never for a server elsewhere. Missing in apps before bridge version 7, where the
+   * workspace keeps its "no Tailscale address" message.
+   */
+  openHomeSharing?(purpose: HomeSharingPurpose): Promise<boolean>;
+  /** Setup only: why setup's sharing steps opened, or null when setup opened for another reason. */
+  homeSharingStart?(): Promise<HomeSharingStart | null>;
+  /**
+   * Setup only: share the home on this Mac through Tailscale Serve, then use its Tailscale
+   * address. A run that stopped part way continues. Bridge version 7.
+   */
+  shareThisHome?(): Promise<HomeSharingResult>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
+  /** Open the Mac share menu (AirDrop, Messages) for an iPhone connect link. Shells before this call lack it, so the page checks for it. */
+  shareLink(link: string): Promise<void>;
   /**
    * Setup only: download the newest trusted home release and install it on this Mac, with no
    * terminal. A second call while setup runs joins that run. When it is done, the app stores the
@@ -112,6 +147,9 @@ export interface PanelsBridge {
   /** Subscribe to each change of the setup state, and return a function that removes the listener. */
   onThisMacSetup?(listener: (view: ThisMacSetupView) => void): () => void;
 }
+
+/** The page that every iPhone connect link opens. The same address as in web/src/lib/iphone/connectLink.ts. */
+export const IPHONE_CONNECT_PAGE = 'https://regularstaff.com/connect';
 
 /** The native window's state, which the main process sends to the page as it changes. */
 export interface DesktopWindowState {
