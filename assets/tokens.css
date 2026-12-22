@@ -858,9 +858,6 @@
   --page-card-lift: none;
   --page-card-radius: 12px;
   --page-card-pad: 20px;
-  /* A page list row: the rail's row at body size. Its fill reaches this far past the
-   * column on both sides, so the words stay on the column's edge. */
-  --page-row-outset: 8px;
   /* A checklist's progress is staging's ring: 40px, a 3px stroke in staging's strong tone
    * (#f2f2f2) on staging's 10% track. Its checks are 14px circles. */
   --page-ring-size: 40px;
