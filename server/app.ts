@@ -31,7 +31,7 @@ import { PlannerError } from './core/contracts.ts';
 import type { Area } from './core/authority/register.ts';
 import type { ConversationSystem } from './conversation/contracts.ts';
 import type { ChatPreviews } from './files/chat_previews.ts';
-import type { SignalNavigationAuthority } from './conversation/publication/authority.ts';
+import type { NavigationAuthority } from './navigation/contracts.ts';
 export interface Changes {
   subscribe(callback: () => void): () => void;
   emit(): void;
@@ -56,7 +56,7 @@ export interface AppServices {
   conversationSystem?: ConversationSystem;
   uploads?: VideoUploadService;
   chatPreviews?: ChatPreviews;
-  signalAuthority?: SignalNavigationAuthority;
+  signalAuthority?: NavigationAuthority;
   database: Database;
   clock?: Clock;
   changes?: Changes;

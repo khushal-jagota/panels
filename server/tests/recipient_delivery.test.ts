@@ -17,11 +17,7 @@ import { delivery_fate_json } from '../conversation/http.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
-import {
-  ConversationStartRequest,
-  PromptDeliveryQueued,
-  PromptQueueReason,
-} from '../conversation/contracts.ts';
+import { ConversationStartRequest, PromptDeliveryQueued } from '../conversation/contracts.ts';
 import { MessageFile, text_message_content } from '../conversation/message_content.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {

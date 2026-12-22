@@ -108,11 +108,6 @@ export interface StoredConversationEvent {
   readonly payload: ConversationEventPayload;
   readonly created_at: number;
 }
-export interface ConversationAttentionFacts {
-  readonly unread_message_to_owner: boolean;
-  readonly last_turn_failed: boolean;
-  readonly has_live_background_task: boolean;
-}
 export interface OpenRunTurn {
   readonly turn_number: number;
   readonly executor_process_current: boolean;
@@ -358,8 +353,6 @@ export interface ConversationRecordStore {
   permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null;
   conversations_with_waiting_permission_asks(): readonly string[];
   dangerous_mode_released(conversation_id: string, ask_id: string): boolean;
-  latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
-  owner_read_through_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
   has_delivered_prompt(conversation_id: string): boolean;
   reserve_turn_number_in_transaction(tx: TransactionSql, conversation_id: string): number;
   reserve_turn(conversation_id: string, requests?: readonly StartRequest[]): number;
@@ -435,9 +428,6 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_ids: readonly (string | null)[],
   ): boolean;
-  attention_facts(
-    conversation_ids: readonly string[],
-  ): ReadonlyMap<string, ConversationAttentionFacts>;
   record_background_task_started_in_transaction(
     tx: TransactionSql,
     conversation_id: string,

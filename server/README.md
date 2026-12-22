@@ -85,7 +85,7 @@ The ten browser checks in `tests/e2e/*.spec.ts` run against this server. `typesc
 
 Registered areas supply their domain routes and projections. The conversation test host supplies a scripted backend through the real core. The installer runs schema steps; startup never does. Embedded `startServer` has unavailable catalog/sign-in providers by default, while an explicit normal-mode embedding still permits generic machine probes. It is not a claim that all machine I/O is disabled.
 
-`worker_supervision` supplies durable custody records, bounded cleanup, and the pre-execution bootstrap. Codex, Claude, and Antigravity share the invocation's runtime and process owners. Explicit Worker starts use P4's scratch helper and report supervision before spawn, then exact identity before startup succeeds. Cleanup retains scratch until retirement is proven. Linux uses pidfds and delegated cgroup identities. New macOS Workers use individual launchd jobs with durable domain and label identities. Historical Mac PID records retain exact birth checks. Journals preserve device and inode integers exactly. Durable conversation custody remains a later binding. [Conversations](../docs/conversations.md#worker-processes) describes the complete Worker behavior.
+`worker_supervision` supplies durable custody records, bounded cleanup, and the pre-execution bootstrap. Codex, Claude, and Antigravity share the invocation's runtime and process owners. Explicit Worker starts use P4's scratch helper and report supervision before spawn, then exact identity before startup succeeds. Cleanup retains scratch until retirement is proven. Linux uses pidfds and delegated cgroup identities. New macOS Workers use individual launchd jobs with durable domain and label identities. Historical Mac PID records retain exact birth checks. Journals preserve device and inode integers exactly. [Conversations](../docs/conversations.md#worker-processes) describes the complete Worker behavior.
 
 ## Known follow-ups
 
@@ -98,9 +98,7 @@ The write door prepares each statement on every call. Measure this cost before a
 
 Each area adds one registration to the `testAreas` list in `test_host.ts`. Test routes do not enter the normal `areas` list.
 
-With `PLAN_COMPARE_CONVERSATION_SYSTEM=in_memory`, the host creates one `InMemoryConversationSystem` for its test routes and all ordinary areas. Areas receive it as `services.conversationSystem`. The test endpoints start a conversation, send a message, read fake state, and complete a turn beneath `/api/test/in-memory-conversations`.
-
-Without this switch, the host composes `SqliteProcessConversationSystem` with the record runtime's single store and tail. `createConversationCore(context)` receives that runtime and the shared clock after record initialization. Runtime facts attach to that same record runtime. Shutdown begins HTTP closure and core cancellation together. Actual request and core work must settle before the record and database close.
+The host composes `SqliteProcessConversationSystem` with the record runtime's single store and tail. `createConversationCore(context)` receives that runtime and the shared clock after record initialization. Runtime facts attach to that same record runtime. Shutdown begins HTTP closure and core cancellation together. Actual request and core work must settle before the record and database close.
 
 The test host uses `conversation/testing/scripted_process.ts` behind the TypeScript backend adapters. Existing signal controls retain their meanings. Configuration and inspection controls expose process behavior and actual backend observations; backend news enters through the real core rather than direct event-row inserts.
 
@@ -108,7 +106,7 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 
 ## Conversation HTTP surface
 
-`conversation/routes.ts` supplies seventeen route seams under `/api/conversation` when a real core is composed:
+`conversation/routes.ts` supplies sixteen route seams under `/api/conversation` when a real core is composed:
 
 | Method | Path |
 |---|---|
@@ -123,7 +121,6 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 | GET, HEAD | `/conversations/:conversation_id/files/:stored_file_id` |
 | POST | `/voice-transcriptions` |
 | POST | `/conversations/:conversation_id/interrupt` |
-| POST | `/conversations/:conversation_id/kill` |
 | DELETE | `/conversations/:conversation_id/held-prompts/:held_prompt_id` |
 | POST | `/conversations/:conversation_id/held-prompts/:held_prompt_id/promote` |
 | POST | `/conversations/:conversation_id/permission-answers` |
@@ -137,7 +134,7 @@ The owner and Chief can mark messages read. Answers and cancellation history fol
 
 `ConversationHttpWriteScope` owns owner-read writes through SQLite BUSY contention without adopting core runtime state. Shutdown seals this scope before new writes can enter. Its actual drain and core cancellation begin before the shared wait. Both must settle before record cleanup. Other semantic errors propagate once. It does not change the record contract or retry provider actions.
 
-Voice transcription currently provides request-shape validation and the exact unconfigured 503 answer. No configured transcription provider is connected; audio/media/base64 processing and provider policy remain with the uploads/service unit. Valid video upload and credential-wire gates also remain with their owners. Backend catalog/admin/sign-in services are outside the seventeen seams above. A stored composer catalog read is separate from backend discovery.
+Voice transcription currently provides request-shape validation and the exact unconfigured 503 answer. No configured transcription provider is connected; audio/media/base64 processing and provider policy remain with the uploads/service unit. Valid video upload and credential-wire gates also remain with their owners. Backend catalog/admin/sign-in services are outside the sixteen seams above. A stored composer catalog read is separate from backend discovery.
 
 The scripted test host can open and continue conversations through these routes.
 
@@ -156,7 +153,7 @@ Workers no longer add a `BASH_ENV` override. The shared bootstrap sets the Worke
 ## In-memory conversation instrument
 
 `conversation/contracts.ts` is the 15-member in-process conversation boundary.
-`conversation/in_memory_conversation_system.ts` is an in-process fake without database rows or agent output.
+`conversation/in_memory_conversation_system.ts` is a small fake for tests that only need messages to start, queue and end.
 Backend adapters implement `conversation/backends/contracts.ts`, with 19 event classes and 11 exception classes.
 Message content remains an ordered array of typed pieces. Runtime callers use `text_message_content` or the piece classes.
 

@@ -56,7 +56,6 @@ import type {
   ConversationRecordStore,
   AcceptedRecordEvent,
   RecordCommitParticipant,
-  ConversationAttentionFacts,
   WorkerStepMemoryNote,
   PromptAdmission,
   DeliveryEvidence,
@@ -439,42 +438,6 @@ export class ConversationStorePrimitives {
             "AND json_extract(payload,'$.ask_id')=? LIMIT 1",
           [conversation_id, ask_id],
         ) !== undefined,
-    );
-  }
-  latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number> {
-    const ids = [...new Set(conversation_ids)];
-    if (!ids.length) {
-      return new Map();
-    }
-    return this.database.read(
-      (sql) =>
-        new Map(
-          sql
-            .all<{ conversation_id: string; latest: number }>(
-              'SELECT conversation_id,MAX(sequence) AS latest FROM conversation_events ' +
-                `WHERE kind='turn_ended' AND conversation_id IN (${ids.map(() => '?').join(',')}) GROUP BY conversation_id ORDER BY conversation_id`,
-              ids,
-            )
-            .map((row) => [row.conversation_id, row.latest]),
-        ),
-    );
-  }
-  owner_read_through_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number> {
-    const ids = [...new Set(conversation_ids)];
-    if (!ids.length) {
-      return new Map();
-    }
-    return this.database.read(
-      (sql) =>
-        new Map(
-          sql
-            .all<{ conversation_id: string; owner_read_through_sequence: number }>(
-              'SELECT conversation_id,owner_read_through_sequence FROM conversations ' +
-                `WHERE conversation_id IN (${ids.map(() => '?').join(',')}) ORDER BY conversation_id`,
-              ids,
-            )
-            .map((row) => [row.conversation_id, row.owner_read_through_sequence]),
-        ),
     );
   }
   has_delivered_prompt(conversation_id: string): boolean {
@@ -1333,49 +1296,6 @@ export class ConversationStore
             .map(({ conversation_id }) => [
               conversation_id,
               this.native_timer_turn_refusal(sql, conversation_id),
-            ]),
-        ),
-    );
-  }
-
-  attention_facts(
-    conversation_ids: readonly string[],
-  ): ReadonlyMap<string, ConversationAttentionFacts> {
-    const ids = [...new Set(conversation_ids)];
-    if (ids.length === 0) {
-      return new Map();
-    }
-    return this.database.read(
-      (sql) =>
-        new Map(
-          sql
-            .all<{
-              conversation_id: string;
-              owner_read_through_sequence: number;
-              latest_owner_message: number | null;
-              has_live_background_task: number;
-              last_turn_ending: string | null;
-            }>(
-              'SELECT c.conversation_id,c.owner_read_through_sequence,e.latest_owner_message,' +
-                'EXISTS(SELECT 1 FROM conversation_background_tasks b WHERE b.conversation_id=c.conversation_id) AS has_live_background_task,' +
-                "(SELECT CASE WHEN te.kind='turn_ended' THEN json_extract(te.payload,'$.ending') ELSE NULL END " +
-                "FROM conversation_events te WHERE te.conversation_id=c.conversation_id AND te.kind IN ('prompt','turn_ended') " +
-                'AND te.sequence>COALESCE((SELECT a.through_sequence FROM conversation_error_acknowledgements a ' +
-                'WHERE a.conversation_id=c.conversation_id),0) ORDER BY te.sequence DESC LIMIT 1) AS last_turn_ending ' +
-                'FROM conversations c LEFT JOIN (SELECT conversation_id,MAX(sequence) AS latest_owner_message ' +
-                "FROM conversation_events WHERE kind='message_to_owner' GROUP BY conversation_id) e ON e.conversation_id=c.conversation_id " +
-                `WHERE c.conversation_id IN (${ids.map(() => '?').join(',')}) ORDER BY c.conversation_id`,
-              ids,
-            )
-            .map((row) => [
-              row.conversation_id,
-              {
-                unread_message_to_owner:
-                  row.latest_owner_message !== null &&
-                  row.latest_owner_message > row.owner_read_through_sequence,
-                last_turn_failed: row.last_turn_ending === 'failed',
-                has_live_background_task: Boolean(row.has_live_background_task),
-              },
             ]),
         ),
     );

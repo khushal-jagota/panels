@@ -635,17 +635,6 @@ export function createConversationRoutes(
         return reply.code(204).send();
       },
     );
-    app.post<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id/kill',
-      async (request, reply) => {
-        mutable_conversation(runtime, request.params.conversation_id);
-        await runtime.core.kill(request.params.conversation_id, {
-          reason: 'explicit_kill',
-          principal: services.identity(request).principal,
-        });
-        return reply.code(204).send();
-      },
-    );
     app.delete<{
       Params: { conversation_id: string; held_prompt_id: string };
       Querystring: { for?: string; operation_id?: string };

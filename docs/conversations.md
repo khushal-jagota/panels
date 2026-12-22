@@ -238,7 +238,7 @@ After a restart, a driver can check the saved conversation on the machine that r
 
 Regular Staff waits for the check before it sends a prompt, even for queued messages and automatic recovery. If the check passes, Regular Staff sends automatically. If it fails, the conversation shows an error. Regular Staff leaves the prompt unsent and keeps queued messages in order. It does not ask for confirmation or start a blank replacement.
 
-An executor agent can keep its process, turn, open asks and capability across a home restart. An idle child is stopped, and the next send resumes the stored session, or is refused if the backend cannot restore it. A local child whose process or wire ended during a turn says so at the turn's end; the core holds new messages, stops that child, and the next message starts a fresh one. A Codex child that died while idle is replaced by the next send. A refusal or failed turn caused by a backend keeps the backend's own error text, with secrets removed, in the notebook and in one log line.
+An executor agent can keep its process, turn, open asks and capability across a home restart. An idle child is stopped, and the next send resumes the stored session, or is refused if the backend cannot restore it. If an agent's process or connection ended, its driver refuses the next prompt. The core then retires that agent and starts a fresh one. Messages that waited behind a running turn are read back after a home restart and go out in order. They stay held after a Stop, after an uncertain delivery, or if an earlier prompt was delivered but its session was never saved. A refusal or failed turn caused by a backend keeps the backend's own error text, with secrets removed, in the notebook and in one log line.
 
 A Claude start on a machine that times out during initialization can recover before the waiting message is delivered. The [executor](executor.md#commands-and-output) keeps the message in order and only replaces a child after proving cleanup. This does not retry a message that may have reached an agent.
 
@@ -274,7 +274,7 @@ After a deploy or ordinary crash interrupts a session, an eligible Chief or Mana
 
 Startup uses retained conversation and workspace records to recognize deleted Tickets and close their open interruptions. Their conversation history and delivery outcomes remain available. A repeat of the same recovery send reuses its queue position or recorded outcome.
 
-Unresolved cleanup blocks replacement and keeps the workspace occupied. Restart checks remote cleanup again and reopens message admission if it fails. Local and remote retirement are separate proofs. An unknown delivery remains unknown. The next ordinary send can resume eligible held messages.
+Unresolved cleanup blocks replacement and keeps the workspace occupied. Restart checks remote cleanup again and reopens message admission if it fails. An unknown delivery remains unknown. The next ordinary send can resume eligible held messages.
 
 Machine code saves exact supervision before native launch and keeps physical process evidence on that machine. A start without its required evidence is refused. For prior releases that launched directly, the server retains only the retirement path: it checks or ends the recorded old process and keeps replacement blocked until retirement is proven. It never starts a replacement itself.
 
