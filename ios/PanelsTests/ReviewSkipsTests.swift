@@ -195,6 +195,30 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertNil(try saved(second))
     }
 
+    @MainActor func testReturningToServerKeepsSkipMadeDuringEarlierSend() async throws {
+        let address = URL(string: "https://review-\(UUID().uuidString.lowercased()).invalid")!
+        let app = AppStore(baseURL: address)
+        let server = LocalStore.server(address)
+        let name = ReviewSkipStore.Name.scope("home")
+        defer { try? LocalStore.shared.remove(server: server, kind: name.kind, id: name.id) }
+        let destination = Saved()
+        let first = ReviewSkipStore.local(name, server: server, send: { try await destination.accept($0) })
+        app.reviewSkipStores[server] = first
+        first.enqueue(proposal, at: 1, whole: true)
+        let later = message("other", owner: "b", latest: 7)
+        destination.whileOut = {
+            app.baseURL = URL(string: "https://other.invalid")!
+            XCTAssertFalse(ReviewSkipStore.shared(app, name).pendingList.isSkipped(self.proposal))
+            app.baseURL = address
+            ReviewSkipStore.shared(app, name).enqueue(later, at: 2, whole: true)
+            destination.offline = true
+        }
+        _ = await first.sendPending()
+        let reopened = ReviewSkipStore.local(name, server: server, send: { _ in })
+        XCTAssertFalse(reopened.pendingList.isSkipped(proposal))
+        XCTAssertTrue(reopened.pendingList.isSkipped(later))
+    }
+
     // MARK: Session integration with server-owned queue
 
     @MainActor private final class Saved {
