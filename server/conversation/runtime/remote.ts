@@ -995,7 +995,8 @@ export async function kill_initial_delivery(
         (fact) =>
           fact.kind === K.attempt && fact.identity === `prompt:${reservation.token.turn_number}`,
       );
-    if (previous?.status === S.suppressed) suppressed = true;
+    // An adopted child lacks the old command history. Shutdown already blocks a new write.
+    if (!reservation.prompt_write_attempted || previous?.status === S.suppressed) suppressed = true;
     state.child_is_quarantined = child !== null;
     state.delivery_uncertain = !suppressed;
     set_phase(state, 'ending');
