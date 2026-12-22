@@ -1,4 +1,11 @@
-/** A release is immutable. Each upgrade gets its own npm prefix in the machine account. */
+/**
+ * Copies of agents in the machine account: a first install, and an upgrade of a tool whose own
+ * files must stay as they are. Each copy gets its own folder, and a link names the current one.
+ */
+import { validate_cli_version } from '../backends/cli_compatibility.ts';
+import type { AccountInstall, ScriptAccountInstall } from '../../drivers/core/account_install.ts';
+import type { BuiltInDriverFacts } from '../../drivers/built_in_manifests.ts';
+import { AccountInstallStopped, download_file, install_archive } from './checked_download.ts';
 import { prune_releases } from './releases.ts';
 import { join, basename } from 'node:path';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile, readFile } from 'node:fs/promises';
@@ -16,50 +23,120 @@ export function original_installation(path: string, real: string) {
   // A sealed release moves with each Panels upgrade. Other installations are path-specific.
   return path.includes('/agent_backends/node_modules/') ? 'bundled' : JSON.stringify([path, real]);
 }
+/** The origin of a copy that replaces nothing: the machine had no such agent. */
+export const FIRST_INSTALL = 'first install';
 export function managed_root(local: string, name: string) {
   return join(local, 'share/panels/backends', name);
 }
-export function managed_advisory(pkg: string): BackendUpdateAdvisory {
+export function managed_advisory(source: AccountInstall): BackendUpdateAdvisory {
   return {
-    [local_action]: { pkg },
-    install_method: 'npm_global',
-    update_command: ['npm', 'install', '--global', '--prefix', '<new release>', pkg + '@latest'],
+    [local_action]: { source },
+    install_method: source.kind === 'npm' ? 'npm_global' : 'native',
+    update_command:
+      source.kind === 'npm'
+        ? ['npm', 'install', '--global', '--prefix', '<new release>', source.package + '@latest']
+        : ['Install the current version from', new URL(source_address(source)).host],
     latest_version: null,
     update_available: false,
     detail: 'Update a separate copy in this machine’s account.',
   };
 }
 
+function source_address(source: Exclude<AccountInstall, { kind: 'npm' }>): string {
+  return source.kind === 'archive' ? source.archive.replace(/\{.*/, '') : source.address;
+}
+/** Runs the vendor's script from a whole file, with the new folder as its home. */
+async function run_script(
+  environment: BackendProbeEnvironment,
+  source: ScriptAccountInstall,
+  prefix: string,
+  options: ProbeCommandOptions,
+): Promise<CommandOutcome> {
+  const script = join(prefix, 'installer.sh');
+  await download_file(source.address, script, 'sha256', options.signal);
+  // The script's own curl keeps to HTTPS too.
+  await writeFile(join(prefix, '.curlrc'), 'proto = "=https"\nproto-redir = "=https"\n');
+  return environment.run(['/bin/bash', script, ...(source.arguments ?? [])], {
+    timeout_seconds: options.timeout_seconds,
+    signal: options.signal,
+    environment_overrides: {
+      ...source.environment,
+      HOME: prefix,
+      // No shell of the person's, so no script looks for its settings file.
+      SHELL: '/bin/sh',
+      PATH: [join(prefix, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
+    },
+  });
+}
+const done: CommandOutcome = { exit_code: 0, standard_output: '', standard_error: '' };
+/** Fills the new folder, and leaves the command at `bin/<name>`. */
+async function fill(
+  environment: BackendProbeEnvironment,
+  name: string,
+  source: AccountInstall,
+  prefix: string,
+  options: ProbeCommandOptions,
+): Promise<CommandOutcome> {
+  for (const command of source.needs ?? [])
+    if (environment.executable_path(command) === null)
+      throw new AccountInstallStopped(`Install ${command} on this machine, then try again.`);
+  if (source.kind === 'npm') {
+    const cache = join(prefix, '.npm-cache');
+    const npm = (await environment.npm_command?.(options.signal)) ?? [
+      environment.executable_path('npm') ?? 'npm',
+    ];
+    const result = await environment.run(
+      [
+        ...npm,
+        'install',
+        '--global',
+        '--prefix',
+        prefix,
+        '--cache',
+        cache,
+        source.runs_own_script ? `--allow-scripts=${source.package}` : '--ignore-scripts',
+        '--no-audit',
+        '--no-fund',
+        source.package + '@latest',
+      ],
+      options,
+    );
+    await rm(cache, { recursive: true, force: true });
+    return result;
+  }
+  let result = done;
+  if (source.kind === 'archive') await install_archive(source, prefix, options.signal);
+  else result = await run_script(environment, source, prefix, options);
+  if (result.exit_code !== 0) return result;
+  await mkdir(join(prefix, 'bin'), { recursive: true });
+  await symlink(join('..', source.program), join(prefix, 'bin', name));
+  return result;
+}
+
 export async function install_bundled(
   environment: BackendProbeEnvironment,
   name: string,
-  pkg: string,
-  previous: Pick<BackendSnapshot, 'executable_path' | 'version'>,
+  source: AccountInstall,
+  /** Null: the machine has no such agent. */
+  previous: Pick<BackendSnapshot, 'executable_path' | 'version'> | null,
   options: ProbeCommandOptions,
+  driver?: Pick<BuiltInDriverFacts, 'driver_kind' | 'manifest'>,
 ): Promise<CommandOutcome> {
   const root = managed_root(environment.user_local_npm_prefix(), name);
-  const path = previous.executable_path;
-  if (!path) throw new Error('The previous installation disappeared.');
-  const managed = path.startsWith(root + '/');
+  const path = previous?.executable_path ?? null;
+  if (previous !== null && !path) throw new Error('The previous installation disappeared.');
+  const managed = path !== null && path.startsWith(root + '/');
   const origin = managed
     ? await readFile(join(path, '../../source'), 'utf8')
-    : original_installation(path, environment.real_path(path));
+    : path === null
+      ? FIRST_INSTALL
+      : original_installation(path, environment.real_path(path));
   await mkdir(root, { recursive: true, mode: 0o700 });
   const prefix = await mkdtemp(join(root, 'release-'));
   const link = join(root, '.' + basename(prefix));
   let published = false;
   try {
-    const result = await environment.run(
-      [
-        environment.executable_path('npm') ?? 'npm',
-        'install',
-        '--global',
-        '--prefix',
-        prefix,
-        pkg + '@latest',
-      ],
-      options,
-    );
+    const result = await fill(environment, name, source, prefix, options);
     if (result.exit_code !== 0) return result;
     const verified = await environment.run([join(prefix, 'bin', name), '--version'], {
       ...options,
@@ -72,7 +149,28 @@ export async function install_bundled(
         standard_output: '',
         standard_error: 'The new installation did not report its version.',
       };
-    if (managed && previous.version === version) return result;
+    if (driver !== undefined) {
+      validate_cli_version(
+        driver.driver_kind,
+        join(prefix, 'bin', name),
+        verified.standard_output,
+        verified.exit_code,
+      );
+      const check = driver.manifest.program_check;
+      if (check !== undefined) {
+        const answer = await environment.run([join(prefix, 'bin', name), ...check.arguments], {
+          ...options,
+          timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
+        });
+        if (answer.exit_code !== 0 || !check.pattern.test(answer.standard_output))
+          return {
+            exit_code: -1,
+            standard_output: '',
+            standard_error: 'The new installation is another program with the same name.',
+          };
+      }
+    }
+    if (managed && previous?.version === version) return result;
     await writeFile(join(prefix, 'source'), origin);
     options.signal?.throwIfAborted();
     await symlink(basename(prefix), link);

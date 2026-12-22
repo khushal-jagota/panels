@@ -145,6 +145,7 @@ export function create_machine_catalog(options: {
       instance_id: driver.instance_id,
       executable_name: driver.manifest.executable.name,
       home: driver.manifest.home,
+      account_install: driver.manifest.account_install,
       source: with_sign_in(source, driver.manifest, engine),
       engine,
     };
@@ -169,10 +170,11 @@ export function create_machine_catalog(options: {
     environment,
     now: options.now,
     machine_catalog: true,
-    sources: sources.map(({ instance_id, executable_name, home, source }) => ({
+    sources: sources.map(({ instance_id, executable_name, home, account_install, source }) => ({
       instance_id,
       executable_name,
       home,
+      account_install,
       status: source.status,
     })),
   });

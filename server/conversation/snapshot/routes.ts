@@ -325,7 +325,7 @@ async function refresh_changed_provider(
   if (result.outcome === 'queued') return;
   const session = result.sign_in;
   const confirmed = object(session) && session.state === 'confirmed';
-  if (request.operation === 'sign_out' || confirmed || request.operation === 'update_backend') {
+  if (confirmed || ['sign_out', 'update_backend', 'install_backend'].includes(request.operation)) {
     await runtime.machine_catalog(machine_id)?.snapshot(request.backend_key as BackendInstanceId, {
       refresh: true,
       after_change: true,
@@ -581,6 +581,34 @@ export function createBackendRoutes(
           ),
         );
       return runtime.backend_snapshots.update_backend(key, { signal: signal_of(request) });
+    });
+    // Installing runs a vendor's code in the machine account. The request names one agent of the
+    // fixed list and one machine, and nothing else. An update reads the progress of the install.
+    app.post('/backends/:backend_key/install', async (request) => {
+      const caller = services.identity(request).principal;
+      if (caller.kind !== 'owner')
+        throw new PlannerError('agent_forbidden', 'Only the User can install an agent', {
+          principal_kind: caller.kind,
+        });
+      const key = backend(runtime, request.params);
+      const body = request.body ?? {};
+      const query = scalarQueries(object(request.query) ? request.query : {});
+      if (
+        !object(body) ||
+        Object.keys(body).length > 0 ||
+        Object.keys(query).some((name) => name !== 'machine_id')
+      )
+        throw new HttpError(422, 'An install names an agent and a machine only.');
+      if (runtime.driver_of(key)?.manifest.account_install === undefined)
+        throw new HttpError(404, `${key} cannot be installed from Regular Staff`);
+      return decode_machine_update(
+        await remote_action(
+          runtime,
+          selected_machine(runtime, request.query),
+          { backend_key: key, operation: 'install_backend' },
+          signal_of(request),
+        ),
+      );
     });
     for (const method of ['GET', 'DELETE'] as const) {
       app.route({

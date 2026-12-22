@@ -20,6 +20,7 @@ export const factory_droid_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_DROID_EXECUTABLE'],
     reserved_environment_prefixes: ['DROID_', 'FACTORY_'],
+    account_install: { kind: 'npm', package: 'droid' },
     status_recipe: {
       executable_name: 'droid',
       missing_binary_diagnosis:

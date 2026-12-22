@@ -8,11 +8,14 @@ import {
   existsSync,
   rmSync,
   readFileSync,
+  readdirSync,
   chmodSync,
   mkdirSync,
   mkdtempSync,
   writeFileSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { create } from 'tar';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -130,7 +133,7 @@ test('PATH wins over the folder scan and only a verified upgrade replaces a bund
     install_bundled(
       environment,
       'claude',
-      'test-tool',
+      { kind: 'npm', package: 'test-tool' },
       { executable_path: executable(), version: readFileSync(executable(), 'utf8') },
       { timeout_seconds: 1 },
     );
@@ -170,6 +173,122 @@ test('PATH wins over the folder scan and only a verified upgrade replaces a bund
     expect(readFileSync(executable(), 'utf8')).toBe('3.0.0');
     expect(readFileSync(original, 'utf8')).toBe('#!/bin/sh\n');
   } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a first install is the last choice, and only a right program counts as found', async () => {
+  const { home, install, find } = account();
+  const environment = new RecordingBackendProbeEnvironment();
+  environment.user_local_npm_prefix = () => join(home, '.local');
+  let fails = true;
+  environment.run = async (args) => {
+    if (args[0] !== 'npm') return { exit_code: 0, standard_output: '1.0.0', standard_error: '' };
+    const prefix = args[args.indexOf('--prefix') + 1]!;
+    mkdirSync(join(prefix, 'bin'), { recursive: true });
+    writeFileSync(join(prefix, 'bin', 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+    return { exit_code: fails ? 1 : 0, standard_output: '', standard_error: '' };
+  };
+  const first_install = () =>
+    install_bundled(environment, 'claude', { kind: 'npm', package: 'test-tool' }, null, {
+      timeout_seconds: 1,
+    });
+  const root = join(home, '.local/share/panels/backends/claude');
+  try {
+    // A failure before the switch leaves no copy and no folder.
+    expect((await first_install()).exit_code).toBe(1);
+    expect(find()).toBeNull();
+    expect(readdirSync(root)).toEqual([]);
+    fails = false;
+    expect((await first_install()).exit_code).toBe(0);
+    const copy = find()!;
+    expect(copy.startsWith(root + '/release-')).toBe(true);
+    // The person's own copy wins as soon as it is there, and ours stays for when it goes.
+    const own = install('.volta/bin');
+    expect(find()).toBe(own);
+    rmSync(own);
+    expect(find()).toBe(copy);
+    // A copy that replaced a release's tool outlives that tool. One that replaced the person's
+    // own tool does not come back after the person removed it.
+    const source = join(root, 'current/source');
+    writeFileSync(source, 'bundled');
+    expect(find()).toBe(copy);
+    writeFileSync(source, JSON.stringify([own, own]));
+    expect(find()).toBeNull();
+
+    const program = (folder: string, help: string) =>
+      writeFileSync(install(folder, 'fx'), `#!/bin/sh\necho '${help}'\n`);
+    const fx = () =>
+      backend_executable_path('fx', { HOME: home, PATH: `${join(home, 'bin')}:/usr/bin:/bin` });
+    program('bin', 'fx terminal JSON viewer');
+    expect(fx()).toBeNull();
+    program('.volta/bin', '  acp   Serve the agent over ACP');
+    expect(fx()).toBe(join(home, '.volta/bin/fx'));
+    expect(readFileSync(join(home, 'bin/fx'), 'utf8')).toContain('JSON viewer');
+    // The vendor's own place, which no PATH names.
+    const grok = install('.grok/bin', 'grok');
+    expect(backend_executable_path('grok', { HOME: home, PATH: '/nonexistent' })).toBe(grok);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('an archive installs only whole, over HTTPS and with the published checksum', async () => {
+  const { home, install } = account();
+  const environment = new RecordingBackendProbeEnvironment();
+  environment.user_local_npm_prefix = () => join(home, '.local');
+  environment.run = async () => ({
+    exit_code: 0,
+    standard_output: '0.1.0',
+    standard_error: '',
+  });
+  install('packed', 'tool');
+  const archive = join(home, 'tool.tar.gz');
+  await create({ gzip: true, file: archive, cwd: join(home, 'packed') }, ['tool']);
+  const bytes = readFileSync(archive);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  let list = '';
+  let answer = () => new Response(bytes);
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (url: URL) => {
+    asked.push(url.href);
+    if (url.pathname === '/latest') return new Response('v1.2\n');
+    return url.pathname.endsWith('.sha256') ? new Response(list) : answer();
+  });
+  const publish = () =>
+    install_bundled(
+      environment,
+      'tool',
+      {
+        kind: 'archive',
+        version: { address: 'https://vendor.test/latest', pattern: /^(v[\d.]+)/ },
+        platforms: { 'linux-x64': 'here', 'darwin-arm64': 'here' },
+        archive: 'https://vendor.test/{version}/tool-{platform}.tar.gz',
+        checksum: 'https://vendor.test/{version}/tool-{platform}.tar.gz.sha256',
+        program: 'tool',
+      },
+      null,
+      { timeout_seconds: 1 },
+    );
+  const root = join(home, '.local/share/panels/backends/tool');
+  try {
+    await expect(publish()).rejects.toThrow('no checksum');
+    expect(asked.some((url) => url.endsWith('.tar.gz'))).toBe(false);
+    list = `${'0'.repeat(64)}  tool-here.tar.gz\n`;
+    await expect(publish()).rejects.toThrow('does not match');
+    list = `${digest}  tool-here.tar.gz\n`;
+    answer = () =>
+      new Response(null, { status: 302, headers: { location: 'http://vendor.test/' } });
+    await expect(publish()).rejects.toThrow('away from HTTPS');
+    answer = () =>
+      new Response(bytes.subarray(0, 40), { headers: { 'content-length': String(bytes.length) } });
+    await expect(publish()).rejects.toThrow('before its end');
+    expect(readdirSync(root)).toEqual([]);
+    answer = () => new Response(bytes);
+    expect((await publish()).exit_code).toBe(0);
+    expect(readFileSync(join(root, 'current/bin/tool'), 'utf8')).toBe('#!/bin/sh\n');
+  } finally {
+    vi.unstubAllGlobals();
     rmSync(home, { recursive: true, force: true });
   }
 });

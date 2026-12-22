@@ -19,6 +19,12 @@ export const opencode_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_OPENCODE_EXECUTABLE', 'OPENCODE_CONFIG'],
     reserved_environment_prefixes: ['OPENCODE_'],
+    account_install: {
+      kind: 'npm',
+      package: '@opencode/cli',
+      runs_own_script: true,
+      vendor_path: '.opencode/bin/opencode',
+    },
     status_recipe: {
       executable_name: 'opencode',
       missing_binary_diagnosis: 'Install OpenCode and put `opencode` on PATH.',

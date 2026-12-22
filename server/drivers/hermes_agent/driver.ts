@@ -19,6 +19,18 @@ export const hermes_agent_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_HERMES_EXECUTABLE'],
     reserved_environment_prefixes: ['HERMES_'],
+    account_install: {
+      kind: 'script',
+      address: 'https://hermes-agent.nousresearch.com/install.sh',
+      arguments: [
+        '--non-interactive',
+        '--skip-browser',
+        '--skip-computer-use',
+        '--no-gateway-service',
+      ],
+      program: '.local/bin/hermes',
+      needs: ['curl', 'git'],
+    },
     status_recipe: {
       executable_name: 'hermes',
       missing_binary_diagnosis: 'Install Hermes Agent and put `hermes` on PATH.',

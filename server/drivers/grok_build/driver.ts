@@ -24,6 +24,14 @@ export const grok_build_driver: AgentDriver<null> = {
       feature: 'the unified CLI (grok --version must show [unified])',
       version_pattern: /^grok (\d+\.\d+\.\d+) .*\[unified\]$/,
     },
+    // The unified line. The npm package and x.ai/cli/install.sh carry the older one.
+    account_install: {
+      kind: 'script',
+      address: 'https://x.ai/cli/unified/install.sh',
+      program: '.local/bin/grok',
+      vendor_path: '.grok/bin/grok',
+      needs: ['curl'],
+    },
     status_recipe: {
       executable_name: 'grok',
       missing_binary_diagnosis:

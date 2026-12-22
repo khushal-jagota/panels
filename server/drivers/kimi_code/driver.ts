@@ -25,6 +25,15 @@ export const kimi_code_driver: AgentDriver<null> = {
         'ACP turn errors from Kimi Code CLI. Replace legacy Kimi CLI with @moonshot-ai/kimi-code',
       version_pattern: /^(\d+\.\d+\.\d+)$/,
     },
+    // Its npm package needs a newer Node than a release carries.
+    account_install: {
+      kind: 'script',
+      address: 'https://code.kimi.com/kimi-code/install.sh',
+      environment: { KIMI_NO_MODIFY_PATH: '1' },
+      program: '.kimi-code/bin/kimi',
+      vendor_path: '.kimi-code/bin/kimi',
+      needs: ['curl'],
+    },
     status_recipe: {
       executable_name: 'kimi',
       missing_binary_diagnosis:

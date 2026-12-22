@@ -73,6 +73,7 @@ export const claude_manifest: DriverManifest = {
       },
     ],
   },
+  account_install: { kind: 'npm', package: '@anthropic-ai/claude-code', runs_own_script: true },
   status_recipe: {
     executable_name: 'claude',
     missing_binary_diagnosis: '`claude` is not installed or not on PATH.',
