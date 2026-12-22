@@ -40,6 +40,13 @@ export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]):
 const RESTART: WorkerErrorWords["retry"] = { label: "Restart and retry", busyLabel: "Restarting…", request: {} };
 const RERUN: WorkerErrorWords["retry"] = { label: "Rerun", busyLabel: "Rerunning…", request: { rerun_command: true } };
 
+/** Fixed start causes that explain why the Worker could not start without leaking provider text. */
+function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body"> | null {
+  if (cause === "output_line_limit" || cause === "resume_option_unsupported")
+    return { line: "The Worker could not start.", body: [detail] };
+  return null;
+}
+
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A command stage's error is its command's own. The server's reason says how the run ended, then
@@ -51,25 +58,37 @@ export function commandErrorWords(reason: string): WorkerErrorWords {
     ...(ends ? { ends } : {}), ...(label && href ? { link: { label, href } } : {}) };
 }
 
-export function workerErrorWords(reason: string, feedback: readonly UnresolvedDecisionFeedback[], machine: string): WorkerErrorWords {
+export function workerErrorWords(
+  reason: string,
+  feedback: readonly UnresolvedDecisionFeedback[],
+  machine: string,
+  errorDetail?: string | null,
+): WorkerErrorWords {
   const stuck = feedback.length > 0 ? decisionPhrase(feedback) : null;
-  const uncertain = reason === "delivery uncertain" || feedback.some(note => note.status === "uncertain");
+  const recovery = /^Recovery delivery is uncertain\.(?: (.*))?$/s.exec(reason);
+  // A cause that the page names keeps its own words. Any other text can hold an identifier.
+  const recoveryDetail = recovery?.[1] && turnFailureSentence(recovery[1]) === recovery[1] ? recovery[1] : null;
+  const detailLine = errorDetail ?? recoveryDetail;
+  const uncertain = reason === "delivery uncertain" || recovery !== null || feedback.some(note => note.status === "uncertain");
   if (uncertain) {
     return {
       line: `${capitalized(stuck ?? "the latest message")} may not have reached the Worker.`,
-      body: [`${machine} lost contact while it was sent.`],
+      body: [`${machine} lost contact while it was sent.`, ...(detailLine ? [detailLine] : [])],
       warn: MAY_RECEIVE_TWICE, retry: RESTART
     };
   }
   const reached = stuck ? `${capitalized(stuck)} did not reach it.` : null;
-  const start = /^could not start \((\w+)\)$/.exec(reason)?.[1];
+  const [, start, detail] = /^could not start \((\w+)\)(?:: (.*))?$/s.exec(reason) ?? [];
   if (start !== undefined) {
+    const cure = detail === undefined ? null : startCure(start, detail);
+    if (cure !== null) return { ...cure, body: [...cure.body, ...(reached ? [reached] : [])], warn: null, retry: RESTART };
     const why = start === "model_resolution_failed" ? `${machine} could not find the Worker's model.` : `${machine} did not start the Worker.`;
     return { line: "The Worker could not start.", body: [why, ...(reached ? [reached] : [])], warn: null, retry: RESTART };
   }
   const cutOff = /^the step was cut off (\d+) times in a row/.exec(reason)?.[1];
+  const resumeDetail = /^the resume opener was refused \([^)]+\): (.*)$/s.exec(reason)?.[1] ?? null;
   const why = cutOff !== undefined ? `Its work was cut off ${cutOff} times in a row, so Regular Staff stopped trying.`
     : reason.startsWith("the resume opener was refused") ? "It was interrupted, and it could not pick up its work again."
     : turnFailureSentence(reason);
-  return { line: "The Worker stopped with an error.", body: [why, ...(reached ? [reached] : [])], warn: null, retry: RESTART };
+  return { line: "The Worker stopped with an error.", body: [why, ...(resumeDetail ? [resumeDetail] : []), ...(reached ? [reached] : [])], warn: null, retry: RESTART };
 }

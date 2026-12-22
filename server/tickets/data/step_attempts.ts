@@ -11,6 +11,7 @@
  * travel with the next attempt if they still apply.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { read_safe_backend_failure } from '../../conversation/backends/safe_failures.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
 import type { StepAttempt, StepAttemptState, Ticket } from '../contracts.ts';
 import { record_changed_ticket } from './changed_tickets.ts';
@@ -73,11 +74,16 @@ export function read_open_attempt(sql: ReadSql, ticket_id: string): StepAttempt 
   if (row === undefined) return null;
   if (!['queued', 'active', 'waiting', 'errored'].includes(row.state))
     throw new Error('invalid stored Step Attempt state');
+  const error_detail =
+    row.state === 'errored' && row.error_reason === 'delivery uncertain'
+      ? (read_opener_safe_failure(sql, row, 'prompt_delivery_uncertain')?.sentence ?? null)
+      : null;
   return {
     attempt_id: Number(row.attempt_id),
     stage: row.stage,
     state: row.state as StepAttempt['state'],
     error_reason: row.error_reason,
+    ...(error_detail !== null ? { error_detail } : {}),
   };
 }
 
@@ -471,16 +477,38 @@ export function settle_opener(
   }
   if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now);
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
-    return fail(tx, row, `could not start (${outcome.reason})`, now);
+    return fail(tx, row, start_failure(tx, row, outcome.reason!), now);
   // Cut-off work that the conversation will not take back needs a person, not another opener.
-  if (outcome.kind === 'refused' && resume_count(tx, attempt_id) > 0)
-    return fail(
-      tx,
-      row,
-      `the resume opener was refused (${outcome.reason ?? 'no reason given'})`,
-      now,
-    );
+  if (outcome.kind === 'refused' && resume_count(tx, attempt_id) > 0) {
+    const base = `the resume opener was refused (${outcome.reason ?? 'no reason given'})`;
+    const known = read_opener_safe_failure(tx, row, 'prompt_delivery_refused');
+    return fail(tx, row, known === null ? base : `${base}: ${known.sentence}`, now);
+  }
   open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
+}
+
+function read_opener_safe_failure(
+  sql: ReadSql,
+  row: Pick<AttemptRow, 'ticket_id' | 'opener_message_id'>,
+  kind: 'prompt_delivery_refused' | 'prompt_delivery_uncertain',
+): ReturnType<typeof read_safe_backend_failure> {
+  if (row.opener_message_id === null) return null;
+  const field = kind === 'prompt_delivery_refused' ? '$.refusal_detail' : '$.failure_detail';
+  const event = sql.get<{ detail: string | null }>(
+    `SELECT json_extract(e.payload,'${field}') AS detail ` +
+      'FROM tickets t JOIN conversation_events e ON e.conversation_id=t.conversation_id ' +
+      'WHERE t.id=? AND e.kind=? ' +
+      "AND json_extract(e.payload,'$.sender_message_id')=? ORDER BY e.sequence DESC LIMIT 1",
+    [row.ticket_id, kind, row.opener_message_id],
+  );
+  return read_safe_backend_failure(event?.detail ?? null);
+}
+
+function start_failure(sql: ReadSql, row: AttemptRow, reason: string): string {
+  const code = `could not start (${reason})`;
+  if (reason !== 'backend_did_not_start') return code;
+  const known = read_opener_safe_failure(sql, row, 'prompt_delivery_refused');
+  return known === null ? code : `could not start (${known.cause}): ${known.sentence}`;
 }
 
 /** The opener was never handed to the conversation. The step is due again. */
