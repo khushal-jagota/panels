@@ -123,7 +123,11 @@ function play(node: Element, pseudoElement: string, current: Track, fromNextDraw
   setTimeout(() => {
     if (typeof document !== "undefined" && document.hidden && current.animation === animation) rest(node, pseudoElement, current);
   }, duration);
-  if ([...current.channels.values()].some((channel) => channel.before)) {
+  const turning = [...current.channels.values()].some((channel) => channel.before);
+  animation.finished.then(() => {
+    if (!turning && current.animation === animation) rest(node, pseudoElement, current);
+  }, () => {});
+  if (turning) {
     // The next frame can be slow, and the browser moves on through it, so the turn waits for one more.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (current.animation !== animation) return;
@@ -134,10 +138,6 @@ function play(node: Element, pseudoElement: string, current: Track, fromNextDraw
     return duration;
   }
   if (continuing && [...current.channels.keys()].some((key) => !(key in REST))) skipWork(current, animation, start);
-  animation.finished.then(() => {
-    if (current.animation !== animation) return;
-    rest(node, pseudoElement, current);
-  }, () => {});
   return duration;
 }
 
