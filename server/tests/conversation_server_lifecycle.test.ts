@@ -241,6 +241,29 @@ test('normal staged server serves the reconciled record through real publication
     const response = await fetch(address + '/api/conversation/conversations/retained/view');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ page: { conversation_id: 'retained' } });
+    // Distinct risk: a damaged row answered as a stale page, so nobody could find the fault.
+    f.database.write((tx) => {
+      tx.run("INSERT INTO conversation_events VALUES('retained',1,'agent_message','{}',0)");
+      tx.run("UPDATE conversations SET latest_sequence=1 WHERE conversation_id='retained'");
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = (part: string, query: object) =>
+      fetch(
+        `${address}/api/conversation/conversations/retained/view/${part}?` +
+          new URLSearchParams(
+            Object.entries(query).map(([key, value]) => [key, JSON.stringify(value)]),
+          ),
+      );
+    const cursor = { projection_version: 0, lens: 'focus', order: { sequence: 1, slot: 0 } };
+    const stale = { cursor: { ...cursor, scope: { kind: 'timeline', key: null } } };
+    const body = { version: '1:0', byte_count: 2, media_type: 'application/json' };
+    expect((await page('pages', stale)).status).toBe(409);
+    expect((await page('body', { reference: { ...body, body_id: 'none' } })).status).toBe(422);
+    expect((await page('body', { reference: { ...body, body_id: 'row:7' } })).status).toBe(409);
+    expect(logged).not.toHaveBeenCalled();
+    expect((await page('body', { reference: { ...body, body_id: 'row:1' } })).status).toBe(500);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
     expect(() => acquireRuntimeOwnership(f.path)).toThrow('ConversationRuntimeAlreadyOwned');
     expect(
       process.listeners('SIGTERM').find((handler) => !previous_handlers.includes(handler)),

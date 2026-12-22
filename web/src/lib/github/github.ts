@@ -110,5 +110,5 @@ export function machineConnection(facts: {
   if (facts.status.gh_install_failure) return { text: `The last install failed. ${facts.status.gh_install_failure}`, action: "connect" };
   if (facts.status.state === "connected") return { text: `Connected as ${facts.status.account}`, action: "sign_out" };
   if (facts.status.state === "unknown") return { text: "GitHub did not answer.", action: "check_again" };
-  return { text: facts.othersConnected ? "Not connected. Staff there cannot open private code." : "Not connected", action: "connect" };
+  return { text: facts.othersConnected ? "Not connected. Work there cannot open private code." : "Not connected", action: "connect" };
 }

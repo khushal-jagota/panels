@@ -9,6 +9,7 @@ import {
   conversation_has_open_messages,
   end_messages_without_conversation,
 } from '../message_delivery/data/messages.ts';
+import { CHIEF_AGENT_KEY, supervisor_of_agent_key } from '../managers/supervisors.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -193,7 +194,7 @@ export function replace_saved_model(
       'SELECT agent_key FROM agents WHERE conversation_id=?',
       [conversation_id],
     );
-    if (agent?.agent_key === CHIEF_SETTINGS_KEY)
+    if (agent?.agent_key === CHIEF_AGENT_KEY)
       tx.run(
         'UPDATE chief_settings SET employee_launch_model=?,employee_launch_reasoning_effort=? ' +
           'WHERE employee_id=? AND employee_launch_model=?',
@@ -351,11 +352,6 @@ export interface LinkedConversation {
 export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
-}
-export function agent_principal(agent_key: string): Principal {
-  return agent_key === CHIEF_SETTINGS_KEY
-    ? { kind: 'chief', id: 'chief' }
-    : { kind: 'manager', id: agent_key.slice('manager_'.length) };
 }
 /** Their files go first, so the new conversation never holds a message without its files. */
 async function bring_moved_messages(
@@ -659,7 +655,7 @@ export async function start_agent_conversation(
   },
 ): Promise<LinkedConversation> {
   const request = start_request(database, options.conversation_id, values);
-  const recipient = agent_principal(agent_key);
+  const recipient = supervisor_of_agent_key(agent_key)!;
   const moved = await bring_moved_messages(database, recipient, options.conversation_id);
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const now_in = database.write((tx) => {
@@ -710,9 +706,11 @@ function unlink_agent(
   revoke_launch_tokens(database, conversation_id);
   database.write((tx) => {
     if (retirement_generation !== undefined)
-      finish_recipient_lifecycle(tx, agent_principal(agent_key), retirement_generation);
+      finish_recipient_lifecycle(tx, supervisor_of_agent_key(agent_key)!, retirement_generation);
     else
-      take_waiting_messages(tx, conversation_id, agent_principal(agent_key), { only_moved: true });
+      take_waiting_messages(tx, conversation_id, supervisor_of_agent_key(agent_key)!, {
+        only_moved: true,
+      });
     return tx.run(
       'UPDATE agents SET conversation_id=NULL WHERE agent_key=? AND conversation_id=?',
       [agent_key, conversation_id],
@@ -813,7 +811,7 @@ export async function reset_agent_conversation(
   principal?: Principal,
 ): Promise<string | null> {
   return await run_recipient_lifecycle(`agent:${agent_key}`, async () => {
-    const target = agent_principal(agent_key);
+    const target = supervisor_of_agent_key(agent_key)!;
     const id = read_agent_conversation(database, agent_key);
     const { generation, retry } = database.write((tx) => {
       const current = recipient_lifecycle(tx, target);

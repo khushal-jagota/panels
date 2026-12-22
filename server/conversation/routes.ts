@@ -1,13 +1,9 @@
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
-import { current_attention } from './publication/attention.ts';
-import { read_question, shown_of_each_kind } from './publication/questions.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
-import { accepted_unplaced_messages } from '../message_delivery/data/messages.ts';
 /** Product conversation HTTP surface, sharing the record and process runtime. */
 import { read_machine } from '../machines/data.ts';
-import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { homedir } from 'node:os';
@@ -53,12 +49,9 @@ import {
   whole_pick,
   type SelectionChange,
 } from './logic/run_choice.ts';
+import { read_conversation_state, read_history, read_unread_messages } from './reads.ts';
 import { read_next_run_choice } from './record/data/run_choice.ts';
-import {
-  message_content_json_entries,
-  MessageContentEmpty,
-  MessageContentNotPieces,
-} from './message_content.ts';
+import { MessageContentEmpty, MessageContentNotPieces } from './message_content.ts';
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from './system.ts';
 import { history_message_rows, type ConversationViewRuntime } from './views/routes.ts';
@@ -134,10 +127,12 @@ function start_request(raw: unknown): ConversationStartRequest {
   }
   return request;
 }
+function found<T>(conversation_id: string, value: T | null): T {
+  if (value === null) throw new HttpError(404, `no conversation ${conversation_id}`);
+  return value;
+}
 function require_conversation(runtime: RecordedConversationHttpRuntime, id: string) {
-  const record = runtime.record.store.read_conversation(id);
-  if (record === null) throw new HttpError(404, `no conversation ${id}`);
-  return record;
+  return found(id, runtime.record.store.read_conversation(id));
 }
 function integer_queries(raw: unknown, names: readonly string[]) {
   const values = scalarQueries(object(raw) ? raw : {});
@@ -174,72 +169,20 @@ export function unassociated_send(runtime: ConversationHttpRuntime, conversation
   if (associated || (actor !== undefined && ['worker', 'chief', 'manager'].includes(actor)))
     throw new HttpError(409, 'employee conversations accept messages only through Send Message');
 }
-async function state_json(
-  runtime: RecordedConversationHttpRuntime,
-  conversation_id: string,
-): Promise<Record<string, unknown>> {
-  const record = runtime.record.store.read_conversation(conversation_id);
-  if (record === null) throw new HttpError(404, `no conversation ${conversation_id}`);
-  const is_running = (await runtime.core?.is_running(conversation_id)) ?? false;
-  const held_prompts = (await runtime.core?.held_prompts(conversation_id)) ?? [];
-  const [permission, user_input] = runtime.record.database.read((sql) => {
-    const attention = current_attention(sql, [conversation_id]).get(conversation_id);
-    const waiting = shown_of_each_kind(attention);
-    return [waiting.permission, waiting.user_input].map(
-      (question) => question && read_question(sql, conversation_id, question),
-    );
-  });
-  return {
-    conversation_id: record.conversation_id,
-    machine_id: runtime.record.database.read(
-      (sql) =>
-        sql.get<{ machine_id: string }>(
-          'SELECT machine_id FROM conversations WHERE conversation_id=?',
-          [conversation_id],
-        )?.machine_id,
-    ),
-    backend_key: record.backend_key,
-    supports_steer: runtime.core?.supports_active_steering(record.backend_key) ?? false,
-    model: record.model,
-    reasoning_effort: record.reasoning_effort,
-    workspace_folder:
-      record.workspace_path_policy === 'executor_default' ? null : record.workspace_folder,
-    workspace_path_policy: record.workspace_path_policy,
-    access: record.access,
-    latest_sequence: record.latest_sequence,
-    owner_read_through_sequence: record.owner_read_through_sequence,
-    is_running,
-    machine_waiting_reason: runtime.record.database.read((sql) =>
-      conversation_machine_waiting_reason(sql, conversation_id, Date.now()),
-    ),
-    pending_messages: runtime.record.database.read((sql) =>
-      accepted_unplaced_messages(sql, conversation_id),
-    ),
-    held_prompts: held_prompts.map((held) => ({
-      held_prompt_id: held.held_prompt_id,
-      requested_mode: held.requested_mode,
-      ...message_content_json_entries(held.content),
-      sender_label: held.sender_label,
-      sender_message_id: held.sender_message_id,
-      sent_at_unix_milliseconds: held.sent_at_unix_milliseconds,
-      sender: held.sender,
-      recipient: held.recipient,
-      queue_reason: held.queue_reason,
-    })),
-    pending_permission_ask:
-      permission?.kind === 'permission'
-        ? {
-            ask_id: permission.ask_id,
-            title: permission.title,
-            detail: permission.detail,
-            options: permission.options,
-          }
-        : null,
-    pending_user_input:
-      user_input?.kind === 'user_input'
-        ? { request_id: user_input.request_id, questions: user_input.questions }
-        : null,
+async function state_json(runtime: RecordedConversationHttpRuntime, conversation_id: string) {
+  const { core } = runtime;
+  const input = {
+    conversation_id,
+    is_running: (await core?.is_running(conversation_id)) ?? false,
+    steering_backends: core
+      ? KNOWN_BACKEND_INSTANCE_IDS.filter((key) => core.supports_active_steering(key))
+      : [],
+    now_ms: Date.now(),
   };
+  return found(
+    conversation_id,
+    runtime.record.database.read((sql) => read_conversation_state(sql, input)),
+  );
 }
 function direct_send_body(body: unknown, reply: FastifyReply) {
   const fields = body_fields(body);
@@ -332,6 +275,48 @@ export function createRecordedConversationRoutes(
     app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id',
       async (request) => state_json(runtime, request.params.conversation_id),
+    );
+    app.get<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/unread-messages',
+      (request) => {
+        const { conversation_id } = request.params;
+        return found(
+          conversation_id,
+          runtime.record.database.read((sql) => read_unread_messages(sql, { conversation_id })),
+        );
+      },
+    );
+    app.get<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/history',
+      (request) => {
+        const { conversation_id } = request.params;
+        const {
+          after,
+          before,
+          limit: asked,
+          message_rows,
+        } = integer_queries(request.query, ['after', 'before', 'limit', 'message_rows']);
+        const limit = asked ?? DEFAULT_LIST_LIMIT;
+        if (limit < 1 || limit > 100)
+          throw new PlannerError('validation', 'limit must be between 1 and 100', { limit });
+        if (before !== null && after !== null)
+          throw new PlannerError('validation', 'a page reads one direction: after, or before', {
+            after,
+            before,
+          });
+        return found(
+          conversation_id,
+          runtime.record.database.read((sql) =>
+            read_history(sql, {
+              conversation_id,
+              after,
+              before,
+              limit,
+              message_rows: message_rows === 1,
+            }),
+          ),
+        );
+      },
     );
     app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/cancellations',
@@ -479,7 +464,11 @@ export function createConversationRoutes(
         return {
           events: events.map((event) => public_event(event, record.backend_key)),
           ...(message_rows === 1
-            ? { message_rows: history_message_rows(runtime.record, id, events) }
+            ? {
+                message_rows: runtime.record.database.read((sql) =>
+                  history_message_rows(sql, id, events),
+                ),
+              }
             : {}),
           has_more,
           diagnostics_expired: runtime.record.store.diagnostics_expired(id),

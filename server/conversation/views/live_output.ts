@@ -24,7 +24,7 @@ import type {
 } from './contracts.ts';
 import { BODY_CHUNK_BYTES, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import type { Segment } from './logic/layout.ts';
-import { ViewBodyChanged } from './data/storage.ts';
+import { ViewBodyChanged, ViewBodyRequestInvalid } from './data/storage.ts';
 interface LiveConversation {
   turn_key: string | null;
   revision: number;
@@ -384,7 +384,7 @@ export class ConversationViewLiveOutput {
     if (reference.body_id.startsWith('progress:')) {
       const digest = reference.body_id.slice('progress:'.length);
       if (!/^[0-9a-f]{64}$/.test(digest)) {
-        throw new Error('Invalid progress identity');
+        throw new ViewBodyRequestInvalid('Invalid progress identity');
       }
       const path = join(dirname(state.spool), 'tool-' + digest);
       if (
@@ -395,12 +395,12 @@ export class ConversationViewLiveOutput {
       }
       return path;
     }
-    throw new Error('Unsupported live body');
+    throw new ViewBodyRequestInvalid('Unsupported live body');
   }
   read_chunk(conversation_id: string, reference: ViewBodyReference, offset: number): ViewBodyChunk {
     const path = this.#content_path(conversation_id, reference);
     if (offset < 0 || offset > reference.byte_count) {
-      throw new Error('Live body offset is outside the source');
+      throw new ViewBodyRequestInvalid('Live body offset is outside the source');
     }
     const fd = openSync(path, 'r');
     let encoded: Buffer;
@@ -420,7 +420,9 @@ export class ConversationViewLiveOutput {
         encoded.subarray(0, end),
       );
     } catch (error) {
-      throw new Error('Live body offset is not a UTF-8 boundary', { cause: error });
+      throw new ViewBodyRequestInvalid('Live body offset is not a UTF-8 boundary', {
+        cause: error,
+      });
     }
     const next_offset = offset + end;
     return {

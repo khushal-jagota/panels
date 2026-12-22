@@ -5,6 +5,8 @@
   import OfficeCards from "../components/office/OfficeCards.svelte";
   import OfficeLine from "../components/office/OfficeLine.svelte";
   import OfficeStep from "../components/office/OfficeStep.svelte";
+  import HelloStep from "../components/office/HelloStep.svelte";
+  import { helloLight } from "../components/office/helloLight.svelte";
   import { goBack } from "../components/office/stepBack";
   import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
   import FindHomeStep from "./FindHomeStep.svelte";
@@ -12,15 +14,19 @@
   import ShareHomeStep from "./ShareHomeStep.svelte";
   import type { HomeSharingStart, ThisMacSetupView } from "../../../desktop/src/bridge";
 
-  type Step = "where" | "this-mac" | "tailscale" | "server" | "join-tailscale" | "find" | "address" | "share-tailscale" | "share";
+  type Step = "hello" | "where" | "this-mac" | "tailscale" | "server" | "join-tailscale" | "find" | "address" | "share-tailscale" | "share" | "this-mac-too";
   let step = $state<Step>("where");
-  // Setup shows nothing until it knows whether it opened for sharing.
+  // Setup shows nothing until it knows its first step.
   let starting = $state(true);
   let stored = $state<string | null>(null);
   // The app came here because the owner removed this Mac on the Devices list.
   const removed = location.hash === "#removed";
   let picked = $state<string | null>(null);
   let busy = $state(false);
+
+  // Only the first start of the app says hello.
+  let saysHello = $state(false);
+  const light = helloLight(() => step === "hello");
 
   // Set when Add iPhone or Add a machine sent the person here to share the home on this Mac.
   let sharing = $state<HomeSharingStart | null>(null);
@@ -47,19 +53,22 @@
 
   onMount(async () => {
     stopWatching = desktopBridge().onThisMacSetup?.(view => { follow(view); });
-    const [address, view, share, server] = await Promise.all([
+    const [address, view, share, server, asks] = await Promise.all([
       desktopBridge().storedServerAddress(),
       desktopBridge().thisMacSetup!(),
       desktopBridge().homeSharingStart!(),
       desktopBridge().serverSetup!(),
+      desktopBridge().thisMacQuestion!(),
     ]);
     stored = address;
     sharing = share;
+    if (asks) step = "this-mac-too";
     if (sharing?.rename) step = "share";
     else if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
     else if (view.phase === "running") { settingUp = true; showProgress(view); void run(); }
     else if (server.phase !== "idle") step = "server";
+    else if (address === null && !removed) { saysHello = true; step = "hello"; }
     starting = false;
   });
   onDestroy(() => { clearTimeout(quietTimer); stopWatching?.(); });
@@ -96,7 +105,7 @@
   /** Starts the setup, or joins the one that runs. */
   async function run(): Promise<void> {
     let view: ThisMacSetupView;
-    try { view = await desktopBridge().setUpThisMac!(); }
+    try { view = await (step === "this-mac-too" ? desktopBridge().joinThisMac!() : desktopBridge().setUpThisMac!()); }
     catch (error) { view = { downloaded: 0, size: null, detail: null, address: null, kept_command_note: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
     follow(view);
     // After "done" the app opens the new home, so the light stays down until the page changes.
@@ -122,6 +131,13 @@
     const needed = await askTailscale();
     if (step === "where") step = needed ? "join-tailscale" : "find";
   }
+  /** "Should agents work on this Mac too?" The home then goes on. */
+  async function answerThisMac(answer: string): Promise<void> {
+    picked = answer;
+    if (answer === "yes") await setUpThisMac();
+    else await desktopBridge().leaveThisMac!().catch(() => { picked = null; });
+  }
+  function askThisMac(): void { step = "this-mac-too"; }
   async function askTailscale(): Promise<boolean> {
     busy = true;
     try { return await tailscaleStepNeeded(); } finally { busy = false; }
@@ -134,12 +150,13 @@
     problem = "";
     canContinueSharing = false;
     try {
-      const result = await desktopBridge().useServerAddress(to, continueSharing);
+      const result = await desktopBridge().useServerAddress(to, continueSharing, step === "address");
       if (!result.ok && result.rename) {
         sharing = { purpose: "rename", resuming: false, rename: result.rename };
         thisMac = null;
         step = "share";
-      } else if (!result.ok) {
+      } else if (result.ok && result.asksThisMac) askThisMac();
+      else if (!result.ok) {
         problem = result.problem;
         canContinueSharing = result.canContinueSharing === true;
         // One more press opens the new address.
@@ -167,7 +184,7 @@
   function leaveAddress(): void { problem = ""; canContinueSharing = false; step = "find"; }
 
   function keyboard(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || !canCancel || busy || settingUp || serverBusy || finding) return;
+    if (event.key !== "Escape" || step === "this-mac-too" || !canCancel || busy || settingUp || serverBusy || finding) return;
     event.preventDefault();
     cancel();
   }
@@ -183,9 +200,10 @@
 {/snippet}
 
 <main data-desktop-setup>
-  <Office lightDown={serverRuns || settingUp && thisMac?.page === "progress"}>
-    {#if starting}<!-- Nothing yet. -->
-    {:else if thisMac?.page === "progress"}
+  <!-- The first step decides the light, so the office waits for it. -->
+  {#if !starting}
+  <Office lightDown={!light.up || serverRuns || settingUp && thisMac?.page === "progress"}>
+    {#if thisMac?.page === "progress"}
       {@const view = thisMac.view}
       {@const at = view.phase === "done" ? 3 : ["download", "unpack", "install"].indexOf(view.step ?? "download")}
       {@const state = (row: number) => row < at ? "done" : row === at ? "runs" : "waits"}
@@ -209,15 +227,18 @@
       </OfficeStep>
     {:else if thisMac?.page === "stopped"}
       {@const view = thisMac.view}
-      <OfficeStep name="stopped" title="Setup stopped." onback={settingUp ? undefined : toWhere}>
+      <OfficeStep name="stopped" title="Setup stopped." onback={settingUp || step === "this-mac-too" ? undefined : toWhere}>
         {@render problemText(view.problem)}
         {#snippet buttons()}
           <button type="button" class="button button--primary" disabled={settingUp} onclick={() => void setUpThisMac()}>{settingUp ? "Checking…" : "Try again"}</button>
-          {@render cancelButton()}
+          {#if step === "this-mac-too"}<button type="button" class="button button--secondary" disabled={settingUp} onclick={() => void answerThisMac("no")}>Continue without it</button>
+          {:else}{@render cancelButton()}{/if}
         {/snippet}
       </OfficeStep>
+    {:else if step === "hello"}
+      <HelloStep lit={light.up} onnext={() => { step = "where"; }} />
     {:else if step === "where"}
-      <OfficeStep name="where" wide title="Where should Regular Staff live?"
+      <OfficeStep name="where" wide onback={saysHello && !busy && !settingUp ? () => { step = "hello"; } : undefined} title="Where should Regular Staff live?"
         lead={removed ? "This Mac was removed from your Regular Staff. It erased what it kept." : stored !== null ? `Connected to ${stored}` : undefined}>
         <OfficeCards {picked} onpick={place => void pick(place)} cards={[
           { value: "mac", pictures: ["mac"], title: "This Mac", line: "It works while this Mac is awake." },
@@ -233,6 +254,13 @@
           {@render cancelButton()}
         {/snippet}
       </OfficeStep>
+    {:else if step === "this-mac-too"}
+      <OfficeStep name="this-mac-too" wide title="Should agents work on this Mac too?">
+        <OfficeCards {picked} onpick={answer => void answerThisMac(answer)} cards={[
+          { value: "yes", pictures: ["mac"], title: "Yes", line: "They can use its apps and files." },
+          { value: "no", pictures: ["server"], title: "No", line: "They stay on your server." },
+        ]} />
+      </OfficeStep>
     {:else if step === "tailscale"}
       <TailscaleStep name="tailscale" purpose="server" onready={() => step = "server"} onback={toWhere} oncancel={canCancel ? cancel : undefined} />
     {:else if step === "join-tailscale"}
@@ -242,7 +270,7 @@
     {:else if step === "share" && sharing}
       <ShareHomeStep purpose={sharing.purpose} resuming={sharing.resuming} rename={sharing.rename} bind:canCancel={canStopSharing} onleave={() => { goBack(leaveSharing); }} oncancel={stored !== null ? cancel : undefined} />
     {:else if step === "find"}
-      <FindHomeStep bind:connecting={finding} onaddress={() => void enterAddress()} onback={toWhere} oncancel={canCancel ? cancel : undefined} />
+      <FindHomeStep bind:connecting={finding} onasks={askThisMac} onaddress={() => void enterAddress()} onback={toWhere} oncancel={canCancel ? cancel : undefined} />
     {:else if step === "server"}
       <ServerSetupStep bind:busy={serverBusy} bind:lightDown={serverRuns} onback={toWhere} oncancel={canCancel ? cancel : undefined} />
     {:else if step === "address"}
@@ -259,6 +287,7 @@
       </OfficeStep>
     {/if}
   </Office>
+  {/if}
 </main>
 
 <style>

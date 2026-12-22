@@ -37,7 +37,7 @@
   const isGone = $derived(saves.isGone(id));
   const canChange = $derived(stage !== undefined && !stage.is_terminal && !isGone);
   const draft: InlineEditDraft = { value: null, error: null, saving: false };
-  const OWNERS: readonly { value: StageOwnershipMode; label: string }[] = [{ value: "worker", label: "Staff owned" }, { value: "user", label: "Paired" }];
+  const OWNERS: readonly { value: StageOwnershipMode; label: string }[] = [{ value: "worker", label: "Worker owned" }, { value: "user", label: "Paired" }];
 
   function saveGuidance(value: string, from: string): void {
     // The editor writes Markdown in its own style. Words that nobody changed stay as they are.
@@ -128,7 +128,7 @@
   {#if stage}<NotSaved {saves} edit={headEdit} note={saves.notes.get(id)} head />{/if}
 
   {#if stage?.is_terminal}
-    <p class="stage-end">The Ticket ends here.</p>
+    <p class="stage-end">The work ends here.</p>
   {:else}
     {#if stage?.command}
       {@const command = stage.command}

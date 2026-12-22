@@ -3,6 +3,11 @@
  * Home holds a `waiting` message. `sending` means that its delivery started, and its commands say
  * how far it came. Every other state is an answer, and only a later proof changes `uncertain`.
  */
+import {
+  supervisor_agent_key,
+  supervisor_of_agent_key,
+  supervisor_with_id,
+} from '../../managers/supervisors.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
@@ -156,7 +161,8 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM messages WHERE conversation_id=? AND (state='sending' OR (state='waiting' AND queue_order IS NULL)) ORDER BY message_order",
+      // The two states by name keep the search off the settled messages, which stay for good.
+      `SELECT payload FROM messages WHERE conversation_id=? AND ${OPEN} AND (state='sending' OR queue_order IS NULL) ORDER BY message_order`,
       [conversation_id],
     )
     .flatMap(({ payload }) => {
@@ -186,15 +192,11 @@ function conversation_recipient(tx: ReadSql, conversation_id: string): Principal
     'SELECT agent_key FROM agents WHERE conversation_id=? ORDER BY agent_key LIMIT 1',
     [conversation_id],
   );
-  return (
-    ticket
-      ? { kind: 'ticket', id: ticket.id }
-      : agent?.agent_key === 'chief_of_staff'
-        ? { kind: 'chief', id: 'chief' }
-        : agent?.agent_key.startsWith('manager_')
-          ? { kind: 'manager', id: agent.agent_key.slice('manager_'.length) }
-          : { kind: 'conversation', id: conversation_id }
-  ) as Principal;
+  if (ticket) return { kind: 'ticket', id: ticket.id };
+  return ((agent && supervisor_of_agent_key(agent.agent_key)) ?? {
+    kind: 'conversation',
+    id: conversation_id,
+  }) as Principal;
 }
 function message_payload(message: Message): string {
   const { recording_receipt: _receipt, content: _content, ...values } = message;
@@ -479,7 +481,7 @@ export function require_message_target(tx: ReadSql, message_order: number): void
         )
       : tx.get<{ conversation_id: string | null }>(
           'SELECT conversation_id FROM agents WHERE agent_key=?',
-          [row.recipient_kind === 'chief' ? 'chief_of_staff' : `manager_${row.recipient_id}`],
+          [supervisor_agent_key(supervisor_with_id(row.recipient_id))],
         );
   if (current?.conversation_id !== row.conversation_id)
     throw new RecipientDeliveryStale('Recipient conversation changed before dispatch');

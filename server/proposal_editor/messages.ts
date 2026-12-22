@@ -4,6 +4,7 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import type { SentPiece } from '../conversation/http.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
 import { is_record } from '../core/records.ts';
+import { is_old_edit } from '../core/stale_save.ts';
 import type { StageDefinition, WorkerTypeDefinition } from '../worker_types/contracts.ts';
 import { find_definition, stage_from_author } from '../worker_types/store.ts';
 import { save_worker_type_definition } from '../worker_settings/service.ts';
@@ -148,17 +149,17 @@ export function answer_proposal_message(
     return { place, ...find_stage(sql, place) };
   });
   const before = proposal_of(stage);
-  if (version_of(before) !== version)
-    throw new PlannerError(
-      'revision_conflict',
-      `The Stage changed since you read it. Run panels structure show ${message_id} again, and make the change on the new file.`,
-    );
   const { structure: _structure, design: _design, ...rest } = stage;
   const next = stage_from_author({
     ...rest,
     ...(structure == null ? {} : { structure }),
     ...(design == null ? {} : { design }),
   });
+  if (is_old_edit(version, version_of(before), version_of(proposal_of(next))))
+    throw new PlannerError(
+      'revision_conflict',
+      `The Stage changed since you read it. Run panels structure show ${message_id} again, and make the change on the new file.`,
+    );
   const submitted: WorkerTypeDefinition = {
     ...definition,
     stages: definition.stages.map((one) => (one === stage ? next : one)),

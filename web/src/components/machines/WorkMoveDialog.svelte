@@ -251,7 +251,7 @@
 
     <div class="slot" class:two={everything}>
       {#if !shown}
-        <p class="note">{everything ? "Unfinished Tickets, active Managers and the Boss start new conversations from their records." : "Starts a new conversation from its record."} Push work before the move.</p>
+        <p class="note">{everything ? "Unfinished Workers, active Managers and the Boss start new conversations from their records." : "Starts a new conversation from its record."} Push work before the move.</p>
         {#if !machines.isPending && !choices.length && !targetMachineId}<p class="note">No other machine is registered.</p>{/if}
         {#if shownReadError(machines.error, machines.data !== undefined)}<ErrorLine error={machines.error} />{/if}
         {#if shownReadError(moves.error, moves.data !== undefined)}<ErrorLine error={moves.error} /><p class="note">Progress is unavailable. Reopen this dialog to check it again.</p>{/if}

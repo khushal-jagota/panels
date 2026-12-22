@@ -19,12 +19,14 @@
    * Show it after the Tailscale step. It looks again every few seconds until it finds a home.
    * `onaddress` opens the address form, the way on when nothing is found.
    */
-  let { connecting = $bindable(false), found, onpass, onaddress, onback, oncancel }: {
+  let { connecting = $bindable(false), found, onpass, onasks, onaddress, onback, oncancel }: {
     connecting?: boolean;
     /** Homes that setup already found. The step then shows them, and does not look. */
     found?: TailscaleHome[];
     /** "It is not mine". Without it, that button goes back. */
     onpass?: () => void;
+    /** Setup asks if agents work on this Mac too, before the app opens the home. */
+    onasks?: () => void;
     onaddress?: () => void;
     onback: () => void;
     oncancel?: () => void;
@@ -53,7 +55,8 @@
     connecting = true;
     problem = "";
     try {
-      const result = await desktopBridge().useServerAddress(chosen);
+      const result = await desktopBridge().useServerAddress(chosen, false, onasks !== undefined);
+      if (result.ok && result.asksThisMac) onasks?.();
       if (!result.ok) {
         problem = result.problem;
         // One more press opens the new address.

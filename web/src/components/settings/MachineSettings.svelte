@@ -5,7 +5,7 @@
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
-  import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
+  import { mutateJson } from "../../lib/mutate";
   import { fetchJson } from "../../lib/api";
   import { MACHINE_ICONS, MACHINE_COLORS, type Machine, type MachineIcon, type MachineColor } from "../../lib/machines/contracts";
   import MachineStatus from "../machines/MachineStatus.svelte";
@@ -16,6 +16,7 @@
   import { machinePresenceLabel } from "../../lib/ticketMachines";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { machineStatus } from "../../lib/settings/statusText";
+  import { saveFields } from "../../lib/settings/saveEdit";
   import { saveFailureText } from "../../lib/settings/saveFailure";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
@@ -43,6 +44,8 @@
   let bossDialog = $state<WorkMoveDialog | null>(null);
 
   let editing = $state<string | null>(null);
+  /** The machine as the form opened with it. */
+  let opened: Machine | null = null;
   let name = $state("");
   let icon = $state<MachineIcon>("server");
   let color = $state<MachineColor>("jade");
@@ -109,15 +112,15 @@
   }
 
   function edit(machine: Machine) {
-    editing = machine.machine_id; name = machine.name; icon = machine.icon; color = machine.color; error = null;
+    editing = machine.machine_id; opened = machine; name = machine.name; icon = machine.icon; color = machine.color; error = null;
   }
   async function save() {
     saving = true; error = null;
     try {
-      await mutateJsonAndWaitForScreen(`/api/machines/${encodeURIComponent(editing!)}`, {method: "PATCH", body: {name, icon, color}});
+      await saveFields(`/api/machines/${encodeURIComponent(editing!)}`, {name, icon, color}, {name: opened!.name, icon: opened!.icon, color: opened!.color});
       editing = null;
     } catch (cause) {
-      error = saveFailureText(cause, "Could not save. Regular Staff did not change this machine.");
+      error = saveFailureText(cause, "Could not save. Regular Staff did not change this machine.", "form");
     }
     finally { saving = false; }
   }
