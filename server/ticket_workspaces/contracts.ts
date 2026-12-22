@@ -37,6 +37,10 @@ export interface WorkspaceOptions {
   admit_path?: (path: string) => string;
   mirror_root?: string;
   on_fresh_copy?: (delivered: () => void) => void;
+  /** The Ticket moved here. Its start must not wait for a starting branch that is gone. */
+  after_move?: boolean;
+  /** The checkout starts from origin's default branch, because the starting branch is gone. */
+  on_default_branch?: (words: string) => Promise<void>;
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
@@ -85,6 +89,8 @@ export interface RecoveredMove {
 export interface WorkspaceMarker extends WorkspaceIdentity, RecoveredMove {
   checkout_kind?: 'clone';
   fresh_copy_notice?: boolean;
+  /** The Ticket moved here and has no checkout yet. */
+  after_move?: boolean;
   temporary?: string;
   ticket_id: string;
   repository?: string | null;
