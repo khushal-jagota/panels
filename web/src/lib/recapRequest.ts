@@ -41,11 +41,10 @@ export async function requestRecap(target: RecapTarget, writtenAt: RecapWrittenA
     const refused = fate.fate === "refused" || fate.fate === "suppressed";
     return { sent: !refused, note: refused ? fateSentence(fate) : null };
   } catch (problem) {
-    const words = problem instanceof Error ? problem.message : "The recap request was not delivered.";
     if (problem instanceof Error && "code" in problem && (problem.code === "network" || problem.code === "timeout")) {
-      holdUnanswered(target, writtenAt, `${words} Check the result before another attempt.`);
+      holdUnanswered(target, writtenAt, "No answer came. Check the result before another attempt.");
       return { sent: false, note: null };
     }
-    return { sent: false, note: words };
+    return { sent: false, note: problem instanceof Error ? problem.message : "The recap request was not delivered." };
   }
 }
