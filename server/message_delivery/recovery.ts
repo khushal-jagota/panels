@@ -1,80 +1,95 @@
-import { user_queue_position } from '../conversation/logic/held_line.ts';
-import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
-import { conversation_link_lock } from '../runtime/conversation_start.ts';
-import { release_admission_leases } from '../runtime/admission_locks.ts';
-/** Recipient recovery uses durable command identity, never elapsed time or matching text. */
-import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
-import type { Message } from '../conversation/runtime/contracts.ts';
-import type { ConversationEventPayload } from '../conversation/events.ts';
-import type { WireValue } from '../executor/contracts.ts';
+/** What home does with a message that it accepted before a restart, or whose answer came late. */
+import { supervisor_agent_key, supervisor_with_id } from '../managers/supervisors.ts';
+import { steer_never_arrived } from '../executor/data/mailbox.ts';
 import { decode_json } from '../executor/protocol.ts';
-import { own_recipient_delivery } from './lifetime.ts';
+import type { WireValue } from '../executor/contracts.ts';
+import {
+  DEFAULT_DELIVERY_MODE,
+  PromptDeliveryMode,
+  PromptDeliveryRefusalReason as R,
+  PromptDeliveryRefused,
+  PromptQueueReason,
+} from '../conversation/contracts.ts';
+import type { ConversationEventPayload } from '../conversation/events.ts';
+import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
+import type { Message } from '../conversation/runtime/contracts.ts';
+import { settle_cancelled_steers } from '../conversation/runtime/interrupted_steers.ts';
+import { prompt_row, refused_row, uncertain_row } from '../conversation/runtime/messages.ts';
+import { resume_accepted } from '../conversation/runtime/send.ts';
+import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
+import { release_admission_leases } from '../runtime/admission_locks.ts';
+import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { RecipientDeliveryStale } from './contracts.ts';
 import {
-  decode_recipient_message,
-  require_recipient_target,
-  finish_recipient_delivery,
-  prune_finished_recipient_deliveries,
+  conversations_with_queues,
+  decode_message,
+  drop_settled_words,
+  message_row,
+  messages_of_command,
   read_steer_file_preparation,
-} from './data/recipient_deliveries.ts';
-import { prompt_row, refused_row, uncertain_row } from '../conversation/runtime/messages.ts';
-import { late_steer_owns_message } from '../conversation/runtime/controls.ts';
-import {
-  PromptQueueReason,
-  PromptDeliveryQueued,
-  PromptDeliveryRefused,
-  PromptDeliveryRefusalReason as R,
-} from '../conversation/contracts.ts';
-import type { PromptDeliveryMode } from '../conversation/contracts.ts';
+  require_message_target,
+  settle_message_without_row,
+  type MessageRow,
+} from './data/messages.ts';
+import { own_recipient_delivery } from './lifetime.ts';
 
-interface RecoveryRow {
-  submission_id: string;
-  attempt_id: string;
-  recipient_kind: string;
-  recipient_id: string;
-  native_transport: 'mailbox' | 'local' | null;
-  conversation_id: string;
-  payload: string;
-  state: string;
+type OpenMessage = MessageRow & { conversation_id: string; payload: string };
+
+/** What the commands of the current try prove. Elapsed time and equal words prove nothing. */
+type Proof =
+  | { readonly kind: 'none' | 'unfinished' | 'unknown' }
+  | { readonly kind: 'accepted'; readonly mode: PromptDeliveryMode }
+  | { readonly kind: 'never_arrived'; readonly steer: boolean };
+function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessage): Proof {
+  const commands = host.options.store.start_admission_database.read((sql) =>
+    sql.all<{ operation: string; state: string; command_json: string; outcome_json: string }>(
+      "SELECT c.operation,c.state,c.command_json,c.outcome_json FROM message_commands l JOIN executor_commands c USING(command_id) WHERE l.message_order=? AND l.attempt_id=? AND c.operation IN ('write_prompt','steer') ORDER BY c.command_sequence",
+      [row.message_order, row.attempt_id],
+    ),
+  );
+  if (commands.length === 0) return { kind: 'none' };
+  // The observer of the command, or its late result, comes back here.
+  if (commands.some(({ state }) => state === 'waiting' || state === 'delivered'))
+    return { kind: 'unfinished' };
+  const outcomes = commands.map((command) => ({
+    command,
+    outcome: JSON.parse(command.outcome_json ?? '{}').child_outcome as
+      WireValue<'CommandOutcome'> | undefined,
+  }));
+  const accepted = outcomes.find(
+    ({ outcome }) =>
+      outcome?.disposition === 'succeeded' &&
+      ['prompt_accepted', 'steer_accepted'].includes(String(outcome.result.kind)),
+  );
+  if (accepted) {
+    const { child_command } = decode_json(accepted.command.command_json, 'MailboxCommand');
+    return {
+      kind: 'accepted',
+      mode:
+        child_command?.arguments.kind === 'write_prompt'
+          ? child_command.arguments.mode
+          : PromptDeliveryMode.steer,
+    };
+  }
+  return outcomes.every(({ outcome }) => steer_never_arrived(outcome ?? null))
+    ? { kind: 'never_arrived', steer: commands.every(({ operation }) => operation === 'steer') }
+    : { kind: 'unknown' };
 }
-const columns =
-  'submission_id,attempt_id,recipient_kind,recipient_id,native_transport,conversation_id,payload,state';
 
-async function receipt(
+/** Write the outcome in the chat, unless another try or a stronger proof came first. */
+async function record_outcome(
   host: SqliteProcessConversationSystem,
-  row: RecoveryRow,
+  row: OpenMessage,
   message: Message,
   payload: ConversationEventPayload,
 ): Promise<void> {
-  const state = host.conversation_state(row.conversation_id);
-  if (!state) {
-    finish_recipient_delivery(
-      host.options.store.start_admission_database,
-      row,
-      new PromptDeliveryRefused({ refusal_reason: R.no_such_conversation }),
-    );
-    return;
-  }
+  const state = host.conversation_state(row.conversation_id)!;
   await state.lock.run(async () => {
-    // An interrupt can return the message to the queue while this waits for the lock.
     const current = host.options.store.start_admission_database.read((sql) =>
-      sql.get<{ attempt_id: string }>(
-        'SELECT attempt_id FROM recipient_deliveries WHERE submission_id=?',
-        [row.submission_id],
-      ),
+      message_row(sql, row.conversation_id, row.message_id),
     );
     if (current?.attempt_id !== row.attempt_id) return;
-    const previous = host.options.store.sender_message_outcome(
-      row.conversation_id,
-      message.sender_message_id!,
-    );
-    if (previous?.payload.kind === 'prompt' || previous?.payload.kind === payload.kind) return;
-    if (
-      payload.kind !== 'prompt' &&
-      previous &&
-      previous.payload.kind !== 'prompt_delivery_uncertain'
-    )
-      return;
+    if (!['waiting', 'sending', 'uncertain'].includes(current.state)) return;
     const written = await host.persist(state, () =>
       host.options.store.append_events(row.conversation_id, [payload], {
         owner_read_through_sequence:
@@ -88,254 +103,152 @@ async function receipt(
   });
 }
 
-async function queue_refused_steer(
-  host: SqliteProcessConversationSystem,
-  row: RecoveryRow,
-  message: Message,
-): Promise<void> {
+async function recover(host: SqliteProcessConversationSystem, row: OpenMessage): Promise<void> {
+  if (host.shutting_down) return;
+  const database = host.options.store.start_admission_database;
   const state = host.conversation_state(row.conversation_id);
-  if (!state)
-    return receipt(host, row, message, refused_row(message, 'steer', R.no_such_conversation));
-  // The live late-result observer owns its own re-hold. A restarted runtime has no such owner.
-  if (late_steer_owns_message(state, message.sender_message_id)) return;
-  try {
-    await state.lock.run(() => {
-      host.options.store.start_admission_database.read((sql) =>
-        require_recipient_target(sql, row.submission_id),
-      );
-      const already = state.held_prompts.findIndex(
-        (held) => held.sender_message_id === message.sender_message_id,
-      );
-      const fate =
-        already < 0
-          ? host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.steer_refused })
-          : new PromptDeliveryQueued({
-              queue_position: user_queue_position(state.held_prompts, already),
-            });
-      finish_recipient_delivery(host.options.store.start_admission_database, row, fate);
-    });
-    release_admission_leases();
-    host.schedule_drain(state);
-  } catch (error) {
-    if (!(error instanceof RecipientDeliveryStale)) throw error;
-    await receipt(
+  if (state === null)
+    return settle_message_without_row(
+      database,
+      row.conversation_id,
+      row.message_id,
+      new PromptDeliveryRefused({ refusal_reason: R.no_such_conversation }),
+    );
+  const proof = row.state === 'waiting' ? null : proof_of_delivery(host, row);
+  if (proof?.kind === 'unfinished') return;
+  if (row.state === 'uncertain' && !['accepted', 'never_arrived'].includes(proof!.kind)) return;
+  const message = database.read((sql) => decode_message(sql, row.conversation_id, row.payload));
+  const mode = message.requested_mode ?? DEFAULT_DELIVERY_MODE;
+  if (proof?.kind === 'accepted')
+    return record_outcome(host, row, message, prompt_row(message, proof.mode));
+  if (proof !== null && (proof.kind !== 'never_arrived' || !proof.steer))
+    return record_outcome(
       host,
       row,
       message,
-      refused_row(message, 'steer', R.no_such_conversation, error.message),
+      proof.kind === 'never_arrived'
+        ? refused_row(message, mode, R.write_to_backend_failed)
+        : uncertain_row(message, mode, 'delivery uncertain'),
     );
-  }
-}
-
-async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryRow): Promise<void> {
-  if (host.shutting_down) return;
-  const database = host.options.store.start_admission_database;
-  const message = database.read((sql) =>
-    decode_recipient_message(sql, row.conversation_id, row.payload),
-  );
-  const previous = host.options.store.sender_message_outcome(
-    row.conversation_id,
-    message.sender_message_id!,
-  );
-  if (previous && previous.payload.kind !== 'prompt_delivery_uncertain') return;
-  if (row.state === 'pending') {
-    const preparation = database.read((sql) => read_steer_file_preparation(sql, row));
-    if (preparation !== undefined) {
-      // A settled transfer failure is definitive even if the original turn ended.
-      const outcome = JSON.parse(preparation.outcome_json ?? '{}').child_outcome;
-      const result = outcome?.result;
-      if (
-        outcome?.disposition === 'refused' &&
-        result?.error_type === 'PromptWriteRefused' &&
-        typeof result.error_message === 'string'
-      )
-        return receipt(
-          host,
-          row,
-          message,
-          refused_row(
-            message,
-            'steer',
-            R.write_to_backend_failed,
-            recorded_failure_detail(result.error_message) ?? undefined,
-          ),
-        );
-    }
-  }
-  let unattempted_mailbox = false;
-  if (row.state === 'dispatching' || row.state === 'uncertain') {
-    const evidence = database.read((sql) =>
-      sql.all<{
-        operation: string;
-        state: string;
-        command_json: string;
-        outcome_json: string | null;
-      }>(
-        "SELECT c.operation,c.state,c.command_json,c.outcome_json FROM executor_commands c JOIN recipient_delivery_commands d ON d.command_id=c.command_id WHERE d.submission_id=? AND d.attempt_id=? AND c.operation IN ('write_prompt','steer') ORDER BY c.command_sequence",
-        [row.submission_id, row.attempt_id],
-      ),
-    );
-    if (
-      row.state === 'dispatching' &&
-      row.native_transport === 'mailbox' &&
-      evidence.length === 0
-    ) {
-      unattempted_mailbox = true;
-    } else {
-      // Retained native admission or the exact command-result callback owns unfinished commands.
-      if (evidence.some((item) => item.state === 'waiting' || item.state === 'delivered')) return;
-      const outcomes = evidence.flatMap((item) =>
-        item.outcome_json === null
-          ? []
-          : [{ command: item, result: JSON.parse(item.outcome_json).child_outcome }],
-      );
-      const accepted = outcomes.find(
-        (item) =>
-          item.result?.disposition === 'succeeded' &&
-          ['prompt_accepted', 'steer_accepted'].includes(item.result.result?.kind),
-      );
-      if (accepted) {
-        let mode: PromptDeliveryMode = 'steer';
-        if (accepted.command.operation === 'write_prompt') {
-          const command = decode_json(
-            accepted.command.command_json,
-            'MailboxCommand',
-          ).child_command;
-          if (command?.arguments.kind !== 'write_prompt')
-            throw new Error('Recipient proof has no prompt command');
-          mode = command.arguments.mode;
-        }
-        return receipt(host, row, message, prompt_row(message, mode));
-      }
-      const never_arrived =
-        outcomes.length > 0 &&
-        outcomes.every(
-          (item) =>
-            item.result?.disposition === 'refused' ||
-            (item.result?.disposition === 'succeeded' &&
-              item.result.result?.kind === 'steer_refused'),
-        );
-      if (never_arrived && evidence.every((item) => item.operation === 'steer'))
-        return queue_refused_steer(host, row, message);
-      return receipt(
-        host,
-        row,
-        message,
-        never_arrived
-          ? refused_row(message, message.requested_mode ?? 'queue', R.write_to_backend_failed)
-          : uncertain_row(message, message.requested_mode ?? 'queue', 'delivery uncertain'),
-      );
-    }
-  }
-  try {
-    database.read((sql) => require_recipient_target(sql, row.submission_id));
-    if (unattempted_mailbox) {
-      const state = host.conversation_state(row.conversation_id);
-      if (state)
-        await state.lock.run(() => {
-          database.write((tx) => {
-            require_recipient_target(tx, row.submission_id);
-            tx.run(
-              "UPDATE recipient_deliveries SET state='pending' WHERE submission_id=? AND attempt_id=?",
-              [row.submission_id, row.attempt_id],
-            );
-            tx.run(
-              "UPDATE conversation_held_prompts SET dispatching=0,dispatch_turn=NULL WHERE conversation_id=? AND json_extract(payload,'$.sender_message_id')=?",
-              [row.conversation_id, message.sender_message_id],
-            );
-          });
-          for (let index = 0; index < state.held_prompts.length; index++) {
-            if (state.held_prompts[index].sender_message_id === message.sender_message_id)
-              state.held_prompts[index] = {
-                ...state.held_prompts[index],
-                delivery_uncertain: false,
-              };
-          }
-        });
-    }
-    const state = host.conversation_state(row.conversation_id);
-    if (row.state === 'pending' && (message.requested_mode ?? 'queue') === 'queue' && state) {
-      const restored = await state.lock.run(() => {
-        if (state.held_prompts.length === 0) return false;
-        database.read((sql) => require_recipient_target(sql, row.submission_id));
-        if (
-          !state.held_prompts.some((held) => held.sender_message_id === message.sender_message_id)
-        )
-          host.hold_prompt(state, message);
-        return true;
-      });
-      if (restored) {
-        release_admission_leases();
-        host.schedule_drain(state);
-        return;
-      }
-    }
-    const fate = await host.send(row.conversation_id, message.content, {
-      ...message,
-      mode: message.requested_mode,
-      record_refusal: true,
-    });
-    finish_recipient_delivery(database, row, fate);
-    if (unattempted_mailbox) {
-      const state = host.conversation_state(row.conversation_id);
-      if (state) host.schedule_drain(state);
-    }
-  } catch (error) {
-    if (!(error instanceof RecipientDeliveryStale)) throw error;
-    await receipt(
+  const file_failure = row.state === 'waiting' ? failed_file_preparation(host, row) : null;
+  if (file_failure !== null)
+    return record_outcome(
       host,
       row,
       message,
       refused_row(
         message,
-        message.requested_mode ?? 'queue',
-        R.no_such_conversation,
-        error.message,
+        PromptDeliveryMode.steer,
+        R.write_to_backend_failed,
+        recorded_failure_detail(file_failure) ?? undefined,
       ),
+    );
+  try {
+    database.read((sql) => require_message_target(sql, row.message_order));
+    if (proof === null) return await resume_accepted(host, state, message);
+    // The agent refused this steer, so it waits.
+    await state.lock.run(() =>
+      host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.steer_refused }),
+    );
+    release_admission_leases();
+    host.schedule_drain(state);
+  } catch (error) {
+    if (!(error instanceof RecipientDeliveryStale)) throw error;
+    await record_outcome(
+      host,
+      row,
+      message,
+      refused_row(message, mode, R.no_such_conversation, error.message),
     );
   }
 }
+/** A file that the machine could not get refuses its steer, also when the turn ended since. */
+function failed_file_preparation(
+  host: SqliteProcessConversationSystem,
+  row: OpenMessage,
+): string | null {
+  const preparation = host.options.store.start_admission_database.read((sql) =>
+    read_steer_file_preparation(sql, row),
+  );
+  const outcome = JSON.parse(preparation?.outcome_json ?? '{}').child_outcome;
+  return outcome?.disposition === 'refused' &&
+    outcome.result?.error_type === 'PromptWriteRefused' &&
+    typeof outcome.result.error_message === 'string'
+    ? outcome.result.error_message
+    : null;
+}
 
-export function resume_recipient_deliveries(host: SqliteProcessConversationSystem): void {
-  const database = host.options.store.start_admission_database;
-  database.write(prune_finished_recipient_deliveries);
-  const rows = database.read((sql) =>
-    sql.all<RecoveryRow>(
-      `SELECT ${columns} FROM recipient_deliveries WHERE state IN ('pending','dispatching','uncertain') ORDER BY delivery_order`,
+/** The lock that a send to this recipient holds. */
+function recipient_lock(row: OpenMessage) {
+  return conversation_link_lock(
+    row.recipient_kind === 'ticket'
+      ? `ticket:${row.recipient_id}`
+      : row.recipient_kind === 'chief' || row.recipient_kind === 'manager'
+        ? `agent:${supervisor_agent_key(supervisor_with_id(row.recipient_id))}`
+        : `conversation:${row.conversation_id}`,
+  );
+}
+/**
+ * An agent answers a Stop with the steers that it did not read, and home returns them. A home that
+ * stopped between the two returns them here. A returned steer has a new attempt, so it is not
+ * found again.
+ */
+async function return_steers_of_saved_answers(host: SqliteProcessConversationSystem) {
+  const answers = host.options.store.start_admission_database.read((sql) =>
+    sql.all<{ command_json: string; outcome_json: string }>(
+      `SELECT DISTINCT c.command_json,c.outcome_json FROM messages m
+        JOIN message_commands l ON l.message_order=m.message_order AND l.attempt_id=m.attempt_id
+        JOIN executor_commands s ON s.command_id=l.command_id AND s.operation='steer'
+        JOIN executor_commands c ON c.conversation_id=s.conversation_id AND c.turn_number=s.turn_number
+          AND c.operation='cancel_running_turn' AND c.state='finished'
+        JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u ON u.value=s.command_id
+        WHERE m.state='delivered'`,
     ),
   );
-  for (const row of rows) {
-    const key =
-      row.recipient_kind === 'ticket'
-        ? `ticket:${row.recipient_id}`
-        : row.recipient_kind === 'chief'
-          ? 'agent:chief_of_staff'
-          : row.recipient_kind === 'manager'
-            ? `agent:manager_${row.recipient_id}`
-            : `conversation:${row.conversation_id}`;
-    void own_recipient_delivery(host, () =>
-      conversation_link_lock(key).run(() => recover_row(host, row)),
-    ).catch((error) => console.error('Recipient delivery recovery failed', error));
-  }
-  for (const row of database.read((sql) =>
-    sql.all<{ conversation_id: string }>(
-      'SELECT DISTINCT conversation_id FROM conversation_held_prompts',
+  for (const { command_json, outcome_json } of answers)
+    await settle_cancelled_steers(
+      host,
+      decode_json(command_json, 'MailboxCommand').child_command!,
+      decode_json(outcome_json, 'CommandResult').child_outcome!,
+    );
+}
+const is_in_no_queue = (row: MessageRow) =>
+  ['sending', 'uncertain'].includes(row.state) ||
+  (row.state === 'waiting' && row.queue_order === null);
+/** A send can take the message, or end it, while this waits for the lock. That send owns it. */
+async function resume(
+  host: SqliteProcessConversationSystem,
+  { conversation_id, message_id }: OpenMessage,
+) {
+  if (host.conversation_state(conversation_id)?.sends_running.has(message_id)) return;
+  const row = host.options.store.start_admission_database.read((sql) =>
+    message_row(sql, conversation_id, message_id),
+  );
+  if (row !== undefined && is_in_no_queue(row)) await recover(host, row as OpenMessage);
+}
+export function resume_recipient_deliveries(host: SqliteProcessConversationSystem): void {
+  const database = host.options.store.start_admission_database;
+  database.write(drop_settled_words);
+  void own_recipient_delivery(host, () => return_steers_of_saved_answers(host)).catch((error) =>
+    console.error('Unread messages of an interrupt were not returned', error),
+  );
+  const rows = database.read((sql) =>
+    sql.all<OpenMessage>(
+      "SELECT * FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') ORDER BY message_order",
     ),
-  )) {
-    const state = host.conversation_state(row.conversation_id);
-    const pending = rows.find((pending) => pending.conversation_id === row.conversation_id);
-    const key = pending
-      ? pending.recipient_kind === 'ticket'
-        ? `ticket:${pending.recipient_id}`
-        : pending.recipient_kind === 'chief'
-          ? 'agent:chief_of_staff'
-          : pending.recipient_kind === 'manager'
-            ? `agent:manager_${pending.recipient_id}`
-            : `conversation:${pending.conversation_id}`
-      : `conversation:${row.conversation_id}`;
-    if (state)
+  );
+  for (const row of rows.filter(is_in_no_queue))
+    void own_recipient_delivery(host, () => recipient_lock(row).run(() => resume(host, row))).catch(
+      (error) => console.error('Recipient delivery recovery failed', error),
+    );
+  // After the messages that were not placed, so that they keep their order.
+  for (const conversation_id of database.read(conversations_with_queues)) {
+    const state = host.conversation_state(conversation_id);
+    if (state !== null)
       void own_recipient_delivery(host, () =>
-        conversation_link_lock(key).run(async () => host.schedule_drain(state)),
+        recipient_lock(rows.find((row) => row.conversation_id === conversation_id)!).run(async () =>
+          host.schedule_drain(state),
+        ),
       ).catch((error) => console.error('Held delivery recovery failed', error));
   }
 }
@@ -343,43 +256,24 @@ export function resume_recipient_deliveries(host: SqliteProcessConversationSyste
 export async function reconcile_recipient_message(
   host: SqliteProcessConversationSystem,
   conversation_id: string,
-  sender_message_id: string | null,
+  message_id: string | null,
 ): Promise<void> {
-  if (host.shutting_down || sender_message_id === null) return;
+  if (host.shutting_down) return;
   const row = host.options.store.start_admission_database.read((sql) =>
-    sql.get<RecoveryRow>(
-      `SELECT ${columns} FROM recipient_deliveries WHERE submission_id=? AND state IN ('dispatching','uncertain')`,
-      [`${conversation_id}:${sender_message_id}`],
-    ),
+    message_row(sql, conversation_id, message_id),
   );
-  if (row) await own_recipient_delivery(host, () => recover_row(host, row));
+  if (row !== undefined && ['sending', 'uncertain'].includes(row.state))
+    await own_recipient_delivery(host, () => recover(host, row as OpenMessage));
 }
-
 export async function reconcile_recipient_native_result(
   host: SqliteProcessConversationSystem,
   command: WireValue<'ChildCommand'>,
 ): Promise<void> {
   if (host.shutting_down) return;
-  const messages = host.options.store.start_admission_database.read((sql) =>
-    sql
-      .all<{ payload: string; conversation_id: string }>(
-        'SELECT r.payload,r.conversation_id FROM recipient_deliveries r JOIN recipient_delivery_commands c ON c.submission_id=r.submission_id AND c.attempt_id=r.attempt_id WHERE c.command_id=?',
-        [command.command_id],
-      )
-      .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
-  );
-  for (const message of messages) {
-    const state = host.conversation_state(command.child.conversation_id);
-    if (
-      state &&
-      (state.admitted_sender_messages.has(message.sender_message_id!) ||
-        state.sender_messages_being_delivered.has(message.sender_message_id!))
-    )
-      continue;
-    await reconcile_recipient_message(
-      host,
-      command.child.conversation_id,
-      message.sender_message_id,
-    );
-  }
+  const { conversation_id } = command.child;
+  const database = host.options.store.start_admission_database;
+  for (const { sender_message_id: id } of messages_of_command(database, command.command_id))
+    // The send that runs now reads this answer itself.
+    if (!host.conversation_state(conversation_id)?.sends_running.has(id!))
+      await reconcile_recipient_message(host, conversation_id, id);
 }

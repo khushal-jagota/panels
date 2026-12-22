@@ -204,6 +204,7 @@ export type TranscriptRow =
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
+  | { key: string; kind: "package_drafted"; sequence: number; createdAt: number; managerId: string; title: string }
   /** A proposal this agent filed, or a decision it made on one. */
   | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string }
   | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }
@@ -236,6 +237,7 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   no_such_conversation: "there is no such conversation to send to",
   model_resolution_failed: "the selected model is unavailable",
   backend_rejected_prompt: "the provider rejected this prompt",
+  stopped_before_delivery: "it was stopped before the agent got it",
   backend_did_not_start: "the backend did not start",
   session_did_not_load: "the backend could not open the conversation",
   write_to_backend_failed: "the backend did not receive it",
@@ -403,6 +405,7 @@ const REFUSAL_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> =
   backend_did_not_start: "Send it again to retry, or choose another model in the composer.",
   session_did_not_load: "Send it again to retry.",
   write_to_backend_failed: "Send it again to retry.",
+  stopped_before_delivery: "Send it again to retry.",
   no_running_turn_to_steer_into: "The turn had already ended. Send it again to start a new one.",
   backend_cannot_steer: STEER_REFUSED_NEXT_STEP,
   running_turn_changed_before_steer: STEER_REFUSED_NEXT_STEP,
@@ -422,6 +425,7 @@ const RESEND_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> = 
   backend_did_not_start: "Try again, or choose another model in the composer first.",
   session_did_not_load: "Try again to retry.",
   write_to_backend_failed: "Try again to retry.",
+  stopped_before_delivery: "Try again to retry.",
   no_running_turn_to_steer_into: "The turn had already ended. Try again to start a new one.",
   backend_cannot_steer: WHILE_A_TURN_RUNS,
   running_turn_changed_before_steer: WHILE_A_TURN_RUNS,

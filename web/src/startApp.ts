@@ -16,6 +16,9 @@ import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
 
 ensureDebug();
+// The Mac app keeps its picture of the office until App knows whether this home opens one (docs/setup-office.md).
+document.documentElement.toggleAttribute("data-office-opens", true);
+void queryClient.prefetchQuery(queries.homeSetup());
 const drivers = queryClient.prefetchQuery(queries.drivers());
 
 registerServiceWorker();

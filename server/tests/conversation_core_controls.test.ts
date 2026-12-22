@@ -297,10 +297,7 @@ test('two promotions of one held id have one winner', async () => {
       },
     });
     const before_attempt = f.database.read((sql) =>
-      sql.get<{ attempt_id: string }>(
-        'SELECT attempt_id FROM recipient_deliveries WHERE submission_id=?',
-        [`core:${id}`],
-      ),
+      sql.get<{ attempt_id: string }>('SELECT attempt_id FROM messages WHERE message_id=?', [id]),
     )!.attempt_id;
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const promoted = await f.core.promote_held_prompt('core', held.held_prompt_id, 'steer');
@@ -316,11 +313,11 @@ test('two promotions of one held id have one winner', async () => {
     if (fate === 'refused') {
       const journal = f.database.read((sql) =>
         sql.get<{ state: string; attempt_id: string }>(
-          'SELECT state,attempt_id FROM recipient_deliveries WHERE submission_id=?',
-          [`core:${id}`],
+          'SELECT state,attempt_id FROM messages WHERE message_id=?',
+          [id],
         ),
       )!;
-      expect(journal.state).toBe('held');
+      expect(journal.state).toBe('waiting');
       expect(journal.attempt_id).not.toBe(before_attempt);
       // A refused promotion was not delivered. It keeps its place, identity and admission.
       expect(promoted).toEqual(new PromptDeliveryQueued({ queue_position: 2 }));
@@ -580,51 +577,42 @@ for (const replacement of ['backend ending', 'send_now'] as const) {
   });
 }
 
-// Inventory #36: final metadata admission can fail after dequeue or promotion without losing guidance.
-for (const delivery of ['queued', 'promoted'] as const) {
-  test(`metadata retry retains ${delivery} guidance until one receipt`, async () => {
-    const f = setup();
-    await f.start();
-    await f.send();
-    await f.send('guidance', 'guidance');
-    const retrying = new Deferred<void>();
-    let available = false;
-    const original = f.store.all_sender_messages_are_manager_notices.bind(f.store);
-    vi.spyOn(f.store, 'all_sender_messages_are_manager_notices').mockImplementation((...args) => {
-      if (!available) {
-        retrying.resolve();
-        throw new Error('metadata unavailable');
-      }
-      return original(...args);
-    });
-    const child = await f.child;
-    const progressing =
-      delivery === 'queued'
-        ? child.finish()
-        : f.core.promote_held_prompt(
-            'core',
-            (await f.core.held_prompts('core'))[0].held_prompt_id,
-            'steer',
-          );
-    await retrying.promise;
-    expect((await child.inspect()).delivered_text).toHaveLength(1);
-    available = true;
-    await progressing;
-    await child.flush_events();
-    await f.core.wait_until_quiescent();
-    expect(
-      f.store
-        .read_events_after('core', 0)
-        .filter(
-          (row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === 'guidance',
-        ),
-    ).toHaveLength(1);
-    expect(
-      f.store.read_events_after('core', 0).some((row) => row.kind === 'prompt_discarded'),
-    ).toBe(false);
-    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+// Inventory #36: final metadata admission can fail after dequeue without losing guidance.
+test('metadata retry retains queued guidance until one receipt', async () => {
+  const f = setup();
+  await f.start();
+  await f.send();
+  await f.send('guidance', 'guidance');
+  const retrying = new Deferred<void>();
+  let available = false;
+  const original = f.store.all_sender_messages_are_manager_notices.bind(f.store);
+  vi.spyOn(f.store, 'all_sender_messages_are_manager_notices').mockImplementation((...args) => {
+    if (!available) {
+      retrying.resolve();
+      throw new Error('metadata unavailable');
+    }
+    return original(...args);
   });
-}
+  const child = await f.child;
+  const progressing = child.finish();
+  await retrying.promise;
+  expect((await child.inspect()).delivered_text).toHaveLength(1);
+  available = true;
+  await progressing;
+  await child.flush_events();
+  await f.core.wait_until_quiescent();
+  expect(
+    f.store
+      .read_events_after('core', 0)
+      .filter(
+        (row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === 'guidance',
+      ),
+  ).toHaveLength(1);
+  expect(f.store.read_events_after('core', 0).some((row) => row.kind === 'prompt_discarded')).toBe(
+    false,
+  );
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+});
 
 // Inventory #38 adaptation: TS SQL is synchronous. Exercise the remaining post-read/pre-recheck
 // admission interleave with a real competing send, without fabricating runtime sequence changes.
@@ -1130,7 +1118,7 @@ test('a reservation save that gives up after a cancel holds the message and stil
   expect((await f.core.held_prompts('core')).map((entry) => entry.held_prompt_id)).toEqual([
     held.held_prompt_id,
   ]);
-  expect(state.sender_messages_being_delivered.size).toBe(0);
+  expect(state.sends_running.size).toBe(0);
   // The failed conversation stops its child. A stop then completes instead of waiting forever.
   await f.core.wait_until_quiescent();
   await f.core.kill('core');

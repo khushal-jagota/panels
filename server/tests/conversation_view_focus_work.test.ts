@@ -16,7 +16,8 @@ import {
 } from '../conversation/record/data/store.ts';
 import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
 import { open_turn, read_page } from '../conversation/views/data/storage.ts';
-import { conversation_view_changes, history_message_rows } from '../conversation/views/routes.ts';
+import { read_history } from '../conversation/reads.ts';
+import { conversation_view_changes } from '../conversation/views/routes.ts';
 import { in_focus } from '../conversation/views/logic/bodies.ts';
 import { event_effect } from '../conversation/views/logic/effects.ts';
 import { fixture as database_fixture } from './ticket_fixture.ts';
@@ -520,9 +521,22 @@ test('a resend folds the refused message it sends again away, in both lenses', (
     ],
     ['prompt', { ...words, mode: 'queue', sender_message_id: 'b', reconciles_sequence: 1 }],
   ]);
-  expect(history_message_rows({ database }, 'c', [{ sequence: 1 }])).toEqual({});
-  expect(history_message_rows({ database }, 'c', [{ sequence: 2 }])).toEqual({ 2: 'prompt' });
   database.read((sql) => {
+    // The command line reads this page. It counts the folded message with the other events.
+    const page = (after: number | null, before: number | null) => {
+      const read = read_history(sql, {
+        conversation_id: 'c',
+        after,
+        before,
+        limit: 1,
+        message_rows: true,
+      })!;
+      return [read.events.map((event) => event.sequence), read.message_rows, read.has_more];
+    };
+    expect(page(null, null)).toEqual([[2], { 2: 'prompt' }, true]);
+    expect(page(null, 2)).toEqual([[1], {}, false]);
+    expect(page(0, null)).toEqual([[1], {}, true]);
+    expect(page(1, null)).toEqual([[2], { 2: 'prompt' }, false]);
     for (const lens of ['focus', 'full'] as const) {
       const kinds = read_page(sql, 'c', lens).items.flatMap((item) =>
         item.kind === 'row' ? [item.row_kind] : [],

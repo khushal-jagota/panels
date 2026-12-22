@@ -8,18 +8,20 @@
 
   let { mark, facts, factOwner = null, nameOwner = null, stateFact = null }: {
     mark?: Snippet;
-    facts: readonly string[];
+    /** A fact with an address is a link. */
+    facts: readonly (string | { label: string; href: string })[];
     factOwner?: AvatarOwner | null;
     nameOwner?: AvatarOwner | null;
     stateFact?: string | null;
   } = $props();
-  const name = $derived(stageTopLineName.text === facts.at(-1) ? "" : stageTopLineName.text);
+  const words = (fact: string | { label: string } | undefined) => typeof fact === "object" ? fact.label : fact ?? "";
+  const name = $derived(stageTopLineName.text === words(facts.at(-1)) ? "" : stageTopLineName.text);
 </script>
 
 <div class="page-line-place" data-top-line-place>
   <div class="page-facts">
     {#if mark}<span class="page-facts-mark">{@render mark()}</span>{/if}
-    <span class="page-facts-text" data-page-facts>{#each facts as fact, index (index)}{#if index > 0}<span class="page-facts-separator" aria-hidden="true">·</span>{/if}{#if index === 0 && factOwner}<a class="page-facts-owner" href={workspaceAddress(factOwner)} data-avatar-gaze><FeltAvatar owner={factOwner} size={20} role="still" /><span class="page-facts-owner-name">{linkLabels(fact)}</span></a>{:else}<span>{linkLabels(fact)}</span>{/if}{/each}</span>
+    <span class="page-facts-text" data-page-facts>{#each facts as fact, index (index)}{#if index > 0}<span class="page-facts-separator" aria-hidden="true">·</span>{/if}{#if index === 0 && factOwner}<a class="page-facts-owner" href={workspaceAddress(factOwner)} data-avatar-gaze><FeltAvatar owner={factOwner} size={20} role="still" /><span class="page-facts-owner-name">{linkLabels(words(fact))}</span></a>{:else if typeof fact === "object"}<a class="page-facts-link" href={fact.href}>{linkLabels(fact.label)}</a>{:else}<span>{linkLabels(fact)}</span>{/if}{/each}</span>
     {#if stateFact}<span class="page-facts-separator" aria-hidden="true">·</span><span class="page-facts-state" data-page-state>{stateFact}</span>{/if}
     {#if name}
       <span class="page-line-name" class:page-line-name--shown={stageTopLineNameShown()} aria-hidden={!stageTopLineNameShown()} data-page-line-name>
@@ -43,7 +45,8 @@
   .page-line-name-text { display:flex; align-items:center; gap:var(--button-gap); min-width:0; font-size:var(--type-row); font-weight:var(--weight-title); color:var(--tone-strong); }
   .page-line-name-words { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .page-facts-owner { display:inline-flex; align-items:center; gap:var(--button-gap); max-width:100%; min-width:0; vertical-align:middle; color:inherit; text-decoration:none; -webkit-app-region:no-drag; }
-  .page-facts-owner:hover { color:var(--tone-strong); }
+  .page-facts-link { color:inherit; text-decoration:none; -webkit-app-region:no-drag; }
+  :is(.page-facts-owner, .page-facts-link):hover { color:var(--tone-strong); }
   .page-facts-owner-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   @media (prefers-reduced-motion: reduce) { .page-line-name { transition:none; } }
 </style>

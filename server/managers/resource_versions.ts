@@ -1,3 +1,4 @@
+import { manager_agent_key } from './supervisors.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import type { FastifyRequest } from 'fastify';
@@ -63,7 +64,7 @@ export class ManagerDocumentResources implements ResourceProvider {
       revision:
         revision(sql, 'workspace-manager', id) +
         ':' +
-        chosen_agent_machine_id(sql, `manager_${id}`),
+        chosen_agent_machine_id(sql, manager_agent_key(id)),
       read: () => manager_workspace_document(sql, id),
     };
   }

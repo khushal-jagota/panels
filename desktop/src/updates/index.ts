@@ -10,7 +10,7 @@ import type { ShellUpdates, VerifiedDesktopUpdate } from './contracts';
 import { windowlessInstall } from './lifecycle';
 import { DesktopReleaseSource, prepareNativeInstall } from './package';
 
-export const SETUP_RUNNING = 'Setup is still running on this Mac. Try the update again when it ends.';
+export const SETUP_RUNNING = 'Setup is still running. Try the update again when it ends.';
 
 export function startShellUpdates(
   serverAddress: () => string | null,

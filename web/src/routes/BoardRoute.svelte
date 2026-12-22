@@ -41,7 +41,7 @@
   import { workingCrews } from "../lib/crew/workingCrews.svelte";
   import { railFocus } from "../lib/railFocus.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { isDesktopWindow, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
+  import { isDesktopWindow, stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
@@ -107,7 +107,7 @@
   });
   const seamColour = $derived.by<string | null>(() => {
     if (onReview) return seamColourOf(null, avatars.data);
-    if (externalPane) return null;
+    if (externalPane) return stagePackageColour.current;
     if (opening.markedTicketId) return seamTicketColour;
     if (managerId) return seamColourOf(managerId, avatars.data);
     if (opening.chiefMarked) return seamColourOf(null, avatars.data);
@@ -487,6 +487,7 @@
               {#await managerView() then view}
 <view.default
                 itemId={managerId}
+                page={address.selection.kind === "manager" ? address.selection.page : undefined}
                 requestedConversationId={address.selectedConversationId ?? null}
                 workspaceResource={{
                   data: selectedItemWorkspace.data,

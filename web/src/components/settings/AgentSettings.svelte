@@ -9,14 +9,16 @@
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
   import SettingsSkillSections from "./SettingsSkillSections.svelte";
   import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
+  import { fetchJson } from "../../lib/api";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
-  import { queryClient } from "../../lib/queryClient";
   import { resourceStateForQueries } from "../../lib/resourceStateForQueries";
   import { settingsHref, type SettingsAgentId } from "../../lib/settings/address";
   import { launchModelParts } from "../../lib/settings/launchModel";
+  import type { ModelDoor } from "../../lib/settings/modelSetting.svelte";
+  import { saveValue } from "../../lib/settings/saveEdit";
   import { saveSkillField } from "../../lib/skills";
-  import type { ChiefManagementSettings, EmployeeConfigurationSnapshot } from "../../lib/types";
+  import type { ChiefManagementSettings, EmployeeConfigurationSnapshot, WorkersResponse } from "../../lib/types";
 
   /* Staff: The Boss, the Manager role and the skill every Worker shares. The list shows each
      one's model; a detail page holds the model picker, then the skill. The
@@ -48,7 +50,7 @@
 
   let skills = $derived(new Map((skillsHome.data?.skills ?? []).map((skill) => [skill.name, skill])));
   let chief = $derived(workers.data?.chief_of_staff);
-  let title = $derived(id === null ? "Staff" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
+  let title = $derived(id === null ? "Managers and Workers" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
 
   function model(value: EmployeeConfigurationSnapshot | undefined): { text: string; quiet?: string } {
     if (!value) return { text: "" };
@@ -56,28 +58,25 @@
     return { text: model, quiet: effort };
   }
 
-  // An earlier refresh can still carry the previous model after a save, so each save cancels it.
-  async function saveChiefLaunchDefaults(next: EmployeeConfigurationSnapshot, original: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
-    const saved = await mutateJson<ChiefManagementSettings>("/api/workers/chief-of-staff/launch-defaults", { method: "PUT", body: { ...next, edited_from: original } });
-    await queryClient.cancelQueries({ queryKey: queries.workers().queryKey, exact: true });
-    return saved.launch_defaults;
-  }
+  const bossModel: ModelDoor = {
+    save: async (next, from) =>
+      (await saveValue<ChiefManagementSettings>("/api/workers/chief-of-staff/launch-defaults", next, from, queries.workers().queryKey)).launch_defaults,
+    read: async () => (await fetchJson<WorkersResponse>("/api/workers")).chief_of_staff.launch_defaults
+  };
+  const managerModel: ModelDoor = {
+    save: (next, from) => saveValue("/api/managers/launch-defaults", next, from, queries.managerLaunchDefaults().queryKey),
+    read: () => fetchJson("/api/managers/launch-defaults")
+  };
 
   function saveDangerousMode(enabled: boolean): Promise<unknown> {
     return mutateJson("/api/dangerous-mode", { method: "PUT", body: { enabled } });
   }
-
-  async function saveManagerLaunchDefaults(next: EmployeeConfigurationSnapshot, original: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
-    const saved = await mutateJson<EmployeeConfigurationSnapshot>("/api/managers/launch-defaults", { method: "PUT", body: { ...next, edited_from: original } });
-    await queryClient.cancelQueries({ queryKey: queries.managerLaunchDefaults().queryKey, exact: true });
-    return saved;
-  }
 </script>
 
-<SettingsPage {title} parent={id === null ? undefined : { label: "Staff", href: settingsHref("agents") }}>
+<SettingsPage {title} parent={id === null ? undefined : { label: "Managers and Workers", href: settingsHref("agents") }}>
   {#if id === null}
     {@const staff = resourceStateForQueries(workers, skillsHome)}
-    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([workers.refetch(), skillsHome.refetch()])} loadingText="Loading staff…">
+    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([workers.refetch(), skillsHome.refetch()])} loadingText="Loading Managers and Workers…">
       {#if chief}
         <SettingsSection first>
           <SettingsRow label={chief.label} href={settingsHref("agents", "chief-of-staff")} value={model(chief.launch_defaults)} rowId="agents:chief-of-staff">
@@ -100,16 +99,16 @@
       loadingText="Loading Dangerous mode…" failure="Could not read Dangerous mode." rows={1} switches>
       <SettingsSection title="Permissions">
         <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
-          description="All staff get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
+          description="The Boss, all Managers and all Workers get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
           checked={dangerousMode.data?.enabled ?? false} save={saveDangerousMode}
           failureText="Could not save. Regular Staff did not change Dangerous mode." />
       </SettingsSection>
     </SettingsRead>
   {:else if id === "chief-of-staff"}
-    <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading staff…">
+    <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading Managers and Workers…">
       {#if chief}
         <SettingsSection first>
-          <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} onSave={saveChiefLaunchDefaults} />
+          <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} door={bossModel} />
         </SettingsSection>
         <SettingsSkillSections skill={chief.skill} rowIdPrefix="agents:chief-of-staff"
           descriptionAriaLabel="The Boss’s skill description" bodyAriaLabel="The Boss’s skill Markdown body"
@@ -127,7 +126,7 @@
           <SettingsSection first>
             {#if managerDefaults.data}
               <SettingsModelRow description="Applies to new Managers." rowId="agents:manager:model"
-                value={managerDefaults.data} onSave={saveManagerLaunchDefaults} />
+                value={managerDefaults.data} door={managerModel} />
             {/if}
           </SettingsSection>
         </SettingsRead>

@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
 import { REPO_ROOT, WAIT_MS, api, decide, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
 import type { ServerHandle } from '../support/server.ts';
-import { connectThisMac, launchDesktopApp, openAddressForm, waitForScreens, type DesktopApp } from '../support/desktop.ts';
+import { connectThisMac, launchDesktopApp, leaveHello, openAddressForm, waitForScreens, type DesktopApp } from '../support/desktop.ts';
 import { createTicketConversation, post } from '../support/conversation.ts';
 import { createVideoFixture } from '../support/video.ts';
 
@@ -369,6 +369,13 @@ test('the screens reach the server through the app, and links leave it', async (
       (parent as unknown as { panels: { useServerAddress(address: string): Promise<unknown> } }).panels
         .useServerAddress(address).then(() => 'answered', (error: Error) => error.message), server.base);
     expect(bridgeAnswer).toContain('Only the address page can change the server address.');
+    // A server setup takes a password, and a join installs machine code on this Mac. So only the
+    // setup page can start or read them.
+    const reachSetup = () => Promise.all((['setUpServer', 'serverSetup', 'cancelServerSetup', 'openServerSetupPage', 'serverSetupCommand', 'findNewServer', 'thisMacQuestion', 'leaveThisMac', 'joinThisMac'])
+      .map((method) => (parent as unknown as { panels: Record<string, (value: unknown) => Promise<unknown>> }).panels[method]!({ address: '127.0.0.1', password: '' })
+        .then(() => 'answered', (error: Error) => error.message)));
+    for (const answers of [await page.frame({ name: 'artifact' })!.evaluate(reachSetup), await page.evaluate(reachSetup)])
+      for (const answer of answers) expect(answer).toContain('Only setup can');
     // The explicit authorization error proves refusal before validation, storage and navigation.
     expect(await page.evaluate(() => (window as unknown as { panels: { storedServerAddress(): Promise<string> } }).panels.storedServerAddress())).toBe(server.base);
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
@@ -537,7 +544,7 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 7, device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 8, device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
       // The bridge hands the page the same address and identity, for its own WebSocket.
       expect(await page.evaluate(() => (window as unknown as { panels: { liveConnection(): Promise<unknown> } }).panels.liveConnection()))
@@ -638,6 +645,7 @@ test('setup works offline, and the app keeps an address and window place', async
   const place = { x: 120, y: 80, width: 1000, height: 700 };
   try {
     const page = first.window;
+    await leaveHello(page);
     await expect(page.getByRole('heading', { name: 'Where should Regular Staff live?' })).toBeVisible({ timeout: WAIT_MS });
     await openAddressForm(page);
     expect(await pageUrl(page)).toBe('panels://setup/');
@@ -935,6 +943,7 @@ test('the app reopens with the last session, marks it until the server replaces 
 
     // With no window open, as on a Mac after its window closes, only the notification stream hears Remove.
     await third.app.evaluate(async ({ BrowserWindow }) => { await BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'); });
+    await leaveHello(page);
     await openAddressForm(page);
     await page.fill('#address', other.base);
     await page.click('#connect');

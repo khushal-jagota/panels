@@ -7,7 +7,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, lstatSync, readFileSync } from 'node:fs';
-import { access, constants, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { access, constants, lstat, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { homedir, release as kernelRelease, tmpdir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -15,20 +15,27 @@ import type { ReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
-import { findMacHomeRelease, macHomeReleaseAtFixedAddress, MAX_ARCHIVE_BYTES, MAX_UNPACKED_BYTES, NEWEST_RELEASE_FILE, REPOSITORY_API, type MacHomeRelease } from './release';
+import { findMacRelease, installationFile, macReleaseAtFixedAddress, PACKAGE_LIMITS, REPOSITORY_API, type MacPackage, type MacRelease } from './release';
 
 const DEFAULT_ROOT = join(homedir(), 'Library/Application Support/PanelsHome');
 const DEFAULT_SERVICE = 'com.panels.home';
 /** Machine code that a join installed for another home. */
 const JOINED_MACHINE_ROOT = join(homedir(), 'Library/Application Support/Panels/executor-typescript');
+/** What the release's join refuses to replace: `mac_installation_paths` in server/executor/machine/platform.ts. */
+const JOIN_PATHS = [
+  JOINED_MACHINE_ROOT,
+  join(homedir(), 'Deployments/PanelsExecutorTypeScript'),
+  join(homedir(), 'Applications/Panels TypeScript.app'),
+  join(homedir(), 'Library/LaunchAgents/com.panels.executor.typescript.plist'),
+];
 /** The mark that `server/installation/unfinished.ts` keeps in a folder until its home can start. */
 const UNFINISHED_FILE = 'installation-unfinished.json';
 const MAX_REDIRECTS = 5;
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
 const OFFLINE_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN']);
-/** The installer's first line after its last step. The lines from there on are for a terminal. */
-const INSTALLED_LINE = 'Installed Regular Staff at ';
+/** The first line of an installer after its last step. The lines from there on are for a terminal. */
+const INSTALLED_LINE = /^(Installed Regular Staff at |Machine joined\.)/;
 const LOGIN_SHELL_SECONDS = 10;
 /** macOS holds a Unix socket path in 104 bytes, its end byte included. */
 const SOCKET_PATH_BYTES = 104;
@@ -52,6 +59,37 @@ async function orNull<T>(answer: Promise<T>): Promise<T | null> {
     if (error instanceof NotGiven) return null;
     throw error;
   }
+}
+
+interface UnpackedRelease {
+  release: MacRelease;
+  archive: string;
+  payload: string;
+  node: string;
+  environment: NodeJS.ProcessEnv;
+  work: string;
+}
+
+/** How the two installers of a release begin the line that says why they stopped. */
+const REFUSAL = /^(Home setup|Join) refused: /;
+
+/** A home elsewhere that takes this Mac as a machine. */
+export interface HomeToJoin {
+  /** The home's own release. The machine code must be the same one. */
+  revision(): Promise<string>;
+  /** Register this Mac. The credential goes only to the installer's input, and is never kept. */
+  grant(): Promise<{ home_url: string; machine_id: string; credential: string }>;
+}
+
+function refuseOldMac(): void {
+  if (Number(kernelRelease().split('.')[0]) < MINIMUM_DARWIN_MAJOR)
+    throw new Error('Regular Staff needs macOS 15 or newer on this Mac.');
+}
+
+/** Whether this macOS account can work for a home elsewhere: it has no home and no machine code. */
+export function canJoinHome(): boolean {
+  return process.platform === 'darwin' && process.arch === 'arm64'
+    && ![...JOIN_PATHS, DEFAULT_ROOT].some(present);
 }
 
 export interface ThisMacSetupHost {
@@ -78,7 +116,7 @@ const idle = (): ThisMacSetupView =>
 export class ThisMacSetup {
   private state: ThisMacSetupView = idle();
   private running: Promise<void> | null = null;
-  private abort: AbortController | null = null;
+  private abort = new AbortController();
   private installer: ChildProcess | null = null;
   /** The last run told the person that the next try removes what an unfinished setup left. */
   private removalOffered = false;
@@ -93,22 +131,25 @@ export class ThisMacSetup {
     return this.running !== null;
   }
 
-  /** Start setup, or join the run in progress. Resolves when it ends. */
-  async start(): Promise<ThisMacSetupView> {
-    if (!this.running) {
-      this.abort = new AbortController();
-      this.running = this.run(this.abort.signal).finally(() => {
-        this.running = null;
-        this.abort = null;
-      });
-    }
+  /** Set up a home here, or follow the run in progress. Resolves when it ends. */
+  start(): Promise<ThisMacSetupView> {
+    return this.follow(() => this.setUpHome());
+  }
+
+  /** Make this Mac a machine of a home elsewhere, or follow the run in progress. */
+  join(home: HomeToJoin): Promise<ThisMacSetupView> {
+    return this.follow(() => this.joinHome(home));
+  }
+
+  private async follow(work: () => Promise<Partial<ThisMacSetupView>>): Promise<ThisMacSetupView> {
+    this.running ??= this.run(work).finally(() => { this.running = null; });
     await this.running;
     return this.view();
   }
 
   /** Stop a run in progress. A running installer gets SIGTERM and removes what it made before it exits. */
   async stop(): Promise<void> {
-    this.abort?.abort(new Error('Setup stopped.'));
+    this.abort.abort(new Error('Setup stopped.'));
     this.installer?.kill('SIGTERM');
     await this.running;
   }
@@ -118,86 +159,121 @@ export class ThisMacSetup {
     this.host.changed(this.view());
   }
 
-  private async run(signal: AbortSignal): Promise<void> {
+  /** `work` gives the end of the view. An error ends it with a problem in plain words. */
+  private async run(work: () => Promise<Partial<ThisMacSetupView>>): Promise<void> {
+    this.abort = new AbortController();
+    this.state = { ...idle(), phase: 'running' };
+    this.set({});
+    try {
+      this.set(await work());
+    } catch (error) {
+      this.set({ phase: 'failed', problem: plainProblem(error, this.abort.signal) });
+    }
+  }
+
+  private async setUpHome(): Promise<Partial<ThisMacSetupView>> {
     // An offer holds for the next press only: after that, the folder can be another one.
     const offered = this.removalOffered;
     this.removalOffered = false;
-    this.state = { ...idle(), phase: 'running' };
-    this.set({});
     const address = new URL(this.host.localAddress()).origin;
     const target = installTarget();
-    let work: string | null = null;
-    try {
-      if (await this.host.answers(address)) {
-        this.set({ phase: 'found', address });
-        return;
-      }
-      if (Number(kernelRelease().split('.')[0]) < MINIMUM_DARWIN_MAJOR)
-        throw new Error('Regular Staff needs macOS 15 or newer on this Mac.');
-      // Two machine codes in one account would both claim the agents' account skill links.
-      if (!target.test && present(JOINED_MACHINE_ROOT))
-        throw new Error('This Mac already does work for another Regular Staff home. Use another macOS account for this one.');
-      const unfinished = holdsUnfinishedSetup(target.root);
-      if (unfinished && installerRuns(target.root))
-        throw new Error('The last setup is still running. Wait for it to finish, then try again.');
-      if (unfinished && !offered) {
-        this.removalOffered = true;
-        throw new Error('The last setup did not finish. Try again to remove what it left and start again.');
-      }
-      if (present(target.root) && !unfinished)
-        throw new Error('Regular Staff is already installed on this Mac, but it does not answer.');
-      // The installer resolves the folder's parent, so measure the path it will use.
-      const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
-      const tooLong = installFolderPathTooLong(folder);
-      if (tooLong) throw new Error(tooLong);
-      const command = join(homedir(), '.local/bin/panels');
-      const kept = present(command);
-      this.set({
-        step: 'download',
-        kept_command_note: kept
-          ? `This Mac already has a panels command, and it stays. This home's own command is ${join(target.root, 'app/bin/panels')}.`
-          : null,
-      });
-      // The fixed address first. The list, with all its checks, when GitHub gives nothing there.
-      let release = macHomeReleaseAtFixedAddress(await orNull(this.readText(NEWEST_RELEASE_FILE, signal)));
-      let response = release && await orNull(this.get(release.address, 'application/octet-stream', signal));
-      if (!release || !response) {
-        release = await findMacHomeRelease((path, accept) => this.readJson(path, signal, accept));
-        response = await this.get(release.address, 'application/octet-stream', signal);
-      }
-      // Node resolves its entry module. Keep the path in its resolved form, as the script does.
-      work = await realpath(await mkdtemp(join(tmpdir(), 'panels-this-mac-')));
-      const zip = join(work, 'mac-home.zip');
-      await this.download(release, response, zip, signal);
-      this.set({ step: 'unpack' });
-      const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), signal);
-      await checkDigest(archive, release.archiveSha256, signal);
-      const payload = join(work, 'payload');
-      await run('/bin/mkdir', [payload], signal);
-      await unpackPayload(archive, payload, signal);
-      const node = join(payload, 'node/bin/node');
-      if (!(await lstat(node)).isFile()) throw new Error('The release has no Node of its own.');
-      await access(node, constants.X_OK);
-      const environment = await installerEnvironment(signal);
-      signal.throwIfAborted();
+    if (await this.host.answers(address)) return { phase: 'found', address };
+    refuseOldMac();
+    // Two machine codes in one account would both claim the agents' account skill links.
+    if (!target.test && present(JOINED_MACHINE_ROOT))
+      throw new Error('This Mac already does work for another Regular Staff home. Use another macOS account for this one.');
+    const unfinished = holdsUnfinishedSetup(target.root);
+    if (unfinished && installerRuns(target.root))
+      throw new Error('The last setup is still running. Wait for it to finish, then try again.');
+    if (unfinished && !offered) {
+      this.removalOffered = true;
+      throw new Error('The last setup did not finish. Try again to remove what it left and start again.');
+    }
+    if (present(target.root) && !unfinished)
+      throw new Error('Regular Staff is already installed on this Mac, but it does not answer.');
+    // The installer resolves the folder's parent, so measure the path it will use.
+    const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
+    const tooLong = installFolderPathTooLong(folder);
+    if (tooLong) throw new Error(tooLong);
+    const command = join(homedir(), '.local/bin/panels');
+    const kept = present(command);
+    this.set({
+      step: 'download',
+      kept_command_note: kept
+        ? `This Mac already has a panels command, and it stays. This home's own command is ${join(target.root, 'app/bin/panels')}.`
+        : null,
+    });
+    return this.withRelease('mac_home', undefined, async (unpacked) => {
       this.set({ step: 'install' });
-      await this.install(node, join(payload, 'server/installation/home_main.ts'), {
+      await this.install('server/installation/home_main.ts', {
         root: target.root,
         service: target.service,
         port: Number(new URL(address).port || 80),
         isolated_providers: target.test,
         skip_command_link: target.test || kept,
-        archive,
-        archive_sha256: release.archiveSha256,
-        revision: release.revision,
+        archive: unpacked.archive,
+        archive_sha256: unpacked.release.archiveSha256,
+        revision: unpacked.release.revision,
         // The installer checks the folder again, and keeps one that holds work.
         ...(unfinished && { remove_unfinished: true }),
-      }, environment, work);
-      this.set({ phase: 'done', address });
-    } catch (error) {
-      this.set({ phase: 'failed', problem: plainProblem(error, signal) });
+      }, unpacked);
+      return { phase: 'done', address };
+    });
+  }
+
+  /** What scripts/panels_install.py does for `join` on a Mac. The release's own code does the join. */
+  private async joinHome(home: HomeToJoin): Promise<Partial<ThisMacSetupView>> {
+    if (!canJoinHome()) throw new Error('This Mac already has Regular Staff. One macOS account can serve one home.');
+    refuseOldMac();
+    this.set({ step: 'download' });
+    return this.withRelease('mac', await home.revision(), async (unpacked) => {
+      const { archive, release } = unpacked;
+      // The home makes a machine with this answer, so ask only when nothing but the join is left.
+      const grant = await home.grant();
+      this.abort.signal.throwIfAborted();
+      this.set({ step: 'install' });
+      await this.install('server/environments/mac_executor/join_main.ts', {
+        ...grant,
+        archive,
+        archive_sha256: release.archiveSha256,
+        archive_size: (await stat(archive)).size,
+        revision: release.revision,
+        home: homedir(),
+      }, unpacked);
+      return { phase: 'done', address: grant.home_url };
+    });
+  }
+
+  /** Download a checked release and unpack it in a folder that goes afterwards. */
+  private async withRelease<T>(wanted: MacPackage, revision: string | undefined, use: (unpacked: UnpackedRelease) => Promise<T>): Promise<T> {
+    const { signal } = this.abort;
+    const limits = PACKAGE_LIMITS[wanted];
+    // The fixed address first. The list, with all its checks, when GitHub gives nothing there.
+    let release = macReleaseAtFixedAddress(await orNull(this.readText(installationFile(revision), signal)), wanted, revision);
+    let response = release && await orNull(this.get(release.address, 'application/octet-stream', signal));
+    if (!release || !response) {
+      release = await findMacRelease((path, accept) => this.readJson(path, signal, accept), wanted, revision);
+      response = await this.get(release.address, 'application/octet-stream', signal);
+    }
+    // Node resolves its entry module. Keep the path in its resolved form, as the script does.
+    const work = await realpath(await mkdtemp(join(tmpdir(), 'panels-this-mac-')));
+    try {
+      const zip = join(work, 'release.zip');
+      await this.download(release, response, zip, limits.packed, signal);
+      this.set({ step: 'unpack' });
+      const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), limits.packed, signal);
+      await checkDigest(archive, release.archiveSha256, signal);
+      const payload = join(work, 'payload');
+      await run('/bin/mkdir', [payload], signal);
+      await unpackPayload(archive, payload, limits.unpacked, signal);
+      const node = join(payload, 'node/bin/node');
+      if (!(await lstat(node)).isFile()) throw new Error('The release has no Node of its own.');
+      await access(node, constants.X_OK);
+      const environment = await installerEnvironment(signal);
+      signal.throwIfAborted();
+      return await use({ release, archive, payload, node, environment, work });
     } finally {
-      if (work) await rm(work, { recursive: true, force: true }).catch(() => undefined);
+      await rm(work, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
@@ -238,7 +314,7 @@ export class ThisMacSetup {
     });
   }
 
-  private async download(release: MacHomeRelease, response: Response, destination: string, signal: AbortSignal): Promise<void> {
+  private async download(release: MacRelease, response: Response, destination: string, limit: number, signal: AbortSignal): Promise<void> {
     if (!response.body) throw new Error('GitHub sent no release download.');
     const length = Number(response.headers.get('content-length'));
     this.set({ size: release.size ?? (length > 0 ? length : null), downloaded: 0 });
@@ -253,26 +329,26 @@ export class ThisMacSetup {
         this.set({ downloaded });
       }
     });
-    await pipeline(body, atMost(MAX_ARCHIVE_BYTES), createWriteStream(destination, { flags: 'wx' }), { signal });
+    await pipeline(body, atMost(limit), createWriteStream(destination, { flags: 'wx' }), { signal });
     this.set({ downloaded });
   }
 
   /** The release ZIP holds exactly one sealed archive. Only that member is written, to a fixed name. */
-  private async unpackArchive(zip: string, destination: string, signal: AbortSignal): Promise<string> {
+  private async unpackArchive(zip: string, destination: string, limit: number, signal: AbortSignal): Promise<string> {
     const members = (await output('/usr/bin/unzip', ['-Z1', zip], signal)).split('\n').filter((name) => name.endsWith('.tar.gz'));
     if (members.length !== 1) throw new Error('The release must contain exactly one sealed archive.');
     const child = spawn('/usr/bin/unzip', ['-p', zip, members[0]!], { stdio: ['ignore', 'pipe', 'ignore'], signal });
     const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
-    await pipeline(child.stdout, atMost(MAX_ARCHIVE_BYTES), createWriteStream(destination, { flags: 'wx' }), { signal });
+    await pipeline(child.stdout, atMost(limit), createWriteStream(destination, { flags: 'wx' }), { signal });
     if (await exited !== 0) throw new Error('The release archive could not be read from its ZIP.');
     await rm(zip);
     return destination;
   }
 
   /** Run the release's installer with its request on stdin, and show each step it prints. */
-  private install(node: string, entry: string, request: Record<string, unknown>, environment: NodeJS.ProcessEnv, cwd: string): Promise<void> {
+  private install(entry: string, request: Record<string, unknown>, { node, payload, environment, work }: UnpackedRelease): Promise<void> {
     return new Promise((resolve, reject) => {
-      const child = spawn(node, [entry], { cwd, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(node, [join(payload, entry)], { cwd: work, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
       this.installer = child;
       let errors = '';
       let pending = '';
@@ -281,7 +357,7 @@ export class ThisMacSetup {
         const lines = (pending + chunk).split('\n');
         pending = lines.pop() ?? '';
         for (const line of lines.map((text) => text.trim()).filter(Boolean)) {
-          installed ||= line.startsWith(INSTALLED_LINE);
+          installed ||= INSTALLED_LINE.test(line);
           if (!installed) this.set({ detail: line });
         }
       });
@@ -291,7 +367,7 @@ export class ThisMacSetup {
         this.installer = null;
         if (code === 0) return resolve();
         const lines = errors.split('\n').map((line) => line.trim()).filter(Boolean);
-        const refusal = lines.filter((line) => line.startsWith('Home setup refused: ')).at(-1);
+        const refusal = lines.filter((line) => REFUSAL.test(line)).at(-1);
         reject(new Error(refusal
           ?? `The installer stopped unexpectedly (${killed ?? `exit ${code}`})${lines[0] ? `: ${lines[0]}` : '.'}`));
       });
@@ -368,13 +444,13 @@ function atMost(limit: number): Transform {
   });
 }
 
-async function unpackPayload(archive: string, payload: string, signal: AbortSignal): Promise<void> {
+async function unpackPayload(archive: string, payload: string, limit: number, signal: AbortSignal): Promise<void> {
   const child = spawn('/usr/bin/tar', ['-xf', '-', '-C', payload], { stdio: ['pipe', 'ignore', 'pipe'], signal });
   let errors = '';
   child.stderr.setEncoding('utf8').on('data', (chunk: string) => { errors = (errors + chunk).slice(-4096); });
   const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
   const [fed, code] = await Promise.allSettled([
-    pipeline(createReadStream(archive), createGunzip(), atMost(MAX_UNPACKED_BYTES), child.stdin, { signal }),
+    pipeline(createReadStream(archive), createGunzip(), atMost(limit), child.stdin, { signal }),
     exited,
   ]);
   if (code.status === 'rejected') throw code.reason;
@@ -416,6 +492,7 @@ function run(command: string, args: string[], signal: AbortSignal): Promise<void
 
 function plainProblem(error: unknown, signal: AbortSignal): string {
   if (signal.aborted) return 'Setup stopped before it finished.';
+  if (error instanceof NotGiven && error.cause !== undefined) return plainProblem(error.cause, signal);
   const message = error instanceof Error ? error.message : String(error);
   if ((error as NodeJS.ErrnoException)?.code === 'ENOSPC' || message === 'ENOSPC' || /no space left/i.test(message))
     return 'This Mac does not have enough free disk space. Free some space, then try again.';
@@ -423,5 +500,5 @@ function plainProblem(error: unknown, signal: AbortSignal): string {
     return OFFLINE_CODES.has((error.cause as NodeJS.ErrnoException | undefined)?.code ?? '')
       ? 'The download stopped, because this Mac is offline.'
       : 'The download stopped before its end. Check the internet connection, then try again.';
-  return message.replace(/^Home setup refused: /, '');
+  return message.replace(REFUSAL, '');
 }

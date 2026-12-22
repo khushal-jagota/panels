@@ -38,7 +38,8 @@ export type PromptQueueReason =
   | "attachment"
   | "run_change"
   | "steer_refused"
-  | "command_needs_its_own_turn";
+  | "command_needs_its_own_turn"
+  | "stop_unconfirmed";
 
 export type ConversationTurnEnding = "completed" | "failed" | "interrupted";
 export type AutomaticCompactionResult = "not_compacted";
@@ -49,6 +50,7 @@ export type PromptDeliveryRefusalReason =
   | "no_such_conversation"
   | "model_resolution_failed"
   | "backend_rejected_prompt"
+  | "stopped_before_delivery"
   | "backend_did_not_start"
   | "session_did_not_load"
   | "write_to_backend_failed"
@@ -201,7 +203,6 @@ export type HeldPrompt = StoredMessageContent & {
   sender?: Principal | null;
   recipient?: Principal | null;
   queue_reason: PromptQueueReason;
-  delivery_uncertain?: boolean;
 };
 
 /** A message home accepted that this conversation has not placed yet. It has no queue
@@ -370,6 +371,8 @@ export type ConversationEvent =
   | Row<"system_notice", { notice_text: string }>
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
+  /** The Manager in this chat drafted its package. */
+  | Row<"package_drafted", { manager_id: string; title: string }>
   /** The agent in this chat filed a proposal, or approved or sent one back. */
   | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>
   | Row<"proposal_decided", { ticket_id: string; ticket_title: string; field_label: string; decision: "approve" | "send_back" }>
@@ -884,7 +887,7 @@ export function installBackend(
 }
 
 export function queuedBackendUpdate(
-  backendKey: ConversationBackendKey, machineId: string, updateId: string, cancel = false
+  backendKey: ConversationBackendKey, machineId: string | undefined, updateId: string, cancel = false
 ): Promise<BackendUpdateResult> {
   const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
   return request<BackendUpdateResult>(backendMachinePath(path, machineId), {

@@ -61,7 +61,7 @@ test('Ticket titles allow at most six space-separated words without blocking leg
   const db = fixture();
   const six = 'One  two three four five six';
   const seven = 'One two three four five six seven';
-  const error = 'A Ticket title must have at most 6 words.';
+  const error = 'A Worker title must have at most 6 words.';
   expect(() => create(db, { title: seven })).toThrow(error);
   let ticket = create(db, { title: six });
   expect(() => edit(db, ticket, { title: seven })).toThrow(error);
@@ -1058,8 +1058,8 @@ test('a late opener outcome changes only its own attempt and versions unresolved
   db.write((tx) => {
     step_attempts.opener_dispatched(tx, newer.step_attempt!.attempt_id, now);
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,'conv_note','{}','{}','uncertain','attempt')",
-      ['conv_note:' + opener, ticket.id],
+      "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES (?,'ticket',?,'conv_note','{}','{}','uncertain','attempt')",
+      [opener, ticket.id],
     );
     step_attempts.settle_opener(tx, newer.step_attempt!.attempt_id, { kind: 'uncertain' }, now);
   });
@@ -1075,12 +1075,7 @@ test('a late opener outcome changes only its own attempt and versions unresolved
       decided_by: { kind: 'owner', id: 'owner' },
     }),
   ]);
-  db.write((tx) =>
-    tx.run(
-      "UPDATE recipient_deliveries SET state='delivered' WHERE submission_id='conv_note:'||?",
-      [opener],
-    ),
-  );
+  db.write((tx) => tx.run("UPDATE messages SET state='delivered' WHERE message_id=?", [opener]));
   const resolved = capture();
   expect(resolved.revision).not.toEqual(unresolved.revision);
   expect(resolved.body.unresolved_decision_feedback).toEqual([]);

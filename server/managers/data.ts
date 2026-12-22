@@ -1,3 +1,5 @@
+import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
+import { manager_agent_key } from './supervisors.ts';
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
@@ -56,9 +58,6 @@ interface ManagerRow {
   launch_configuration_is_explicit: number;
   page: string | null;
   page_revision: number;
-}
-export function manager_agent_key(id: string): string {
-  return `manager_${id}`;
 }
 export function read_manager(sql: ReadSql, id: string): ManagerRead {
   const row = sql.get<ManagerRow>(
@@ -294,7 +293,7 @@ export function preview_manager_deletion(sql: ReadSql, id: string): ManagerDelet
 function require_ticket_destination(sql: ReadSql, manager_id: string, to: TicketHolder): void {
   if (to.kind === 'chief') return;
   if (to.id === manager_id)
-    throw new PlannerError('validation', 'Choose The Boss or another Manager for the Tickets.');
+    throw new PlannerError('validation', 'Choose The Boss or another Manager for the Workers.');
   const target = read_manager(sql, to.id).item;
   if (target.archived_at !== null) throw manager_is_archived(target);
 }
@@ -308,7 +307,7 @@ function require_tickets_can_move(sql: ReadSql, ticket_ids: readonly string[]): 
     if (damaged)
       throw new PlannerError(
         'validation',
-        `Ticket "${damaged.title}" is damaged and cannot move. Repair or delete it first.`,
+        `Worker "${damaged.title}" is damaged and cannot move. Repair or delete it first.`,
         { ticket_id: id },
       );
   }
@@ -455,6 +454,7 @@ export function delete_manager_rows(
   const item = require_manager_can_delete(tx, id);
   remove_schedules(tx, id);
   end_manager_agent(tx, id, now);
+  end_messages_without_conversation(tx, { kind: 'manager', id }, 'refused');
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
   drop_notices_to_manager(tx, id);

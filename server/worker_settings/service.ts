@@ -198,17 +198,23 @@ export function update_chief_launch_defaults(
   const d = validate_launch_defaults(payload);
   return database.write((tx) => {
     check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
-    tx.run(
-      'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
-      [
-        d.employee_backend,
-        d.employee_launch_model,
-        d.employee_launch_reasoning_effort,
-        CHIEF_SETTINGS_KEY,
-      ],
-    );
+    write_chief_launch_defaults(tx, d);
     return read_chief_settings(tx);
   });
+}
+export function write_chief_launch_defaults(
+  tx: TransactionSql,
+  defaults: ManagedWorkerLaunchDefaults,
+): void {
+  tx.run(
+    'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
+    [
+      defaults.employee_backend,
+      defaults.employee_launch_model,
+      defaults.employee_launch_reasoning_effort,
+      CHIEF_SETTINGS_KEY,
+    ],
+  );
 }
 export function save_worker_type_definition(
   database: Database,
@@ -222,7 +228,13 @@ export function save_worker_type_definition(
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
       const stored = find_definition(tx, submitted.worker_type);
-      const definition = resolve_preset_save(stored, edited_from, submitted, skill !== null);
+      const definition = resolve_preset_save(
+        stored,
+        edited_from,
+        // The stored record names each design, so a repeat must name it too.
+        keep_stage_designs(tx, submitted),
+        skill !== null,
+      );
       const profile = definition.worker_profile;
       require_usable_model(
         tx,
@@ -263,7 +275,7 @@ export function save_worker_type_definition(
         : render_new_skill(name, description, body);
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
-      write_definition(tx, keep_stage_designs(tx, definition), options.now);
+      write_definition(tx, definition, options.now);
       with_save(tx);
       return { definition: read_definition(tx, definition.worker_type), text };
     });

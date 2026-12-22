@@ -6,6 +6,7 @@ export const muse_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('muse_code'),
   client: {
     label: 'Muse Code',
+    account_name: 'Muse',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#3267db',
   },

@@ -106,7 +106,8 @@ export type BackendRequest = {
     | 'read_usage_summary'
     | 'github_status'
     | 'github_repositories'
-    | 'github_use_for_git';
+    | 'github_use_for_git'
+    | 'github_install_git';
   secret_id?: string;
   session_id?: string;
   update_id?: string;

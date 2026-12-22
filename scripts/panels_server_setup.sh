@@ -409,6 +409,12 @@ with socket.socket() as listener:
       echo "open $1 $address" >"$RUN/open.new"
       mv "$RUN/open.new" "$RUN/open"
     else
+      # A person reads this mode, and the report line below is for a program.
+      case "$1" in
+        sign-in) echo "Open this address in your browser, to add this server to your Tailscale:" ;;
+        https) echo "Open this address in your browser, to turn on HTTPS in Tailscale:" ;;
+      esac
+      echo "  $address"
       report open "$1" "$address"
     fi
   }

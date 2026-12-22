@@ -2,9 +2,8 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy, tick, untrack } from "svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../../lib/compactLayout";
-  import { move, type MotionValues } from "../../../lib/motion/engine";
-  import { arrive, leave } from "../../../lib/motion/presence";
   import { closeWorkflowSaves, leaveWorkflowSaves, mustAskBeforeClose, openWorkflowSaves, reopenWorkflowSaves } from "../../../lib/settings/workerTypePages";
+  import { scrollerOf } from "../../../lib/scroller";
   import { queries } from "../../../lib/queryCatalogue";
   import { ProposalEditor } from "../../../lib/settings/proposalEditor.svelte";
   import { htmlOf } from "../../../lib/settings/proposalEdits";
@@ -15,6 +14,7 @@
   import OpenStage from "./OpenStage.svelte";
   import ProposalBar from "./proposal/ProposalBar.svelte";
   import StageProposal from "./proposal/StageProposal.svelte";
+  import StagePath from "./StagePath.svelte";
   import StageRail from "./StageRail.svelte";
 
   /* A Worker type's workflow: the path of its stages, and one open stage. Each change saves by
@@ -89,45 +89,15 @@
   const follow = () => { sideways = media.matches; };
   media.addEventListener("change", follow);
 
-  /* ---------- One stage takes the place of another ---------- */
-  let path: HTMLElement;
-  let box: HTMLElement;
-  /** 1 when the new stage comes after the old one. */
-  let direction = $state(1);
-  const beside = (distance: number): MotionValues => ({ opacity: 0, [sideways ? "x" : "y"]: distance * direction });
+  let path = $state<HTMLElement>();
 
-  let drawn = untrack(() => selected);
-  let drawnAt = untrack(() => indexOf(selected));
-  let tall = 0;
-  let boxMoved: Promise<void> = Promise.resolve();
-  $effect.pre(() => {
-    if (selected === drawn) return;
-    untrack(() => {
-      direction = indexOf(selected) >= drawnAt ? 1 : -1;
-      tall = box.getBoundingClientRect().height;
-    });
-  });
-  $effect(() => {
-    if (selected === drawn) { drawnAt = indexOf(selected); return; }
-    saves.leaveStage(drawn);
-    drawn = selected;
-    drawnAt = untrack(() => indexOf(selected));
-    const next = box.querySelector<HTMLElement>(`[data-stage-panel="${CSS.escape(selected)}"]`);
-    if (!next) return;
-    // The stage that leaves takes no room.
-    for (const panel of box.children) panel.classList.toggle("stage-leaves", panel !== next);
-    boxMoved = move(box, { height: next.offsetHeight }, "move", { from: { height: tall } }).finished;
-  });
+  /** The end of the last move of the open stage. */
+  let stageMoved: Promise<void> = Promise.resolve();
 
-  function scrollerOf(node: HTMLElement): HTMLElement | null {
-    for (let at = node.parentElement; at; at = at.parentElement)
-      if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
-    return null;
-  }
   /** The start of the new stage must be on the screen. */
   function showTop(): void {
-    const scroller = scrollerOf(path);
-    if (!scroller) return;
+    const scroller = path && scrollerOf(path);
+    if (!path || !scroller) return;
     const above = path.getBoundingClientRect().top - scroller.getBoundingClientRect().top - (sideways ? 0 : 16);
     if (above >= 0) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -147,7 +117,7 @@
     chosen = fresh.stage.id;
     await tick();
     showTop();
-    box.querySelector<HTMLInputElement>(`[data-stage-panel="${CSS.escape(chosen)}"] input`)?.focus({ preventScroll: true });
+    path?.querySelector<HTMLInputElement>(`[data-stage-panel="${CSS.escape(chosen)}"] input`)?.focus({ preventScroll: true });
   }
   function named(name: string | null): void {
     if (!fresh) return;
@@ -187,42 +157,32 @@
     // The last edit of the open stage goes to the line first.
     setTimeout(() => leaveWorkflowSaves(type));
   });
-  const endEdit = () => { editor.close(); if (path.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); };
+  const endEdit = () => { editor.close(); if (path?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); };
 </script>
 
 <svelte:window onbeforeunload={(event) => { if (mustAskBeforeClose(saves, endEdit)) event.preventDefault(); }} onpagehide={() => closeWorkflowSaves(saves, endEdit)} onpageshow={reopenWorkflowSaves} />
 
-<div class="path" bind:this={path} data-worker-type-workflow>
-  <StageRail {stages} {selected} {sideways} {typedName} removed={saves.removed} hasProblem={(id) => saves.hasProblem(id)}
-    onSelect={open} onReorder={(id, before) => saves.move(id, before)} onAdd={() => void add()} onUndo={undoRemove} onForget={(removed) => saves.forgetRemoved(removed)} />
-  <div class="column">
-  <div class="stage" bind:this={box}>
-    {#each [selected] as id (id)}
-      {@const index = indexOf(id)}
-      {@const stage = stages[index]}
-      <div class="stage-panel" data-stage-panel={id} in:arrive={{ from: beside(18) }} out:leave={{ to: beside(-10) }}>
-        <OpenStage {saves} {stage} guidance={(id === EVERY_STAGE ? shown.guidance : stage?.instructions) ?? ""} isNew={fresh?.stage.id === id} {sideways}
-          earlier={index > 1 ? stages[index - 1]?.id : undefined}
-          later={stages[index + 1]?.is_terminal ? undefined : stages[index + 2]?.id}
-          onTypeName={(name) => { typedName = name; }} onNamed={named} onMove={(before) => saves.move(id, before)} onRemove={() => remove(id)}>
-          {#snippet proposal()}
-            {#if hasProposal(id)}
-              <StageProposal bind:this={part} {editor} {saves} {type} stage={id} talkHasUndo={talk.canUndo} floor={() => bar?.top() ?? window.innerHeight} onundo={undoProposal} />
-            {/if}
-          {/snippet}
-        </OpenStage>
-      </div>
-    {/each}
-  </div>
-  <ProposalBar bind:this={bar} {saves} {talk} stage={proposalStage} hasShapes={proposalStage !== null && htmlOf(editor.proposal) === null} settled={() => boxMoved}
-    cardBox={() => part?.box() ?? null} onadd={(kind) => part?.openNew(editor.add(kind))} ontake={(event, kind) => part?.takeShape(event, kind)} onundo={undoProposal} />
-  </div>
-</div>
-
-<style>
-  .path { display:grid; grid-template-columns:200px minmax(0, 1fr); gap:var(--space-5); align-items:start; margin-left:-8px; }
-  .column { min-width:0; }
-  .stage { position:relative; min-width:0; }
-  :global(.stage-panel.stage-leaves) { position:absolute; inset:0 0 auto; pointer-events:none; }
-  @media (max-width: 720px) { .path { display:block; margin:0; } }
-</style>
+<StagePath {selected} {indexOf} {sideways} onLeft={(id) => saves.leaveStage(id)} onMoved={(end) => { stageMoved = end; }} bind:element={path} data-worker-type-workflow>
+  {#snippet rail()}
+    <StageRail {stages} {selected} {sideways} {typedName} removed={saves.removed} hasProblem={(id) => saves.hasProblem(id)}
+      onSelect={open} onReorder={(id, before) => saves.move(id, before)} onAdd={() => void add()} onUndo={undoRemove} onForget={(removed) => saves.forgetRemoved(removed)} />
+  {/snippet}
+  {#snippet stage(id)}
+    {@const index = indexOf(id)}
+    {@const shownStage = stages[index]}
+    <OpenStage {saves} stage={shownStage} guidance={(id === EVERY_STAGE ? shown.guidance : shownStage?.instructions) ?? ""} isNew={fresh?.stage.id === id} {sideways}
+      earlier={index > 1 ? stages[index - 1]?.id : undefined}
+      later={stages[index + 1]?.is_terminal ? undefined : stages[index + 2]?.id}
+      onTypeName={(name) => { typedName = name; }} onNamed={named} onMove={(before) => saves.move(id, before)} onRemove={() => remove(id)}>
+      {#snippet proposal()}
+        {#if hasProposal(id)}
+          <StageProposal bind:this={part} {editor} {saves} {type} stage={id} talkHasUndo={talk.canUndo} floor={() => bar?.top() ?? window.innerHeight} onundo={undoProposal} />
+        {/if}
+      {/snippet}
+    </OpenStage>
+  {/snippet}
+  {#snippet below()}
+    <ProposalBar bind:this={bar} {saves} {talk} stage={proposalStage} hasShapes={proposalStage !== null && htmlOf(editor.proposal) === null} settled={() => stageMoved}
+      cardBox={() => part?.box() ?? null} onadd={(kind) => part?.openNew(editor.add(kind))} ontake={(event, kind) => part?.takeShape(event, kind)} onundo={undoProposal} />
+  {/snippet}
+</StagePath>

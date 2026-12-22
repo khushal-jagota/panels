@@ -69,7 +69,7 @@ export function stall_text(value: {
 }): string {
   const subject =
     value.ticket_title !== null
-      ? `Ticket "${value.ticket_title}" (conversation ${value.conversation_id})`
+      ? `Worker "${value.ticket_title}" (conversation ${value.conversation_id})`
       : value.conversation_id !== null
         ? `Conversation ${value.conversation_id}`
         : 'Regular Staff';

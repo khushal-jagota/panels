@@ -19,7 +19,7 @@ import { attachment_send_admission } from '../conversation/attachment_send_admis
 import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
 import * as data from './data/index.ts';
@@ -180,10 +180,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     return { ok: true, ...deleted };
   });
   app.get('/chief/conversation', async () => ({
-    conversation_id: conversation_start.read_agent_conversation(
-      services.database,
-      CHIEF_SETTINGS_KEY,
-    ),
+    conversation_id: conversation_start.read_agent_conversation(services.database, CHIEF_AGENT_KEY),
   }));
   app.get('/chief/conversation/start-values', async () =>
     start_values_json(conversation_start.agent_resolve(services.database)),
@@ -192,7 +189,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     await conversation_start.reset_agent_conversation(
       conversations(services),
       services.database,
-      CHIEF_SETTINGS_KEY,
+      CHIEF_AGENT_KEY,
       services.identity(request).principal,
     );
     return { conversation_id: null };
@@ -244,7 +241,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         identity.principal,
         target,
         parsed,
-        async (sent, remember_destination, recording_receipt) => {
+        async (sent, recording_receipt) => {
           const { proposal_stage: place, sender_message_id: message_id } = sent;
           const body =
             kind === 'chief' && place && message_id !== null
@@ -277,14 +274,12 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             services.clock,
             identity,
             target,
-            remember_destination(
-              admission !== null
-                ? (id) => admission.content(id)
-                : (id) =>
-                    conversation_message_content(files, id, body.content, {
-                      sender_message_id: body.sender_message_id,
-                    }),
-            ),
+            admission !== null
+              ? (id) => admission.content(id)
+              : (id) =>
+                  conversation_message_content(files, id, body.content, {
+                    sender_message_id: body.sender_message_id,
+                  }),
             body.mode,
             {
               admission,
