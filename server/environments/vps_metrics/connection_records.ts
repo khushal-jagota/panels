@@ -1,6 +1,16 @@
+import {
+  MACHINE_FAILURES,
+  DESKTOP_FAILURES,
+  FAILURE_NAMES,
+} from '../../failure_records/contracts.ts';
+import {
+  MAX_CLIENT_EVENTS_PER_BATCH,
+  FAILURE_REASON_LIMIT,
+} from '../../failure_records/configuration.ts';
+import { safe_reason } from '../../failure_records/reason.ts';
+export { MAX_CLIENT_EVENTS_PER_BATCH } from '../../failure_records/configuration.ts';
 import type { StreamCloseRecord } from '../../core/http/live_streams/records.ts';
 
-/** Version 1 of what a client reports. Only `at` and `kind` are required. */
 export const CLIENT_EVENTS_VERSION = 1;
 export const CLIENT_EVENT_KINDS = [
   'stream_ended',
@@ -22,8 +32,7 @@ export const CLIENT_EVENT_FIELDS = {
   probe_ms: 'number',
   power: 'string',
 } as const;
-export const MAX_CLIENT_EVENTS_PER_BATCH = 50;
-/** One device may send this many batches each minute. */
+
 export const CLIENT_EVENT_BATCHES_PER_MINUTE = 12;
 
 export interface ClientEventRecord {
@@ -32,10 +41,11 @@ export interface ClientEventRecord {
   [field: string]: unknown;
 }
 export interface ConnectionRecordQuery {
-  /** Epoch milliseconds, since inclusive and until exclusive. */
   since: number;
   until: number;
   device_id: string | null;
+  failures?: boolean;
+  client_kind?: string;
   limit: number;
 }
 export interface ConnectionRecords {
@@ -45,7 +55,6 @@ export interface ConnectionRecords {
   >;
 }
 
-/** A fixed one-minute window for each device. Only the server's own memory holds it. */
 export class DeviceRateLimit {
   readonly #windows = new Map<string, { start: number; count: number }>();
   readonly limit: number;
@@ -68,8 +77,10 @@ export class DeviceRateLimit {
   }
 }
 
-/** Returns the events that pass, or the reason for the whole batch to fail with 422. */
-export function parse_client_events(body: unknown): ClientEventRecord[] {
+export function parse_client_events(
+  body: unknown,
+  source?: 'desktop' | 'machine',
+): ClientEventRecord[] {
   const batch = body as { version?: unknown; events?: unknown } | null;
   if (batch === null || typeof batch !== 'object' || Array.isArray(batch))
     throw new RangeError('body must be an object');
@@ -83,6 +94,26 @@ export function parse_client_events(body: unknown): ClientEventRecord[] {
       throw new RangeError(`events[${index}] must be an object`);
     if (!Number.isSafeInteger(value.at) || (value.at as number) < 0)
       throw new RangeError(`events[${index}].at must be epoch milliseconds`);
+    if (typeof value.kind === 'string' && Object.hasOwn(FAILURE_NAMES, value.kind)) {
+      if (
+        !source ||
+        !Object.hasOwn(source === 'machine' ? MACHINE_FAILURES : DESKTOP_FAILURES, value.kind)
+      )
+        throw new RangeError('Wrong source for this failure');
+      if (
+        typeof value.reason !== 'string' ||
+        value.reason.length > FAILURE_REASON_LIMIT * 2 ||
+        Array.from(value.reason).length > FAILURE_REASON_LIMIT ||
+        !Number.isSafeInteger(value.count) ||
+        (value.count as number) < 1 ||
+        (value.at as number) > 8.64e15
+      )
+        throw new RangeError('A failure requires a short reason, valid time and positive count');
+      const reason = safe_reason(value.reason);
+      if (!reason) throw new RangeError('Missing failure reason');
+      return { at: value.at as number, kind: value.kind, reason, count: value.count };
+    }
+    if (source === 'machine') throw new RangeError('Expected machine failures');
     if (!(CLIENT_EVENT_KINDS as readonly string[]).includes(value.kind as string))
       throw new RangeError(`events[${index}].kind is not a known kind`);
     const kept: ClientEventRecord = { at: value.at as number, kind: value.kind as string };

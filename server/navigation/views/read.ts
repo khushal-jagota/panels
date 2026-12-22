@@ -3,7 +3,6 @@ import {
   currentStageMark,
   stageMarkerStatus,
 } from '../../tickets/logic/status_presentation.ts';
-/** Bounded closures over the shared navigation projection. */
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 import { redacted_failure_text } from '../../conversation/logic/backend_events.ts';
@@ -17,6 +16,7 @@ import type {
   ViewRequest,
   ViewWindow,
   ViewWindowRequest,
+  ViewWorkingTicket,
 } from '../../../web/src/lib/navigation/contracts.ts';
 import { coverage } from '../data/registry.ts';
 import { SCHEMA_VERSION } from '../contracts.ts';
@@ -129,8 +129,6 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       const raw = record(sql, item);
       if (raw === null) throw new NavigationUnavailable('navigation view dependency is absent');
       const row = project({ kind: item[0], id: item[1], value: raw } as NavigationRecord, !full);
-      // A Ticket goes out with what the server decides about it, from the conversation record
-      // this same read sends beside it.
       if (item[0] === 'ticket') {
         const presentation = ticket_presentation(
           raw,
@@ -325,13 +323,25 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       .map(([, row]) => row),
     windows,
     counts: globals as unknown as ViewCounts,
+    working_tickets: workingTickets(sql),
   };
   if (Buffer.byteLength(compact(content)) > VIEW_CONFIG.maximum_bytes)
     throw new NavigationUnavailable('navigation content and metadata exceed the view budget');
   return [sourceCoverage, content];
 }
 
-// A start event gives the task's age. There are no per-task progress events.
+// CROSS JOIN fixes the order: from the few conversations at work to their Tickets, not from every Ticket.
+function workingTickets(sql: ReadSql): ViewWorkingTicket[] {
+  return sql.all<ViewWorkingTicket>(
+    `SELECT i.id,i.parent_kind,i.parent_id,
+      json_extract(r.value,'$.machine_id') AS machine_id,json_extract(r.value,'$.locale') AS locale
+    FROM navigation_view_current_conversations c
+    CROSS JOIN navigation_view_index i ON i.conversation_id=c.conversation_id AND i.kind='ticket'
+    CROSS JOIN navigation_records r ON r.kind=i.kind AND r.id=i.id
+    WHERE c.working=1 AND NOT COALESCE(json_extract(r.value,'$.terminal'),0) ORDER BY i.id`,
+  );
+}
+
 function workingTasks(sql: ReadSql, conversation_id: string): WorkingTask[] {
   return sql
     .all<WorkingTask>(
@@ -354,7 +364,6 @@ export function workingAgents(sql: ReadSql): WorkingAgents {
     "SELECT value FROM navigation_view_globals WHERE name='running_conversations'",
   );
   if (!count) throw new NavigationUnavailable('working count is unavailable');
-  // One row per conversation, including when several owners point to it.
   const current = sql.all<{ conversation_id: string }>(
     'SELECT conversation_id FROM navigation_view_current_conversations WHERE working=1 ORDER BY conversation_id',
   );

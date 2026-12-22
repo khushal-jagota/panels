@@ -5,10 +5,6 @@ import { apply } from '../tickets/core/apply.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 
-// Distinct gap: the navigation step recounts totals only when a conversation's
-// addresses change. This checks that an event leaves them alone, and that a Ticket that
-// gains and loses a conversation is still counted. Reuses the Ticket
-// fixture and the real producer and navigation commit steps. No server or browser.
 test('an event leaves the totals alone and an association change still recounts them', () => {
   let producer: SignalPublicationCoordinator | undefined;
   let navigation: ReturnType<typeof createSignalNavigationRuntime> | undefined;
@@ -32,8 +28,6 @@ test('an event leaves the totals alone and an association change still recounts 
     );
   });
   const ticket = create(database);
-  // Stored navigation is a cache. A release must replace an old status word before
-  // any list reads it, without rewriting the authoritative worker-step claim.
   database.write((tx) => {
     tx.run("UPDATE ticket_step_attempts SET state='active' WHERE ticket_id=? AND state!='closed'", [
       ticket.id,
@@ -90,7 +84,6 @@ test('an event leaves the totals alone and an association change still recounts 
   });
   expect(conversations('chief:chief')).toBe(2);
 
-  // The Ticket moves to a new conversation and keeps the old one in its history.
   database.write((tx) => {
     tx.run(
       `INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at)
@@ -116,8 +109,6 @@ test('an event leaves the totals alone and an association change still recounts 
     }),
   );
   expect(conversations('chief:chief')).toBe(2);
-  // The conversation marks above can mask a missed Ticket recount. Move a Ticket
-  // with no conversation, then change its inherited project and settlement.
   const parent = manager(database, 'Planning');
   const unlinked = create(database);
   const counts = () =>

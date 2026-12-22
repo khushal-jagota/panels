@@ -1,5 +1,3 @@
-/** Native preview custody belongs to the machine that runs the Ticket. The Chief names the
- * Ticket; the home reserves the address and asks this machine to register a port for it. */
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
@@ -63,7 +61,6 @@ export class MachinePreviews {
     );
     return task;
   }
-  /** Answer the home's request. A refusal is the answer, not a machine failure. */
   async register(request: PreviewRequest): Promise<PreviewResult> {
     try {
       await this.own(this.open(request));
@@ -106,7 +103,6 @@ export class MachinePreviews {
     socket.once('close', (code, reason) => {
       const stated = preview_end_reason(code, reason);
       if (stated) return this.end(entry, stated);
-      // The home sent no reason. Log what this side saw, so the cause is not lost.
       console.info('Preview channel closed without a reason on machine', ticket_id, generation, {
         code,
         local_reason: relay.local_reason ?? null,

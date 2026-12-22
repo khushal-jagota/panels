@@ -1,4 +1,3 @@
-/** Rate-limit policy over an injected, bounded Codex app-server read. */
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import type {
   BackendUsageAdapter,
@@ -14,10 +13,9 @@ import {
 } from '../../../conversation/backend_usage/logic/windows.ts';
 
 export interface CodexUsageSource {
-  /** Return the raw RPC result JSON. Do not parse and reserialize its numeric tokens. */
+  /** Keep the raw RPC result JSON; its numeric tokens must not be parsed and reserialized. */
   (executable: string, options: { timeout_seconds: number; signal?: AbortSignal }): Promise<string>;
 }
-/** The Codex unit owns the short-lived app-server child and its cleanup. */
 export class CodexUsageTimeout extends Error {}
 export class CodexUsageRequestRejected extends Error {
   readonly code: number;
@@ -99,7 +97,6 @@ export class CodexUsageAdapter implements BackendUsageAdapter {
   }
 }
 
-/** Validate the complete app-server answer before selecting understood windows. */
 export function parse_codex_windows(text: string): readonly BackendUsageWindow[] | null {
   let body: unknown;
   try {
@@ -144,7 +141,6 @@ function valid_bucket(value: unknown): value is Record<string, unknown> {
   }
   return true;
 }
-/** Account windows are named by their length, a named limit's as `<limit id>:<length>`. */
 function codex_bucket_windows(
   bucket: Record<string, unknown>,
   limit_id: string | null,

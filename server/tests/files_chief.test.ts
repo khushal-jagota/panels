@@ -7,8 +7,6 @@ import { loadConfig } from '../core/config.ts';
 import { routes } from '../files/routes.ts';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { managed_href, managed_target_path } from '../files/catalog/links.ts';
-// The Chief's home holds private folders beside its reports. Only HTTP proves that the
-// route serves a report and refuses those folders, links into them, writes and strangers.
 test('the Chief home is served read-only without its private folders', async () => {
   const database = fixture(),
     db = fixture_path(database);

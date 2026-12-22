@@ -72,6 +72,8 @@ export type TranscriptRow =
       /** Who sent it, when the record names them: another agent's message reads as
        *  "Message received", the person's own as their bubble. */
       sender?: ViewPrincipal | null;
+      /** What the sender chose, so sending it again repeats that. */
+      requestedMode?: PromptDeliveryMode;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
       /** Only a new conversation can continue. Sending again or another model cannot help. */
@@ -311,7 +313,7 @@ export type TranscriptStatus = {
    *  can take from the thread. "choose-model" opens the composer's model picker.
    *  "new-conversation" is in the conversation's own menu, so a failed turn says `next` under
    *  its line instead of drawing a second control. */
-  action?: "choose-model" | "new-conversation" | null;
+  action?: "choose-model" | "new-conversation" | "sign-in" | null;
 };
 
 /** The saved session is gone for good. New conversation discards the queue and does not carry
@@ -323,9 +325,12 @@ const SAVED_SESSION_MISSING_NEXT = "If this is the active conversation, use Edit
 /** The plain reason a turn failed, read from the backend's own words, and what the person
  *  can do about it. Only causes those words name are said; anything else is said as an
  *  error, and the words stay beneath. */
-const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | null)?][] = [
+/** A failure that a new sign-in fixes. Its status offers Sign in, which opens the sign-in sheet
+ *  for the conversation's backend with only its machine ticked. */
+const SIGNED_OUT = /unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|signed out|sign[ -]?in/i;
+const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | "sign-in" | null)?][] = [
   [/rate[ _-]?limit|usage limit|quota|too many requests|\b429\b/i, "The turn stopped because the model's rate limit was reached.", rateLimitNextStep, "choose-model"],
-  [/unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in/i, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message."],
+  [SIGNED_OUT, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message.", "sign-in"],
   [/disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout/i, "The turn stopped because the connection to the model dropped.", () => "Send a message to try again."],
   [/exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm/i, "The turn stopped because the backend process exited.", () => "Send a message to start it again."]
 ];
@@ -474,7 +479,8 @@ export function promptOutcomeStatus(
     detail: row.sentence.trim() !== "" && row.sentence !== plain ? row.sentence : null,
     next: (resendable ? RESEND_NEXT_STEPS[row.reason] : undefined) ?? REFUSAL_NEXT_STEPS[row.reason] ?? null,
     // Where the next step names another model, the callout offers it as a control.
-    action: row.reason === "model_resolution_failed" || row.reason === "backend_did_not_start" ? "choose-model" : null
+    action: row.reason === "backend_did_not_start" && SIGNED_OUT.test(row.sentence) ? "sign-in"
+      : row.reason === "model_resolution_failed" || row.reason === "backend_did_not_start" ? "choose-model" : null
   };
 }
 

@@ -1,4 +1,3 @@
-/** Production bindings use the invocation's existing stores and process owners. */
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import { backend_executable_path } from '../../../conversation/snapshot/environment.ts';
 import { SHUTDOWN_GRACE_SECONDS, SHUTDOWN_HARD_SECONDS } from '../../../lifecycle/configuration.ts';
@@ -8,6 +7,7 @@ import { create_machine_catalog } from '../catalog/production.ts';
 import { MACHINE_RUNTIME_UPDATE_EXIT_CODE } from '../configuration.ts';
 import { MachineUpdateController, create_update_session } from '../updates/controller.ts';
 import { failure_detail } from '../failure_detail.ts';
+import { note_failed_start } from '../transport/failures.ts';
 import { MachineHostService } from './service.ts';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,6 +41,7 @@ export function production_bindings(
         host,
         ...owners,
         on_failure,
+        version_changed: (key, signal) => client.backend_changed(key, signal),
         resolve_backend_secret: (id) => client.backend_secret(id),
         recorded_usage: machine_recorded_usage(configuration, transcript_sources),
       }),
@@ -67,7 +68,6 @@ export function production_bindings(
   };
 }
 
-/** This machine's own transcripts, scanned here. Its scan cache lives beside the machine's state. */
 function machine_recorded_usage(
   configuration: MachineHostOptions,
   transcript_sources: readonly UsageTranscriptSource[],
@@ -100,9 +100,8 @@ export async function run_machine_service(
   const sigint = () => interrupt(130),
     sigterm = () => interrupt(143);
   const options = () => ({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-  // The fixed supervisor swaps runtimes only on the update exit code. Once the swap is
-  // saved, failed or unfinished cleanup of this runtime cannot keep it. The next runtime
-  // stops leftover Workers by their launchd job or cgroup.
+  // The fixed supervisor swaps runtimes only on the update exit code. Once the swap is saved,
+  // failed or unfinished cleanup of this runtime cannot keep it.
   let forced: ReturnType<typeof setTimeout> | undefined;
   const replacing = () => {
     forced ??= setTimeout(
@@ -131,6 +130,7 @@ export async function run_machine_service(
     }
     return await service.run();
   } catch (error) {
+    if (!service && interrupted === undefined) note_failed_start(configuration.paths.root);
     if (forced === undefined) throw error;
     console.error('Executor cleanup failed before its replacement:', failure_detail(error));
     return MACHINE_RUNTIME_UPDATE_EXIT_CODE;

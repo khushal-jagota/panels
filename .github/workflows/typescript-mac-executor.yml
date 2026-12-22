@@ -90,7 +90,6 @@ jobs:
       - name: Rehearse the sealed package without real provider credentials
         shell: bash
         env:
-          # The join command fetches the bootstrap script at this revision with the GitHub CLI.
           GH_TOKEN: ${{ matrix.script == 'native_join_rehearsal.ts' && github.token || '' }}
         run: |
           set -euo pipefail

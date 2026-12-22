@@ -1,6 +1,5 @@
 import type { LayoutRectangle, VisibleHostBounds } from './contracts';
 
-/** The visible intersection, expressed as insets within the host. */
 export function visibleHostBounds(host: LayoutRectangle, viewport: LayoutRectangle): VisibleHostBounds {
   const top = Math.min(host.height, Math.max(0, viewport.top - host.top));
   const left = Math.min(host.width, Math.max(0, viewport.left - host.left));

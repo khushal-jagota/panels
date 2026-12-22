@@ -1,23 +1,17 @@
 <script lang="ts">
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
-  /** A page's ••• button and its menu. The groups are separated by a line. An open
-   *  conversation's options lead the menu as their own group (stageConversation), and the
-   *  button is drawn only while the menu has a row.
-   *
-   *  Given `at`, the same menu is a right-click menu instead: no button, open at that point
-   *  while `at` is set, without the conversation's options, which belong to the page. */
   import { tick } from "svelte";
   import Button from "../Button.svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { stageConversation } from "../../lib/stage/frame.svelte";
 
-  let { groups, menuState = $bindable(false), at = undefined, onclose = undefined }: {
+  let { groups, menuState = $bindable(false), at = undefined, onclose = undefined, label = undefined }: {
     groups: PageMenuEntry[][];
+    label?: string;
     menuState?: boolean | MenuPoint;
-    /** Where a right-click menu opens, or null while it is closed. */
     at?: { x: number; y: number } | null;
-    /** A right-click menu closed. `returnFocus` is true when it closed from the keyboard or a choice. */
     onclose?: (returnFocus: boolean) => void;
   } = $props();
 
@@ -25,15 +19,12 @@
   let anchor = $state<HTMLElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
   const open = $derived(pointMenu ? at != null : Boolean(menuState));
-  /** The pointer's place, as Floating UI measures a trigger. */
   const position = $derived(typeof menuState === "object" ? menuState : at);
   const point = $derived(position ? pointerAnchor(position) : null);
-  /** The field row that is being edited, and what is typed in it. */
   let editing = $state<string | null>(null);
   let draft = $state("");
-  /** The row that asks its confirm question, waiting for a second press. */
   let armed = $state<string | null>(null);
-  const shown = $derived((pointMenu ? groups : [stageConversation.options, ...groups]).filter(group => group.length > 0));
+  const shown = $derived((pointMenu || label !== undefined ? groups : [stageConversation.options, ...groups]).filter(group => group.length > 0));
   const id = $props.id();
 
   function close(focusTrigger = false): void {
@@ -102,7 +93,7 @@
 {#if !pointMenu}
 <span class="page-actions" bind:this={anchor}
   {@attach contextMenu(".board-workspace-right, [data-review-item-type]", (point) => { menuState = point; })}>
-  <Button variant="ghost" class="page-actions-trigger" aria-label="Page actions" title="Page actions"
+  <Button variant="ghost" class="page-actions-trigger" aria-label={label ?? "Page actions"} title={label ?? "Page actions"}
     aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} data-page-actions
     onclick={() => open ? close() : (menuState = true)}>
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="12.5" cy="8" r="1.25" /></svg>
@@ -110,7 +101,7 @@
 </span>
 {/if}
 {#if open}
-  <div {id} class="page-actions-menu" role="menu" aria-label={pointMenu ? "Actions" : "Page actions"} tabindex="-1" popover="manual"
+  <div {id} class="page-actions-menu popover-panel" role="menu" aria-label={pointMenu ? "Actions" : label ?? "Page actions"} tabindex="-1" popover="manual" in:popoverIn out:popoverOut
     bind:this={menu} onkeydown={key} data-page-actions-menu data-row-menu={pointMenu || undefined}
     {@attach floatingPanel(point ?? anchor, point ? "bottom-start" : "bottom-end", () => (items()[0] ?? menu)?.focus({ preventScroll: true }))}>
     {#each shown as group, index (index)}
@@ -136,14 +127,15 @@
 <style>
   .page-actions { display:inline-flex; -webkit-app-region:no-drag; }
   .page-actions :global(.page-actions-trigger) { width:var(--button-height); padding:0; color:var(--tone-tertiary); }
-  .page-actions :global(.page-actions-trigger:is(:hover, [aria-expanded="true"])) { background:var(--button-ghost-fill-hover); color:var(--tone-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .page-actions :global(.page-actions-trigger:is(:hover, [aria-expanded="true"])) { background:var(--button-ghost-fill-hover); color:var(--tone-strong); } }
   .page-actions :global(.page-actions-trigger svg) { width:var(--space-4); height:var(--space-4); }
   .page-actions-menu { width:264px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-1); overflow:auto; background:var(--surface-raised); border-radius:var(--radius-lg); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); -webkit-app-region:no-drag; }
   .item { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font:inherit; font-family:var(--font-ui); font-size:var(--type-row); text-align:left; cursor:pointer; }
-  .item:is(:hover, :focus-visible):not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; }
+  .item:focus-visible:not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .item:hover:not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; } }
   .destructive .label { color:var(--accent-error); }
   .item:disabled { color:var(--tone-faint); cursor:default; }
-  .label { flex:none; }
+  .label { flex:none; max-width:100%; }
   .value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-tertiary); font-size:var(--type-small); }
   hr { border:0; border-top:var(--border-hairline) solid var(--border-color); margin:var(--space-1) 10px; }
   form { padding:6px 10px var(--space-2); }

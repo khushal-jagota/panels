@@ -1,5 +1,6 @@
+import { PRIVATE_PLACES } from '../privatePlaces';
 import { get, writable } from 'svelte/store';
-import { clientIdentityHeaders, randomClientId } from '../clientIdentity';
+import { clientIdentityHeaders, isSignInWrite, randomClientId } from '../clientIdentity';
 import { signalWithLimit } from '../requestLimit/limit';
 import { REQUEST_LIMIT_MS } from '../requestLimit/config';
 import { noteUpdateRefusal, updateRefusal } from './writePause';
@@ -93,17 +94,19 @@ export function dismissRecoveredDraft(id: string): void {
     return next;
   });
 }
-/** New screens own recovery. Existing callers keep their live promises and resume themselves. */
 export function recoverUpdateWrites(appSha: string): Promise<void> {
   if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
   recovering = (async () => {
     const entries = await stored('readonly', store => store.getAll()) as SavedWrite[];
-    const pending = entries.filter(entry => entry.id.startsWith(sessionId() + ':') && !live.has(entry.id));
-    const uploads = pending.filter(entry => entry.input.startsWith('/api/conversation/video-uploads'));
+    const own = entries.filter(entry => entry.id.startsWith(sessionId() + ':') && !live.has(entry.id));
+    // Screens from before this rule could keep one. It goes, and is never sent.
+    for (const entry of own) if (isSignInWrite(entry.method, entry.input)) await settleRefusedWrite(entry.id);
+    const pending = own.filter(entry => !isSignInWrite(entry.method, entry.input));
+    const { restoreAttachmentUpdateHandoff, UPLOAD_ROOTS } = await import('../conversation/attachmentUploads/updateHandoff');
+    const uploads = pending.filter(entry => UPLOAD_ROOTS.some(root => entry.input.startsWith(root)));
     // The upload owner needs response IDs and the original File. It owns continuation.
     for (const entry of uploads) await settleRefusedWrite(entry.id);
-    const { restoreAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
     await restoreAttachmentUpdateHandoff(uploads);
     for (const entry of pending.filter(entry => !uploads.includes(entry)).sort((a, b) => a.order - b.order)) {
       if (!entry.id.startsWith(sessionId() + ':') || live.has(entry.id)) continue;
@@ -155,11 +158,11 @@ function locator(element: HTMLElement): string {
   }
   return `${current?.id === 'app' ? '#app' : 'body'} > ${segments.join(' > ')}`;
 }
-/** Keep a readable copy through replacement. Never synthesize input/change: some fields save on change. */
+/** Never synthesize input or change events: some fields save on change. */
 export function startUpdateHandoff(): () => void {
   const edits = new Map<HTMLElement, { id: string; route: string; selector: string; label: string }>();
   const retained = readFields();
-  try { for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value); } catch { /* Existing entered text remains in its original storage. */ }
+  try { for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value); } catch {}
   for (const field of retained) addRecovery(field);
   const snapshot = (): void => {
     const fields = new Map(readFields().map(field => [field.id, field]));
@@ -175,7 +178,7 @@ export function startUpdateHandoff(): () => void {
   };
   const save = (event: Event): void => {
     const element = event.target;
-    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], [data-credential-request], .private-input')) return;
+    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], ' + PRIVATE_PLACES)) return;
     if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable)) return;
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
@@ -191,13 +194,13 @@ export function startUpdateHandoff(): () => void {
   };
   return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__panelsPrepareScreenReplacement; delete window.__panelsCancelScreenReplacement; };
 }
-/** `restart`: the Mac app restarts next, and session storage does not survive that. */
+/** The Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
   replacingScreens.set(true);
   noteUpdateRefusal('screens_outdated');
   try {
     capture?.();
-    const { prepareAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
+    const { prepareAttachmentUpdateHandoff } = await import('../conversation/attachmentUploads/updateHandoff');
     await prepareAttachmentUpdateHandoff();
     await writes;
     if (restart) await keepForRestart(sessionStorage, indexedRestartCopies, serverScope());
@@ -206,11 +209,10 @@ export async function prepareUpdateScreenReplacement(restart = false): Promise<v
 
 /** Restore files before their composer mounts; admission reconciliation runs later. */
 export async function restoreUpdateHandoff(): Promise<void> {
-  // A Mac app restart left its session's edits here. They return before anything reads them.
   if (typeof indexedDB !== 'undefined')
     await restoreAfterRestart(sessionStorage, indexedRestartCopies, serverScope()).catch(error =>
       console.warn('Panels could not restore edits after the restart', error));
-  const { restoreAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
+  const { restoreAttachmentUpdateHandoff } = await import('../conversation/attachmentUploads/updateHandoff');
   await restoreAttachmentUpdateHandoff([]);
 }
 declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }

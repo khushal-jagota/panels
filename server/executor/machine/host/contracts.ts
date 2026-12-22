@@ -31,6 +31,7 @@ export interface MachineHostUpdates extends MachineHostLoop {
   offer(update: MacUpdateCheck): void;
 }
 export interface MachineInvocation {
+  readonly backend_launch_guard?: import('../runner/backend_launch_guard.ts').BackendLaunchGuard;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
@@ -51,7 +52,6 @@ export interface MachineHostContext extends MachineInvocation {
   request_exit(code: number): void;
   on_failure(error: Error): void;
 }
-/** Constructors stay inert. The host starts the resulting loops after journal replay. */
 export interface MachineHostBindings {
   adapters(invocation: MachineInvocation): MachineAdapterHost;
   catalog(

@@ -1,23 +1,17 @@
 import { work_move_runtime } from '../work_moves/operations.ts';
-/** Production loop factories remain explicit until the production core composes them. */
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { composeAreaLoops } from '../areas.ts';
 import type { AreaLoopOptions } from '../areas.ts';
 import type { OwnedAreaContext } from '../core/authority/register.ts';
 import { prepare_background_loops } from '../core/loops.ts';
+import type { CommandRunTransport } from '../runtime/command_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import { StandardsWebPushAdapter } from '../notifications/web_push.ts';
 import { TokenAPNsAdapter } from '../notifications/apns.ts';
 import { reconcile_attention } from '../notifications/data.ts';
 import { reconcile_live_activity_attempts } from '../notifications/live_activity_data.ts';
-import {
-  capture_conversation_attention,
-  forget_kept_attention,
-  keep_attention_checkpoint,
-  kept_attention_matches_replay,
-} from '../notifications/attention.ts';
 import { StallChecker } from '../stalls/checker.ts';
 import { WAITS } from '../stalls/registry.ts';
 import type { StallSource } from '../stalls/contracts.ts';
@@ -41,58 +35,6 @@ export function reconcile_background_attention(
 ): void {
   context.database.write(reconcile_attention);
 }
-/**
- * The start trusts each conversation's kept attention. After the start, this compares each
- * one with a full replay of its history, one conversation per turn of the event loop, so the
- * server keeps answering. A difference is a bug in the kept state. The check corrects it and
- * writes it to the log.
- */
-export function kept_attention_check(
-  context: Pick<BackgroundCompositionContext, 'database' | 'clock'>,
-): ComposedBackgroundService {
-  let stop_requested = false;
-  let run = Promise.resolve();
-  const check = async () => {
-    const ids = context.database.read((sql) =>
-      sql
-        .all<{ conversation_id: string }>(
-          'SELECT conversation_id FROM conversations ORDER BY conversation_id',
-        )
-        .map((row) => row.conversation_id),
-    );
-    for (const conversation_id of ids) {
-      await new Promise((resolve) => setImmediate(resolve));
-      if (stop_requested) return;
-      try {
-        if (context.database.read((sql) => kept_attention_matches_replay(sql, conversation_id)))
-          continue;
-        context.database.write((tx) => {
-          forget_kept_attention(tx, conversation_id);
-          capture_conversation_attention(tx, conversation_id, context.clock.nowUnix());
-          keep_attention_checkpoint(tx, conversation_id);
-        });
-        console.error(
-          `Kept attention differed from its history and was corrected: conversation=${conversation_id}`,
-        );
-      } catch (error) {
-        // One failed conversation does not end the check of the others.
-        console.error(`Kept attention check failed: conversation=${conversation_id}`, error);
-      }
-    }
-  };
-  return {
-    start() {
-      run = check().catch((error: unknown) => {
-        console.error('Kept attention check failed', error);
-      });
-    },
-    close() {
-      stop_requested = true;
-      return run;
-    },
-    settled: () => run,
-  };
-}
 export const production_notification_delivery: BackgroundServiceFactory = (context) => {
   const loop = new NotificationLoop({
     database: context.database,
@@ -108,8 +50,6 @@ export const production_notification_delivery: BackgroundServiceFactory = (conte
       context.database.write((sql) =>
         reconcile_live_activity_attempts(sql, context.clock.nowUnix()),
       );
-      // Only a commit that changed attention, a Review skip or a phone's Live Activity can make a
-      // push due. The timer retries the rest.
       unsubscribe = context.changes.attention.subscribe(() => loop.wake());
       loop.start(context.config.tick_seconds);
     },
@@ -156,6 +96,8 @@ export function compose_background_services(
     dispatcher_owned: boolean;
     enable_worker_readiness?: boolean;
     before_poll?: () => boolean;
+    /** Carries command stages to their machines: the executor registry. */
+    command_runs?: CommandRunTransport | null;
     areaLoops?: AreaLoopOptions;
     notificationDelivery?: BackgroundServiceFactory;
     stallChecker?: BackgroundServiceFactory;
@@ -238,12 +180,8 @@ export function compose_background_services(
   if (notifications) {
     if (options.notificationDelivery) own(() => options.notificationDelivery!(factoryContext));
   }
-  // The production constructor supplies the real checker by default. Explicit test
-  // factories remain allowed; dispatch and the polling lock do not gate diagnostics.
   if (options.stallChecker) own(() => options.stallChecker!(factoryContext));
   if (dispatch) {
-    // The start reconciled attention from the kept state only when dispatch is admitted.
-    own(() => kept_attention_check(context));
     own(() => {
       const conversation_system = context.conversationSystem;
       const worker = prepare_background_loops({
@@ -272,7 +210,8 @@ export function compose_background_services(
               worker_type_registry: configured_worker_type_registry(),
               now: () => context.clock.nowUnix(),
               message_files: new ConversationMessageFiles(context.config.db_path),
-              upload_service: new VideoUploadService(context.database, context.config.db_path),
+              upload_service: new AttachmentUploadService(context.database, context.config.db_path),
+              command_runs: options.command_runs ?? null,
             }
           : null,
       });

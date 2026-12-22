@@ -1,11 +1,15 @@
 <script lang="ts">
-  /* The expanded view of one embedded picture or video. There is no counter and no
-   * stepping: the reader opens one thing, looks at it, and comes back to the sentence. */
   import { closeMediaViewer, mediaViewer } from "../lib/mediaViewer.svelte";
+  import FileWait from "./FileWait.svelte";
   import { arrive, leave } from "../lib/motion/presence";
 
   let closeButton = $state<HTMLButtonElement>();
   let item = $derived(mediaViewer.item);
+  let progress = $state<"waiting" | "shown" | "failed">("waiting");
+  let attempt = $state(0);
+  $effect.pre(() => { item; attempt; progress = "waiting"; });
+  const shown = () => { progress = "shown"; };
+  const failed = () => { progress = "failed"; };
 
   $effect(() => {
     if (!item) return;
@@ -22,7 +26,6 @@
     };
   });
 
-  /** Only a press on the backdrop itself closes; the media and the bar keep theirs. */
   function backdrop(event: MouseEvent) {
     if (event.target === event.currentTarget) closeMediaViewer();
   }
@@ -43,12 +46,17 @@
     </div>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="media-viewer-stage" onclick={backdrop}>
+      {#key attempt}
       {#if item.kind === "image"}
-        <img class="media-viewer-media" src={item.href} alt={item.label} />
+        <img class="media-viewer-media" class:unseen={progress !== "shown"} src={item.href} alt={item.label} onload={shown} onerror={failed} />
       {:else}
         <!-- svelte-ignore a11y_media_has_caption -->
-        <video class="media-viewer-media" src={item.href} controls autoplay playsinline aria-label={item.label}></video>
+        <video class="media-viewer-media" class:unseen={progress !== "shown"} src={item.href} controls autoplay playsinline aria-label={item.label}
+          onloadedmetadata={shown} onsuspend={shown} onerror={failed}></video>
       {/if}
+      {/key}
+      <FileWait name={item.label} load={`${item.href}\n${attempt}`} waiting={progress === "waiting"} failed={progress === "failed"} cover={false} onAgain={() => { attempt += 1; }}
+        reason="It was moved or deleted, this browser cannot open it, or the connection was lost." />
     </div>
   </div>
 {/if}
@@ -74,11 +82,12 @@
     padding: 0; border: 0; border-radius: var(--radius-pill);
     background: var(--media-viewer-button-fill); color: var(--media-overlay-text); cursor: pointer;
   }
-  .media-viewer-button:hover { background-image: var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .media-viewer-button:hover { background-image: var(--interaction-hover); } }
   .media-viewer-button:focus { outline: 0; }
   .media-viewer-button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .media-viewer-button svg { width: calc(var(--space-5) - var(--space-1)); height: calc(var(--space-5) - var(--space-1)); }
-  .media-viewer-stage { display: grid; place-items: center; min-height: 0; padding: var(--space-4) var(--space-7) var(--space-7); }
+  .media-viewer-media.unseen { opacity: 0; }
+  .media-viewer-stage { position: relative; --file-wait-ink: var(--media-overlay-text); display: grid; place-items: center; min-height: 0; padding: var(--space-4) var(--space-7) var(--space-7); }
   .media-viewer-media {
     display: block; max-width: 100%; max-height: calc(100dvh - var(--media-viewer-chrome-height));
     width: auto; height: auto; object-fit: contain; border-radius: var(--radius-md);

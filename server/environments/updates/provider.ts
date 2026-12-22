@@ -1,6 +1,6 @@
 /** Repository-scoped external reads. Credentials stay outside records and errors. */
 import { open } from 'node:fs/promises';
-import type { ArtifactSource, PublishedUpdate, UpdateProvider } from './contracts.ts';
+import type { PublishedUpdate, UpdateProvider } from './contracts.ts';
 import { UPDATE_AVAILABILITY_REFRESH_SECONDS } from './configuration.ts';
 import { is_object, parse_release } from './codec.ts';
 import { LINUX_HOME } from '../release/contracts.ts';
@@ -14,7 +14,6 @@ import {
   TRUSTED_RELEASE_WORKFLOW,
 } from '../release/source.ts';
 
-/** Logs a failed body cancel. An abort is expected here because the request controller aborts first. */
 function cancel_failed(error: unknown): void {
   if (error instanceof Error && error.name === 'AbortError') return;
   console.warn('repository update response cancel failed', error);
@@ -242,26 +241,15 @@ export class GitHubUpdateProvider implements UpdateProvider {
     artifact_id: number,
     destination: string,
     signal?: AbortSignal,
-    source?: ArtifactSource,
   ): Promise<void> {
     signal?.throwIfAborted();
-    if (source === undefined) {
-      const metadata = await this.response_json(
-        await this.request(`actions/artifacts/${artifact_id}`, {}, signal),
-      );
-      signal?.throwIfAborted();
-      if (metadata.expired === true) throw new Error('The pinned update artifact expired.');
-    }
-    const headers = release_request_headers(
-      this.token_file,
-      source === 'github-release' ? 'application/octet-stream' : undefined,
-    );
+    const headers = release_request_headers(this.token_file, 'application/octet-stream');
     const controller = new AbortController();
     const request_signal = signal
       ? AbortSignal.any([controller.signal, signal])
       : controller.signal;
-    // httpx's streaming timeout bounds each network read, not the whole archive.
-    // Do not time a disk write or ask the network reader for another chunk during it.
+    // The timeout bounds each network read, not the whole archive; do not time a disk write or
+    // request another chunk during it.
     const network_read = async <T>(read: () => Promise<T>): Promise<T> => {
       const timer = setTimeout(() => controller.abort(), 60_000);
       try {
@@ -277,14 +265,12 @@ export class GitHubUpdateProvider implements UpdateProvider {
       }
     };
     const response = await network_read(() =>
-      this.fetch(
-        this.repository_url(
-          source === 'github-release'
-            ? `releases/assets/${artifact_id}`
-            : `actions/artifacts/${artifact_id}/zip`,
-        ),
-        { method: 'GET', headers, redirect: 'follow', signal: request_signal },
-      ),
+      this.fetch(this.repository_url(`releases/assets/${artifact_id}`), {
+        method: 'GET',
+        headers,
+        redirect: 'follow',
+        signal: request_signal,
+      }),
     );
     if (!response.ok) {
       controller.abort();

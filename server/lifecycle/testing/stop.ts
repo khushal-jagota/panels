@@ -1,11 +1,10 @@
-/** Export-only hosted proof. The existing Python fixture owns each process/listener. */
 import { existsSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { startServer } from '../../core/start.ts';
 import type { TestCompositionContext } from '../../core/start.ts';
 import { Deferred } from '../../core/deferred.ts';
-import { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { observe_shutdown } from '../../conversation/shutdown.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../configuration.ts';
 import { create_backend_runtime } from '../../conversation/snapshot/composition.ts';
@@ -30,7 +29,6 @@ export async function stop_host_proof(spec: {
     'release-late': late,
     'release-backend': backend,
   };
-  // File gates must not conceal missing application ownership with a referenced timer.
   const polling = setInterval(() => {
     for (const [name, gate] of Object.entries(gates))
       if (existsSync(join(spec.root, name))) gate.resolve();
@@ -69,10 +67,10 @@ export async function stop_host_proof(spec: {
     });
     process.exit(code);
   };
-  const original_drain = VideoUploadService.prototype.drain;
+  const original_drain = AttachmentUploadService.prototype.drain;
   if (spec.mode === 'failure')
-    VideoUploadService.prototype.drain = () => {
-      throw new Error('scripted video cleanup failure');
+    AttachmentUploadService.prototype.drain = () => {
+      throw new Error('scripted attachment cleanup failure');
     };
   try {
     server = await startServer({
@@ -199,12 +197,10 @@ export async function stop_host_proof(spec: {
     if (spec.mode === 'failure') setInterval(() => {}, 2_147_483_647);
     await finished.promise;
     if (spec.mode !== 'http') return;
-    // The first lifetime demonstrates complete ordinary responses and combined
-    // disconnected handler/iterator ownership. The second FIRST stops by SIGTERM.
     delete process.env.PLAN_SERVER_LISTENER_FD;
     process.env.PLAN_PORT = '0';
-    // A leaked referenced timer cannot keep the actual entry alive after all
-    // application finalizers complete. The first lifetime stays embedded.
+    // A leaked referenced timer cannot keep the actual entry alive after all application
+    // finalizers complete.
     setInterval(() => {}, 2_147_483_647);
     server = await startServer({
       onShutdownComplete: exit,
@@ -215,6 +211,6 @@ export async function stop_host_proof(spec: {
     });
     put('idle-ready', { address: server.address });
   } finally {
-    VideoUploadService.prototype.drain = original_drain;
+    AttachmentUploadService.prototype.drain = original_drain;
   }
 }

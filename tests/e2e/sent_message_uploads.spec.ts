@@ -1,20 +1,15 @@
 /**
- * Sends and uploads belong to the app.
- *
  * Risk: a message with a file stops when its page closes or reloads, and every message after it
- * waits forever. Only a real browser can prove page teardown, a reload and a real upload, so
- * these run against the scripted signal server. Each test proves one rule of the one line:
- * uploads survive a reload or request failure, and both surfaces see the same queue.
+ * waits forever.
  */
 import type { Page } from '@playwright/test';
 import { bindConversation, expect, openPage, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { getJson, openConversationLayer, post } from './support/conversation.ts';
 import { keepHttpRequests } from './support/live_socket.ts';
 
-const BYTES = '**/api/conversation/video-uploads/*/bytes';
+const BYTES = '**/api/conversation/attachment-uploads/*/bytes';
 const ARRIVAL_MS = 30_000;
 
-/** A gate the test opens itself. Requests held on it wait until then, however slow the runner. */
 function gate(): { opened: Promise<void>; open: () => void } {
   let open = () => {};
   const opened = new Promise<void>(done => { open = done; });
@@ -31,7 +26,6 @@ async function chiefPage(server: ServerHandle, context: Parameters<typeof openPa
 }
 
 type Send = { words: string; fate: string | null };
-/** Every send the page makes, in the order it makes them, by the words in it, with home's answer. */
 function watchSends(page: Page): Send[] {
   const sends: Send[] = [];
   const asked = new Map<object, Send>();
@@ -49,7 +43,6 @@ function watchSends(page: Page): Send[] {
   return sends;
 }
 
-/** Hold the upload's bytes until the gate opens. Resolves once the first bytes request is held. */
 async function heldBytes(page: Page, until: Promise<void>): Promise<{ held: Promise<void>; transfers: () => number }> {
   const first = gate();
   let transfers = 0;
@@ -106,7 +99,6 @@ test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   await send(page, 'R1 with a file');
   await send(page, 'R2 words');
   await send(page, 'R3 more words');
-  // The reload cuts the bytes off mid-transfer. The file starts again from the bytes the tab kept.
   await bytes.held;
   await page.reload();
   await page.locator('[data-conversation-input]').waitFor();
@@ -116,14 +108,10 @@ test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   expect(bytes.transfers(), 'the file was sent again after the reload').toBeGreaterThan(1);
   await page.screenshot({ path: test.info().outputPath('reload-arrived.png') });
 
-  // Edit needs fresh bytes after the first upload belongs to the queue. Lose the
-  // withdrawal response, then recover the same operation across a real reload.
   await page.locator('[data-conversation-send-mode-trigger]').click();
   await page.locator('[data-conversation-send-mode-choice="queue"]').click();
   const buffer = Buffer.from('Keep every byte.');
   await page.locator('[data-conversation-file-input]').setInputFiles({ name: 'map.txt', mimeType: 'text/plain', buffer });
-  // Let the server hold the file between the dock unsubscribe and the transcript
-  // subscribe. Neither feed can tell the page to read the new held prompt ID.
   delayTranscript = true;
   await page.route('**/api/chief/conversation/send', async route => {
     await opening.opened;
@@ -187,9 +175,7 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
   await chief.locator('input[type=file]').setInputFiles({ name: 'gone.png', mimeType: 'image/png', buffer: Buffer.alloc(40_000, 3) });
   await chief.locator('[data-review-reply]').fill('V1 from Review with a file');
   await chief.locator('[data-review-send]').click();
-  // Review keeps the words greyed while the reply waits. It is sent once the tab saved it.
   await page.waitForFunction(() => (sessionStorage.getItem('panels.sent-messages.owner:chief') ?? '').includes('V1 from Review'));
-  // The reload finds no copy of the bytes, so the reply steps out in the conversation's line.
   await page.evaluate(() => new Promise<void>(done => {
     const request = indexedDB.deleteDatabase('panels-attachment-update-handoff');
     request.onsuccess = request.onerror = request.onblocked = () => done();
@@ -199,12 +185,9 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
   await page.locator('[data-conversation-input]').waitFor();
   if (await page.locator('[data-conversation-expand]').isVisible()) await openConversationLayer(page);
   const reply = message(page, 'V1 from Review with a file');
-  // Try Again says plainly that the file has to be selected again.
   await reply.locator('[data-conversation-upload-retry]').click();
   await expect(reply).toContainText('The file has to be selected again');
   await page.screenshot({ path: test.info().outputPath('review-reply-try-again.png') });
-  // Edit puts the words in the conversation's box, which takes the file again.
-  // Edit is in the message's "…" menu.
   await reply.locator('[data-conversation-message-more]').click();
   await page.locator('[data-conversation-upload-edit]').click();
   await expect(page.locator('[data-conversation-input]')).toHaveValue('V1 from Review with a file');
@@ -223,8 +206,7 @@ test('a file attached while the pane loads is accepted', async ({ signalServer, 
   page.setDefaultTimeout(WAIT_MS);
   const sends = watchSends(page);
   const read = '**/api/conversation/conversations/loading';
-  const reservation = page.waitForResponse('**/api/conversation/video-uploads');
-  // Hold the pane's first read until the server reserves the file without a conversation.
+  const reservation = page.waitForResponse('**/api/conversation/attachment-uploads');
   await page.route(read, async route => {
     await reservation;
     await route.continue();
@@ -245,7 +227,6 @@ test('Review and the conversation share one line', async ({ signalServer, newCon
   await keepHttpRequests(context);
   const page = await chiefPage(signalServer, context, 'shared');
   const sends = watchSends(page);
-  // The file's bytes wait until Review has sent its own reply behind it.
   const replied = gate();
   await heldBytes(page, replied.opened);
   await attach(page, 'shared.png');
@@ -253,12 +234,10 @@ test('Review and the conversation share one line', async ({ signalServer, newCon
   await page.goto(`${signalServer.base}/#/review`);
   const chief = page.locator('[data-review-chief-composer]');
   await chief.waitFor();
-  // Review shows the conversation's message in the line, still on its way.
   await expect(chief.locator('[data-review-sent-line]', { hasText: 'S1 from the conversation' })).toHaveAttribute('data-review-sent-line-state', 'waiting');
   await page.screenshot({ path: test.info().outputPath('review-shows-line.png') });
   await chief.locator('[data-review-reply]').fill('S2 from Review');
   await chief.locator('[data-review-send]').click();
-  // The reply has joined the line once the tab has saved it.
   await page.waitForFunction(() => (sessionStorage.getItem('panels.sent-messages.owner:chief') ?? '').includes('S2 from Review'));
   replied.open();
   await expectTaken(sends, ['S1 from the conversation with a file [attachment_upload]', 'S2 from Review']);

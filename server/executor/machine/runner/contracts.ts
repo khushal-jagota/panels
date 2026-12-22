@@ -5,6 +5,7 @@ import type {
   BackendChild,
   BackendChildFactory,
   BackendEventSink,
+  SessionNotice,
 } from '../../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../../conversation/contracts.ts';
 import type { ConversationMessageFiles } from '../../../conversation/message_files.ts';
@@ -17,9 +18,11 @@ import type {
 } from '../../wire.generated.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { FilesService } from '../files.ts';
+import type { TicketMove } from '../transport/ticket_file_arrival.ts';
 import type { MachineSkillsPublisher } from '../skills/index.ts';
 import type { FifoLock } from '../../../conversation/runtime/state.ts';
 import type { WorkspaceIdentity, WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
+import type { BackendLaunchGuard, LaunchLease } from './backend_launch_guard.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
 export interface MachineRunningChild {
   readonly reference: ChildReference;
@@ -30,6 +33,7 @@ export interface MachineRunningChild {
   readonly localized_start: ResolvedConversationStart;
   readonly workspace: WorkspaceIdentity | null;
   readonly lock: FifoLock;
+  notice?: SessionNotice;
   active_turn: TurnToken | null;
   /** Turn controls join activation, except named-turn steers. Retirement cancels before source join. */
   pending_agent_turn: { promise: Promise<TurnToken | null>; cancelled: AbortController } | null;
@@ -47,6 +51,9 @@ export class MachinePermissionDenied extends Error {
   }
 }
 export interface MachineNativeChildrenOptions {
+  readonly backend_launch_guard?: BackendLaunchGuard;
+  readonly on_backend_launch?: (backend: string) => void;
+  readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;
   readonly paths: ExecutorPaths;
   readonly workspace_home: string;
   readonly workspace_lock: FifoLock;
@@ -60,7 +67,14 @@ export interface MachineNativeChildrenOptions {
     child: ChildReference,
     step: WorkerSetupReport['step'],
   ) => Promise<void>;
-  readonly factory: (start: ResolvedConversationStart) => BackendChildFactory;
+  /** Ends when a moved Ticket's folder holds the files that the home serves. The home's note about
+   * the move waits there for the first Worker that starts. */
+  readonly bring_ticket_files?: (
+    ticket_id: string,
+    move: TicketMove,
+    signal: AbortSignal,
+  ) => Promise<void>;
+  readonly factory: (start: ResolvedConversationStart, launch?: LaunchLease) => BackendChildFactory;
   readonly native_skill_home: (backend: ConversationBackendKey) => AccountSkillHome;
   readonly event_sink: (reference: ChildReference) => BackendEventSink;
   readonly message_files: ConversationMessageFiles;

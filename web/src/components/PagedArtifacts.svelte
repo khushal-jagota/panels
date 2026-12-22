@@ -37,7 +37,6 @@
     }
     else { if(openFolders.size>=64) openFolders.delete(openFolders.values().next().value!); openFolders.add(path); }
   }
-  // The dock changes the available height. Reveal the preview once its content has a size.
   function reveal(node: HTMLElement) {
     const observer = new ResizeObserver(() => {
       if (node.classList.contains("prose") && !node.textContent?.trim()) return;
@@ -103,7 +102,6 @@
   {#each displayed?.entries ?? [] as item (item.key)}
     {@const target = managedFileTargetFromLinkHref(item.href)}
     {#if owner.kind === "ticket" && item.directory === "artifacts"}
-      <!-- The Ticket's artifacts folder is the root already named by the heading. -->
       <div class="artifact-catalog-children root">
         <PagedArtifacts {owner} directory={item.directory} {onFolderChange} bind:preview />
       </div>
@@ -186,7 +184,7 @@
   .well {
     margin:var(--cv-s1) var(--cv-s2) var(--cv-s2) var(--list-pad); padding:var(--cv-s3) var(--cv-s4);
     height:var(--file-preview-markdown-max-height); overflow:auto;
-    border-radius:var(--cv-r-md); background:var(--surface-recessed);
+    border-radius:var(--cv-r-md); background:var(--surface-recessed); --file-wait-fill:var(--surface-recessed);
   }
   .well.prose { height:auto; min-height:var(--cv-s6); max-height:var(--file-preview-markdown-max-height); }
   .well.prose :global(.visible-file-document), .well :global(.file-preview-markdown-document) { height:auto; padding:0; overflow:visible; }

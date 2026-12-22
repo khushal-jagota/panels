@@ -73,7 +73,7 @@ function revision(value: unknown): number {
   return number;
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
-  // Python reads these private bodies itself and never reflects a malformed secret in errors.
+  // An error must never reflect a malformed secret.
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, raw, done) => {
     done(null, raw);

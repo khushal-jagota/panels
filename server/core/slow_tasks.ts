@@ -20,7 +20,7 @@ function caller(): string {
   return /([^/\s(]+(?:\/[^/\s(]+)*\.ts:\d+)/.exec(frame ?? '')?.[1] ?? 'unknown';
 }
 
-function journal(line: Record<string, unknown>): void {
+export function journal(line: Record<string, unknown>): void {
   console.warn(`slow_task ${JSON.stringify(line)}`);
 }
 

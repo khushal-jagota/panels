@@ -1,0 +1,55 @@
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
+import { OWNERSHIP_FILE } from '../contracts.ts';
+import type { CheckoutHeads, RecoveredMove, WorkspaceMarker } from '../contracts.ts';
+import { json, stat_sync, write_json_sync } from './shared.ts';
+
+// The retirement record must outlive the private workspace and its ownership marker.
+// Only logs survive the seven-day cleanup. Never store a repository URL here.
+interface CheckoutRecord extends RecoveredMove {
+  branch: string;
+  revision: string;
+  ticket_id: string;
+  machine_id: string;
+}
+
+/** It names one machine's checkout, so it never goes to another machine with the Ticket's logs. */
+const CHECKOUT_RECORD_NAME = '.panels-checkout.json';
+export const CHECKOUT_RECORD = `${LOGS_DIRECTORY}/${CHECKOUT_RECORD_NAME}`;
+
+export function checkout_record_path(root: string): string {
+  const logs = join(root, LOGS_DIRECTORY);
+  if (!stat_sync(logs)?.isDirectory()) throw new Error('Invalid Ticket logs directory');
+  return join(logs, CHECKOUT_RECORD_NAME);
+}
+
+export function record_checkout(root: string, checkout: CheckoutHeads): void {
+  const marker = JSON.parse(readFileSync(join(root, OWNERSHIP_FILE), 'utf8')) as WorkspaceMarker;
+  const { ticket_id, machine_id, recovered_published_revision } = marker;
+  mkdirSync(join(root, LOGS_DIRECTORY), { recursive: true });
+  write_json_sync(checkout_record_path(root), {
+    ticket_id,
+    machine_id,
+    recovered_published_revision,
+    recovered_published_branch: marker.recovered_published_branch ?? marker.branch ?? undefined,
+    branch: checkout.branch,
+    revision: checkout.revision,
+  } satisfies CheckoutRecord);
+}
+
+export async function read_checkout_record(
+  root: string,
+  marker: Pick<WorkspaceMarker, 'ticket_id' | 'machine_id'>,
+): Promise<CheckoutRecord | null> {
+  const path = checkout_record_path(root);
+  const entry = stat_sync(path);
+  if (!entry) return null;
+  if (!entry.isFile()) throw new Error('Invalid Ticket checkout record');
+  const record = await json<CheckoutRecord>(path);
+  // Older machine code sent its own record to the home with the logs. It says nothing here.
+  if (record.ticket_id === marker.ticket_id && record.machine_id !== marker.machine_id) return null;
+  if (record.ticket_id !== marker.ticket_id || !record.branch || !record.revision)
+    throw new Error('Ticket checkout record does not match this workspace');
+  return record;
+}

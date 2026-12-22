@@ -29,8 +29,7 @@
   let shiftHeld = false;
   let anchor: number | null = null;
   let tableEl = $state<HTMLTableElement | null>(null);
-  // Widths measured for one column count. A block that gains or loses columns
-  // lays out again and is measured again, so new columns never get zero width.
+  // Measured again when the column count changes, so new columns never get zero width.
   let measured = $state<{ count: number; widths: number[]; minWidth: number } | null>(null);
   let measuredWidths = $derived(measured?.count === block.columns.length ? measured.widths : null);
   let preferenceKey = $derived(JSON.stringify(["page-table-widths", context?.pageId ?? window.location.pathname + window.location.hash, block.id, block.columns]));
@@ -65,7 +64,7 @@
   function rememberWidths() {
     if (!pixelWidths) return;
     try { localStorage.setItem(preferenceKey, JSON.stringify(pixelWidths)); }
-    catch { /* A local preference must not prevent a resize. */ }
+    catch {}
   }
 
   function startResize(event: PointerEvent, index: number) {
@@ -120,8 +119,6 @@
       const cells = [...table.querySelectorAll<HTMLTableCellElement>("thead th[data-key]")];
       if (!total || cells.length !== block.columns.length) return false;
       const percents = cells.map((cell) => (cell.getBoundingClientRect().width / total) * 100);
-      // The narrowest table width at which every column still holds its content
-      // at its measured share. The fixed layout keeps it, so a crowded table scrolls.
       table.style.width = "0";
       const minWidth = Math.max(
         table.getBoundingClientRect().width,
@@ -182,8 +179,6 @@
   }
 
   let numeric = $derived(block.columns.map((_, index) => numericColumn(index)));
-  /** A column where any cell carries a status keeps a dot slot in every cell, so its values
-   *  share one edge and one line whether or not they carry a dot. */
   let toned = $derived(block.columns.map((_, index) => (block.cell_tones ?? []).some((row) => Boolean(row?.[index]))));
 
   let ordered = $derived.by(() => {
@@ -353,8 +348,10 @@
     next.focus();
   }
 
-  /** A sorted row glides from where it stood to its new place on the move timing. Its cells
-   *  move, because a table row cannot. A sort during a glide starts from where each cell is. */
+  /**
+   * A table row cannot be transformed, so the glide moves each cell, and a sort during a glide
+   * starts from each cell's position.
+   */
   function rowGlide(node: HTMLTableRowElement, { from, to }: { from: DOMRect; to: DOMRect }) {
     const dy = from.top - to.top;
     if (!dy || reduced) return { duration: 0 };
@@ -369,8 +366,8 @@
   }
 </script>
 
-<!-- A number column shows its sort button before the label on wide pages and after it
-     on phones. Each layout shows one, so Tab order follows what the reader sees. -->
+<!-- Each layout shows only one of the two sort buttons, so Tab order follows what the reader
+     sees. -->
 {#snippet headSort(index: number, placement: "before" | "after")}
   <button type="button" class="sort icon-only" data-placement={placement} data-nav="head" aria-label={sortLabel(index)} onclick={() => sortBy(index)}>
     <span class="sort-icon" aria-hidden="true">
@@ -455,7 +452,6 @@
                     </span>
                   </button>
                 {/if}
-                <!-- A focusable separator follows the WAI window splitter pattern: arrow keys resize the column. -->
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
                 <div
                   class="resize-handle"
@@ -542,15 +538,13 @@
 </div>
 
 <style>
-  /* THE CARD (page system). The table sits on the card itself: no second box inside it,
-     only the hairlines between its rows. Its first and last columns stand on the card's
-     inset, the same edge as the caption above them. */
   .table-block {
     min-width: 0;
     padding: var(--page-card-pad);
     border: var(--border-hairline) solid var(--page-card-edge);
     border-radius: var(--page-card-radius);
     background: var(--page-card-fill);
+    box-shadow: var(--page-card-lift);
     color: var(--tone-primary);
   }
   .table-notice {
@@ -625,14 +619,9 @@
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
-  /* A label cell keeps room to read when columns are added, and breaks long words only where
-     it must (staging); its words in the page's voice. */
   td[data-period] { white-space: nowrap; }
   td[data-primary] { min-width: 180px; color: var(--tone-primary); font-weight: var(--weight-body); overflow-wrap: break-word; }
   td[data-missing] { color: var(--tone-tertiary); }
-  /* As staging, a cell with a status says it in its colour: the value and its dot in the
-     status colour. In a column with any status every cell keeps the dot's slot (empty where
-     there is none), so the values share one right edge and one line. */
   td[data-tone="good"] { color: var(--accent-done); }
   td[data-tone="attention"] { color: var(--accent-attention); }
   td[data-tone="bad"] { color: var(--accent-error); }
@@ -643,8 +632,6 @@
   .cell-status-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: transparent; }
   td[data-tone] .cell-status-dot { background: currentColor; }
   tbody tr:last-child td { border-bottom: 0; }
-  /* The outer columns stand on the card's inset, so the rules between rows span exactly the
-     card's content width. */
   td:first-child, th:first-child .sort, th:first-child .editable-sort { padding-left: 0; }
   td:last-child, th:last-child .sort { padding-right: 0; }
   table[data-selectable] tbody tr { cursor: pointer; }
@@ -741,9 +728,6 @@
   th[data-numeric] .sort { justify-content: flex-end; }
   .editable-sort { display: flex; min-height: 44px; align-items: center; padding-left: var(--space-4); }
   .sort.icon-only { width: 40px; flex: none; justify-content: center; padding: 0; }
-  /* A number column's head ends where its values end. Its sort button is drawn once, before
-     the words on wide pages and after them on phones (staging), so Tab order follows what the
-     reader sees. */
   .sort[data-placement="before"] { display: none; }
   th[data-numeric] .editable-sort { justify-content: flex-end; padding-right: var(--space-4); }
   th:last-child .editable-sort { padding-right: 0; }
@@ -836,7 +820,6 @@
     cursor: pointer;
   }
   .header-copy { display: contents; }
-  /* Only user-sized columns need clipping: authored layouts retain their text treatment. */
   table[data-resized] .header-copy {
     display: block;
     min-width: 0;
@@ -888,7 +871,6 @@
   .resize-handle:focus-visible { outline: var(--border-strong) solid var(--accent-bright); outline-offset: calc(-1 * var(--border-strong)); }
   .reduced .resize-handle::after { transition: none; }
   @media (hover: none), (pointer: coarse) {
-    /* A trailing sort button keeps its center clear of the wider touch resize edge. */
     .sort[data-placement="after"] { margin-right: var(--space-2); }
     .resize-handle { width: var(--space-5); }
     .resize-handle::after { opacity: 0.6; }
@@ -912,7 +894,7 @@
       --cell-fill: color-mix(in srgb, var(--accent-bright) 12%, var(--cell-base));
     }
     tbody tr:has(.empty):hover td { --cell-fill: var(--cell-base); }
-    .clear:hover { background: color-mix(in srgb, var(--text-strong) 6%, transparent); }
+    @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .clear:hover { background: color-mix(in srgb, var(--text-strong) 6%, transparent); } }
     th[aria-sort="none"] .sort:hover { color: var(--text-strong); }
     th[aria-sort="none"] .sort:hover .sort-hint { opacity: 0.6; }
   }
@@ -927,21 +909,16 @@
     filter: none;
   }
   .reduced .hit-input:active + .box { transform: none; }
-  /* Aligned columns remain available at every page width. */
   @container page (min-width: 0px) {
-    /* The sort control takes its own space inside each number column, clear of
-       the previous column's resize edge. Header labels still end above their values. */
     th[data-numeric] .sort:not(.icon-only),
     th[data-numeric] .editable-sort { padding: 0 var(--space-2) 0 0; }
     td[data-numeric]:not([data-primary]) { padding: 0 var(--space-2) 0 6px; }
-    /* The sort glyph keeps clear space on both sides. */
     th[data-numeric] :is(.sort-hint, .sort-arrow) { inset: 2px; width: 12px; height: 12px; }
     th[data-numeric] .sort-inner { gap: 0; }
     th[data-numeric] .sort-inner .sort-icon { margin: 0; }
     th[data-numeric] .sort[data-placement="before"] { display: flex; width: 14px; }
     th[data-numeric] .sort[data-placement="after"] { display: none; }
     th[data-numeric] .sort.icon-only .sort-icon { margin: 0 -1px; }
-    /* A table too wide to fit scrolls, and its label column stays in view. */
     table:not([data-selectable]) :is(th[data-key="0"], td[data-primary]) { position: sticky; left: 0; }
     .scroller[data-scrolled] table:not([data-selectable]) :is(th[data-key="0"], td[data-primary]) {
       z-index: 5;

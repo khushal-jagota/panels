@@ -1,7 +1,9 @@
 <script lang="ts">
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
-  import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
+  import { moveMenuFocus } from "../../../lib/menuKeys";
+  import { POP_AWAY } from "../../../lib/motion/presence";
+  import { popoverIn, popoverOut } from "../../../lib/motion/popover";
 
   let { open = $bindable(false), root = $bindable(null), disabled, fileCount, onFile, onCommand }: {
     open?: boolean;
@@ -9,14 +11,18 @@
     disabled: boolean;
     fileCount: number;
     onFile: () => void;
-    /** Where commands exist (a conversation), the menu offers to write one too. */
     onCommand?: () => void;
   } = $props();
   let point = $state<MenuPoint | null>(null);
   let trigger = $state<HTMLButtonElement | null>(null);
+
+  /** Up and Down go from the + into the menu, and on through its rows. */
+  function onkeydown(event: KeyboardEvent): void {
+    if (open) moveMenuFocus(event, [...root?.querySelectorAll<HTMLElement>("[role='menuitem']:not(:disabled)") ?? []]);
+  }
 </script>
 
-<div class="chat-add" bind:this={root}>
+<div class="chat-add" role="presentation" bind:this={root} {onkeydown}>
   <button
     type="button"
     class="chat-image chat-add-btn"
@@ -28,14 +34,14 @@
     aria-label={onCommand ? "Attach a file or add a command" : "Attach a file"}
     title={onCommand ? "Attach a file or add a command" : "Attach a file"}
     disabled={disabled}
-    onclick={() => { point = null; open = !open; }}
+    onclick={() => { point = null; open = !open; trigger?.focus({ preventScroll: true }); }}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 5v14M5 12h14" />
     </svg>
   </button>
   {#if open}
-    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "top-start")} in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}>
+    <div class="chat-add-menu popover-panel" role="menu" popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "top-start")} in:popoverIn={{ phone: { from: POP_AWAY, timing: "state" } }} out:popoverOut={{ phone: POP_AWAY }}>
       <button
         type="button"
         class="chat-add-item"
@@ -52,8 +58,6 @@
         {#if fileCount > 0}<span class="chat-add-count">{fileCount}</span>{/if}
       </button>
 
-      <!-- The cursor stays in the box: everything this does is done to what is
-           being written there. -->
       {#if onCommand}
       <button
         type="button"
@@ -73,8 +77,6 @@
 </div>
 
 <style>
-  /* --- the add menu: a Surface floating with a shadow from the +, its left edge on the +'s
-     (lib/floatingPanel); its rows are quiet pill buttons. */
   .chat-add { display: inline-flex; }
   .chat-add-menu {
     min-width: 220px;
@@ -104,8 +106,8 @@
     text-align: left;
     cursor: pointer;
   }
-  .chat-add-item:hover:not(:disabled),
   .chat-add-item:focus-visible { color: var(--cv-ink); background: var(--cv-control); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-add-item:hover:not(:disabled) { color: var(--cv-ink); background: var(--cv-control); } }
   .chat-add-item:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
   .chat-add-item:disabled { color: var(--cv-t3); cursor: default; }
   .chat-add-item svg {

@@ -1,4 +1,4 @@
-/** Native work belongs to the runner. These queues own ordering and durable retries. */
+import { failure_reason } from '../runner/logic/failure_reason.ts';
 import { constants } from 'node:os';
 import * as protocol from '../../protocol.ts';
 import type { CommandResult, MailboxCommand } from '../../wire.generated.ts';
@@ -29,6 +29,10 @@ export class MachineCommandQueues {
   submit(command: MailboxCommand): void {
     this.lifetime.assert_admission();
     const child = command.child_command;
+    if (command.command_run_request != null || command.command_run_stop_request != null) {
+      void this.lifetime.own(() => this.command_run(command));
+      return;
+    }
     if (child == null) {
       void this.lifetime.own(() => this.model_list(command));
       return;
@@ -160,6 +164,63 @@ export class MachineCommandQueues {
       }
     }
   }
+  /**
+   * A run's result travels through the outbox, so its mailbox answer is empty. The journal owes
+   * the run's result before the run starts, so a restart at any point still reports it.
+   */
+  private async command_run(command: MailboxCommand): Promise<void> {
+    const { runner, journal } = this.dependencies;
+    const request = command.command_run_request;
+    const runs = runner.command_runs;
+    const run =
+      request != null && runs && !runner.admission_stopped
+        ? runs.admit(command.command_id, request)
+        : null;
+    const empty: CommandResult = {
+      command_id: command.command_id,
+      child_outcome: null,
+      model_list: null,
+    };
+    const body = Buffer.from(JSON.stringify(protocol.encode_value(empty, 'CommandResult')));
+    let delay = OUTBOX_RETRY_INITIAL_SECONDS;
+    let recorded = false;
+    try {
+      while (true) {
+        try {
+          await journal.finish(command.command_id, body, request != null);
+          recorded = true;
+          break;
+        } catch (error) {
+          if (!this.lifetime.alive) throw error;
+          journal.assert_healthy();
+          if (!storage_error(error)) throw error;
+          console.warn('Command run result was not recorded:', failure_name(error));
+          await this.lifetime.pause(delay);
+          if (!this.lifetime.alive) return;
+          delay = Math.min(delay * 2, OUTBOX_RETRY_MAX_SECONDS);
+        }
+      }
+    } finally {
+      // The journal's recovery reports a run whose entry did not finish.
+      if (!recorded && run !== null) runs!.abandon(run);
+    }
+    if (run !== null) runs!.begin(run);
+    else if (command.command_run_stop_request != null) runs?.stop(command.command_run_stop_request);
+    else if (request != null && runs) {
+      // Machine code is stopping or updating and takes no new work. The run ends now. If this
+      // fails, the result stays owed and the next replay reports it.
+      await runs
+        .replay(
+          command.command_id,
+          request,
+          'Machine code was stopping or updating, so it did not start the command.',
+        )
+        .catch((error: unknown) =>
+          console.warn('Command run result was not published:', failure_name(error)),
+        );
+    }
+    this.dependencies.result_finished();
+  }
   private async model_list(command: MailboxCommand): Promise<void> {
     let snapshot: CanonicalCatalogResult | undefined;
     let work_move_result: CommandResult['work_move_result'];
@@ -170,6 +231,14 @@ export class MachineCommandQueues {
     const { runner, catalog, journal } = this.dependencies;
     try {
       if (!runner.admission_stopped) {
+        const operation = command.preview_request
+          ? 'Open preview'
+          : command.work_move_request
+            ? 'Inspect work move'
+            : command.backend_request
+              ? command.backend_request.operation.replaceAll('_', ' ')
+              : 'List models';
+        let reason: string | undefined;
         try {
           if (command.preview_request != null) {
             preview_result = (await this.dependencies.previews?.register(
@@ -187,8 +256,14 @@ export class MachineCommandQueues {
                 : await catalog.read_result(command.command_id, command.model_list_request!);
         } catch (error) {
           if (error instanceof ServerLifecycleError) throw error;
+          reason = failure_reason(error);
           console.warn('Model list read failed:', failure_name(error));
         }
+        const detail = preview_result?.error ?? work_move_result?.error;
+        reason ??= detail ? failure_reason(detail) : snapshot?.failure_reason;
+        if (!snapshot && !preview_result && !work_move_result) reason ??= 'Operation unavailable';
+        if (reason && !runner.admission_stopped && !this.invocation.signal.aborted)
+          this.dependencies.report_failure?.('command_failed', operation + ': ' + reason);
       }
       const empty: CommandResult = {
         command_id: command.command_id,

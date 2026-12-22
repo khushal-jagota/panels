@@ -1,4 +1,3 @@
-/** Source loader lookup and distribution attribution for copied native libraries. */
 import { chmod, copyFile, mkdir, realpath, stat, utimes } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { CopiedNativeComponent, ElfObject, ReleaseExecution } from '../contracts.ts';

@@ -2,8 +2,8 @@ import { parseUsageSelection } from "../usageAddress";
 
 /** Where a Settings page can be, and the address of each.
  *
- * Settings has eight sections in three groups. Agents and Workers also have a detail page
- * for one row, and Usage one for each of its tabs. Every other place reads this one list,
+ * Settings has eleven sections in three groups. Agents, Workers and Devices also have a detail
+ * page for one row, and Usage one for each of its tabs. Every other place reads this one list,
  * so the section list and the router cannot disagree about which sections exist.
  */
 
@@ -12,7 +12,10 @@ export type SettingsSection =
   | "notifications"
   | "agents"
   | "workers"
+  | "schedules"
+  | "archived"
   | "usage"
+  | "devices"
   | "machines"
   | "backends"
   | "diagnostics";
@@ -21,8 +24,8 @@ export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 
 export const SETTINGS_GROUPS: readonly { label: string; sections: readonly SettingsSectionDefinition[] }[] = [
   { label: "Regular Staff", sections: [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }] },
-  { label: "Staff", sections: [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }] },
-  { label: "System", sections: [{ key: "usage", label: "Usage" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "diagnostics", label: "Diagnostics" }] }
+  { label: "Staff", sections: [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }] },
+  { label: "System", sections: [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "diagnostics", label: "Diagnostics" }] }
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = SETTINGS_GROUPS.flatMap(group => group.sections);
@@ -62,10 +65,10 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
   if (section === "usage") {
     return parseUsageSelection([detail]) ? { section, detail, chosen: true } : null;
   }
-  if (section === "workers" && detail) {
-    let workerType = detail;
-    try { workerType = decodeURIComponent(detail); } catch { /* Keep a malformed segment as it is. */ }
-    return { section, detail: workerType, chosen: true };
+  if ((section === "workers" || section === "devices") && detail) {
+    let decoded = detail;
+    try { decoded = decodeURIComponent(detail); } catch { /* Keep a malformed segment as it is. */ }
+    return { section, detail: decoded, chosen: true };
   }
   return null;
 }
@@ -73,7 +76,7 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
 export function settingsHref(section: SettingsSection | null, detail?: string | null): string {
   if (section === null) return "#/settings";
   if (!detail) return `#/settings/${section}`;
-  return `#/settings/${section}/${section === "workers" ? encodeURIComponent(detail) : detail}`;
+  return `#/settings/${section}/${section === "workers" || section === "devices" ? encodeURIComponent(detail) : detail}`;
 }
 
 /** The new address for a Settings or Config address from before the redesign, or null.

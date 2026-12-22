@@ -29,7 +29,6 @@ function clear_stale_batch(tx: TransactionSql, conversation_id: string): boolean
   return false;
 }
 
-/** One atomic step. True means this conversation still needs work. */
 export function build_facts_batch(tx: TransactionSql, conversation_id: string): boolean {
   const record = tx.get<{
     latest_sequence: number;
@@ -80,7 +79,6 @@ export function build_facts_batch(tx: TransactionSql, conversation_id: string): 
   return rows.at(-1)!.sequence < latest_sequence;
 }
 
-/** The server owns the timer. No writer, lease or pending SQL survives a tick. */
 export function start_facts_rebuild(database: Database, admission: WriteAdmission): () => void {
   let after = '';
   let current: string | undefined;
@@ -124,8 +122,8 @@ export function start_facts_rebuild(database: Database, admission: WriteAdmissio
         current = undefined;
         return schedule();
       }
-      // Storage errors such as a full disk can persist across many attempts.
-      // Keep the cursor and retry without holding the writer or admission.
+      // Storage errors such as a full disk can persist across many attempts, so retry without
+      // holding the writer or admission.
       schedule(retry);
       retry = Math.min(2 * retry, FACT_REBUILD_MAX_RETRY_MS);
     }

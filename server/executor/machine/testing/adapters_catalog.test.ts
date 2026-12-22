@@ -24,6 +24,7 @@ import { MachineCatalog } from '../catalog/index.ts';
 import { gate } from './runner_fixture.ts';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import type { QueueDependencies } from '../mailbox/contracts.ts';
+import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as probe_environment from '../../../conversation/snapshot/environment.ts';
 import * as codex_catalog from '../../../drivers/codex/runtime/model_catalog.ts';
 import * as claude_catalog from '../../../drivers/claude/runtime/model_catalog.ts';
@@ -285,15 +286,12 @@ function invocation_children(): OwnedChildProcesses {
     spawn: vi.fn(() => {
       throw new Error('No provider spawn in this proof.');
     }),
-    retain_worker_unit: vi.fn(() => {
-      throw new Error('No provider unit in this proof.');
-    }),
     settled: async () => {},
     force_kill: vi.fn(),
   } as OwnedChildProcesses;
 }
 
-it('distinguishes an unavailable handshake from failed query cleanup and retains both errors', async () => {
+it('records a missing model list when cancellation fails to close a query and retries cleanup at stop', async () => {
   vi.mocked(ensure_cli_compatible).mockResolvedValue(undefined);
   const primary = new Error('scripted handshake refusal'),
     cleanup = new Error('scripted query close failure');
@@ -308,12 +306,16 @@ it('distinguishes an unavailable handshake from failed query cleanup and retains
   );
   expect(unavailable).toBeInstanceOf(ClaudeModelCatalogUnavailable);
   expect(unavailable).not.toBeInstanceOf(ModelCatalogCleanupFailed);
+  const entered = gate(),
+    handshake = gate();
   const close = vi.fn().mockImplementationOnce(() => {
+    handshake.reject(primary);
     throw cleanup;
   });
   query.mockReturnValueOnce({
-    initializationResult: async () => {
-      throw primary;
+    initializationResult: () => {
+      entered.resolve();
+      return handshake.promise;
     },
     close,
   } as never);
@@ -343,45 +345,47 @@ it('distinguishes an unavailable handshake from failed query cleanup and retains
       executable_path: () => '/synthetic/claude',
     }),
   });
-  const failed = await catalog
-    .read_result('cleanup', { backend_key: 'claude', refresh: true })
-    .catch((error: unknown) => error);
-  expect(failed).toBeInstanceOf(ServerLifecycleError);
-  const retained = (failed as Error).cause;
-  expect(retained).toBeInstanceOf(ModelCatalogCleanupFailed);
-  expect((retained as ModelCatalogCleanupFailed).primary).toBe(primary);
-  expect((retained as ModelCatalogCleanupFailed).cleanup_errors).toContain(cleanup);
-  const finish = vi.fn(),
-    healthy = vi.fn(),
-    queue_failure = vi.fn();
+  const probe = vi.spyOn(claude_catalog, 'probe_claude_model_catalog');
+  const logged = vi.spyOn(console, 'warn');
+  const recorded = gate();
+  const finish_stream = vi.fn(async (_id: string, reader: CanonicalReader) => {
+    const body = JSON.parse(await text(reader));
+    expect(body).toMatchObject({ command_id: 'catalog', model_list: null });
+  });
+  const queue_failure = vi.fn();
   const queues = new MachineCommandQueues({
     runner: { admission_stopped: false },
     catalog,
-    journal: { finish, finish_stream: finish, assert_healthy: healthy },
-    result_finished: vi.fn(),
+    journal: { finish_stream },
+    result_finished: () => recorded.resolve(),
     on_failure: queue_failure,
   } as unknown as QueueDependencies);
-  queues.submit({
-    command_sequence: 1,
-    command_id: 'catalog',
-    created_at_vps_ms: 1,
-    child_command: null,
-    model_list_request: { backend_key: 'claude', refresh: true },
-  });
-  await expect(queues.settled()).rejects.toBeInstanceOf(AggregateError);
-  expect(queue_failure).toHaveBeenCalledExactlyOnceWith(failed);
-  expect(finish).not.toHaveBeenCalled();
-  expect(healthy).not.toHaveBeenCalled();
-  expect(query).toHaveBeenCalledTimes(2);
-  await expect(queues.stop({ deadline: performance.now() / 1000 + 1 })).rejects.toBeInstanceOf(
-    AggregateError,
-  );
-  await expect(catalog.stop({ deadline: performance.now() / 1000 + 1 })).rejects.toBeInstanceOf(
-    AggregateError,
-  );
-  await expect(catalog.settled()).rejects.toMatchObject({ errors: [primary, cleanup] });
+  try {
+    queues.submit({
+      command_sequence: 1,
+      command_id: 'catalog',
+      created_at_vps_ms: 1,
+      child_command: null,
+      model_list_request: { backend_key: 'claude', refresh: true },
+    });
+    await entered.promise;
+    await catalog.settle();
+    await Promise.race([recorded.promise, queues.settled()]);
+    expect(finish_stream).toHaveBeenCalledOnce();
+    await expect(probe.mock.results[0]!.value).rejects.toMatchObject({
+      primary: { name: 'AbortError' },
+      cleanup_errors: [cleanup],
+    });
+    expect(logged).toHaveBeenCalledWith('Model probe cleanup failed', 'claude', 'close');
+    expect(close).toHaveBeenCalledOnce();
+    expect(queue_failure).not.toHaveBeenCalled();
+  } finally {
+    await queues.stop({ deadline: performance.now() / 1000 + 2 });
+    await catalog.stop({ deadline: performance.now() / 1000 + 2 });
+  }
+  await catalog.settled();
   expect(close).toHaveBeenCalledTimes(2);
-  expect(notify).toHaveBeenCalledExactlyOnceWith(failed);
+  expect(notify).not.toHaveBeenCalled();
   expect(child_processes.spawn).not.toHaveBeenCalled();
   one_shot_children.seal();
   await one_shot_children.settled();

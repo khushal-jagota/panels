@@ -1,4 +1,3 @@
-/** One bounded usage probe with a JSON rate-limit result. */
 import { homedir } from 'node:os';
 import { stringify_numeric_json } from '../../../core/http/numeric_json.ts';
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';

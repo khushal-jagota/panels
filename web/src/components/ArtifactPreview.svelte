@@ -22,6 +22,7 @@
   } from "../lib/artifactViewer.svelte";
   import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
   import FileDocument from "./FileDocument.svelte";
+  import type { FramePage } from "../lib/framePage";
 
   /** The artifact viewer: the artifact over the page it was opened from, with the controls of
    *  a small browser in its bar. */
@@ -51,7 +52,7 @@
     bar?: Snippet;
     /** Whether the viewer is on screen. Until then it loads its file unseen. */
     revealed?: boolean;
-    /** The file is ready, or the viewer has waited long enough for it: bring it on screen. */
+    /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
     onReveal?: () => void;
   } = $props();
   let resolved = $derived(target.kind === "app-preview"
@@ -62,6 +63,13 @@
   let containedHref = $state<string | null>(null);
   let frame = $state<HTMLIFrameElement | null>(null);
   let remote: ReturnType<typeof connectDesktopPreview> | null = null;
+  /** In the desktop app, the preview's own server says when the app in a frame is there. Each
+   *  frame hears its own, so the open one stays as it is while the next one loads. */
+  const previewReports = new WeakMap<HTMLIFrameElement, (page: FramePage) => void>();
+  function watchPreviewPage(element: HTMLIFrameElement, report: (page: FramePage) => void): () => void {
+    previewReports.set(element, report);
+    return () => { previewReports.delete(element); };
+  }
   let frameState = $state<FrameState>(EMPTY_FRAME_STATE);
   // A new artifact is a new frame. The host can hand over a new object for the same file.
   $effect(() => {
@@ -99,7 +107,7 @@
     frame = element;
     function changed(state: FrameState) { if (frame === element) frameState = state; }
     const connection = target.kind === "app-preview" && location.protocol === "panels:"
-      ? connectDesktopPreview(element, target.href, { changed, back, forward, close: onClose, sidebar: toggleStageSidebar })
+      ? connectDesktopPreview(element, target.href, { changed, page: (page) => previewReports.get(element)?.(page), back, forward, close: onClose, sidebar: toggleStageSidebar })
       : null;
     remote = connection;
     const stopWatching = connection?.destroy ?? watchArtifactFrame(element, {
@@ -163,16 +171,10 @@
   function fileBody(element: HTMLElement, body: FileBody) {
     const content = element.firstElementChild as HTMLElement;
     const fades = viewerFades();
-    let ready = false;
     let arrived = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const token = (name: string) => getComputedStyle(element).getPropertyValue(name).trim();
     const milliseconds = (value: string) => (parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
-    // A file that comes after its viewer fades in on its own.
-    function contentReady(): void {
-      content.style.removeProperty("opacity");
-      if (fades) content.animate([{ opacity: 0 }, { opacity: 1 }], { duration: milliseconds(token("--motion-base")), easing: token("--motion-ease") });
-    }
     function replaceTheOthers(): void {
       if (element.isConnected) bodies = bodies.filter((other) => other.id >= body.id);
     }
@@ -180,7 +182,7 @@
       if (arrived) return;
       arrived = true;
       clearTimeout(timer);
-      if (!ready) content.style.opacity = "0";
+      element.removeAttribute("data-artifact-file-coming");
       if (body.first) { onReveal?.(); return; }
       element.style.removeProperty("opacity");
       if (!fades) { replaceTheOthers(); return; }
@@ -188,11 +190,9 @@
         .finished.then(replaceTheOthers, () => undefined);
     }
     if (!body.first && fades) element.style.opacity = "0";
-    const stopWatching = watchFileReady(content, body.kind, () => {
-      ready = true;
-      if (arrived) contentReady();
-      else arrive();
-    });
+    // From its arrival on, a file still on its way shows its own wait (FileWait).
+    element.setAttribute("data-artifact-file-coming", "");
+    const stopWatching = watchFileReady(content, body.kind, body.first, arrive);
     if (!fades) arrive();
     else if (!arrived) timer = setTimeout(arrive, body.first ? VIEWER_OPEN_WAIT_MS : VIEWER_SWITCH_WAIT_MS);
     return { destroy: () => { clearTimeout(timer); stopWatching(); } };
@@ -268,10 +268,10 @@
             {#if body.target.kind === "app-preview"}
               {#key body.key}
                 <ManagedHtmlDocument href={location.protocol === "panels:" ? new URL("/?desktop-preview", body.target.href).href : body.target.href}
-                  label="App preview" full registerArtifactFrame={registerFrame} />
+                  label="App preview" watchPage={location.protocol === "panels:" ? watchPreviewPage : undefined} registerArtifactFrame={registerFrame} />
               {/key}
             {:else if body.containedHref}
-              <ManagedHtmlDocument href={body.containedHref} label="Linked page" full registerArtifactFrame={registerFrame} />
+              <ManagedHtmlDocument href={body.containedHref} label="Linked page" registerArtifactFrame={registerFrame} />
             {:else}
               <FileDocument retainWhileSelected target={body.target} reloadSignal={body.reloadSignal} registerArtifactFrame={registerFrame} />
             {/if}

@@ -1,5 +1,4 @@
-/** The offer and the press use current interruption without replacing a failed machine target. */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -61,7 +60,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     now: () => now,
     attempts,
     runtime: {
-      database: {} as Database,
+      database: { read: () => HOME_MACHINE_ID } as unknown as Database,
       conversation: () =>
         ({
           write_admission: admission,
@@ -101,7 +100,6 @@ test('a newer offer retains machine failure and recomputes interruption at the p
   vi.spyOn(service as unknown as { launch(): void }, 'launch').mockImplementation(() => {});
   try {
     service.start();
-    // Distinct gap: terminal attempt state alone does not prove admission reopened.
     expect(service.status()).toMatchObject({ writes_admitted: true, write_pause_reason: null });
     admission.close('update', 'sends_closed');
     expect(service.status()).toMatchObject({
@@ -151,16 +149,15 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       build: 9,
     };
     const pressed = service.install(release.manifest.app_sha, iphone);
-    // Risk: a page that loses the server while it prepares said "Can't reach Panels".
-    // It shows Updating only while the status carries a deadline, so the press sets one.
+    // A page that loses the server during preparation shows Updating only while the status
+    // carries a deadline, so the press sets one.
     expect(Date.parse(pressed.deadline_at!)).toBe((now + press_deadline_seconds(0)) * 1000);
     expect(attempt_body(pressed).interruption).toEqual({
       stops_agents: true,
       agents: ['Agent that started after the offer'],
       machine_ids: [HOME_MACHINE_ID, machine.machine_id],
     });
-    // Risk: the take-over names the wrong step or counts from the wrong time. The step comes
-    // from the record each part of the update already writes.
+    // Risk: the take-over names the wrong step or counts from the wrong time.
     expect(attempt_body(pressed)).toMatchObject({ started_at: pressed.created_at, step: 'backup' });
     const installing = { ...pressed, state: 'installing' as const };
     expect(attempt_body(installing).step).toBe('pausing');
@@ -170,8 +167,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     };
     expect(attempt_body(stopped).step).toBe('restarting');
     expect(attempt_body({ ...stopped, state: 'done' }).step).toBeNull();
-    // Risk: a Mac app cannot act on a press from another device. The receipt carries the
-    // confirmation, with the selected machine and its own expiry, past the server deadline.
+    // Risk: a Mac app cannot act on a press from another device.
     expect(attempt_body(pressed).confirmation).toEqual({
       client: { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816' },
       mac: true,
@@ -201,11 +197,6 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       kind: 'browser',
       device_id: 'owner-browser',
       version: 'web',
-    });
-    // Risk: a rollback runs an earlier release, whose record reader requires these fields.
-    expect(JSON.parse(readFileSync(join(root, 'attempt.json'), 'utf8'))).toMatchObject({
-      mode: 'now',
-      confirm_activity: true,
     });
   } finally {
     await service.stop({ deadline: performance.now() + 30_000 });

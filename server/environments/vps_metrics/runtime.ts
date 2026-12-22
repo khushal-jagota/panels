@@ -7,7 +7,7 @@ import { decode } from './codec.ts';
 import { error_from_wire } from './errors.ts';
 import { MetricsReaders } from './readers/pool.ts';
 import type { MetricsRead } from './readers/contracts.ts';
-import type { CollectorFactory, SamplerReply } from './sampler/contracts.ts';
+import type { CollectorFactory, SamplerCommand, SamplerReply } from './sampler/contracts.ts';
 import type { StreamCloseRecord } from '../../core/http/live_streams/records.ts';
 import type {
   ClientEventRecord,
@@ -24,7 +24,6 @@ export interface MetricsRuntimeOptions {
   collector: CollectorFactory | null;
   wall_clock?: () => number;
 }
-/** This runtime owns only its sidecar. It never receives the application database. */
 export class MetricsRuntime {
   readonly path: string;
   readonly config: MetricsConfig;
@@ -43,9 +42,12 @@ export class MetricsRuntime {
   private exited?: Promise<void>;
   private worker_exited = false;
   private terminating?: Promise<void>;
-  private activities = new Map<
+  private requests = new Map<
     string,
-    { resolve(value: MetricNumber): void; reject(error: unknown): void }
+    {
+      resolve(value: Extract<SamplerReply, { type: 'activity' | 'stored' }>): void;
+      reject(error: unknown): void;
+    }
   >();
   constructor(options: MetricsRuntimeOptions) {
     this.path = options.path;
@@ -71,9 +73,9 @@ export class MetricsRuntime {
         this.worker_exited = true;
         this.owns_collection = false;
         this.ready = false;
-        for (const entry of this.activities.values())
+        for (const entry of this.requests.values())
           entry.reject(new MetricsOperationalError('VPS metrics storage is unavailable'));
-        this.activities.clear();
+        this.requests.clear();
         if (!this.stopped)
           void this.close_readers().catch((error: unknown) => {
             console.warn('VPS metrics readers did not close after the sampler exited', error);
@@ -95,12 +97,16 @@ export class MetricsRuntime {
           else if (message.type === 'failure')
             this.failure =
               message.payload === null ? null : decode<CollectionStatus>(message.payload);
-          else if (message.type === 'activity' || message.type === 'error') {
-            const pending = this.activities.get(message.request);
+          else if (
+            message.type === 'activity' ||
+            message.type === 'stored' ||
+            message.type === 'error'
+          ) {
+            const pending = this.requests.get(message.request);
             if (!pending) return;
-            this.activities.delete(message.request);
-            if (message.type === 'activity') pending.resolve(decode<MetricNumber>(message.expiry));
-            else pending.reject(error_from_wire(message.error));
+            this.requests.delete(message.request);
+            if (message.type === 'error') pending.reject(error_from_wire(message.error));
+            else pending.resolve(message);
           }
         });
       });
@@ -115,7 +121,6 @@ export class MetricsRuntime {
       this.stopped = true;
       worker.postMessage({ type: 'stop' });
       await this.close_readers();
-      // A factory still under construction remains referenced and owned until exit.
       throw error;
     }
   }
@@ -130,16 +135,18 @@ export class MetricsRuntime {
       result.collection = { ...this.failure, last_sample_at: result.collection.last_sample_at };
     return result;
   }
-  /** Best effort and never awaited. A record sent while the runtime is down is dropped. */
   record_stream_close(record: StreamCloseRecord): void {
     if (!this.ready || this.stopped) return;
     this.worker?.postMessage({ type: 'stream_close', record });
   }
-  record_client_events(device_id: string, client_kind: string, events: ClientEventRecord[]): void {
-    if (!this.ready || this.stopped || !this.worker)
-      throw new MetricsOperationalError('VPS metrics runtime is unavailable');
-    this.worker.postMessage({
+  async record_client_events(
+    device_id: string,
+    client_kind: string,
+    events: ClientEventRecord[],
+  ): Promise<void> {
+    await this.request({
       type: 'client_events',
+      request: randomUUID(),
       device_id,
       client_kind,
       received_at: Math.round(this.wall_clock() * 1000),
@@ -149,13 +156,23 @@ export class MetricsRuntime {
   connection_records(query: ConnectionRecordQuery): Promise<ConnectionRecords> {
     return this.read<ConnectionRecords>({ kind: 'connection_records', query });
   }
-  renew_activity(): Promise<MetricNumber> {
+  async renew_activity(): Promise<MetricNumber> {
+    const reply = await this.request({
+      type: 'activity',
+      request: randomUUID(),
+      now: this.wall_clock(),
+    });
+    if (reply.type !== 'activity') throw new MetricsOperationalError('Unexpected sampler reply');
+    return decode<MetricNumber>(reply.expiry);
+  }
+  private request(
+    message: Extract<SamplerCommand, { request: string }>,
+  ): Promise<Extract<SamplerReply, { type: 'activity' | 'stored' }>> {
     if (!this.ready || this.stopped || !this.worker)
       return Promise.reject(new MetricsOperationalError('VPS metrics runtime is unavailable'));
-    const request = randomUUID();
     return new Promise((resolve, reject) => {
-      this.activities.set(request, { resolve, reject });
-      this.worker!.postMessage({ type: 'activity', request, now: this.wall_clock() });
+      this.requests.set(message.request, { resolve, reject });
+      this.worker!.postMessage(message);
     });
   }
   private close_readers(): Promise<void> {
@@ -176,14 +193,13 @@ export class MetricsRuntime {
       reject(error);
     }
   }
-  /** Deadline uses the server's monotonic seconds convention. */
   stop(options: StopOptions): Promise<void> {
     if (this.stopping) return this.stopping;
     this.stopped = true;
     this.ready = false;
-    for (const entry of this.activities.values())
+    for (const entry of this.requests.values())
       entry.reject(new MetricsOperationalError('VPS metrics runtime is stopped'));
-    this.activities.clear();
+    this.requests.clear();
     const actuals: Promise<unknown>[] = [];
     this.shutdown_settlement = Promise.resolve().then(async () => {
       const results = await Promise.allSettled([
@@ -191,8 +207,8 @@ export class MetricsRuntime {
         this.starting?.catch(() => {}),
         this.exited,
       ]);
-      // A deadline can reserve termination after the first snapshot. Its real
-      // result is joined only after the exact worker's exit, never in place of it.
+      // A deadline can reserve termination after the first snapshot; join its result only after
+      // the exact worker's exit, never instead of it.
       results.push(...(await Promise.allSettled([this.terminating])));
       const failures = results.filter((result) => result.status === 'rejected');
       if (failures.length)
@@ -222,7 +238,6 @@ export class MetricsRuntime {
     }
     return this.stopping;
   }
-  /** Reader reap and collector exit remain owned beyond a caller's deadline. */
   settled(): Promise<void> {
     return (
       this.shutdown_settlement ??

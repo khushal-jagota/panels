@@ -10,7 +10,6 @@ const step = (revision: string, previous_revision: string): SchemaStep => ({
 });
 
 it('chain selects the tail; refuses unknown or broken chains', () => {
-  // The wrong steps would run on a real database. Pure chain rules only.
   const one = step('ts_1', 'base'),
     two = step('ts_2', 'ts_1'),
     chain = [one, two];

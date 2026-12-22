@@ -1,4 +1,3 @@
-/** Claude's production catalog and usage reads: owned probes, sealed at dispose with a native-close retry. */
 import type { OwnedOneShotChildren, StopOptions } from '../../../lifecycle/contracts.ts';
 import type { ClaudeModelCatalogSource } from './contracts.ts';
 import { ClaudeModelCatalogUnavailable } from './contracts.ts';
@@ -15,9 +14,7 @@ import { read_claude_usage } from './usage.ts';
 
 export interface ClaudeCatalogSource {
   readonly source: ClaudeModelCatalogSource;
-  /** The CLI's `get_usage` answer, owned and drained like a catalog probe. */
   read_usage(executable: string, options: { signal?: AbortSignal }): Promise<unknown>;
-  /** Seals the source, drains its probes and retries a failed native close. May be called again. */
   dispose(options?: StopOptions): Promise<void>;
 }
 export function create_claude_catalog_source(
@@ -41,7 +38,7 @@ export function create_claude_catalog_source(
     }
   };
   return {
-    async source(executable) {
+    async source(executable, signal) {
       if (closed) throw new ClaudeModelCatalogUnavailable('Claude model discovery is shut down.');
       if (backend_io_is_test())
         throw new ClaudeModelCatalogUnavailable(
@@ -50,7 +47,8 @@ export function create_claude_catalog_source(
       try {
         return await owned(
           probe_claude_model_catalog(executable, children, {
-            signal: children.signal,
+            // The probe adds the children's own signal.
+            signal: signal ?? children.signal,
             environment,
             stop_options: () => stop_options,
           }),
@@ -81,8 +79,8 @@ export function create_claude_catalog_source(
       for (const result of results)
         if (result.status === 'rejected' && result.reason instanceof ModelCatalogCleanupFailed)
           failed_cleanup.add(result.reason);
-      // Registry dispose runs every instance at once, so this retry never waits behind the
-      // one-shot barrier that another instance's shutdown joins.
+      // Registry dispose runs every instance at once, so this retry must not wait behind the
+      // one-shot barrier.
       await retry_model_catalog_cleanup(failed_cleanup, cleanup_history);
     },
   };

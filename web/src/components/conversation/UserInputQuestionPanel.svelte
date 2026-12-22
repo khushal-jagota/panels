@@ -22,8 +22,8 @@
   import { onDestroy, untrack } from "svelte";
   import DraftComposer from "./DraftComposer.svelte";
   import { releasePendingImages, type PendingConversationImage } from "../../lib/conversation/pendingImages";
-  import type { PendingAttachment, UploadDestination } from "../../lib/conversation/videoUploads/contracts";
-  import { clearAttachmentDraft, openAttachmentDraft, restoredPendingUploads } from "../../lib/conversation/videoUploads/uploads";
+  import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
+  import { clearAttachmentDraft, openAttachmentDraft, restoredPendingUploads } from "../../lib/conversation/attachmentUploads/uploads";
   import type { PendingConversationFile } from "../../lib/conversation/pendingFiles";
   import AskShell from "./AskShell.svelte";
   import AskOptionContent from "./AskOptionContent.svelte";
@@ -59,11 +59,8 @@
     busy?: boolean;
     answerAvailable?: boolean;
     note?: string | null;
-    /** Whether it draws its own raised plane (the composer gives up its own for it). */
     framed?: boolean;
-    /** The composer's one-line reply, under the answers. */
     replyStrip?: Snippet;
-    /** Ends the turn that waits on these questions, from the header's "Stop turn". */
     onStop?: () => void;
     /** Whether the backend can take a decline of the whole request. When true, a Decline button
      *  shows beside the answers. Declining is not stopping: the turn runs on. */
@@ -74,21 +71,13 @@
     declineReady?: boolean;
     /** The files of the unsent message that this question borrowed the composer from. */
     borrowedFiles?: () => readonly PendingAttachment[];
-    /** v10 (4): no confirm pill. A row is the action; only a question where several answers
-     *  may be chosen waits for the composer's send (commit()), and commitReady says it can. */
     commitReady?: boolean;
-    /** The words in the composer, when the composer is where an own answer is written (it is
-     *  docked right under the question). Null: the panel draws its own field for them. */
     ownAnswer?: string | null;
     ownAttachments?: UserInputAttachment[];
     onQuestionDraftChange?: (questionId: string, text: string, attachments: UserInputAttachment[], preservePendingUploads?: boolean) => void;
-    /** Whether the question on screen takes an own answer, for the composer to say so. */
     acceptsOwnAnswer?: boolean;
     activeQuestionId?: string | null;
-    /** The answer went through, so the composer can let go of what it sent and give back
-     *  the rest of the follow-up it held. */
     onOwnAnswerUsed?: (requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers) => void;
-    /** The person chose "Something else": the composer takes the cursor. */
     onWriteOwnAnswer?: () => void;
     onSubmit?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
   } = $props();
@@ -131,8 +120,6 @@
     const selected = request.questions[step];
     if (saved && selected && ownAnswer !== null) untrack(() => onQuestionDraftChange?.(selected.question_id, draft.other[selected.question_id] ?? "", attachmentDrafts[selected.question_id] ?? [], true));
   });
-  /** Where the arrow keys are among the rows. v10 (4): nothing is pre-highlighted; a row
-   *  lights only under the pointer or keyboard focus. */
   let focusedOption = $state(-1);
   $effect(() => { step; request.requestId; focusedOption = -1; });
 
@@ -176,7 +163,6 @@
     if (target && composerAnswers) onQuestionDraftChange?.(target.question_id, draft.other[target.question_id] ?? "", attachmentDrafts[target.question_id] ?? []);
   }
 
-  /** Captures this question's draft before a pager move or a backend answer. */
   export function answerWith(words: string, attached: UserInputAttachment[] = ownAttachments): boolean {
     if (!question || !question.allow_other || locked || !answerAvailable || filesNote !== null || (!words.trim() && !attached.length)) return false;
     draft = withOwnAnswer(draft, question, words);
@@ -185,10 +171,6 @@
     return true;
   }
 
-  // v10 (4): no row takes focus on its own (it would light it); numbers and arrows work at once.
-
-  /** 1–9 choose an answer, as a permission ask's question does. Typing a number into a
-   *  field means the number. */
   function onWindowKeydown(event: KeyboardEvent): void {
     if (question === undefined || locked || readingAttachments || !answerAvailable) return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
@@ -210,9 +192,6 @@
     choose(option);
   }
 
-  /** v10 (4): a row is the action. Choosing one answers this question and moves to the next;
-   *  the last choice sends all answers. Where several may be chosen, a row toggles and the
-   *  composer's send goes on (commit()). */
   function choose(option: string): void {
     if (question === undefined || locked || readingAttachments || !answerAvailable) return;
     captureCurrent();
@@ -226,9 +205,6 @@
       selected: { ...draft.selected, [question.question_id]: [option] },
       other: { ...draft.other, [question.question_id]: "" }
     };
-    // A listed choice sends only the choice. On a question that takes typed answers it
-    // replaces the typed words and the files; the composer gives back the follow-up it held.
-    // A question with listed answers only takes neither, so the composer is left alone.
     if (question.allow_other) {
       attachmentDrafts = { ...attachmentDrafts, [question.question_id]: [] };
       if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", []);
@@ -319,8 +295,6 @@
     if (open >= 0) selectStep(open);
   }
 
-  /** v13 (5): the pager's forward arrow moves to the next question (answered or not); it is
-   *  unavailable only on the last one. Back is unavailable only on the first. */
   function goForward(): void {
     if (locked || readingAttachments || isLast) return;
     captureCurrent();
@@ -331,7 +305,6 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 {#snippet position()}
-  <!-- v4.1: no category label; the pager alone, "1 of 2 ‹ ›". -->
   {#if request.questions.length > 1}
     <span class="count">{step + 1} of {request.questions.length}</span>
     <button type="button" class="cv-icon-button cv-icon-button--small" data-user-input-back
@@ -432,7 +405,6 @@
 <style>
   .count { flex: none; }
   .options { max-height: 360px; overflow: auto; }
-  /* The field: a canvas well inside the raised ask, with a pen where the key would be. */
   .other { margin-block-start: var(--cv-s2); }
   .note { margin: var(--cv-s3) 0 0; color: var(--cv-danger); font: var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font); }
   /* Decline: a quiet secondary pill in the footer, distinct from the answer rows and from Stop. */

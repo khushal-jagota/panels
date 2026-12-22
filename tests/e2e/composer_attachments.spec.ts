@@ -1,15 +1,7 @@
-/**
- * Browser file events must reach the real submit route from every composer placement.
- *
- * SSR and unit tests cannot prove event bubbling through controls and artifact overlays,
- * browser File reads, or the final connected send. Three cases reuse the existing hosts:
- * conversation placements, Review replies, and approval placements. Structured answers
- * use the existing question cases below, without a new server host or provider process.
- */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Locator, Page, Response } from '@playwright/test';
-import type { UploadDestination } from '../../server/conversation/video_uploads/contracts.ts';
+import type { UploadDestination } from '../../server/conversation/attachment_uploads/contracts.ts';
 import {
   bindConversation, captureSuccess, connectedMessage, expect, openPage, openReviewPass, test,
   ticketPrincipal, WAIT_MS, type JsonObject, type ServerHandle,
@@ -19,10 +11,9 @@ import { createVideoFixture, videoFixtureSize } from './support/video.ts';
 
 type Attached = { name: string; bytes: Buffer; mediaType: string; uploadId?: string };
 type UploadResponse = { ok: boolean; status: number; url: string; declaration?: JsonObject };
-const UPLOAD_ROOT = '/api/conversation/video-uploads';
+const UPLOAD_ROOT = '/api/conversation/attachment-uploads';
 const BINARY_PATTERN = [0, 255, 128, 1, 13, 10, 65];
 
-/** Dispatch native browser file events on a control and the textarea, rather than a picker. */
 async function dropAndPaste(scope: Locator, input: Locator, label: string, video: Buffer, destination: UploadDestination, largeBinary = false): Promise<Attached[]> {
   const picked: Attached[] = [
     { name: `${label}-drop.mp4`, bytes: video, mediaType: 'video/mp4' },
@@ -31,7 +22,7 @@ async function dropAndPaste(scope: Locator, input: Locator, label: string, video
   const page = input.page();
   const reserved: UploadResponse[] = [];
   const transferred: UploadResponse[] = [];
-  // Keep transport metadata only. Large request bodies can evict even the PUT's own CDP body.
+  // Large request bodies can evict even the PUT's own CDP body.
   const track = (response: Response) => {
     const request = response.request();
     const transport = { ok: response.ok(), status: response.status(), url: response.url() };
@@ -44,7 +35,6 @@ async function dropAndPaste(scope: Locator, input: Locator, label: string, video
     expect(transfer.ok, JSON.stringify(transfer)).toBe(true);
     const url = new URL(transfer.url);
     url.pathname = url.pathname.replace(/\/bytes$/, '');
-    // This public GET uses Node's HTTP transport, independent of Chromium's inspector cache.
     const response = await fetch(url);
     const body = await response.text();
     expect(response.status, body).toBe(200);
@@ -56,7 +46,6 @@ async function dropAndPaste(scope: Locator, input: Locator, label: string, video
   page.on('response', track);
   const surface = input.locator('xpath=ancestor::*[@data-composer-attachment-surface][1]');
   await expect(surface).toHaveCount(1);
-  // All placements use the same unrestricted picker policy as drop and paste.
   const picker = surface.locator('input[type=file]');
   await expect(picker).toHaveCount(1);
   expect([null, '']).toContain(await picker.getAttribute('accept'));
@@ -64,7 +53,6 @@ async function dropAndPaste(scope: Locator, input: Locator, label: string, video
   await expect(control).toHaveCount(1);
   await expect(control).toBeVisible();
   await expect(control).toBeEnabled();
-  // The control is inside the composer: its bubbled event must reach the shared surface once.
   await control.evaluate((node, attachment) => {
     const transfer = new DataTransfer();
     const bytes = Uint8Array.from(atob(attachment.base64), (character) => character.charCodeAt(0));
@@ -78,7 +66,6 @@ async function dropAndPaste(scope: Locator, input: Locator, label: string, video
   await expect(input).toBeEnabled();
   await input.evaluate((node, attachment) => {
     const transfer = new DataTransfer();
-    // Construct the large binary locally in Chromium, without a large test-protocol JSON body.
     const bytes = new Uint8Array(attachment.size);
     for (let index = 0; index < bytes.length; index++) bytes[index] = attachment.pattern[index % attachment.pattern.length];
     transfer.items.add(new File([bytes], attachment.name, { type: 'application/octet-stream' }));
@@ -115,7 +102,6 @@ function artifact(server: ServerHandle, ticketId: string, label: string): string
   return `[${label}](/files/tickets/${ticketId}/artifacts/${label}.md)`;
 }
 
-/** The submit carries upload identities, never file bytes in JSON. A video also carries the size the browser read from it. */
 function expectUploadPieces(pieces: JsonObject[], attached: Attached[]): void {
   const files = pieces.filter((piece) => piece.piece !== 'text');
   expect(files).toEqual(attached.map((file) => ({
@@ -125,7 +111,6 @@ function expectUploadPieces(pieces: JsonObject[], attached: Attached[]): void {
   })));
 }
 
-/** The real core must keep each file once and serve the exact accepted bytes. */
 async function expectStoredPieces(server: ServerHandle, conversation: string, pieces: JsonObject[], attached: Attached[]): Promise<void> {
   const files = pieces.filter((piece) => piece.piece === 'file' || piece.file_name);
   expect(files.map((file) => file.file_name)).toEqual(attached.map((file) => file.name));
@@ -137,7 +122,6 @@ async function expectStoredPieces(server: ServerHandle, conversation: string, pi
 }
 
 async function expectPromptFiles(server: ServerHandle, conversation: string, attached: Attached[]): Promise<void> {
-  // A send answers at acceptance, so its prompt row can follow the answer.
   const prompts = async () => ((await getJson(server, `/api/conversation/conversations/${conversation}/events`)).events as JsonObject[])
     .filter((event) => event.kind === 'prompt' &&
       (event.payload.content ?? []).some((piece: JsonObject) => piece.file_name === attached[0].name));
@@ -154,7 +138,6 @@ async function sent(page: Page, path: string, action: () => Promise<void>): Prom
   return response;
 }
 
-/** A file in the DOM can still be clipped by the composer's finite height morph. */
 async function settleComposerGeometry(composer: Locator): Promise<void> {
   await composer.evaluate(async (box, timeout) => {
     const deadline = performance.now() + timeout;
@@ -179,7 +162,6 @@ async function settleComposerGeometry(composer: Locator): Promise<void> {
   }, WAIT_MS);
 }
 
-/** Preserve the observed UI state instead of fast-forwarding its animations for a capture. */
 async function captureStructuredState(page: Page, name: string): Promise<void> {
   const output = process.env.PANELS_UI_PROOF_DIR;
   if (!output) return;
@@ -204,7 +186,6 @@ async function expectStructuredAnswer(server: ServerHandle, conversation: string
   return answered[0].payload.answers.proof.attachments;
 }
 
-/** A new document must render the recorded answer, including the exact managed identities. */
 async function expectRecordedStructuredAnswer(page: Page, conversation: string, attached: Attached[], managed: JsonObject[]): Promise<void> {
   await page.reload();
   await page.waitForSelector('[data-conversation-rest-bar]', { timeout: WAIT_MS });
@@ -228,7 +209,6 @@ async function expectRecordedStructuredAnswer(page: Page, conversation: string, 
     const card = proof.locator(`[data-conversation-file-name="${file.name}"]`);
     await card.scrollIntoViewIfNeeded();
     if (file.mediaType.startsWith('video/')) {
-      // The transcript displays a small poster. Only an explicit open uses the original.
       await card.locator('[data-media-open="video"]').click();
       const viewer = page.locator('[data-media-viewer]');
       await expect(viewer.locator('video')).toHaveAttribute('src', href);
@@ -278,7 +258,6 @@ test('drop and paste reach a docked send and a restored structured answer', asyn
       { kind: 'ticket', id: ticket, expected_conversation_id: conversation });
     if (placement === 'dock') await expect(page.locator('[data-conversation-pane]')).toHaveAttribute('data-conversation-state', 'rest');
     if (placement === 'structured') {
-      // The later question owns these ready upload identities across a new document.
       const reloadStarted = performance.now();
       await page.reload();
       await page.waitForSelector('[data-conversation-rest-bar]', { timeout: WAIT_MS });
@@ -341,7 +320,6 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   await expect(review.locator('[data-review-item-type="message"]')).toHaveCount(0);
   await review.close();
 
-  // The queue's final form is another real placement of the shared reply composer.
   const chiefConversation = 'attachment-review-final-chief';
   await post(server, `/api/test/signals/${chiefConversation}/start`);
   await bindConversation(server, 'agent', 'chief_of_staff', chiefConversation);
@@ -363,7 +341,6 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   const response = await sent(page, '/api/chief/conversation/send', () => chief.locator('[data-review-send]').click());
   expect((await response.json()).fate).toBe('accepted');
   expectUploadPieces(response.request().postDataJSON().content, attachments);
-  // A send from this page must not mark the Chief's earlier messages read.
   expect(response.request().postDataJSON().owner_read_through_sequence).toBe(0);
   await expectPromptFiles(server, chiefConversation, attachments);
   await expect.poll(async () => ((await getJson(server, `/api/test/signals/${chiefConversation}/delivered`)).texts as string[])
@@ -373,7 +350,6 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   expect(chiefRecord.latest_sequence).toBeGreaterThan(0);
   expect(chiefRecord.owner_read_through_sequence).toBe(0);
   await expect(chief.locator('.chat-att')).toHaveCount(0);
-  // The empty Review page does not keep a delivered message or its "Sent" status.
   await expect(chief.locator('[data-review-outgoing]').filter({ hasText: chiefText })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Open the Boss' })).toHaveAttribute('href', '#/workspace/chief-of-staff');
   await page.close();

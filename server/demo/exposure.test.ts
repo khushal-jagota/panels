@@ -144,6 +144,7 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['GET', '/api/conversation/backends?refresh=true'],
     ['POST', '/api/conversation/backends/refresh', {}],
     ['POST', '/api/conversation/backends/codex/update', {}],
+    ['DELETE', '/api/conversation/backends/codex/update/sample'],
     ['POST', '/api/conversation/backends/codex/sign-in', {}],
     [
       'POST',
@@ -193,15 +194,34 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
   }
 });
 
-test('the iPhone Manager screen can read its page and workspace', async () => {
+test('the iPhone Manager screen can read its page and workspace, and a chat can read names', async () => {
   const managers = await request('GET', '/api/managers?detail=summary');
   const managerID = (await managers.json()).managers[0].id;
+  // Give the demo conversation the identity a real Manager launch records.
+  const current = 'demo-opening-planning';
+  const database = new BetterSqlite3(config.db_path);
+  try {
+    const identity = JSON.stringify([
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', managerID],
+    ]);
+    database
+      .prepare('UPDATE conversations SET identity_environment_variables=? WHERE conversation_id=?')
+      .run(identity, current);
+  } finally {
+    database.close();
+  }
+  const workspace = await request('GET', `/api/managers/${managerID}/workspace`);
+  expect(workspace.status).toBe(200);
+  expect((await workspace.json()).conversation_history).toEqual([
+    { conversation_id: current, created_at: expect.any(Number) },
+  ]);
   for (const path of [
     `/api/managers/${managerID}/page`,
     `/api/managers/${managerID}/page/readings?part=0&chart_ranges=%7B%7D`,
-    `/api/managers/${managerID}/workspace`,
     `/api/managers/${managerID}/workspace-content`,
-    // The Manager page's Ticket lists, read as resources.
+    `/api/resource-body?key=${encodeURIComponent(`/api/managers/${managerID}/title`)}`,
+    `/api/resource-body?key=${encodeURIComponent(`/api/tickets/${ticketID}/title`)}`,
     ...['is_backlogged=false', 'include_terminal=true&stage=done'].map(
       (filter) =>
         '/api/resource-body?key=' +
@@ -223,7 +243,6 @@ test('resource reads cannot reopen credential or Measure Source routes', async (
     '/api/credentials',
     measureSource,
     '/api/conversation/backends?refresh=true',
-    // Only the Manager page's summary lists are resources here.
     '/api/tickets?detail=full&limit=30&offset=0&is_backlogged=false',
   ]) {
     const response = await request('GET', '/api/resource-body?key=' + encodeURIComponent(key));
@@ -262,7 +281,8 @@ test('live connections and subscriptions stop at sixteen', async () => {
   const address = server.address.replace('http:', 'ws:') + '/api/live';
   try {
     for (let count = 0; count <= 16; count++) {
-      const socket = new WebSocket(address);
+      // The demo is public, so it answers to a name that it does not know.
+      const socket = new WebSocket(address, { headers: { Host: 'demo.example.test' } });
       sockets.push(socket);
       const status = await new Promise<number | undefined>((resolve, reject) => {
         socket.once('error', reject);

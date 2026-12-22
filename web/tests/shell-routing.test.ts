@@ -5,7 +5,6 @@ import { canonicalShellHash } from "../src/lib/shellRouting";
 import { parseSettingsPath, settingsHref } from "../src/lib/settings/address";
 
 describe("historical shell addresses", () => {
-  // Every Settings address from before the redesign lands on its new section or detail page.
   it.each([
     ["#/backlog", "#/workspace"],
     ["#/backlog?project=old", "#/workspace"],
@@ -83,6 +82,7 @@ describe("where a Settings page can be", () => {
     expect(parseSettingsPath(["agents", "manager"])).toEqual({ section: "agents", detail: "manager", chosen: true });
     expect(parseSettingsPath(["workers", "type%2Fwith%20space"])).toEqual({ section: "workers", detail: "type/with space", chosen: true });
     expect(settingsHref("workers", "type/with space")).toBe("#/settings/workers/type%2Fwith%20space");
+    expect(parseSettingsPath(["devices", settingsHref("devices", "ios/fern").split("/").pop()!])).toEqual({ section: "devices", detail: "ios/fern", chosen: true });
   });
 
   it.each([

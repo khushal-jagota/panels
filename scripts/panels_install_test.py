@@ -81,10 +81,15 @@ class ServerWithoutHostNode(unittest.TestCase):
             def which(name, **kwargs):
                 self.assertNotEqual(name, "node")
                 return "/usr/bin/" + name
+            # The sealed installer resolves aliases. Keep this fixture independent of TMPDIR length.
+            suffix = "/data/executor-link/server.sock"
+            prefix = "/fictional/é"
+            limit = prefix + "x" * (103 - len((prefix + suffix).encode()))
             with patch.object(Path, "home", return_value=home), \
                  patch.object(panels_install, "_run", run), \
                  patch.object(panels_install.shutil, "which", which), \
                  patch.object(panels_install.platform, "mac_ver", return_value=("15.0", (), "")), \
+                 patch.object(Path, "resolve", return_value=Path(limit)) as resolved, \
                  patch.object(panels_install.socket, "socket"):
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
@@ -99,6 +104,9 @@ class ServerWithoutHostNode(unittest.TestCase):
                 args.skip_command_link = True
                 panels_install.preflight(args, "linux")
                 self.assertEqual(command.read_text(), "existing live command")
+                resolved.return_value = Path(limit + "x")
+                with self.assertRaisesRegex(ValueError, "executor socket path.*103.*shorter --root"):
+                    panels_install.preflight(args, "darwin")
 
 
 class BootstrapEntryPath(unittest.TestCase):
@@ -178,6 +186,7 @@ class PermanentReleaseSource(unittest.TestCase):
             }
         self.release = {
             "tag_name": f"server-{self.sha}-123-2",
+            "published_at": "2026-12-21T07:55:48Z",
             "target_commitish": self.sha,
             "draft": False,
             "prerelease": False,
@@ -247,6 +256,25 @@ class PermanentReleaseSource(unittest.TestCase):
             )
             receipt = panels_install.find_release("linux", "install", None, Path("unused"))
             self.assertEqual(receipt["artifact_id"], 11)
+
+    def test_newest_publication_can_be_on_a_later_page(self) -> None:
+        older = copy.deepcopy(self.release)
+        older["published_at"] = "2026-12-21T02:41:09Z"
+        older["created_at"] = "2026-12-22T00:00:00Z"
+        older["assets"][0]["id"] = 6
+        newest = copy.deepcopy(self.release)
+        newest["created_at"] = "2026-12-20T00:00:00Z"
+
+        def paged(path, **kwargs):
+            if path == "releases?per_page=100&page=1":
+                return [older] + [{"tag_name": "desktop-v1"}] * 99
+            if path == "releases?per_page=100&page=2":
+                return [newest, older]
+            return self.api(path, **kwargs)
+
+        with patch.object(panels_install, "_api", paged):
+            panels_install.find_release("darwin", "home", None, Path("unused"))
+        self.assertEqual(self.requests, ["releases/assets/10"])
 
     def test_requested_revision_scans_past_a_full_page(self) -> None:
         # A machine can return after more than one page of later desktop releases.

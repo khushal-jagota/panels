@@ -1,4 +1,3 @@
-/** Durable knowledge, never a restored process or callback. */
 import type { TransactionSql } from '../../core/database/contracts.ts';
 
 export const LIFECYCLE_CONTRACT_VERSION = 1;
@@ -44,7 +43,6 @@ export interface LifecycleFact {
 }
 export interface LifecycleTransition {
   readonly conversation_id: string;
-  readonly facts: readonly LifecycleFact[];
   readonly receipt_sequences: readonly number[];
   readonly contract_version: typeof LIFECYCLE_CONTRACT_VERSION;
 }

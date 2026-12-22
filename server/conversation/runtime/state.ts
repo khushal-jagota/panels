@@ -99,10 +99,18 @@ export class ConversationState {
   readonly steer_settlements = new Set<Deferred<void>>();
   late_steer_generation = 0;
   readonly late_steers = new Set<Promise<void>>();
+  /** Cancel commands whose answer can name unread steers. A discarded queue discards those too. */
+  readonly cancelled_steers = new Map<string, { answered: Deferred<void>; discard: boolean }>();
   readonly background_tasks_stopped_since_the_agent_last_acted = new Map<string, string>();
   child_is_quarantined = false;
+  /** Only the return of the saved session identifier ends 'session_missing'. */
   stop_hold:
-    'pending' | 'publication_failed' | 'load_failed' | { interrupted_turn: number } | null = null;
+    | 'pending'
+    | 'publication_failed'
+    | 'load_failed'
+    | 'session_missing'
+    | { interrupted_turn: number }
+    | null = null;
   interrupted_session: { process_identity?: string } | null = null;
   get dispatch_blocked(): boolean {
     return this.child_is_quarantined || this.stop_hold !== null;
@@ -110,9 +118,6 @@ export class ConversationState {
   recovered_failed_child = false;
   /** The session-load refusal already recorded and logged since a child last started. */
   last_session_load_refusal_detail: string | null = null;
-  local_child_retirement_proven = false;
-  local_preparation_cancelled = false;
-  custody_ready: Promise<void> | null = null;
   delivery_uncertain = false;
   has_delivered_prompt = false;
   being_killed = false;

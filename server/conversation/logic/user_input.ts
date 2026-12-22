@@ -1,4 +1,3 @@
-/** Validate one complete answer map, then retain the backend question order. */
 import type { UserInputAnswer, UserInputQuestion } from '../events.ts';
 
 /** Each picked option once, at most one typed answer with words in it, and no file. */

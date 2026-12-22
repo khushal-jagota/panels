@@ -49,7 +49,7 @@ The public SDK app starts asynchronous handlers without awaiting their completio
 
 `AcpLauncher` seals new starts before shutdown. It owns its child through `lifecycle/owned_processes.ts`, whose bounded TERM/KILL cleanup it follows. A direct-child exit allows buffered ACP output to drain in order, within 15 seconds. Stop does not wait for descendant-held output pipes before it observes direct-child exit. Launch and cleanup errors use backend exception types and name the agent by the label its caller gives.
 
-Strict whole-update validation uses the SDK's exported JSON schema before best-effort parsing. The Manager accepted the 15-second control-request deadlines and strict numeric-field validation on November 12, 2026, as recorded in `server/DEVIATIONS.md`. Regular persistence callbacks have no deadline. A configuration request that times out settles that request only and needs a fresh child; startup reports it as a session load failure.
+Strict whole-update validation uses the SDK's exported JSON schema before best-effort parsing. Control requests have a 15-second deadline, and numeric fields are checked strictly. Regular persistence callbacks have no deadline. A configuration request that times out settles that request only and needs a fresh child; startup reports it as a session load failure.
 
 ## Evidence
 

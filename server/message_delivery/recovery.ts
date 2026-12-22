@@ -1,3 +1,4 @@
+import { user_queue_position } from '../conversation/logic/held_line.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
@@ -55,6 +56,14 @@ async function receipt(
     return;
   }
   await state.lock.run(async () => {
+    // An interrupt can return the message to the queue while this waits for the lock.
+    const current = host.options.store.start_admission_database.read((sql) =>
+      sql.get<{ attempt_id: string }>(
+        'SELECT attempt_id FROM recipient_deliveries WHERE submission_id=?',
+        [row.submission_id],
+      ),
+    );
+    if (current?.attempt_id !== row.attempt_id) return;
     const previous = host.options.store.sender_message_outcome(
       row.conversation_id,
       message.sender_message_id!,
@@ -100,7 +109,9 @@ async function queue_refused_steer(
       const fate =
         already < 0
           ? host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.steer_refused })
-          : new PromptDeliveryQueued({ queue_position: already + 1 });
+          : new PromptDeliveryQueued({
+              queue_position: user_queue_position(state.held_prompts, already),
+            });
       finish_recipient_delivery(host.options.store.start_admission_database, row, fate);
     });
     release_admission_leases();
@@ -285,62 +296,9 @@ async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryR
   }
 }
 
-/** A message held for failed or interrupted cleanup receives one terminal lifecycle refusal. */
-async function refuse_lifecycle_held_delivery(
-  host: SqliteProcessConversationSystem,
-  submission_id: string,
-  detail: string,
-): Promise<void> {
-  const row = host.options.store.start_admission_database.read((sql) =>
-    sql.get<RecoveryRow>(
-      `SELECT ${columns} FROM recipient_deliveries WHERE submission_id=? AND state='awaiting_lifecycle'`,
-      [submission_id],
-    ),
-  );
-  if (!row) return;
-  const message = host.options.store.start_admission_database.read((sql) =>
-    decode_recipient_message(sql, row.conversation_id, row.payload),
-  );
-  const refusal = refused_row(
-    message,
-    message.requested_mode ?? 'queue',
-    R.no_such_conversation,
-    detail,
-  );
-  // The fresh conversation never started, so the retired one records the refusal.
-  const { retired_conversation_id } = JSON.parse(
-    host.options.store.start_admission_database.read(
-      (sql) =>
-        sql.get<{ generation: string }>(
-          'SELECT generation FROM recipient_deliveries WHERE submission_id=?',
-          [submission_id],
-        )!.generation,
-    ),
-  );
-  await receipt(host, { ...row, conversation_id: retired_conversation_id }, message, refusal);
-  finish_recipient_delivery(
-    host.options.store.start_admission_database,
-    row,
-    new PromptDeliveryRefused({ refusal_reason: R.no_such_conversation }),
-  );
-}
-
 export function resume_recipient_deliveries(host: SqliteProcessConversationSystem): void {
   const database = host.options.store.start_admission_database;
   database.write(prune_finished_recipient_deliveries);
-  // Older releases could leave a message held for a replacement conversation.
-  for (const row of database.read((sql) =>
-    sql.all<{ submission_id: string }>(
-      "SELECT submission_id FROM recipient_deliveries WHERE state='awaiting_lifecycle' ORDER BY delivery_order",
-    ),
-  ))
-    void own_recipient_delivery(host, () =>
-      refuse_lifecycle_held_delivery(
-        host,
-        row.submission_id,
-        'The previous release held this message for workspace cleanup and never delivered it.',
-      ),
-    ).catch((error) => console.error('Lifecycle-held delivery recovery failed', error));
   const rows = database.read((sql) =>
     sql.all<RecoveryRow>(
       `SELECT ${columns} FROM recipient_deliveries WHERE state IN ('pending','dispatching','uncertain') ORDER BY delivery_order`,

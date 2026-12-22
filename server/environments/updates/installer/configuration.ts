@@ -2,14 +2,13 @@ export const SERVICE_COMMAND_TIMEOUT_SECONDS = 120;
 export const INTERRUPTION_CAPTURE_BUDGET_SECONDS = 2;
 export const DATABASE_SNAPSHOT_TIMEOUT_SECONDS = 900;
 export const DATABASE_RESTORE_TIMEOUT_SECONDS = 900;
-/** snapshot_main.ts exits with this when the copy fails SQLite's integrity check. */
 export const SNAPSHOT_INTEGRITY_FAILURE_EXIT_CODE = 65;
 export const SCHEMA_STEP_TIMEOUT_SECONDS = 900;
 export const HEALTH_POLL_SECONDS = 0.5;
 export const HEALTH_INACTIVITY_SECONDS = 5;
 export const HEALTH_MAX_REDIRECT_REPEATS = 4;
 export const HEALTH_MAX_REDIRECT_URLS = 10;
-export { STAGED_APP_PREFIX, PREVIOUS_APP_PREFIX } from '../configuration.ts';
+export { STAGED_APP_PREFIX } from '../configuration.ts';
 import { testModeFromEnvironment } from '../../../core/config.ts';
 import { assert_temporary_path } from '../../../core/test_paths.ts';
 import { isIP } from 'node:net';

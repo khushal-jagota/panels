@@ -58,7 +58,7 @@ async function actual_failure(owner: OutboxCleanup, message: string): Promise<vo
   );
 }
 const command =
-  '{"command_sequence":1,"command_id":"stop","created_at_vps_ms":1,"child_command":{"command_id":"stop","child":{"executor_incarnation":"inc","child_id":"child","conversation_id":"c"},"operation":"stop","turn":null,"arguments":{"kind":"stop"},"file_dependencies":[]},"model_list_request":null,"backend_request":null,"work_move_request":null,"preview_request":null}';
+  '{"command_sequence":1,"command_id":"stop","created_at_vps_ms":1,"child_command":{"command_id":"stop","child":{"executor_incarnation":"inc","child_id":"child","conversation_id":"c"},"operation":"stop","turn":null,"arguments":{"kind":"stop"},"file_dependencies":[]},"model_list_request":null,"backend_request":null,"work_move_request":null,"preview_request":null,"command_run_request":null,"command_run_stop_request":null}';
 const reply = '{"commands":[' + command + ']}';
 const result =
   '{"command_id":"stop","child_outcome":null,"model_list":null,"backend_result":null,"work_move_result":null,"preview_result":null}';
@@ -481,6 +481,45 @@ async function stored_outputs(journal: AsyncCommandJournal) {
   }
 }
 
+// Risk: a process that no kill can end adds one journal row each minute.
+async function check_repeated_stops(journal: AsyncCommandJournal, db: BetterSqlite3.Database) {
+  const before = await journal.poll_cursor();
+  const stop = decode_json(command, 'MailboxCommand');
+  const attempt = async (id: string, child_id: string, disposition: 'uncertain' | 'succeeded') => {
+    const child = { ...stop.child_command!.child, child_id };
+    const cursor = await journal.poll_cursor();
+    await deliver(
+      journal,
+      {
+        ...stop,
+        command_id: id,
+        command_sequence: cursor + 1,
+        child_command: { ...stop.child_command!, command_id: id, child },
+      },
+      cursor,
+    );
+    const outcome = {
+      command_id: id,
+      child_outcome: { command_id: id, child, disposition, result: {} },
+    };
+    await journal.finish(id, JSON.stringify(encode_value(outcome, 'CommandResult')), false);
+    await journal.mark_reported([id]);
+  };
+  for (const id of ['first', 'second', 'third']) await attempt(id, 'stuck', 'uncertain');
+  await attempt('other', 'other', 'uncertain');
+  await attempt('proof', 'stuck', 'succeeded');
+  const kept = () =>
+    db
+      .prepare('SELECT command_id FROM commands WHERE command_sequence>? ORDER BY command_sequence')
+      .pluck()
+      .all(before);
+  await vi.waitFor(() => expect(kept()).toEqual(['third', 'other', 'proof']));
+  expect(await journal.poll_cursor()).toBe(before + 5);
+  expect(
+    (await stopped_sources(read_cleanup_commands(journal))).map((child) => child.child_id),
+  ).toEqual(['stuck']);
+}
+
 test('failed compaction preserves settlement and restart rechecks rearmed outputs', async () => {
   const f = await fixture();
   let journal = await open_production_journal(f.owner);
@@ -557,6 +596,7 @@ test('failed compaction preserves settlement and restart rechecks rearmed output
       outcome.child_outcome,
     );
     expect((await stored_outputs(journal)).map((row) => row.command_id)).toEqual(['prompt']);
+    await check_repeated_stops(journal, db);
   } finally {
     db.close();
   }

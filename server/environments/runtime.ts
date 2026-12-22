@@ -1,4 +1,3 @@
-/** Per-server composition. External release and executor operations remain explicit. */
 import { dirname, join } from 'node:path';
 import { list_machines } from '../machines/data.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
@@ -27,7 +26,7 @@ import type {
 import { load_metrics_config, store_path } from './vps_metrics/configuration.ts';
 import { MetricsRuntime } from './vps_metrics/runtime.ts';
 import type { CollectorFactory } from './vps_metrics/sampler/contracts.ts';
-import { create_metrics_routes } from './vps_metrics/routes.ts';
+import { create_metrics_routes, machine_event_routes } from './vps_metrics/routes.ts';
 import { create_vps_status_routes } from './vps_status/routes.ts';
 import type { VpsStatusSnapshot } from './vps_status/contracts.ts';
 import type { StatusOptions } from './vps_status/contracts.ts';
@@ -38,7 +37,6 @@ import type { ServerPackageSource } from '../server_move/packages/cache.ts';
 export interface EnvironmentOperations {
   app_root: string;
   service_unit: string | null;
-  /** Called only for an installed release that runs in its own service unit. */
   provider(): UpdateProvider | null;
   ensure_home_machine?(root: string, unit: string, revision: string): Promise<void>;
   staging: ReleaseStaging;
@@ -46,10 +44,8 @@ export interface EnvironmentOperations {
   create_machine(context: MachineUpdateCompositionContext): MachineUpdateComposition;
   collector: CollectorFactory | null;
   collect_status(config: Config, options: StatusOptions): Promise<VpsStatusSnapshot>;
-  /** The release host for another platform's server package, when one is configured. */
   server_packages?(): ServerPackageSource | null;
 }
-/** The concrete composition exposes its existing Mac service for executor routes. */
 export interface ComposedEnvironmentRuntime extends EnvironmentRuntime {
   readonly machine_updates: MachineUpdateServiceContract;
 }
@@ -75,8 +71,7 @@ export async function createEnvironmentRuntime(
   });
   const attempts = new FileUpdateAttemptStore(attempt_path(data_directory), () => changes.emit());
   if (installed && operations.service_unit && operations.ensure_home_machine) {
-    const attempt =
-      attempts.read() ?? attempts.import_legacy_request(data_directory, config.app_sha);
+    const attempt = attempts.read();
     if (
       attempt?.to_sha === config.app_sha &&
       (attempt.state === 'installing' || attempt.state === 'done')
@@ -98,6 +93,7 @@ export async function createEnvironmentRuntime(
         write_admission.installer_active(attempt?.attempt_id ?? '')
       );
     },
+    children: context.one_shot_children,
     package_source: config.test_mode ? null : (operations.server_packages?.() ?? null),
     emit_change: () => changes.emit(),
   });
@@ -120,6 +116,7 @@ export async function createEnvironmentRuntime(
             const presence = read_presence(sql, machine.machine_id);
             return {
               machine_id: machine.machine_id,
+              is_home: machine.is_home,
               name: machine.name,
               platform: executor_platform(sql, machine.machine_id),
               present: judge_presence(presence, now_ms()).presence === 'present',
@@ -170,7 +167,6 @@ export async function createEnvironmentRuntime(
   let actual_stop: Promise<void> | undefined;
   return {
     machine_updates: machine_updates.service,
-    /** Reopen writes that an update marker holds after its attempt ended without its installer. */
     async recover_update_pause() {
       if (!write_admission.writes_closed || write_admission.reason !== 'update') return;
       const generation = write_admission.generation;
@@ -184,7 +180,7 @@ export async function createEnvironmentRuntime(
       if (!owner.acquired) updates.installer_observed(attempt_id);
     },
     waiting_screens_root: () => updates.ready_screens_root(),
-    executor_routes: [move.executor_routes],
+    executor_routes: [move.executor_routes, machine_event_routes(metrics, context)],
     server_move_notice: (machine_id) => move.coordinator.notice(machine_id),
     areas: [
       { prefix: '/api', routes: create_update_routes(updates) },
@@ -209,8 +205,6 @@ export async function createEnvironmentRuntime(
       if (starting) return starting;
       if (closing) return Promise.reject(new Error('Environment runtime is shut down'));
       starting = Promise.resolve().then(async () => {
-        if (closing) return;
-        attempts.import_legacy_request(data_directory, config.app_sha);
         if (closing) return;
         await metrics.start();
         if (!closing) updates.start();

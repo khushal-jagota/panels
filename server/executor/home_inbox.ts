@@ -1,4 +1,3 @@
-/** Ordered Mac intake: each effect and its receipt share the canonical write transaction. */
 import type { Clock } from '../core/clock.ts';
 import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -23,17 +22,26 @@ import {
   ExecutorValidationError,
 } from './protocol.ts';
 import { inspect } from 'node:util';
+import { setImmediate as let_other_work_run } from 'node:timers/promises';
+import type { BackendEventMethod } from './wire.generated.ts';
 import type { WireValue, FileOperationOptions, HeldFileLocation } from './contracts.ts';
 import { FileCleanupError } from './files.ts';
 import { InboxStore, MissingFiles } from './data/inbox.ts';
 import type { PublishedFiles } from './data/inbox.ts';
-import { AgentTurnStarted } from '../conversation/backends/contracts.ts';
-import { record_agent_turn_in_transaction, open_child_assignment } from './data/child_custody.ts';
+import {
+  AgentTurnStarted,
+  BackendStreamEnded,
+  SystemNoticeReported,
+  TurnEnded,
+} from '../conversation/backends/contracts.ts';
+import { record_agent_turn_in_transaction, acting_child_owner } from './data/child_custody.ts';
 import { AgentWrites } from './home_agent_writes.ts';
 import { now_ms } from './clock.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { is_record as is_json_object } from './../core/records.ts';
 import { MACHINE_ITEM_RETRY_LATER_SECONDS, MAX_ITEM_BATCH_ITEMS } from './configuration.ts';
+import { CommandRunReceiverSlot, end_command_run } from '../command_runs/home.ts';
+import { command_run_stream } from '../command_runs/contracts.ts';
 
 export { InboxStore, MissingFiles, PublishedFiles } from './data/inbox.ts';
 export type PublishFiles = () => Promise<PublishedFiles | null>;
@@ -41,7 +49,6 @@ type Json = WireValue<'JsonObject'>;
 type Receipt = WireValue<'AcceptanceReceipt'>;
 type Envelope = WireValue<'QueuedEnvelope'>;
 type Participant = RecordCommitParticipant<Json>;
-/** Source-shaped core admission. The real core binds these methods in the retained-run slice. */
 export interface MachineInboxConversations {
   take_backend_event(
     turn: WireValue<'TurnToken'> | null,
@@ -71,9 +78,49 @@ export interface InboxRuns {
   validate_stop(outcome: WireValue<'CommandOutcome'>): void | Promise<void>;
   accept_stop_receipt(outcome: WireValue<'CommandOutcome'>, receipt: Receipt): Promise<void>;
 }
+/** Transient progress, usage counts and session data. A reader misses no output without them. */
+const EVENTS_WITHOUT_OUTPUT: ReadonlySet<BackendEventMethod> = new Set([
+  'agent_message_delta',
+  'model_thinking_happened',
+  'tool_call_progress',
+  'token_usage_reported',
+  'vendor_session_cursor_rebound',
+  'composer_catalog_reported',
+  'native_timers_reported',
+]);
+/** The delivery that reserved a definitely refused prompt must not hold its synthetic ending. */
+function refused_prompt(event: WireValue<'BackendEvent'>) {
+  return event.method === 'turn_ended' && event.arguments.synthetic_prompt_failure === 'refused'
+    ? { refused_prompt_child: event.child }
+    : {};
+}
+/** What the home records in the place of an item that did not arrive. */
+function missing_output(method: BackendEventMethod | undefined) {
+  switch (method) {
+    case 'turn_ended':
+      return new TurnEnded({
+        ending: 'failed',
+        error_summary:
+          "The end of this turn did not arrive from the agent's machine. Some output can be missing.",
+      });
+    case 'backend_stream_ended':
+      // It carries no content, so the home can record the fact itself. Its tasks end here.
+      return new BackendStreamEnded();
+    case 'permission_ask_raised':
+    case 'user_input_requested':
+      return new SystemNoticeReported({
+        notice_text:
+          "The agent asked something, but its question did not arrive from the agent's machine. The agent can still wait for an answer. Stop it or send it a message.",
+      });
+    default:
+      return new SystemNoticeReported({
+        notice_text:
+          "Some output of this agent is missing. It did not arrive from the agent's machine.",
+      });
+  }
+}
 function storage_error(error: unknown): boolean {
   if (is_os_error(error)) return true;
-  // sqlite3.OperationalError excludes integrity/programming/data exceptions.
   if (!is_sqlite_error(error)) return false;
   return !/^SQLITE_(CONSTRAINT|MISMATCH|MISUSE|RANGE|TOOBIG)(_|$)/.test(
     (error as { code: string }).code,
@@ -82,6 +129,7 @@ function storage_error(error: unknown): boolean {
 function retry(message: string): PlannerError {
   return new PlannerError('retry_later', message);
 }
+const STOPPING = 'The server is stopping; send this item again';
 function is_validation_failure(error: unknown): error is Error {
   return error instanceof ExecutorValidationError || error instanceof TypeError;
 }
@@ -109,11 +157,14 @@ export class MachineInbox {
   readonly clock: Clock;
   readonly runs: InboxRuns;
   readonly agent_writes: AgentWrites;
+  /** The registry shares one receiver slot with every machine's inbox. */
+  command_runs: CommandRunReceiverSlot = new CommandRunReceiverSlot();
   conversations!: MachineInboxConversations;
   private readonly conversation_locks = new Map<string, FifoLock>();
   private readonly publication_guards = new Map<string, FifoLock>();
   private readonly still_settling = new Map<string, Promise<Receipt>>();
   private readonly operations = new Set<Promise<unknown>>();
+  private stopping = false;
   private closed = false;
   private resolve_completion!: () => void;
   private reject_completion!: (error: unknown) => void;
@@ -163,6 +214,8 @@ export class MachineInbox {
     const receipts: Receipt[] = [];
     for (const item of batch.items) {
       const envelope = item.envelope;
+      // Saves hold the server's only thread. The pause stays between items, never inside one.
+      if (receipts.length) await let_other_work_run();
       try {
         receipts.push(
           item.sender_refusal != null
@@ -245,12 +298,12 @@ export class MachineInbox {
     return this.own(
       (async () => {
         this.store.require_envelope(envelope, identity);
-        // A committed receipt is readable while its original task still owns cleanup.
-        // Stop receipts retain their required post-commit run consequence below.
+        // A committed receipt is readable while its original task still owns cleanup, but stop
+        // receipts must still run their post-commit run consequence.
         if (envelope.kind !== 'child_stopped') {
           const previous = this.store.preflight(envelope, { identity });
-          // A dispatch reservation is not a terminal result while its producer runs.
-          // Retrying HTTP callers must wait through answer_item's existing owner.
+          // A dispatch reservation is not a terminal result while its producer runs, so retrying
+          // HTTP callers must wait through answer_item's existing owner.
           const active =
             this.still_settling.has(envelope.conversation_id) ||
             this.conversation_locks.get(envelope.conversation_id)?.locked;
@@ -296,6 +349,7 @@ export class MachineInbox {
         this.still_settling.delete(id);
       }
       this.admit();
+      if (this.stopping) throw retry(STOPPING);
       const wait = WAITS.track(
         'machine_item_still_saving',
         `${id}:${envelope.sender_id}:${envelope.sequence}`,
@@ -317,6 +371,7 @@ export class MachineInbox {
       try {
         result = await observe_promise(task, Math.max(deadline * 1000 - performance.now(), 0));
       } catch (error) {
+        if (this.stopping && is_shutdown_business_cancellation(error)) throw retry(STOPPING);
         if (storage_error(error))
           throw retry(`The VPS could not save this item yet: ${(error as Error).message}`);
         throw error;
@@ -347,7 +402,10 @@ export class MachineInbox {
       is_json_object(raw) ? raw : is_json_object(ask) ? ask.child : null,
       'ChildReference',
     );
+    const deadline =
+      options.retry_later_at ?? performance.now() / 1000 + MACHINE_ITEM_RETRY_LATER_SECONDS;
     let refusal = new PlannerError('validation', message);
+    let record = () => this.record_missing_output(envelope, identity, refusal, deadline);
     try {
       if (child.conversation_id !== envelope.conversation_id)
         throw new PlannerError('validation', 'item refusal belongs to another child');
@@ -361,14 +419,49 @@ export class MachineInbox {
       if (!(error instanceof PlannerError || error instanceof ExecutorValidationError)) throw error;
       refusal =
         error instanceof PlannerError ? error : new PlannerError('validation', error.message);
+      // Without authority over this conversation, the machine changes nothing in it.
+      record = () => this.record_refusal(envelope, identity, refusal);
     }
-    return this.own(
-      this.answer_item(
-        envelope,
-        options.retry_later_at ?? performance.now() / 1000 + MACHINE_ITEM_RETRY_LATER_SECONDS,
-        () => this.record_refusal(envelope, identity, refusal),
-      ),
+    return this.own(this.answer_item(envelope, deadline, record));
+  }
+  /** A machine gave up on this item. Its refusal and the gap in the conversation commit together. */
+  private async record_missing_output(
+    envelope: Envelope,
+    identity: ExecutorIdentity,
+    refusal: PlannerError,
+    deadline: number,
+  ): Promise<Receipt> {
+    const event =
+      envelope.kind === 'backend_event' ? decode_value(envelope.payload, 'BackendEvent') : null;
+    if (event === null ? envelope.kind !== 'cli_write' : EVENTS_WITHOUT_OUTPUT.has(event.method))
+      return this.record_refusal(envelope, identity, refusal);
+    if (event !== null) await this.fence_replaced_child(event, identity, deadline);
+    const accepted = await this.conversations.take_backend_event(
+      event?.method === 'turn_ended' ? event.turn : null,
+      missing_output(event?.method),
+      {
+        in_commit: (tx, take) => {
+          const recorded = this.store.prior_receipt(tx, envelope, identity);
+          if (recorded !== null)
+            return { result: as_object(recorded, 'AcceptanceReceipt'), taken: false, written: [] };
+          take();
+          const [receipt] = this.store.accept_in_transaction(
+            tx,
+            envelope,
+            () => {
+              throw refusal;
+            },
+            now_ms(),
+            { identity, check_files: false },
+          );
+          return { result: as_object(receipt, 'AcceptanceReceipt'), taken: true, written: [] };
+        },
+        conversation_id: envelope.conversation_id,
+        retry_later_at: deadline,
+        ...(event === null ? {} : refused_prompt(event)),
+      },
     );
+    return decode_value(accepted.result, 'AcceptanceReceipt');
   }
   private async publication_locks(envelope: Envelope, deadline: number): Promise<() => void> {
     const releases: (() => void)[] = [];
@@ -436,6 +529,8 @@ export class MachineInbox {
               return await this.agent_writes.accept(envelope, identity, publish);
             case 'child_stopped':
               return await this.apply_stop(envelope, identity, publish);
+            case 'command_run_ended':
+              return this.apply_command_run(envelope, identity);
             default:
               throw new ExecutorValidationError(envelope.kind);
           }
@@ -478,7 +573,6 @@ export class MachineInbox {
         return await this.record_refusal(envelope, identity, refusal);
       }
     } finally {
-      // A partially prepared group retains cleanup in its own owner. A successful set belongs here.
       await close_published();
     }
   }
@@ -512,6 +606,17 @@ export class MachineInbox {
     );
     return { result: as_object(receipt, 'AcceptanceReceipt'), taken, written: [] };
   }
+  /** Before a turn ends: a child of a replaced machine process must get no queued message. */
+  private async fence_replaced_child(
+    event: WireValue<'BackendEvent'>,
+    identity: ExecutorIdentity,
+    deadline: number,
+  ): Promise<void> {
+    if (event.child.executor_incarnation !== identity.executor_incarnation)
+      await this.conversations.fence_replaced_remote_child(event.child, {
+        retry_later_at: deadline,
+      });
+  }
   private async apply_event(
     envelope: Envelope,
     identity: ExecutorIdentity,
@@ -522,10 +627,7 @@ export class MachineInbox {
     await this.runs.authority(event.child);
     if (event.child.conversation_id !== envelope.conversation_id)
       throw new ExecutorValidationError('event conversation conflicts with envelope');
-    if (event.child.executor_incarnation !== identity.executor_incarnation)
-      await this.conversations.fence_replaced_remote_child(event.child, {
-        retry_later_at: deadline,
-      });
+    await this.fence_replaced_child(event, identity, deadline);
     const decoded = decode_event_arguments(event);
     const published = await publish();
     const accepted = await this.conversations.take_backend_event(event.turn, decoded, {
@@ -542,11 +644,21 @@ export class MachineInbox {
         }),
       conversation_id: event.child.conversation_id,
       retry_later_at: deadline,
-      ...(event.method === 'turn_ended' && event.arguments.synthetic_prompt_failure === 'refused'
-        ? { refused_prompt_child: event.child }
-        : {}),
+      ...refused_prompt(event),
     });
     return decode_value(accepted.result, 'AcceptanceReceipt');
+  }
+  /** The first result of a run reaches the receiver in the receipt's own transaction. */
+  private apply_command_run(envelope: Envelope, identity: ExecutorIdentity): Receipt {
+    const result = decode_value(envelope.payload, 'CommandRunEnded');
+    if (envelope.conversation_id !== command_run_stream(result.attempt_id))
+      throw new ExecutorValidationError('command run result conflicts with its stream');
+    return this.store.accept(
+      envelope,
+      (tx) => end_command_run(tx, this.machine_id, result, this.command_runs),
+      now_ms(),
+      { identity },
+    );
   }
   private async apply_stop(
     envelope: Envelope,
@@ -580,7 +692,7 @@ export class MachineInbox {
     const application = decode_value(envelope.payload, 'AnswerApplication');
     if (
       application.ask.child.conversation_id !== envelope.conversation_id ||
-      this.store.database.read((sql) => open_child_assignment(sql, application.ask.child)) === null
+      this.store.database.read((sql) => acting_child_owner(sql, application.ask.child)) === null
     )
       throw new ExecutorValidationError(
         'application lacks the original authenticated child assignment',
@@ -595,6 +707,13 @@ export class MachineInbox {
       { retry_later_at: deadline },
     );
     return decode_value(accepted.result, 'AcceptanceReceipt');
+  }
+  /**
+   * The server stop began. A started item can finish, but no other item starts: the
+   * conversations are closed, so the inbox would record the item as refused and lose it.
+   */
+  begin_stop(): void {
+    this.stopping = true;
   }
   stop(options: StopOptions): Promise<void> {
     if (!this.closed) {

@@ -1,4 +1,3 @@
-/** Canonical holder page storage. Rich dependencies enter through the page-engine seam. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { document_edit } from '../pages/logic/revisions.ts';
@@ -57,19 +56,12 @@ export function write_page(
     ]);
   return read_page(tx, manager_id);
 }
-/** Native JSON encoding also supplies Manager page character counts. */
 export const page_json = stringify_numeric_json;
-/** The answers kept for each server, for each page and selection, while their revision holds. */
 const MAX_KEPT_READINGS = 64;
 const kept = new WeakMap<
   object,
   Map<string, { revision: string; body: Record<string, unknown> }>
 >();
-/**
- * The charts read of a page and its revision. The revision moves with the page, its
- * measure and data set data, and the day in each zone that it reads. While it holds, a
- * read returns the answer kept for `owner`, so each server keeps its own answers.
- */
 export function page_readings_snapshot(
   sql: ReadSql,
   manager_id: string | null,
@@ -106,7 +98,6 @@ export function page_readings_snapshot(
         known = pages.get(key);
       if (known?.revision === revision) return known.body;
       const body = dependencies.document_readings(sql, subject, now, calendar_iso, part);
-      // Each part and range choice is its own answer. Old ones go once there are many.
       if (!known && pages.size >= MAX_KEPT_READINGS) pages.clear();
       pages.set(key, { revision, body });
       return body;
@@ -129,7 +120,6 @@ export function page_readings(
     );
   return plain_readings(manager_id, saved.page, saved.page_revision, now, calendar_iso);
 }
-/** A page without charts: only a checklist headline can give it a status. */
 function plain_readings(
   manager_id: string | null,
   page: PageDocument | null,
@@ -140,14 +130,12 @@ function plain_readings(
   let today: string;
   let midnight: Date;
   if (calendar_iso !== undefined) {
-    // Fixed-clock text retains its explicit offset.
     today = calendar_iso.slice(0, 10);
     const offset = /([+-]\d{2}:\d{2}|Z)$/.exec(calendar_iso)?.[1] ?? '';
     const tomorrow = new Date(today + 'T00:00:00Z');
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     midnight = new Date(tomorrow.toISOString().slice(0, 10) + 'T00:00:00' + offset);
   } else {
-    // The real server calendar resolves tomorrow's offset, including DST transitions.
     today = `${String(now.getFullYear()).padStart(4, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     midnight = new Date(now.getTime());
     midnight.setDate(midnight.getDate() + 1);

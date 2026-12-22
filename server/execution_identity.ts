@@ -1,4 +1,3 @@
-/** Executor identity checks are shared by both peers, independently of the codec facade. */
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from './execution_configuration.ts';
 import { supported_machine_versions } from './client_versions/policy.ts';
 import { ExecutorValidationError } from './executor/protocol_errors.ts';
@@ -24,7 +23,6 @@ export class ProtocolRefused extends ExecutorValidationError {
     this.name = 'ProtocolRefused';
   }
 }
-/** A refusal reason completes a sentence that starts with the machine's name. */
 export const NEEDS_UPDATE = 'needs an update';
 export const VERSION_INCOMPATIBLE = 'has an incompatible version';
 function is_integer(value: unknown): value is number {
@@ -52,7 +50,6 @@ export function valid_uuid(text: string): boolean {
   while (end > start && (hex[end - 1] === '{' || hex[end - 1] === '}')) end--;
   hex = hex.slice(start, end).replaceAll('-', '');
   if (Array.from(hex).length !== 32 || /[\u001c-\u001f]/u.test(hex)) return false;
-  // Retain the wire's ASCII forms without interpreting Unicode digits as hex.
   return /^\+?(?:0[xX]_?)?[a-fA-F0-9](?:_?[a-fA-F0-9])*$/.test(strip(hex));
 }
 export function validate_identity(

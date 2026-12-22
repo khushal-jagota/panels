@@ -96,6 +96,13 @@ export interface PendingTicketProposal {
   body: string;
   proposed_by: string;
   created_at: number;
+  /** A command stage's proposal: its run record, and whether the checkout changed during it. */
+  command_run?: ProposalCommandRun;
+}
+export interface ProposalCommandRun {
+  /** Relative to the Ticket's artifacts folder. */
+  run_record: string;
+  checkout_changed: boolean;
 }
 export type EmployeeLaunchConfiguration = LaunchConfiguration<string, string | null>;
 export interface ResolvedTicketCreationContext {
@@ -152,6 +159,8 @@ export interface TicketEdit {
   replaced_field_values?: TicketFieldValues;
   ceiling?: string;
   ceiling_holder?: Principal;
+  /** What the User asks the new Reviewer of the waiting proposal to check. */
+  review_note?: string;
 }
 export interface TicketDeletionPreview {
   title: string;

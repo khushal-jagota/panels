@@ -30,8 +30,8 @@ describe("update write admission", () => {
     expect(resumed).toHaveBeenCalledOnce();
   });
 
-  // Distinct risk: the stuck "Panels is updating" screen. A refusal after a status read that
-  // said "admitted" must make the status poll, and the next admitted read must end the pause.
+  // Risk: A refusal after a status read that said admitted must make the status poll, or the
+  // 'Panels is updating' screen gets stuck.
   it("polls after a refusal that follows an admitted status, and the next read resumes", () => {
     const pause = createUpdateWritePause();
     const admitted = status({ state: "up_to_date", machines: [] } as Partial<UpdateStatus>);
@@ -97,13 +97,36 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   observeUpdateAdmission(status(), false);
   expect(request).toHaveBeenCalledTimes(3);
   expect(retainRefusedWrite).not.toHaveBeenCalled();
+
+  // Risk: a held sign-out stops staff on a machine after the person left. A pasted code is a secret.
+  const signIn = "/api/conversation/backends/claude/sign-in";
+  for (const [method, path] of [["DELETE", signIn], ["POST", signIn], ["POST", `${signIn}/s1/return-url`]] as const) {
+    request.mockClear();
+    request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "screens_outdated" } }),
+      { status: 409, headers: { "X-Panels-Write-Admitted": "false" } }));
+    const send = () => clientFetch(`${path}?machine_id=mac`, { method });
+    for (const answer of [await send(), await send()])
+      expect((await answer.json()).error.message).toBe("Wait for the update to finish, then try again.");
+    observeUpdateAdmission(status(), false);
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+
+  // Risk: a decision kept here too has two senders, and a second one with no answer shows as a problem.
+  request.mockClear();
+  request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
+    { status: 503, headers: { "X-Panels-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
+  const decision = clientFetch("/api/tickets/sample/decision-operations/one", { method: "POST", body: "{}" });
+  await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
+  observeUpdateAdmission(status(), false);
+  expect((await decision).status).toBe(200);
+  expect(retainRefusedWrite).not.toHaveBeenCalled();
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
 // Progress uploads use XHR rather than fetch. The existing composer tests mock this adapter.
 it("keeps the progress-upload transport behind the same admission and explicit-refusal boundary", async () => {
-  const { videoUploadAdapter } = await import("../src/lib/conversation/videoUploads/adapter");
+  const { attachmentUploadAdapter } = await import("../src/lib/conversation/attachmentUploads/adapter");
   const { observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");
   observeUpdateAdmission(status(), false);
   vi.stubGlobal("document", { querySelector: () => ({ content: "old" }) });
@@ -128,12 +151,24 @@ it("keeps the progress-upload transport behind the same admission and explicit-r
   }
   vi.stubGlobal("XMLHttpRequest", UploadRequest);
   const file = new File(["upload bytes"], "attachment.bin");
-  const pending = videoUploadAdapter.transfer("upload", file, new AbortController().signal, vi.fn());
+  const pending = attachmentUploadAdapter.transfer("upload", file, new AbortController().signal, vi.fn());
   await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
   expect(sent).toEqual([file]);
   observeUpdateAdmission(status(), false);
   await expect(pending).resolves.toMatchObject({ upload_id: "upload" });
   expect(sent).toEqual([file, file]);
+  // A refusal says the server's own words, in each shape that the server answers with.
+  for (const [body, words] of [
+    ['{"detail":"The disk is full."}', "The disk is full."],
+    ['{"error":{"code":"not_found","message":"No such Ticket."}}', "No such Ticket."],
+    ["Internal Server Error", "Internal Server Error"],
+    ["word ".repeat(200), `${"word ".repeat(40).trim()}…`],
+    ["<html>Bad gateway</html>", "File upload failed."],
+    ['{"detail":[{"msg":"Input should be a valid dictionary"}]}', "File upload failed."]
+  ]) {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 500 })));
+    await expect(attachmentUploadAdapter.status("upload")).rejects.toThrow(new Error(words));
+  }
 });
 
 it("keeps a refused action in the handoff when renderer replacement aborts its caller", async () => {
@@ -151,7 +186,8 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   await expect(pending).rejects.toThrow("renderer replaced");
   expect(request).not.toHaveBeenCalled();
   expect(settleRefusedWrite).not.toHaveBeenCalled();
-  // Risk: a saved secret becomes a stored, replayable write. A credential write waits in memory only.
+  // A credential write waits in memory only, because storing it for replay would keep a saved
+  // secret.
   vi.mocked(retainRefusedWrite).mockClear();
   const secret = new AbortController();
   const credential = clientFetch("/api/credentials/requests/r1/save", { method: "POST", body: "{\"value\":\"secret\"}", signal: secret.signal });
@@ -163,7 +199,7 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   observeUpdateAdmission(status(), false);
 });
 
-// Distinct gap: POST snapshots must reach the server even when the browser holds writes.
+// Risk: POST snapshots do not reach the server while the browser holds writes.
 it("dispatches navigation body reads while writes and renderer replacement are paused", async () => {
   const { clientFetch } = await import("../src/lib/clientIdentity");
   const { noteUpdateRefusal, observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");

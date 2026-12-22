@@ -21,12 +21,12 @@
   import RequestRecapAction from "./RequestRecapAction.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
   import { releasePendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
-  import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
-  import { clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
+  import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
+  import { clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import DeclineConfirm from "./conversation/DeclineConfirm.svelte";
-  import { recallDraftVideo } from "../lib/conversation/videoUploads/localSends";
+  import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
   import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
@@ -36,7 +36,7 @@
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
-  import { reviewAskHref } from "../lib/review/asks";
+  import { reviewAskHref, shownAsk } from "../lib/review/asks";
   import {
     answerPermissionAsk,
     answerUserInput,
@@ -108,8 +108,9 @@
   const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
   let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : recapBody.body ?? item.recap);
 
-  let permission = $derived(view?.pending_permission_ask ?? null);
-  let userInput = $derived(view?.pending_user_input ?? null);
+  let shown = $derived(shownAsk(item, view));
+  let permission = $derived(shown.permission);
+  let userInput = $derived(shown.userInput);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
   let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(
@@ -212,7 +213,7 @@
     const files = [...Object.values(answerAttachments).flat(), ...Object.values(savedDraft?.attachmentsByQuestion ?? {}).flat(),
       ...savedAnswerFiles(key, conversationId, { requestId: request_id, questions })];
     return declineLosesAnswer(questions, draft, files,
-      { words: savedDraft?.inheritedText, files: recallDraftVideo(followUpUploadDraftKey(key, request_id)) });
+      { words: savedDraft?.inheritedText, files: recallDraftUploads(followUpUploadDraftKey(key, request_id)) });
   }
   /** Refuses the whole question. The turn runs on: this is not Stop. */
   async function declineQuestion(): Promise<void> {
@@ -367,7 +368,7 @@
 
 <style>
   /* The same card as a proposal: its plane, its line above, its prose, and its action row. */
-  .ask { padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
+  .ask { padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   .ask--alone { margin-top:var(--space-5); }
   .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
   /* Inside a Ticket's card the key request can follow the title directly. */

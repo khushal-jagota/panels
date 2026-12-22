@@ -1,6 +1,3 @@
-/** Gap: individual loop tests do not prove shared ownership, startup order, or
- * late-transport fencing at lifecycle shutdown. Reuse the Ticket DB and locks.
- */
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
@@ -91,8 +88,6 @@ test('HTTP diagnostics list only the oldest pending work and give the total', as
   expect(scope.pending_summary()).toEqual({ total: 0, oldest: [] });
 });
 
-// A combined HTTP host can hide one untracked path behind another held path.
-// Independent gates prove each actual lifetime without another connected host.
 test('HTTP lifetime independently retains a handler and a pending iterator return', async () => {
   const began = performance.now();
   const scope = new HttpRequestScope();
@@ -135,12 +130,11 @@ test('HTTP lifetime independently retains a handler and a pending iterator retur
     release.resolve();
     await Promise.all([returning, iterator_drain]);
   }
-  // response.end() is not proof of flushed bytes. A second pipelined response can
-  // already be finished=true while its output still waits behind the first.
+  // response.end() does not prove flushed bytes; a pipelined second response can show
+  // finished=true while its output waits.
   const sockets = new HttpRequestScope();
   const socket = Object.assign(new EventEmitter(), {
     destroyed: false,
-    // Rejected preview upgrades can already be half-closed when shutdown starts.
     writableEnded: true,
     destroySoon: vi.fn(() => {
       socket.writableEnded = true;
@@ -166,7 +160,6 @@ test('HTTP lifetime independently retains a handler and a pending iterator retur
   console.info(`HTTP lifetime unit proof: ${(performance.now() - began).toFixed(3)} ms`);
 });
 afterEach(() => vi.restoreAllMocks());
-// These lifecycle cases start after the setup approval reached the Worker.
 function create(...args: Parameters<typeof create_ticket>): ReturnType<typeof create_ticket> {
   const ticket = create_ticket(...args);
   args[0].write((sql) =>
@@ -245,7 +238,6 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
     );
   const all = [current.id, assigned.id, superseded.id].sort();
   expect(pending(time + 299)).toEqual([all, all]);
-  // The Chief now holds the Brief. Both queues must drop the owner's assignment.
   propose(database, assigned, 'For Chief review', time + 299);
   database.write((sql) => {
     sql.run(
@@ -264,7 +256,6 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
     ]);
   const before = sources();
   expect(pending(time + 299)).toEqual([[current.id], [current.id]]);
-  // Renew the retry itself: the original edge still expires at the inclusive boundary.
   database.write((sql) => {
     for (const table of ['notification_deliveries', 'notification_apns_deliveries'])
       sql.run(`UPDATE ${table} SET created_at=?,status='retry' WHERE subject_id=?`, [
@@ -274,7 +265,6 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
   });
   expect(pending(time + 300)).toEqual([[], []]);
   expect(sources()).toEqual(before);
-  // Conversely a fresh edge cannot revive an old retry.
   database.write((sql) => {
     sql.run(
       "UPDATE notification_attention_edges SET occurred_at=? WHERE subject_id=? AND notification_type='awaiting_approval'",
@@ -348,7 +338,6 @@ test.each(['web', 'apns'] as const)(
   },
 );
 
-// Both provider loops must recheck a previously selected obligation after an earlier send defers it.
 test.each(['web', 'apns'] as const)(
   '%s skips a selected task after deferral and resumes with a new generation',
   async (transport) => {
@@ -459,7 +448,6 @@ test.each(['web', 'apns'] as const)(
   },
 );
 
-// Imported transitions must use the resume time and never close a gate before observation.
 test('imported deferral closes observed gates and resumes without replaying old edges', () => {
   const { database } = setup();
   const ticket = propose(database, create(database), 'Imported proposal');
@@ -504,7 +492,6 @@ test('imported deferral closes observed gates and resumes without replaying old 
   ).toEqual({ active: 1, generation: initial_generation + 1 });
 });
 
-// A successful host notice does not prove Python's cancellation exception boundary.
 test('startup integrity notice preserves cancellation from the ordinary send door', async () => {
   const { context, database } = setup();
   const ticket = create(database);
@@ -564,7 +551,6 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
   try {
     expect(owner).not.toBeNull();
     expect(contender).toBeNull();
-    // Each refusal is a different admission boundary, not a loop behavior matrix.
     for (const [config, owned] of [
       [{ ...context.config, test_mode: true }, true],
       [{ ...context.config, dispatch_enabled: false }, true],
@@ -598,7 +584,6 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
       stallChecker: factory,
     });
     await admitted.start();
-    // The mover's first pass runs on its own timer turn.
     await vi.waitFor(() =>
       expect(database.read((sql) => sql.get('SELECT state FROM ticket_step_attempts'))).toEqual({
         state: 'active',
@@ -640,7 +625,6 @@ test('notification wakes follow attention commits and stop before the shared dra
   });
   await services.start();
   expect(start).toHaveBeenCalledWith(context.config.tick_seconds);
-  // A commit that changed no attention cannot make a push due, so it does not wake the loop.
   context.changes.emit();
   expect(wake).not.toHaveBeenCalled();
   context.changes.attention.emit();
@@ -670,7 +654,6 @@ test('update suppression and commit wakes share the composed Worker owner', asyn
   expect(read(database, ticket.id).step_attempt?.state).toBe('queued');
   held = false;
   context.changes.emit();
-  // The mover's pass runs on its own timer turn after the commit's signal.
   await vi.waitFor(() => expect(read(database, ticket.id).step_attempt?.state).toBe('active'));
   const calls = before.mock.calls.length;
   await services.close({ deadline: performance.now() / 1000 + 1 });
@@ -707,7 +690,6 @@ test('notification deadline fences late web and native results and bounds adapte
   vi.spyOn(notificationData, 'pending_deliveries').mockReturnValue([
     { edge, subscription, intent, attempts: 0 },
   ]);
-  // This test owns shutdown settlement, not durable attention eligibility.
   vi.spyOn(notificationData, 'delivery_is_current').mockReturnValue(true);
   vi.spyOn(apnsData, 'pending_deliveries').mockReturnValue([
     {
@@ -775,7 +757,6 @@ test('notification deadline fences late web and native results and bounds adapte
   expect(webRecord).not.toHaveBeenCalled();
   expect(nativeSend).not.toHaveBeenCalled();
   expect(await loop.poll_once()).toBe(0);
-  // Reach the native await separately. A fence on the web path alone is insufficient.
   vi.mocked(notificationData.pending_deliveries).mockReturnValue([]);
   const nativeLoop = new NotificationLoop({
     database,
@@ -802,12 +783,11 @@ test('notification deadline fences late web and native results and bounds adapte
   expect(nativeRecord).not.toHaveBeenCalled();
 });
 
-test('startServer reconciles before core construction and a route collision starts no producers', async () => {
+test('startServer reconciles alerts from what it published and a route collision starts no producers', async () => {
   const { database, path } = setup();
   database.write((sql) =>
     sql.run("INSERT INTO navigation_meta VALUES(1,'unit21',?,'unit21-epoch',0)", [SCHEMA_VERSION]),
   );
-  // The actual lifecycle must own the database, not the borrowed fixture handle.
   database.close();
   const configuration = {
     PLAN_DB_PATH: path,
@@ -851,7 +831,7 @@ test('startServer reconciles before core construction and a route collision star
     await expect(
       startServer({
         createConversationCore(context) {
-          expect(trace).toEqual(['reconcile']);
+          expect(trace).toEqual([]);
           expect(existsSync(uploads)).toBe(false);
           expect(() => acquireRuntimeOwnership(path)).toThrow();
           trace.push('core');
@@ -889,6 +869,8 @@ test('startServer reconciles before core construction and a route collision star
     ).rejects.toThrow(/already declared/);
     for (const producer of producers) expect(producer).not.toHaveBeenCalled();
     expect(background).not.toHaveBeenCalled();
+    // The alerts read the published status, which needs the core. An earlier run reads stale state.
+    expect(trace).toEqual(['core', 'reconcile']);
     expect(reconcile).toHaveBeenCalledTimes(1);
     const owner = acquireRuntimeOwnership(path);
     owner.close();
@@ -900,7 +882,6 @@ test('startServer reconciles before core construction and a route collision star
   }
 });
 
-// A route collision does not prove cleanup after one background service starts.
 test('startServer closes both services after a background start failure while retaining its owners', async () => {
   const { database, path } = setup();
   database.write((tx) =>
@@ -924,7 +905,6 @@ test('startServer closes both services after a background start failure while re
     await expect(
       startServer({
         createConversationCore(context) {
-          expect(reconcile).toHaveBeenCalledOnce();
           const no_provider = (): never => {
             throw new Error('provider outside failed-start proof');
           };
@@ -970,6 +950,7 @@ test('startServer closes both services after a background start failure while re
         }),
       }),
     ).rejects.toThrow('synthetic service refusal');
+    expect(reconcile).toHaveBeenCalledOnce();
     expect(trace).toEqual([
       'notification start',
       'stall start',
@@ -985,8 +966,6 @@ test('startServer closes both services after a background start failure while re
   }
 });
 
-// Injected replies cannot reproduce TCP backpressure or shutdown's owned socket cutoff.
-// Reuse the lifecycle database fixture and one loopback listener for all stream checks.
 test('gzip cancels a paused source and shutdown waits for its cleanup', async () => {
   const began = performance.now();
   const database = fixture();
@@ -1122,8 +1101,7 @@ test('gzip cancels a paused source and shutdown waits for its cleanup', async ()
   console.info(`Gzip loopback proof: ${(performance.now() - began).toFixed(1)} ms`);
 });
 
-// Gap: startup failures do not prove custody of a factory result returned after stop.
-// Reuse the existing database fixture. No listener or provider starts in this case.
+// Startup must keep custody of a factory result returned after stop.
 test('startup retains a late environment until its actual cleanup settles', async () => {
   const { database, path } = setup();
   database.write((sql) =>
@@ -1188,8 +1166,6 @@ test('startup retains a late environment until its actual cleanup settles', asyn
   }
 });
 
-// Gap: individual observer tests cannot prove cancellation at one shared lifecycle
-// deadline while both automatic producers own active sends.
 test('composed Worker and Manager sends share a deadline and leave no late database access', async () => {
   const { context, database, path } = setup();
   const ticket = create(database);
@@ -1229,7 +1205,6 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
     if (sends === 2) entered.resolve();
     return provider.promise;
   });
-  // One mover owns both sends.
   const managerStop = vi.spyOn(Mover.prototype, 'stop');
   const dispatcher = acquireLock(path + '.held-dispatcher')!;
   const services = compose_background_services(context, {
@@ -1253,8 +1228,6 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
       conversation_id: departure.conversation_id,
       step_attempt: { attempt_id: departure.step_attempt!.attempt_id, state: 'active' },
     });
-    // The cut-off notice stays in flight. It never reached the recipient ledger, so the next
-    // mover offers it again.
     expect(database.read((sql) => sql.get('SELECT state FROM needs'))).toEqual({
       state: 'in_flight',
     });
@@ -1278,8 +1251,8 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
   }
 });
 
-// Gap: a failed start does not prove that shutdown retains ownership while an
-// earlier asynchronous start still has a permitted continuation.
+// Shutdown must retain ownership while an earlier asynchronous start still has a permitted
+// continuation.
 test('close fences later starts and waits for the active start before ownership release', async () => {
   const { context, database, path } = setup();
   const entered = done<void>();
@@ -1328,8 +1301,8 @@ test('close fences later starts and waits for the active start before ownership 
   successor?.close();
 });
 
-// Gap: a mocked start cannot expose synchronous commit wake reentrancy while a
-// populated notification pass queues its own delivery.
+// A synchronous commit wake must not reenter an active provider send while a notification pass
+// queues its own delivery.
 test('a notification queue commit cannot reenter its active provider send', async () => {
   const setupResult = setup();
   const { context, path } = setupResult;

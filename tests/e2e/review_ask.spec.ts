@@ -1,12 +1,3 @@
-/**
- * Prove that an agent's question and permission ask are answered from the Review queue.
- *
- * Component and API tests cannot show that the real navigation projection admits a stopped
- * conversation to the queue, that the browser draws the ask on the right card, and that the
- * answer reaches the backend through the conversation's own routes. One Ticket holds a
- * question beside its proposal, the other a permission ask alone. The scripted backend raises
- * the asks and records what it is answered.
- */
 import {
   api,
   decide,
@@ -21,7 +12,6 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-/** A Ticket waiting on its owner for the Brief's next step, with a started scripted conversation. */
 async function ticketWithConversation(server: ServerHandle, projectId: string, title: string, conversationId: string): Promise<string> {
   const ticket = await api.post(server, '/api/tickets', {
     title,
@@ -68,11 +58,9 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
   await expect(page.locator('[data-review-badge]').first()).toHaveText('2');
 
   const card = (ticketId: string) => page.locator(`[data-review-ticket-card][data-ticket-id="${ticketId}"]`);
-  // Whichever waited longer is first. Each card is answered when it comes up.
   const answerQuestion = async () => {
     const shown = card(questionTicket);
     await expect(shown.locator('[data-review-ask="question"]')).toBeVisible();
-    // The proposal stays on the card while the question is open.
     await expect(shown.locator('[data-accept]')).toBeVisible();
     await shown.locator('[data-review-ask-choice="Composer"]').click();
     await shown.locator('[data-review-ask-choice="Transcript"]').click();
@@ -121,27 +109,24 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     expect(declines).toHaveLength(2);
     // Answering the question does not decide the proposal: the card stays for it.
     await expect(shown.locator('[data-accept]')).toBeVisible();
-    // Approve from inside the note, by keys alone. Only a real browser carries the press
-    // from the note's text box, through the stage picker, to the server's approval. Esc
-    // leaves the picker with the caret back in the note, never on Approve.
     const note = shown.locator('[data-review-revision-input]');
     const decisions = '**/decision-operations/*';
     const refuseNextDecision = async (reason: string) => {
       await page.route(decisions, (route) => route.request().method() === 'POST'
-        ? route.fulfill({ status: 422, json: { detail: reason } })
+        ? route.fulfill({ status: 422, json: { error: { code: 'validation', message: reason, detail: {} } } })
         : route.fallback(), { times: 2 });
     };
     await refuseNextDecision('Send-back note was refused.');
     await note.fill('Keep this send-back note');
     await shown.locator('[data-send-back]').click();
-    await expect(shown.getByText('Send-back note was refused.', { exact: true })).toBeVisible();
+    await expect(shown.locator('[data-decision-returned]')).toHaveText('Not sent back. Send-back note was refused.');
     await expect(note).toHaveValue('Keep this send-back note');
     await note.fill('Keep this approval note');
     await refuseNextDecision('Approval note was refused.');
     await shown.locator('[data-accept]').click();
     await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
     await page.locator('[data-scope-holder="owner"]:visible').click();
-    await expect(shown.getByText('Approval note was refused.', { exact: true })).toBeVisible();
+    await expect(shown.locator('[data-decision-returned]')).toHaveText('Not approved. Approval note was refused.');
     await expect(note).toHaveValue('Keep this approval note');
     await note.fill('');
     await note.click();

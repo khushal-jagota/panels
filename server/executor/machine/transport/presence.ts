@@ -27,6 +27,7 @@ import {
   RECONNECT_LEASE_SECONDS,
   ACTIVATION_LEASE_SECONDS,
   RECONNECT_WINDOW_SECONDS,
+  LEASE_CONTINUITY_SECONDS,
   MAX_LEASE_WAITING_CONVERSATIONS,
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
@@ -91,6 +92,12 @@ export class MachinePresence {
   refusal: ExecutorRefusal | null = null;
   going_to_sleep = false;
   private accepted_lease = false;
+  /**
+   * Time in contact with the home. Two accepted leases close together prove the time between
+   * them. An absence or a sleep leaves a longer gap, which adds nothing.
+   */
+  contact_ms = 0;
+  private last_contact_at: number | null = null;
   agent_started_turns = false;
   native_timers = false;
   constructor(
@@ -111,6 +118,10 @@ export class MachinePresence {
     this.agent_started_turns = agent_started_turns;
     this.native_timers = native_timers;
     this.accepted_lease = true;
+    const at = performance.now();
+    const gap = at - (this.last_contact_at ?? at);
+    if (gap <= LEASE_CONTINUITY_SECONDS * 1000) this.contact_ms += gap;
+    this.last_contact_at = at;
     this.lease_accepted_at_mac_ms = this.now();
     this.last_lease_failure = null;
     this.refusal = null;
@@ -153,6 +164,7 @@ export interface MachineLeaseOptions {
     cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
     seal(): void;
   };
+  readonly deleted_manager_folders: { cleanup(signal: AbortSignal): Promise<void> };
   readonly updates: { offer(update: MacUpdateCheck): void };
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
@@ -216,10 +228,13 @@ export class MachineLeaseLoop {
       legacy_cleanup_notice: runner.legacy_cleanup_notice,
       driver_kinds: [...this.options.driver_kinds],
       backend_controls: true,
+      backend_installs: true,
       recorded_usage: true,
       ticket_previews: true,
+      command_runs: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
+      brings_ticket_files: true,
       ...(this.options.simulators
         ? { simulator_public_key: this.options.simulators.public_key }
         : {}),
@@ -304,9 +319,18 @@ export class MachineLeaseLoop {
       },
     );
     try {
-      resolve(this.cleanup_workspaces());
+      resolve(this.cleanup_manager_folders().then(() => this.cleanup_workspaces()));
     } catch (error) {
       reject(error);
+    }
+  }
+  private async cleanup_manager_folders(): Promise<void> {
+    const signal = this.cancellation.signal;
+    try {
+      await this.options.deleted_manager_folders.cleanup(signal);
+    } catch (error) {
+      if (!(signal.aborted && is_shutdown_business_cancellation(error)))
+        this.options.warn(`Manager folder cleanup failed: ${failure_detail(error)}`);
     }
   }
   private async cleanup_workspaces(): Promise<void> {

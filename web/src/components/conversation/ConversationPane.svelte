@@ -1,8 +1,9 @@
 <script lang="ts">
   import { arrive, leave } from "../../lib/motion/presence";
-  import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
@@ -18,12 +19,13 @@
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
-  import { conversationMenuRows } from "../../lib/pageHeader/logic/conversationMenu";
+  import { conversationMenuRows, newConversationConfirm } from "../../lib/pageHeader/logic/conversationMenu";
   import type { ListboxPickerController } from "./ListboxPicker.svelte";
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/sentMessages/display";
-  import { belongsInQueueTray, queuePosition, type SentMessage } from "../../lib/conversation/sentMessages/fate";
+  import { ThreadController } from "./viewport/threadController.svelte";
+  import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
   import { transcriptHidden as hiddenTranscript } from "./viewport/placement";
@@ -59,8 +61,10 @@
     title = null,
     subtitle = null,
     workerSetup = null,
+    runningCommand = false,
     roleLabel = "Worker",
     backendKey = null,
+    machineId = null,
     conversationExists = false,
     workspaceFolder = null,
     rows = [],
@@ -98,6 +102,7 @@
     sendAvailable = true,
     showRunPicker = true,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     pastConversationsLabel = "Conversation",
@@ -141,8 +146,12 @@
     subtitle?: string | null;
     /** The owning Ticket's Worker being prepared; the status line says so until a turn runs. */
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
+    /** The owning Ticket's stage runs its command; the status line says so while no turn runs. */
+    runningCommand?: boolean;
     roleLabel?: "Worker" | "Manager" | "Chief";
     backendKey?: ConversationBackendKey | null;
+    /** The machine the conversation runs on, for a Sign in pressed in a failed turn. Null: the home. */
+    machineId?: string | null;
     /** Whether there is a conversation yet, which is what fixes its backend. Holding an id
      *  is not one existing, so only whoever has read the record can say. */
     conversationExists?: boolean;
@@ -203,6 +212,8 @@
     /** A historical transcript is visible through this single boundary. No mutation
      *  control is rendered inside it. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, for the options menu to offer beside its own
      *  actions. Empty for an owner that keeps one, and then no picker is drawn. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -291,7 +302,7 @@
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
     ? { lastBoundaryFailed: reader.status.rest.last_boundary_failed, latestKind: reader.status.rest.latest_happened?.kind ?? null }
     : { lastBoundaryFailed: lastTurnFailedFrom(rows), latestKind: rows.at(-1)?.kind ?? null }));
-  // The newest thing that happened is the turn being stopped: "Interrupted" until the next turn.
+  // The newest thing that happened is the turn being stopped: "Stopped" until the next turn.
   let headInterrupted = $derived(outgoingMessages.length > 0 ? false : interruptedFrom(reader?.status
     ? reader.status.rest.latest_happened as { kind: string; ending?: string } | null
     : rows.findLast(row => row.kind === "turn_ended" || row.kind === "turn_stopped" || row.kind === "prompt") as { kind: string; ending?: string } | undefined));
@@ -306,6 +317,7 @@
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
       workerSetup: workerSetup !== null,
+      runningCommand,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
       failure: headFailure,
       interrupted: headInterrupted
@@ -325,7 +337,7 @@
     if (!(await copyText(path))) return;
     workspaceCopied = true;
     if (workspaceCopiedTimer) clearTimeout(workspaceCopiedTimer);
-    workspaceCopiedTimer = setTimeout(() => (workspaceCopied = false), 1500);
+    workspaceCopiedTimer = setTimeout(() => (workspaceCopied = false), COPIED_MARK_MS);
   }
   // A model list that could not be read because the machine is not connected is that same
   // machine state, which the dock already says. The model picker keeps the sentence and its
@@ -333,10 +345,11 @@
   /** v11 (4): Edit on a queued message: it leaves the queue, and its words come back to the
    *  composer (after anything already written there). */
   let composerHandle = $state<ReturnType<typeof ConversationComposer> | null>(null);
-  const outgoing = $derived([...outgoingMessages].sort((left, right) => left.sentAtUnixMilliseconds - right.sentAtUnixMilliseconds));
-  const transcriptMessages = $derived(outgoing.filter(message => !belongsInQueueTray(message)));
-  const queuedMessages = $derived(outgoing.filter(belongsInQueueTray).sort((left, right) => queuePosition(left) - queuePosition(right)));
-  const hasNewOutgoing = $derived(outgoing.some(message => !message.restored));
+  const controller = new ThreadController(() => lens === "focus");
+  let viewport = $state<ReturnType<typeof ConversationViewport>>();
+  const messages = $derived(controller.messages(outgoingMessages, withdrawnDisplayIds));
+  const queuedMessages = $derived(messages.queue);
+  const hasNewOutgoing = $derived(messages.transcript.some(message => !message.restored));
   /** Whether the conversation is known to hold anything before the new sends. */
   const hasHistory = $derived(reader === null ? rows.length > 0 : reader.entryPhase === 'loading' || reader.pages.some(page => page.items.length > 0));
   const transcriptHidden = $derived(hiddenTranscript({ placementReady, entryPhase: reader?.entryPhase ?? null, newOutgoing: hasNewOutgoing, history: hasHistory }));
@@ -356,8 +369,8 @@
   export function editPendingSend(id: string): Promise<boolean> {
     return composerHandle?.editPendingSend(id) ?? Promise.resolve(false);
   }
-  export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
-    return composerHandle?.takeBackUnsentMessage(content) ?? false;
+  export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = []): boolean {
+    return composerHandle?.takeBackUnsentMessage(content, uploads) ?? false;
   }
   let composerErrorNote = $derived(activityUncertain && errorNote !== null && errorNote === readError ? null : errorNote);
 
@@ -389,8 +402,11 @@
     await tick();
     stageHistoryPicker?.open();
   }
+  /** The server's queue, from any sender and at any stop: a new conversation discards all of it. */
+  let messagesWaitInTheQueue = $derived((sentMessages?.messages ?? outgoingMessages)
+    .some(message => message.conversationId === conversationId && message.fate.kind === "held"));
   let stageOptions = $derived(conversationMenuRows(
-    { readOnly, stoppable: running && !!onStop, hasHistory: !!historyOwner, workspaceFolder: workspaceFolder ?? null },
+    { readOnly, stoppable: running && !!onStop, messagesWaitInTheQueue, hasHistory: !!historyOwner, workspaceFolder: workspaceFolder ?? null },
     { stop: () => onStop?.(), startNew: () => onNewConversation?.(), openHistory: () => void openStageHistory(), copyWorkspace: folder => void copyText(folder) }));
   $effect(() => {
     if (!inStage || conversationState !== "opened") return;
@@ -554,7 +570,7 @@
                   role="menuitem"
                   data-conversation-new-confirm
                   onclick={confirmNewConversation}
-                >Confirm — this ends the current one</button>
+                >{newConversationConfirm(messagesWaitInTheQueue)}</button>
               {:else}
                 <button
                   type="button"
@@ -623,6 +639,8 @@
   class="chat-panel"
   data-conversation-pane
   data-conversation-id={conversationId}
+  data-conversation-backend={backendKey ?? undefined}
+  data-conversation-machine={machineId ?? undefined}
   data-conversation-read-only={readOnly ? "true" : undefined}
   data-conversation-read-only-boundary={readOnly ? "true" : undefined}
   data-conversation-state={conversationState}
@@ -689,6 +707,8 @@
     style:visibility={transcriptHidden ? 'hidden' : undefined}
     aria-busy={reader?.entryPhase !== 'error' && (!placementReady || entryPresentationPending || transcriptLoading || reader?.entryPhase === 'loading' || reader?.entryPhase === 'placing')}>
   <ConversationViewport
+    bind:this={viewport}
+    {controller}
     bind:placementReady
     bind:entryPresentationPending
     {ownerReadThroughSequence}
@@ -700,8 +720,8 @@
     {rows}
     visibleRows={rowsForLens}
     {lens}
-    outgoingMessages={transcriptMessages}
-    {withdrawnDisplayIds}
+    outgoingMessages={messages.transcript}
+    withdrawnDisplayIds={messages.hidden}
     {models}
     {ownSenderLabel}
     {activityUncertain}
@@ -734,6 +754,11 @@
         data-conversation-jump
         aria-label={jump.label === "Jump to latest" ? "Jump to latest message" : `Jump to latest message (${jump.label})`}
         title={jump.label}
+        onpointerdown={(event) => {
+          // Keep the composer focused until activation. Otherwise the narrow bar
+          // returns under the pointer and the release hits another control.
+          if (event.isPrimary && event.button === 0) event.preventDefault();
+        }}
         onclick={(event) => jump?.go(event.currentTarget)}
       ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" /></svg></button>
   </div>
@@ -744,7 +769,7 @@
   {/snippet}
   {#if readOnly}
     <div class="conversation-read-only" data-conversation-read-only-notice>
-      Past conversation · read only
+      {#if readOnlyNotice}{@render readOnlyNotice()}{:else}Past conversation · read only{/if}
     </div>
   {:else}
     <ConversationComposer
@@ -782,7 +807,14 @@
       {showRunPicker}
       {queue}
       {onSend}
-      onMessageComposed={() => { if (conversationState === "rest") conversationState = "opened"; }}
+      preparePlacement={(id) => {
+        const current = controller.captureIntent();
+        return () => {
+          if (!current()) return;
+          if (messages.transcript.some(message => message.messageId === id)) viewport?.composed(id);
+          if (conversationState === "rest") conversationState = "opened";
+        };
+      }}
       {onStop}
       {onAnswer}
       {userInput}
@@ -889,7 +921,8 @@
     cursor: pointer;
     transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .chat-head-collapse:hover, .chat-head-collapse:focus-visible { color: var(--cv-ink); background-color: var(--cv-control); }
+  .chat-head-collapse:focus-visible { color: var(--cv-ink); background-color: var(--cv-control); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-head-collapse:hover { color: var(--cv-ink); background-color: var(--cv-control); } }
   .chat-head-collapse:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
 
   .conversation-read-only {

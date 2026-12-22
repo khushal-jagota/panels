@@ -210,9 +210,10 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // Independent fences all run, even if one throws. The coordinator publishes
       // its latch/deadlines and referenced hard timer before entering this callback.
       stages.own('HTTP admission', () => request_lifetime.seal());
+      stages.own('database reads that wait', () => services.readers?.seal());
       stages.own('conversation write admission', () => conversationWrites.seal());
-      stages.own('video admission', () => {
-        services.video.value?.seal();
+      stages.own('attachment admission', () => {
+        services.uploads.value?.seal();
       });
       stages.own('preview producer admission', () => areas.sealPreviews());
       stages.own('write admission', () => services.write_admission.stop());
@@ -221,7 +222,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.app.value?.server.close(() => {});
         services.executor_link?.close();
       });
-      stages.own('video timer', () => clearInterval(services.video_cleanup_timer));
+      stages.own('attachment timer', () => clearInterval(services.attachment_cleanup_timer));
       stages.own('normal work release', () => services.stop_normal_work_release());
       stages.own('publication', services.revokeSignal);
       stages.own('record admission and subscriptions', () => areas.sealRecord());
@@ -233,7 +234,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
           console.error('Environment setup failed before shutdown', error),
         ),
       );
-      for (const resource of [services.backend, services.executor, services.core, services.video])
+      for (const resource of [services.backend, services.executor, services.core, services.uploads])
         resource.begin(stages, stop);
       const http_actual = request_lifetime.settled();
       const previews = services.resources.service<typeof areas>(
@@ -246,7 +247,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('one-shot children', () => one_shot_children.settled());
       services.app.begin(stages, stop);
       stages.own('HTTP work', () => http_actual);
-      stages.own('media cleanup', () => services.video_cleanup_work);
+      stages.own('media cleanup', () => services.attachment_cleanup_work);
       stages.own('HTTP writes', () => conversationWrites.drain());
       services.credentials.begin(stages, stop);
       stages.own('startup recovery', () =>
@@ -257,14 +258,6 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // Producer cleanup can publish additional native control children. Take this
       // snapshot only AFTER every producer begins, then make a FRESH native join.
       const producer_actual = shutdown.shutdown_settled;
-      stages.own('Worker supervision', async () => {
-        await producer_actual.catch(() => {});
-        // The coordinator observes the shared deadline. This stage owns actual cleanup.
-        void services.worker_supervision
-          .close(stop)
-          .catch((error: unknown) => console.error('Worker supervision close failed', error));
-        await services.worker_supervision.shutdown_settled;
-      });
       stages.own('native processes and worker units', async () => {
         await producer_actual.catch(() => {}); // Individual stages retain their failures.
         await child_processes.settled();
@@ -273,6 +266,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
     finalize: [
       { name: 'conversation record', run: () => areas.closeRecord() },
       { name: 'navigation detach', run: () => areas.detachNavigation() },
+      { name: 'database readers', run: () => services.readers?.close() },
       {
         name: 'database',
         run: () => {

@@ -17,7 +17,6 @@ function mirror_name(repository_url: string): string {
 function open_lock(path: string): number {
   return openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
 }
-/** Only fill a missing cache. The launch still refreshes every ref under the same lock. */
 export async function warm_mirror(url: string, options: WorkspaceOptions): Promise<void> {
   // Avoid speculative remote helpers, inline credentials and interactive SSH.
   if (!url.startsWith('file:///') && !/^https:\/\/[^/@?#]+\/[^?#]+$/.test(url)) return;
@@ -29,7 +28,6 @@ export async function warm_mirror(url: string, options: WorkspaceOptions): Promi
     if (flock(descriptor, 'try-exclusive')) return;
     const path = join(options.mirror_root, `${name}.git`);
     if (await entry_stat(path)) return;
-    // Leave credential prompts and helpers to the actual Ticket fetch.
     const flags = url.startsWith('https://')
       ? ['-c', 'credential.helper=', '-c', 'credential.interactive=false']
       : [];
@@ -72,9 +70,7 @@ async function fill(
   }
 }
 /**
- * Run `use` with a freshly fetched local mirror of the repository, or with null when the mirror
- * cannot be made. The mirror lock stays held while `use` runs, so cleanup cannot remove the mirror
- * under a clone. The mirror only saves network time, so every mirror failure means null.
+ * The mirror lock stays held while `use` runs, so cleanup cannot remove the mirror under a clone.
  */
 export async function with_mirror<T>(
   repository_url: string,
@@ -108,13 +104,8 @@ export async function with_mirror<T>(
   }
 }
 /**
- * Make a clone that borrowed from `mirror` stand alone by hard-linking the mirror's packs into it.
- * A link is a second name for the same file, so the clone's history costs no disk. Each linked
- * pack is marked kept, so Git's tidy-up in the clone leaves it alone. Git 2.48 and later copy
- * history again on a fetch unless its pack is marked as from the promisor remote, so there each
- * pack also gets that mark, which is true. Git before 2.52 ignores the kept mark when `gc`
- * repacks promisor packs, so before 2.48, which needs no promisor mark, the clone gets none.
- * Run it while the mirror lock is held. It throws when a link fails, for example across disks.
+ * Git 2.48 and later copy history on fetch unless packs carry a promisor mark, and Git before
+ * 2.52 ignores the keep mark during gc repacks.
  */
 export async function link_mirror_packs(
   mirror: string,
@@ -137,8 +128,7 @@ export async function link_mirror_packs(
   for (const name of await readdir(source)) {
     if (!name.startsWith('pack-') || !name.endsWith('.pack') || present.has(name)) continue;
     const base = name.slice(0, -'.pack'.length);
-    // The index goes last, because Git finds a pack by its index. A pack or index that vanished,
-    // for example under the mirror's own background gc, throws, so the clone falls back.
+    // The index goes last, because Git finds a pack by its index.
     await link(join(source, `${base}.pack`), join(target, `${base}.pack`));
     if ((await entry_stat(join(source, `${base}.rev`)))?.isFile())
       await link(join(source, `${base}.rev`), join(target, `${base}.rev`));
@@ -147,7 +137,6 @@ export async function link_mirror_packs(
   }
   await rm(join(clone, '.git', 'objects', 'info', 'alternates'), { force: true });
 }
-/** Remove mirrors unused for 30 days and orphaned partial mirrors. Skip any mirror in use. */
 export async function clean_mirrors(now: number, options: WorkspaceOptions): Promise<string[]> {
   const root = options.mirror_root;
   if (root === undefined || !(await entry_stat(root))) return [];

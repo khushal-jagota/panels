@@ -1,11 +1,5 @@
-/**
- * Offer rules the behavior suite does not reach: a backlog pauses review notices but not error
- * alerts, automatic work limited to new Tickets offers nothing older, and a restart reopens a
- * notice that never reached delivery. The fixture writes Tickets without the door, so each case
- * derives its needs by hand, as `apply()` does after each write.
- */
 import { expect, test, vi } from 'vitest';
-import { ConversationStartRequest } from '../conversation/contracts.ts';
+import { ConversationStartRequest, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { AutomaticStartAdmission } from '../conversation/start_admission/index.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -30,7 +24,12 @@ import {
   propose,
   read,
 } from '../tests/ticket_fixture.ts';
+import type { NoticeRecipient } from './contracts.ts';
+import type { BackendInstanceId } from '../drivers/core/identity.ts';
+import { write_model_enablement } from '../conversation/backend_state.ts';
 import * as needs from './data.ts';
+import { save as save_schedule, schedule } from '../schedules/data.ts';
+import { run_due } from '../schedules/clock.ts';
 
 test('a backlog pauses a review notice, and a queued one is dropped until resume', () => {
   const db = fixture();
@@ -47,12 +46,10 @@ test('a backlog pauses a review notice, and a queued one is dropped until resume
   db.write((tx) =>
     tickets.set_ticket_backlog(tx, ticket.id, { is_backlogged: true, principal: OWNER, now }),
   );
-  // The queued message leaves delivery's queue: it is dropped, and the notice waits.
   expect(db.write((tx) => needs.admit_notice_submission(tx, queued.submission_id, now + 1))).toBe(
     'ticket_backlogged',
   );
   expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 2 }))).toEqual([]);
-  // An error alert still reaches the Manager while the Ticket is backlogged.
   fail_step(db, ticket.id, 'actual failure', now + 3);
   db.write((tx) => needs.reconcile_ticket_needs(tx, ticket.id, now + 3));
   const alert = db.write((tx) => needs.claim_notice_submission(tx, holder, { now: now + 4 }))!;
@@ -69,11 +66,25 @@ test('a backlog pauses a review notice, and a queued one is dropped until resume
 test('a queued review that returns to the same holder names the latest mover', () => {
   const db = fixture();
   const chief = { kind: 'chief', id: 'chief' } as const;
-  const ticket = propose(db, create(db), 'Review this.');
-  edit(db, ticket, { ceiling_holder: chief }, OWNER, now);
+  const question = 'Does the change cover the Brief?';
+  const ticket = propose(
+    db,
+    create(db, { stage_review_questions: { needs_what_changes: [question] } }),
+    'Review this.',
+  );
+  const review_note = 'Do the totals add up?\n\nIs the date format right?';
+  expect(() => edit(db, ticket, { ceiling_holder: chief, review_note }, chief, now)).toThrow(
+    'Only the User',
+  );
+  expect(() => edit(db, ticket, { review_note }, OWNER, now)).toThrow('goes with a move');
+  edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
   const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
   expect(stale.message).toContain('The User moved the review of Test ticket to you.');
+  expect(stale.message).toContain(
+    `  Review questions\n  1. ${question}\n  2. Do the totals add up? (from the User)\n  3. Is the date format right? (from the User)`,
+  );
 
+  // The next move ends the note. The stage's own question stays.
   edit(db, ticket, { ceiling_holder: OWNER }, OWNER, now);
   edit(db, ticket, { ceiling_holder: chief }, chief, now);
 
@@ -86,10 +97,18 @@ test('a queued review that returns to the same holder names the latest mover', (
     `The User took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
   );
   expect(current.message).not.toContain('The User moved the review');
+  expect(current.message.split(question)).toHaveLength(2);
+  expect(current.message).not.toContain('from the User');
 
-  // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
   edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
   expect(db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))).toBeNull();
+
+  // An approval ends the review, so the Ticket does not keep its note.
+  const noted = edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
+  expect(JSON.stringify(noted.workflow)).toContain('Do the totals add up?');
+  expect(JSON.stringify(accept(db, noted, 'what_changes').workflow)).not.toContain(
+    'Do the totals add up?',
+  );
 });
 
 test('automatic work for new Tickets only offers their notices', () => {
@@ -123,6 +142,7 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   const db = fixture();
   const clock = new TestClock(new Date(now * 1000).toISOString());
   const starts = new AutomaticStartAdmission({ clock: () => clock.nowUnix() });
+  starts.configure_destinations((destination) => destination === HOME_MACHINE_ID);
   for (let i = 0; i <= starts.limit; i++) {
     const id = manager(db, `Manager ${i}`);
     db.write((tx) => {
@@ -136,8 +156,59 @@ test('the mover reopens unsent notices and reaches online Managers while offline
         summary: i < starts.limit ? 'Offline' : 'Online',
         now: now - starts.limit + i,
       });
-      // A stopped process took these notices but never handed them to delivery.
-      expect(needs.claim_notice_submission(tx, { kind: 'manager', id }, { now })).not.toBeNull();
+      // At restart the mover can run before the clock replaces the online Manager's old wake.
+      if (i === starts.limit) {
+        const actor = { kind: 'manager' as const, id };
+        const name = 'Latest only';
+        const first = save_schedule(
+          tx,
+          actor,
+          name,
+          { daily: true, times: ['11:00'], zone: 'UTC', note: 'First note' },
+          now - 2 * 86400,
+          false,
+        ).next_at!;
+        run_due(tx, schedule(tx, actor, name).id, first);
+        // A time edit cannot retract a pending note. A changed note must explain the skip.
+        const edit = (patch: Record<string, unknown>) =>
+          save_schedule(tx, actor, name, patch, first + 1, true);
+        const waiting = () =>
+          tx.get("SELECT summary FROM needs WHERE kind='schedule_wake' AND state='open'");
+        edit({ times: ['11:01'] });
+        expect.soft(waiting()).toBeTruthy();
+        expect.soft(edit({ note: 'Old wake' })).toMatchObject({
+          last_at: first,
+          result: 'skipped',
+          reason: expect.stringMatching(/note changed/i),
+        });
+        expect(waiting()).toBeFalsy();
+        run_due(tx, schedule(tx, actor, name).id, schedule(tx, actor, name).next_at!);
+        // Keep only the newest failure for each schedule in the same held batch.
+        for (let day = 1; day <= 6; day++)
+          needs.write_schedule_notice(
+            tx,
+            'harvest',
+            actor,
+            'Failure day ' + day,
+            now - (7 - day) * 86400,
+            'schedule_failure',
+          );
+        needs.write_schedule_notice(
+          tx,
+          'compost',
+          actor,
+          'Other failure',
+          now - 86400,
+          'schedule_failure',
+        );
+      }
+      const claimed = needs.claim_notice_submission(
+        tx,
+        { kind: 'manager', id },
+        { now: now - 86400 },
+      );
+      expect(claimed).not.toBeNull();
+      if (i === starts.limit) expect(claimed!.message).toContain('Old wake');
     });
   }
   const system = new InMemoryConversationSystem();
@@ -159,12 +230,138 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   expect(send.mock.calls.map(([, content]) => message_content_text(content))).toEqual([
     expect.stringContaining('Online'),
   ]);
+  const sent = message_content_text(send.mock.calls[0]![1]);
+  expect(sent).not.toContain('Old wake');
+  expect(sent.match(/Failure day \d/g)).toEqual(['Failure day 6']);
+  expect(sent).toContain('Other failure');
   expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(
     starts.limit,
   );
 });
 
-/** A send back needs the Worker's conversation. */
+// Risk: on 22 December one notice that could not be sent was tried 59,000 times in two hours.
+test('a recipient that fails waits longer each time and hears soon after the cause is gone', async () => {
+  const db = fixture();
+  const clock = new TestClock(new Date(now * 1000).toISOString());
+  const system = new InMemoryConversationSystem();
+  const starts = new AutomaticStartAdmission({ clock: () => clock.nowUnix() });
+  Object.assign(system, { start_admission: starts });
+  const send = vi.spyOn(system, 'send');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const claim = vi.spyOn(needs, 'claim_notice_submission');
+  const chief = { kind: 'chief' as const, id: 'chief' };
+  const [failing, healthy, reset] = ['Failing', 'Healthy', 'Reset'].map((title) => {
+    const id = manager(db, title);
+    db.write((tx) =>
+      tx.run('INSERT INTO agents(agent_key,machine_id) VALUES (?,?)', [
+        manager_agent_key(id),
+        HOME_MACHINE_ID,
+      ]),
+    );
+    return { kind: 'manager' as const, id };
+  });
+  const notice = (sender: NoticeRecipient, summary: string) =>
+    db.write((tx) =>
+      needs.write_delivery_failure_notice(tx, {
+        submission_id: summary,
+        sender,
+        summary,
+        now: clock.nowUnix(),
+      }),
+    );
+  // The Chief fails before its conversation is known, and the Manager at the start check.
+  const enable = (enabled: boolean) =>
+    db.write((tx) => {
+      for (const row of tx.all<{ backend: BackendInstanceId; model: string }>(
+        'SELECT employee_backend AS backend,employee_launch_model AS model FROM chief_settings ' +
+          'UNION SELECT manager_backend,manager_model FROM managers WHERE id=?',
+        [failing!.id],
+      ))
+        write_model_enablement(tx, row.backend, row.model, enabled);
+    });
+  db.write((tx) =>
+    tx.run("UPDATE managers SET manager_model='other-model' WHERE id=?", [healthy!.id]),
+  );
+  enable(false);
+  notice(chief, 'For the Chief');
+  notice(failing!, 'For the failing Manager');
+  const loop = new Mover({
+    database: db,
+    clock,
+    conversation_system: system,
+    assert_database_owned() {},
+    workspace_context: { db_path: fixture_path(db), workspace_root: null },
+  });
+  const later = (seconds: number) =>
+    clock.set(new Date((clock.nowUnix() + seconds) * 1000).toISOString());
+  /** Let the real loop run this many seconds later. It takes this many notices, then rests. */
+  const takes = async (count: number, seconds: number, wake = () => loop.wake()) => {
+    later(seconds);
+    claim.mockClear();
+    wake();
+    await vi.waitFor(() => expect(claim.mock.calls.length).toBeGreaterThanOrEqual(count));
+    await loop.settled();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(claim).toHaveBeenCalledTimes(count);
+  };
+  try {
+    await takes(2, 0, () => loop.start(60));
+    await takes(0, 4);
+    // Others are not held up, and a new notice for a failing recipient joins the wait.
+    notice(healthy!, 'For the healthy Manager');
+    notice(chief, 'Second for the Chief');
+    await takes(1, 0);
+    expect(send).toHaveBeenCalledTimes(1);
+    await takes(2, 1);
+    await takes(0, 9);
+    await takes(2, 1);
+    // Three tries each, and one line for each error.
+    expect(logged).toHaveBeenCalledTimes(2);
+    // A new model choice ends the wait. No notice was lost.
+    enable(true);
+    await vi.waitFor(() => {
+      later(1);
+      loop.wake();
+      const sent = send.mock.calls.map(([, content]) => message_content_text(content)).join();
+      for (const text of ['- For the Chief', '- Second for the Chief', '- For the failing Manager'])
+        expect(sent.split(text)).toHaveLength(2);
+    });
+    expect(clock.nowUnix()).toBeLessThan(now + 35);
+    await loop.settled();
+
+    // A new conversation that is refused is let go slowly, after the ledger settled the refusal.
+    // The mover runs meanwhile, and that conversation must not look like a change that helps.
+    send.mockImplementation(async (_id, _content, options) => {
+      db.write((tx) =>
+        needs.settle_submission(tx, options.sender_message_id!, 'refused', clock.nowUnix()),
+      );
+      loop.wake();
+      return new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' });
+    });
+    vi.spyOn(system, 'kill').mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 20)),
+    );
+    notice(reset!, 'For the reset Manager');
+    await takes(1, 1);
+    await takes(0, 4);
+    await takes(1, 1);
+    await takes(0, 9);
+
+    // With no free start place, the notice stays due and the mover does not spin.
+    vi.spyOn(starts, 'try_start').mockReturnValue(false);
+    notice(healthy!, 'Later');
+    vi.spyOn(system, 'is_running').mockResolvedValue(false);
+    await takes(1, 0);
+    expect(db.read((sql) => needs.notice_recipients(sql, { now: clock.nowUnix() }))).toEqual([
+      healthy,
+    ]);
+  } finally {
+    logged.mockRestore();
+    claim.mockRestore();
+    await loop.stop({ deadline: performance.now() / 1000 + 1 });
+  }
+});
+
 function with_conversation<T extends { id: string }>(db: ReturnType<typeof fixture>, ticket: T): T {
   db.write((tx) =>
     tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', ['c_' + ticket.id, ticket.id]),
@@ -183,7 +380,6 @@ test('a stranded send-back reason does not follow a Ticket past its approved sta
   const reason = send_back(first.proposal_id, 'op-revision', 'Revise this stage.');
   db.write((tx) => {
     apply(tx, 'decide', ticket.id, reason.operation_id, reason.command, OWNER, now);
-    // The old server let a replacement park while that reason was still waiting.
     tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
       JSON.stringify(first.pending_proposal),
       ticket.id,

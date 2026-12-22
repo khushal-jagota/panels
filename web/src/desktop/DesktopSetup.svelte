@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
+  import { COPIED_MARK_MS } from "../lib/copiedMark";
   import { desktopBridge } from "./bridge";
   import MarkdownBlock from "../components/MarkdownBlock.svelte";
   import installation from "../../../ops/mac-home/installation.md?raw";
@@ -10,6 +11,8 @@
   let place = $state<"local" | "remote" | null>(null);
   let have = $state<"yes" | "no" | null>(null);
   let stored = $state<string | null>(null);
+  // The app came here because the owner removed this Mac on the Devices list.
+  const removed = location.hash === "#removed";
   let local = $state("http://127.0.0.1:8767");
   let address = $state("");
   let problem = $state("");
@@ -97,7 +100,7 @@
       await navigator.clipboard.writeText(command);
       copied = true;
       clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => copied = false, 1600);
+      copyTimer = setTimeout(() => copied = false, COPIED_MARK_MS);
     } catch { copyProblem = "The command could not be copied. Select it and copy it."; }
   }
   async function openGuideAtStepFour(): Promise<void> {
@@ -134,6 +137,7 @@
         <section class="step" class:reverse aria-labelledby="setup-title" data-step={step}>
           {#if step === "where"}
             <img class="mark" src="/static/icon-192.png" alt="" />
+            {#if removed}<p class="removed" role="status">This Mac was removed from your Regular Staff. It erased what it kept.</p>{/if}
             <h1 id="setup-title">{stored !== null ? "Change server" : "Where does Regular Staff run?"}</h1>
             <p class="lead">{#if stored !== null}Connected to <b>{stored}</b>{:else}This app opens a Regular Staff server. It never runs one.{/if}</p>
             <div class="tiles" role="radiogroup" aria-labelledby="setup-title">
@@ -208,10 +212,12 @@
   .mark { display: block; width: var(--setup-icon-size); height: var(--setup-icon-size); border-radius: var(--setup-icon-radius); box-shadow: var(--setup-icon-shadow); margin-bottom: var(--space-5); }
   h1 { font-size: var(--type-page-title); font-weight: var(--weight-page-title); color: var(--tone-strong); margin: 0; letter-spacing: -.01em; line-height: 1.25; }
   .lead { color: var(--tone-secondary); margin: var(--space-2) 0 0; }
+  .removed { color: var(--tone-secondary); font-size: var(--type-small); margin: 0 0 var(--space-2); }
   .lead b { font-weight: var(--weight-small); color: var(--tone-primary); overflow-wrap: anywhere; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-top: var(--space-6); }
   .tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-5); min-height: var(--setup-tile-height); border: 0; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--tone-primary); text-align: left; cursor: pointer; transition: background-color var(--motion-fast) var(--motion-ease); }
-  .tile:hover { background: var(--surface-hover); }
+  .tile:not([aria-checked="true"], :hover, :active, [data-key]) { box-shadow: var(--page-card-lift); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .tile:hover { background: var(--surface-hover); } }
   .tile[aria-checked="true"] { background: var(--surface-selected); }
   .glyph { width: var(--setup-glyph-size); height: var(--setup-glyph-size); color: var(--tone-secondary); margin-bottom: var(--space-5); }
   .tile[aria-checked="true"] .glyph { color: var(--tone-strong); }
@@ -223,7 +229,7 @@
   form { margin-top: var(--space-6); }
   label { display: block; color: var(--tone-tertiary); font-size: var(--type-small); font-weight: var(--weight-small); margin-bottom: var(--space-2); }
   input { box-sizing: border-box; width: 100%; height: var(--button-main-height); padding: 0 var(--space-3); background: var(--surface-input); color: var(--tone-strong); border: 0; border-radius: var(--radius-md); font: inherit; font-size: var(--type-input); }
-  input::placeholder { color: var(--tone-faint); font-style: italic; }
+  input::placeholder { color: var(--tone-faint-words); font-style: italic; }
   input:focus { outline: var(--setup-field-focus-width) solid var(--focus-ring); outline-offset: 0; }
   input[aria-invalid="true"] { outline: var(--border-hairline) solid var(--accent-error); }
   .problem { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--accent-error); font-size: var(--type-small); font-weight: var(--weight-small); margin: var(--space-2) 0 0; min-height: var(--setup-problem-height); overflow-wrap: anywhere; }

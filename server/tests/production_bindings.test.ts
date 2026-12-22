@@ -1,4 +1,3 @@
-/** The server composes pure driver rules and machine services. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { dirname, join, resolve } from 'node:path';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
@@ -90,8 +89,8 @@ test('default production startup binds the real installer and environment runtim
     const updates = await fetch(server.address + '/api/updates');
     expect(updates.status).toBe(200);
     expect(await updates.json()).not.toHaveProperty('mac_details');
-    // Risk: since 22 Nov the server's stub instances supplied no transcripts, so Tokens and
-    // Cost read nothing. Test mode reads each driver's transcripts from a synthetic home.
+    // Risk: Since 22 Nov the server's stub instances supplied no transcripts, so Tokens and Cost
+    // read nothing.
     const projects = join(dirname(path), 'usage-synthetic-homes', 'claude', 'projects', 'p');
     mkdirSync(projects, { recursive: true });
     writeFileSync(

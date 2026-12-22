@@ -1,4 +1,5 @@
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
+import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
 import { child_owner_start_key } from './logic/child_owner.ts';
 import type { WorkMoveSourceRequest, WorkMoveSourceResult } from '../../wire.generated.ts';
@@ -37,6 +38,8 @@ import { MachineMaintenance } from './maintenance.ts';
 import { MachineRunnerLifetime } from './lifetime.ts';
 import { create_machine_output_publication } from './publication.ts';
 import { MachineWorkspaceCleanup } from './workspaces.ts';
+import { join } from 'node:path';
+import { MachineCommandRuns } from '../../../command_runs/machine.ts';
 
 export class MachineRunner implements MachineRunnerContract {
   private readonly options: MachineRunnerOptions;
@@ -53,6 +56,7 @@ export class MachineRunner implements MachineRunnerContract {
   private readonly lifetime: MachineRunnerLifetime;
   private readonly workspaces: MachineWorkspaceCleanup;
   private readonly retirement: MachineRetirement;
+  readonly command_runs: MachineCommandRuns;
   constructor(options: MachineRunnerOptions) {
     this.options = options;
     const state = new MachineChildState();
@@ -84,6 +88,22 @@ export class MachineRunner implements MachineRunnerContract {
       },
     });
     const publication = create_machine_output_publication(options.outbox);
+    const paths = options.native.paths;
+    const command_runs = new MachineCommandRuns({
+      ticket_folders: paths.ticket_folders,
+      executor_root: paths.root,
+      supervision_root: join(paths.run, 'worker-processes'),
+      mirror_root: join(paths.root, 'cache', 'git-mirrors'),
+      workspace_lock,
+      workspace_git: options.workspace_git,
+      supervision: options.cleanup.runtime,
+      child_processes: options.child_processes,
+      publication,
+      mark_published: (command_id) => options.journal.mark_outputs_published(command_id),
+      bring_ticket_files: options.native.bring_ticket_files,
+      now_ms: options.now_ms,
+    });
+    this.command_runs = command_runs;
     events = new MachineRunnerEvents({
       native_children: native,
       state,
@@ -103,6 +123,7 @@ export class MachineRunner implements MachineRunnerContract {
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({
+      report_failure: options.native.report_failure,
       incarnation: options.incarnation,
       native_children: native,
       journal: options.journal,
@@ -113,6 +134,7 @@ export class MachineRunner implements MachineRunnerContract {
       now_ms: options.now_ms,
       stop_exact: (command, work, invoking) => retirement.stop_exact(command, work, invoking),
       recheck_cleanup: (source, ticket_id) => this.recheck_cleanup(source, ticket_id),
+      command_runs,
     });
     const maintenance = new MachineMaintenance({
       native_children: native,
@@ -121,6 +143,7 @@ export class MachineRunner implements MachineRunnerContract {
       commands: () => commands,
       retirement,
       outbox: options.outbox,
+      command_runs,
       permanently_stopped: () => lifetime.permanently_stopped,
     });
     lifetime = new MachineRunnerLifetime({
@@ -159,6 +182,24 @@ export class MachineRunner implements MachineRunnerContract {
   }
   async inspect_work_move(request: WorkMoveSourceRequest): Promise<WorkMoveSourceResult> {
     this.assert_admission();
+    const unsent =
+      request.owner_kind === 'ticket'
+        ? await this.options.ticket_files_unsent?.(request.owner_id)
+        : undefined;
+    if (unsent && unsent.problem !== null)
+      return {
+        proof: null,
+        error: unsent.problem,
+        ...(unsent.sending ? { files_sending: true } : {}),
+      };
+    if (request.files_only)
+      return { proof: { published_branch: null, published_revision: null }, error: null };
+    const files_refused = unsent?.refused?.length
+      ? {
+          files_refused: unsent.refused.slice(0, SHOWN_NAMES),
+          files_refused_count: unsent.refused.length,
+        }
+      : {};
     return this.workspace_lock.run(async () => {
       try {
         if (
@@ -192,10 +233,18 @@ export class MachineRunner implements MachineRunnerContract {
             : request.owner_kind === 'manager'
               ? paths.manager_home(request.owner_id)
               : ticket_folder(paths.ticket_folders, request.owner_id);
-        const proof = await inspect_work_move(root, request.owner_kind === 'ticket', {
-          git_execution: this.options.workspace_git,
-        });
-        return { proof, error: null };
+        const { checkout_note, ...proof } = await inspect_work_move(
+          root,
+          request.owner_kind === 'ticket',
+          { git_execution: this.options.workspace_git },
+          request.repository ?? null,
+        );
+        return {
+          proof,
+          error: null,
+          ...files_refused,
+          ...(checkout_note === undefined ? {} : { checkout_note }),
+        };
       } catch (error) {
         return { proof: null, error: error instanceof Error ? error.message : String(error) };
       }
@@ -387,14 +436,17 @@ export class MachineRunner implements MachineRunnerContract {
   }
   seal(): void {
     this.lifetime.seal();
+    this.command_runs.seal();
   }
   seal_admission(): void {
     this.state.seal_admission();
   }
   stop(options: StopOptions): Promise<void> {
-    return this.lifetime.stop(options);
+    return Promise.all([this.lifetime.stop(options), this.command_runs.stop_all(options)]).then(
+      () => {},
+    );
   }
   settled(): Promise<void> {
-    return this.lifetime.settled();
+    return Promise.all([this.lifetime.settled(), this.command_runs.settled()]).then(() => {});
   }
 }

@@ -1,4 +1,3 @@
-/** Ordinary Node package installation and async cleanup use the existing file-worker host. */
 import {
   existsSync,
   mkdtempSync,

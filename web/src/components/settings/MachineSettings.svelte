@@ -1,6 +1,7 @@
 <script lang="ts">
   import { shownReadError } from "../../lib/connectionSign";
   import { tick } from "svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
@@ -22,9 +23,9 @@
   /* Machines: one row per machine with its mark, name and status, an inline edit form, and
      the Add a machine sheet that makes a join command. */
   const machines = createQuery(() => queries.machines());
-  const remoteMachines = $derived(machines.data?.machines.filter(machine => !machine.is_home) ?? []);
-  const healthQueries = createQueries(() => ({queries: remoteMachines.map(machine => queries.executorHealth(machine.machine_id))}));
-  const executorHealth = $derived(new Map(remoteMachines.map((machine, index) => [machine.machine_id, healthQueries[index]?.data])));
+  const knownMachines = $derived(machines.data?.machines ?? []);
+  const healthQueries = createQueries(() => ({queries: knownMachines.map(machine => queries.executorHealth(machine.machine_id))}));
+  const executorHealth = $derived(new Map(knownMachines.map((machine, index) => [machine.machine_id, healthQueries[index]?.data])));
   // The latest move of the server, shown on its target machine's row.
   const serverMove = createQuery(() => queries.serverMove());
   const workMoves = createQuery(() => queries.workMoves());
@@ -72,7 +73,7 @@
     await navigator.clipboard.writeText(text);
     copied = label;
     clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, 1500);
+    copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, COPIED_MARK_MS);
   }
   /** The scrim fades and its sheet comes from just above, both on the move timing. They leave
    *  the same way, so the join steps never just vanish. */
@@ -194,7 +195,7 @@
                 <div class="machine-detail machine-move" class:machine-move--failed={move.phase === "failed"} role="status"
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
               {/if}
-              {#if !machine.is_home}<div class="machine-detail"><MachineStatus machineId={machine.machine_id} health={executorHealth.get(machine.machine_id)} /></div>{/if}
+              {#if !machine.is_home || executorHealth.get(machine.machine_id)?.cleanup_uncertainties?.length}<div class="machine-detail"><MachineStatus machineId={machine.machine_id} health={executorHealth.get(machine.machine_id)} /></div>{/if}
             {/if}
           {/snippet}
         </SettingsRow>
@@ -261,7 +262,7 @@
   .machine-edit { display:grid; gap:var(--space-3); max-width:420px; padding:0 0 var(--space-4) calc(var(--space-5) + var(--space-4)); }
   .machine-field { display:grid; gap:var(--space-1); font-size:var(--type-small); color:var(--tone-tertiary); }
   .machine-input { width:100%; min-height:32px; padding:0 var(--space-2); border:var(--border-hairline) solid var(--border-input); border-radius:var(--radius-md); background:var(--surface-input); color:var(--tone-primary); font:inherit; font-size:var(--type-row); }
-  .machine-input::placeholder { color:var(--tone-faint); font-style:italic; }
+  .machine-input::placeholder { color:var(--tone-faint-words); font-style:italic; }
   .machine-actions { display:flex; align-items:center; gap:var(--space-2); }
   .machine-actions--end { justify-content:flex-end; }
   .machine-swatches { display:flex; flex-wrap:wrap; gap:var(--space-1); }
@@ -272,6 +273,7 @@
 
   .machine-scrim { position:fixed; inset:0; z-index:70; display:grid; grid-template-columns:minmax(0, 1fr); place-items:center; padding:var(--space-4); background:var(--scrim); }
   .machine-sheet { width:480px; max-width:100%; max-height:calc(100vh - var(--space-6)); overflow-y:auto; display:grid; gap:var(--space-4); padding:var(--space-5); background:var(--surface-raised); border:var(--border-hairline) solid var(--border-raised); border-radius:var(--radius-lg); box-shadow:var(--shadow-float); }
+  :global(:root[data-theme="light"]) .machine-sheet { background:var(--surface-2); }
   .machine-sheet:focus { outline:0; }
   .machine-sheet-form { display:grid; gap:var(--space-4); }
   .machine-sheet h3 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); color:var(--tone-strong); }

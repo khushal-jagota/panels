@@ -1,5 +1,4 @@
 import { counter } from '../../logic/counters.ts';
-/** Durable local rows. Wire codecs and send loops belong to the host. */
 import { readdir, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -42,7 +41,6 @@ import type {
   SyncedFileScope,
 } from './contracts.ts';
 export type * from './contracts.ts';
-/** Each scope's confirmed versions: its table and its owner column. */
 const HOME_FILE_TABLES: Readonly<Record<SyncedFileScope, readonly [string, string]>> = {
   ticket: ['ticket_files', 'ticket_id'],
   manager: ['manager_files', 'manager_id'],
@@ -146,8 +144,8 @@ export class OutboxStore {
       database.write((tx) => {
         tx.run(MANAGER_FILES_TABLE);
         tx.run(`DELETE FROM items WHERE receipt_json IS NOT NULL AND ${NO_DELIVERY_DIAGNOSTICS}`);
-        // Items no longer carry files. A file that waited on an item never reached the home,
-        // so the file sync must send it. `ticket_files` records only what the home holds.
+        // A file that waited on an item never reached the home, so the file sync must still send
+        // it.
         tx.run(
           'DELETE FROM ticket_files WHERE EXISTS(SELECT 1 FROM item_files f JOIN items i USING(sequence) WHERE i.receipt_json IS NULL AND f.relative_path=ticket_files.relative_path AND f.sha256=ticket_files.sha256)',
         );
@@ -278,15 +276,15 @@ export class OutboxStore {
     );
     return row === undefined ? null : item_row(row);
   }
-  delivery_started(submission_id: string): number {
+  /** Adds time in contact with the home to a waiting item, and returns all that it used. */
+  spend_delivery_contact(submission_id: string, contact_ms: number): number {
     this.admit();
     const row = this.held(submission_id);
     if (row === null) throw file_error('outbox item is absent');
     const value = stored_payload(row),
-      state = delivery_state(row);
-    if (state.started_at_ms !== null) return state.started_at_ms;
-    const started_at_ms = counter(this.clock.now_ns() / 1_000_000n);
-    value.delivery = { ...state, started_at_ms };
+      used = (value.delivery_contact_ms ?? 0) + contact_ms;
+    if (contact_ms === 0) return used;
+    value.delivery_contact_ms = used;
     this.database.write((tx) => {
       tx.run('UPDATE items SET payload_json=? WHERE submission_id=?', [
         Buffer.from(JSON.stringify(value)),
@@ -294,7 +292,7 @@ export class OutboxStore {
       ]);
       this.assert_healthy();
     });
-    return started_at_ms;
+    return used;
   }
   fail_delivery(
     submission_id: string,
@@ -424,15 +422,12 @@ export class OutboxStore {
     this.pending_events.emit('pending');
     return row;
   }
-  /** The file sync listens for this. A Ticket's files can differ after any of its items. */
   note_ticket_activity(ticket_id: string): void {
     this.pending_events.emit('ticket_activity', safe_component(ticket_id));
   }
-  /** The same for a Manager's files, on a machine that keeps its own Manager folders. */
   note_manager_activity(manager_id: string): void {
     this.pending_events.emit('manager_activity', safe_component(manager_id));
   }
-  /** The file versions that the home confirmed for this Ticket or Manager. */
   home_files(scope: SyncedFileScope, owner_id: string): HomeFileRow[] {
     this.admit();
     const [table, owner] = HOME_FILE_TABLES[scope];
@@ -501,7 +496,6 @@ export class OutboxStore {
     })();
     return this.track(task);
   }
-  /** Older runtimes copied each file into `blobs` before they sent it. Nothing uses them now. */
   private async clear_legacy_blobs(): Promise<void> {
     const path = join(this.root, 'blobs');
     if (!(await exists(path))) return;
@@ -523,8 +517,6 @@ export class OutboxStore {
       await Promise.resolve();
       while (this.operations.size) await Promise.allSettled([...this.operations]);
     })();
-    // Delegate every stop attempt after the admitted work drains. A failed stop-frame
-    // send remains retryable.
     const attempt = this.drained.then(() => this.resources.stop(options));
     this.cleanup ??= this.drained.then(() => this.resources.settled());
     return observe_shutdown(

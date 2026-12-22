@@ -1,11 +1,14 @@
 import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
 import { read_held_prompts } from './record/held_prompts.ts';
+import { conversation_owner_is_gone } from '../agent_identity/data.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { conversation_has_no_owner } from '../message_delivery/data/lifecycles.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
-/** Local process core. Registered as ConversationSystem after the turn-control slice lands. */
+/** The conversation core over the SQLite record. Machine code runs the agents. */
 import { performance } from 'node:perf_hooks';
 import type { BackendEventSink, BackendEventValue, TurnToken } from './backends/contracts.ts';
 import type { BackendChild, ChildReference } from './backends/contracts.ts';
@@ -32,14 +35,12 @@ import type {
 } from './record/contracts.ts';
 import type { LifecycleFact } from './record/lifecycle.ts';
 import type {
-  CoreBackendEventSink,
   ConversationCoreOptions,
   DeliveryServices,
   Message,
   ReservedTurn,
   RuntimeMutation,
 } from './runtime/contracts.ts';
-import { take_backend_event } from './runtime/backend_events.ts';
 import * as remote from './runtime/remote.ts';
 import { admit_remote_turn } from './runtime/remote_turn.ts';
 import * as controls from './runtime/controls.ts';
@@ -88,10 +89,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   readonly native_waiters = new Set<() => void>();
   readonly native_settlements = new Set<Promise<void>>();
-  readonly child_stop_ownership = new Map<
-    import('./backends/contracts.ts').BackendChild,
-    ConversationState
-  >();
   idle_janitor: IdleChildJanitor | null = null;
   readonly agent_notices: AgentNotices;
   background_tasks_left_by_previous_process: ReadonlyMap<string, readonly string[]>;
@@ -159,13 +156,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     );
     remote.restore_retained_run(this, state);
     restore_cancellation(this, state);
-    if (this.options.store.blocked_local_conversations.has(conversation_id))
-      state.child_is_quarantined = true;
     this.conversations.set(conversation_id, state);
     return state;
-  }
-  ensure_local_custody(state: ConversationState): Promise<void> {
-    return child_lifecycle.ensure_local_custody(this, state);
   }
   runtime_turn(conversation_id: string): RunningTurn | null {
     return queries.runtime_turn(this, conversation_id);
@@ -264,7 +256,19 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   /** Why this conversation cannot run now: a save refusal, then the machine policy. */
   execution_refusal(conversation_id: string): PlannerError | null {
-    return this.save_refusal(conversation_id) ?? this.options.execution_refusal(conversation_id);
+    return (
+      this.save_refusal(conversation_id) ??
+      this.owner_refusal(conversation_id) ??
+      this.options.execution_refusal(conversation_id)
+    );
+  }
+  /** Read from the saved rows, so no turn starts for a deleted owner after a restart either. */
+  private owner_refusal(conversation_id: string): PlannerError | null {
+    return this.options.store.start_admission_database.read((sql) =>
+      conversation_owner_is_gone(sql, conversation_id),
+    )
+      ? conversation_has_no_owner()
+      : null;
   }
   /**
    * Why this conversation cannot take a message at all. An absent machine is not one: a
@@ -272,8 +276,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
    * join again is one.
    */
   admission_refusal(conversation_id: string): PlannerError | null {
-    const saving = this.save_refusal(conversation_id);
-    if (saving !== null) return saving;
+    const refusal = this.save_refusal(conversation_id) ?? this.owner_refusal(conversation_id);
+    if (refusal !== null) return refusal;
     const machine = this.options.execution_refusal(conversation_id);
     return machine?.code === MACHINE_UNAVAILABLE ? machine : null;
   }
@@ -406,11 +410,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   drain_held_prompts(state: ConversationState): Promise<void> {
     return send.drain_held_prompts(this, state);
   }
-  make_sink(state: ConversationState): CoreBackendEventSink {
+  make_sink(state: ConversationState): BackendEventSink {
     return backend_events.make_sink(this, state);
-  }
-  _confirm_local_child_stopped(state: ConversationState, child: BackendChild): Promise<void> {
-    return child_lifecycle._confirm_local_child_stopped(this, state, child);
   }
   wait_for_reservation(
     state: ConversationState,
@@ -419,14 +420,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   ): Promise<void> {
     return delivery.wait_for_reservation(this, state, token, retry_later_at);
   }
-  async take_local_backend_event(
-    state: ConversationState,
-    token: TurnToken | null,
-    event: BackendEventValue,
-    expected_sink?: BackendEventSink,
-  ): Promise<boolean> {
-    return take_backend_event(this, state, token, event, expected_sink);
-  }
   take_backend_event(
     turn: WireValue<'TurnToken'> | null,
     event: BackendEventValue,
@@ -434,7 +427,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       in_commit?: RecordCommitParticipant<WireValue<'JsonObject'>>;
       conversation_id?: string;
       retry_later_at?: number;
-      expected_sink?: BackendEventSink;
       refused_prompt_child?: ChildReference;
     } = {},
   ): Promise<AcceptedRecordEvent<WireValue<'JsonObject'>>> {
@@ -554,8 +546,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     state: ConversationState,
     child: import('./backends/contracts.ts').BackendChild,
     cancellation?: CancellationAttempt,
-  ): Promise<boolean> {
-    return child_lifecycle.discard_child(this, state, child, cancellation);
+  ): void {
+    child_lifecycle.discard_child(this, state, child, cancellation);
   }
   retire_child_for_rebind(state: ConversationState, child: BackendChild): Promise<boolean> {
     return child_lifecycle.retire_child_for_rebind(this, state, child);
@@ -573,9 +565,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   async interrupt(
     conversation_id: string,
     origin: CancellationOrigin = { reason: 'explicit_interrupt' },
+    turn_number?: number,
   ): Promise<void> {
     const state = this.conversation_state(conversation_id);
-    if (state) await own_settlement(state, controls.interrupt(this, state, origin));
+    if (state) await own_settlement(state, controls.interrupt(this, state, origin, turn_number));
   }
   async kill(
     conversation_id: string,
@@ -583,7 +576,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   ): Promise<void> {
     const state = this.conversation_state(conversation_id);
     if (state) {
-      await this.ensure_local_custody(state);
       this.deferred_start_conversations.delete(conversation_id);
       await own_settlement(state, controls.kill(this, state, origin));
     }
@@ -594,7 +586,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   ): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
     if (!state) return false;
-    await this.ensure_local_custody(state);
     const recovering = await state.lock.run(
       () =>
         state.child_is_quarantined ||
@@ -617,9 +608,25 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       await finish(null);
       return;
     }
-    await this.ensure_local_custody(state);
     this.deferred_start_conversations.delete(conversation_id);
     await own_settlement(state, controls.kill(this, state, origin, { ticket_id, finish }));
+  }
+  async force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean> {
+    const state = this.conversation_state(conversation_id);
+    return state === null || own_settlement(state, controls.force_stop(this, state, origin));
+  }
+  close_after_stop(conversation_id: string, { for_good }: { for_good: boolean }): void {
+    const state = this.conversation_state(conversation_id);
+    if (state === null) return;
+    if (for_good) state.restart_retired = true;
+    this.deferred_start_conversations.delete(conversation_id);
+    void own_settlement(
+      state,
+      state.lock.run(() => controls.discard_all(this, state)),
+    ).catch((error) => {
+      if (!this.shutting_down)
+        console.error('Could not discard the waiting messages', conversation_id, error);
+    });
   }
   configure_worker_cleanup_recheck(
     callback: (source: ChildReference, ticket_id: string) => Promise<CleanupResult>,
@@ -631,10 +638,9 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   confirm_killed_source(
     state: ConversationState,
-    restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
-    origin?: CancellationOrigin,
+    restart?: child_lifecycle.ProvenStop,
   ): Promise<void> {
-    return child_lifecycle.confirm_killed_source(this, state, restart, origin);
+    return child_lifecycle.confirm_killed_source(this, state, restart);
   }
   async promote_held_prompt(
     conversation_id: string,
@@ -739,14 +745,9 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   pending_user_input_request_ids(conversation_id: string): Promise<ReadonlySet<string>> {
     return queries.pending_user_input_request_ids(this, conversation_id);
   }
-  run_if_idle(conversation_id: string, operation: () => void): Promise<boolean> {
-    return queries.run_if_idle(this, conversation_id, operation);
-  }
   record_events_transaction<T>(
     conversation_id: string,
-    operation: (
-      tx: import('../core/database/contracts.ts').TransactionSql,
-    ) => import('./record/contracts.ts').EventMutation<T>,
+    operation: (tx: TransactionSql) => import('./record/contracts.ts').EventMutation<T>,
   ): Promise<T> {
     return send.record_events_transaction(this, conversation_id, operation);
   }

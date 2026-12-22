@@ -1,15 +1,14 @@
 import type { Instrument, LatestResponse, Measurement, ProcessRecord, Reading, Sample, ServiceRecord, WorkloadRow } from './contracts';
 import { metricsConfig } from './config';
+import { ageText } from '../age';
+import { byteSizeText } from '../byteSize';
 const thresholds = metricsConfig.thresholds;
 export function reading(metrics: Record<string, Measurement>, key: string): Reading {
   const m = metrics[key];
   return m ? { value: Number.isFinite(m.value) ? m.value : null, unit: m.unit, reason: m.reason } : { value: null, unit: '', reason: 'Unavailable' };
 }
 export function formatBytes(value: number | null): string {
-  if (value === null) return 'Unavailable';
-  const magnitude = Math.abs(value);
-  const [divisor, suffix] = magnitude >= 1e12 ? [1e12, 'TB'] : magnitude >= 1e9 ? [1e9, 'GB'] : magnitude >= 1e6 ? [1e6, 'MB'] : magnitude >= 1e3 ? [1e3, 'KB'] : [1, 'B'];
-  return `${(value / divisor).toFixed(divisor === 1 ? 0 : 1)} ${suffix}`;
+  return value === null ? 'Unavailable' : byteSizeText(value);
 }
 export const formatRate = (value: number | null): string => value === null ? 'Unavailable' : `${formatBytes(value)}/s`;
 export const formatPercent = (value: number | null, digits = 1): string => value === null ? 'Unavailable' : `${value.toFixed(digits)}%`;
@@ -28,7 +27,7 @@ export function freshness(latest: LatestResponse | null, now: number, failed: bo
   const timestamp = latest?.collection.last_sample_at;
   const age = timestamp == null ? null : Math.max(0, now - timestamp);
   const stale = failed || age === null || age > (latest?.collection.cadence_seconds ?? 2) * metricsConfig.staleCadences || latest?.collection.availability === 'unavailable';
-  return { stale, age, label: !stale ? 'Now' : age === null ? 'No feed' : `${age < 60 ? `${Math.floor(age)}s` : age < 3600 ? `${Math.floor(age / 60)}m` : `${Math.floor(age / 3600)}h`} ago · No feed` };
+  return { stale, age, label: !stale ? 'Now' : age === null ? 'No feed' : `${age < 60 ? `${Math.floor(age)} s ago` : ageText(timestamp! * 1000, now * 1000)} · No feed` };
 }
 export function instruments(sample: Sample): Instrument[] {
   const get = (key: string) => reading(sample.metrics, key);
@@ -62,7 +61,6 @@ export function serviceRows(sample: Sample, previousIds: string[] = []): Workloa
     const memory = reading(service.metrics, 'memory_bytes'), total = reading(sample.metrics, 'memory_total_bytes');
     return { id: service.identity, name: service.name, count: service.process_count, cpu: cpuShare(reading(service.metrics, 'cpu_percent'), sample.core_count), memory, waiting: reading(service.metrics, 'pressure.cpu.some.avg10'), share: memory.value !== null && total.value !== null && total.value > 0 ? memory.value / total.value : null, partial: false, state: service.state };
   });
-  // Services retain source order initially, then retain their existing positions.
   const order = [...previousIds, ...rows.map(row => row.id).filter(id => !previousIds.includes(id))];
   return stable(rows, order);
 }

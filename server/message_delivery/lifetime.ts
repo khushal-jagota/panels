@@ -1,4 +1,3 @@
-/** The recipient runtime retains the complete delivery, including its final local writes. */
 import { Deferred } from '../core/deferred.ts';
 const deliveries = new WeakMap<object, Set<Promise<void>>>();
 export function own_recipient_delivery<T>(owner: object, operation: () => Promise<T>): Promise<T> {

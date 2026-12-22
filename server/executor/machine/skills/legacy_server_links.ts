@@ -1,4 +1,3 @@
-/** Machine code removes only provider links left by its colocated server. */
 import { constants, closeSync, fstatSync, lstatSync, openSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -20,15 +19,11 @@ import {
   readlink_relative,
   unlink_relative,
 } from '../platform.ts';
-/** A provider home, and the one folder inside it that holds the linked skills. */
 export interface AccountSkillHome {
   readonly path: string;
-  /** Relative to the home, one or more components. */
   readonly skills_directory: string;
 }
-/** A bare path is a home that keeps its skills in 'skills'. */
 export type AccountSkillHomeInput = string | AccountSkillHome;
-/** One home per built-in driver that has one, in BUILT_IN_DRIVERS order. */
 export function account_skill_homes(
   environment: Readonly<NodeJS.ProcessEnv> = process.env,
   drivers: readonly Pick<BuiltInDriverFacts, 'manifest'>[] = BUILT_IN_MANIFESTS,
@@ -57,7 +52,6 @@ function stat(path: string) {
   }
 }
 const canonical = (path: string) => resolve_native_skill_path(resolve(path));
-/** Each distinct home once, by canonical path, in path order. Refuses an unsafe skills folder. */
 function canonical_homes(homes: readonly AccountSkillHomeInput[]): AccountSkillHome[] {
   const distinct = new Map<string, AccountSkillHome>();
   for (const home of homes) {
@@ -78,7 +72,6 @@ function same_directory(path: string, fd: number): void {
   if (!actual.isDirectory() || actual.dev !== expected.dev || actual.ino !== expected.ino)
     throw new Error(`Account skill directory changed: ${path}`);
 }
-/** Unlinks the entry only while it is the same link and resolves to expected. */
 function remove_owned_link(parent: number, path: string, name: string, expected: string): void {
   const entry = join(path, name),
     before = stat(entry),
@@ -89,7 +82,6 @@ function remove_owned_link(parent: number, path: string, name: string, expected:
   if (!after || before.dev !== after.dev || before.ino !== after.ino) return;
   unlink_relative(parent, name);
 }
-/** True when the skills folder holds a link into source. Read-only, never through a linked folder. */
 function has_server_links(home: AccountSkillHome, source: string): boolean {
   const components = relative_directory_components(home.skills_directory);
   for (let depth = 1; depth <= components.length; depth++)
@@ -102,9 +94,8 @@ function has_server_links(home: AccountSkillHome, source: string): boolean {
   );
 }
 /**
- * Machine code refuses an entry that it does not own, so the server's old links would stop its
- * first Ticket start. Remove each link that points into this server's own copies. Keep every
- * other entry. Provider locks serialize independent Panels homes before the ownership recheck.
+ * Machine code refuses any entry it does not own, so this server's old links must be removed;
+ * keep every other entry.
  */
 export function remove_server_account_skill_links(
   parent: string,
@@ -114,9 +105,7 @@ export function remove_server_account_skill_links(
   try {
     const homes = canonical_homes(native_homes);
     return with_skill_publication_lock(parent, (source) => {
-      // A home without the server's links gets no lock file.
       const linked = homes.filter((home) => has_server_links(home, source));
-      // One lock per home directory, even where two skills folders share it.
       for (const home of new Set(linked.map((home) => home.path))) {
         const path = join(home, '.panels-skills.lock');
         const fd = openSync(

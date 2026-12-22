@@ -1,4 +1,3 @@
-/** One server's move services, both roles, composed with its environment services. */
 import { existsSync } from 'node:fs';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -6,11 +5,13 @@ import type { Config } from '../core/config.ts';
 import { update_repository_configuration } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
+import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { SERVER_MOVE_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
 import { HeldServerMove } from './held_service.ts';
 import { ServerPackageCache, type ServerPackageSource } from './packages/cache.ts';
 import { create_server_move_executor_routes, create_server_move_owner_routes } from './routes.ts';
 import { ServerMoveCoordinator } from './service.ts';
+import { state_copy_in_child } from './state_copy.ts';
 
 export interface ServerMoveComposition {
   readonly coordinator: ServerMoveCoordinator;
@@ -19,7 +20,6 @@ export interface ServerMoveComposition {
   readonly executor_routes: FastifyPluginAsync;
 }
 
-/** The commit check and the committing probe: one HTTPS JSON read of the new address. */
 export async function probe_new_address(origin: string, path: string): Promise<unknown> {
   const response = await fetch(new URL(path, origin), {
     redirect: 'error',
@@ -45,6 +45,7 @@ export function create_server_move(input: {
   readonly write_admission: WriteAdmission;
   readonly update_running: () => boolean;
   readonly package_source: ServerPackageSource | null;
+  readonly children: OwnedOneShotChildren;
   readonly emit_change: () => void;
   readonly probe?: (origin: string, path: string) => Promise<unknown>;
 }): ServerMoveComposition {
@@ -59,7 +60,6 @@ export function create_server_move(input: {
       database_path: input.database_path,
       credential_key_path: config.credential_key_path,
       apns_key_path: config.apns?.key_path ?? null,
-      // An update token that is configured but absent is not state.
       update_token_path: update_token && existsSync(update_token) ? update_token : null,
     }),
     revision: config.app_sha,
@@ -74,12 +74,14 @@ export function create_server_move(input: {
     write_admission: input.write_admission,
     update_running: input.update_running,
     packages: new ServerPackageCache(data_directory, input.package_source),
+    copy_state: state_copy_in_child(input.children),
     probe: input.probe ?? probe_new_address,
     emit_change: input.emit_change,
   });
   const held = new HeldServerMove({
     database: input.database,
     data_directory,
+    port: config.port,
     write_admission: input.write_admission,
   });
   held.recover();

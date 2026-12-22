@@ -1,8 +1,7 @@
-/** Shared owner-send intake and delivery envelopes from conversation/api.py. */
 import { is_record as object } from '../core/records.ts';
 import type { FastifyReply } from 'fastify';
 import { HttpError } from '../core/http/errors.ts';
-import type { VideoSendAdmission } from './video_send_admission.ts';
+import type { AttachmentSendAdmission } from './attachment_send_admission.ts';
 import type { ConversationMessageFiles } from './message_files.ts';
 import {
   MessageText,
@@ -40,7 +39,6 @@ export type SentPiece =
       data: string;
       media_type: string;
       file_name: string | null;
-      /** The size the phone measured, so the message keeps the picture's box. */
       width?: number;
       height?: number;
     }
@@ -51,8 +49,6 @@ export type SentPiece =
       file_name: string;
     }
   | SentUploadPiece;
-/** A file the browser already uploaded, named by its upload. A picture or video can carry
- *  the width and height the browser measured, so its message keeps that box. */
 export type SentUploadPiece = {
   piece: 'video_upload' | 'attachment_upload';
   upload_id: string;
@@ -60,7 +56,6 @@ export type SentUploadPiece = {
   height?: number;
 } & ({ piece: 'video_upload' } | { piece: 'attachment_upload' });
 const SENT_UPLOAD_PIECE_KEYS = ['piece', 'upload_id', 'width', 'height'];
-/** An upload reference with no other keys, and either no size or a whole, in-range size. */
 export function sent_upload_piece(value: unknown): SentUploadPiece | null {
   if (!object(value)) return null;
   if (value.piece !== 'video_upload' && value.piece !== 'attachment_upload') return null;
@@ -71,7 +66,6 @@ export function sent_upload_piece(value: unknown): SentUploadPiece | null {
   if (sized && size === null) return null;
   return { piece: value.piece, upload_id: value.upload_id, ...(size ?? {}) } as SentUploadPiece;
 }
-/** The size an upload piece carries, if any. */
 export function sent_upload_size(piece: SentUploadPiece): MediaSize | null {
   return media_size_from(piece as unknown as Record<string, unknown>);
 }
@@ -86,12 +80,9 @@ export interface OwnerSendBody {
   mode: 'queue' | 'send_now' | 'steer';
   sender_message_id: string | null;
   sent_at_unix_milliseconds: number | null;
-  /** A resend of a message the conversation refused: the refused row's sequence. Once
-   *  this prompt is recorded, that row leaves the view. */
   reconciles_sequence: number | null;
   provided_fields: Set<string>;
 }
-/** What an owner send body named. Only the effort key's presence says whether it was named. */
 export function named_choice(body: OwnerSendBody): NamedChoice {
   return {
     backend_key:
@@ -221,7 +212,6 @@ export function parse_owner_send_body(
     add('list_type', ['content'], 'Input should be a valid list', raw.content);
   else
     for (const [index, value] of raw.content.entries()) {
-      // Report each rejected content variant in declaration order.
       const variants = [
         ['text', 'SentTextPiece'],
         ['image', 'SentImagePiece'],
@@ -261,7 +251,6 @@ export function parse_owner_send_body(
             data: value.data as string,
             media_type: value.media_type as string,
             file_name: (value.file_name as string | null) ?? null,
-            // A size out of range is only a lost display hint, so it does not refuse the picture.
             ...media_size_entries(media_size_from(value)),
           });
         continue;
@@ -336,7 +325,6 @@ function decoded(data: string, maximum: number, too_large: string): Buffer {
     throw new HttpError(422, "a piece's data is not base64");
   return Buffer.from(data, 'base64');
 }
-/** Decode and check every picture and file in a message: sizes, base64, and real media type. */
 export function validated_sent_files(
   sent: SentPiece[],
 ): Map<number, { bytes: Buffer; media_type: string }> {
@@ -378,7 +366,6 @@ export function validated_sent_files(
   }
   return validated;
 }
-/** The inline budget changes representation only, never upload acceptance. */
 export function inline_image_budget(sent: readonly SentPiece[]): { remaining: number } {
   const bytes = sent.reduce(
     (total, piece) =>
@@ -393,14 +380,14 @@ export async function conversation_message_content(
   sent: SentPiece[],
   options: {
     sender_message_id?: string | null;
-    video_admission?: Pick<VideoSendAdmission, 'adopt'>;
+    attachment_admission?: Pick<AttachmentSendAdmission, 'adopt'>;
   } = {},
 ): Promise<MessageContent> {
-  const video_count = sent.filter(
+  const upload_count = sent.filter(
     (p) => p.piece === 'video_upload' || p.piece === 'attachment_upload',
   ).length;
-  if (video_count && !options.video_admission)
-    throw new HttpError(422, 'video upload requires send admission');
+  if (upload_count && !options.attachment_admission)
+    throw new HttpError(422, 'an upload requires send admission');
   const validated = validated_sent_files(sent);
   const pieces = [];
   for (const [index, piece] of sent.entries()) {
@@ -410,7 +397,11 @@ export async function conversation_message_content(
     }
     if (piece.piece === 'video_upload' || piece.piece === 'attachment_upload') {
       pieces.push(
-        options.video_admission!.adopt(piece.upload_id, conversation_id, sent_upload_size(piece)),
+        options.attachment_admission!.adopt(
+          piece.upload_id,
+          conversation_id,
+          sent_upload_size(piece),
+        ),
       );
       continue;
     }

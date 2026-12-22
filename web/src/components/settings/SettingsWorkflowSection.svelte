@@ -3,7 +3,6 @@
   import { untrack } from "svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson } from "../../lib/mutate";
-  import { PlannerFetchError } from "../../lib/api";
   import { copyWorkflow, workflowError, type WorkflowRecord } from "../../lib/workflow";
   import type { WorkerTypeRecord } from "../../lib/types";
   import { errorMessage } from "../../lib/ui";
@@ -43,11 +42,15 @@
     if (error) return;
     saving = true;
     try {
+      const workflow = copyWorkflow($state.snapshot(draft));
+      for (const stage of workflow.stages) {
+        if (stage.review_questions) stage.review_questions = stage.review_questions.map(line => line.trim()).filter(Boolean);
+      }
       const result = await mutateJson<WorkerTypeRecord>("/api/worker-types", {
         method: "POST",
         body: {
           ...loaded,
-          ...copyWorkflow($state.snapshot(draft)),
+          ...workflow,
           edited_from: loaded
         }
       });
@@ -56,7 +59,6 @@
       initial = JSON.stringify(draft);
     } catch (caught) {
       error = caught;
-      if (caught instanceof PlannerFetchError && caught.code === "revision_conflict") void record.refetch();
     }
     finally { saving = false; }
   }

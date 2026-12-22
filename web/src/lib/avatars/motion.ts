@@ -1,15 +1,3 @@
-/**
- * Avatar motion: the one owner of avatar timing. Gaze, tilt, press, blink, the spiral's turn,
- * the entrance after a change and the editor's idle glances are all here, and nowhere else.
- *
- * Every duration comes from a Panels motion token, read once (TIMING below). The easing is an
- * exponential approach per frame. To move onto the shared timings, replace `step` (one
- * avatar's pose for one frame) and TIMING; the registration and frame loop stay as they are.
- *
- * One frame request serves every avatar. An avatar moves only while something drives it:
- * the pointer over its row, a press, a blink or a change. It stops at rest, offscreen, in a
- * hidden or unfocused window and under reduced motion, which also leaves every avatar still.
- */
 import { paintFelt, restingPose, type AvatarPose, type AvatarRole, type FeltLook } from "./felt";
 
 const { sin, pow, abs, exp, PI } = Math;
@@ -19,7 +7,6 @@ const clamp = (v: number, l = 0, h = 1) => Math.max(l, Math.min(h, v));
 const SPIRAL = 9, LIDDED_BELOW = 8;
 
 let timing: { fast: number; blink: number; enter: number; lookBack: number; drift: number; turn: number } | null = null;
-/** Durations in ms, from the motion tokens. */
 function TIMING() {
   if (timing) return timing;
   const style = getComputedStyle(document.documentElement);
@@ -28,7 +15,6 @@ function TIMING() {
   return timing;
 }
 
-/** One painted avatar and its motion. */
 export interface AvatarMotion extends AvatarPose {
   readonly el: HTMLCanvasElement;
   px: number;
@@ -68,7 +54,6 @@ function point(o: AvatarMotion | null | undefined, x = 0, y = 0) {
 function wind(o: AvatarMotion | null | undefined) {
   if (o?.look.eyes === SPIRAL && o.visible && !o.turn && !reduced()) { o.turn = performance.now(); schedule(o); }
 }
-/** A press or a change: a short dip, a blink, or a spiral turn. A change also settles the new look in. */
 export function react(o: AvatarMotion | null | undefined, change = false) {
   if (!o || !o.visible || reduced()) return;
   const now = performance.now();
@@ -78,7 +63,6 @@ export function react(o: AvatarMotion | null | undefined, change = false) {
   o.press = now; schedule(o);
 }
 
-/** One avatar's pose for one frame. Returns true when it has come to rest. */
 function step(o: AvatarMotion, now: number, dt: number): boolean {
   const { fast, blink, enter, turn } = TIMING();
   const lazy = 1 - exp(-dt / (fast * .86)), snappy = 1 - exp(-dt / (fast * .42));
@@ -94,7 +78,6 @@ function step(o: AvatarMotion, now: number, dt: number): boolean {
     if (u === 1 || o.look.eyes !== SPIRAL) { o.turn = 0; o.spin = 0; }
   }
   if (o.change && now - o.change >= enter) o.change = 0;
-  // The new look settles from a slight turn. The outline stays intact.
   o.progress = o.change ? 1 - pow(1 - clamp((now - o.change) / enter), 3) : 1;
   if (!o.turn && !o.change && !press && !o.lids && abs(o.x - o.tx) + abs(o.y - o.ty) + (o.down ? 1 - o.hit : o.hit) < .002) {
     o.x = o.gx = o.tx; o.y = o.gy = o.ty; o.hit = o.down ? 1 : 0;
@@ -123,7 +106,6 @@ function rest() {
   clearTimeout(wait); clearTimeout(lookBack); wait = lookBack = undefined;
   if (attentive) { point(attentive); attentive = null; }
 }
-/** In the editor, the large avatar glances away now and then, and looks back. */
 function glance() {
   clearTimeout(wait); clearTimeout(lookBack); wait = lookBack = undefined;
   if (!editor || reduced()) return;
@@ -131,7 +113,6 @@ function glance() {
   wait = setTimeout(() => {
     const o = editor?.hero;
     if (!o || reduced()) return;
-    // Offscreen or held: try again later rather than stop glancing.
     if (!o.visible || drag) { wait = setTimeout(glance, drift * 2); return; }
     if (!o.turn && !moving.has(o)) {
       if (o.look.eyes === SPIRAL) wind(o);
@@ -145,7 +126,6 @@ function glance() {
     wait = setTimeout(glance, drift * 2);
   }, drift * (2.5 + Math.random()));
 }
-// A scroll can put a different card under a stationary pointer.
 let railPointer: { x: number; y: number } | null = null;
 function leaveRailOnTouch(event: PointerEvent) {
   if (event.pointerType === "touch" && railPointer) { railPointer = null; rest(); }
@@ -156,7 +136,6 @@ function followRail() {
   follow(document.elementFromPoint(x, y), x, y);
 }
 
-/** The avatar under the pointer follows it: the one in the hovered row, or the editor's. */
 function onPointer(e: PointerEvent) {
   if (e.pointerType === "touch" && !drag) { leaveRailOnTouch(e); return; }
   if (reduced()) return;
@@ -206,7 +185,6 @@ function install() {
   window.addEventListener("focus", glance);
 }
 
-/** Starts motion for a painted canvas. Call `release` when the canvas leaves the page. */
 export function registerAvatar(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook): AvatarMotion {
   install();
   const o: AvatarMotion = { el, px, role, look, ...restingPose(), tx: 0, ty: 0, last: 0, visible: true, down: false, press: 0, lids: 0, change: 0, turn: 0, pointer: -1, bounds: null };
@@ -218,7 +196,6 @@ export function releaseAvatar(o: AvatarMotion) {
   if (drag === o) drag = null;
   if (attentive === o) attentive = null;
 }
-/** A new look. While editing, the large avatar settles the change in; a restored look is still. */
 export function changeLook(o: AvatarMotion, look: FeltLook, mode: "draft" | "restore" | "quiet") {
   const old = o.look;
   if (old.character === look.character && old.eyes === look.eyes && old.colour === look.colour && old.markStep === look.markStep) { paint(o); return; }
@@ -228,10 +205,8 @@ export function changeLook(o: AvatarMotion, look: FeltLook, mode: "draft" | "res
   if (mode === "restore") still(o);
   paint(o);
 }
-/** Repaints after the artwork arrived. */
 export function repaint(o: AvatarMotion) { paint(o); }
 
-/** The editor's large avatar: gaze follows the pointer over the editor, and it can be dragged. */
 export function openEditorMotion(pop: HTMLElement, hero: AvatarMotion) {
   rest();
   editor = { pop, hero };
@@ -256,7 +231,6 @@ export function liftAvatar(o: AvatarMotion, e: PointerEvent) {
 }
 export function motionReduced(): boolean { return reduced(); }
 
-/** A decorative hero can watch a whole panel without taking pointer events itself. */
 export function followPointer(hero: AvatarMotion, panel: HTMLElement) {
   function reset() { point(hero); }
   function move(event: PointerEvent) {

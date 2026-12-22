@@ -3,7 +3,7 @@
   import EmbeddedMediaPreview from "./EmbeddedMediaPreview.svelte";
   import { openMediaViewer } from "../lib/mediaViewer.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
-  import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
+  import FileWait from "./FileWait.svelte";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import type { FilePreviewTarget } from "../lib/filePreview";
   import {
@@ -36,12 +36,8 @@
     visited?: string[];
     knownSizeLabel?: string;
     download?: { href: string; fileName: string };
-    /** The words the author wrote for this link, which read as part of the sentence. */
     linkText?: string;
-    /** An embedded picture's or video's recorded size. Without one, a conversation fits it
-     *  into a fixed frame. Either way its box is drawn before it loads. */
     mediaSize?: MediaSize | null;
-    /** This browser's own copy of a picture or video it sent, drawn under the stored one. */
     backdrop?: string;
     chatMedia?: boolean;
   } = $props();
@@ -66,20 +62,15 @@
     : original);
 
   $effect(() => {
-    // Only standalone Markdown lacks a conversation row with the file types.
     if (!linked || target.kind !== "conversation-file" || target.mediaKind !== undefined || !visible) return;
     const href = original.href;
     const controller = new AbortController();
     void readLinkedMedia(href, controller.signal).then(hint => {
       if (hint && !controller.signal.aborted) media = { href, ...hint };
-    }).catch(() => { /* Keep the original link if the server cannot identify the file. */ });
+    }).catch(() => {});
     return () => controller.abort();
   });
   let expansion = $derived(markdownExpansionFor(resolved, depth, visited));
-  // Embedded, an HTML or Markdown artifact is a link in its sentence. The full preview
-  // is one press away, so nothing is fetched or framed here.
-  // Drawn in a line of text. The template puts nothing between its tags, so the link adds no
-  // space of its own: "open the design." keeps its full stop against the link.
   let artifactLink = $derived(mode === "embedded" && (resolved.kind === "html" || resolved.kind === "markdown"));
   let shouldFetchText = $derived(
     (resolved.kind === "markdown" && expansion.expandable && !artifactLink)
@@ -89,12 +80,13 @@
     (resolved.kind === "image" || resolved.kind === "video" || resolved.kind === "audio") &&
       !error
   );
-  let showsDocument = $derived((shouldFetchText || resolved.kind === "pdf" || (resolved.kind === "html" && !artifactLink)) && !error);
-  let inline = $derived(!showsMedia && !showsDocument);
+  let showsDocument = $derived((shouldFetchText || resolved.kind === "pdf") && !error);
+  /** A picture, video or sound that did not load. The box keeps its size and says so. The
+   *  small player of a sound in a text says it in its own line (EmbeddedMediaPreview). */
+  let failedMedia = $derived(Boolean(error) && (resolved.kind === "image" || resolved.kind === "video" || resolved.kind === "audio"));
+  let inline = $derived(!showsMedia && !showsDocument && !failedMedia);
 
   let isCard = $derived(mode === "embedded" && showsDocument);
-  /** An embedded picture or video: its box is drawn at once, and the media inside it once
-   *  it comes into view. */
   let embeddedMedia = $derived(mode === "embedded" && showsMedia && (resolved.kind === "image" || resolved.kind === "video"));
   let frame = $derived(mediaFrame(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)));
   function clipping(element: HTMLElement) {
@@ -108,7 +100,6 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  /** The video's length, for the address it was read from. */
   let measuredDuration = $state<{ href: string; seconds: number } | null>(null);
   let duration = $derived(measuredDuration?.href === resolved.href ? measuredDuration.seconds : 0);
   function clock(seconds: number) {
@@ -122,6 +113,13 @@
   function onMediaError() {
     error = MEDIA_FETCH_FAILED;
   }
+  let shownPlayer = $state("");
+  const waitsForPlayer = $derived(visible && !error && shownPlayer !== resolved.href);
+  /** The full view's own picture or player can be drawn. A browser that reads no media before
+   *  the press says `suspend`, and its player can be used then. */
+  function playerShown() { shownPlayer = resolved.href; }
+  let attempt = $state(0);
+  function again() { error = ""; shownPlayer = ""; attempt += 1; }
 
   $effect(() => {
     const current = resolved;
@@ -131,7 +129,6 @@
     const controller = new AbortController();
     readManagedFile(current.href, controller.signal)
       .then((body) => {
-        // Shared reads abort when the last visible reader leaves.
         if (controller.signal.aborted) return;
         text = (current.kind === "text" || current.kind === "markdown")
               && current.target.kind === "conversation-file"
@@ -147,13 +144,14 @@
 </script>
 
 {#snippet openLink(href: string | undefined)}
-  <!-- Opened here rather than in a new tab. One thing at a time is easier to follow and
-       easier to leave — back is always the way out — and it is the same on a phone, where
-       a second tab is a place you have to go and find. -->
   <a class="file-preview-link" {href} rel="noopener noreferrer">Open {resolved.label}</a>
 {/snippet}
 
-<!-- Media retains its name above the transport. -->
+<!-- It fills the viewer (FileDocument), because the file has no size yet. -->
+{#snippet fullWait()}
+  <FileWait name={resolved.label} load={`${resolved.href}\n${attempt}`} waiting={waitsForPlayer} onAgain={again} />
+{/snippet}
+
 {#snippet nameLink(href: string | undefined)}
   <a class="file-preview-link file-preview-name-link" {href} rel="noopener noreferrer">
     Open {resolved.label}
@@ -198,15 +196,15 @@
         {#if download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
       </div>
     </article>
-  {:else if resolved.kind === "html" && !error}
-    <!-- Drawn before the preview comes into view, so the box it will occupy is already
-         there at first paint. Nothing is fetched until `visible`. -->
-    <article class="file-preview-document">
-      <div class="file-preview-document-header">
-        {@render openLink(resolved.previewHref ?? resolved.href)}
-      </div>
-      <ManagedHtmlDocument href={resolved.href} label={resolved.label} active={visible} />
-    </article>
+  {:else if failedMedia}
+    <div class:file-preview-media={mode === "embedded"} class="failed-media"
+      data-media-frame={frame.kind} style={frame.style} data-file-media-failed>
+      <FileWait name={resolved.label} load={resolved.href} waiting={false} failed cover={false} onAgain={again}
+        reason="It was moved or deleted, this browser cannot open it, or the connection was lost.">
+        {#if download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>
+        {:else if linked}<a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{/if}
+      </FileWait>
+    </div>
   {:else if embeddedMedia && resolved.kind === "image"}
     <button type="button" class="file-preview-media" data-media-open="image"
       data-media-frame={frame.kind} style={frame.style}
@@ -214,7 +212,7 @@
       {#if backdrop}<img class="file-preview-backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
       {#if visible}
         <ChatMediaImage href={resolved.href} kind="image" alt={resolved.label}
-          preview={chatMedia} {inView} onerror={onMediaError} />
+          preview={chatMedia} {inView} hasBackdrop={Boolean(backdrop)} onerror={onMediaError} />
       {/if}
     </button>
   {:else if embeddedMedia && resolved.kind === "video"}
@@ -224,7 +222,7 @@
       {#if backdrop}<video class="file-preview-backdrop" src={`${backdrop}#t=0.1`} preload="metadata" muted playsinline tabindex="-1" aria-hidden="true"></video>{/if}
       {#if visible}
         <ChatMediaImage href={resolved.href} kind="video" alt={resolved.label}
-          preview={chatMedia} {inView} onerror={onMediaError}
+          preview={chatMedia} {inView} hasBackdrop={Boolean(backdrop)} onerror={onMediaError}
           onDuration={seconds => { measuredDuration = { href: resolved.href, seconds }; }} />
       {/if}
       <span class="file-preview-media-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z" /></svg></span>
@@ -233,32 +231,40 @@
   {:else if !visible && !inline}
     <span aria-hidden="true"></span>
   {:else if showsMedia && resolved.kind === "image"}
-    <img
+    {#key attempt}<img
       class="file-preview-image"
       src={resolved.href}
       alt={resolved.label}
       decoding="async"
+      onload={playerShown}
       onerror={onMediaError}
     />
+    {/key}{@render fullWait()}
   {:else if showsMedia && resolved.kind === "audio" && mode === "embedded"}
-    {#key resolved.href}<EmbeddedMediaPreview href={resolved.href} label={resolved.label} kind="audio" onerror={onMediaError} />{/key}
+    {#key resolved.href}<EmbeddedMediaPreview href={resolved.href} label={resolved.label} kind="audio" />{/key}
   {:else if showsMedia && resolved.kind === "video"}
-    <!-- svelte-ignore a11y_media_has_caption -->
+    {#key attempt}<!-- svelte-ignore a11y_media_has_caption -->
     <video
       class="file-preview-video"
       src={resolved.href}
       controls
-      preload="none"
+      preload="metadata"
+      onloadedmetadata={playerShown}
+      onsuspend={playerShown}
       onerror={onMediaError}
     ></video>
+    {/key}{@render fullWait()}
   {:else if showsMedia && resolved.kind === "audio"}
-    <audio
+    {#key attempt}<audio
       class="file-preview-audio"
       src={resolved.href}
       controls
-      preload="none"
+      preload="metadata"
+      onloadedmetadata={playerShown}
+      onsuspend={playerShown}
       onerror={onMediaError}
     ></audio>
+    {/key}{@render fullWait()}
   {:else if error && !linked}
     <FileUnavailable name={resolved.label} />
     {#if mode === "embedded" && download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
@@ -300,6 +306,7 @@
 </div>
 
 <style>
+  .failed-media.file-preview-media { cursor:default; }
   .file-preview-frame--pdf { min-height: min(32rem, 60vh); }
   :global(.file-preview--full) .conversation-text-preview {
     max-height: min(24rem, 50vh);

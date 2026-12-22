@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { requestSignIn } from "../../lib/conversation/signInRequest";
   import type { ConversationLens } from '../../lib/conversation/lens';
   import MessagePieces from './MessagePieces.svelte';
   import MessageActions from './MessageActions.svelte';
@@ -15,7 +16,7 @@
   import { homeHasTheSend, isSending, savedSessionIsMissing, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
   import { refusalOffersResend } from '../../lib/conversation/transcript';
-  import { recordedContentCanBeResent, RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
+  import { RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
   import { getContext } from 'svelte';
   import { localMediaOf, sentAttachmentsOf, type LocalMediaPiece } from '../../lib/conversation/localSentMedia';
   let { lens, presentationRowKey = null, row = null, local = null, conversationId, ownSenderLabel = null, onStopDrawingMessage, onSendAgain }: {
@@ -76,7 +77,7 @@
   let resendFailed = $state(false);
   let edited = $state(false);
   let editFailed = $state(false);
-  const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason, row.savedSessionMissing) && recordedContentCanBeResent(row.content));
+  const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason, row.savedSessionMissing));
   const localFailed = $derived(!row && local?.fate.kind === 'refused');
   const incomplete = $derived(local?.content.some(piece => piece.transfer && piece.transfer.phase !== "ready"));
   const offersEdit = $derived(!edited && !resent && resendRecorded?.available() && (
@@ -122,10 +123,10 @@
     finally { busy = false; }
   }
   async function resendRefused(): Promise<void> {
-    if (!offersResend || !row || busy || resent) return;
+    if (!offersResend || row?.kind !== 'prompt_refused' || busy || resent) return;
     busy = true;
     resendFailed = false;
-    try { resent = await resendRecorded!.resend(conversationId, row.content, row.sequence); resendFailed = !resent; }
+    try { resent = await resendRecorded!.resend(conversationId, row.content, row.requestedMode ?? 'steer', row.sequence); resendFailed = !resent; }
     catch { resendFailed = true; }
     finally { busy = false; }
   }
@@ -168,6 +169,8 @@
     const list: MessageMenuAction[] = [];
     if (uploadFailed) list.push({ label: "Edit", disabled: busy, onSelect: () => recoverUpload('edit'), attributes: { 'data-conversation-upload-edit': '' } });
     else if (!upload && offersEdit) list.push({ label: "Edit", disabled: busy, onSelect: edit, attributes: { 'data-conversation-edit-unsent': '' } });
+    // Signed out: Sign in leads the line, so sending again waits here.
+    if (undelivered.action === 'sign-in' && primary) list.push({ label: "Try again", disabled: busy, onSelect: () => void primary?.run(), attributes: primary.attributes });
     if (undelivered.action === 'choose-model') list.push({ label: "Choose another model", onSelect: () => openComposerModelPicker(root), attributes: { 'data-conversation-status-choose-model': '' } });
     list.push({ label: "Copy error", onSelect: copyError, attributes: { 'data-conversation-status-copy-error': '' } });
     if (uploadFailed && actions?.removeUpload) list.push({ label: "Remove", danger: true, disabled: busy, onSelect: () => recoverUpload('remove'), attributes: { 'data-conversation-upload-remove': '' } });
@@ -190,7 +193,9 @@
 {#snippet undeliveredLine()}
   {#if undelivered}
     <UndeliveredLine reason={statusReason(undelivered)} detail={undelivered.detail} {menuActions} {busy}
-      primary={primary ? { label: "Try again", busyLabel: "Sending…", title: primary.title, attributes: primary.attributes, run: () => void primary?.run() } : null} />
+      primary={undelivered.action === 'sign-in'
+        ? { label: "Sign in", busyLabel: "Sign in", title: "Sign in on this machine, then send again", attributes: { 'data-conversation-status-sign-in': '' }, run: () => requestSignIn(root) }
+        : primary ? { label: "Try again", busyLabel: "Sending…", title: primary.title, attributes: primary.attributes, run: () => void primary?.run() } : null} />
     {#if editFailed}<p class="c2-undelivered-note" role="status">An attachment could not be restored.</p>{/if}
   {/if}
 {/snippet}

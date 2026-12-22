@@ -7,11 +7,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import * as B from '../../../conversation/backends/contracts.ts';
-import type {
-  BackendChildFactory,
-  BackendEventValue,
-} from '../../../conversation/backends/contracts.ts';
-import { LocalChildCustody } from '../../../conversation/child_custody.ts';
+import type { BackendEventValue } from '../../../conversation/backends/contracts.ts';
 import {
   ConversationAccess,
   ConversationStartRequest,
@@ -20,6 +16,7 @@ import {
 import { text_message_content } from '../../../conversation/message_content.ts';
 import { ConversationStore } from '../../../conversation/record/data/store.ts';
 import { ConversationMessageFiles } from '../../../conversation/record/message_files.ts';
+import { ScriptedMachine } from '../../../conversation/testing/scripted_machine.ts';
 import { SqliteProcessConversationSystem } from '../../../conversation/system.ts';
 import { monotonic_seconds } from '../../../lifecycle/configuration.ts';
 import { fixture } from '../../../tests/ticket_fixture.ts';
@@ -70,17 +67,12 @@ test(
     database.write((tx) =>
       tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['replay-runtime']),
     );
-    const store = new ConversationStore(database, {
-      local_child_custody: new LocalChildCustody({
-        runtime: owned.worker_supervision,
-        child_processes: owned.child_processes,
-        one_shot_children: owned.one_shot_children,
-      }),
-    });
+    const store = new ConversationStore(database);
     const reported: BackendEventValue[] = [];
     const codex = driver_factory('codex', prepared.executable, prepared.folders, owned);
     // The core's own sink, with each report also kept here.
-    const factory: BackendChildFactory = (values) =>
+    const machine = new ScriptedMachine();
+    const factory = machine.factory((values) =>
       codex({
         ...values,
         event_sink: Object.assign(Object.create(values.event_sink) as B.BackendEventSink, {
@@ -89,7 +81,8 @@ test(
             return values.event_sink.report(turn, event);
           },
         }),
-      });
+      }),
+    );
     const live_frames: string[] = [];
     const core = new SqliteProcessConversationSystem({
       store,
@@ -101,6 +94,7 @@ test(
       ),
       publish_frame: (_conversation_id, frame) => live_frames.push(frame.constructor.name),
     });
+    machine.attach(core);
     try {
       await core.start_conversation(
         new ConversationStartRequest({

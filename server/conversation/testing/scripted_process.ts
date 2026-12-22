@@ -1,4 +1,3 @@
-/** One deterministic scripted agent. Neither adapter owns its behavior. */
 import { createInterface } from 'node:readline';
 import type {
   ScriptedBehavior,

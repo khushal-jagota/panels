@@ -1,18 +1,16 @@
-/** Framework-boundary checks for the mechanical T3 Svelte translation. */
 import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import { UsageDay, USAGE_CONTRACT_VERSION, type UsageSummary, type UsageSummaryInput } from "../src/lib/usage/contracts";
 import RecordedUsage from "../src/components/usage/RecordedUsage.svelte";
 import UsageLedger from "../src/components/usage/UsageLedger.svelte";
-import * as wire from "../src/lib/conversation/recordedUsageWire";
-import { refreshUsage } from "../src/lib/usage/usage";
-import { readUsageSummary } from "../src/lib/conversation/recordedUsageWire";
+import { openRecordedUsage, recordedUsagePath, refreshRecordedUsage } from "../src/lib/conversation/recordedUsageWire";
 import { buildChartDays } from "../src/lib/usage/usageChartData";
 import { usageSourceColor, usageSourceLabel, usageSourceOrder } from "../src/lib/usage/usageProviders";
 import { DRIVERS } from "./support/drivers";
+import { ageText } from "../src/lib/age";
+import { deviceText } from "../src/lib/settings/statusText";
 import { observedLine, readUsageAccounts, resetsIn, refreshUsageAccounts, type UsageAccount } from "../src/lib/usage/usageAccounts";
 
-/** One account as the accounts read returns it. */
 function account(backend_key: string, extra: Partial<UsageAccount> = {}): UsageAccount {
   return { account_key: `${backend_key}:owner`, backend_key, account_label: "owner@example.com", plan: null,
     observed_at: "2026-11-26T11:48:00Z", windows: [], checking: false, failure: null, ...extra };
@@ -52,8 +50,8 @@ describe("T3 Svelte presentation", () => {
     expect(body).not.toContain("example-model");
     expect(body).toContain("Across 0 sessions");
   });
-  // Distinct risk: the ledger is the whole Limits page. One account per entry, its windows in one
-  // column, % left, the reset, the driver's accent, and the nearly-spent warning at 10% left.
+  // Risk: an entry shows the wrong account, window, % left or reset, or misses the nearly-spent
+  // warning at 10% left.
   it("draws each account's windows as % left with its reset, plan and driver accent", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
     const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
@@ -64,9 +62,9 @@ describe("T3 Svelte presentation", () => {
     expect(body.match(/class="window[^"]*is-spent/g)).toHaveLength(1);
     expect(body).not.toContain("VPS 1");
   });
-  // Distinct risk: each account's state comes from the server's run. A checked account empties its
-  // bars and keeps its old numbers; a failed one keeps its figures and says how old they are.
-  it("shows checking, a first reading, no figures, and a failed refresh with its figures' age", () => {
+  // A checked account empties its bars and keeps its old numbers; a failed one keeps its figures
+  // and says how old they are.
+  it("shows checking, a first reading, no figures, and a failed refresh with its figures' age, in days from 24 hours on", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
     const failure = { outcome: "failed" as const, reason: "the provider did not answer", detail: null, failed_at: "2026-11-26T11:59:00Z" };
     const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
@@ -87,6 +85,14 @@ describe("T3 Svelte presentation", () => {
     expect(resetsIn("2026-11-27T08:59:50Z", now)).toBe("21h");
     expect(resetsIn("2026-11-27T08:59:20Z", now)).toBe("20h 59m");
     expect(observedLine({ ...value, refresh: { running: false, accounts_checking: 0, accounts_in_run: 0 } }, now)).toBe("Observed 12 min ago");
+
+    // Risk: a screen keeps its own age rule, and "30 h ago" shows beside "1 d ago".
+    const hoursAgo = (hours: number) => now - hours * 3_600_000;
+    expect([0, 0.5, 23.99, 24, 30, 47.9, 48, 960].map((hours) => ageText(hoursAgo(hours), now)))
+      .toEqual(["just now", "30 min ago", "23 h ago", "1 d ago", "1 d ago", "1 d ago", "2 d ago", "40 d ago"]);
+    expect(observedLine({ observed_at: new Date(hoursAgo(30)).toISOString(), accounts: [], refresh: { running: false, accounts_checking: 0, accounts_in_run: 0 } }, now)).toBe("Observed 1 d ago");
+    const device = { kind: "browser" as const, name: null, added_at: 0, last_used_at: hoursAgo(30) / 1000, this_device: false };
+    expect(deviceText(device, new Date(now)).description).toBe("Last used 1 d ago · Browser");
   });
 });
 
@@ -122,23 +128,15 @@ describe("local usage HTTP boundary", () => {
   it("uses exact T3 window query fields, reads accounts, and posts the one refresh", async () => {
     const fetch = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetch);
-    await readUsageSummary(input);
+    await openRecordedUsage(input);
+    await refreshRecordedUsage(input);
     await readUsageAccounts();
     await refreshUsageAccounts();
-    const url = new URL(fetch.mock.calls[0][0], "http://test.local");
-    expect(url.pathname).toBe("/api/conversation/usage/summary");
-    expect(Object.fromEntries(url.searchParams)).toEqual(input);
-    expect(fetch.mock.calls.map(call => [call[0], call[1]?.method ?? "GET"]).slice(1)).toEqual([
-      ["/api/conversation/usage/accounts", "GET"], ["/api/conversation/usage/refresh", "POST"]]);
+    const calls = fetch.mock.calls.map(call => ({ url: new URL(call[0], "http://test.local"), method: call[1]?.method ?? "GET" }));
+    expect(calls.map(call => [call.method, call.url.pathname])).toEqual([
+      ["POST", "/api/conversation/usage/recorded/open"], ["POST", "/api/conversation/usage/recorded/refresh"],
+      ["GET", "/api/conversation/usage/accounts"], ["POST", "/api/conversation/usage/refresh"]]);
+    for (const url of [calls[0].url, calls[1].url, new URL(recordedUsagePath(input), "http://test.local")])
+      expect(Object.fromEntries(url.searchParams)).toEqual(input);
   });
-  it("still invalidates and rescans after a pricing refresh failure, in T3 order", async () => {
-    const calls: string[] = [];
-    vi.spyOn(wire, "refreshUsageRates").mockImplementation(async () => {
-      calls.push("rates");
-      throw new Error("pricing unavailable");
-    });
-    await refreshUsage(async () => { calls.push("summary"); });
-    expect(calls).toEqual(["rates", "summary"]);
-  });
-
 });

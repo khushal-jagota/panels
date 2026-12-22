@@ -97,6 +97,7 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
         deadline_at: new Date('2026-11-17T10:10:00Z'),
         detail: null,
         account_label: null,
+        paste: 'address',
       };
       return session;
     },

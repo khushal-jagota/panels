@@ -1,4 +1,3 @@
-/** The history picker needs indexed metadata, not a running conversation core. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { PlannerError } from '../../core/contracts.ts';
@@ -14,7 +13,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const query = scalarQueries(request.query);
     const values = { offset: 0, limit: PAGE_SIZE, after: -1 };
     const issues: ReturnType<QueryIntegerError['payload']>[] = [];
-    // FastAPI validates scalar queries before entering the kind-selection handler.
     for (const key of ['offset', 'limit', 'after'] as const) {
       try {
         values[key] = integerQuery(query[key], key) ?? values[key];

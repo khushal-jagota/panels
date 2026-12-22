@@ -12,9 +12,9 @@ import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
+import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
-/** Route-owned start/send/reset phases. No SQL capability survives an await. */
+/** No SQL capability survives an await. */
 import { observe_conversation_operation, ConversationStartAborted } from './abort.ts';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -51,8 +51,13 @@ import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
 import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
+import { replace_manager_model } from '../managers/data.ts';
 import { manager_reuse_pick } from '../managers/launch_settings.ts';
-import { selection_change_of, type RunChoice } from '../conversation/logic/run_choice.ts';
+import {
+  selection_change_of,
+  type RunChoice,
+  type SelectionChange,
+} from '../conversation/logic/run_choice.ts';
 import {
   resolve_worker_conversation_start,
   resolve_agent_conversation_start,
@@ -108,14 +113,12 @@ interface WorkspaceContext {
   db_path: string;
   workspace_root: string | null;
   execution_refusal?: TicketExecutionRefusal;
-  /** Refuses a conversation that is not a Ticket's. Absent: no restriction. */
   conversation_refusal?: (sql: ReadSql, conversation_id: string) => PlannerError | null;
 }
 const contexts = new WeakMap<Database, WorkspaceContext>();
 export function configure_conversation_start(database: Database, context: WorkspaceContext): void {
   contexts.set(database, context);
 }
-/** An absent composition adds no restriction to the canonical domain guards. */
 export function configured_ticket_execution_refusal(
   database: Database,
   sql: ReadSql,
@@ -124,7 +127,6 @@ export function configured_ticket_execution_refusal(
   const policy = contexts.get(database)?.execution_refusal;
   return policy === undefined ? null : policy(sql, ticket);
 }
-/** The configured refusal of any conversation: a Ticket's by its policy, any other by its own. */
 export function configured_conversation_execution_refusal(
   database: Database,
   sql: ReadSql,
@@ -138,7 +140,6 @@ export function configured_conversation_execution_refusal(
     null
   );
 }
-/** A Ticket remembers the choice its conversation took, whether delivered now or held first. */
 export function remember_ticket_choice(
   database: Database,
   conversation_id: string,
@@ -162,6 +163,33 @@ export function remember_ticket_choice(
       now: Math.trunc(now),
     }),
   );
+}
+/**
+ * The tool cannot use an agent's model any more. Its saved choice takes the replacement, so its
+ * next conversation does not start on the old one. A Manager or The Boss keeps a saved choice that
+ * differs from the old model. A Ticket's choice always follows its conversation.
+ */
+export function replace_saved_model(
+  database: Database,
+  conversation_id: string,
+  previous_model: string,
+  selection: SelectionChange,
+  now: number,
+): void {
+  remember_ticket_choice(database, conversation_id, selection, now);
+  database.write((tx) => {
+    const agent = tx.get<{ agent_key: string }>(
+      'SELECT agent_key FROM agents WHERE conversation_id=?',
+      [conversation_id],
+    );
+    if (agent?.agent_key === CHIEF_SETTINGS_KEY)
+      tx.run(
+        'UPDATE chief_settings SET employee_launch_model=?,employee_launch_reasoning_effort=? ' +
+          'WHERE employee_id=? AND employee_launch_model=?',
+        [selection.model, selection.reasoning_effort, CHIEF_SETTINGS_KEY, previous_model],
+      );
+    else if (agent) replace_manager_model(tx, agent.agent_key, previous_model, selection, now);
+  });
 }
 function context(database: Database, overrides: Partial<WorkspaceContext> = {}): WorkspaceContext {
   const registered = contexts.get(database);
@@ -260,10 +288,9 @@ export function agent_resolve_from_sql(
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
-  require_usable_model(sql, values.backend_key, values.model, values.machine_id, pick === null);
+  require_usable_model(sql, values.backend_key, values.model, values.machine_id);
   return values;
 }
-/** The Chief's saved choice. */
 export function chief_run_choice(sql: ReadSql): RunChoice {
   const launch = read_chief_settings(sql).launch_defaults;
   return {
@@ -297,7 +324,6 @@ export function manager_resolve(
     machine_id: database.read((sql) => agent_machine_id(sql, { kind: 'manager', id: item.id })),
   });
 }
-/** A Manager's saved choice. */
 export function manager_run_choice(item: Manager): RunChoice {
   const launch = item.manager_launch_configuration;
   return {
@@ -314,24 +340,15 @@ export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
 }
-async function start_request(
+function start_request(
   database: Database,
   id: string,
   values: ConversationStartValues,
-  explicit: boolean,
-): Promise<ConversationStartRequest> {
+): ConversationStartRequest {
   const model =
-    explicit && values.model
-      ? values.model
-      : await discover_model(database, values.machine_id, values.backend_key, values.model);
-  if (!model)
-    throw new PlannerError(
-      'validation',
-      'The tool reports no default model. Choose a model before launch.',
-    );
-  database.read((sql) =>
-    require_usable_model(sql, values.backend_key, model, values.machine_id, !explicit),
-  );
+    values.model ||
+    database.read((sql) => stored_default_model(sql, values.machine_id, values.backend_key));
+  database.read((sql) => require_usable_model(sql, values.backend_key, model, values.machine_id));
   return new ConversationStartRequest({ conversation_id: id, ...values, model });
 }
 export async function start_ticket_conversation(
@@ -341,24 +358,18 @@ export async function start_ticket_conversation(
   values: ConversationStartValues,
   options: {
     conversation_id: string;
-    explicit_pick?: boolean;
     signal?: AbortSignal;
     now: number;
   },
 ): Promise<LinkedConversation> {
-  const request = await start_request(
-    database,
-    options.conversation_id,
-    values,
-    options.explicit_pick === true,
-  );
+  const request = start_request(database, options.conversation_id, values);
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   let linked: Ticket;
   try {
     linked = database.write((tx) => {
       ensure_started_conversation_record(tx, resolve_conversation_start_request(request), {
         created_at: options.now,
-        machine_id: request.machine_id,
+        machine_id: values.machine_id,
       });
       const actual = tx.get<{ model: string | null; reasoning_effort: string | null }>(
         'SELECT model,reasoning_effort FROM conversations WHERE conversation_id=?',
@@ -396,7 +407,6 @@ interface MessageOptions {
   signal?: AbortSignal;
   conversation_id: string | null;
   created_conversation_id?: string | null;
-  /** The owner's whole pick, from `whole_pick`, or null to run with the saved choice. */
   pick?: RunChoice | null;
   sender_label: string;
   mode?: PromptDeliveryMode;
@@ -410,7 +420,6 @@ interface MessageOptions {
   step_decisions?: readonly StepDecision[];
 }
 export interface TicketMessageOptions extends MessageOptions {
-  /** Record a refusal as a conversation event; the sender is no longer waiting for it. */
   record_refusal?: boolean;
   worker_type_registry?: WorkerTypeRegistry;
   retain_definite_start_refusal?: boolean;
@@ -486,7 +495,6 @@ export async function send_to_ticket_conversation(
     });
     const linked = await start_ticket_conversation(system, database, ticket, values, {
       conversation_id: making,
-      explicit_pick: options.pick != null,
       now: options.now,
       signal: options.signal,
     });
@@ -574,7 +582,6 @@ export function read_agent_conversation(database: Database, agent_key: string): 
       null,
   );
 }
-/** Read the current links for the caller's roster. Missing links are omitted. */
 export function read_agent_conversations(
   database: Database,
   agent_keys: Iterable<string>,
@@ -596,47 +603,6 @@ export function read_agent_conversations(
   );
 }
 
-/** Find durable transcripts by their original Manager identity, in creation order. */
-export function read_manager_conversation_history(
-  database: Database,
-  manager_id: string,
-): { conversation_id: string; created_at: number }[] {
-  return database.read((sql) => {
-    const rows = sql.all<{
-      conversation_id: string;
-      identity_environment_variables: string;
-      created_at: number;
-    }>(`SELECT conversation_id, identity_environment_variables, created_at
-        FROM conversations
-        ORDER BY created_at, conversation_id`);
-    const history: { conversation_id: string; created_at: number }[] = [];
-    for (const row of rows) {
-      let identity: unknown;
-      try {
-        identity = JSON.parse(row.identity_environment_variables);
-      } catch {
-        continue;
-      }
-      if (!Array.isArray(identity)) continue;
-      const values = new Map(
-        identity
-          .filter((pair): pair is [unknown, unknown] => Array.isArray(pair) && pair.length === 2)
-          .map(
-            ([key, value]) =>
-              [
-                typeof key === 'string' ? key : JSON.stringify(key),
-                typeof value === 'string' ? value : JSON.stringify(value),
-              ] as const,
-          ),
-      );
-      if (values.get('PLAN_ACTOR') !== 'manager' || values.get('PLAN_MANAGER_ID') !== manager_id)
-        continue;
-      history.push({ conversation_id: row.conversation_id, created_at: row.created_at });
-    }
-    return history;
-  });
-}
-
 export async function start_agent_conversation(
   system: ConversationSystem,
   database: Database,
@@ -644,17 +610,11 @@ export async function start_agent_conversation(
   values: ConversationStartValues,
   options: {
     conversation_id: string;
-    explicit_pick?: boolean;
     signal?: AbortSignal;
     required_manager_id?: string | null;
   },
 ): Promise<LinkedConversation> {
-  const request = await start_request(
-    database,
-    options.conversation_id,
-    values,
-    options.explicit_pick === true,
-  );
+  const request = start_request(database, options.conversation_id, values);
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const now_in = database.write((tx) => {
     if (options.required_manager_id == null)
@@ -761,7 +721,6 @@ export async function send_to_agent_conversation(
     const making = options.created_conversation_id ?? new_conversation_id();
     const linked = await start_agent_conversation(system, database, agent_key, values, {
       conversation_id: making,
-      explicit_pick: pick !== null,
       required_manager_id: options.required_manager_id,
       signal: options.signal,
     });

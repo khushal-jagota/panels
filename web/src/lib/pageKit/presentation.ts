@@ -1,5 +1,5 @@
 import type {Block,HeadlineStatus} from './contracts';
-/** The server calendar owns date status. Undated values never acquire a tone. */
+import {calendarDayText} from '../calendarDay';
 export function deadlineTone(deadline:string|null|undefined,completed:boolean,today:string|undefined):HeadlineStatus {
  if(!deadline||!today)return 'neutral';
  if(completed)return 'good';
@@ -8,11 +8,8 @@ export function deadlineTone(deadline:string|null|undefined,completed:boolean,to
 export function deadlineColor(tone:HeadlineStatus):string {
  return tone==='bad'?'var(--accent-error)':tone==='attention'?'var(--accent-attention)':tone==='good'?'var(--accent-done)':'inherit';
 }
-/** The approved pages write a deadline as "Dec 31". Midday avoids a timezone day shift. */
 export function pageDateText(deadline:string|null|undefined):string|null {
- if(!deadline)return null;
- const date=new Date(deadline+'T12:00:00');
- return Number.isNaN(date.getTime())?deadline:date.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+ return deadline?calendarDayText(deadline):null;
 }
 export function updatePageBlock(blocks:Block[],id:string,update:(block:Block)=>Block):Block[]{
  return blocks.map(block=>{
@@ -23,14 +20,12 @@ export function updatePageBlock(blocks:Block[],id:string,update:(block:Block)=>B
   return block;
  });
 }
-/** The server owns its calendar. Recheck at its next local midnight and after suspension. */
 export function refreshAtBoundary(timestamp:number,refresh:()=>void):()=>void {
  const timer=window.setTimeout(refresh,Math.max(0,timestamp*1000-Date.now())+50);
  const visible=()=>{if(document.visibilityState==='visible')refresh();};
  document.addEventListener('visibilitychange',visible);
  return()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',visible);};
 }
-/** The block with this id anywhere on a page, including inside sections, grids and tabs. */
 export function findPageBlock(blocks:Block[],id:string):Block|null{
  for(const block of blocks){
   if(block.id===id)return block;

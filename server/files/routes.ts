@@ -28,9 +28,17 @@ import {
   filesRoot,
 } from './logic/paths.ts';
 import { ownerRoot, writeText, deleteFile } from './managed_files.ts';
-import { count_documents, list_folder, listed_targets } from './catalog/folder.ts';
+import { list_folder, listed_targets } from './catalog/folder.ts';
 import { linked, link_targets } from './catalog/read.ts';
+import { count_documents } from './walks.ts';
 import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
+import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
+import {
+  FILE_PART_BYTES,
+  FILE_PART_QUERY,
+  type FilePart,
+  type MissingTicketFile,
+} from './contracts.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
 /** Sends one resolved managed file with its validators and range support. */
 async function serve(request: FastifyRequest, reply: FastifyReply, file: string): Promise<void> {
@@ -97,6 +105,30 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
     rangeErrorHeaders: ['cache-control', 'content-disposition'],
   });
 }
+/**
+ * One part of a file as JSON, for `panels file get`. Machine code relays an agent's reads as JSON
+ * with a size limit, so a picture or a large file cannot pass in one text answer.
+ */
+async function file_part(file: string, start: string): Promise<FilePart> {
+  if (!/^\d{1,15}$/.test(start)) throw new PlannerError('validation', 'invalid file part', {});
+  const handle = await open(file, 'r');
+  try {
+    const revision = async () => {
+      const { ino, size, mtimeNs, ctimeNs } = await handle.stat({ bigint: true });
+      return { size: Number(size), version: `${ino}-${size}-${mtimeNs}-${ctimeNs}` };
+    };
+    const before = await revision();
+    const bytes = Buffer.alloc(FILE_PART_BYTES);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, Number(start));
+    if ((await revision()).version !== before.version)
+      throw new PlannerError('retry_later', 'the file changed during the read', {});
+    return { base64: bytes.toString('base64', 0, bytesRead), ...before };
+  } finally {
+    await handle.close();
+  }
+}
+const requested_part = (request: FastifyRequest) =>
+  (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
@@ -112,13 +144,35 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
           const owner = params[parameter]!;
           const key = `${kind}/${owner}/${params['*']!}`;
+          const part = requested_part(request);
           let file: string;
           try {
-            file = resolveFile(services.config.db_path, kind, owner, params['*']!);
+            // Admission lets a Worker read only the artifacts of its own Manager.
+            const worker =
+              kind === 'manager' && services.identity(request).principal.kind === 'ticket';
+            file = resolveFile(
+              services.config.db_path,
+              kind,
+              owner,
+              params['*']!,
+              worker ? ARTIFACTS_DIRECTORY : '',
+            );
           } catch {
             if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
+            if (kind === 'ticket' && part !== undefined) {
+              const ticket = services.database.read((sql) =>
+                sql.get<NonNullable<MissingTicketFile['ticket']>>(
+                  'SELECT title,done_at FROM tickets WHERE id=?',
+                  [owner],
+                ),
+              );
+              throw new PlannerError('not_found', 'ticket file not found', {
+                ticket: ticket ?? null,
+              });
+            }
             throw missing();
           }
+          if (!preview && part !== undefined) return file_part(file, part);
           if (!preview) return serve(request, reply, file);
           if (!services.chatPreviews) return preview_missing(reply);
           return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
@@ -166,6 +220,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
           throw missing();
         }
+        const part = requested_part(request);
+        if (!preview && part !== undefined) return file_part(file, part);
         if (!preview) return serve(request, reply, file);
         if (!services.chatPreviews) return preview_missing(reply);
         return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);

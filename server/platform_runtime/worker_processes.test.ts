@@ -1,4 +1,3 @@
-/** Synthetic kernel evidence proves identity admission without host signals or live cgroups. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, openSync, fstatSync, writeFileSync, rmSync } from 'node:fs';
 import { mkdir, readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
@@ -60,7 +59,6 @@ test('Linux proc identities retain exact birth ticks and unreadable entries neve
   writeFileSync(join(path, '42/stat'), proc_stat());
   const native = new LinuxWorkerProcesses({ proc_root: path, clock: () => 0 });
   expect((await native.snapshot(1)).get(42)).toEqual(process_info);
-  // A launch reads just the requested PID. Discovery must still reject an incomplete table.
   mkdirSync(join(path, '43'));
   writeFileSync(join(path, '43/stat'), 'unreadable');
   expect(await native.read_process(42, 1)).toEqual(process_info);
@@ -78,8 +76,6 @@ test('Linux proc identities retain exact birth ticks and unreadable entries neve
 test.skipIf(process.platform !== 'linux')(
   'Linux launch preparation lowers only a Worker priority and always isolates the session',
   async () => {
-    // The child inherits this process's real nice value, which only rises. The OOM score is
-    // a synthetic file below zero, so it shows the clamp even where the host's score is zero.
     const script = `import { LinuxWorkerProcesses } from ${JSON.stringify(
       pathToFileURL(join(import.meta.dirname, 'linux/worker_processes.ts')).href,
     )};
@@ -127,7 +123,7 @@ test('Linux process check finishes its /proc reads before a busy main thread can
   const deadline = now + 2;
   const snapshot = native.snapshot(deadline);
   const is_absent = native.is_absent(process_info, deadline);
-  now += 2.5; // the main thread stays busy past the 2-second deadline before it awaits
+  now += 2.5;
   expect((await snapshot).get(42)).toEqual(process_info);
   expect(await is_absent).toBe(false);
 });
@@ -215,7 +211,6 @@ test('Darwin libproc decoding retains microseconds, a shared clock, and refuses 
     expect(darwin_worker_process_snapshot(1, clock).get(42)?.birth).toBe('9007199254740993:123456');
     expect(clock).toHaveBeenCalled();
     const native = new DarwinWorkerProcesses({ commands: { run: vi.fn() }, clock });
-    // Both the facade and its default bridge must use the same injected clock.
     await expect(native.snapshot(1)).resolves.toHaveProperty('size', 1);
     await expect(native.snapshot(0)).rejects.toThrow('deadline');
   } finally {
@@ -259,7 +254,6 @@ test('Darwin signals require an immediate exact birth and unreadable evidence re
     throw Object.assign(new Error('foreign UID'), { code: 'EPERM' });
   };
   kernel.birth = () => current.birth;
-  // A second denied libproc read must not hide a changed sysctl birth.
   expect(await native.is_absent(recorded, 1)).toBe(true);
   kernel.birth = () => recorded.birth;
   expect(await native.is_absent(recorded, 1)).toBe(false);
@@ -353,7 +347,6 @@ test('cgroup custody preserves distinct device and inode identities above two to
   await writeFile(membership, '0::/service\n');
   await writeFile(join(parent, 'cgroup.subtree_control'), '');
   const high = 9007199254740993n;
-  // The synthetic stat bridge supplies kernel identities. No live hierarchy is used.
   const native = new WorkerCgroups({
     root: hierarchy,
     self_cgroup: membership,

@@ -21,8 +21,10 @@ export type ServerAddressResult =
 export interface DesktopClientIdentity {
   kind: 'desktop';
   device_id: string;
+  name: string;
   version: string;
   bridge_version: number;
+  failure_records_version: 1;
 }
 
 /** What the page needs to open its own WebSocket: the server and who the app is. */
@@ -56,11 +58,25 @@ export interface PanelsBridge {
    * The page opens its own WebSocket with them: a socket cannot pass through the `panels://` relay.
    */
   liveConnection(): Promise<LiveConnection | null>;
+  /** Whether macOS lets two fingers swipe between pages (System Settings, Trackpad). */
+  swipeBetweenPages?(): Promise<boolean>;
+  /** Subscribe to the end of each scroll, which tells the page that resting fingers lifted. */
+  onScrollEnd?(listener: () => void): () => void;
   /** Subscribe to native resume events and return a function that removes the listener. */
   onResume?(listener: (resumedAt: number) => void): () => void;
+  /**
+   * The home refused this Mac as removed. The native side asks the home again and, if it says so,
+   * erases the app and returns to setup. Answers whether it erased.
+   */
+  checkDeviceRemoved(): Promise<boolean>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
+  /** Open the Mac share menu (AirDrop, Messages) for an iPhone connect link. Shells before this call lack it, so the page checks for it. */
+  shareLink(link: string): Promise<void>;
 }
+
+/** The page that every iPhone connect link opens. The same address as in web/src/lib/iphone/connectLink.ts. */
+export const IPHONE_CONNECT_PAGE = 'https://regularstaff.com/connect';
 
 /** The native window's state, which the main process sends to the page as it changes. */
 export interface DesktopWindowState {
@@ -73,6 +89,9 @@ export const WINDOW_STATE_CHANNEL = 'panels:window-state';
 
 /** The channel that carries the native resume time to the workspace. */
 export const RESUME_CHANNEL = 'panels:resume';
+
+/** The channel that tells the page that a scroll ended. */
+export const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 /** Each call travels on the channel `panels:<method name>`. */
 export function bridgeChannel(method: keyof PanelsBridge): string {

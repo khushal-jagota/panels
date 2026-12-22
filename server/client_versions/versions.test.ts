@@ -20,8 +20,8 @@ import { client_version_meta } from './meta.ts';
 import { list_client_versions } from './data.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 
-// Distinct risk: a native forward without Origin bypasses compatibility, or a rejected
-// declaration disappears from diagnostics. Reuse Fastify inject and the schema seed.
+// Risk: a native forward without Origin bypasses compatibility, or a rejected declaration
+// disappears from diagnostics.
 test('declared versions gate incompatible reads and writes and accepted device versions survive a database reopen', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-client-versions-'));
   const path = join(root, 'test.sqlite');
@@ -44,7 +44,6 @@ test('declared versions gate incompatible reads and writes and accepted device v
   let close_during_content = false;
   let escaped_start: (() => boolean) | null = null;
   app.post('/api/chief/conversation/send', async () => {
-    // Cross the real boundary: admission closes after the handler accepts the send.
     if (close_during_content) {
       await Promise.resolve();
       admission.close('update', 'sends_closed');
@@ -99,7 +98,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(meta.headers['cache-control']).toBe('no-store');
     expect(meta.json()).toEqual({
       test_mode: true,
-      ios_home_compatibility_level: 1,
+      ios_home_compatibility_level: 2,
       app_sha: 'a'.repeat(40),
       compatibility: CLIENT_COMPATIBILITY,
       screens: null,
@@ -114,7 +113,6 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(
       (await app.inject({ method: 'POST', url: '/api/write', headers: headers(newer) })).statusCode,
     ).toBe(200);
-    // The record describes the last version sent, even when the endpoint does not exist.
     const latest = { ...newer, version: '0.0.3' };
     expect((await app.inject({ url: '/api/missing', headers: headers(latest) })).statusCode).toBe(
       404,
@@ -142,10 +140,8 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(
       (await app.inject({ url: '/api/meta', headers: { 'x-panels-client': '{bad' } })).statusCode,
     ).toBe(400);
-    // Old native clients decode strings but misclassify the renamed status (builds 9-10), read a
-    // send accepted for delivery as final and lose Try Again for a later refusal (builds 11-12),
-    // or follow live updates over the retired event streams (builds 13-15, desktop bridge 2).
-    // Refuse ordinary reads and actions while the old shell can follow its current update.
+    // Native builds 9-15 misread a renamed status, treat accepted sends as final, or follow
+    // retired event streams.
     const before_old_clients = writes;
     const old_desktop = headers({ ...identity, bridge_version: 2 });
     expect((await app.inject({ url: '/api/ticket-status', headers: old_desktop })).statusCode).toBe(
@@ -211,7 +207,6 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(old_page.statusCode).toBe(409);
     expect(old_page.headers['x-panels-write-admitted']).toBe('false');
     expect(old_page.json().error.code).toBe('screens_outdated');
-    // Only explicit pre-admission refusals permit the client to retain and retry a write.
     const before_refusals = writes;
     admission.close('update', 'sends_closed');
     const draining = await app.inject({ method: 'POST', url: '/api/chief/conversation/send' });
@@ -255,8 +250,8 @@ test('declared versions gate incompatible reads and writes and accepted device v
   }
 });
 
-// Distinct risk: metadata advertises a downloaded release or disagrees with the machine
-// admission boundaries. File fixtures and the shared policy prove this without a server.
+// Risk: metadata advertises a downloaded release or disagrees with the machine admission
+// boundaries.
 test('metadata describes optional installed release facts and the actual compatibility boundaries', () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-version-meta-'));
   try {
@@ -288,7 +283,6 @@ test('metadata describes optional installed release facts and the actual compati
     expect(supported_machine_versions(min - 1, CLIENT_COMPATIBILITY.outbox_format)).toBe(false);
     expect(supported_machine_versions(max + 1, CLIENT_COMPATIBILITY.outbox_format)).toBe(false);
     expect(supported_machine_versions(min, CLIENT_COMPATIBILITY.outbox_format + 1)).toBe(false);
-    // The update offer warns only about a device this release still serves.
     const minimum_build = CLIENT_COMPATIBILITY.ios.minimum_build;
     const device = { device_id: 'one', version: '1' };
     expect(client_supported_now({ ...device, kind: 'ios', build: minimum_build })).toBe(true);

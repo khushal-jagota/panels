@@ -1,20 +1,32 @@
+import { BackendUpdates } from './backend_updates.ts';
+import { VersionWatch } from './version_watch.ts';
+import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { run_backend_request } from '../../backend_controls.ts';
 /** Standalone machine catalogs reuse each driver's probes without a VPS database or login service. */
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
-import type { BackendProbeEnvironment } from '../../../conversation/snapshot/contracts.ts';
-import {
-  ModelCatalogCleanupFailed,
-  retry_model_catalog_cleanup,
-} from '../../../conversation/backends/catalog_cleanup.ts';
+import type {
+  BackendProbeEnvironment,
+  BackendSnapshot,
+} from '../../../conversation/snapshot/contracts.ts';
+import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
 import type { ExecutorCatalogCustody } from '../../../drivers/core/executor.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { MachineAdapterHost } from '../adapters.ts';
-import { MachineCatalog } from './index.ts';
+import { MachineCatalog, ModelProbeUnavailable } from './index.ts';
+import { constants } from 'node:os';
+import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
+import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
+import type { DriverManifest } from '../../../drivers/core/manifest.ts';
+import type { DriverSignInController } from '../../../drivers/core/sign_in.ts';
+import type { ExecutorCatalogSource } from '../../../drivers/core/executor.ts';
+import { SignInEngine, type SignInReading } from '../../../drivers/sign_in/engine.ts';
 import type { UsageService } from '../../../conversation/usage/UsageService.ts';
 export function create_machine_catalog(options: {
   readonly host: MachineAdapterHost;
+  readonly backend_launch_guard?: import('../runner/backend_launch_guard.ts').BackendLaunchGuard;
+  readonly version_changed?: (key: BackendInstanceId, signal: AbortSignal) => Promise<void>;
   readonly resolve_backend_secret?: (id: string) => Promise<string>;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
@@ -31,61 +43,156 @@ export function create_machine_catalog(options: {
       options.host.environment,
       options.host.executable_path,
     );
-  const failed_cleanup = new Set<ModelCatalogCleanupFailed>();
-  const cleanup_history = new Set<unknown>();
+  void environment
+    .remove_install_leftovers?.()
+    .catch(() => console.warn('Could not remove what an unfinished agent install left.'));
+  const failed_cleanup = new Map<ModelCatalogCleanupFailed, string>();
   let environment_stop: Promise<PromiseSettledResult<void | undefined>[]> | undefined;
   let source_stop_options: StopOptions | undefined;
-  const retain = (error: ModelCatalogCleanupFailed) => {
-    failed_cleanup.add(error);
-    return catalog.resource_failure(error);
-  };
   const controllers = new Set<AbortController>(),
     probes = new Set<Promise<unknown>>();
   let closed = false;
-  const custody: ExecutorCatalogCustody = {
-    async probe(read) {
-      if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
-      const controller = new AbortController();
-      controllers.add(controller);
-      let operation: Promise<unknown> | undefined;
-      try {
-        const reading = read(controller.signal);
-        probes.add((operation = reading));
-        return await reading;
-      } catch (error) {
-        if (error instanceof ModelCatalogCleanupFailed) throw retain(error);
-        throw error;
-      } finally {
-        if (operation) probes.delete(operation);
-        controllers.delete(controller);
-      }
-    },
-    retain,
-    log(error) {
-      if (error instanceof ModelCatalogCleanupFailed) retain(error);
-      else catalog.resource_failure(error);
-    },
-    stop_options: () => source_stop_options,
+  // Only log the stage and system code. Provider errors can contain private output.
+  function warn(backend: string, error: unknown) {
+    const errors = error instanceof ModelCatalogCleanupFailed ? error.cleanup_errors : [error];
+    for (const cause of errors) {
+      const code = (cause as NodeJS.ErrnoException | null)?.code;
+      const known =
+        code === 'SIGKILL_EXIT_TIMEOUT' ||
+        code === 'SDK_READ_TIMEOUT' ||
+        (typeof code === 'string' && Object.hasOwn(constants.errno, code));
+      console.warn('Model probe cleanup failed', backend, known ? code : 'close');
+    }
+  }
+  function retain(backend: string, error: ModelCatalogCleanupFailed) {
+    if (!failed_cleanup.has(error)) {
+      failed_cleanup.set(error, backend);
+      warn(backend, error);
+    }
+    return new ModelProbeUnavailable('Model probe cleanup failed.');
+  }
+  async function retry(failure: ModelCatalogCleanupFailed, backend: string) {
+    try {
+      await failure.retry_cleanup();
+      failed_cleanup.delete(failure);
+    } catch (error) {
+      warn(backend, error);
+      throw failure;
+    }
+  }
+  function custody(backend: string): ExecutorCatalogCustody {
+    return {
+      async probe(read) {
+        if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
+        const controller = new AbortController();
+        controllers.add(controller);
+        const reading = Promise.resolve().then(async () => {
+          // Do not pile up stuck processes on repeated refreshes of this tool.
+          for (const [failure, key] of failed_cleanup)
+            if (key === backend) await retry(failure, key);
+          controller.signal.throwIfAborted();
+          return read(controller.signal);
+        });
+        probes.add(reading);
+        try {
+          return await reading;
+        } catch (error) {
+          if (error instanceof ModelCatalogCleanupFailed) throw retain(backend, error);
+          throw error;
+        } finally {
+          probes.delete(reading);
+          controllers.delete(controller);
+        }
+      },
+      retain: (error) => retain(backend, error),
+      log(error) {
+        if (error instanceof ModelCatalogCleanupFailed) retain(backend, error);
+        else catalog.resource_failure(error);
+      },
+      stop_options: () => source_stop_options,
+    };
+  }
+  const read_login = async (
+    instance_id: BackendInstanceId,
+    signal: AbortSignal,
+  ): Promise<SignInReading> => {
+    // The read that holds the card can end without an answer. Its older card says nothing here.
+    const card: BackendSnapshot = await snapshots.snapshot(instance_id, {
+      refresh: true,
+      after_change: true,
+      signal,
+    });
+    const identity = card.identity;
+    // An ACP agent's card names no account. A clean model list is the sign that its login works.
+    const works = card.available_models.length > 0 && card.diagnoses.length === 0;
+    return {
+      status: identity?.status ?? (works ? 'authenticated' : 'unknown'),
+      account_label: identity?.account_label ?? null,
+    };
   };
-  const sources = options.host.drivers.map((driver) => ({
-    instance_id: driver.instance_id,
-    executable_name: driver.manifest.executable.name,
-    home: driver.manifest.home,
-    source: driver.executor.catalog(driver.host, custody),
-  }));
+  const sources = options.host.drivers.map((driver) => {
+    const source = driver.executor.catalog(driver.host, custody(driver.instance_id));
+    const engine =
+      driver.manifest.sign_in === undefined && driver.manifest.sign_out === undefined
+        ? null
+        : new SignInEngine({
+            label: built_in_driver_of(driver.instance_id)?.client.label ?? driver.driver_kind,
+            manifest: driver.manifest,
+            environment: driver.host.environment,
+            home: driver.host.home,
+            executable: () => driver.host.executable,
+            child_processes: options.child_processes,
+            read_login: (signal) => read_login(driver.instance_id, signal),
+          });
+    return {
+      instance_id: driver.instance_id,
+      executable_name: driver.manifest.executable.name,
+      home: driver.manifest.home,
+      account_install: driver.manifest.account_install,
+      source: with_sign_in(source, driver.manifest, engine),
+      engine,
+    };
+  });
+  const changed = options.version_changed;
+  const versions: VersionWatch | undefined = changed
+    ? new VersionWatch(async (key, signal) => {
+        if (await snapshots.version_changed(key, signal)) await changed(key, signal);
+      })
+    : undefined;
+  const guard = options.backend_launch_guard;
+  for (const { instance_id, executable_name, source } of sources)
+    guard?.register(instance_id, () => {
+      const file = source.status.local_executable ?? environment.executable_path(executable_name);
+      return file && environment.real_path(file);
+    });
+  const updates = guard ? new BackendUpdates(guard, changed) : undefined;
   const snapshots = new BackendSnapshotService({
+    write_when_idle: updates?.write_when_idle.bind(updates),
+    observed: (source, card) => {
+      if (card.installed) updates?.found(source.instance_id);
+      versions?.observe(source, card, (path) => environment.real_path(path));
+    },
     environment,
     now: options.now,
     machine_catalog: true,
-    sources: sources.map(({ instance_id, executable_name, home, source }) => ({
+    sources: sources.map(({ instance_id, executable_name, home, account_install, source }) => ({
       instance_id,
       executable_name,
       home,
+      account_install,
       status: source.status,
     })),
   });
-  const owned = sources.map(({ source }) => source);
+  async function release(backend: string, action: () => Promise<void> | undefined) {
+    try {
+      await action();
+    } catch (error) {
+      if (!(error instanceof ModelCatalogCleanupFailed)) throw error;
+      retain(backend, error);
+    }
+  }
   const catalog = new MachineCatalog({
+    launched: (backend) => versions?.schedule(parse_backend_instance_id(backend)),
     snapshots,
     backend_request: (request, signal) =>
       run_backend_request(
@@ -95,6 +202,7 @@ export function create_machine_catalog(options: {
           signal,
           resolve_secret: options.resolve_backend_secret,
           snapshots,
+          updates,
           recorded_usage: options.recorded_usage,
         },
       ),
@@ -102,11 +210,10 @@ export function create_machine_catalog(options: {
     on_failure: options.on_failure,
     async cancel_sources(reason) {
       for (const controller of controllers) controller.abort(reason);
-      const cancels = owned.map((source) => Promise.resolve().then(() => source.cancel?.(reason)));
+      const cancels = sources.map(({ instance_id, source }) =>
+        release(instance_id, () => source.cancel?.(reason)),
+      );
       const cleanup = await Promise.allSettled([...cancels, ...probes]);
-      for (const result of cleanup)
-        if (result.status === 'rejected' && result.reason instanceof ModelCatalogCleanupFailed)
-          throw retain(result.reason);
       for (const result of cleanup.slice(0, cancels.length))
         if (result.status === 'rejected') throw result.reason;
     },
@@ -121,20 +228,49 @@ export function create_machine_catalog(options: {
         Promise.resolve().then(() => environment.shutdown?.()),
       ]);
       const shutdowns = [
-        ...owned.map((source) => Promise.resolve().then(() => source.shutdown?.())),
+        updates?.settled(),
+        versions?.stop(),
+        ...sources.map(({ instance_id, source }) =>
+          release(instance_id, () => source.shutdown?.()),
+        ),
+        ...sources.map(({ engine }) =>
+          Promise.resolve().then(() => engine?.shutdown(stop_options)),
+        ),
         Promise.resolve().then(() => options.recorded_usage?.stop(stop_options)),
       ];
       const cleanup = await Promise.allSettled([...shutdowns, ...probes]);
-      for (const result of cleanup)
-        if (result.status === 'rejected' && result.reason instanceof ModelCatalogCleanupFailed)
-          retain(result.reason);
-      // Business reads return their own optional answer. Only cleanup owners certify release.
-      await retry_model_catalog_cleanup(
-        failed_cleanup,
-        cleanup_history,
-        environment_stop.then((results) => [...results, ...cleanup.slice(0, shutdowns.length)]),
+      // A probe never shuts the host down. The host still joins actual child lifetimes.
+      await Promise.allSettled([...failed_cleanup].map(([failure, key]) => retry(failure, key)));
+      const errors = [...(await environment_stop), ...cleanup.slice(0, shutdowns.length)].flatMap(
+        (result) => (result.status === 'rejected' ? [result.reason] : []),
       );
+      if (errors.length) throw new AggregateError(errors, 'Machine catalog shutdown failed.');
     },
   });
   return catalog;
+}
+
+/**
+ * The source's sign-in, from the one engine when the manifest declares a recipe. A driver with
+ * its own sign-in (Codex's app-server) keeps it, and takes its sign-out from the engine.
+ */
+function with_sign_in(
+  source: ExecutorCatalogSource,
+  manifest: Pick<DriverManifest, 'sign_in'>,
+  engine: SignInEngine | null,
+): ExecutorCatalogSource {
+  if (engine === null) return source;
+  if (manifest.sign_in !== undefined) return { ...source, sign_in: engine };
+  const own = source.sign_in;
+  if (own === undefined || engine.sign_out === undefined) return source;
+  const sign_in: DriverSignInController = {
+    read: () => own.read(),
+    start: () => own.start(),
+    cancel: (session_id) => own.cancel(session_id),
+    ...(own.submit_return_url
+      ? { submit_return_url: (id: string, text: string) => own.submit_return_url!(id, text) }
+      : {}),
+    sign_out: engine.sign_out,
+  };
+  return { ...source, sign_in };
 }

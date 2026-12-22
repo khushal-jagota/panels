@@ -1,4 +1,3 @@
-/** Home retains agent message receipts and accepted file bytes independently of native delivery. */
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';

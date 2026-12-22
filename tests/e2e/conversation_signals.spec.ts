@@ -1,12 +1,3 @@
-/**
- * Prove runtime → change stream → mounted shared conversation marks.
- *
- * The material risk is that commit invalidation precedes settled runtime state,
- * or a consumer substitutes approval/child facts for its own conversation.
- * The owner requires one visible indicator: message takes precedence over work;
- * a read must reveal the spinner while the same actual work continues.
- * Neither a component test nor an API-only test exercises that complete boundary.
- */
 import { keepHttpRequests } from './support/live_socket.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -31,7 +22,6 @@ import {
 import { expectSameTicketMark, openConversationLayer, post } from './support/conversation.ts';
 
 async function marks(root: Locator, working: boolean, message: boolean): Promise<void> {
-  // Arguments are independent backend facts; presentation has one winner.
   for (const [kind, present] of [
     ['working', working && !message],
     ['message', message],
@@ -100,8 +90,6 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
 
   async function rowMarks(conversation: string, row: Locator, working: boolean, message: boolean) {
     if (conversation === 'proof-worker') {
-      // An unread message takes the mark column. Once read, the pending
-      // proposal returns its Review mark, ahead of the working spinner.
       await expect(row.locator('[data-approval-mark="owner"]')).toHaveCount(Number(!message), {
         timeout: WAIT_MS,
       });
@@ -117,11 +105,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   }
 
   async function paneMarks(pane: Locator, working: boolean, message: boolean) {
-    // A page title carries no status mark (owner): the dock says Working and shows the
-    // unread message.
     await expect(pane.locator('header [data-conversation-signal]')).toHaveCount(0, { timeout: WAIT_MS });
-    // At rest the status line says Working, with an optional elapsed time.
-    // An open conversation shows its Stop control instead.
     const state = await pane.locator('[data-conversation-pane]').getAttribute('data-conversation-state');
     if (state === 'rest') {
       const line = pane.locator('[data-conversation-rest-line]');
@@ -145,7 +129,6 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     const w = window as any;
     w.signalProofEvents = [];
     w.signalProofReady = false;
-    // A second socket on the live endpoint, which counts the change pings the page also hears.
     const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/live`);
     w.signalProofStream = socket;
     socket.onopen = () =>
@@ -161,7 +144,6 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   });
   const observations: JsonObject[] = [];
   for (const [conversation, row] of Object.entries(rows)) {
-    // Rail popups are proved in Vitest. This connected host proves the row marks.
     const before: number = await page.evaluate('window.signalProofEvents.length');
     await post(server, `/api/test/signals/${conversation}/start`);
     await rowMarks(conversation, row, true, false);
@@ -195,14 +177,11 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
         content: [{ piece: 'text', text: 'An ordinary owner reply.' }],
       });
       expect(delivered).toEqual({ conversation_id: conversation, fate: 'injected' });
-      // An addressed owner send acknowledges its captured record. A new explicit
-      // message stays unread until the held browser acknowledgement reaches it.
       await paneMarks(pane, true, false);
       await post(server, `/api/test/signals/${conversation}/message`, identities[conversation]);
       await paneMarks(pane, true, true);
     }
     await captureSuccess(page, join(evidence, `${conversation}-page-message.png`));
-    // The dock's row stays while the conversation is open in the wide layout; its Open says it is at rest.
     const expand = pane.locator('[data-conversation-expand]');
     if (await expand.isVisible()) {
       const request = page.waitForRequest(readPattern, { timeout: WAIT_MS });
@@ -248,11 +227,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   signalServer,
   newContext,
 }) => {
-  // The combined card must preserve canonical approval, delivery, and read bounds.
-  //
-  // Reuses the existing isolated Signal host. Only its backend wire is scripted.
-  // Component/API tests cannot prove that the browser section reaches the actual
-  // proposal writer, backend wire, and bounded owner-read writer.
   const server = signalServer;
   const project = await api.post(server, '/api/projects', { name: 'Review message proof' });
   const ticket = await api.post(server, '/api/tickets', {
@@ -309,9 +283,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await page.setViewportSize({ width: 390, height: 844 });
   await captureSuccess(page, 'connected-review-narrow.png');
   await page.setViewportSize({ width: 1440, height: 1000 });
-  // A file opens over its card. The bar under it belongs to what held the link: the
-  // message's reply, or the proposal's decisions as the artifact's own foot, with no
-  // room reserved between them. Only a real browser lays out that geometry.
   const artifact = page.locator('[data-ticket-artifact]');
   const bar = artifact.locator('[data-artifact-bar]');
   await card.locator('a[href*="note.html"]').click();
@@ -321,7 +292,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await ticketCard.locator('[data-approval-block] a[href*="note.html"]').click();
   await expect(bar.locator('[data-accept]')).toBeVisible();
   await expect(bar.locator('[data-review-reply]')).toHaveCount(0);
-  // The artifact rises into place. Its geometry is read once the rise has ended.
   await expect(page.locator('[data-deck-layer]')).toHaveCSS('transform', 'none');
   await expect(page.locator('[data-deck-layer]')).toHaveCSS('opacity', '1');
   const gap = await page.evaluate(
@@ -330,7 +300,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
       document.querySelector('.ticket-artifact-body')!.getBoundingClientRect().bottom,
   );
   expect(gap).toBe(0);
-  // The decision is made from the bar, and it closes the file with it.
   await bar.locator('[data-accept]').click();
   await bar.locator('[data-ceiling-picker-choice="needs_implementation"]').click();
   const decisionUrl = `${server.base}/api/tickets/${identity}/decision-operations/`;
@@ -397,7 +366,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(submitted[0].conversation_id).toBe(conversation);
   expect(bound).toBe(2);
   expect(submitted[0].owner_read_through_sequence).toBe(bound);
-  // Acceptance can precede delivery. The steer records the prompt and the read mark together.
+  // Acceptance can precede delivery.
   await page.waitForFunction(
     async ({ conversation, identity }) => {
       const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;
@@ -413,15 +382,11 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   );
   let snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
-  // The agent is busy. A review reply steers into its running turn, so no queue holds it.
   await expect(card.locator('[data-review-outgoing]')).toHaveCount(0);
-  // The accepted reply finishes the card: it leaves with its box, and no draft holds it.
   await expect(card.locator('[data-review-reply]')).toHaveCount(0);
   expect(snapshot.held_prompts).toEqual([]);
   await captureSuccess(page, 'review-reply-steered.png');
   await post(server, `/api/test/signals/${conversation}/finish`);
-  // The reply finished the card. The newer message, which the original receipt did not read, waits
-  // as new work: the final page counts it and does not move, and Review new opens it.
   await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
   await page.locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
@@ -430,7 +395,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await expect(badge).toHaveText('1');
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
-  // The reply was recorded once, as a steer into the running turn.
   const events: { kind: string; payload: { sender_message_id?: string; mode?: string } }[] =
     (await api.get(server, `/api/conversation/conversations/${conversation}/events`)).events;
   const prompts = events.filter(
@@ -470,7 +434,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(reads).toEqual([{ through_sequence: displayedBound }]);
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
-  // The message that arrived after the read boundary waits as new work in the same way.
   await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
   await page.locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
@@ -479,7 +442,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     'This message arrives after the displayed read boundary.',
   );
   await expect(badge).toHaveText('1');
-  // Replace the conversation while its unread card is open. History still opens the exact thread.
   const replacement = 'review-replacement-proof';
   await captureSuccess(page, 'review-before-replacement.png');
   await post(server, `/api/test/signals/${replacement}/start`);
@@ -498,10 +460,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await captureSuccess(page, 'review-earlier-conversation.png');
 });
 
-// Before one activity value, a running turn with an open ask read "Working for X" in the dock
-// line, "Needs User permission" in the rail hover and in the pane state. The
-// server now decides it once. Vitest proves each reader's words; only a connected host proves
-// that the published value reaches the dock line, the hover and the Ticket row together.
 test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async ({
   signalServer,
   newContext,
@@ -555,7 +513,9 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     { timeout: WAIT_MS },
   );
   const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
-  await group.getByRole('button', { name: /Needs User answer/ }).click();
+  const heading = group.getByRole('button', { name: /Needs User answer/ });
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+  await heading.hover();
   await expect(preview).toBeHidden();
   const pageRow = group.locator(`[data-ticket-id="${ticket.id}"]`);
   await expectSameTicketMark(worker, pageRow);
@@ -571,9 +531,6 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await post(server, '/api/test/signals/activity-ask/finish');
 });
 
-// The chat's "Ticket created" line borrows the rail's hover card, and its Ticket is usually
-// outside what the chat's page loaded. Only a connected host proves that the card gets that
-// Ticket's facts, and that the link pop-up stays away from it.
 test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
   signalServer,
   newContext,

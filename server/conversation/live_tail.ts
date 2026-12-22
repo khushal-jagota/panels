@@ -1,4 +1,3 @@
-/** Ephemeral publication of committed rows and transient frames. */
 import type { ConversationLiveTailFrame } from './events.ts';
 import type { StoredConversationEvent } from './record/contracts.ts';
 import { ConversationViewLiveOutput } from './views/live_output.ts';

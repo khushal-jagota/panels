@@ -1,4 +1,3 @@
-/** Machine catalogs travel through the mailbox; SQLite owns their last complete copy. */
 import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
@@ -25,7 +24,6 @@ import { CommandSettlementReason } from './contracts.ts';
 import { decode_json, ExecutorValidationError } from './protocol.ts';
 
 export const MACHINE_AWAY_DIAGNOSIS = 'The machine is away.';
-/** A plain read of a card older than this asks its machine again, in the background. */
 export const CARD_REREAD_AFTER_MS = 60_000;
 export interface CatalogRunAuthority {
   owns_conversation(conversation_id: string): boolean;
@@ -51,7 +49,6 @@ function aborted(signal: AbortSignal): void {
 function cancelled(): DOMException {
   return new DOMException('Executor catalog read cancelled.', 'AbortError');
 }
-/** The database, mailbox, and presence service remain owned by the invocation. */
 export class HomeCatalogRelay implements RemoteCatalogSource {
   readonly machine_id: string;
   private readonly tasks = new Map<BackendInstanceId, CatalogRead>();
@@ -125,14 +122,12 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       return { ...answer, diagnoses: [...answer.diagnoses, MACHINE_AWAY_DIAGNOSIS] };
     }
     if (kept !== null && !refresh) {
-      // The saved card answers now. An old one is read again, so a sign-in or an update made
-      // outside Panels reaches the card without a forced refresh.
       if (!this.tasks.has(backend_key) && this.card_is_old(backend_key))
         this.start_read(backend_key, false);
       return kept;
     }
     let active = this.tasks.get(backend_key);
-    if (active && refresh && !active.refresh) {
+    if (active && refresh && (!active.refresh || options.after_change)) {
       try {
         await observe_executor_wait(active.promise, signal);
       } catch (error) {
@@ -148,7 +143,6 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? cancelled();
       if (pending.controller.signal.aborted && !this.closed) {
-        // A reconnect replaced this read. Its replacement answers.
         const next = this.tasks.get(backend_key);
         if (next !== undefined && next !== pending)
           return await observe_executor_wait(next.promise, signal);
@@ -157,7 +151,6 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       throw error;
     }
   }
-  /** No answer and no failed attempt within the window. A failing machine is asked once a window. */
   private card_is_old(backend_key: BackendInstanceId): boolean {
     const { read_at, refresh_failure } = this.database.read((sql) =>
       read_backend_card(sql, this.machine_id, backend_key),
@@ -190,7 +183,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   ): Promise<BackendSnapshot> {
     let command_id: string | null = null;
     let timed_out = false;
-    let failure = 'The machine gave no card.';
+    let failure = 'The agent did not answer in time, or its model list could not be read.';
     let cleanup: CatalogCleanup | null = null;
     const start_cleanup = () => (cleanup ??= this.begin_cleanup());
     signal.addEventListener('abort', start_cleanup, { once: true });
@@ -235,7 +228,8 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
           this.cap_cleanup(owned_cleanup, owned_cleanup.deadline);
           aborted(owned_cleanup.controller.signal);
         } catch (error) {
-          // The mailbox observer wraps non-business reasons. Keep cleanup failure visible at stop.
+          // The mailbox observer wraps non-business reasons; keep cleanup failure visible at
+          // stop.
           const failure = owned_cleanup.controller.signal.aborted
             ? owned_cleanup.controller.signal.reason
             : error;
@@ -247,7 +241,6 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       } else if (cleanup !== null) this.finish_cleanup(cleanup);
     }
     aborted(signal);
-    // The last card stays, marked as failed. It is never presented as a fresh reading.
     this.admit();
     this.database.write((tx) =>
       keep_backend_card_failure(tx, this.machine_id, backend_key, failure),
@@ -326,7 +319,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
 }
 
-export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendSnapshot {
+export function empty_machine_snapshot(
+  backend_key: BackendInstanceId,
+  diagnosis = 'No model list has been read from the machine yet.',
+): BackendSnapshot {
   return {
     backend_key,
     installed: false,
@@ -338,7 +334,7 @@ export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendS
     default_model_id: null,
     default_reasoning_effort: null,
     update_advisory: null,
-    diagnoses: ['No model list has been read from the machine yet.'],
+    diagnoses: [diagnosis],
     models_complete: false,
   };
 }

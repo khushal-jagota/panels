@@ -115,6 +115,8 @@ export interface RefusedPromptRowBody {
   content: Array<ViewMessagePiece>;
   sender_label: string;
   sender: ViewPrincipal | null;
+  /** What the sender chose. Absent on a refusal saved before this was kept. */
+  requested_mode?: PromptDeliveryMode;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
   /** Present when only a new conversation can continue. A retry cannot succeed. */
@@ -383,6 +385,8 @@ export interface ConversationViewRow {
   created_at: number;
   turn_key: string | null;
   work_group_key: string | null;
+  /** The Subagent row whose card holds this task. */
+  parent_task_key?: string;
   fold_rule: "never" | "earlier_message" | "work";
   body: DeliveredRowBody;
 }

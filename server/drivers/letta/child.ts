@@ -93,7 +93,7 @@ function valid_ids(value: Record<string, unknown>) {
   );
 }
 export class LettaChild implements BackendChild {
-  readonly stop_outside_lock = false;
+  default_model_ids?: string[];
   private readonly host: Host;
   private readonly options: Options;
   private readonly environment: Record<string, string>;
@@ -133,14 +133,13 @@ export class LettaChild implements BackendChild {
     const { executable, child_processes, worker_supervision, one_shot_children } = this.host;
     const sink = this.options.event_sink;
 
-    if (!start.model.startsWith('ollama/'))
+    if (start.model && !start.model.startsWith('ollama/'))
       throw new BackendSpawnFailed('Select a local Ollama model.');
     const args = [
       executable,
       '--backend',
       'local',
-      '--model',
-      start.model,
+      ...(start.model ? ['--model', start.model] : []),
       '--permission-mode',
       // Dangerous mode: Letta Code's own full access. Otherwise Panels declines its asks.
       start.dangerous_mode ? 'unrestricted' : 'standard',
@@ -277,9 +276,12 @@ export class LettaChild implements BackendChild {
         msg.type !== 'system' ||
         msg.subtype !== 'init' ||
         !valid_ids(msg) ||
-        msg.model !== start.model
+        typeof msg.model !== 'string' ||
+        !msg.model.startsWith('ollama/') ||
+        (start.model && msg.model !== start.model)
       )
         throw new Error('Letta Code did not confirm the requested local model and session.');
+      if (!start.model) this.default_model_ids = [msg.model];
       this.identity = cursor_for(start, msg);
       if (cursor !== null && cursor !== this.identity)
         throw new Error('Letta Code loaded a different agent or conversation.');

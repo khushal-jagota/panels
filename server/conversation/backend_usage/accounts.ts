@@ -6,13 +6,13 @@
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { list_machines } from '../../machines/data.ts';
-import { backend_card_state, read_card_account } from '../backend_state.ts';
+import { backend_card_state, read_card_account, usage_covers_backend } from '../backend_state.ts';
 import { datetime_json } from '../snapshot/presentation.ts';
-import type {
-  BackendUsageOutcome,
-  BackendUsageWindow,
-  CachedBackendUsage,
-  FailedBackendUsage,
+import {
+  MACHINE_UNAVAILABLE_DETAIL,
+  type BackendUsageWindow,
+  type CachedBackendUsage,
+  type FailedBackendUsage,
 } from './contracts.ts';
 import { remaining_percent } from './logic/windows.ts';
 import { usage_refresh_pair_key, type UsageRefreshView } from './refresh_run.ts';
@@ -74,14 +74,18 @@ interface Building {
 export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null): UsageAccounts {
   const state = backend_card_state(sql);
   const machines = new Set(list_machines(sql).map((machine) => machine.machine_id));
-  const pairs = sql
-    .all<{ machine_id: string; backend_key: string }>(
-      'SELECT machine_id,backend_key FROM machine_backend_state WHERE usage_json IS NOT NULL',
-    )
-    .filter((pair) => machines.has(pair.machine_id));
-  const seen = new Set(pairs.map((pair) => usage_refresh_pair_key(pair)));
-  for (const pair of run?.members ?? [])
-    if (!seen.has(usage_refresh_pair_key(pair)) && machines.has(pair.machine_id)) pairs.push(pair);
+  const saved = sql.all<{ machine_id: string; backend_key: string }>(
+    'SELECT machine_id,backend_key FROM machine_backend_state WHERE usage_json IS NOT NULL',
+  );
+  const seen = new Set(saved.map((pair) => usage_refresh_pair_key(pair)));
+  const pairs = [
+    ...saved,
+    ...(run?.members ?? []).filter((pair) => !seen.has(usage_refresh_pair_key(pair))),
+  ].filter(
+    (pair) =>
+      machines.has(pair.machine_id) &&
+      usage_covers_backend(sql, pair.machine_id, pair.backend_key as BackendInstanceId),
+  );
   const building = new Map<string, Building>();
   const entry = (backend_key: string, machine_id: string, label: string | null) => {
     const key = account_key(backend_key, machine_id, label);
@@ -188,16 +192,18 @@ export function read_machine_usage_account(
   return account_of_pair(sql, read_usage_accounts(sql, run).accounts, machine_id, backend_key);
 }
 
-const FAILURE_WORDS: Record<Exclude<BackendUsageOutcome, 'succeeded' | 'unsupported'>, string> = {
-  unauthenticated: 'not signed in',
-  failed: 'the provider did not answer',
-  unavailable: 'the machine is unavailable',
-};
+function failure_reason({ outcome, detail }: FailedBackendUsage): string {
+  if (outcome === 'unauthenticated') return 'not signed in';
+  if (outcome === 'failed') return 'the provider did not answer';
+  if (detail === MACHINE_UNAVAILABLE_DETAIL) return 'the machine is unavailable';
+  // The machine answered, and its own sentence says what was missing.
+  return detail?.replace(/\.$/, '') ?? 'no figures were returned';
+}
 export function usage_failure_json(failure: FailedBackendUsage) {
   return {
     outcome: failure.outcome,
     /** A short reason for a line such as `Couldn't refresh · not signed in`. */
-    reason: FAILURE_WORDS[failure.outcome],
+    reason: failure_reason(failure),
     detail: failure.detail,
     failed_at: datetime_json(failure.failed_at),
   };

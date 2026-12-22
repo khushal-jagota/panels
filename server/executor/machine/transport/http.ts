@@ -1,3 +1,4 @@
+import { FAILURE_TIMEOUT_SECONDS } from '../../../failure_records/configuration.ts';
 import type { WorkspaceStates } from '../../contracts.ts';
 import { workspace_from_wire, workspace_to_wire } from '../../workspace_wire.ts';
 import type { WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
@@ -19,6 +20,7 @@ import { read_credential, write_credential } from '../../credential_file.ts';
 import { decode_bounded, encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import type {
   CommandOutcomeReply,
+  CommandRunCredentialRead,
   ChildReference,
   ItemBatch,
   LeaseRequest,
@@ -41,6 +43,7 @@ export const CONNECTORS = {
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
   live: settings.MACHINE_LIVE_CONNECTOR,
+  failures: settings.MACHINE_LIVE_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -125,6 +128,7 @@ export class MachineHttpClient {
     this.request_headers = Object.freeze({
       [CLIENT_IDENTITY_HEADER]: JSON.stringify({
         kind: 'machine',
+        failure_records_version: 1,
         device_id: executor_id,
         version: identity.application_revision,
         protocol_version: identity.protocol_version,
@@ -211,6 +215,21 @@ export class MachineHttpClient {
       }),
     );
   }
+  async report_failures(body: Buffer, signal: AbortSignal) {
+    return (
+      await this.json(
+        {
+          loop: 'failures',
+          method: 'POST',
+          path: '/api/executor/client-events',
+          body,
+          signal,
+          timeout: FAILURE_TIMEOUT_SECONDS,
+        },
+        16384,
+      )
+    ).status;
+  }
   async lease(request: LeaseRequest, signal?: AbortSignal) {
     const reply = await this.json({
       loop: 'lease',
@@ -293,6 +312,16 @@ export class MachineHttpClient {
       this.headers,
     );
   }
+  async backend_changed(key: string, signal: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: `/api/executor/backends/${encodeURIComponent(key)}/changed`,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 202) throw http_error(reply.status, reply.body);
+  }
   async backend_secret(id: string, signal?: AbortSignal): Promise<string> {
     const reply = await this.json({
       loop: 'reads',
@@ -358,6 +387,22 @@ export class MachineHttpClient {
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'JsonObject');
   }
+  /** One credential value for a running command. The home decides whether it serves it. */
+  async command_run_credential(
+    read: CommandRunCredentialRead,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: '/api/executor/command-runs/credential',
+      body: encode_bounded(read, 'CommandRunCredentialRead'),
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return decode_bounded(reply.body, 'CommandRunCredentialValue').value;
+  }
   async workspace_states(
     ticket_ids: readonly string[],
     signal?: AbortSignal,
@@ -385,6 +430,32 @@ export class MachineHttpClient {
       limit: settings.MAX_WORKSPACE_STATES_BYTES,
     });
     return { ...result, states: result.states.map(workspace_from_wire) };
+  }
+  /** Null from a home that is too old for the question. */
+  async deleted_manager_ids(
+    manager_ids: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<readonly string[] | null> {
+    const limit = settings.MAX_WORKSPACE_STATES_BYTES;
+    const reply = await this.compressed_json(
+      {
+        loop: 'reads',
+        method: 'POST',
+        path: '/api/executor/workspaces/states',
+        body: encode_bounded(
+          { ticket_ids: [], manager_ids: [...manager_ids] },
+          'WorkspaceStatesRequest',
+          { limit },
+        ),
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      limit,
+    );
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return (
+      decode_bounded(reply.body, 'WorkspaceStatesReply', { limit }).deleted_manager_ids ?? null
+    );
   }
   async register_workspace(
     child: ChildReference,

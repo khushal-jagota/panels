@@ -1,11 +1,10 @@
-/** The desktop window (panels://app) cannot read the HTTPS app's history or keys.
- * Run the existing frame observer on the connected server's own page. Only the
- * viewer commands cross the port. The app keeps its normal HTTP and socket URLs. */
+/** The desktop window (panels://app) cannot read the HTTPS app's history or keys. */
 import { appPreview } from "./appPreview";
 import { EMPTY_FRAME_STATE, frameBack, frameForward, watchArtifactFrame, type FrameState } from "./artifactViewer.svelte";
+import { watchFramePage, type FramePage } from "./framePage";
 import { shortcutFor } from "./keyboard/shortcuts";
 
-type PreviewMessage = "back" | "forward" | "close" | "sidebar" | { href?: string; back: boolean; forward: boolean };
+type PreviewMessage = "back" | "forward" | "close" | "sidebar" | { href?: string; back: boolean; forward: boolean } | { page: FramePage };
 
 export function hostDesktopPreview(event: MessageEvent): void {
   const port = event.ports[0];
@@ -17,6 +16,7 @@ export function hostDesktopPreview(event: MessageEvent): void {
   frame.title = "App preview";
   frame.src = preview.href;
   document.body.append(frame);
+  watchFramePage(frame, (page) => send({ page }));
   let state = EMPTY_FRAME_STATE;
   port.onmessage = ({ data }) => {
     if (data === "back") frameBack(frame, state);
@@ -42,6 +42,8 @@ export function hostDesktopPreview(event: MessageEvent): void {
 
 export function connectDesktopPreview(frame: HTMLIFrameElement, href: string, controls: {
   changed(state: FrameState): void;
+  /** The app can be shown, or could not be loaded. */
+  page(page: FramePage): void;
   back(): void;
   forward(): void;
   close(): void;
@@ -52,13 +54,23 @@ export function connectDesktopPreview(frame: HTMLIFrameElement, href: string, co
   function connect() {
     frame.contentWindow?.postMessage(href, origin, [port2]);
   }
+  let reported = false;
+  function report(page: FramePage) {
+    if (reported) return;
+    reported = true;
+    controls.page(page);
+  }
   frame.addEventListener("load", connect, { once: true });
   port1.onmessage = ({ data }: MessageEvent<PreviewMessage>) => {
     if (data === "back" || data === "forward" || data === "close" || data === "sidebar") {
       controls[data]();
-    } else if (data?.href) {
+    } else if ("page" in data) {
+      report(data.page);
+    } else if (data.href) {
       const url = new URL(data.href);
       if (url.origin !== origin) return;
+      // A server from before the page report says only that its app has an address.
+      report({ state: "ready" });
       controls.changed({ url, lastKnownUrl: url, outside: false, canGoBack: data.back, canGoForward: data.forward });
     }
   };

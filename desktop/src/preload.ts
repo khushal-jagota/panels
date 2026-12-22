@@ -6,13 +6,14 @@ import type { DesktopWindowState, PanelsBridge } from './bridge';
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
 const WINDOW_STATE_CHANNEL = 'panels:window-state';
 const RESUME_CHANNEL = 'panels:resume';
+const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
-function call<Method extends Exclude<keyof PanelsBridge, 'onResume'>>(
+function call<Method extends Exclude<keyof PanelsBridge, 'onResume' | 'onScrollEnd'>>(
   method: Method,
-  ...args: Parameters<PanelsBridge[Method]>
-): ReturnType<PanelsBridge[Method]> {
-  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<PanelsBridge[Method]>;
+  ...args: Parameters<NonNullable<PanelsBridge[Method]>>
+): ReturnType<NonNullable<PanelsBridge[Method]>> {
+  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<NonNullable<PanelsBridge[Method]>>;
 }
 
 const bridge: PanelsBridge = {
@@ -31,7 +32,15 @@ const bridge: PanelsBridge = {
     ipcRenderer.on(RESUME_CHANNEL, receive);
     return () => { ipcRenderer.removeListener(RESUME_CHANNEL, receive); };
   },
+  swipeBetweenPages: () => call('swipeBetweenPages'),
+  onScrollEnd: (listener) => {
+    const receive = () => listener();
+    ipcRenderer.on(SCROLL_END_CHANNEL, receive);
+    return () => { ipcRenderer.removeListener(SCROLL_END_CHANNEL, receive); };
+  },
+  checkDeviceRemoved: () => call('checkDeviceRemoved'),
   useServerAddress: (address) => call('useServerAddress', address),
+  shareLink: (link) => call('shareLink', link),
 };
 
 contextBridge.exposeInMainWorld('panels', bridge);

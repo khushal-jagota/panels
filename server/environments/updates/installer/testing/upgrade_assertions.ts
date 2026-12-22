@@ -363,6 +363,436 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270103_device_records(tx) {
+    // An existing app keeps its row, is added at its last use, and is not removed.
+    // A release from before the table records no app.
+    const identity_json = '{"kind":"ios","device_id":"fern-phone","version":"9"}';
+    const has_table = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='client_versions'");
+    if (has_table)
+      tx.run(
+        `INSERT INTO client_versions(kind,device_id,identity_json,last_seen_at)
+        VALUES('ios','fern-phone',?,50)`,
+        [identity_json],
+      );
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT kind,device_id,identity_json,first_seen_at,last_seen_at,removed_at FROM client_versions WHERE device_id='fern-phone'",
+        ),
+      expected: has_table
+        ? [
+            {
+              kind: 'ios',
+              device_id: 'fern-phone',
+              identity_json,
+              first_seen_at: 50,
+              last_seen_at: 50,
+              removed_at: null,
+            },
+          ]
+        : [],
+    };
+  },
+  ts_20270108_manager_schedules(tx) {
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'"))
+      tx.run(
+        "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,created_at,updated_at) VALUES('fern-pending','review_notice','chief','chief','Fern','in_flight','fern-offer',10,11)",
+      );
+    const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    return {
+      read: (sql) => ({
+        schedules: sql.all('SELECT id FROM manager_schedules'),
+        notices: sql.all(
+          "SELECT summary,state,submission_id FROM needs WHERE need_key='fern-pending'",
+        ),
+      }),
+      expected: {
+        schedules: [],
+        notices: present
+          ? [{ summary: 'Fern', state: 'in_flight', submission_id: 'fern-offer' }]
+          : [],
+      },
+    };
+  },
+  ts_20270113_manager_packages(tx) {
+    // An older step can rename Manager IDs, so the titles are compared.
+    const before = tx.all('SELECT title FROM managers ORDER BY title');
+    const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    if (present)
+      tx.run(
+        "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at) VALUES('moss-pending','review_notice','chief','chief','Moss','in_flight','moss-offer',12,10,11)",
+      );
+    return {
+      read: (sql) => ({
+        managers: sql.all('SELECT title FROM managers ORDER BY title'),
+        packages: sql.all('SELECT manager_id FROM manager_packages'),
+        notices: sql.all(
+          "SELECT summary,state,submission_id,not_before FROM needs WHERE need_key='moss-pending'",
+        ),
+      }),
+      expected: {
+        managers: before,
+        packages: [],
+        notices: present
+          ? [{ summary: 'Moss', state: 'in_flight', submission_id: 'moss-offer', not_before: 12 }]
+          : [],
+      },
+    };
+  },
+  ts_20270109_ticket_list_index(tx) {
+    // The index is new and every Ticket survives. A list reads the index and never the Ticket row.
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
+      SELECT key,key,'codex',value,'none','{}',1,30,
+      '{"stages":[{"id":"last","gating_field":"report"},{"id":"done"}]}'
+      FROM json_each('{"larch":"needs_brief","sorrel":"done"}')`);
+    return {
+      read: (sql) => ({
+        tickets: sql.all(
+          "SELECT id,title,stage,updated_at FROM tickets WHERE id IN ('larch','sorrel') ORDER BY id",
+        ),
+        plan: sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT id,stage,is_backlogged,manager_kind,integrity_error_reason FROM tickets WHERE manager_id=? ORDER BY done_at,created_at',
+            ['fern'],
+          )
+          .map((row) => row.detail)[0],
+      }),
+      expected: {
+        tickets: [
+          { id: 'larch', title: 'larch', stage: 'needs_brief', updated_at: 30 },
+          { id: 'sorrel', title: 'sorrel', stage: 'done', updated_at: 30 },
+        ],
+        plan: 'SEARCH tickets USING COVERING INDEX idx_tickets_list (manager_id=?)',
+      },
+    };
+  },
+  ts_20270114_ticket_text_search(tx) {
+    // Every older Ticket survives, and a search finds its text in the column that holds
+    // it. A field name is not text of the Ticket.
+    tx.run(`INSERT INTO tickets (id,title,recap,field_values,pending_proposal,employee_backend,stage,ceiling,created_at,updated_at,workflow_json)
+      SELECT value->>0,value->>1,value->>2,value->>3,value->>4,'codex','needs_brief','none',1,30,
+      '{"stages":[{"id":"last","gating_field":"report"},{"id":"done"}]}'
+      FROM json_each(json_array(
+        json_array('yarrow','Quince tree','Quill','{"brief":"Quarry\\nwall","plan":"Quiver"}','{"body":"Quartz"}'),
+        json_array('bracken','Quoin','','{}',NULL)))`);
+    return {
+      read: (sql) => ({
+        tickets: sql.all(
+          "SELECT id,title,recap,field_values,pending_proposal FROM tickets WHERE id IN ('yarrow','bracken') ORDER BY id",
+        ),
+        found: sql
+          .all<{ entry: string }>(
+            `SELECT (SELECT group_concat(d.ticket_id||(s.rowid%4)) FROM ticket_search s
+              JOIN ticket_search_documents d ON d.id=s.rowid/4 WHERE s.body MATCH '"'||value||'"') AS entry
+             FROM json_each('["uince","QUILL","arry","quiver","quartz","quoin","brief"]')`,
+          )
+          .map((row) => row.entry),
+      }),
+      expected: {
+        tickets: [
+          {
+            id: 'bracken',
+            title: 'Quoin',
+            recap: '',
+            field_values: '{}',
+            pending_proposal: null,
+          },
+          {
+            id: 'yarrow',
+            title: 'Quince tree',
+            recap: 'Quill',
+            field_values: '{"brief":"Quarry\\nwall","plan":"Quiver"}',
+            pending_proposal: '{"body":"Quartz"}',
+          },
+        ],
+        found: ['yarrow0', 'yarrow1', 'yarrow2', 'yarrow2', 'yarrow3', 'bracken0', null],
+      },
+    };
+  },
+  ts_20270111_structured_proposals(tx) {
+    // Settled text and a waiting proposal stay in the Ticket. No Ticket gets a filed text.
+    const workflow = JSON.stringify({ stages: ['a', 'b', 'done'].map((id) => ({ id })) });
+    const settled = '{"a":"Plant ferns"}';
+    const waiting = '{"field":"b","body":"Water them"}';
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,
+        workflow_json,ceiling_holder,pending_proposal)
+      VALUES('parts','Ferns','codex','b','b',?,1,12,?,'{"kind":"chief","id":"chief"}',?)`,
+      [settled, workflow, waiting],
+    );
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT stage,field_values,pending_proposal,updated_at FROM tickets WHERE id='parts'",
+        ),
+        filed: [
+          'ticket_filed_texts',
+          'ticket_filed_html',
+          'ticket_filed_files',
+          'stage_designs',
+        ].map((table) => sql.all(`SELECT * FROM ${table}`)),
+      }),
+      expected: {
+        ticket: { stage: 'b', field_values: settled, pending_proposal: waiting, updated_at: 12 },
+        filed: [[], [], [], []],
+      },
+    };
+  },
+  ts_20270120_ticket_files_await_machine(tx) {
+    // A Ticket from before the update keeps its machine, which already holds its files.
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,machine_id)
+      VALUES ('alder','Alder','codex','needs_brief','none','{}',1,30,
+      '{"stages":[{"id":"needs_brief","gating_field":"brief"},{"id":"done"}]}','${HOME_MACHINE_ID}')`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT title,machine_id,updated_at,files_await_machine,move_id,move_note FROM tickets WHERE id='alder'",
+        ),
+      expected: {
+        title: 'Alder',
+        machine_id: HOME_MACHINE_ID,
+        updated_at: 30,
+        files_await_machine: 0,
+        move_id: null,
+        move_note: null,
+      },
+    };
+  },
+  ts_20270104_device_notifications(tx) {
+    // Existing tokens keep every fact and name no app until that app registers again.
+    const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
+    const apns = has('notification_apns_devices');
+    if (apns)
+      tx.run(`INSERT INTO notification_apns_devices
+        (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
+        VALUES('fern-token-row','owner','fern-token','app.example','production',3,10,20)`);
+    tx.run(`INSERT INTO notification_push_subscriptions(subscription_id,endpoint,p256dh,auth,created_at,updated_at)
+      VALUES('birch-sub','https://push.example/birch','p256dh-key','auth-key',10,20)`);
+    return {
+      read: (sql) => ({
+        apns: sql.all(
+          "SELECT device_token,registration_version,updated_at,client_device_id FROM notification_apns_devices WHERE device_id='fern-token-row'",
+        ),
+        web: sql.all(
+          "SELECT endpoint,updated_at,client_device_id FROM notification_push_subscriptions WHERE subscription_id='birch-sub'",
+        ),
+      }),
+      expected: {
+        apns: apns
+          ? [
+              {
+                device_token: 'fern-token',
+                registration_version: 3,
+                updated_at: 20,
+                client_device_id: null,
+              },
+            ]
+          : [],
+        web: [{ endpoint: 'https://push.example/birch', updated_at: 20, client_device_id: null }],
+      },
+    };
+  },
+  ts_20270105_manager_archive(tx) {
+    // A settled Manager stays settled and an active one stays active. Nothing starts archived.
+    tx.run(
+      'UPDATE managers SET settled=1 WHERE id=(SELECT id FROM managers ORDER BY title LIMIT 1)',
+    );
+    const before = tx.all<{ title: string; settled: number }>(
+      'SELECT title,settled FROM managers ORDER BY title',
+    );
+    assert.equal(before[0].settled, 1);
+    return {
+      read: (sql) => sql.all('SELECT title,settled,archived_at FROM managers ORDER BY title'),
+      expected: before.map((row) => ({ ...row, archived_at: null })),
+    };
+  },
+  ts_20270106_one_attention(tx) {
+    // The conversation, its events and its read mark survive. Only the unused mark and the alert
+    // checkpoint go, and a value that the old release published gets the question list.
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at,owner_read_through_sequence)
+      VALUES('moss','codex','garden','full',2,'[]',1,1)`);
+    tx.run(`INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at)
+      VALUES('moss',1,'message_to_owner','{"text":"Watered"}',2),('moss',2,'turn_ended','{"ending":"failed"}',3)`);
+    tx.run("INSERT INTO conversation_error_acknowledgements VALUES('moss',2)");
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='conversation_attention_checkpoints'"))
+      tx.run(
+        `INSERT OR REPLACE INTO conversation_attention_checkpoints VALUES('moss',1,'{}','{}')`,
+      );
+    tx.run(`INSERT OR REPLACE INTO signal_publication_values VALUES('moss',0,
+      '{"attention":{"activity":"idle","awaiting_answer":false,"last_turn_failed":false,"signal":{"message_for_owner":false,"working":false}}}')`);
+    return {
+      read: (sql) => ({
+        events: sql.all(
+          "SELECT sequence,kind,payload,created_at FROM conversation_events WHERE conversation_id='moss' ORDER BY sequence",
+        ),
+        read_through: sql.get(
+          "SELECT owner_read_through_sequence AS sequence FROM conversations WHERE conversation_id='moss'",
+        ),
+        questions: sql.get(
+          "SELECT json_extract(value,'$.attention.open_questions') AS list FROM signal_publication_values WHERE conversation_id='moss'",
+        ),
+        leftovers: sql.all(
+          "SELECT name FROM sqlite_schema WHERE sql LIKE '%conversation_error_acknowledgements%' OR sql LIKE '%conversation_attention_checkpoints%'",
+        ),
+      }),
+      expected: {
+        events: [
+          { sequence: 1, kind: 'message_to_owner', payload: '{"text":"Watered"}', created_at: 2 },
+          { sequence: 2, kind: 'turn_ended', payload: '{"ending":"failed"}', created_at: 3 },
+        ],
+        read_through: { sequence: 1 },
+        questions: { list: '[]' },
+        leftovers: [],
+      },
+    };
+  },
+  ts_20270110_agent_revocation(tx) {
+    // Each agent keeps its owner and its end. The upgrade takes the rights of none.
+    tx.run(
+      "INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES('beds',7,?)",
+      [HOME_MACHINE_ID],
+    );
+    const agents = [
+      { child_id: 'digs', principal_kind: 'ticket', principal_id: 't_beds', closed_at_ms: null },
+      { child_id: 'gone', principal_kind: 'manager', principal_id: 'm_garden', closed_at_ms: 9 },
+    ];
+    for (const agent of agents)
+      tx.run(
+        "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms,closed_at_ms) VALUES('beds',?,'talk',?,?,8,?)",
+        [agent.child_id, agent.principal_kind, agent.principal_id, agent.closed_at_ms],
+      );
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT child_id,principal_kind,principal_id,closed_at_ms,revoked_at_ms FROM executor_child_assignments WHERE executor_incarnation='beds' ORDER BY child_id",
+        ),
+      expected: agents.map((agent) => ({ ...agent, revoked_at_ms: null })),
+    };
+  },
+  ts_20270112_command_runs(tx) {
+    // The new table starts empty, so no finished step gains a run.
+    assert.equal(tx.get("SELECT 1 FROM sqlite_schema WHERE name='command_runs'"), undefined);
+    // Attempts survive, and none from before the step is a rerun that a Worker asked for. A release
+    // from before Step Attempts has none to compare.
+    const attempts = tx.get("SELECT 1 FROM sqlite_schema WHERE name='ticket_step_attempts'")
+      ? tx.all<object>('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1')
+      : null;
+    return {
+      read: (sql) => ({
+        runs: sql.all('SELECT * FROM command_runs'),
+        marked: sql.all('SELECT * FROM ticket_step_attempts WHERE rerun_by_worker!=0'),
+        attempts:
+          attempts &&
+          sql.all('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1'),
+      }),
+      expected: { runs: [], marked: [], attempts },
+    };
+  },
+  ts_20270131_old_queued_messages(tx) {
+    // The message of two days ago is recorded as not sent, with its text and without a notice to
+    // its sender. The new one keeps its place, also after a later message went out.
+    const hours = (count: number) => Date.now() - count * 3_600_000;
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('sage','codex','garden','full',1,'[]',1)`);
+    tx.run(`INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at)
+      VALUES('sage',1,'prompt','{"text":"Later","sender_label":"Owner","mode":"send_now"}',2)`);
+    const queued = !!tx.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='conversation_held_prompts' AND type='table'",
+    );
+    const canonical = (id: string, text: string) => ({
+      text,
+      sender_label: 'Fern',
+      sender_message_id: id,
+      sender: { kind: 'manager', id: 'fern' },
+      recipient: { kind: 'chief', id: 'chief' },
+    });
+    if (queued)
+      for (const [position, id, text, sent_at, uncertain] of [
+        [0, 'old', 'Prune the roses', hours(48), false],
+        [1, 'unsure', 'Mow the lawn', hours(48), true],
+        [2, 'new', 'Water the ferns', hours(2), false],
+      ] as const) {
+        const words = canonical(id, text);
+        tx.run('INSERT INTO conversation_held_prompts VALUES(?,?,?,?,0,NULL)', [
+          `sage-${id}`,
+          'sage',
+          position,
+          JSON.stringify({
+            ...words,
+            snapshot_sent_at_unix_milliseconds: sent_at,
+            delivery_uncertain: uncertain,
+            canonical: JSON.stringify({ ...words, mode: 'queue' }),
+          }),
+        ]);
+        tx.run(
+          `INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,
+          generation,payload,state,attempt_id) VALUES(?,'chief','chief','sage','1','{}','held','a')`,
+          [`sage:${id}`],
+        );
+      }
+    const needs = queued && !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    if (needs)
+      for (const [key, kind, message] of [
+        ['sage-written', 'turn_failure_notice', 'old'],
+        ['sage-derived', 'review_notice', 'old'],
+        ['sage-waiting', 'turn_failure_notice', 'new'],
+      ])
+        tx.run(
+          `INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,created_at,updated_at)
+          VALUES(?,?,'chief','chief','Sage','in_flight',?,10,11)`,
+          [key, kind, message],
+        );
+    return {
+      read: (sql) => ({
+        queue: sql.all(
+          "SELECT held_prompt_id AS id FROM conversation_held_prompts WHERE conversation_id='sage' ORDER BY position",
+        ),
+        deliveries: sql.all(
+          "SELECT submission_id AS id,state FROM recipient_deliveries WHERE conversation_id='sage' ORDER BY delivery_order",
+        ),
+        chat: sql
+          .all<{ sequence: number; kind: string; payload: string }>(
+            "SELECT sequence,kind,payload FROM conversation_events WHERE conversation_id='sage' AND sequence>1",
+          )
+          .map((row) => ({ ...row, payload: JSON.parse(row.payload) })),
+        latest: sql.get(
+          "SELECT latest_sequence AS sequence FROM conversations WHERE conversation_id='sage'",
+        ),
+        // The sender hears nothing. A written notice goes, so that its key is free for the next one.
+        notices: sql.all(
+          "SELECT need_key,state FROM needs WHERE kind='delivery_failure_notice' OR need_key GLOB 'sage-*' ORDER BY need_key",
+        ),
+      }),
+      expected: queued
+        ? {
+            queue: [{ id: 'sage-unsure' }, { id: 'sage-new' }],
+            deliveries: [
+              { id: 'sage:old', state: 'discarded' },
+              { id: 'sage:unsure', state: 'held' },
+              { id: 'sage:new', state: 'held' },
+            ],
+            chat: [
+              {
+                sequence: 2,
+                kind: 'prompt_discarded',
+                payload: {
+                  ...canonical('old', 'Prune the roses'),
+                  suppression_reason: 'waited_more_than_one_day_before_an_update',
+                },
+              },
+            ],
+            latest: { sequence: 2 },
+            notices: needs
+              ? [
+                  { need_key: 'sage-derived', state: 'done' },
+                  { need_key: 'sage-waiting', state: 'in_flight' },
+                ]
+              : [],
+          }
+        : { queue: [], deliveries: [], chat: [], latest: { sequence: 1 }, notices: [] },
+    };
+  },
 };
 
 function pending(revision: string) {

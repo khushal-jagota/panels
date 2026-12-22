@@ -1,4 +1,3 @@
-/** Ordered durable delivery with bounded attempts and fair conversation rotation. */
 import {
   observe_shutdown,
   is_shutdown_business_cancellation,
@@ -29,7 +28,9 @@ interface ConversationSending {
   retry_at: number;
   delay: number;
   attempt: number;
-  last_error: string | null;
+  /** The item whose contact time runs, and the contact time already counted for it. */
+  front: string | null;
+  contact_counted_ms: number;
 }
 export interface OutboxSenderOptions {
   readonly store: Pick<
@@ -40,16 +41,30 @@ export interface OutboxSenderOptions {
     | 'pending_conversations'
     | 'acknowledge'
     | 'pending_events'
-    | 'delivery_started'
+    | 'spend_delivery_contact'
     | 'fail_delivery'
   >;
   readonly client: Pick<MachineHttpClient, 'post_items'>;
+  /** Time in contact with the home so far, from the lease. */
+  readonly contact_ms: () => number;
   readonly notify_confirmed: (receipt: AcceptanceReceipt) => void;
   readonly warn: (message: string) => void;
   readonly on_failure: (error: unknown) => void;
 }
 class RetryLater extends Error {}
 
+/**
+ * A home that is closed for an update accepts leases but refuses the whole request, before it
+ * reads an item. An item that must wait gets its `retry_later` inside an accepted reply.
+ */
+function home_takes_no_items(error: unknown): boolean {
+  return error instanceof ExecutorHttpError && error.status === 503 && error.code === 'retry_later';
+}
+function reset(state: ConversationSending): void {
+  state.delay = OUTBOX_RETRY_INITIAL_SECONDS;
+  state.retry_at = 0;
+  state.attempt = 0;
+}
 function diagnostic(error: unknown): string {
   if (error instanceof ExecutorHttpError)
     return `HTTP ${error.status} ${error.code}: ${error.message}`;
@@ -90,7 +105,7 @@ export class MachineOutboxSender {
     this.task = this.run();
     void this.task.catch((error: unknown) => this.failed(error));
   }
-  private batch(conversation_id: string): ItemBatch | null {
+  private batch(conversation_id: string, front_only: boolean): ItemBatch | null {
     const store = this.options.store;
     const batch: ItemBatch = { sender_id: store.sender_id, items: [] };
     let size = encode_bounded(batch, 'ItemBatch').byteLength;
@@ -102,7 +117,7 @@ export class MachineOutboxSender {
       if (batch.items.length && size + bytes > MAX_ITEM_BATCH_BYTES) break;
       batch.items.push(item);
       size += bytes;
-      if (envelope.kind !== 'backend_event') break;
+      if (front_only || envelope.kind !== 'backend_event') break;
     }
     return batch.items.length ? batch : null;
   }
@@ -116,7 +131,7 @@ export class MachineOutboxSender {
       sender_id: envelope.sender_id,
       submission_id: envelope.submission_id,
       disposition: 'refused',
-      accepted_at_vps_ms: 0, // This is a local receipt, not a VPS acceptance timestamp.
+      accepted_at_vps_ms: 0,
       result: {
         local_delivery_failure: true,
         delivery_outcome: outcome,
@@ -132,10 +147,7 @@ export class MachineOutboxSender {
     this.options.warn(
       `Outbox item failed conversation=${envelope.conversation_id} sequence=${envelope.sequence} attempt=${state.attempt} outcome=${outcome}: ${reason}`,
     );
-    state.delay = OUTBOX_RETRY_INITIAL_SECONDS;
-    state.retry_at = 0;
-    state.attempt = 0;
-    state.last_error = null;
+    reset(state);
   }
   private async apply_reply(batch: ItemBatch, reply: ItemBatchReply): Promise<void> {
     const { store, notify_confirmed } = this.options;
@@ -162,77 +174,106 @@ export class MachineOutboxSender {
     if (!envelope || envelope.sequence !== stop.sequence)
       throw new Error('Outbox stop is outside this batch.');
     if (stop.reason === 'retry_later') throw new RetryLater(stop.message);
-    // Items carry no files, so the home has nothing to request from this sender.
     throw new Error('Outbox stop requests files that no item carries.');
   }
-  private async send_batch(conversation_id: string, state: ConversationSending): Promise<void> {
-    const batch = this.batch(conversation_id);
-    if (batch === null) return;
-    const head = batch.items[0]!.envelope;
-    const started = batch.items.map((item) =>
-      this.options.store.delivery_started(item.envelope.submission_id),
+  private async post(conversation_id: string, batch: ItemBatch): Promise<ItemBatchReply> {
+    const signal = this.cancellation.signal;
+    const observed = await observe_promise(
+      this.options.client.post_items(conversation_id, batch, signal),
+      signal,
     );
-    const deadline = Math.min(...started) + OUTBOX_ITEM_DELIVERY_SECONDS * 1000;
-    if (Date.now() >= deadline) {
-      await this.settle_failure(
-        head,
+    if (!observed.completed) throw signal.reason;
+    return observed.value;
+  }
+  /**
+   * The item used its contact time. Tell the home, so the conversation shows the gap in the
+   * item's own place. One try only: this report must not hold later items either.
+   */
+  private async set_aside(
+    envelope: QueuedEnvelope,
+    state: ConversationSending,
+    reason: string,
+  ): Promise<void> {
+    const report: ItemBatch = {
+      sender_id: envelope.sender_id,
+      items: [{ envelope, sender_refusal: reason }],
+    };
+    let outcome: 'unconfirmed' | 'refused' = 'unconfirmed';
+    try {
+      const reply = await this.post(envelope.conversation_id, report);
+      if (reply.receipts[0]?.disposition === 'refused') outcome = 'refused';
+      else {
+        // The home already held the item and only its receipt was lost.
+        await this.apply_reply(report, reply);
+        reset(state);
+        return;
+      }
+    } catch (error) {
+      if (this.closed) return;
+      this.options.warn(
+        `Outbox could not report a missing item conversation=${envelope.conversation_id} sequence=${envelope.sequence}: ${diagnostic(error)}`,
+      );
+    }
+    await this.settle_failure(envelope, state, reason, outcome);
+  }
+  private async send_batch(conversation_id: string, state: ConversationSending): Promise<void> {
+    // After a failed try the front item goes alone, so a bad item cannot take good ones with it.
+    const batch = this.batch(conversation_id, state.attempt > 0);
+    if (batch === null) return;
+    const front = batch.items[0]!.envelope.submission_id;
+    if (state.front !== front) {
+      state.front = front;
+      state.contact_counted_ms = this.options.contact_ms();
+    }
+    state.attempt++;
+    try {
+      await this.apply_reply(batch, await this.post(conversation_id, batch));
+      reset(state);
+    } catch (error) {
+      if (!this.closed) await this.retry_or_set_aside(conversation_id, state, error);
+    }
+  }
+  private async retry_or_set_aside(
+    conversation_id: string,
+    state: ConversationSending,
+    error: unknown,
+  ): Promise<void> {
+    const pending = this.batch(conversation_id, true)?.items[0]?.envelope;
+    if (!pending) return;
+    const reason = diagnostic(error);
+    const contact = this.options.contact_ms();
+    if (state.front !== pending.submission_id) {
+      // A receipted prefix advanced the front. Its successor starts with its own time.
+      state.front = pending.submission_id;
+      state.contact_counted_ms = contact;
+    }
+    const used = this.options.store.spend_delivery_contact(
+      pending.submission_id,
+      home_takes_no_items(error) ? 0 : contact - state.contact_counted_ms,
+    );
+    state.contact_counted_ms = contact;
+    const left_ms = OUTBOX_ITEM_DELIVERY_SECONDS * 1000 - used;
+    if (left_ms <= 0 && !home_takes_no_items(error)) {
+      await this.set_aside(
+        pending,
         state,
-        `No VPS receipt within ${OUTBOX_ITEM_DELIVERY_SECONDS} seconds. Outcome unknown; the VPS may already have accepted the item. Last error: ${state.last_error ?? 'no receipt'}`,
-        'unconfirmed',
+        `No receipt from the home within ${OUTBOX_ITEM_DELIVERY_SECONDS} seconds of contact. Last error: ${reason}`,
       );
       return;
     }
-    const signal = AbortSignal.any([
-      this.cancellation.signal,
-      AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-    ]);
-    state.attempt++;
-    try {
-      const observed = await observe_promise(
-        this.options.client.post_items(conversation_id, batch, signal),
-        signal,
-      );
-      if (!observed.completed) signal.throwIfAborted();
-      else await this.apply_reply(batch, observed.value);
-      state.delay = OUTBOX_RETRY_INITIAL_SECONDS;
-      state.retry_at = 0;
-      state.attempt = 0;
-      state.last_error = null;
-    } catch (error) {
-      if (this.closed) {
-        if (is_shutdown_business_cancellation(error) || this.cancellation.signal.aborted) return;
-        throw error;
-      }
-      const pending = this.batch(conversation_id)?.items[0]?.envelope;
-      if (!pending) return;
-      const reason = diagnostic(error);
-      state.last_error = reason;
-      // A receipted prefix can advance the head during this attempt. Its successor
-      // retains its own budget rather than inheriting an earlier item's deadline.
-      const pending_deadline =
-        this.options.store.delivery_started(pending.submission_id) +
-        OUTBOX_ITEM_DELIVERY_SECONDS * 1000;
-      if (Date.now() >= pending_deadline) {
-        await this.settle_failure(
-          pending,
-          state,
-          `No VPS receipt within ${OUTBOX_ITEM_DELIVERY_SECONDS} seconds. Outcome unknown; the VPS may already have accepted the item. Last error: ${reason}`,
-          'unconfirmed',
-        );
-      } else if (error instanceof ExecutorHttpError && error.status === 404) {
-        await this.settle_failure(pending, state, reason, 'refused');
-      } else {
-        const retry_ms = Math.min(state.delay * 1000, Math.max(0, pending_deadline - Date.now()));
-        this.options.warn(
-          `Outbox delivery failed conversation=${conversation_id} sequence=${pending.sequence} attempt=${state.attempt} retry_in=${retry_ms / 1000}s: ${reason}`,
-        );
-        state.retry_at = Date.now() + retry_ms;
-        state.delay =
-          error instanceof RetryLater
-            ? OUTBOX_RETRY_INITIAL_SECONDS
-            : Math.min(state.delay * 2, OUTBOX_RETRY_MAX_SECONDS);
-      }
-    }
+    // Contact advances only with each lease, so a very short wait would be a busy loop.
+    const retry_ms = Math.min(
+      state.delay * 1000,
+      Math.max(OUTBOX_RETRY_INITIAL_SECONDS * 1000, left_ms),
+    );
+    this.options.warn(
+      `Outbox delivery failed conversation=${conversation_id} sequence=${pending.sequence} attempt=${state.attempt} retry_in=${retry_ms / 1000}s: ${reason}`,
+    );
+    state.retry_at = Date.now() + retry_ms;
+    state.delay =
+      error instanceof RetryLater
+        ? OUTBOX_RETRY_INITIAL_SECONDS
+        : Math.min(state.delay * 2, OUTBOX_RETRY_MAX_SECONDS);
   }
   private async run(): Promise<void> {
     while (!this.closed) {
@@ -261,7 +302,8 @@ export class MachineOutboxSender {
             retry_at: 0,
             delay: OUTBOX_RETRY_INITIAL_SECONDS,
             attempt: 0,
-            last_error: null,
+            front: null,
+            contact_counted_ms: 0,
           });
       const now = Date.now();
       for (const [id, state] of [...this.states]) {

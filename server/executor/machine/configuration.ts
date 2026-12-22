@@ -37,8 +37,17 @@ export const REQUEST_TIMEOUT_SECONDS = 30;
 export const HTTP_CONNECT_TIMEOUT_SECONDS = 10;
 export const HTTP_CLOSE_TIMEOUT_SECONDS = 5;
 export const MAX_OUTBOX_SENDERS = 4;
+/** The home waits 60 seconds for a move's source check, and the Git check needs the rest. */
+export const MOVE_FILES_SENT_LIMIT_SECONDS = 30;
+/** The home asks again at once while files move. A later question belongs to a new move. */
+export const MOVE_QUESTION_GAP_SECONDS = 10;
 export const MAX_ARTIFACT_UPLOADS = 2;
-export const OUTBOX_ITEM_DELIVERY_SECONDS = CLI_RESULT_TIMEOUT_SECONDS;
+/** Tries to bring a moved Ticket's files in one start. The next start tries again. */
+export const TICKET_FILES_MAX_ATTEMPTS = 4;
+/** A moved Ticket's files leave at least this much disk free on the new machine. */
+export const TICKET_FILES_FREE_BYTES = 1024 ** 3;
+// Contact with the home that one bad item can use before later items pass it.
+export const OUTBOX_ITEM_DELIVERY_SECONDS = 420;
 export const OUTBOX_RETRY_INITIAL_SECONDS = 1;
 export const OUTBOX_RETRY_MAX_SECONDS = 60;
 export const CONNECTION_FAILURE_LOG_INTERVAL_SECONDS = 60;
@@ -61,7 +70,6 @@ export const MAX_COMMAND_OUTCOMES_PER_REPORT = 32;
 export const MAX_COMMAND_OUTCOME_REPORT_BYTES = 4 * 1024 * 1024;
 export const COMMAND_OUTCOME_TIMEOUT_SECONDS = 10;
 export const STEER_DELIVERY_LIMIT_SECONDS = 10;
-export const MODEL_LIST_LIMIT_SECONDS = 35;
 export const MAX_ITEM_BATCH_ITEMS = 32;
 export const MAX_ITEM_BATCH_BYTES = 4 * 1024 * 1024;
 export const ITEM_BATCH_TIMEOUT_SECONDS = 30;
@@ -72,7 +80,6 @@ export const LIVE_READ_TIMEOUT_SECONDS = 25;
 export const MAX_LIVE_EVENTS_PER_BATCH = 64;
 export const LIVE_EVENT_TIMEOUT_SECONDS = 5;
 export const AGENT_CHILD_NICE = 10;
-export const ORPHAN_AGENT_TERMINATION_GRACE_SECONDS = 10;
 
 export interface MachineHttpConnectorSettings {
   readonly limit: number;

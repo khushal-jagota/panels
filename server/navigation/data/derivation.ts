@@ -1,4 +1,3 @@
-/** Read-only derivation of every navigation root from canonical source rows. */
 import { read_worker_setup } from '../../ticket_workspaces/worker_setup.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { NavigationKey, NavigationRecord } from '../contracts.ts';
@@ -265,6 +264,8 @@ export function derive(
         title: t.title,
         project_id: t.project_id,
         settled: Boolean(t.settled),
+        // Only an archived Manager carries the field, so every other stored record keeps its hash.
+        ...(t.archived_at == null ? {} : { archived_at: t.archived_at }),
         sidebar_position: t.sidebar_position,
       };
       if (version >= 3)
@@ -309,7 +310,6 @@ export function derive(
       'conversations',
       'conversation_events',
       'conversation_lifecycle_facts',
-      'conversation_error_acknowledgements',
       'ticket_conversations',
     ])
       dep(table, id);
@@ -331,17 +331,13 @@ export function derive(
         "SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' AND sequence>? ORDER BY sequence LIMIT 1",
         [id, c.owner_read_through_sequence],
       )?.created_at ?? null;
-    // The newest message to the owner bounds a Mark read from a card that never read its run.
     value.latest_owner_message_sequence =
       sql.get<{ sequence: number }>(
         "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' ORDER BY sequence DESC LIMIT 1",
         [id],
       )?.sequence ?? null;
-    value.error_acknowledged_through_sequence =
-      sql.get<{ through_sequence: number }>(
-        'SELECT through_sequence FROM conversation_error_acknowledgements WHERE conversation_id=?',
-        [id],
-      )?.through_sequence ?? 0;
+    // The iPhone app cannot read a conversation without this field. Zero means "not seen".
+    value.error_acknowledged_through_sequence = 0;
     value.lifecycle_summary = lifecycleSummary(sql, id);
     if (version === 4 || version === SCHEMA_VERSION) {
       dep('navigation_signal_publications', id);
@@ -418,9 +414,7 @@ export function derive(
             .filter((pair) => Array.isArray(pair) && pair.length === 2)
             .map((pair) => [String(pair[0]), String(pair[1])]),
         );
-    } catch {
-      /* Invalid historical identities supply no supervisor alias. */
-    }
+    } catch {}
     if (environment.PLAN_ACTOR === 'manager') {
       const owner = environment.PLAN_MANAGER_ID ?? '';
       dep('managers', owner);

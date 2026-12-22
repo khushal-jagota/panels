@@ -1,9 +1,5 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
-  /** The ⌘K command menu: a search field over every command, grouped. "This page" holds the
-   *  current page's actions, "Go to" the places, "App" the window's own. Typing also lists
-   *  Managers and Tickets from the sidebar's data, which is already loaded. Every row shows its
-   *  key. ↑↓ move, ↩ runs, esc or ⌘K closes. */
   import { tick } from "svelte";
   import KeyCaps from "./KeyCaps.svelte";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../../lib/review/return";
@@ -18,7 +14,6 @@
   let { place }: { place: "review" | "settings" | "other" } = $props();
 
   type Row = { label: string; detail?: string; key?: ShortcutId; run: () => void };
-  /** Shown before a search narrows them, Managers and Tickets join only while typing. */
   const SEARCH_LIMIT = 40;
 
   const navigation = navigationApplication();
@@ -31,7 +26,6 @@
 
   const open = $derived(keyboardOverlay.open === "commands");
 
-  /** The menu stays on screen while it leaves, so it can turn back if it is opened again. */
   let closing = $state(false);
   $effect(() => {
     if (!dialog) return;
@@ -131,7 +125,6 @@
       event.preventDefault();
       close();
     } else return;
-    // The menu answered it: nothing under it hears the key.
     event.stopPropagation();
   }
 </script>
@@ -164,7 +157,6 @@
 </dialog>
 
 <style>
-  /* On the raised plane, over a scrim, a little below the window's top. */
   .command-menu { width:min(600px, calc(100% - 32px)); max-width:none; max-height:none; margin:min(14vh, 120px) auto auto; padding:0; border:0; border-radius:var(--radius-lg);
     background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-dialog); overflow:hidden; }
   .command-menu::backdrop { background:var(--scrim); }

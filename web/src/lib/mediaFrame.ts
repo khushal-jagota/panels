@@ -1,24 +1,15 @@
-/** The box a picture or video takes in a message before it loads.
- *
- * With a known size, the box has the media's own shape at its final size. Without one, it
- * is one fixed frame that the media is fitted into. Either way the box is there at first
- * paint, and the media fades in inside it, so nothing around it moves.
- */
-
 export type MediaSize = { width: number; height: number };
 
-/** Largest side the server accepts. A larger one is not a real picture. */
+/** The server accepts whole sides up to 100000 only, so this client limit must match it. */
 const MEDIA_SIZE_LIMIT = 100_000;
 const side = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value > 0 && value <= MEDIA_SIZE_LIMIT;
 
-/** The size a piece carries: two whole sides in range, or none. */
 export function mediaSizeOf(piece: { width?: number; height?: number }): MediaSize | null {
   const { width, height } = piece;
   return side(width) && side(height) ? { width, height } : null;
 }
 
-/** The frame kind and the custom properties the shared CSS reads for a sized box. */
 export function mediaFrame(size: MediaSize | null): { kind: "sized" | "fixed"; style: string | undefined } {
   return size
     ? { kind: "sized", style: `--media-w: ${size.width}px; --media-ratio: ${size.width} / ${size.height}` }
@@ -26,12 +17,16 @@ export function mediaFrame(size: MediaSize | null): { kind: "sized" | "fixed"; s
 }
 
 /** Hide a picture or video until it can be drawn, then let the CSS fade it in.
- *  An element that already loaded, or failed, shows at once. */
-export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement) {
+ *  An element that already loaded, or failed, shows at once. `shown` hears it once, unless it failed. */
+export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement, shown?: () => void) {
   const ready = element instanceof HTMLImageElement
     ? () => element.complete
     : () => element.readyState >= HTMLMediaElement.HAVE_METADATA || element.error !== null;
-  const show = () => { element.dataset.mediaLoaded = ""; };
+  const show = (event?: Event) => {
+    if (element.dataset.mediaLoaded !== undefined) return;
+    element.dataset.mediaLoaded = "";
+    if (event?.type !== "error") shown?.();
+  };
   element.dataset.mediaReveal = "";
   if (ready()) show();
   const events = element instanceof HTMLImageElement ? ["load", "error"] : ["loadedmetadata", "loadeddata", "error"];
@@ -47,7 +42,6 @@ export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement) {
 export async function measureLocalMedia(url: string, kind: "image" | "video"): Promise<MediaSize | null> {
   try {
     if (kind === "image") {
-      // The size is known once the image loads; a full decode is not needed.
       const image = new Image();
       const loaded = new Promise<void>((resolve, reject) => {
         image.onload = () => resolve();

@@ -1,7 +1,7 @@
 // The one server address the app holds, and the check that a Panels server answers there.
 import { net } from 'electron';
 import { desktopIdentityHeaders } from './client_identity';
-import { readJson, writeJson } from './stored_json';
+import { readJson, removeJson, writeJson } from './stored_json';
 import type { ServerAddressResult } from './bridge';
 
 /** A Panels server on this Mac listens here unless its owner chose another port. */
@@ -25,6 +25,12 @@ export function loadStoredServerAddress(): string | null {
 export function storeServerAddress(address: string): void {
   writeJson('server.json', { address } satisfies StoredServer);
   current = address;
+}
+
+/** After Remove: the app returns to setup. */
+export function forgetServerAddress(): void {
+  removeJson('server.json');
+  current = null;
 }
 
 /** The default address setup offers after the person selects this Mac. */
@@ -51,6 +57,8 @@ function normalize(typed: string): string | null {
 async function checkServer(address: string): Promise<ServerAddressResult> {
   try {
     const response = await net.fetch(`${address}/api/meta`, {
+      // Chromium can keep a 410, so after Remove a stored answer refuses this Mac's new identity too.
+      cache: 'no-store',
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
       headers: desktopIdentityHeaders(),
     });

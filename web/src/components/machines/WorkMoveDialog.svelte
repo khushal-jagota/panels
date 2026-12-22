@@ -49,8 +49,10 @@
   const unseen = $derived(finished && operation !== null && !seenWorkMoves.has(operation.operation_id) && finishedAt >= PAGE_STARTED_AT_MS);
   const summary = $derived(workMoveSummary(items));
   const settling = $derived(now - finishedAt < WORK_MOVE_SETTLE_MS);
-  // A finished move shows until it is seen: a problem until the dialog closes, a success for a moment.
-  const shown = $derived(active || (unseen && (!summary.ok || dialogOpen || settling)));
+  // A finished move shows until it is seen: a problem or a note until the dialog closes, any other
+  // success for a moment.
+  const mustBeRead = $derived(!summary.ok || items.some(item => item.note));
+  const shown = $derived(active || (unseen && (mustBeRead || dialogOpen || settling)));
   const busy = $derived(active || sending);
   const single = $derived(everything ? null : items[0] ?? null);
   const destinationId = $derived(shown && operation ? operation.machine_id : destination);
@@ -99,7 +101,7 @@
   });
   // A success that settled while the dialog was closed has been seen, so the dialog opens idle.
   $effect(() => {
-    if (operation && unseen && summary.ok && !dialogOpen && !settling) seenWorkMoves.add(operation.operation_id);
+    if (operation && unseen && !mustBeRead && !dialogOpen && !settling) seenWorkMoves.add(operation.operation_id);
   });
   // Move everything scrolls to the running row, then to the first failure.
   $effect(() => {
@@ -215,6 +217,7 @@
               <span class="num">{shown && (item.result || isActive) ? workMoveDuration(workMoveItemMs(item, now)) : ""}</span>
             </span>
             {#if item.result?.error}<span class="why">{item.result.moved ? "Moved, but not started. " : "Not moved. "}{item.result.error}</span>{/if}
+            {#if shown && item.result?.moved && item.note}<span class="why">{item.note}</span>{/if}
           </li>
         {/each}
       </ol>
@@ -248,11 +251,14 @@
         {#if shownReadError(machines.error, machines.data !== undefined)}<ErrorLine error={machines.error} />{/if}
         {#if shownReadError(moves.error, moves.data !== undefined)}<ErrorLine error={moves.error} /><p class="note">Progress is unavailable. Reopen this dialog to check it again.</p>{/if}
         {#if error}<ErrorLine {error} />{/if}
+      {:else if finished && summary.ok && single?.note}
+        <p class="note">{single.note}</p>
       {:else if finished && !summary.ok}
         <div class="outcome">
           {#if single?.result?.error}
             <p class="reason">{single.result.error}</p>
             <p class="next">{workMoveNextStep(single, single.owner.kind, source?.name ?? null)}</p>
+            {#if single.result.moved && single.note}<p class="note">{single.note}</p>{/if}
           {:else}
             <p class="next">Nothing was lost. Fix each problem, then try that move again or choose “New conversation” on it.</p>
           {/if}
@@ -317,7 +323,7 @@
   .m :global(svg) { width:var(--button-icon); height:var(--button-icon); }
   .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pick { background:var(--surface-input); }
-  .pick:hover:not(.locked) { background:var(--surface-input-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .pick:hover:not(.locked) { background:var(--surface-input-hover); } }
   .pick.locked { background:var(--surface-recessed); }
   .chev { margin-left:auto; width:var(--space-3); height:var(--space-3); color:var(--tone-tertiary); flex:none; }
   select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
@@ -333,12 +339,12 @@
   .steps { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
   .steps.scroll { min-height:calc(var(--space-7) * 4); max-height:calc(var(--space-7) * 4); overflow-y:auto; scrollbar-width:none; mask-image:linear-gradient(to bottom, transparent, #000 var(--space-3), #000 calc(100% - var(--space-3)), transparent); }
   .steps.scroll::-webkit-scrollbar { display:none; }
-  .step { display:grid; grid-template-columns:var(--space-5) 1fr auto; column-gap:var(--space-2); align-items:center; padding:var(--space-2) 0; font-size:var(--type-row); line-height:1.55; color:var(--tone-faint); }
+  .step { display:grid; grid-template-columns:var(--space-5) 1fr auto; column-gap:var(--space-2); align-items:center; padding:var(--space-2) 0; font-size:var(--type-row); line-height:1.55; color:var(--tone-faint-words); }
   .lead { display:flex; justify-content:center; }
-  .sub { color:var(--tone-faint); margin-left:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); }
+  .sub { color:var(--tone-faint-words); margin-left:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); }
   .time { display:flex; gap:var(--space-3); align-items:baseline; font-variant-numeric:tabular-nums; }
   .slow { color:var(--tone-tertiary); font-size:var(--type-small); }
-  .why { grid-column:2 / 4; color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
+  .why { grid-column:2 / 4; color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); overflow-wrap:anywhere; }
   .done { color:var(--tone-secondary); }
   .active, .failed { color:var(--tone-strong); }
   .active .sub, .done .sub, .failed .sub { color:var(--tone-tertiary); }
@@ -352,7 +358,7 @@
   /* under the list: the note, then a failure's reason, in the same place. A success leaves it empty. */
   .slot { min-height:calc(var(--type-row) * 1.55); overflow:hidden; }
   .slot.two { min-height:calc(var(--type-row) * 1.55 * 2); }
-  .note, .reason, .next { font-size:var(--type-row); }
+  .note, .reason, .next { font-size:var(--type-row); overflow-wrap:anywhere; }
   .outcome { display:flex; flex-direction:column; gap:var(--space-2); animation:fadein var(--motion-enter) var(--motion-ease); }
   .reason { color:var(--tone-primary); font-weight:var(--weight-title); }
   @keyframes fadein { from { opacity:0; transform:translateY(var(--space-1)); } to { opacity:1; transform:none; } }

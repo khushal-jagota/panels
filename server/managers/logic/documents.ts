@@ -5,7 +5,6 @@ import {
   numeric_value,
   numeric_kind,
 } from '../../core/http/numeric_json.ts';
-/** Plain page-kit validation; chart preparation belongs to the page reading engine. */
 import type { ManagerPageDocument as PageDocument } from '../contracts.ts';
 type ObjectValue = Record<string, unknown>;
 const fail = (message: string): never => {

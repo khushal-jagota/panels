@@ -1,7 +1,4 @@
-/** Risk: a native operation holds both locks while an agent replies to the owner.
- * Existing acceptance tests prove receipt custody, but do not exercise these runtime locks.
- * Reuse the core fixture and real event store, with no browser, listener, or backend process.
- */
+/** Risk: A native operation holds both locks while an agent replies to the owner. */
 import { expect, test } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import { send_message, sender_conversation_link_key } from '../message_delivery/service.ts';
@@ -11,12 +8,9 @@ import { text_message_content } from '../conversation/message_content.ts';
 import type { NativeMessageOperation } from '../conversation/contracts.ts';
 import type { StoredConversationEvent } from '../conversation/record/contracts.ts';
 import type { Clock } from '../core/clock.ts';
-import {
-  conversation_attention_snapshot,
-  advance_conversation_attention,
-  capture_conversation_attention,
-  conversation_attention,
-} from '../notifications/attention.ts';
+import { capture_conversation_attention } from '../notifications/attention.ts';
+import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
 import { read_page, read_row } from '../conversation/views/data/storage.ts';
 import { Deferred } from '../core/deferred.ts';
 import { AgentWrites } from '../executor/home_agent_writes.ts';
@@ -57,7 +51,6 @@ test('owner custody records and publishes once while native and conversation-lin
     sender_id: 'source',
     submission_id: 'reply',
     in_commit(tx, conversation_id) {
-      // The receipt participant sees the event inside its local transaction.
       expect(
         tx.get<{ count: number }>(
           "SELECT COUNT(*) AS count FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner'",
@@ -80,7 +73,6 @@ test('owner custody records and publishes once while native and conversation-lin
     );
   try {
     const first = send();
-    // The lock holder remains blocked until finally. A queued native path cannot pass this check.
     await expect(first).resolves.toMatchObject({ conversation_id: 'core', recipient });
     expect(commits).toBe(1);
     expect(published.map((event) => event.kind)).toEqual(['message_to_owner']);
@@ -93,7 +85,6 @@ test('owner custody records and publishes once while native and conversation-lin
     expect(f.store.read_events_after('core', 0)).toHaveLength(1);
     expect(state.save_failure).toBeNull();
 
-    // The older native save committed, but its asynchronous completion did not publish yet.
     const older = f.store.append_events('core', [
       new MessageToOwnerEventPayload({
         content: text_message_content('Older native save'),
@@ -121,27 +112,14 @@ test('owner custody records and publishes once while native and conversation-lin
   }
 });
 
-// Distinct boundary: the real executor receipt participant must roll back together with the
-// owner event, then return the original durable receipt after a successful commit and replay.
 test('owner event, acceptance, and sender advance commit or roll back together', async () => {
   let fail_commit = false;
   const published: StoredConversationEvent[] = [];
+  let producer: SignalPublicationCoordinator | undefined;
   const f = setup({
-    record: {
-      prepare_attention(tx, conversation_id) {
-        const snapshot = conversation_attention_snapshot(tx, conversation_id);
-        if (snapshot === null) return null;
-        return (source, change) => {
-          const attention = advance_conversation_attention(source, snapshot, change.written, {
-            owner_read_through_sequence: change.owner_read_through_sequence,
-            occurred_at: change.occurred_at,
-          });
-          capture_conversation_attention(source, conversation_id, change.occurred_at, attention);
-        };
-      },
-    },
     database: {
       commitSteps: [
+        (tx) => producer?.finalize_signal(tx),
         () => {
           if (fail_commit) throw Object.assign(new Error('Disk full'), { code: 'SQLITE_FULL' });
         },
@@ -149,6 +127,13 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     },
     core: { publish_event: (event) => published.push(event) },
   });
+  producer = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+    published: (tx, id, attention) => capture_conversation_attention(tx, id, 100, attention),
+  });
+  producer.bind_runtime((id) => f.core.runtime_turn(id));
+  producer.initialize();
   await f.start();
   const identity: ExecutorIdentity = {
     executor_incarnation: '11111111-1111-4111-8111-111111111111',
@@ -214,7 +199,9 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     ).toBeUndefined();
     expect(published).toEqual([]);
     expect(
-      f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.unread_message),
+      f.database.read(
+        (sql) => current_attention(sql, ['core']).get('core')!.signal.message_for_owner,
+      ),
     ).toBe(false);
     expect(
       f.database.read((sql) =>
@@ -233,7 +220,9 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     expect(f.store.read_events_after('core', 0)).toHaveLength(1);
     expect(published).toHaveLength(1);
     expect(
-      f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.unread_message),
+      f.database.read(
+        (sql) => current_attention(sql, ['core']).get('core')!.signal.message_for_owner,
+      ),
     ).toBe(true);
     expect(
       f.database.read((sql) =>

@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { MachineIcon } from "../../lib/machines/contracts";
-  // The machine's own icon. A machine not yet read shows the neutral server.
   let { icon = "server" }: { icon?: MachineIcon } = $props();
 </script>
 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">

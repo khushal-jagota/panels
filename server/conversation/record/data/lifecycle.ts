@@ -1,4 +1,3 @@
-/** Facts use the write door's scoped capability, never another writable connection. */
 import type { ReadSql, TransactionSql } from '../../../core/database/contracts.ts';
 import { validate_fact, validate_transition } from '../../logic/lifecycle_transitions.ts';
 import type {
@@ -14,6 +13,36 @@ export function read_facts(sql: ReadSql, conversation_id: string): readonly Life
     [conversation_id],
   );
 }
+/** One fact, by its primary key. */
+export function read_fact(
+  sql: ReadSql,
+  conversation_id: string,
+  kind: LifecycleFact['kind'],
+  identity: string,
+): LifecycleFact | undefined {
+  return sql.get<LifecycleFact>(
+    'SELECT kind,identity,turn_number,operation,status,provider_identity ' +
+      'FROM conversation_lifecycle_facts WHERE conversation_id=? AND kind=? AND identity=?',
+    [conversation_id, kind, identity],
+  );
+}
+/** Requests that still wait. The index holds only unresolved facts, not the whole history. */
+export function read_open_requests(
+  sql: ReadSql,
+  conversation_id: string,
+): readonly LifecycleFact[] {
+  return sql.all<LifecycleFact>(
+    'SELECT kind,identity,turn_number,operation,status,provider_identity ' +
+      'FROM conversation_lifecycle_facts INDEXED BY navigation_lifecycle_unresolved ' +
+      "WHERE conversation_id=? AND kind='request' " +
+      // SQLite uses a partial index only when the query repeats its condition.
+      "AND ((kind='turn' AND status IN ('intent','running')) OR " +
+      "(kind='request' AND status IN ('pending','answering')) OR " +
+      "(kind='attempt' AND status IN ('intent','unknown'))) " +
+      'ORDER BY identity',
+    [conversation_id],
+  );
+}
 export function apply_facts(
   tx: TransactionSql,
   conversation_id: string,
@@ -21,9 +50,7 @@ export function apply_facts(
 ): void {
   for (const fact of facts) {
     validate_fact(fact);
-    const previous = read_facts(tx, conversation_id).find(
-      (old) => old.kind === fact.kind && old.identity === fact.identity,
-    );
+    const previous = read_fact(tx, conversation_id, fact.kind, fact.identity);
     if (previous !== undefined) validate_transition(previous, fact);
     tx.run(
       'INSERT INTO conversation_lifecycle_facts ' +
@@ -48,7 +75,8 @@ export function participate(
   candidate: LifecycleTransition,
 ): void {
   if (participant === null) return;
-  // TypeScript callers can evade a void signature. Reject a promise before commit.
+  // TypeScript accepts a function returning a promise where a void return type is declared, so
+  // the promise must be checked at runtime.
   const result: unknown = participant(tx, candidate);
   if (
     result !== null &&

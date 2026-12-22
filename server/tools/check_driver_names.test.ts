@@ -56,7 +56,7 @@ describe('names', () => {
     expect(name_parts('CLAUDECODE')).toEqual(['claudecode']);
   });
 
-  it('scans tsx, mts and cts sources', () => {
+  it('scans tsx, mts and cts sources, and skips tests, the built-in list and other folders', () => {
     expect(
       names(
         ['web/src/Chart.tsx', 'server/a.mts', 'server/b.cts', 'web/src/Chart.test.tsx'].map(
@@ -64,40 +64,6 @@ describe('names', () => {
         ),
       ),
     ).toEqual(['web/src/Chart.tsx:1:claude', 'server/a.mts:1:claude', 'server/b.cts:1:claude']);
-  });
-
-  it('finds names in identifiers, strings, templates and regular expressions, not comments', () => {
-    const text = [
-      '// codex in a comment',
-      '/* claude in a block */',
-      "const key = 'codex';",
-      'function read_claude_card() {}',
-      'const t = `${x} PLAN_CLAUDE_EXECUTABLE`;',
-      'const version = /^codex-cli (\\S+)$/;',
-      'const codecs = "codexes";',
-    ].join('\n');
-    expect(names([{ path: 'server/a.ts', text }])).toEqual([
-      'server/a.ts:3:codex',
-      'server/a.ts:4:claude',
-      'server/a.ts:5:claude',
-      'server/a.ts:6:codex',
-    ]);
-  });
-
-  it('lets a driver package name its own kind and no other', () => {
-    const text = "export const codex = 'claude';";
-    expect(names([{ path: 'server/drivers/codex/runtime/x.ts', text }])).toEqual([
-      'server/drivers/codex/runtime/x.ts:1:claude',
-    ]);
-  });
-
-  it('bans a fourth driver by its listing alone', () => {
-    expect(names([{ path: 'server/b.ts', text: 'const scripted_card = 1;' }])).toEqual([
-      'server/b.ts:1:scripted',
-    ]);
-  });
-
-  it('skips tests, the built-in list and files outside the scanned trees', () => {
     const text = "const x = 'codex';";
     expect(
       names(
@@ -112,6 +78,33 @@ describe('names', () => {
         ].map((path) => ({ path, text })),
       ),
     ).toEqual([]);
+  });
+
+  it('finds the name of every listed driver in identifiers, strings, templates and regular expressions, not comments', () => {
+    const text = [
+      '// codex in a comment',
+      '/* claude in a block */',
+      "const key = 'codex';",
+      'function read_claude_card() {}',
+      'const t = `${x} PLAN_CLAUDE_EXECUTABLE`;',
+      'const version = /^codex-cli (\\S+)$/;',
+      'const codecs = "codexes";',
+      'const scripted_card = 1;',
+    ].join('\n');
+    expect(names([{ path: 'server/a.ts', text }])).toEqual([
+      'server/a.ts:3:codex',
+      'server/a.ts:4:claude',
+      'server/a.ts:5:claude',
+      'server/a.ts:6:codex',
+      'server/a.ts:8:scripted',
+    ]);
+  });
+
+  it('lets a driver package name its own kind and no other', () => {
+    const text = "export const codex = 'claude';";
+    expect(names([{ path: 'server/drivers/codex/runtime/x.ts', text }])).toEqual([
+      'server/drivers/codex/runtime/x.ts:1:claude',
+    ]);
   });
 
   it('reads Svelte script and markup without comments, and Swift without comments', () => {
@@ -228,7 +221,7 @@ describe('allowances', () => {
     ]);
     expect(uncoveredText(crossImport)).toEqual(['server/drivers/pi_coding_agent/child.ts']);
   });
-  it('reports a site with no allowance and an allowance with no site', () => {
+  it('reports a site with no allowance, an allowance with no site, and one whose until names no stage', () => {
     const stale = {
       path: 'server/executor/machine/',
       driver_kind: 'codex',
@@ -241,8 +234,6 @@ describe('allowances', () => {
       'server/executor/machine/a.ts',
     ]);
     expect(report.stale_names).toEqual([stale]);
-  });
-  it('reports an allowance whose until names no stage', () => {
     const allowance = {
       path: 'server/conversation/routes.ts',
       driver_kind: 'codex',
@@ -285,7 +276,7 @@ describe('imports', () => {
     expect(check([], [], [allowance('codex')]).stale_imports).toEqual([allowance('codex')]);
   });
 
-  it('keeps drivers/core and each package out of the other packages', () => {
+  it('keeps drivers/core and each package out of the other packages, and npm packages out of drivers/core', () => {
     expect(
       imports([
         { path: 'server/drivers/core/a.ts', text: "import { x } from '../codex/runtime/a.ts';" },
@@ -295,6 +286,8 @@ describe('imports', () => {
         },
       ]),
     ).toEqual(['1:server/drivers/codex/runtime/a.ts', '1:server/drivers/codex/runtime/a.ts']);
+    const text = "import ts from 'typescript';\nimport { join } from 'node:path';";
+    expect(imports([{ path: 'server/drivers/core/a.ts', text }])).toEqual(['1:typescript']);
   });
 
   it('records require calls, import-equals and computed paths', () => {
@@ -366,10 +359,5 @@ describe('imports', () => {
       '1:server/drivers/codex/runtime/catalog.ts',
       '2:server/drivers/codex/runtime/events.ts',
     ]);
-  });
-
-  it('keeps packages out of drivers/core', () => {
-    const text = "import ts from 'typescript';\nimport { join } from 'node:path';";
-    expect(imports([{ path: 'server/drivers/core/a.ts', text }])).toEqual(['1:typescript']);
   });
 });

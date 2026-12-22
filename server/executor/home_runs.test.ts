@@ -1,9 +1,22 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
 import { dirname } from 'node:path';
-import { fixture, fixture_path, create, read } from '../tests/ticket_fixture.ts';
+import {
+  accept,
+  create,
+  fixture,
+  fixture_path,
+  propose,
+  read,
+  start_step,
+} from '../tests/ticket_fixture.ts';
+import { is_notice_submission, pre_dispatch_validate } from '../needs/data.ts';
+import { report_ticket_turns } from '../tickets/turn_reports.ts';
+import { decision_notes } from '../tickets/data/step_attempts.ts';
+import { PromptDispatchDecision } from '../conversation/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
+import { executor_remote_recovery } from '../lifecycle/production.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
@@ -12,10 +25,15 @@ import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { explicit_start } from '../conversation/start_admission/index.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
+import { delete_ticket } from '../tickets/deletion.ts';
+import { create_manager } from '../managers/data.ts';
+import { delete_manager } from '../managers/service.ts';
+import { TestClock } from '../core/clock.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import type {
   BackendChildFactory,
   BackendEventSink,
+  BackendEventValue,
   ChildReference,
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
@@ -26,6 +44,7 @@ import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MailboxStallSource, repeat_stop, tracked_waits } from './data/mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
 import { accept_lease_in_transaction } from './home_presence_store.ts';
@@ -35,6 +54,13 @@ import type { Database } from '../core/database/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+
+const limits = vi.hoisted(() => ({ wait: 10 }));
+vi.mock('../runtime/configuration.ts', () => ({
+  get FORCED_STOP_WAIT_SECONDS() {
+    return limits.wait;
+  },
+}));
 
 function observe(real: Database) {
   const reads = vi.fn(),
@@ -271,6 +297,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const placed = new Deferred<WireValue<'ChildCommand'>>();
   const put_released = new Deferred<void>();
   const prompts: WireValue<'ChildCommand'>[] = [];
+  const cancels: WireValue<'ChildCommand'>[] = [];
   let steer = async (
     _command: WireValue<'ChildCommand'>,
   ): Promise<WireValue<'CommandOutcome'> | import('./home_remote_child.ts').LateSteer | null> => {
@@ -286,9 +313,17 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         placed.resolve(command);
         if (early_result) await put_released.promise;
       }
+      if (command.operation === 'cancel_running_turn') cancels.push(command);
       return true;
     },
     wait_prompt_result(command, options) {
+      if (command.operation === 'start' && early_result)
+        return Promise.resolve({
+          command_id: command.command_id,
+          child: reference,
+          disposition: 'succeeded' as const,
+          result: { default_model_ids: ['remote-default'] },
+        });
       return runs.wait_prompt_result(command, options);
     },
     machine_is_present: () => present,
@@ -320,9 +355,16 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   });
   let retained_pending: WireValue<'ChildCommand'> | null = null;
   let retained_turn: WireValue<'TurnToken'> = { conversation_id: 'core', turn_number: 0 };
+  let retained_run_ended = false;
   let incarnation_current = true;
   const proxy = new MachineRemoteChild(reference, commands, skill_snapshot);
-  const factory = Object.assign(() => proxy, {
+  let started = false;
+  const next_child = () => {
+    if (started) return new MachineRemoteChild(reference, commands, skill_snapshot);
+    started = true;
+    return proxy;
+  };
+  const factory = Object.assign(next_child, {
     recover: () =>
       new MachineRemoteChild(reference, commands, skill_snapshot, {
         pending_prompt: retained_pending,
@@ -333,7 +375,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         turn: retained_pending?.turn ?? retained_turn,
         pending_prompt: retained_pending,
         delivery_uncertain: false,
-        retirement_confirmed: false,
+        retirement_confirmed: retained_run_ended,
         incarnation_current,
       }),
     ],
@@ -342,12 +384,31 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
     core: {
       backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
     },
+    // As `areas.ts` joins the record to Tickets.
+    record: {
+      transaction_participant: (tx, transition) => report_ticket_turns(tx, transition, 100),
+      pre_dispatch_validate: (tx, sender_message_id, now) =>
+        new PromptDispatchDecision({
+          sender_message_id,
+          is_manager_notice: is_notice_submission(sender_message_id),
+          suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
+        }),
+    },
   });
   const mailbox = new SqliteCommandMailbox(f.database);
   const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
   const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
-  await f.start();
+  if (early_result) {
+    const { ConversationStartRequest } = await import('../conversation/contracts.ts');
+    await f.core.start_conversation(
+      new ConversationStartRequest({
+        conversation_id: 'core',
+        model: '',
+        workspace_folder: '/workspace',
+      }),
+    );
+  } else await f.start();
   if (scenario === 'after_stop') {
     // The original child retired and the replacement loaded the session before this write.
     const { record_cancellation, finish_cancellation } =
@@ -381,7 +442,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const state = f.core.conversations.get('core')!;
   if (!early_result)
     await vi.waitFor(() => expect(mailbox.has_waiter(command.command_id)).toBe(true));
-  const finish = async (outcome: WireValue<'CommandOutcome'>, target = command) => {
+  const save_result = (outcome: WireValue<'CommandOutcome'>, target = command) => {
     const envelope = {
       command_id: target.command_id,
       command_sequence: prompts.indexOf(target) + 1,
@@ -409,6 +470,10 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         ],
       ),
     );
+    return envelope;
+  };
+  const finish = async (outcome: WireValue<'CommandOutcome'>, target = command) => {
+    const envelope = save_result(outcome, target);
     put_released.resolve();
     await mailbox.publish_settlements([
       [envelope, { command_id: target.command_id, child_outcome: outcome, model_list: null }],
@@ -433,11 +498,12 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
       replaced?: {
         turn: WireValue<'TurnToken'>;
         remote_recovery: NonNullable<ConversationCoreOptions['remote_recovery']>;
+        incarnation_current?: boolean;
       },
     ) => {
       retained_pending = pending ? command : null;
       retained_turn = replaced?.turn ?? command.turn!;
-      incarnation_current = replaced === undefined;
+      incarnation_current = replaced?.incarnation_current ?? replaced === undefined;
       const restarted = setup({
         restart_of: f.database,
         core: {
@@ -453,12 +519,17 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
     command,
     state,
     sending,
+    save_result,
     finish,
     close,
     mailbox,
     prompts,
+    cancels,
     offline: () => {
       present = false;
+    },
+    end_run: () => {
+      retained_run_ended = true;
     },
     on_steer: (answer: typeof steer) => {
       steer = answer;
@@ -505,11 +576,6 @@ test.each([
       expect(f.state.phase).toBe('starting');
       expect(await f.core.is_running('core')).toBe(false);
       expect(
-        await f.core.run_if_idle('core', () => {
-          throw new Error('pending admission is busy');
-        }),
-      ).toBe(false);
-      expect(
         f.store.lifecycle_facts('core').find((fact) => fact.operation === 'prompt')?.status,
       ).toBe('intent');
       expect(
@@ -522,6 +588,8 @@ test.each([
           })
         ).constructor.name,
       ).toBe(fate);
+      // A fresh home needs the start reply before a remote prompt, even for early acceptance.
+      if (early) expect(f.store.read_conversation('core')?.model).toBe('remote-default');
       expect(
         f.store.lifecycle_facts('core').find((fact) => fact.operation === 'prompt')?.status,
       ).toBe(status);
@@ -718,135 +786,131 @@ test('a native no-turn refusal crosses the steer barrier and leaves a newer turn
 // Risk: a steer refusal can reach the core before the turn's real ending, which travels the ordered
 // outbox. The refusal alone must not end the turn as failed. After the 60-second wait the core ends
 // it as completed, and the turn's late closing events must still be kept. Existing coverage only
-// proves that a refusal leaves a newer turn intact. The sender varies as in the incident (an owner
-// steer and a system notice); the branch reads no backend identity, so Codex and Claude share it.
-test.each([['Owner'], ['Panels notice']] as const)(
-  'a no-turn steer refusal from %s waits for the real ending before the core ends the turn',
-  async (sender_label) => {
-    const { AgentMessageCompleted, TokenUsageReported, TurnEnded } =
-      await import('../conversation/backends/contracts.ts');
-    const { NO_TURN_STEER_FALLBACK_SECONDS } = await import('../conversation/runtime/remote.ts');
-    const { text_message_content } = await import('../conversation/message_content.ts');
-    const prompt_accepted: WireValue<'CommandOutcome'> = {
-      command_id: '',
-      child: undefined as never,
-      disposition: 'succeeded',
-      result: {
-        kind: 'prompt_accepted',
-        composed_content_delivered: true,
-        agent_acceptance_proven: true,
-      },
-    };
-    const run = async (
-      work: (
-        f: Awaited<ReturnType<typeof remote_fixture>>,
-        refuse: () => Promise<void>,
-      ) => Promise<void>,
-    ) => {
-      const f = await remote_fixture();
-      try {
-        await f.finish({
-          ...prompt_accepted,
-          command_id: f.command.command_id,
-          child: f.reference,
-        });
-        const steer: WireValue<'ChildCommand'> = {
-          command_id: 'no-turn-steer',
-          child: f.reference,
-          turn: f.state.running_turn!.token,
-          operation: 'steer',
-          arguments: {
-            kind: 'steer',
-            sender_label,
-            content: [{ text: 'more' }],
-            sender_content: null,
-          },
-        };
-        const refusal: WireValue<'CommandOutcome'> = {
-          command_id: steer.command_id,
-          child: f.reference,
-          disposition: 'succeeded',
-          result: { kind: 'steer_refused', refusal_reason: 'no_running_turn_to_steer_into' },
-        };
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        await work(f, () => f.core.reconcile_remote_command(steer, refusal));
-      } finally {
-        vi.useRealTimers();
-        await f.close();
-      }
-    };
-    const endings = (f: Awaited<ReturnType<typeof remote_fixture>>) =>
+// proves that a refusal leaves a newer turn intact. The branch reads no sender and no backend identity.
+test('a no-turn steer refusal waits for the real ending before the core ends the turn', async () => {
+  const { AgentMessageCompleted, TokenUsageReported, TurnEnded } =
+    await import('../conversation/backends/contracts.ts');
+  const { NO_TURN_STEER_FALLBACK_SECONDS } = await import('../conversation/runtime/remote.ts');
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const prompt_accepted: WireValue<'CommandOutcome'> = {
+    command_id: '',
+    child: undefined as never,
+    disposition: 'succeeded',
+    result: {
+      kind: 'prompt_accepted',
+      composed_content_delivered: true,
+      agent_acceptance_proven: true,
+    },
+  };
+  const run = async (
+    work: (
+      f: Awaited<ReturnType<typeof remote_fixture>>,
+      refuse: () => Promise<void>,
+    ) => Promise<void>,
+  ) => {
+    const f = await remote_fixture();
+    try {
+      await f.finish({
+        ...prompt_accepted,
+        command_id: f.command.command_id,
+        child: f.reference,
+      });
+      const steer: WireValue<'ChildCommand'> = {
+        command_id: 'no-turn-steer',
+        child: f.reference,
+        turn: f.state.running_turn!.token,
+        operation: 'steer',
+        arguments: {
+          kind: 'steer',
+          sender_label: 'Owner',
+          content: [{ text: 'more' }],
+          sender_content: null,
+        },
+      };
+      const refusal: WireValue<'CommandOutcome'> = {
+        command_id: steer.command_id,
+        child: f.reference,
+        disposition: 'succeeded',
+        result: { kind: 'steer_refused', refusal_reason: 'no_running_turn_to_steer_into' },
+      };
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await work(f, () => f.core.reconcile_remote_command(steer, refusal));
+    } finally {
+      vi.useRealTimers();
+      await f.close();
+    }
+  };
+  const endings = (f: Awaited<ReturnType<typeof remote_fixture>>) =>
+    f.store
+      .read_events_after('core', 0)
+      .flatMap((row) =>
+        row.payload.kind === 'turn_ended'
+          ? [{ ending: row.payload.ending, error: row.payload.error_summary }]
+          : [],
+      );
+  const queue_message = async (f: Awaited<ReturnType<typeof remote_fixture>>) =>
+    expect((await f.send('queued', 'queued')).constructor.name).toBe('PromptDeliveryQueued');
+  const wait = () => vi.advanceTimersByTimeAsync(NO_TURN_STEER_FALLBACK_SECONDS * 1000 + 1);
+
+  // The real ending arrives inside the limit: one completed ending, the message once.
+  await run(async (f, refuse) => {
+    const token = f.state.running_turn!.token;
+    await queue_message(f);
+    await refuse();
+    expect(f.state.running_turn).not.toBe(null);
+    expect(endings(f)).toEqual([]);
+    await f.core.take_backend_event(token, new TurnEnded({ ending: 'completed' }));
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    await wait();
+    expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
+    expect(f.prompts).toHaveLength(2);
+  });
+
+  // No ending arrives: the core ends the turn as completed, and late closing events are kept.
+  await run(async (f, refuse) => {
+    const token = f.state.running_turn!.token;
+    await queue_message(f);
+    await refuse();
+    await wait();
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
+    const count = () => f.store.read_events_after('core', 0).length;
+    await f.core.take_backend_event(
+      token,
+      new AgentMessageCompleted({ content: text_message_content('closing words') }),
+    );
+    await f.core.take_backend_event(token, new TokenUsageReported({ output_tokens: 7 }));
+    expect(
       f.store
         .read_events_after('core', 0)
-        .flatMap((row) =>
-          row.payload.kind === 'turn_ended'
-            ? [{ ending: row.payload.ending, error: row.payload.error_summary }]
-            : [],
-        );
-    const queue_message = async (f: Awaited<ReturnType<typeof remote_fixture>>) =>
-      expect((await f.send('queued', 'queued')).constructor.name).toBe('PromptDeliveryQueued');
-    const wait = () => vi.advanceTimersByTimeAsync(NO_TURN_STEER_FALLBACK_SECONDS * 1000 + 1);
+        .map((row) => row.payload.kind)
+        .slice(-2),
+    ).toEqual(['agent_message', 'token_usage']);
+    const kept = count();
+    await f.core.take_backend_event(
+      token,
+      new TurnEnded({ ending: 'failed', error_summary: 'late' }),
+    );
+    expect(count()).toBe(kept);
+    expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
+    expect(f.prompts).toHaveLength(2);
+  });
 
-    // The real ending arrives inside the limit: one completed ending, the message once.
-    await run(async (f, refuse) => {
-      const token = f.state.running_turn!.token;
-      await queue_message(f);
-      await refuse();
-      expect(f.state.running_turn).not.toBe(null);
-      expect(endings(f)).toEqual([]);
-      await f.core.take_backend_event(token, new TurnEnded({ ending: 'completed' }));
-      await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-      await wait();
-      expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
-      expect(f.prompts).toHaveLength(2);
-    });
-
-    // No ending arrives: the core ends the turn as completed, and late closing events are kept.
-    await run(async (f, refuse) => {
-      const token = f.state.running_turn!.token;
-      await queue_message(f);
-      await refuse();
-      await wait();
-      await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-      expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
-      const count = () => f.store.read_events_after('core', 0).length;
-      await f.core.take_backend_event(
-        token,
-        new AgentMessageCompleted({ content: text_message_content('closing words') }),
-      );
-      await f.core.take_backend_event(token, new TokenUsageReported({ output_tokens: 7 }));
-      expect(
-        f.store
-          .read_events_after('core', 0)
-          .map((row) => row.payload.kind)
-          .slice(-2),
-      ).toEqual(['agent_message', 'token_usage']);
-      const kept = count();
-      await f.core.take_backend_event(
-        token,
-        new TurnEnded({ ending: 'failed', error_summary: 'late' }),
-      );
-      expect(count()).toBe(kept);
-      expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
-      expect(f.prompts).toHaveLength(2);
-    });
-
-    // The real ending came first: the later refusal changes nothing.
-    await run(async (f, refuse) => {
-      await queue_message(f);
-      await f.core.take_backend_event(
-        f.state.running_turn!.token,
-        new TurnEnded({ ending: 'completed' }),
-      );
-      await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-      const count = f.store.read_events_after('core', 0).length;
-      await refuse();
-      await wait();
-      expect(f.store.read_events_after('core', 0)).toHaveLength(count);
-      expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
-    });
-  },
-);
+  // The real ending came first: the later refusal changes nothing.
+  await run(async (f, refuse) => {
+    await queue_message(f);
+    await f.core.take_backend_event(
+      f.state.running_turn!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    const count = f.store.read_events_after('core', 0).length;
+    await refuse();
+    await wait();
+    expect(f.store.read_events_after('core', 0)).toHaveLength(count);
+    expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
+  });
+});
 
 // The fixture has no artifact transport, so artifact delivery stays blocked throughout.
 // The Mac's prompt failed before its native send while the home still showed that turn
@@ -983,20 +1047,27 @@ afterEach(async () => {
   await close?.();
 });
 
-// Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
-// confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
-test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
+/**
+ * A home with one Mac over the real mailbox, presence and runs. The Mac keeps every stop, so a
+ * test decides how it ends.
+ */
+async function home_with_a_mac() {
   const database = restart_ticket_database();
   database.write((tx) =>
     tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
   );
   const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  let clock_skew = 0;
+  const presence = new MachinePresenceService(database, mailbox, {
+    changes: new ChangeSignal(),
+    clock: () => Date.now() + clock_skew,
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const factory = runs.as_factory();
-  const f = setup({
+  const f: ReturnType<typeof setup> = setup({
     restart_of: database,
     core: {
+      remote_recovery: executor_remote_recovery(database, () => f.core),
       backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
     },
   });
@@ -1017,20 +1088,27 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
   };
   let polling = true;
   let after = 0;
+  let away = false;
+  const held_stops: WireValue<'ChildCommand'>[] = [];
+  /** What the Mac says in the place of a success. */
+  const answers: Partial<
+    Record<string, Pick<WireValue<'CommandOutcome'>, 'disposition' | 'result'>>
+  > = {};
   const run_poll_loop = async () => {
     while (polling) {
+      if (away) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        continue;
+      }
       const reply = await mailbox.poll(identity, after, COMMAND_POLL_HOLD_SECONDS);
       if (!reply.commands.length) continue;
       const outcomes: WireValue<'CommandOutcomeReport'>['outcomes'] = [];
-      const stops: WireValue<'ChildCommand'>[] = [];
       for (const envelope of reply.commands) {
         after = Number(envelope.command_sequence);
         const command = envelope.child_command;
         if (command == null) continue;
-        if (command.operation === 'stop') {
-          stops.push(command);
-          continue;
-        }
+        if (command.operation === 'stop') held_stops.push(command);
+        if (command.operation === 'stop' && !answers.stop) continue;
         const result =
           command.operation === 'write_prompt'
             ? {
@@ -1048,30 +1126,32 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
             child: command.child,
             disposition: 'succeeded',
             result,
+            ...answers[command.operation],
           } as WireValue<'CommandOutcome'>,
           model_list: null,
         });
       }
       if (outcomes.length) await mailbox.record_results(identity, { outcomes });
-      // The Mac proves a stop with a child_stopped item, not a command result.
-      for (const stop of stops) {
-        const outcome = {
-          command_id: stop.command_id,
-          child: stop.child,
-          disposition: 'succeeded',
-          result: {},
-        } as WireValue<'CommandOutcome'>;
-        await runs.validate_stop(outcome);
-        await runs.accept_stop_receipt(outcome, {
-          disposition: 'accepted',
-          result: { recorded: true, stop_command_id: stop.command_id, stopped_child: stop.child },
-        } as unknown as WireValue<'AcceptanceReceipt'>);
-      }
     }
+  };
+  // The Mac proves a stop with a child_stopped item, not a command result.
+  const prove_stop = async (stop: WireValue<'ChildCommand'>) => {
+    const outcome = {
+      command_id: stop.command_id,
+      child: stop.child,
+      disposition: 'succeeded',
+      result: {},
+    } as WireValue<'CommandOutcome'>;
+    await runs.validate_stop(outcome);
+    await runs.accept_stop_receipt(outcome, {
+      disposition: 'accepted',
+      result: { recorded: true, stop_command_id: stop.command_id, stopped_child: stop.child },
+    } as unknown as WireValue<'AcceptanceReceipt'>);
   };
   let poll_loop: Promise<void> = Promise.resolve();
   close_restart_fixture = async () => {
     polling = false;
+    limits.wait = 10;
     const options = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([
       runs.stop(options),
@@ -1082,43 +1162,90 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     ]);
     await Promise.all([runs.settled(), presence.settled(), mailbox.settled(), f.core.settled()]);
   };
-  await presence.accept_lease({
-    identity,
-    process_id: 4242,
-    mac_wall_clock_ms: Date.now(),
-    queue_depth: 0,
-    oldest_item_age_ms: null,
-    waiting_conversations: [],
-    waiting_conversations_truncated: false,
-    working_turns: [],
-    admission_stopped: false,
-    cleanup_uncertainties: [],
-    driver_kinds: ['codex', 'claude'],
-  });
-  poll_loop = run_poll_loop();
-  const check_restart = async () => {
-    const ticket = create(f.database, { now: 100 });
-    f.database.write((tx) => {
-      tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
-        ORIGINAL_MAC_MACHINE_ID,
-        ticket.id,
-      ]);
-      tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
+  presence.leased = () => runs.stop_revoked_agents();
+  presence.incarnation_replaced = (replaced, current) =>
+    runs.incarnation_replaced(replaced, current);
+  const lease = () =>
+    presence.accept_lease({
+      identity,
+      process_id: 4242,
+      mac_wall_clock_ms: Date.now(),
+      queue_depth: 0,
+      oldest_item_age_ms: null,
+      waiting_conversations: [],
+      waiting_conversations_truncated: false,
+      working_turns: [],
+      admission_stopped: false,
+      cleanup_uncertainties: [],
+      driver_kinds: ['codex', 'claude'],
     });
-    const step_options = {
-      connect_database: () => f.database,
-      conversation_system: f.core,
-      worker_type_registry: configured_worker_type_registry(),
-      now: () => 100,
-    };
-    const initial = await explicit_start(() => start_ready_worker_step(ticket.id, step_options));
+  await lease();
+  poll_loop = run_poll_loop();
+  const step_options = {
+    connect_database: () => f.database,
+    conversation_system: f.core,
+    worker_type_registry: configured_worker_type_registry(),
+    now: () => 100,
+  };
+  return {
+    f,
+    runs,
+    mailbox,
+    identity,
+    held_stops,
+    prove_stop,
+    lease,
+    /** Ends with a failure of the Mac. A test races it, so it hears of one while it waits. */
+    poll_loop,
+    answers,
+    leave() {
+      away = true;
+      clock_skew += 600_000;
+    },
+    async come_back() {
+      away = false;
+      await lease();
+    },
+    ticket(manager_id: string | null = null) {
+      const ticket = create(f.database, { now: 100, manager_id });
+      f.database.write((tx) => {
+        tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
+          ORIGINAL_MAC_MACHINE_ID,
+          ticket.id,
+        ]);
+        tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [
+          ticket.id,
+        ]);
+      });
+      return ticket;
+    },
+    start: (ticket_id: string) =>
+      explicit_start(() => start_ready_worker_step(ticket_id, step_options)),
+  };
+}
+
+// Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
+// confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
+// The same machine then does not stop the next Worker. Only the real mailbox, presence and runs
+// together show that a delete takes its rights, repeats its stop and still accepts a late proof.
+test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
+  const mac = await home_with_a_mac();
+  const { f, runs, mailbox, identity, held_stops, prove_stop, lease } = mac;
+  const check_restart = async () => {
+    const ticket = mac.ticket();
+    const initial = await mac.start(ticket.id);
     expect(initial.started).toBe(true);
     const first_conversation_id = read(f.database, ticket.id).conversation_id!;
     expect(first_conversation_id).toBeTruthy();
     expect(await f.core.is_running(first_conversation_id)).toBe(true);
-    const restarted = await restart_worker(f.core, f.database, OWNER, ticket.id, {
-      now: () => 101,
-    });
+    // Without the proof of the stop, a restart waits and starts no second Worker.
+    const restarting = restart_worker(f.core, f.database, OWNER, ticket.id, { now: () => 101 });
+    await vi.waitFor(() => expect(held_stops).toHaveLength(1));
+    await lease();
+    expect((await mac.start(ticket.id)).started).toBe(false);
+    expect(read(f.database, ticket.id).conversation_id).toBe(first_conversation_id);
+    await prove_stop(held_stops[0]!);
+    const restarted = await restarting;
     expect(restarted).toMatchObject({
       ticket_id: ticket.id,
       killed_conversation_id: first_conversation_id,
@@ -1126,9 +1253,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       step_queued: true,
       step_waits_for: null,
     });
-    expect(
-      (await explicit_start(() => start_ready_worker_step(ticket.id, step_options))).started,
-    ).toBe(true);
+    expect((await mac.start(ticket.id)).started).toBe(true);
     const next_conversation_id = read(f.database, ticket.id).conversation_id;
     expect(next_conversation_id).toBeTruthy();
     expect(next_conversation_id).not.toBe(first_conversation_id);
@@ -1136,9 +1261,206 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     expect(restarted.conversation_id).toBeNull();
     expect(await f.core.is_running(first_conversation_id)).toBe(false);
     expect(await f.core.is_running(next_conversation_id!)).toBe(true);
+
+    // A delete does not need the proof. The agent that is left has no rights from then on.
+    limits.wait = 0.2;
+    const gone = vi.fn();
+    runs.revoked_agent_gone = gone;
+    await delete_ticket(
+      { database: f.database, conversations: f.core, principal: OWNER, id: ticket.id },
+      null,
+      () => 102,
+    );
+    await vi.waitFor(() => expect(held_stops).toHaveLength(2));
+    const { child } = held_stops[1]!;
+    expect(child.conversation_id).toBe(next_conversation_id);
+    expect(() => runs.authority(child)).toThrow('child has no VPS assignment');
+    const assignment = () =>
+      f.database.read((sql) =>
+        sql.get<{ revoked_at_ms: number | null; closed_at_ms: number | null }>(
+          'SELECT revoked_at_ms,closed_at_ms FROM executor_child_assignments WHERE child_id=?',
+          [child.child_id],
+        ),
+      );
+    expect(assignment()).toEqual({ revoked_at_ms: 102_000, closed_at_ms: null });
+
+    // One stop is open at a time. After a failure, a lease repeats it, but not in the same minute.
+    const stops = () =>
+      f.database.read((sql) =>
+        sql
+          .all<{ state: string }>(
+            "SELECT state FROM executor_commands WHERE child_id=? AND operation='stop' ORDER BY command_sequence",
+            [child.child_id],
+          )
+          .map((row) => row.state),
+      );
+    const lease_adds_no_stop = async () => {
+      const before = stops();
+      await lease();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(stops()).toEqual(before);
+    };
+    await lease_adds_no_stop();
+    const fails = (command_id: string) =>
+      mailbox.record_results(identity, {
+        outcomes: [
+          {
+            command_id,
+            child_outcome: {
+              command_id,
+              child,
+              disposition: 'uncertain',
+              result: { reason: 'The process did not end.' },
+            } as WireValue<'CommandOutcome'>,
+            model_list: null,
+          },
+        ],
+      });
+    const a_minute_later = () =>
+      f.database.write((tx) =>
+        tx.run(
+          'UPDATE executor_commands SET finished_at_ms=finished_at_ms-60000 WHERE child_id=?',
+          [child.child_id],
+        ),
+      );
+    const unproven = () =>
+      f.database
+        .read((sql) => new MailboxStallSource().tracked_waits(sql, Date.now()))
+        .filter((wait) => wait.kind === 'machine_stop_unproven')
+        .map(({ wait_key, started_at_ms }) => ({ wait_key, started_at_ms }));
+    await fails(held_stops[1]!.command_id);
+    await lease_adds_no_stop();
+    a_minute_later();
+    await lease();
+    await vi.waitFor(() => expect(held_stops).toHaveLength(3));
+    expect(held_stops[2]!.child).toEqual(child);
+
+    // The User gets one alarm for this agent, not one for each repeat. It counts from the first
+    // stop, and the tries keep one row.
+    const [alarm] = unproven();
+    expect(stops()).toHaveLength(1);
+    await fails(held_stops[2]!.command_id);
+    expect(unproven()).toEqual([alarm]);
+    // A new try is not late to its machine because the first one is old.
+    f.database.write((tx) => {
+      const tried_at = alarm!.started_at_ms + 600_000;
+      repeat_stop(tx, child, tried_at);
+      expect(tracked_waits(tx, tried_at)).toEqual([
+        expect.objectContaining({ kind: 'machine_command_unfetched', started_at_ms: tried_at }),
+        expect.objectContaining({ kind: 'machine_stop_unproven', ...alarm }),
+      ]);
+      // The machine never saw this one. End it, so the next lease tries again.
+      tx.run("UPDATE executor_commands SET state='finished',finished_at_ms=? WHERE child_id=?", [
+        Date.now(),
+        child.child_id,
+      ]);
+    });
+    a_minute_later();
+    await lease();
+    await vi.waitFor(() => expect(held_stops).toHaveLength(4));
+    expect(stops()).toHaveLength(1);
+    expect(unproven()).toEqual([alarm]);
+
+    // The proof of its stop still counts, also now. Then nothing is left to stop.
+    expect(gone).not.toHaveBeenCalled();
+    await prove_stop(held_stops[3]!);
+    expect(unproven()).toEqual([]);
+    await vi.waitFor(() => expect(assignment()!.closed_at_ms).not.toBeNull());
+    expect(gone).toHaveBeenCalled();
+    await lease_adds_no_stop();
   };
   // Only teardown ends the poll loop. Report a Mac failure while the Worker waits for its reply.
-  await Promise.race([check_restart(), poll_loop]);
+  await Promise.race([check_restart(), mac.poll_loop]);
+});
+
+// Risk: a Worker that never started, or whose first message has no certain answer, has no process
+// that can prove its stop. Its Ticket and its Manager must still go. The other delete tests stop a
+// Worker that runs.
+test('a delete removes a Ticket whose Worker has no process that can prove its stop', async () => {
+  const mac = await home_with_a_mac();
+  const { f, answers } = mac;
+  const no_start = {
+    disposition: 'refused',
+    result: { error_type: 'BackendSpawnFailed', error_message: 'No such folder' },
+  } as const;
+  const states = [
+    {
+      recorded: 'backend_did_not_start',
+      answers: { start: no_start, write_prompt: no_start },
+    },
+    {
+      recorded: 'prompt_delivery_uncertain',
+      answers: { write_prompt: { disposition: 'uncertain', result: { reason: 'no answer' } } },
+    },
+  ] as const;
+  // The Mac knows no such process, so it can confirm nothing about it.
+  const unknown = 'Exact Worker cleanup source is unavailable';
+  answers.stop = { disposition: 'uncertain', result: { reason: unknown } };
+  answers.recheck_cleanup = {
+    disposition: 'succeeded',
+    result: { complete: false, reason: unknown },
+  };
+  const target = { database: f.database, conversations: f.core, principal: OWNER };
+  const check_deletes = async () => {
+    f.database.write((tx) =>
+      tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+    );
+    for (const machine of ['present', 'away']) {
+      const manager_id = f.database.write((tx) =>
+        create_manager(tx, {
+          title: 'Garden',
+          project_id: 'project_vylo',
+          clock: new TestClock('2026-07-04T12:00:00.000Z'),
+        }),
+      ).id;
+      const alone: string[] = [];
+      const held: string[] = [];
+      for (const state of states)
+        for (const [ids, holder] of [
+          [alone, null],
+          [held, manager_id],
+        ] as const) {
+          const ticket = mac.ticket(holder);
+          Object.assign(answers, state.answers);
+          await mac.start(ticket.id).catch(() => {});
+          delete answers.start;
+          delete answers.write_prompt;
+          const events = f.store.read_events_after(read(f.database, ticket.id).conversation_id!, 0);
+          expect(JSON.stringify(events)).toContain(state.recorded);
+          ids.push(ticket.id);
+        }
+      if (machine === 'away') mac.leave();
+      // The deadline of a cleanup check on the Mac is 30 seconds. No delete waits for one.
+      limits.wait = 0.2;
+      const began = performance.now();
+      for (const id of alone) await delete_ticket({ ...target, id }, null, () => 102);
+      const deleted = await delete_manager(f.core, f.database, manager_id, f.database_path, {
+        principal: OWNER,
+        now: () => 102,
+        tickets: { kind: 'delete' },
+      });
+      expect(performance.now() - began).toBeLessThan(10_000);
+      expect(deleted.deleted_ticket_ids.sort()).toEqual([...held].sort());
+      expect(f.database.read((sql) => sql.all('SELECT id FROM tickets'))).toEqual([]);
+      expect(f.database.read((sql) => sql.all('SELECT id FROM managers'))).toEqual([]);
+    }
+
+    // The Mac is back with a new process, so no old agent runs. None is left open or starts again.
+    const sent = () =>
+      f.database.read((sql) => sql.all('SELECT command_id FROM executor_commands')).length;
+    const sent_before = sent();
+    mac.identity.executor_incarnation = '99999999-9999-4999-8999-999999999999';
+    mac.identity.connection_generation = 2;
+    await mac.come_back();
+    const open = 'SELECT child_id FROM executor_child_assignments WHERE closed_at_ms IS NULL';
+    await vi.waitFor(() => expect(f.database.read((sql) => sql.all(open))).toEqual([]), 5_000);
+    const states_of_chats = [...f.core.conversations.values()];
+    await vi.waitFor(() =>
+      expect(states_of_chats.every((chat) => chat.retirement_task === null)).toBe(true),
+    );
+    expect(sent()).toBe(sent_before);
+  };
+  await Promise.race([check_deletes(), mac.poll_loop]);
 });
 
 // Gap: adjacent peers ignore unknown fields, so answer attachments must refuse before a pre-28 dispatch.
@@ -1387,84 +1709,619 @@ test('a retained admission after Stop releases the next queued message without r
         .read_events_after('core', 0)
         .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : [])),
     ).toEqual(['sender', 'offline-correction']);
-    // Risk: a refused replay of a turn that never started left its turn open, hid the reason and
-    // refused all later work. This fixture's agent reported no cursor, so after two deliveries the
-    // conversation looks exactly like one that lost its saved identifier.
-    await restarted.core.take_backend_event(
-      f.prompts[1].turn!,
-      new TurnEnded({ ending: 'completed' }),
-    );
-    const never_ran = restarted.send('never ran', 'never-ran');
-    void never_ran.catch(() => {});
-    await vi.waitFor(() => expect(f.prompts).toHaveLength(3));
-    for (const id of ['held-one', 'held-two'])
-      expect((await restarted.send(id, id)).constructor.name).toBe('PromptDeliveryQueued');
-    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
-    const turn = f.prompts[2].turn!;
-    const recover = vi.fn();
-    const lost = f.restore(false, {
-      turn,
-      remote_recovery: { retire_replaced() {}, close_rewritten() {}, recover },
-    });
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const turn_status = () =>
-        lost.store
-          .lifecycle_facts('core')
-          .find((fact) => fact.kind === 'turn' && fact.turn_number === turn.turn_number)?.status;
-      const held = () =>
-        f.database
-          .read((sql) =>
-            sql.all<{ id: string }>(
-              "SELECT json_extract(payload,'$.sender_message_id') AS id FROM conversation_held_prompts ORDER BY position",
-            ),
-          )
-          .map((row) => row.id);
-      expect(turn_status()).toBe('intent');
-      const content = text_message_content('never ran');
-      await lost.core.retire_replaced_remote_child(f.reference, {
-        replaced_by: 'replacement',
-        undelivered_prompt: {
-          turn_number: turn.turn_number,
-          content,
-          sender_content: content,
-          sender_label: 'Owner',
-          sender_message_count: 1,
-          mode: 'queue',
-          model_change: null,
-          reasoning_effort_change: null,
-          reasoning_effort_is_set: false,
-          automatic_compaction: false,
-        },
-      });
-      expect(turn_status()).toBe('unavailable');
-      expect(lost.core.runtime_turn('core')).toBeNull();
-      const reason = expect.stringContaining('saved session identifier is missing');
-      expect(lost.store.read_events_after('core', 0).at(-1)!.payload).toMatchObject({
-        kind: 'turn_ended',
-        ending: 'failed',
-        error_summary: reason,
-        saved_session_missing: true,
-      });
-      // The next attempt is refused with the same reason. It is not blocked by a stuck turn.
-      expect((await lost.send('again', 'again')).constructor.name).toBe('PromptDeliveryRefused');
-      expect(lost.store.sender_message_outcome('core', 'again')!.payload).toMatchObject({
-        kind: 'prompt_delivery_refused',
-        refusal_detail: reason,
-        saved_session_missing: true,
-      });
-      expect(f.prompts).toHaveLength(3);
-      expect(recover).not.toHaveBeenCalled();
-      expect(held()).toEqual(['held-one', 'held-two']);
-    } finally {
-      await lost.core.shutdown({ deadline: performance.now() / 1000 + 2 });
-      logged.mockRestore();
-    }
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();
   }
 });
+
+/** The machine process went away before it fetched this prompt, and the home restarted. */
+async function home_with_a_replay(
+  path: 'core starts' | 'replay starts',
+  {
+    session = 'saved',
+    selection_change,
+  }: { session?: string | null; selection_change?: object } = {},
+) {
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const f = await remote_fixture();
+  // The first home left its observers when it stopped, so an answer to it can be refused.
+  const accept = (target: typeof f.command) =>
+    f
+      .finish(
+        {
+          command_id: target.command_id,
+          child: f.reference,
+          disposition: 'succeeded',
+          result: {
+            kind: 'prompt_accepted',
+            composed_content_delivered: true,
+            agent_acceptance_proven: true,
+          },
+        },
+        target,
+      )
+      .catch(() => {});
+  const two_seconds = () => ({ deadline: performance.now() / 1000 + 2 });
+  const set_session = (id: string | null) =>
+    f.database.write((tx) =>
+      tx.run("UPDATE conversations SET vendor_session_cursor=? WHERE conversation_id='core'", [id]),
+    );
+  await accept(f.command);
+  await f.core.take_backend_event(f.command.turn!, new TurnEnded({ ending: 'completed' }));
+  await f.core.shutdown(two_seconds());
+  set_session('saved');
+  const before = f.restore(false);
+  const send = (text: string) =>
+    before.core.send('core', text_message_content(text), {
+      sender_label: 'Owner',
+      sender_message_id: text,
+      ...(text === 'never ran' ? selection_change : {}),
+    });
+  void send('never ran').catch(() => {});
+  await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+  expect((await send('held')).constructor.name).toBe('PromptDeliveryQueued');
+  await before.core.shutdown(two_seconds());
+  const [, withdrawn] = f.prompts;
+  const turn = withdrawn.turn!;
+  f.save_result(
+    {
+      command_id: withdrawn.command_id,
+      child: f.reference,
+      disposition: 'refused',
+      result: { reason: 'executor_process_replaced' },
+    },
+    withdrawn,
+  );
+  f.database.write((tx) => {
+    tx.run(
+      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      [withdrawn.command_id, 'core:never ran'],
+    );
+    const executor_process_current = path === 'replay starts';
+    before.store.reconcile_in_transaction(
+      tx,
+      new Map([['core', { turn_number: turn.turn_number, executor_process_current }]]),
+    );
+  });
+  set_session(session);
+  const recovery = { retire_replaced() {}, close_rewritten: vi.fn(), recover: vi.fn() };
+  const home = f.restore(false, {
+    turn,
+    incarnation_current: path === 'replay starts',
+    remote_recovery: recovery,
+  });
+  f.end_run();
+  if (withdrawn.arguments.kind !== 'write_prompt') throw new Error('Expected a prompt');
+  const { mode, model_change, reasoning_effort_change, reasoning_effort_is_set } =
+    withdrawn.arguments;
+  const content = text_message_content('never ran');
+  const prompt = {
+    turn_number: turn.turn_number,
+    content,
+    sender_content: content,
+    sender_label: 'Owner',
+    sender_message_count: 1,
+    mode,
+    model_change: model_change ?? null,
+    reasoning_effort_change: reasoning_effort_change ?? null,
+    reasoning_effort_is_set: reasoning_effort_is_set ?? false,
+    automatic_compaction: false,
+  };
+  return {
+    f,
+    core: home.core,
+    state: home.core.conversations.get('core')!,
+    turn,
+    recovery,
+    accept,
+    replay: () =>
+      path === 'core starts'
+        ? home.core.retire_replaced_remote_child(f.reference, {
+            replaced_by: 'replacement',
+            undelivered_prompt: prompt,
+          })
+        : home.core.resume_undelivered_prompt(f.reference, prompt, { start_needed: true }),
+    status: (number: number) =>
+      home.store
+        .lifecycle_facts('core')
+        .find((fact) => fact.kind === 'turn' && fact.turn_number === number)?.status,
+    rows: () => home.store.read_events_after('core', 0).map(({ payload }) => payload),
+    outcome: (id: string) => home.store.sender_message_outcome('core', id)?.payload.kind,
+    close: async () => {
+      await home.core.shutdown(two_seconds());
+      await f.close();
+    },
+  };
+}
+
+// Risk: a replayed prompt goes to an agent without the history, or leaves a turn that cannot end
+// and a chat without its message. The core starts the agent in one path, the replay in the other.
+test.each(['core starts', 'replay starts'] as const)(
+  'a prompt that never ran gets its whole turn, or waits for its session, when the %s its agent',
+  async (path) => {
+    const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await home_with_a_replay(path, {
+      selection_change: { selection_change: { model: 'chosen', reasoning_effort: null } },
+    });
+    try {
+      const remembered = vi.fn();
+      Object.assign(r.core.options, { on_held_model_change: remembered });
+      expect(r.status(r.turn.turn_number)).toBe('intent');
+      const replay = r.replay();
+      await vi.waitFor(() => expect(r.f.prompts).toHaveLength(3));
+      // The agent can end its turn before the home reads that it took the prompt.
+      const ended = r.core.take_backend_event(r.turn, new TurnEnded({ ending: 'completed' }));
+      await r.accept(r.f.prompts[2]);
+      await Promise.all([replay, ended]);
+      expect(r.status(r.turn.turn_number)).toBe('completed');
+      expect(r.outcome('never ran')).toBe('prompt');
+      expect(remembered).toHaveBeenCalledExactlyOnceWith('core', 'chosen', null);
+      await vi.waitFor(() => expect(r.f.prompts).toHaveLength(4));
+      const [, , , next] = r.f.prompts;
+      await r.accept(next);
+      await vi.waitFor(() => expect(r.outcome('held')).toBe('prompt'));
+      await r.core.take_backend_event(next.turn!, new TurnEnded({ ending: 'completed' }));
+      expect(r.status(next.turn!.turn_number)).toBe('completed');
+    } finally {
+      await r.close();
+    }
+
+    const lost = await home_with_a_replay(path, { session: null });
+    try {
+      const replay = lost.replay();
+      // Wait for the result and not for the replay, because a wrong replay waits for its agent.
+      await vi.waitFor(() =>
+        expect([lost.f.prompts.length, lost.status(lost.turn.turn_number)]).toEqual([
+          2,
+          'unavailable',
+        ]),
+      );
+      await replay;
+      await lost.core.wait_until_quiescent();
+      expect(lost.core.runtime_turn('core')).toBeNull();
+      expect(lost.rows().findLast((row) => row.kind === 'turn_ended')).toMatchObject({
+        ending: 'failed',
+        error_summary: expect.stringContaining('saved session identifier is missing'),
+        saved_session_missing: true,
+      });
+      expect(lost.rows().at(-1)).toMatchObject({
+        kind: 'system_notice',
+        notice_text: expect.stringContaining('copy the words'),
+      });
+      expect(lost.recovery.recover).not.toHaveBeenCalled();
+      expect(lost.f.prompts).toHaveLength(2);
+      expect((await lost.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual([
+        'held',
+      ]);
+    } finally {
+      await lost.close();
+      logged.mockRestore();
+    }
+  },
+);
+
+// Risk: the home saves a replayed start while a Stop waits for the agent. The conversation then
+// counts as settled, a second action cancels the same turn again, and two turns run together.
+test('a Stop stays the only one while a replayed prompt is accepted', async () => {
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const r = await home_with_a_replay('core starts');
+  const { turns } = r.core.options.backend_registry.require_live(r.state.record.backend_key)
+    .capabilities as { turns: { requiresCancellationResult?: boolean } };
+  const before = turns.requiresCancellationResult;
+  // The home waits for the result of a Stop from such an agent.
+  turns.requiresCancellationResult = true;
+  const cancels = () =>
+    r.f.database.read((sql) =>
+      sql.all<{ id: string }>(
+        "SELECT command_id AS id FROM conversation_turn_cancellations WHERE operation='cancel' AND turn_number=?",
+        [r.turn.turn_number],
+      ),
+    );
+  try {
+    void r.replay().catch(() => {});
+    await vi.waitFor(() => expect(r.f.prompts).toHaveLength(3));
+    void r.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
+    await vi.waitFor(() => expect(cancels()).toHaveLength(1));
+    // The agent takes the prompt while the Stop waits for its answer.
+    await r.accept(r.f.prompts[2]);
+    await vi.waitFor(() => expect(r.outcome('never ran')).toBe('prompt'));
+    expect(r.state.phase).toBe('ending');
+    void r.core
+      .send('core', text_message_content('urgent'), {
+        sender_label: 'Owner',
+        sender_message_id: 'urgent',
+        mode: 'send_now',
+      })
+      .catch(() => {});
+    const [{ id }] = cancels();
+    const target = { command_id: id, child: r.f.reference };
+    await r.f.mailbox.publish_settlements([
+      [
+        {
+          command_id: id,
+          command_sequence: 9,
+          created_at_vps_ms: 1,
+          child_command: {
+            ...target,
+            operation: 'cancel_running_turn',
+            turn: r.turn,
+            arguments: { kind: 'cancel_running_turn' },
+            file_dependencies: [],
+          },
+        },
+        {
+          command_id: id,
+          child_outcome: {
+            ...target,
+            disposition: 'succeeded',
+            result: { cancellation: 'published' },
+          },
+          model_list: null,
+        },
+      ],
+    ]);
+    await vi.waitFor(() => expect(r.f.prompts).toHaveLength(4));
+    await r.accept(r.f.prompts[3]);
+    await vi.waitFor(() => expect(r.status(r.f.prompts[3].turn!.turn_number)).toBe('running'));
+    expect(cancels()).toHaveLength(1);
+    expect(r.status(r.turn.turn_number)).not.toBe('running');
+  } finally {
+    turns.requiresCancellationResult = before;
+    await r.close();
+  }
+});
+
+// Risk: the agent takes a replayed prompt, the home cannot save that, and the chat says nothing or
+// a sender sends it again. A normal start has this rule, but a replay has its own save.
+test('a replayed prompt that the home cannot save is recorded as uncertain', async () => {
+  const r = await home_with_a_replay('replay starts');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const replay = r.replay();
+    await vi.waitFor(() => expect(r.f.prompts).toHaveLength(3));
+    // An earlier save gave up, so this one gets a single try.
+    r.state.save_failure = new Error('synthetic earlier failure');
+    vi.spyOn(r.core.options.store, 'append_delivered_prompt').mockImplementation(() => {
+      throw new Error('synthetic save failure');
+    });
+    await r.accept(r.f.prompts[2]);
+    await replay;
+    expect(r.outcome('never ran')).toBe('prompt_delivery_uncertain');
+    expect(r.core.runtime_turn('core')).toBeNull();
+    expect(r.recovery.close_rewritten).toHaveBeenCalledExactlyOnceWith(
+      'core',
+      r.turn.turn_number,
+      'A fresh agent took its message, but the home could not save that.',
+    );
+    expect(r.recovery.recover).not.toHaveBeenCalled();
+    expect(r.f.prompts).toHaveLength(3);
+  } finally {
+    await r.close();
+    logged.mockRestore();
+  }
+});
+
+async function queue_behind_first_prompt(options: { delivered: boolean } = { delivered: true }) {
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const f = await remote_fixture();
+  const accept = (target: typeof f.command) =>
+    f.finish(
+      {
+        command_id: target.command_id,
+        child: f.reference,
+        disposition: 'succeeded',
+        result: {
+          kind: 'prompt_accepted',
+          composed_content_delivered: true,
+          agent_acceptance_proven: true,
+        },
+      },
+      target,
+    );
+  if (options.delivered) await accept(f.command);
+  for (const [id, text] of [
+    ['first-queued', 'check the build'],
+    ['second-queued', 'then write the notes'],
+  ])
+    expect(
+      (
+        await f.core.send('core', text_message_content(text), {
+          sender_label: 'Owner',
+          sender_message_id: id,
+        })
+      ).constructor.name,
+    ).toBe('PromptDeliveryQueued');
+  return { ...f, accept };
+}
+const queued_ids = ['first-queued', 'second-queued'];
+const held_ids = async (home: ReturnType<typeof setup>) =>
+  (await home.core.held_prompts('core')).map((row) => row.sender_message_id);
+
+// Risk: a queue saved behind a machine agent's turn is not read back after a home restart.
+// Gap: the restart tests queue nothing, or restore the queue only through a Stop.
+test('queued messages reach the retained session once and in order across two home restarts', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const f = await queue_behind_first_prompt();
+  const first = f.restore(false);
+  resume_recipient_deliveries(first.core);
+  await first.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+  const second = f.restore(false);
+  try {
+    resume_recipient_deliveries(second.core);
+    expect((await second.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual(
+      queued_ids,
+    );
+    expect(f.prompts).toHaveLength(1);
+    await second.core.take_backend_event(f.command.turn!, new TurnEnded({ ending: 'completed' }));
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    const [, prompt] = f.prompts;
+    expect(prompt.child).toEqual(f.reference);
+    expect(JSON.stringify(prompt.arguments)).toMatch(/check the build.*then write the notes/);
+    await f.accept(prompt);
+    const delivered = () =>
+      second.store
+        .read_events_after('core', 0)
+        .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : []));
+    await vi.waitFor(() => expect(delivered()).toEqual(['sender', ...queued_ids]));
+    await second.core.wait_until_quiescent();
+    expect(f.prompts).toHaveLength(2);
+    expect(await second.core.held_prompts('core')).toEqual([]);
+  } finally {
+    await second.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+// Risk: the hold for a lost session also holds the first messages of a conversation whose first
+// launch failed, and that hold never clears. The new agent also needs its role text.
+// The 'missing session' case below is the counterpart.
+test('messages queued behind a failed first launch go out once and in order after a restart', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const f = await queue_behind_first_prompt({ delivered: false });
+  // The machine saved that the launch failed, and the old home stopped before it read that.
+  f.save_result({
+    command_id: f.command.command_id,
+    child: f.reference,
+    disposition: 'refused',
+    result: { error_type: 'BackendSpawnFailed', error_message: 'The agent did not start.' },
+  });
+  f.database.write((tx) =>
+    tx.run(
+      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      [f.command.command_id, 'core:sender'],
+    ),
+  );
+  f.end_run();
+  const restarted = f.restore(false);
+  try {
+    expect(restarted.store.has_delivered_prompt('core')).toBe(false);
+    resume_recipient_deliveries(restarted.core);
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    const [, prompt] = f.prompts;
+    expect(JSON.stringify(prompt.arguments)).toMatch(/Role.*check the build.*then write the notes/);
+    // The old core's send stays open until its own launch answers, so nothing awaits it here.
+    const accepted = f.accept(prompt);
+    const delivered = () =>
+      restarted.store
+        .read_events_after('core', 0)
+        .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : []));
+    await vi.waitFor(() => expect(delivered()).toEqual(queued_ids));
+    expect(restarted.store.sender_message_outcome('core', 'sender')!.payload.kind).toBe(
+      'prompt_delivery_refused',
+    );
+    await restarted.core.wait_until_quiescent();
+    expect(f.prompts).toHaveLength(2);
+    expect(await restarted.core.held_prompts('core')).toEqual([]);
+    await Promise.all([accepted, f.accept(f.command)]);
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+// Risk: the restored queue sends a message that an earlier Stop must hold.
+test('a restored queue sends nothing after a stop', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const { record_cancellation, finish_cancellation } =
+    await import('../conversation/cancellations.ts');
+  const f = await queue_behind_first_prompt();
+  const cancel = record_cancellation(
+    f.database,
+    f.command.turn!,
+    { ...f.reference, child_id: 'stopped' },
+    'cancel',
+    { reason: 'explicit_interrupt' },
+    1,
+  );
+  finish_cancellation(f.database, cancel, 'uncertain', 2);
+  f.store.transition_lifecycle('core', [
+    {
+      kind: 'attempt',
+      identity: cancel.id,
+      turn_number: f.command.turn!.turn_number,
+      operation: 'cancel',
+      status: 'unknown',
+      provider_identity: cancel.id,
+    },
+  ]);
+  const restarted = f.restore(false);
+  try {
+    resume_recipient_deliveries(restarted.core);
+    await restarted.core.take_backend_event(
+      f.command.turn!,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await restarted.core.wait_until_quiescent();
+    expect(f.prompts).toHaveLength(1);
+    expect(await held_ids(restarted)).toEqual(queued_ids);
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+// Risk: a message with an uncertain result returns to the queue and blocks its conversation.
+test('a restart leaves an uncertain message out of the queue and sends the next one', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const { uncertain_row } = await import('../conversation/runtime/messages.ts');
+  const f = await queue_behind_first_prompt();
+  f.store.append_events('core', [uncertain_row(f.state.held_prompts[0], 'queue')]);
+  f.database.write((tx) =>
+    tx.run('UPDATE conversation_held_prompts SET dispatching=1 WHERE position=0'),
+  );
+  const restarted = f.restore(false);
+  try {
+    resume_recipient_deliveries(restarted.core);
+    expect(await held_ids(restarted)).toEqual(['second-queued']);
+    await restarted.core.take_backend_event(
+      f.command.turn!,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    const text = JSON.stringify(f.prompts[1].arguments);
+    expect(text).toContain('then write the notes');
+    expect(text).not.toContain('check the build');
+    await f.accept(f.prompts[1]);
+    await restarted.core.wait_until_quiescent();
+    expect(f.prompts).toHaveLength(2);
+    expect(await held_ids(restarted)).toEqual([]);
+    expect(restarted.store.sender_message_outcome('core', 'first-queued')!.payload.kind).toBe(
+      'prompt_delivery_uncertain',
+    );
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+// Risk: the queue goes to a new agent that has none of the history, or waits without a reason
+// on the screen and without a way to take the words back.
+test('a queue waits for a missing saved session with one notice, and its words stay editable', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const f = await queue_behind_first_prompt();
+  f.end_run();
+  const two_seconds = () => ({ deadline: performance.now() / 1000 + 2 });
+  const notices = (home: typeof first) =>
+    home.store
+      .read_events_after('core', 0)
+      .flatMap(({ payload }) => (payload.kind === 'system_notice' ? [payload.notice_text] : []));
+  const first = f.restore(false);
+  resume_recipient_deliveries(first.core);
+  await vi.waitFor(() => expect(notices(first)).toHaveLength(1));
+  await first.core.send('core', text_message_content('one more'), {
+    sender_label: 'Owner',
+    sender_message_id: 'third-queued',
+  });
+  await first.core.interrupt('core', { reason: 'explicit_interrupt' });
+  await first.core.wait_until_quiescent();
+  await first.core.shutdown(two_seconds());
+  const second = f.restore(false);
+  resume_recipient_deliveries(second.core);
+  await second.core.wait_until_quiescent();
+  expect(await held_ids(second)).toEqual([...queued_ids, 'third-queued']);
+  expect(notices(second)).toEqual([
+    expect.stringMatching(/saved session.*missing.*copy the words/),
+  ]);
+  const [edited, discarded] = await second.core.held_prompts('core');
+  expect(
+    await second.core.promote_held_prompt('core', edited.held_prompt_id, 'send_now', {
+      reason: 'held_prompt_promotion',
+    }),
+  ).toMatchObject({ queue_position: 1 });
+  expect(await second.core.discard_held_prompt('core', edited.held_prompt_id, true)).toBe(true);
+  expect(await second.core.discard_held_prompt('core', discarded.held_prompt_id)).toBe(true);
+  expect(await held_ids(second)).toEqual(['third-queued']);
+  expect(f.prompts).toHaveLength(1);
+  await second.core.shutdown(two_seconds());
+  // The same saved session ID is back.
+  f.database.write((tx) =>
+    tx.run("UPDATE conversations SET vendor_session_cursor='saved' WHERE conversation_id='core'"),
+  );
+  const third = f.restore(false);
+  try {
+    resume_recipient_deliveries(third.core);
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    expect(JSON.stringify(f.prompts[1].arguments)).toContain('one more');
+    await f.accept(f.prompts[1]);
+    await third.core.wait_until_quiescent();
+  } finally {
+    await third.core.shutdown(two_seconds());
+    await f.close();
+  }
+});
+
+// Risk: the agent process dies before its session ID is saved, and a new agent without the history
+// gets the next message. The restart above has no dead agent. The control is the failed first launch.
+test.each(['queued', 'direct'])(
+  'a %s message does not reach a blank agent after the first agent died',
+  async (path) => {
+    const { NeedsRebind, TurnEnded, VendorSessionCursorRebound } =
+      await import('../conversation/backends/contracts.ts');
+    const f = await queue_behind_first_prompt();
+    if (path === 'direct')
+      for (const held of await f.core.held_prompts('core'))
+        await f.core.discard_held_prompt('core', held.held_prompt_id);
+    f.end_run();
+    await f.core.take_backend_event(f.command.turn!, new TurnEnded({ ending: 'completed' }));
+    const direct = path === 'direct' ? f.send('direct', 'direct') : null;
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    await f.finish(
+      {
+        command_id: f.prompts[1].command_id,
+        child: f.reference,
+        disposition: 'refused',
+        result: {
+          error_type: NeedsRebind.name,
+          error_message: 'The agent process ended.',
+          failed_child_recovery: true,
+        },
+      },
+      f.prompts[1],
+    );
+    try {
+      if (direct !== null) {
+        expect(await direct).toMatchObject({ refusal_reason: 'backend_did_not_start' });
+        // The recorded refusal tells clients, by type, that no retry and no other model can help.
+        expect(f.store.sender_message_outcome('core', 'direct')!.payload).toMatchObject({
+          kind: 'prompt_delivery_refused',
+          saved_session_missing: true,
+        });
+        expect(f.prompts).toHaveLength(2);
+        return;
+      }
+      const notices = () =>
+        f.store
+          .read_events_after('core', 0)
+          .filter(({ payload }) => payload.kind === 'system_notice').length;
+      await vi.waitFor(() => expect(notices()).toBe(1));
+      await f.core.wait_until_quiescent();
+      expect(await held_ids(f)).toEqual(queued_ids);
+      expect(f.prompts).toHaveLength(2);
+      // The ID returns while the home runs, and the queue continues without another message.
+      await f.core.take_backend_event(
+        null,
+        new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }),
+        { conversation_id: 'core' },
+      );
+      await vi.waitFor(() => expect(f.prompts).toHaveLength(3));
+      expect(JSON.stringify(f.prompts[2].arguments)).toMatch(
+        /check the build.*then write the notes/,
+      );
+      await f.accept(f.prompts[2]);
+      await f.core.wait_until_quiescent();
+      expect(notices()).toBe(1);
+    } finally {
+      await f.close();
+    }
+  },
+);
 
 // A steer can outlive the Home observer without a pending first-prompt reservation.
 // Its exact command link must settle the original input after reconstruction.
@@ -1731,5 +2588,220 @@ test('an unsupported attachment refusal keeps its reason across the executor and
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await g.close();
+  }
+});
+
+test('an interrupt returns each steer that the agent did not read, one time and in order', async () => {
+  const { link_recipient_command } =
+    await import('../message_delivery/data/recipient_deliveries.ts');
+  const { text_message_content, message_content_text } =
+    await import('../conversation/message_content.ts');
+  const { AgentMessageCompleted, ToolCallFinished, ToolCallStarted, TurnEnded } =
+    await import('../conversation/backends/contracts.ts');
+  const { read_page } = await import('../conversation/views/data/storage.ts');
+  const f = await remote_fixture();
+  const accepted = (command: WireValue<'ChildCommand'>): WireValue<'CommandOutcome'> => ({
+    command_id: command.command_id,
+    child: f.reference,
+    disposition: 'succeeded',
+    result: {
+      kind: command.operation === 'steer' ? 'steer_accepted' : 'prompt_accepted',
+      composed_content_delivered: true,
+      agent_acceptance_proven: true,
+    },
+  });
+  const steers = new Map<string, string>();
+  f.on_steer(async (command) => {
+    f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id) VALUES(?,?,'steer','core',?,?,?,'finished',2,?)",
+        [
+          command.command_id,
+          f.reference.executor_incarnation,
+          f.reference.child_id,
+          command.turn!.turn_number,
+          JSON.stringify(command),
+          ORIGINAL_MAC_MACHINE_ID,
+        ],
+      );
+      link_recipient_command(tx, command.command_id, 'steer');
+    });
+    steers.set(message_content_text((command.arguments as never)['content']), command.command_id);
+    return accepted(command);
+  });
+  const send = (text: string, mode: 'steer' | 'queue' | 'send_now', id = text) =>
+    f.core.send('core', text_message_content(text), {
+      sender_label: 'Owner',
+      sender_message_id: id,
+      mode,
+    });
+  let ticket = create(f.database);
+  f.database.write((tx) =>
+    tx.run("UPDATE tickets SET conversation_id='core' WHERE id=?", [ticket.id]),
+  );
+  /** The mover starts the next step while the turn runs, so its message joins as a steer. */
+  const steer_opener = async (text: string) => {
+    ticket = start_step(f.database, ticket.id)!;
+    const { opener_message_id } = f.database.read((sql) =>
+      sql.get<{ opener_message_id: string }>(
+        'SELECT opener_message_id FROM ticket_step_attempts WHERE attempt_id=?',
+        [ticket.step_attempt!.attempt_id],
+      ),
+    )!;
+    f.database.write((tx) =>
+      tx.run(
+        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=? WHERE attempt_id=?",
+        [JSON.stringify([{ operation_id: text, text }]), ticket.step_attempt!.attempt_id],
+      ),
+    );
+    await send(text, 'steer', opener_message_id);
+    return opener_message_id;
+  };
+  /** The next step carries each note that is not marked received and not delivered. */
+  const note_received = () =>
+    f.database.read((sql) =>
+      sql.get<{ received: number | null }>(
+        "SELECT json_extract(decision_notes,'$[0].received') AS received FROM ticket_step_attempts WHERE attempt_id=?",
+        [ticket.step_attempt!.attempt_id],
+      ),
+    )!.received === 1;
+  const step_goes_on = () =>
+    expect(read(f.database, ticket.id).step_attempt).toMatchObject({
+      attempt_id: ticket.step_attempt!.attempt_id,
+      state: 'active',
+    });
+  const answer_cancel = async (result: Record<string, unknown>, cancel = f.cancels.at(-1)!) => {
+    const outcome = {
+      command_id: cancel.command_id,
+      child: f.reference,
+      disposition: 'succeeded' as const,
+      result: result as never,
+    };
+    await f.mailbox.publish_settlements([
+      [
+        {
+          command_id: cancel.command_id,
+          command_sequence: 9,
+          created_at_vps_ms: 9,
+          child_command: cancel,
+        },
+        { command_id: cancel.command_id, child_outcome: outcome, model_list: null },
+      ],
+    ]);
+  };
+  const prompt_texts = () =>
+    f.prompts.slice(1).map((prompt) => JSON.stringify((prompt.arguments as never)['content']));
+  const waiting = async () =>
+    (await f.core.held_prompts('core')).map((held) => held.sender_message_id);
+  const rows = () =>
+    f.database.read((sql) =>
+      read_page(sql, 'core', 'full').items.flatMap((item) =>
+        item.kind === 'row' && ['prompt', 'prompt_uncertain'].includes(item.row_kind)
+          ? [`${item.row_kind}:${/"text":"([^"]*)"/.exec(JSON.stringify(item))?.[1]}`]
+          : [],
+      ),
+    );
+  const start_next = async (count: number) => {
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(count));
+    await vi.waitFor(() => expect(f.mailbox.has_waiter(f.prompts.at(-1)!.command_id)).toBe(true));
+    await f.finish(accepted(f.prompts.at(-1)!), f.prompts.at(-1)!);
+    await vi.waitFor(() => expect(f.state.phase).toBe('running'));
+  };
+  try {
+    await f.finish(accepted(f.command));
+    // Stop. The answer names one of two steers. A message queued later must not pass it.
+    await steer_opener('unread, with note one');
+    await send('read', 'steer');
+    await send('later', 'queue');
+    const stopping = f.core.interrupt('core');
+    await vi.waitFor(() => expect(f.cancels).toHaveLength(1));
+    const stop = f.cancels.at(-1)!;
+    await answer_cancel({ unread_steers: [steers.get('unread, with note one')] });
+    await start_next(2);
+    await stopping;
+    expect(prompt_texts()[0]).toMatch(/note one[\s\S]*later/);
+    step_goes_on();
+    // The same answer a second time changes nothing.
+    await answer_cancel({ unread_steers: [steers.get('unread, with note one')] }, stop);
+
+    // Send now goes first. The returned steer waits, and the chat does not show it as delivered.
+    ticket = accept(
+      f.database,
+      propose(f.database, read(f.database, ticket.id), 'Plan.'),
+      'what_changes',
+    );
+    const returned = await steer_opener('returned, with note two');
+    expect(note_received()).toBe(true);
+    const sending = send('urgent', 'send_now');
+    await vi.waitFor(() => expect(f.cancels).toHaveLength(2));
+    await answer_cancel({ unread_steers: [steers.get('returned, with note two')] });
+    await start_next(3);
+    await sending;
+    expect(prompt_texts()[1]).toContain('urgent');
+    await vi.waitFor(async () => expect(await waiting()).toEqual([returned]));
+    expect(note_received()).toBe(false);
+    expect(rows().filter((row) => row.endsWith('note two'))).toEqual([]);
+    await f.core.take_backend_event(
+      f.state.running_turn!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await start_next(4);
+    expect(prompt_texts()[2]).toContain('note two');
+    expect(rows().filter((row) => row.endsWith('note two'))).toEqual([
+      'prompt:returned, with note two',
+    ]);
+    step_goes_on();
+    ticket = accept(
+      f.database,
+      propose(f.database, read(f.database, ticket.id), 'Built.'),
+      'implementation',
+    );
+    expect(
+      f.database
+        .read((sql) => decision_notes(sql, ticket.step_attempt!.attempt_id))
+        .map((note) => note.text),
+    ).toEqual(['User approved the Implementation proposal.']);
+
+    // No list. A message after the end of a tool call proves that the agent read the steer. Words
+    // before that end and a call after it do not.
+    const agent_does = async (...events: BackendEventValue[]) => {
+      for (const event of events)
+        await f.core.take_backend_event(f.state.running_turn!.token, event);
+    };
+    const said = () => new AgentMessageCompleted({ content: text_message_content('done') });
+    const started = (tool_call_id: string) =>
+      new ToolCallStarted({ tool_call_id, title: 'Read', tool_kind: 'read' });
+    const finished = (tool_call_id: string) =>
+      new ToolCallFinished({ tool_call_id, tool_call_status: 'completed' });
+    await agent_does(started('first'));
+    await send('answered', 'steer');
+    await agent_does(finished('first'), said());
+    await send('doubtful', 'steer');
+    await agent_does(said(), started('second'), finished('second'), started('third'));
+    await f.core.interrupt('core');
+    await answer_cancel({});
+    await vi.waitFor(() => expect(rows()).toContain('prompt_uncertain:doubtful'));
+    expect(rows()).toContain('prompt:answered');
+    expect(await waiting()).toEqual([]);
+    expect(f.prompts).toHaveLength(4);
+
+    // The machine goes away, so nobody can ask. The resumed step carries the note again.
+    void send('go on', 'queue');
+    await start_next(5);
+    await steer_opener('cut off, with note three');
+    expect(note_received()).toBe(true);
+    await f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
+    const resumed = read(f.database, ticket.id).step_attempt!;
+    expect(resumed.attempt_id).not.toBe(ticket.step_attempt!.attempt_id);
+    expect(f.database.read((sql) => decision_notes(sql, resumed.attempt_id))).toEqual([
+      { operation_id: 'cut off, with note three', text: 'cut off, with note three' },
+    ]);
+    expect(
+      prompt_texts()
+        .join()
+        .match(/unread, with note one/g),
+    ).toHaveLength(1);
+  } finally {
+    await f.close();
   }
 });

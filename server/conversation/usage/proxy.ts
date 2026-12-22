@@ -17,8 +17,8 @@ export function rates_proxy_for(
     else delete proxies[key];
   }
   const url = new URL(target);
-  // WHATWG URL erases an explicit default port. urllib's bypass checks retain
-  // that port in the request authority, including in exact host:port entries.
+  // WHATWG URL erases an explicit default port, which bypass checks for exact host:port entries
+  // must keep from the request authority.
   const authority = /^[^:]+:\/\/([^/?#]*)/.exec(target)?.[1];
   const host = (
     authority === undefined ? url.host : authority.slice(authority.lastIndexOf('@') + 1)

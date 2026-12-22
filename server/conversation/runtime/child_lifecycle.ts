@@ -1,81 +1,30 @@
-import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
-import { settle_cleanup_cancellation } from './cancellations.ts';
-/** Local child custody, child retirement, and Worker cleanup checks. */
+import type { CancellationAttempt } from '../cancellations.ts';
+/** Child retirement and Worker cleanup checks. */
 import { ConversationState } from './state.ts';
-import type { BackendChild, TurnToken, ChildReference } from '../backends/contracts.ts';
-import type { CoreBackendEventSink } from './contracts.ts';
-import { session_ended_with_child } from './maintenance.ts';
+import type { BackendChild, ChildReference } from '../backends/contracts.ts';
 import * as remote from './remote.ts';
 import type { CleanupResult } from '../../worker_supervision/contracts.ts';
 import type { WireValue } from '../../executor/contracts.ts';
 import { decode_json } from '../../executor/protocol.ts';
 import { PROTOCOL_VERSION } from '../../execution_configuration.ts';
 import { LEASE_CONTINUITY_SECONDS } from '../../executor/configuration.ts';
+import { other_machines_with_cleanup_record } from '../../executor/home_presence_store.ts';
 import { cleanup_result } from '../../worker_supervision/inspection.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { same_reference } from '../../executor/child_reference.ts';
 import type { ConversationSystem } from '../contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { TransactionSql, ReadSql } from '../../core/database/contracts.ts';
-import { conversation_link_lock } from '../../runtime/conversation_start.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-export function ensure_local_custody(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-): Promise<void> {
-  state.custody_ready ??= (async () => {
-    const id = state.record.conversation_id;
-    state.local_child_retirement_proven =
-      await host.options.store.recorded_source_retirement_proven(id);
-    state.local_preparation_cancelled = !(await host.options.store.has_recorded_source(id));
-    if (host.options.store.blocked_local_conversations.has(id)) state.child_is_quarantined = true;
-  })();
-  return state.custody_ready;
-}
-
-export async function _confirm_local_child_stopped(
+/** Stop a child in the background. The machine's receipt confirms the stop. */
+export function discard_child(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   child: BackendChild,
-): Promise<void> {
-  await host.persist(state, () =>
-    host.start_admission.retire_source(host.options.store.start_admission_database, child),
-  );
-  state.local_child_retirement_proven = true;
-  state.child_event_sink = null;
-  host.child_stop_ownership.delete(child);
-  await session_ended_with_child(host, state);
-}
-
-export async function discard_child(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-  child: import('../backends/contracts.ts').BackendChild,
   cancellation?: CancellationAttempt,
-): Promise<boolean> {
-  if (child.stop_outside_lock) {
-    remote.schedule_child_retirement(host, state, child, true, cancellation);
-    return false;
-  }
-  // A pending stop remains owned even when the active slot becomes available.
-  host.child_stop_ownership.set(child, state);
-  if (state.child === child) state.child = null;
-  let stopped = false;
-  try {
-    await host.native_operation(() => child.stop());
-    await child.settled?.();
-    await host._confirm_local_child_stopped(state, child);
-    host.child_stop_ownership.delete(child);
-    state.child_is_quarantined = false;
-    stopped = true;
-  } catch (error) {
-    if (state.child === null) state.child = child;
-    state.child_is_quarantined = true;
-    console.error(`conversation ${state.record.conversation_id} could not stop its child`, error);
-  }
-  settle_cleanup_cancellation(host, cancellation, stopped ? 'succeeded' : 'uncertain');
-  return stopped;
+): void {
+  void remote.schedule_child_retirement(host, state, child, true, cancellation);
 }
 
 export function retire_child_for_rebind(
@@ -83,12 +32,35 @@ export function retire_child_for_rebind(
   state: ConversationState,
   child: BackendChild,
 ): Promise<boolean> {
-  return child.stop_outside_lock
-    ? remote.schedule_child_retirement(host, state, child, false)
-    : host.discard_child(state, child);
+  return remote.schedule_child_retirement(host, state, child, false);
 }
 
+/** Cleanup is complete only when no machine still holds a record for this Ticket. */
 export async function recheck_worker_cleanup(
+  host: SqliteProcessConversationSystem,
+  ticket_id: string,
+): Promise<CleanupResult> {
+  const result = await recheck_present_machine_cleanup(host, ticket_id);
+  if (!result.complete) return result;
+  const others = host.options.store.start_admission_database.read((sql) => {
+    const ticket = sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
+      ticket_id,
+    ]);
+    return ticket ? other_machines_with_cleanup_record(sql, ticket_id, ticket.machine_id) : [];
+  });
+  return others.length === 0
+    ? result
+    : cleanup_result(
+        false,
+        `An old process may still run on ${others.join(' and ')}, where this Ticket ran before`,
+      );
+}
+
+/**
+ * The machine where the Ticket runs now. A restart asks only this, because another machine that
+ * never returns must not stop the Ticket.
+ */
+async function recheck_present_machine_cleanup(
   host: SqliteProcessConversationSystem,
   ticket_id: string,
 ): Promise<CleanupResult> {
@@ -100,13 +72,6 @@ export async function recheck_worker_cleanup(
         [ticket_id],
       );
       if (row === undefined) return null;
-      // Every conversation has a custody row; 'never-started' means no local launch. A
-      // conversation that the server ran before the switch keeps its record, also when
-      // machine code resumed it.
-      const local = sql.all<{ conversation_id: string; retired: number; resumed: number }>(
-        "SELECT c.conversation_id,c.state='retired' AS retired,EXISTS(SELECT 1 FROM executor_child_assignments a WHERE a.conversation_id=c.conversation_id) AS resumed FROM conversation_child_custody c WHERE c.generation<>'never-started' AND c.conversation_id IN (SELECT conversation_id FROM ticket_workspace_conversations WHERE ticket_id=? UNION SELECT conversation_id FROM tickets WHERE id=? AND conversation_id IS NOT NULL)",
-        [ticket_id, ticket_id],
-      );
       const presence = sql.get<{
         lease_json: string | null;
         last_lease_at_ms: number | null;
@@ -143,13 +108,10 @@ export async function recheck_worker_cleanup(
           [ticket_id],
         )
         .filter((item) => uncertain.has(item.conversation_id) || uncertain.has(''));
-      return { ...row, local, historical, fresh: fresh && uncertain.size === 0 };
+      return { ...row, historical, fresh: fresh && uncertain.size === 0 };
     });
   const ticket = read();
   if (ticket === null) return cleanup_result(false, 'The Ticket is unavailable');
-  // A process that the server started before the switch to machine code keeps its record.
-  const local = await recheck_local_custody(host, ticket.local);
-  if (local !== null) return local;
   const state =
     ticket.conversation_id === null ? null : host.conversation_state(ticket.conversation_id);
   const source =
@@ -202,72 +164,6 @@ export async function recheck_worker_cleanup(
   return cleanup_result(true, 'Recorded Worker cleanup is complete');
 }
 
-async function recheck_local_custody(
-  host: SqliteProcessConversationSystem,
-  records: readonly { conversation_id: string; retired: number; resumed: number }[],
-): Promise<CleanupResult | null> {
-  for (const { conversation_id: id, retired, resumed } of records) {
-    // A resumed conversation's child and turn belong to machine code. Only its old record counts.
-    if (resumed && retired) continue;
-    const state = host.conversation_state(id);
-    if (state === null) return cleanup_result(false, 'The recorded conversation is unavailable');
-    await host.ensure_local_custody(state);
-    const result = await state.lock.run(async () => {
-      if (host.options.store.blocked_local_conversations.has(id)) {
-        const settlement = await host.options.store.settle_recorded_source(id, {
-          inspect_only: true,
-        });
-        if (settlement === null)
-          return cleanup_result(false, 'The recorded Worker cleanup is not proven');
-        await take_recorded_settlement(host, state, settlement);
-        return null;
-      }
-      if (resumed)
-        return cleanup_result(
-          false,
-          'The server started a Worker here before the switch, and its end is not proven',
-        );
-      if (state.running_turn !== null || state.reserved_turn !== null)
-        return cleanup_result(false, 'The Worker still has an active turn');
-      if (!(await host.options.store.has_recorded_source(id))) {
-        return state.child !== null || state.child_is_quarantined
-          ? cleanup_result(false, 'The retained Worker has no exact cleanup evidence')
-          : null;
-      }
-      if (!(await host.options.store.retire_idle_recorded_source(id, { inspect_only: true })))
-        return cleanup_result(
-          false,
-          'Worker cleanup is not proven. Stop the old process and recheck cleanup.',
-        );
-      if (state.child !== null) {
-        await host.discard_child(state, state.child);
-        if (state.child !== null || state.child_is_quarantined)
-          return cleanup_result(false, 'The retained Worker cleanup is not proven');
-      }
-      state.local_child_retirement_proven = true;
-      state.child_is_quarantined = false;
-      return null;
-    });
-    if (result !== null) return result;
-  }
-  return null;
-}
-
-async function take_recorded_settlement(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-  settlement: 'undelivered' | 'retired',
-): Promise<void> {
-  state.local_child_retirement_proven = settlement === 'retired';
-  state.local_preparation_cancelled = settlement === 'undelivered';
-  state.child_is_quarantined = false;
-  const token = host.options.store.settled_recorded_turn(state.record.conversation_id);
-  if (token !== null)
-    await host.persist(state, () =>
-      host.start_admission.reject(host.options.store.start_admission_database, token),
-    );
-}
-
 type RetainedRun = ReturnType<SqliteProcessConversationSystem['retained_run']>;
 function same_retained_run(left: RetainedRun, right: RetainedRun): boolean {
   if (left == null || right == null) return (left ?? null) === (right ?? null);
@@ -277,38 +173,18 @@ function same_retained_run(left: RetainedRun, right: RetainedRun): boolean {
   );
 }
 
+/** A stop that must prove that the Ticket's Worker ended, and what happens under that proof. */
+export interface ProvenStop {
+  readonly ticket_id: string;
+  readonly finish: Parameters<ConversationSystem['kill_for_restart']>[2];
+}
+
 export async function confirm_killed_source(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
-  restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
-  origin?: CancellationOrigin,
+  restart?: ProvenStop,
 ): Promise<void> {
   const id = state.record.conversation_id;
-  if (host.options.store.blocked_local_conversations.has(id)) {
-    const settlement = await host.options.store.settle_recorded_source(id, { origin });
-    if (settlement === null)
-      throw new PlannerError(
-        'retry_later',
-        `${await host.options.store.recorded_source_block_reason(id)} Recheck Worker cleanup.`,
-      );
-    await take_recorded_settlement(host, state, settlement);
-  }
-  if (
-    state.child === null &&
-    !state.local_preparation_cancelled &&
-    !state.local_child_retirement_proven &&
-    (await host.options.store.has_recorded_source(id))
-  ) {
-    if (
-      !(await host.options.store.recorded_source_retirement_proven(id)) &&
-      !(await host.options.store.retire_idle_recorded_source(id))
-    )
-      throw new PlannerError(
-        'retry_later',
-        'The recorded Worker cleanup is not proven. Recheck Worker cleanup.',
-      );
-    state.local_child_retirement_proven = true;
-  }
   let check_cleanup: ((sql: TransactionSql) => void) | null = null;
   const inspected_remote = host.retained_run(state);
   let remote_inspected = false;
@@ -366,7 +242,7 @@ export async function confirm_killed_source(
       };
     };
     const before = host.options.store.start_admission_database.read((sql) => capture(sql, false));
-    const result = await host.recheck_worker_cleanup(restart.ticket_id);
+    const result = await recheck_present_machine_cleanup(host, restart.ticket_id);
     if (!result.complete) throw new PlannerError('retry_later', result.reason);
     remote_inspected = true;
     const inspected = host.options.store.start_admission_database.read((sql) => capture(sql, true));
@@ -390,8 +266,7 @@ export async function confirm_killed_source(
       (state.retirement_task !== null && state.retiring_child !== null) ||
       (retained !== null && retained !== undefined && !remote_receipt) ||
       (remote_inspected && !same_retained_run(retained, inspected_remote)) ||
-      (restart !== undefined && state.held_prompts.length > 0) ||
-      !(remote_receipt || state.local_child_retirement_proven || state.local_preparation_cancelled)
+      (restart !== undefined && state.held_prompts.length > 0)
     )
       throw new PlannerError(
         'retry_later',

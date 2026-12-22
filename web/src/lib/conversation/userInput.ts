@@ -4,9 +4,9 @@ import type {
   UserInputAttachment,
   UserInputQuestion
 } from "./wire";
-import { pendingUploadsAsPieces } from "./videoUploads/pieces";
-import type { PendingAttachment } from "./videoUploads/contracts";
-import { recallDraftVideo } from "./videoUploads/localSends";
+import { pendingUploadsAsPieces } from "./attachmentUploads/pieces";
+import type { PendingAttachment } from "./attachmentUploads/contracts";
+import { recallDraftUploads } from "./attachmentUploads/localSends";
 import { pendingFilesAsPieces, type PendingConversationFile } from "./pendingFiles";
 import { pendingImagesAsPieces, type PendingConversationImage } from "./pendingImages";
 
@@ -84,7 +84,6 @@ export function completeUserInputAnswers(
   return answers;
 }
 
-/** The option a number key picks in a question (1–9), or null. */
 export function userInputOptionForKey(
   question: Pick<UserInputQuestion, "options"> | undefined,
   key: string
@@ -93,10 +92,6 @@ export function userInputOptionForKey(
   return question.options[Number(key) - 1]?.label ?? null;
 }
 
-/** The person's own answer, written in the composer while a question waits. The composer is
- *  the one place to type: its words are the "something else" answer to the question on
- *  screen. On a single-answer question they replace a chosen option; on a multi-answer one
- *  they join the chosen ones. Clearing the words takes the own answer back. */
 export function withOwnAnswer(
   draft: UserInputDraft,
   question: UserInputQuestion,
@@ -188,7 +183,6 @@ export function initialUserInputDraft(
     attachmentsByQuestion: first && first.allow_other && !first.text_only && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
 }
 
-/** Either view can submit a draft that began in the other one. */
 export function finishUserInputDraft(
   conversationId: string,
   request: { requestId: string; questions: readonly UserInputQuestion[] },
@@ -205,7 +199,6 @@ export function finishUserInputDraft(
   clearUserInputDraft(conversationId, request.requestId);
 }
 
-/** The uploads an answer carried. They went out, so no draft gets them back. */
 export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
   return new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? [])
     .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
@@ -262,7 +255,7 @@ export function savedAnswerFiles(
   request: { requestId: string; questions: readonly UserInputQuestion[] }
 ): PendingAttachment[] {
   return request.questions.flatMap(({ question_id }) => [
-    ...recallDraftVideo(userInputUploadDraftKey(composerKey, conversationId, request.requestId, question_id)),
-    ...recallDraftVideo(reviewUploadDraftKey(conversationId, request.requestId, question_id))
+    ...recallDraftUploads(userInputUploadDraftKey(composerKey, conversationId, request.requestId, question_id)),
+    ...recallDraftUploads(reviewUploadDraftKey(conversationId, request.requestId, question_id))
   ]);
 }

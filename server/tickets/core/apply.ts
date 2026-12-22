@@ -27,6 +27,7 @@ import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import * as worker_setups from '../data/worker_setups.ts';
+import { receive_command_result } from '../data/command_results.ts';
 import { collect_changed_tickets } from '../data/changed_tickets.ts';
 import { read_ticket_image, type TicketImage } from '../data/images.ts';
 import * as decide from './decide.ts';
@@ -99,7 +100,25 @@ const INTENTS = {
     now,
   })),
   move: intent(data.move_ticket, ticket_and_options),
+  /** The machine that the Ticket moved to has its files. */
+  files_arrived: intent(data.record_files_arrived, ticket_and_options),
+  /** A Worker on that machine took its first message. */
+  move_note_read: intent(data.record_move_note_read, ticket_and_options),
+  /** The server moved, so another machine is the home now. */
+  home_moved: intent(data.relabel_ticket_after_home_move, ticket_and_options),
   delete: intent(data.delete_ticket, ticket_and_options),
+  /** The Manager is archived or deleted, so its Tickets go to another holder. */
+  manager_tickets_handed_over: intent(data.hand_over_tickets, ([ticket_ids, o]) => ({
+    ticket_ids,
+    now: o.now,
+    actor: o.principal,
+  })),
+  /** A Manager that goes still reviewed Tickets of another holder. */
+  outside_reviews_returned: intent(data.return_reviews_to_supervisor, ([ticket_ids, o]) => ({
+    ticket_ids,
+    now: o.now,
+    actor: o.principal,
+  })),
   manager_project_changed: intent(data.touch_manager_tickets, ([manager_id, now], sql) => ({
     ticket_ids: sql
       .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
@@ -159,11 +178,16 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
+  // A command run's result, by its attempt: a proposal, a fail or a resume.
+  command_run_ended: intent(receive_command_result, ([attempt_id, , now], sql) => ({
+    ticket_ids: attempt_ticket(sql, attempt_id),
+    now,
+  })),
   resume_delivery_settled: intent(
     step_attempts.settle_resume_attempt,
     ([attempt_id, , , , now], sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),
   ),
-  // Delivery proved that the old Worker stopped.
+  // Delivery proved that the old Worker stopped, or a command stage runs its command again.
   worker_restarted: intent(data.restart_worker_step, ticket_and_options),
   // The Worker setup that a machine declares, and its end.
   worker_setup_declared: intent(worker_setups.declare_worker_setup, ticket_and_options),
@@ -229,7 +253,9 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
     if (before === null || after === null) continue;
     const from = assignee(before);
     const to = assignee(after);
-    if (from.kind !== to.kind || from.id !== to.id)
+    // A finished Ticket that comes over with its Manager asks nothing of the new holder.
+    const only_kept = change.intent === 'manager_tickets_handed_over' && after.stage === 'done';
+    if ((from.kind !== to.kind || from.id !== to.id) && !only_kept)
       write_assignment_notice(tx, {
         ticket_id: ticket.ticket_id,
         from,
@@ -264,7 +290,8 @@ const observe_ticket_attention: TicketObserver = (tx, change) => {
 /**
  * The turn rule's name for what an intent did, when a decision did it in this call. A replayed
  * decision returns its saved receipt and changes nothing. Restart, move and delete stop their
- * conversation through their own paths, so the mover has nothing to carry for them.
+ * conversation through their own paths, so the mover has nothing to carry for them. A
+ * command run needs no rule here: the mover stops any run whose attempt is no longer active.
  */
 function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
   if (intent !== 'decide') return null;

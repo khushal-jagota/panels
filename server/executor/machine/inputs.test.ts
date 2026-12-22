@@ -1,4 +1,3 @@
-/** Prompt inputs reach the Mac message file store for every stored piece, images included. */
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +12,6 @@ import { MachineInputs } from './inputs.ts';
 import { MachineCommandService } from './runner/service.ts';
 import type { MachineCommandDependencies } from './runner/command_contracts.ts';
 
-// The input-download retry backoff sleeps through timers/promises, which fake timers do not reach.
 vi.mock('node:timers/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:timers/promises')>();
   return { ...real, setTimeout: vi.fn(real.setTimeout) };
@@ -91,7 +89,6 @@ function world() {
   };
   const failures: unknown[] = [];
   const inputs = new MachineInputs(transport, files, paths, (error) => failures.push(error));
-  // The adapters read inputs through the same store the Mac host builds.
   const store = new ConversationMessageFiles(paths.message_files_anchor);
   return { inputs, requests, served, store, failures };
 }
@@ -122,7 +119,6 @@ describe('MachineInputs.download_inputs', () => {
   test('a failed attachment settles and the next prompt can receive its file', async () => {
     const { inputs, requests, served, store } = world();
     served.delete('f_image');
-    // The two retry backoffs between the three attempts end at once instead of after 1 s and 2 s.
     vi.mocked(backoff).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
     await expect(
       inputs.download_inputs(write_prompt([image]), AbortSignal.timeout(6000)),
@@ -146,11 +142,13 @@ describe('MachineInputs.download_inputs', () => {
 describe('MachineCommandService input preparation', () => {
   function service() {
     const downloads: string[] = [];
+    const report_failure = vi.fn();
     const refuse = (): never => {
       throw new Error('fixture native work is not reached');
     };
     const dependencies = {
       incarnation: 'inc',
+      report_failure,
       native_children: new Proxy({}, { get: refuse }),
       journal: { finish: async () => {}, mark_outputs_published: async () => {} },
       publication: { add: async () => {} },
@@ -166,12 +164,17 @@ describe('MachineCommandService input preparation', () => {
       stop_exact: refuse,
       now_ms: () => 0,
     } as unknown as MachineCommandDependencies;
-    return { commands: new MachineCommandService(dependencies), downloads };
+    return { commands: new MachineCommandService(dependencies), downloads, report_failure };
   }
 
   test('an image-only write_prompt or steer prepares its inputs', async () => {
-    const { commands, downloads } = service();
+    const { commands, downloads, report_failure } = service();
     await commands.run(write_prompt([image]));
+    await commands.run(write_prompt([image]));
+    expect(report_failure).toHaveBeenCalledExactlyOnceWith(
+      'command_failed',
+      'write prompt: Input preparation failed. Cause unknown',
+    );
     await commands.run(steer([{ text: 'see' }], [image]));
     expect(downloads).toEqual(['prompt', 'steer']);
   });
@@ -183,7 +186,6 @@ describe('MachineCommandService input preparation', () => {
   });
 });
 
-// Gap: prompt transfer tests do not admit answer commands or resolve paths on the executor.
 test('question answer files land in the executor store and resolve to its readable paths', async () => {
   const { inputs, requests, served, store } = world();
   const command: ChildCommand = {

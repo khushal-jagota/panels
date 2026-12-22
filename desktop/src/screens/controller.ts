@@ -14,7 +14,6 @@ interface Dependencies {
   requireBridgeVersion(required: number): Promise<boolean>;
   present(value: ScreenPresentation, action: ScreenAction): void;
 }
-/** Only this native owner selects a new copy. The renderer supplies no activation input. */
 export class ScreenController {
   private generation = 0;
   private busy: Promise<void> | null = null;
@@ -24,6 +23,7 @@ export class ScreenController {
   get recovery(): ScreenPresentation['screenRecovery'] {
     return this.phase === 'workspace' || this.phase === 'update' ? this.phase : null;
   }
+  get acceptsFailure(): boolean { return !this.serverUpdate && !this.recovery && !this.stopped; }
   get reopening(): boolean { return this.phase === 'reopening'; }
   get awaitingReady(): boolean { return this.store.pending || this.reopening; }
   private stopped = false;
@@ -45,7 +45,7 @@ export class ScreenController {
     this.serverUpdate = false;
     this.phase = this.store.rejected !== null ? 'update' : 'active';
     this.show('select');
-    // A prior server's pending request must settle before the new probe owns the store.
+    // A prior server's pending request must settle before the new probe touches the store.
     await this.busy;
     await this.check();
   }
@@ -78,7 +78,6 @@ export class ScreenController {
         }
         const digest = meta.screens.sha256;
         this.store.waiting = isDigest(meta.waiting_screens?.sha256) ? meta.waiting_screens.sha256 : null;
-        // A check that downloads nothing needs no second read: the first one is still current.
         let fetched = false;
         const download = async (value: string): Promise<void> => {
           if (this.store.verify(value)) return;
@@ -106,8 +105,6 @@ export class ScreenController {
             const replacing = selected?.digest !== digest || selected.appSha !== latest.app_sha || this.serverUpdate || this.recovery;
             let prepared = false;
             let activated = false;
-            // Nothing to replace: the active copy is this digest and revision, and no server
-            // update or recovery waits. The confirming read below would change nothing.
             if (replacing) try {
               if (this.dependencies.prepareActivation) {
                 prepared = true;
@@ -136,7 +133,6 @@ export class ScreenController {
         if (this.store.waiting && this.store.waiting !== this.store.rejected) await download(this.store.waiting);
         if (current()) this.store.cleanup([digest]);
       } catch (error) {
-        // Network failures retain the verified local copy or bundled baseline.
         console.warn('Desktop screens:', error);
       }
     })().finally(() => { this.busy = null; });
@@ -165,7 +161,7 @@ export class ScreenController {
     }
   }
   failed(failure: ScreenFailure): void {
-    if (this.serverUpdate || this.recovery || this.stopped) return;
+    if (!this.acceptsFailure) return;
     // Discard any outstanding probe before it can swap the copy under recovery.
     this.generation++;
     if (this.store.pending) {

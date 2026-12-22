@@ -121,8 +121,15 @@ with the same JSON body, revokes only that registration and its deliveries; it r
 or a bundle ID are removed. The app's adapter exposes it and attempts revocation after
 an in-session permission denial. After an app restart the old token is not retained;
 the explicit authenticated endpoint remains available for owner cleanup.
-Changing servers rejects old-server taps but does not automatically revoke an old
-registration; revoke it explicitly before multi-server use. APNs `Unregistered`,
+A change of home rejects taps from the old home and asks it to revoke the registration. The
+app saves each registration, with the device ID that the home knows, before the token leaves
+the phone. A home that is off during the change stays on that list. The app tells the person
+once, and asks the home again at each start and each return to the app. Until that home
+answers, or removes this iPhone from its Devices list, its notifications can still arrive.
+The old address and the new one can be the same home, which keeps one token for both. So the
+app registers again after each stop that succeeded. In that case, Remove erases this iPhone.
+Remove on the Devices list also deletes every iPhone token that has no device ID, from builds
+before the IDs. Other iPhones register again at their next start. APNs `Unregistered`,
 `ExpiredToken`, `BadDeviceToken`, and `DeviceTokenNotForTopic` remove dead tokens.
 A stale response cannot revoke a newer registration. Tokens and provider JWTs are
 redacted from HTTP transport logs and never included in delivery errors.

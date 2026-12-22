@@ -20,6 +20,13 @@ export const muse_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_MUSE_EXECUTABLE', 'MUSE_AUTH_PATH'],
     reserved_environment_prefixes: ['MUSE_'],
+    account_install: {
+      kind: 'script',
+      address: 'https://dev.meta.ai/install.sh',
+      environment: { MUSE_NO_MODIFY_PATH: '1' },
+      program: '.local/bin/muse',
+      needs: ['curl'],
+    },
     status_recipe: {
       executable_name: 'muse',
       missing_binary_diagnosis:
@@ -27,10 +34,17 @@ export const muse_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'muse login',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      native_path_marker: '/.local/bin/muse',
+      native_update_command: ['/usr/bin/env', 'MUSE_LAUNCHER_INSTALL=1', 'muse'],
       manual_only_detail: 'Update Muse Code on the machine that runs it.',
     },
+    sign_in: {
+      kind: 'command',
+      arguments: ['login'],
+      link: /https:\/\/auth\.meta\.com\/oauth\/device\/\S*/,
+      code: /confirm this code matches:\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/i,
+    },
+    sign_out: { kind: 'command', arguments: ['logout'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

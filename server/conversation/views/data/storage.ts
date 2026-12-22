@@ -1,4 +1,3 @@
-/** Indexed, bounded selected-view reads and source-versioned body access. */
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import type { ReadSql } from '../../../core/database/contracts.ts';
 import { PlannerError } from '../../../core/contracts.ts';
@@ -110,7 +109,6 @@ export function _row_record(sql: ReadSql, conversation_id: string, sequence: num
   }
   return row;
 }
-/** The conversation's backend, or null when the conversation row is absent. */
 export function conversation_backend(
   sql: ReadSql,
   conversation_id: string,
@@ -166,7 +164,6 @@ export function _body(
     );
     dead = ending !== undefined ? 'turn_ended' : options.stopped ? 'no_ending_recorded' : null;
   }
-  // The range query omits result text. A finish without a start draws its own body.
   const source =
     row.payload.kind === 'tool_call_finished'
       ? _payload(sql, conversation_id, row.sequence)
@@ -231,6 +228,7 @@ export function read_row(
     created_at: row.created_at,
     turn_key: row.turn_key,
     work_group_key: row.work_group_key,
+    ...(row.parent_task_key && { parent_task_key: row.parent_task_key }),
     fold_rule,
     body: { kind: 'inline', value },
   };
@@ -250,7 +248,6 @@ export function read_turn(
   options: { stopped?: boolean } = {},
 ): ConversationViewTurn {
   const { key } = row;
-  // Focus and Team draw a turn the same way: only Full folds its working messages.
   const narrow = lens !== 'full';
   const is_stopped = !!options.stopped && row.ending_sequence === null;
   const ended = row.ending_sequence !== null;
@@ -269,8 +266,6 @@ export function read_turn(
     started_at_unix_milliseconds: row.started_at_milliseconds,
     ending: row.ending,
     duration_seconds: ended ? Math.max(0, row.ended_at! - row.created_at) : null,
-    // Tool activity stays visible in every lens. Focus does not draw it inline, but its
-    // turn head counts it and opens onto it.
     tool_call_count: row.tool_call_count,
     folded_message_count:
       !narrow && (ended || is_stopped)
@@ -298,7 +293,6 @@ function read_group(
     latest_entry_key: `e${row.entries.at(-1)!.sequence}`,
     settled: row.ending_sequence !== null || (!!options.stopped && row.turn_key !== null),
   };
-  // Full draws a run of more than one call closed, as one line that says what it did.
   if (options.lens === 'full' && row.entry_count > 1) {
     const counts = read_call_summary(sql, conversation_id, row, options);
     group.call_summary = { kinds: counts.kinds, failed_count: counts.failedCount };
@@ -316,8 +310,6 @@ function read_call_summary(
   const calls: ToolRunSample[] = [];
   for (const [index, row] of group.entries.entries()) {
     if (row.skipped_calls && index) {
-      // Only a failed command needs its output. Count identical inputs together
-      // and leave classification and the order of the glyphs to the shared rule.
       const samples = sql.all<{
         sequence: number;
         title: string | null;
@@ -361,8 +353,6 @@ function read_call_summary(
     if (!omit_last || index < group.entries.length - 1) add(row);
   }
   function add(row: RowRecord) {
-    // Successful calls need no output to classify the run. Failures need
-    // the detail to distinguish an empty search from a fault.
     if (row.payload.kind === 'tool_call_started' && row.tool_status === 'completed') {
       calls.push({
         title: row.payload.title,
@@ -389,8 +379,6 @@ function read_call_summary(
   return countToolRun(calls, group.prefix);
 }
 
-// Keep only the status witnesses, unfinished requests and the tip of a
-// tool run. A later result for any other call takes the full query path.
 export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn | undefined {
   const segment = view.newest();
   if (!segment?.turn || segment.turn.ending_sequence || segment.pending_send) return;
@@ -398,8 +386,8 @@ export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn
   const all = [...segment.rows.values()];
   const tool = all.findLast((row) => row.row_kind === 'tool_call' && row.turn_key === turn.key);
   const last_key = all.findLast((row) => row.row_kind !== 'token_usage')?.work_group_key;
-  // The dock can pass its complete turn to the transcript. Only mutate
-  // this subscription's copies when the next event extends the turn.
+  // The dock can pass its complete turn to the transcript, so only mutate this subscription's
+  // copies when the next event extends the turn.
   const current = last_key ? segment.groups.get(last_key) : undefined;
   const group = current ? { ...current, entries: current.entries.slice(-1) } : undefined;
   if (group && current && current.entries.length > 1 && lens === 'full') {
