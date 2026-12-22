@@ -46,10 +46,10 @@ private struct PageBlock: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top) {
                             text(item["label"].text).panelsScaledFont(size: 15)
-                            if let change = item["change"].string { text(change).panelsScaledFont(size: 11).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)).padding(6).background(PanelsTheme.PageKit.raised, in: Capsule()) }
+                            if let change = item["change"].string { text(change).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)).padding(6).background(PanelsTheme.PageKit.raised, in: Capsule()) }
                         }
                         text(item["value"].text).panelsScaledFont(size: 24, relativeTo: .title, weight: .medium)
-                        if let hint = item["hint"].string { text(hint).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
+                        if let hint = item["hint"].string { text(hint).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint) }
                     }.modifier(PagePanel())
                 }
             }
@@ -57,7 +57,7 @@ private struct PageBlock: View {
             VStack(alignment: .leading, spacing: 20) {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     VStack(alignment: .leading, spacing: 8) {
-                        text(item["label"].text).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint)
+                        text(item["label"].text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint)
                         text(item["value"].text).font(.subheadline).foregroundStyle(PanelsTheme.muted)
                     }
                 }
@@ -140,7 +140,7 @@ private struct PageTable: View {
                             HStack(spacing: 6) {
                                 PageReadText(value: column.text)
                                 Button { Haptics.play(.selection); if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + InlineMarkdown.label(column.text))
-                            }.fixedSize().font(.caption).padding(.vertical, 10)
+                            }.fixedSize().font(PanelsTheme.TypeScale.small).padding(.vertical, 10)
                                 .accessibilityIdentifier("table-column-" + block.id + "-" + String(index))
                         }
                     }
@@ -169,7 +169,7 @@ private struct PageTable: View {
         HStack(spacing: 4) {
             if block["cell_tones"].array.indices.contains(rowIndex), block["cell_tones"].array[rowIndex].array.indices.contains(column), let tone = block["cell_tones"].array[rowIndex].array[column].string { Circle().fill(PanelsTheme.PageKit.tone(tone)).frame(width: 4, height: 4) }
             PageReadText(value: cell.text)
-                .panelsScaledFont(size: column == 0 || column == readingColumn ? 13 : 11, weight: column == 0 ? .medium : .regular)
+                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: column == 0 ? .medium : .regular)
                 .foregroundStyle(column == 0 || column == readingColumn ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
                 .monospacedDigit()
         }

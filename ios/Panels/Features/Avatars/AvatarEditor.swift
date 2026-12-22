@@ -65,10 +65,10 @@ struct AvatarEditorSheet: View {
                             .frame(maxWidth: .infinity)
                             .accessibilityIdentifier("avatar-editor-hero")
                         swatches(chosen: draft.colour)
-                        field("Character", keys: AvatarCatalog.characters, chosen: avatar.character, colour: draft.colour, eyes: false) {
+                        field("Character", keys: AvatarCatalog.charactersShown, chosen: avatar.character, colour: draft.colour, eyes: false) {
                             Avatar(character: $0, eyes: avatar.eyes)
                         }
-                        field("Eyes", keys: AvatarCatalog.eyes, chosen: avatar.eyes, colour: draft.colour, eyes: true) {
+                        field("Eyes", keys: AvatarCatalog.eyesShown, chosen: avatar.eyes, colour: draft.colour, eyes: true) {
                             Avatar(character: avatar.character, eyes: $0)
                         }
                     }
@@ -129,7 +129,7 @@ struct AvatarEditorSheet: View {
         .disabled(disabled).accessibilityLabel(label)
     }
 
-    /// The colours this owner can take, seven to a row, with a tick on the chosen one.
+    /// The colours The Boss and every Manager can take, seven to a row, with a tick on the chosen one.
     private func swatches(chosen: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -139,12 +139,13 @@ struct AvatarEditorSheet: View {
             }
             .font(.system(size: PanelsTheme.Web.smallSize, weight: .medium))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-                ForEach(AvatarCatalog.colours(for: owner), id: \.self) { colour in
+                ForEach(AvatarCatalog.managerColours, id: \.self) { colour in
                     let selected = colour == chosen
                     let steps = PanelsTheme.PageKit.avatarColours[AvatarCatalog.colours.firstIndex(of: colour) ?? 0]
                     Button { if let draft { change(AvatarLook(avatar: draft.avatar, colour: colour)) } } label: {
                         Circle().fill(steps.fill).frame(width: 24, height: 24)
-                            .overlay { if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) } }
+                            .overlay { if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(AvatarCatalog.brightColours.contains(colour) ? Color(hex: 0x090909) : .white) } } // --felt-ink
                             .frame(maxWidth: .infinity, minHeight: 36)
                             .contentShape(Rectangle())
                     }

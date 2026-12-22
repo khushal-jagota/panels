@@ -145,6 +145,7 @@ export function snapshot_json(
             update_available: advisory.update_available,
             detail: advisory.detail,
           },
+    ...(snapshot.model_read ? { model_read: snapshot.model_read } : {}),
     diagnoses: [...snapshot.diagnoses],
     /** When the machine last answered for this card. Null: never, or before Panels kept it. */
     read_at: card?.read_at ? datetime_json(card.read_at) : null,

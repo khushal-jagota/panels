@@ -49,6 +49,20 @@ if (created.status !== 0) {
   rmSync(root, { recursive: true });
   throw new Error(`database_main.ts failed: ${created.stderr}`);
 }
+// The probes create Tickets of the shipped types. A new home has none, but an older checkout still brings them.
+const typed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const [checkout, dbPath] = process.argv.slice(1);
+  const { createDatabase } = await import(checkout + '/server/core/database/index.ts');
+  const { seed_shipped_worker_types } = await import(checkout + '/server/worker_types/shipped.ts');
+  const db = createDatabase(dbPath);
+  try {
+    db.write((tx) => { if (!tx.get('SELECT 1 FROM worker_types LIMIT 1')) seed_shipped_worker_types(tx); });
+  } finally { db.close(); }
+`, resolve(checkout), dbPath], { cwd: checkout, env, encoding: 'utf8' });
+if (typed.status !== 0) {
+  rmSync(root, { recursive: true });
+  throw new Error(`the shipped types failed: ${typed.stderr}`);
+}
 if (seed) {
   const seeded = spawnSync(process.execPath, [seed, checkout, dbPath], { cwd: checkout, env, encoding: 'utf8' });
   if (seeded.status !== 0) {

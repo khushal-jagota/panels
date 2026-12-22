@@ -68,7 +68,7 @@ struct FocusReplyLayouts {
         for source in sources {
             if Task.isCancelled { break }
             var document = PanelsMarkdownMemo().document(source: source, baseURL: request.baseURL,
-                                                        codeSize: 12.5 * request.scale, focus: .agent)
+                                                        codeSize: PanelsMarkdownTextSize.conversation.code * request.scale, focus: .agent)
             document.measure(width: request.textWidth, scale: request.scale)
             result[source] = document
         }
@@ -80,20 +80,22 @@ private extension PanelsMarkdownMemo.Styled {
     mutating func measure(width: CGFloat, scale: CGFloat) {
         var display: [ArtifactMarkdownBlock] = []
         var index = 0
-        let font = UIFont.systemFont(ofSize: PanelsMarkdownTextSize.conversation.paragraph * scale)
+        let size = PanelsMarkdownTextSize.conversation
+        let font = UIFont.systemFont(ofSize: size.paragraph * scale)
+        let lineSpacing = PanelsTheme.Focus.lineSpacing * scale
         let color = UIColor(FocusMarkdown.agent.ink)
         while index < blocks.count {
             let block = blocks[index]
             display.append(block)
             index += 1
             if block.kind == .code && block.chart == nil {
-                let mono = UIFont.monospacedSystemFont(ofSize: 12.5 * scale, weight: .regular)
+                let mono = UIFont.monospacedSystemFont(ofSize: size.code * scale, weight: .regular)
                 measured[block.id] = PreparedSelectableText(line: AttributedString(block.text), font: mono, color: color)
                 continue
             }
             if let rows = tables[block.id] {
                 measuredTables[block.id] = rows.enumerated().map { row, cells in
-                    let face = UIFont.systemFont(ofSize: 13 * scale, weight: row == 0 ? .semibold : .regular)
+                    let face = UIFont.systemFont(ofSize: PanelsTheme.Item.tableSize * scale, weight: row == 0 ? .semibold : .regular)
                     return cells.map { PreparedSelectableText(line: $0, font: face, color: color) }
                 }
                 continue
@@ -101,10 +103,10 @@ private extension PanelsMarkdownMemo.Styled {
             guard let first = inline[block.id] else { continue }
             var face = font
             if case .heading(let level) = block.kind {
-                face = .systemFont(ofSize: font.pointSize + scale, weight: level == 2 || level == 3 ? .semibold : .bold)
+                face = .systemFont(ofSize: size.heading * scale, weight: level == 2 || level == 3 ? .semibold : .bold)
             }
             let text = NSMutableAttributedString(attributedString: PanelsSelectableText.nativeText(
-                first, font: face, color: color, lineSpacing: 2 * scale))
+                first, font: face, color: color, lineSpacing: lineSpacing))
             // Bound the amount of text a new native view must draw. Keep
             // headings separate for the VoiceOver rotor and preserve list marks.
             while block.kind == .paragraph || block.kind == .list,
@@ -112,12 +114,12 @@ private extension PanelsMarkdownMemo.Styled {
                 let next = blocks[index]
                 guard next.kind == .paragraph || next.kind == .list, let part = inline[next.id] else { break }
                 let paragraph = NSMutableParagraphStyle()
-                paragraph.lineSpacing = 2 * scale
-                paragraph.paragraphSpacing = 8
+                paragraph.lineSpacing = lineSpacing
+                paragraph.paragraphSpacing = PanelsTheme.Focus.paragraphGap
                 text.append(NSAttributedString(string: "\n", attributes: [.font: font]))
                 text.addAttribute(.paragraphStyle, value: paragraph, range: (text.string as NSString).paragraphRange(
                     for: NSRange(location: text.length - 1, length: 1)))
-                text.append(PanelsSelectableText.nativeText(part, font: font, color: color, lineSpacing: 2 * scale))
+                text.append(PanelsSelectableText.nativeText(part, font: font, color: color, lineSpacing: lineSpacing))
                 index += 1
             }
             let inset = block.kind == .quote ? 2 + PanelsTheme.Space.md : 0

@@ -1,6 +1,10 @@
 export const WORKER_STATUS_LABEL = 'Worker owned';
 export const USER_REVIEW = 'Needs User review';
 export const MANAGER_REVIEW = 'Needs Manager review';
+export const USER_PERMISSION = 'Needs User permission';
+export const IDLE = 'Idle';
+export const ERRORED = 'Errored';
+export const TURN_FAILED = 'Turn failed';
 export const USER_ANSWER = 'Needs User answer';
 
 /**
@@ -197,6 +201,7 @@ export function decide_ticket_presentation(
 export function currentStageLabel(
   facts: Pick<TicketPresentation, 'group' | 'agent_state'>,
   backlogged: boolean,
+  questionKind?: string,
 ): string {
   if (backlogged) return 'Backlogged';
   switch (facts.group) {
@@ -205,17 +210,17 @@ export function currentStageLabel(
     case 'status_awaiting_approval':
       return MANAGER_REVIEW;
     case 'awaiting_answer':
-      return USER_ANSWER;
+      return questionKind === 'permission' ? USER_PERMISSION : USER_ANSWER;
     case 'blocked':
       return 'Blocked';
     case 'errored':
-      return 'Errored';
+      return ERRORED;
     case 'assigned':
       return 'Paired';
   }
   if (facts.agent_state === 'setting_up') return 'Setting up';
   if (facts.agent_state === 'running_command') return 'Running command';
-  return facts.agent_state === 'working' ? 'Working' : 'Waiting';
+  return facts.agent_state === 'working' ? 'Working' : IDLE;
 }
 
 export function stageMarkerStatus(group: TicketGroup, status: string) {

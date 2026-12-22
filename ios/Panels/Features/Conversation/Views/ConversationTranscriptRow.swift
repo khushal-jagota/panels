@@ -91,7 +91,7 @@ struct ConversationTranscriptRow: View {
                 } else { message }
             }
         }
-        .font(ConversationTypography.body)
+        .font(ConversationTypography.control)
     }
 
     private func isOpen(_ step: ConversationRow) -> Binding<Bool> { openedRows?.isOpen(step) ?? .constant(false) }
@@ -164,12 +164,12 @@ struct ConversationTranscriptRow: View {
     @ViewBuilder private func scopeFooter(_ item: ConversationItem) -> some View {
         if row.scopeExpanded, model.scopeHasOlder(item) {
             Button("Earlier work") { Task { await model.loadEarlierScope(item, using: store.client) } }
-                .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                 .frame(minHeight: 44).disabled(row.scopeLoading)
         }
         if let failure = model.bodyErrors[item.key] {
             HStack {
-                Text(failure.text).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.system)
+                Text(failure.text).conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
                 if offersRetry(failure) {
                     Button("Try again") {
                         Task {
@@ -178,7 +178,7 @@ struct ConversationTranscriptRow: View {
                         }
                     }.foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44)
                 }
-            }.font(ConversationTypography.metadata)
+            }.conversationMetadata()
         }
     }
 
@@ -207,7 +207,7 @@ struct ConversationTranscriptRow: View {
                             ConversationItemWords(failure.text)
                             if offersRetry(failure) {
                                 Button("Try again") { Task { await model.loadBody(item, using: store.client) } }
-                                    .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
+                                    .conversationMetadata().foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
                             }
                         } else { ConversationItemRing().padding(.leading, 24).padding(.vertical, 8) }
                     } else {
@@ -218,7 +218,7 @@ struct ConversationTranscriptRow: View {
                         if let text = wholeDetail ?? shown, !text.isEmpty { ConversationItemOutput(text: text) }
                         if row.body?.cappedDetailSequence != nil, wholeDetail == nil {
                             Button(loadingFullDetail ? "Reading full output…" : "See full output") { Task { await loadFullDetail() } }
-                                .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                                .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                                 .disabled(loadingFullDetail).frame(minHeight: 44).padding(.leading, 24)
                                 .accessibilityIdentifier("conversation-full-tool-output")
                         }
@@ -316,7 +316,7 @@ struct ConversationTranscriptRow: View {
                         ConversationItemRow(line: line, turning: !activityUnknown)
                     }
                     if let words = ConversationItemPresentation.askRecord(body, machine: machineName) {
-                        InlineProse(words).conversationNote()
+                        InlineProse(words).font(ConversationTypography.body).conversationNote()
                     }
                 }
                 .accessibilityIdentifier("conversation-ask")
@@ -369,7 +369,7 @@ struct ConversationTranscriptRow: View {
                 }
             }
             .foregroundStyle(focus ? PanelsTheme.Item.failure : PanelsTheme.Item.danger)
-            .panelsScaledFont(size: focus ? 12 : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+            .panelsScaledFont(size: focus ? PanelsTheme.Item.captionSize : PanelsTheme.Item.metaSize, relativeTo: .footnote)
             if let detail = failure.detail {
                 ConversationFailedCard(open: $open, detail: detail, focus: focus) { words }
             } else {
@@ -533,10 +533,10 @@ struct ConversationTranscriptRow: View {
                 }
             }
             if let key = row.item?.key, let failure = model.bodyErrors[key] {
-                Text(failure.text).font(.caption).foregroundStyle(PanelsTheme.Item.failure)
+                Text(failure.text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.failure)
             }
             if !row.own, let note = answerNote ?? row.drawnNote {
-                Text(note).font(.footnote).foregroundStyle(PanelsTheme.Item.system)
+                Text(note).conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
             }
         }
         .frame(maxWidth: .infinity, alignment: row.own ? .trailing : .leading)
@@ -546,7 +546,7 @@ struct ConversationTranscriptRow: View {
         VStack(alignment: .leading, spacing: 8) {
             if row.item?.body?.reference != nil, let item = row.item, model.expandedBodies[item.key] == nil {
                 Button("Read message") { Task { await model.loadBody(item, using: store.client) } }
-                if let failure = model.bodyErrors[item.key] { Text(failure.text).foregroundStyle(PanelsTheme.error).font(ConversationTypography.metadata) }
+                if let failure = model.bodyErrors[item.key] { Text(failure.text).foregroundStyle(PanelsTheme.error).conversationMetadata() }
             } else if !row.pieces.isEmpty {
                 if row.own {
                     ForEach(Array(row.pieces.enumerated()).filter { $0.element.piece != "text" }, id: \.offset) { index, piece in
@@ -568,7 +568,7 @@ struct ConversationTranscriptRow: View {
                 if !row.text.isEmpty { markdown(row.text) }
             }
             if !row.own, let note = answerNote ?? row.drawnNote {
-                PanelsSelectableText(note, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.faint)).frame(minHeight: 28)
+                PanelsSelectableText(note, font: ConversationTypography.metadataFont, color: UIColor(PanelsTheme.faint)).frame(minHeight: 28)
             }
         }
         .opacity(row.presentation == .narration ? 0.75 : 1)
@@ -577,7 +577,7 @@ struct ConversationTranscriptRow: View {
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, linkedMedia: row.item?.linkedMedia)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
         ConversationMediaTile(.attached(piece, conversationID: model.conversationID,
@@ -590,6 +590,7 @@ struct ConversationTranscriptRow: View {
 private struct ConversationFailedCard<Words: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var open: Bool
+    @ScaledMetric(relativeTo: .footnote) private var outputSize = PanelsTheme.Item.outputSize
     let detail: String
     var focus: Bool
     @ViewBuilder var words: () -> Words
@@ -603,7 +604,7 @@ private struct ConversationFailedCard<Words: View>: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open && focus {
-                PanelsSelectableText(detail, font: .monospacedSystemFont(ofSize: 12, weight: .regular), color: UIColor(PanelsTheme.Item.system), lineSpacing: 4)
+                PanelsSelectableText(detail, font: .monospacedSystemFont(ofSize: outputSize, weight: .regular), color: UIColor(PanelsTheme.Item.system), lineSpacing: 4)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12).padding(.vertical, 10)
@@ -683,11 +684,11 @@ struct ConversationTurnClock: View {
                 HStack(spacing: 8) {
                     RingSpinner(size: .focus, color: PanelsTheme.Item.action).accessibilityHidden(true)
                     ConversationElapsedLabel(prefix: "Working for", startedAt: work?.startedAtUnixMilliseconds ?? startedAt)
-                        .font(.subheadline).foregroundStyle(PanelsTheme.Item.system)
+                        .font(ConversationTypography.control).foregroundStyle(PanelsTheme.Item.system)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         } else if model.lens == .focus && !live {
-            Text(head.words).font(.caption).foregroundStyle(PanelsTheme.Item.system)
+            Text(head.words).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system)
                 .frame(maxWidth: .infinity, alignment: .center)
         } else if live, !activityUnknown, waitingFor == nil {
             // Counts from the moment the prompt landed.

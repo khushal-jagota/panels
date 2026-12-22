@@ -29,7 +29,7 @@ import {
 import { drop_notices_to_manager } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { new_manager_default_avatar } from './avatars.ts';
-import type { Avatar, ManagerColour } from './logic/avatar.ts';
+import type { Avatar, AvatarColour } from './logic/avatar.ts';
 import type {
   Manager,
   ManagerDeletionPreview,
@@ -210,7 +210,7 @@ export function update_manager(
     clock: Clock;
     recap_requested?: boolean;
     avatar?: Avatar | null;
-    colour?: ManagerColour | null;
+    colour?: AvatarColour | null;
   },
 ): Manager {
   const allowed = ['title', 'goal', 'recap', 'project_id'];

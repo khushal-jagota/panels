@@ -6,7 +6,7 @@ export function cachedImport<T>(key: string, load: () => Promise<T>): Promise<T>
   if (!module) {
     module = load();
     modules.set(key, module);
-    void module.then(() => settledModules.add(key), () => undefined);
+    void module.then(() => settledModules.add(key), () => modules.delete(key));
   }
   return module;
 }

@@ -49,6 +49,8 @@ struct TicketStepRow: View {
                             .padding(.leading, 20)
                         if field.id == "brief" { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
+                            // The buttons come to rest a little above the message box, inside the card's own margin.
+                            .padding(.bottom, 8).id(TicketNoteInSight.target).padding(.bottom, -8)
                     } else if current {
                         if presentation.runsCommand {
                             Text("Running command").foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)

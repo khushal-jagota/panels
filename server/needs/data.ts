@@ -22,6 +22,7 @@ import { derive_ticket_needs, step_opener_key, type TicketNeedFacts } from './lo
 import { questions_for_review, review_questions_text } from '../tickets/logic/review_questions.ts';
 import { same_principal, type ReviewHandoff } from '../tickets/logic/review_transfer.ts';
 import { apply } from '../tickets/core/apply.ts';
+import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
 import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { MEMORY_NOTICE_MESSAGE_PREFIX } from '../runtime/worker_memory.ts';
@@ -66,6 +67,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     attempt_id: number | null;
     attempt_state: string | null;
     error_reason: string | null;
+    uncertain_detail: string | null;
     runs_command: number;
     rerun_by_worker: number | null;
     opener_message_id: string | null;
@@ -78,6 +80,11 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
       'a.attempt_id,a.state AS attempt_state,a.error_reason,a.rerun_by_worker,a.opener_message_id,a.compacted_through_sequence,' +
+      "(SELECT json_extract(e.payload,'$.failure_detail') FROM conversation_events e " +
+      "WHERE e.conversation_id=t.conversation_id AND e.kind='prompt_delivery_uncertain' " +
+      "AND a.state='errored' AND a.error_reason='delivery uncertain' AND a.opener_message_id IS NOT NULL " +
+      "AND json_extract(e.payload,'$.sender_message_id')=a.opener_message_id " +
+      'ORDER BY e.sequence DESC LIMIT 1) AS uncertain_detail,' +
       "EXISTS (SELECT 1 FROM json_each(t.workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=a.stage AND json_extract(s.value,'$.ownership_mode')='command') AS runs_command," +
       '(a.turn_number IS NOT NULL AND a.opener_dispatch IS NULL) AS resumed_by_message,' +
       "(SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=t.id AND c.state='closed') AS last_closed_attempt_id " +
@@ -107,6 +114,10 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
             attempt_id: Number(row.attempt_id),
             state: row.attempt_state!,
             error_reason: row.error_reason,
+            error_detail:
+              row.attempt_state === 'errored' && row.error_reason === 'delivery uncertain'
+                ? (read_safe_backend_failure(row.uncertain_detail)?.sentence ?? null)
+                : null,
             runs_command: !!row.runs_command,
             rerun_by_worker: !!row.rerun_by_worker,
             opener_message_id: row.opener_message_id,

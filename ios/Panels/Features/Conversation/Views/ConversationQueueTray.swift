@@ -12,7 +12,7 @@ struct ConversationQueueTray: View {
     @State private var openID: String?
     @State private var openHeight: CGFloat = 44
     /// One line of the queue's text at the current text size.
-    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 20
+    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
     private var rowHeight: CGFloat { max(44, lineHeight + 16) }
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var pinned = true
@@ -35,7 +35,7 @@ struct ConversationQueueTray: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14)
         VStack(spacing: 0) {
             if let reason = model.machineWaitingReason {
-                Text(reason).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
+                Text(reason).conversationMetadata().foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.vertical, 6)
             }

@@ -65,6 +65,7 @@ struct TicketView: View {
                 .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
                 .frame(maxWidth: .infinity)
         }
+        .modifier(TicketNoteInSight(decision: decision))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { ticketMenu } }
         .scrollContentBackground(.hidden).textCase(nil)
@@ -158,7 +159,7 @@ struct TicketView: View {
                 }
             }
             .buttonStyle(.plain)
-            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .foregroundStyle(PanelsTheme.Web.tertiary)
             .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
             .accessibilityIdentifier("ticket-owner")

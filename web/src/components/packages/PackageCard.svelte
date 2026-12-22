@@ -9,7 +9,8 @@
   let { id, entry, href, official = false, added = false, action, error = null, inChat = false }: {
     id: string;
     entry: Pick<PackageSummary, "title" | "line" | "avatar" | "colour">;
-    href: string;
+    /** Leave it out where the card must not lead away. */
+    href?: string;
     official?: boolean;
     added?: boolean;
     action?: Snippet;
@@ -20,7 +21,7 @@
 </script>
 
 <article class="package-card" class:in-chat={inChat} data-package={id} data-avatar-gaze>
-  <a class="open" {href} aria-label={`Look inside ${entry.title}`}></a>
+  {#if href}<a class="open" {href} aria-label={`Look inside ${entry.title}`}></a>{/if}
   <PackagePicture {id} kind="card" look={packageLook(entry)} {added} />
   <div class="text">
     <div class="head">

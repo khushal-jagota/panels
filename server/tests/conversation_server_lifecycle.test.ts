@@ -815,7 +815,11 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     expect(await waits_on()).toEqual(everywhere(question, permission, question));
     // A question that failed waits for nobody, so the one before it shows again.
     const broken = `${turn.token.turn_number}:user_input:broken`;
-    await child.emit(new UserInputRequested({ request: { request_id: 'broken', questions: [] } }));
+    await child.emit(
+      new UserInputRequested({
+        request: { request_id: 'broken', can_decline: false, questions: [] },
+      }),
+    );
     await settle_backend_events();
     expect(await waits_on()).toEqual(everywhere(broken, permission, broken));
     await child.emit(new UserInputFailed({ request_id: 'broken', detail: 'Synthetic' }));

@@ -102,6 +102,7 @@ struct ConversationDelivery: Decodable, Sendable {
         case "backend_did_not_start": "the backend did not start"
         case "session_did_not_load": "the backend could not open the conversation"
         case "write_to_backend_failed": "the backend did not receive it"
+        case "attachment_not_supported": "this agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again"
         case "no_running_turn_to_steer_into": "there was no running turn to steer into"
         case "backend_cannot_steer": "this backend cannot take a message during a turn"
         case "running_turn_changed_before_steer": "the running turn changed before delivery"

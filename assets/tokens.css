@@ -303,11 +303,11 @@
    *
    * The numbered families keep their avatar indices. Violet is retired. */
   /* pink */
-  --colour-1-deep: oklch(0.264 0.0945 0.5);
-  --colour-1-rest: oklch(0.330 0.1210 1.6);
-  --colour-1-lit: oklch(0.410 0.1542 2.8);
-  --colour-1-fill: oklch(0.520 0.2006 4.0);
-  --colour-1-light: oklch(0.710 0.2102 6.0);
+  --colour-1-deep: oklch(0.255 0.1128 355);
+  --colour-1-rest: oklch(0.33 0.1271 355);
+  --colour-1-lit: oklch(0.41 0.1599 355);
+  --colour-1-fill: oklch(0.52 0.2050 355);
+  --colour-1-light: oklch(0.71 0.2050 355);
   /* crimson */
   --colour-2-deep: #370b12;
   --colour-2-rest: oklch(0.330 0.1084 17.7);
@@ -380,7 +380,25 @@
   --colour-13-lit: oklch(0.410 0.1752 301.6);
   --colour-13-fill: oklch(0.520 0.2438 302.0);
   --colour-13-light: oklch(0.710 0.1741 304.0);
-  /* The Chief can also choose gold and steel. */
+  /* bubblegum */
+  --colour-14-deep: oklch(0.27 0.0765 352);
+  --colour-14-rest: oklch(0.42 0.119 352);
+  --colour-14-lit: oklch(0.54 0.1445 352);
+  --colour-14-fill: oklch(0.67 0.17 352);
+  --colour-14-light: oklch(0.78 0.1275 352);
+  /* lime */
+  --colour-15-deep: oklch(0.27 0.0765 125);
+  --colour-15-rest: oklch(0.42 0.1105 125);
+  --colour-15-lit: oklch(0.54 0.1394 125);
+  --colour-15-fill: oklch(0.66 0.17 125);
+  --colour-15-light: oklch(0.8 0.17 125);
+  /* lavender */
+  --colour-16-deep: oklch(0.27 0.063 300);
+  --colour-16-rest: oklch(0.42 0.098 300);
+  --colour-16-lit: oklch(0.54 0.119 300);
+  --colour-16-fill: oklch(0.67 0.14 300);
+  --colour-16-light: oklch(0.8 0.112 300);
+  /* gold */
   --colour-gold-deep: oklch(0.300 0.0499 86.0);
   --colour-gold-rest: oklch(0.330 0.0586 86.7);
   --colour-gold-lit: oklch(0.410 0.0775 87.3);
@@ -579,11 +597,9 @@
 
 /* Only the gutter and Review count use these softer deep shades. */
 [data-stage-seams], [data-review-count] {
-  --colour-1-deep: oklch(0.264 0.0650 0.5);
+  --colour-1-deep: oklch(0.255 0.0650 355);
   --colour-4-deep: oklch(0.240 0.0400 170.0);
   --colour-6-deep: oklch(0.255 0.0850 263.9);
-  --colour-9-deep: oklch(0.273 0.0760 311.7);
-  --colour-11-deep: oklch(0.248 0.0440 247.9);
   --colour-13-deep: oklch(0.242 0.0550 300.8);
 }
 
@@ -1286,21 +1302,24 @@
      louder than another. The order turns round: deep (the frame) is the palest, and light, the step
      that stands out most, goes darker than the fill. The fill is shared by both themes. The Felt 2
      avatars read the dark steps in both themes: the felt is an object, the same on any ground. */
-  --light-theme-colour-1-deep: oklch(from var(--colour-1-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-2-deep: oklch(from var(--colour-2-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-3-deep: oklch(from var(--colour-3-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-4-deep: oklch(from var(--colour-4-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-5-deep: oklch(from var(--colour-5-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-6-deep: oklch(from var(--colour-6-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-7-deep: oklch(from var(--colour-7-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-8-deep: oklch(from var(--colour-8-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-9-deep: oklch(from var(--colour-9-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-10-deep: oklch(from var(--colour-10-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-11-deep: oklch(from var(--colour-11-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-12-deep: oklch(from var(--colour-12-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-13-deep: oklch(from var(--colour-13-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-gold-deep: oklch(from var(--colour-gold-fill) .898 min(c * .20, .034) h);
-  --light-theme-colour-steel-deep: oklch(from var(--colour-steel-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-1-deep: oklch(from var(--colour-1-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-2-deep: oklch(from var(--colour-2-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-3-deep: oklch(from var(--colour-3-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-4-deep: oklch(from var(--colour-4-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-5-deep: oklch(from var(--colour-5-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-6-deep: oklch(from var(--colour-6-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-7-deep: oklch(from var(--colour-7-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-8-deep: oklch(from var(--colour-8-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-9-deep: oklch(from var(--colour-9-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-10-deep: oklch(from var(--colour-10-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-11-deep: oklch(from var(--colour-11-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-12-deep: oklch(from var(--colour-12-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-13-deep: oklch(from var(--colour-13-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-gold-deep: oklch(from var(--colour-gold-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-steel-deep: oklch(from var(--colour-steel-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-14-deep: oklch(from var(--colour-14-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-15-deep: oklch(from var(--colour-15-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-16-deep: oklch(from var(--colour-16-fill) .885 min(c * .34, .055) h);
   --light-theme-colour-1-rest: oklch(from var(--colour-1-fill) .82 min(c * .50, .085) h);
   --light-theme-colour-2-rest: oklch(from var(--colour-2-fill) .82 min(c * .50, .085) h);
   --light-theme-colour-3-rest: oklch(from var(--colour-3-fill) .82 min(c * .50, .085) h);
@@ -1316,6 +1335,9 @@
   --light-theme-colour-13-rest: oklch(from var(--colour-13-fill) .82 min(c * .50, .085) h);
   --light-theme-colour-gold-rest: oklch(from var(--colour-gold-fill) .82 min(c * .50, .085) h);
   --light-theme-colour-steel-rest: oklch(from var(--colour-steel-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-14-rest: oklch(from var(--colour-14-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-15-rest: oklch(from var(--colour-15-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-16-rest: oklch(from var(--colour-16-fill) .82 min(c * .50, .085) h);
   --light-theme-colour-1-lit: oklch(from var(--colour-1-fill) .835 min(c * .44, .075) h);
   --light-theme-colour-2-lit: oklch(from var(--colour-2-fill) .835 min(c * .44, .075) h);
   --light-theme-colour-3-lit: oklch(from var(--colour-3-fill) .835 min(c * .44, .075) h);
@@ -1331,6 +1353,9 @@
   --light-theme-colour-13-lit: oklch(from var(--colour-13-fill) .835 min(c * .44, .075) h);
   --light-theme-colour-gold-lit: oklch(from var(--colour-gold-fill) .835 min(c * .44, .075) h);
   --light-theme-colour-steel-lit: oklch(from var(--colour-steel-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-14-lit: oklch(from var(--colour-14-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-15-lit: oklch(from var(--colour-15-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-16-lit: oklch(from var(--colour-16-fill) .835 min(c * .44, .075) h);
   --light-theme-colour-1-light: oklch(from var(--colour-1-fill) .42 c h);
   --light-theme-colour-2-light: oklch(from var(--colour-2-fill) .42 c h);
   --light-theme-colour-3-light: oklch(from var(--colour-3-fill) .42 c h);
@@ -1346,6 +1371,9 @@
   --light-theme-colour-13-light: oklch(from var(--colour-13-fill) .42 c h);
   --light-theme-colour-gold-light: oklch(from var(--colour-gold-fill) .42 c h);
   --light-theme-colour-steel-light: oklch(from var(--colour-steel-fill) .42 c h);
+  --light-theme-colour-14-light: oklch(from var(--colour-14-fill) .42 c h);
+  --light-theme-colour-15-light: oklch(from var(--colour-15-fill) .42 c h);
+  --light-theme-colour-16-light: oklch(from var(--colour-16-fill) .42 c h);
 
   /* The conversation system. */
   --cv-canvas: var(--paper-page);

@@ -424,6 +424,29 @@ import XCTest
         XCTAssertEqual(thread.top("clock") + 48, thread.visibleBottom, accuracy: 0.5)
     }
 
+    // Risk: the message box closes frame by frame after Send, and each frame starts the row's motion
+    // again, so the thread stutters or stops away from its place.
+    func testTheThreadMovesWithABoxThatClosesFrameByFrame() async throws {
+        let thread = try await thread(rows("r", 20, height: 70).map { var row = $0; row.gap = 12; return row }, bottomAligned: true)
+        thread.rows.composer = 110
+        try await settle(thread.view)
+        thread.rows.animates = true
+        try await settle(thread.view)
+        let start = CACurrentMediaTime()
+        thread.rows.rows.append(Row(id: "sent", height: 64, gap: 12, own: true))
+        thread.rows.sends += 1
+        var ends: [CGFloat] = []
+        for _ in 0..<45 {
+            thread.rows.composer = 110 - 47 * PanelsTiming.move.progress(at: CACurrentMediaTime() - start)
+            try await Task.sleep(for: .milliseconds(16))
+            ends.append(thread.top("sent", presented: true) + 64 - thread.visibleBottom)
+        }
+        let steps = zip(ends, ends.dropFirst()).map { $1 - $0 }
+        XCTAssertTrue(steps.allSatisfy { $0 <= 1.5 }, "The new row only comes nearer to the box: \(ends.map { Int($0.rounded()) })")
+        XCTAssertGreaterThanOrEqual(ends.min()!, -1.5, "It does not pass its place: \(ends.map { Int($0.rounded()) })")
+        XCTAssertEqual(ends.last!, 0, accuracy: 0.5)
+    }
+
     // Item 4 of "Fix iPhone chat thread faults". Risk: a row that was measured at another text size
     // or width comes back from above the screen, and its new height moves what the reader reads.
     func testRowsMeasuredBeforeAChangeOfTextSizeOrWidthDoNotMoveTheReader() async throws {
@@ -743,7 +766,7 @@ import XCTest
                                          changingID: nil, change: { _, _ in })
         func height(_ size: DynamicTypeSize, _ category: UIContentSizeCategory) -> (tray: CGFloat, line: CGFloat) {
             let host = UIHostingController(rootView: tray.environment(\.dynamicTypeSize, size))
-            let line = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: .init(preferredContentSizeCategory: category)).lineHeight
+            let line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: .init(preferredContentSizeCategory: category)).lineHeight
             return (host.sizeThatFits(in: CGSize(width: 393, height: 700)).height, line)
         }
         XCTAssertEqual(height(.large, .large).tray, 96, "Two rows of 44 points at the usual size")

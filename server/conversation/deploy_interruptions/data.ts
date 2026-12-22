@@ -7,7 +7,7 @@ import {
   ticket_id_for_conversation,
 } from '../../ticket_workspaces/data.ts';
 import type { DeploymentRecoveryReference } from '../contracts.ts';
-import type { LifecycleFact } from '../record/lifecycle.ts';
+import { RECOVERY_UNCERTAIN, type LifecycleFact } from '../record/lifecycle.ts';
 import type { DeliverySettlement, OpenRunTurn } from '../record/contracts.ts';
 import { MessageText, type MessageContent } from '../message_content.ts';
 import { uncertain_messages_of_turns } from '../../message_delivery/data/messages.ts';
@@ -17,6 +17,7 @@ import {
   is_step_opener,
   read_open_attempt,
   read_resume_attempt,
+  recognized_failure_sentence,
 } from '../../tickets/data/step_attempts.ts';
 import { may_start_turn } from '../../tickets/data/index.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
@@ -445,9 +446,7 @@ export function settle_delivery(
           : status === 'context_not_delivered'
             ? 'The backend did not receive the recovery notice.'
             : (options.failure_reason ??
-              (status === 'unknown'
-                ? 'Recovery delivery is uncertain.'
-                : 'The recovery prompt was refused.'));
+              (status === 'unknown' ? RECOVERY_UNCERTAIN : 'The recovery prompt was refused.'));
       if (attempt_id !== null) {
         if (!settled_attempts.has(attempt_id)) {
           if (status === 'started') {
@@ -471,7 +470,10 @@ export function settle_delivery(
                 attempt_id,
                 conversation_id,
                 turn_number,
-                reason,
+                with_detail(
+                  reason,
+                  recognized_failure_sentence(tx, attempt.ticket_id, options.failure_detail),
+                ),
                 options.now,
               );
           }
@@ -483,12 +485,17 @@ export function settle_delivery(
         'UPDATE deploy_interruptions SET recovery_state=?,detail=detail || ? WHERE interruption_id=?',
         [
           reason === null ? 'resumed' : 'unable_to_resume',
-          ' ' + (reason ?? 'Recovery started with this notice in its backend prompt.'),
+          ' ' +
+            (with_detail(reason, options.failure_detail) ??
+              'Recovery started with this notice in its backend prompt.'),
           delivery.interruption_id,
         ],
       );
     }
   }
+}
+function with_detail(reason: string | null, detail: string | null | undefined): string | null {
+  return reason === null || !detail ? reason : `${reason} ${detail}`;
 }
 function interruption_ticket_id(sql: ReadSql, row: InterruptionRow): string | null {
   if (row.owner_kind === 'ticket' && row.owner_id !== null) return row.owner_id;

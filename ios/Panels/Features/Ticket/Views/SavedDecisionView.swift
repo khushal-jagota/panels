@@ -42,7 +42,7 @@ struct SavedDecisionView: View {
                     .accessibilityIdentifier("decision.saved")
                 }
                 if let detail = status.detail {
-                    Text(detail).panelsScaledFont(size: 12.5).multilineTextAlignment(.center)
+                    Text(detail).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity).accessibilityHidden(true)
                 }
             }

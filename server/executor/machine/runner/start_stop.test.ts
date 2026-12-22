@@ -109,6 +109,7 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
               cancel_running_turn: unexpected,
               answer_permission_ask: unexpected,
               answer_user_input: unexpected,
+              decline_user_input: unexpected,
               async check_resume(resolved, cursor) {
                 expect(resolved.workspace_folder).toBe(root);
                 expect(cursor).toBe('retained-session');
@@ -265,6 +266,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
           cancel_running_turn: unexpected,
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
+          decline_user_input: unexpected,
           async start() {
             if (resolved.conversation_id === 'no-start') throw new Error('No session');
           },
@@ -592,6 +594,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
             cancel_running_turn: unexpected,
             answer_permission_ask: unexpected,
             answer_user_input: unexpected,
+            decline_user_input: unexpected,
             async start(_resolved: unknown, launch: { before_thread?: () => Promise<void> }) {
               events.push('transport');
               await launch.before_thread?.();

@@ -203,7 +203,8 @@ keeps its semibold heading; other utility pages use medium. This retains native
 navigation geometry and restores the destination's style on back navigation.
 The Sidebar, proposals, Ticket and all Markdown use web base sizes with Dynamic Type
 scaling. Other font roles remain native. Markdown text is 14 points, headings 15 points
-with bold h1/h4–h6 and semibold h2/h3, and code 12.5 points.
+with bold h1/h4–h6 and semibold h2/h3, and code 12.5 points. Messages have their own
+sizes, described below.
 
 ## Proposal decisions
 
@@ -759,8 +760,8 @@ One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposal
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
 size: the artifact page reads at the system body size. Manager and Chief page prose reads
 at 15 points in the recap's tone, with its headings one point larger, so it sits under
-the page's head as it does on the web. Review cards, Ticket fields and conversation rows
-keep the compact size. Code and tables scroll
+the page's head as it does on the web. Proposals and Ticket fields keep the compact size.
+Messages, in the conversation and on a Review message card, read at 17 points. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
 bubble. The artifact page uses a lazy stack. Focus prepares blocks for long replies
 off the main thread. It groups adjacent paragraphs and reserves space for native text
@@ -835,7 +836,7 @@ The plus menu accepts several files or library items at once. Each successful it
 Command or a slash at the start of the draft opens a filtered list above the queue.
 The list uses the current conversation’s commands. A message
 uses the default delivery mode: steer, or queue when the conversation's backend cannot join
-a running turn. Stop interrupts the running turn and stays beside Send when a draft exists.
+a running turn. Stop interrupts the running turn. It is the one main button, and becomes Send at the first letter.
 A long press copies a whole message. New conversation asks for confirmation. A reset discards queued messages and keeps the unsent draft and its files. The separate
 microphone remains available while working or editing a draft.
 
@@ -909,9 +910,13 @@ a card, with a copy button. A run of tool calls says what it did in one sentence
 asks, safety checks, commands, model changes and messages between agents are their own
 items. A live request appears above the queue and composer. The words and icons are ported from the web's code, so both apps say the same thing.
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
-items. Short 28-point separators are two points thick between adjacent agent messages. Conversation prose, code,
-composer text and dock text use 15-point text with Dynamic Type. Markdown headings
-use 20 points, status uses 15 points, and attribution stays compact at 13 points. Review card styles are unchanged.
+items. Short 28-point separators are two points thick between adjacent agent messages. What people and
+agents write is 17 points: messages, the composer, the queue and the words of a question or
+permission. Headings in a message are 20, code 14 and Focus tables 14.5. The app's own words
+and controls, such as the dock line, Latest and the model name, are 15. Status lines and notes
+are 14, and tool lines, tool output and times are 13. All follow Dynamic Type. `TypeScale` and
+`Item` in `Theme.swift` name the steps. Focus measures a reply before it draws it, and both
+read the same values.
 
 Message pieces remain typed and ordered. Owner attachments precede their text;
 agent pieces keep their original order. Stored images use inline thumbnails and

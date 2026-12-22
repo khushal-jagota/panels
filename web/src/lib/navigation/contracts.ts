@@ -27,6 +27,7 @@ export interface WorkerSetup {
 }
 
 export interface TicketValue {
+  stage_display?: ViewTicketValue["stage_display"];
   title: string;
   recap: string;
   recap_preview: string;
@@ -170,6 +171,7 @@ export type PendingAsk =
   | {
       kind: "user_input";
       request_id: string;
+      can_decline?: true;
       questions: Array<{
         question_id: string;
         header: string;
@@ -177,6 +179,8 @@ export type PendingAsk =
         options: Array<{ label: string; description: string }>;
         multi_select: boolean;
         allow_other: boolean;
+        /** The answer is words only: the agent cannot take a file with it. */
+        text_only?: true;
       }>;
     }
   | {

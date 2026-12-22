@@ -459,7 +459,7 @@ struct StubUploads {
 
     // The gaps follow the server's turn, as on the web: a message from another agent, a refused
     // one that names no sender, and a line outside every turn stay with the turn's rows. The
-    // agent's text still arriving stands 32 under a message and 16 under a row.
+    // agent's text still arriving stands 32 under a message, 16 under a row and 8 under the turn's line.
     func testThreadGapsFollowTheServersTurn() throws {
         func text(_ words: String) -> String { #"[{"piece":"text","text":"\#(words)"}]"# }
         func row(_ key: String, _ sequence: Int, _ turn: String?, _ value: String) -> String {
@@ -489,6 +489,9 @@ struct StubUploads {
         XCTAssertEqual(underMessage.gapAbove[live.id], 32)
         let underRow = ConversationThreadLayout(rows: model.rows.filter { $0.id != "e7" } + [live], lens: .full, openedTurns: [1: "turn:e1"])
         XCTAssertEqual(underRow.gapAbove[live.id], 16)
+        // Under the turn's line it stands where the finished answer stands, so the end moves nothing.
+        let underHead = ConversationThreadLayout(rows: Array(model.rows.prefix(2)) + [live], lens: .full, openedTurns: [1: "turn:e1"])
+        XCTAssertEqual(underHead.gapAbove[live.id], 8)
     }
 
     func testProjectionUnwrapsInlineBodyAndKeepsDeferredReference() throws {
@@ -2378,17 +2381,93 @@ import os
         let editor = ConversationModel()
         let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
             replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
+        XCTAssertEqual(box.primary, .stopTurn, "Nothing is given, so the one button stops the turn")
+        editor.draft = "First answer"
         XCTAssertTrue(box.primaryDisabled)
         XCTAssertTrue(box.answerIncomplete, "Send looks off until each question has an answer")
         let live = PendingWork(id: "stop-test-\(UUID().uuidString)", created: .now, kind: .voice, state: .recording, audioFile: "stop.m4a", draftID: "stop-draft")
         speech.simulateRecording(work: live, api: api)
         XCTAssertFalse(box.answerIncomplete, "Stop recording keeps its look")
+        editor.draft = ""
         XCTAssertFalse(box.primaryDisabled)
         editor.draft = "First answer"
         XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
         box.primaryAction(box.primary)
         XCTAssertEqual(speech.phase, .saved)
         XCTAssertTrue(speech.showingRing)
+    }
+
+    func testTheMainButtonStopsUntilSomethingIsWritten() async throws {
+        func status(_ request: String = "") throws -> ConversationStatus {
+            try APIClient.decoder().decode(ConversationStatus.self, from: Data(#"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}\#(request)}"#.utf8))
+        }
+        func check(_ box: ConversationComposer, _ primary: ConversationComposer.Primary, _ symbol: String, _ label: String,
+                   disabled: Bool = false, quiet: Bool = false, line: UInt = #line) {
+            XCTAssertEqual(box.primary, primary, line: line)
+            XCTAssertEqual(box.primarySymbol, symbol, line: line)
+            XCTAssertEqual(box.primaryLabel, label, line: line)
+            XCTAssertEqual(box.primaryDisabled, disabled, line: line)
+            XCTAssertEqual(box.answerIncomplete, quiet, line: line)
+        }
+        // At rest: record, then send.
+        let chat = ConversationModel(), send = ConversationComposer.Primary.send(ObjectIdentifier(chat))
+        var box = ConversationComposer(model: chat, owner: .chief)
+        check(box, .record, "mic", "Record voice input")
+        chat.draft = "W"
+        check(box, send, "arrow.up", "Send message")
+        chat.draft = ""
+
+        // The agent works: stop, then send, and stop again when the words are gone.
+        chat.status = try status()
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+        chat.draft = "W"
+        check(box, send, "arrow.up", "Send message")
+        chat.draft = ""
+        chat.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
+        check(box, send, "arrow.up", "Send message")
+        chat.attachments = []
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+
+        // A recording that did not become words cannot be sent, and it does not hide Stop.
+        let speech = VoiceRecorder()
+        speech.phase = .failed
+        box = ConversationComposer(model: chat, owner: .chief, speech: speech)
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+        chat.draft = "W"
+        check(box, send, "arrow.up", "Send message", disabled: true)
+        chat.draft = ""
+
+        // A tool permission waits: the box is open, and the button still stops until there are words.
+        chat.status = try status(#","pending_permission":{"kind":"permission","request_id":"p","row_key":"ask","source_sequence":1}"#)
+        box = ConversationComposer(model: chat, owner: .chief, statusNote: "Send this message now", chatTurn: chat)
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+        chat.draft = "W"
+        check(box, send, "arrow.up", "Send this message now")
+        chat.draft = ""
+
+        // A question waits: stop until he starts an answer, then a quiet Send until it is complete.
+        let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
+        let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
+        let question = { (id: String) in #"{"question_id":"\#(id)","header":"","question":"Which?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}"# }
+        try await LocalStore.shared.cacheResponse(server: server, id: saved, data: Data(
+            #"{"is_running":true,"pending_permission_ask":null,"pending_user_input":{"request_id":"r","questions":[\#(question("one")),\#(question("two"))]}}"#.utf8))
+        defer { try? LocalStore.shared.remove(server: server, kind: "cache", id: saved) }
+        chat.status = try status(#","pending_user_input":{"kind":"user_input","request_id":"r","row_key":"row","source_sequence":4}"#)
+        let decision = try XCTUnwrap(chat.askDecision)
+        await decision.loadChat(try XCTUnwrap(chat.pendingRequests.first), id: "spoken", owner: .chief, api: api)
+        let one = try XCTUnwrap(decision.editors["one"]), two = try XCTUnwrap(decision.editors["two"])
+        func asked() -> ConversationComposer {
+            ConversationComposer(model: one, owner: .chief, reviewReply: true, sendReply: {}, replySendDisabled: !decision.complete,
+                                 statusNote: "Send this answer", answeringQuestion: true, chatTurn: chat)
+        }
+        let answer = ConversationComposer.Primary.answer(ObjectIdentifier(one))
+        check(asked(), .stopTurn, "stop.fill", "Stop the turn")
+        two.draft = "Green"
+        check(asked(), answer, "arrow.up", "Send this answer", disabled: true, quiet: true)
+        one.draft = "Blue"
+        check(asked(), answer, "arrow.up", "Send this answer")
+        one.draft = ""; two.draft = ""
+        check(asked(), .stopTurn, "stop.fill", "Stop the turn")
     }
 
     func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {
@@ -2522,6 +2601,8 @@ import os
             let slice = try XCTUnwrap(layouts.documents[source]?.measured[0])
             XCTAssertEqual(slice.text.string, "Read the north pier report and map.\n" + last)
             let link = (slice.text.string as NSString).range(of: "map").location
+            let measured = try XCTUnwrap(slice.text.attribute(.font, at: link, effectiveRange: nil) as? UIFont)
+            XCTAssertEqual(measured.pointSize, PanelsMarkdownTextSize.conversation.paragraph * CGFloat(scale), "The size that a reply is drawn at")
             let target = try XCTUnwrap(slice.text.attribute(.link, at: link, effectiveRange: nil) as? URL)
             XCTAssertEqual(target.absoluteURL, home.appendingPathComponent("map"))
             let native = UITextView()
