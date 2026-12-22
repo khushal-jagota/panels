@@ -48,6 +48,10 @@ export class BackendUpdates {
           : 'Updating…',
     };
   }
+  /** The agent is on the machine, whoever put it there. An old failure says nothing any more. */
+  found(key: string): void {
+    if (this.install_failure(key) !== undefined) this.jobs.delete(key);
+  }
   /** Why the last install of this agent failed, for a page that did not see it. Memory only. */
   install_failure(key: string): string | undefined {
     const job = this.jobs.get(key);

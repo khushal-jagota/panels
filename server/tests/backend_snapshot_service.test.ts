@@ -447,6 +447,8 @@ test('an update uses only its recording environment and distinguishes changed, u
   const failed = { outcome: 'failed', detail: 'The disk is full.', output_tail: '' } as const;
   await updates.start(parse_backend_instance_id('codex'), signal, async () => failed, true);
   expect(await control('capabilities')).toMatchObject({ install_failure: failed.detail });
+  updates.found('codex');
+  expect(await control('capabilities')).not.toHaveProperty('install_failure');
 });
 // Distinct gap: successful route comparisons cannot prove cleanup after catalog failure.
 test('catalog failure cancels and joins the outstanding allowance read', async () => {

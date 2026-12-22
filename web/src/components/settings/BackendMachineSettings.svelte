@@ -258,7 +258,7 @@
                 </Button>
               {/if}
               {#if needs.size > 0 && !(nowhere && updating[backend.key])}
-                <Button variant={nowhere ? "secondary" : "primary"} onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>Sign in</Button>
+                <Button variant={nowhere ? "secondary" : "primary"} onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>{nowhere && snapshot?.install_failure ? "Try again" : "Sign in"}</Button>
               {/if}
               {#if menu.length > 0}
                 <span data-backend-sign-in-menu={backend.key}><PageActionsMenu label={`${backend.label} sign-in`} groups={[menu]} /></span>

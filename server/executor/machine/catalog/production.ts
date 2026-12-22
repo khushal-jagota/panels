@@ -168,8 +168,10 @@ export function create_machine_catalog(options: {
   const updates = guard ? new BackendUpdates(guard, changed) : undefined;
   const snapshots = new BackendSnapshotService({
     write_when_idle: updates?.write_when_idle.bind(updates),
-    observed: (source, card) =>
-      versions?.observe(source, card, (path) => environment.real_path(path)),
+    observed: (source, card) => {
+      if (card.installed) updates?.found(source.instance_id);
+      versions?.observe(source, card, (path) => environment.real_path(path));
+    },
     environment,
     now: options.now,
     machine_catalog: true,
