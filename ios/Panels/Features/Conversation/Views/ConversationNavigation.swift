@@ -146,6 +146,7 @@ struct ConversationScreen: View {
     @State private var resetting = false
     @State private var startedNew = false
     @State private var resetNote: String?
+    @State private var resetAction = ConfirmedAction()
     @State private var ownModel = ConversationModel()
     /// The docked model this page first shared, kept for the page's life. An artifact opened
     /// from the page docks its own composer, which registers a second model for the owner and
@@ -214,15 +215,18 @@ struct ConversationScreen: View {
         Task {
             defer { resetting = false }
             do {
-                let retained = try await store.client.resetConversation(owner)
-                if retained != nil {
+                // A repeat ends whichever conversation is current, also the new one.
+                let retained = try await resetAction.run(
+                    recorded: { try await store.client.currentConversation(owner) != id },
+                    send: { try await store.client.resetConversation(owner) })
+                if case .some(.some) = retained {
                     resetNote = "The Manager recovered its existing conversation. Its history remains available."
                 } else {
                     startedNew = true
                     model.didResetConversation(id)
                     if linked { conversationModels?.model(for: owner)?.didResetConversation(id) }
                 }
-            } catch { resetNote = error.localizedDescription }
+            } catch { resetNote = ServerActionFailure.message(error) }
         }
     }
 }
@@ -327,8 +331,8 @@ private struct ConversationSurface: View {
     @Environment(\.screenTextEntry) private var textEntry
 
     private var dockActivity: TicketMachine.DockActivity {
-        TicketMachine.dockActivity(owner: owner, statusCurrent: model.status?.authority == "current",
-            readFailed: model.error != nil || store.serverUnreachable, locale: model.machineLocale,
+        TicketMachine.dockActivity(owner: owner, statusKnown: model.lastKnownStatus != nil,
+            readFailed: model.error != nil, connectionLost: !store.followsChanges, locale: model.machineLocale,
             health: store.executorHealth(model.presentedMachineId), waitEnded: activityWaitEnded)
     }
 
@@ -409,6 +413,7 @@ private struct ConversationSurface: View {
                         // new owner message, a turn edge or a held prompt's arrival, and are
                         // read once per connection.
                         if !applied || configurationFacts != before { await readConfiguration() }
+                        if !applied, isPage { Task { await model.readLostParts(using: store.client) } }
                         applied = true
                     }
                 } catch {
@@ -423,6 +428,7 @@ private struct ConversationSurface: View {
                 // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
                 // not cost it a request every 2 s.
                 misses = applied || failed ? 0 : misses + 1
+                if misses > 1 { model.forgetLastKnownStatus() }
                 let wait: Duration = failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
                 do { try await Task.sleep(for: wait) } catch { return }
             }
@@ -505,7 +511,7 @@ private struct ConversationSurface: View {
     /// One status line, then "New ›" while a message waits, or only the chevron.
     @ViewBuilder private var header: some View {
         if !isPage {
-            let working = dockActivity == .known && (model.status?.activity == .working || model.status?.activity == .background)
+            let working = dockActivity == .known && (model.lastKnownStatus?.activity == .working || model.lastKnownStatus?.activity == .background)
             // The elapsed time ticks only while the agent works.
             TimelineView(.periodic(from: .now, by: working ? 1 : 3600)) { context in
                 let words = dockStatusWords(now: context.date)
@@ -513,7 +519,7 @@ private struct ConversationSurface: View {
                 let notDelivered = latest?.own == true && latest?.drawnNote != nil && latest?.note != ConversationItemPresentation.discardedNote
                 Button(action: open) {
                     HStack(spacing: 8) {
-                        if dockActivity == .known && model.status?.activity?.holdsWork == true { RingSpinner(size: .compact) }
+                        if dockActivity == .known && model.lastKnownStatus?.activity?.holdsWork == true { RingSpinner(size: .compact) }
                         Text(words).monospacedDigit().lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if notDelivered { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red) }
@@ -544,16 +550,17 @@ private struct ConversationSurface: View {
 
     /// The dock's status words. A status not read yet leaves the line blank at its height.
     private func dockStatusWords(now: Date) -> String {
-        let activity = model.status?.activity
+        let status = model.lastKnownStatus
+        let activity = status?.activity
         switch dockActivity {
         case .notReadYet: return " "
         case .unknown: return "Current activity is unknown"
         case .known:
             if activity == .working || activity == .background {
-                guard let started = model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
+                guard let started = status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
                 return "Working for " + ConversationItemPresentation.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
             }
-            if let status = model.status, activity == .waitingForYou { return status.waitingWords }
+            if let status, activity == .waitingForYou { return status.waitingWords }
             if let activity, activity.holdsWork { return activity.busyWords }
             return "Idle"
         }
@@ -721,7 +728,7 @@ private struct ConversationControls: View {
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyConfiguration(configuration)
             } catch {
-                if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription; Haptics.play(.error) }
+                if generation == model.readerGeneration, id == model.conversationID { model.error = ServerActionFailure.message(error); Haptics.play(.error) }
             }
         }
     }
@@ -832,8 +839,9 @@ struct ConversationThread: View {
         readOnly ? [] : model.pendingRequests
     }
 
+    /// A lost connection keeps the last status, as the dock does; the banner says what is wrong.
     private var activityUnknown: Bool {
-        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
+        model.lastKnownStatus == nil || (model.error != nil && store.followsChanges) || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
     }
     private var reading: Bool { active && appeared && !store.contentCovered }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
@@ -884,7 +892,7 @@ struct ConversationThread: View {
         let requests = self.requests
         let unknown = activityUnknown
         var entries: [ThreadEntry] = []
-        if model.status?.diagnosticsExpired == true { entries.append(.init(id: "~diagnostics", content: .diagnosticsExpired)) }
+        if (model.lastKnownStatus ?? model.status)?.diagnosticsExpired == true { entries.append(.init(id: "~diagnostics", content: .diagnosticsExpired)) }
         if model.older != nil { entries.append(.init(id: "~earlier", content: .earlier(loading: model.loadingOlder))) }
         // Until the server's rows arrive, the chat says so. It never passes off the
         // phone's own unsent messages as the whole conversation.

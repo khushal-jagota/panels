@@ -210,7 +210,8 @@ import UniformTypeIdentifiers
         decision.revisionDraft = "Keep this proposal note"
         let readCount = ReviewStub.state.scopeTicketReads.count
         // Saving the scope with the same reviewer keeps the proposal number.
-        let current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: ticket.ceilingHolder)
+        let firstRead = try await decision.scopeChange.save(api: api, ticket: ticket, holder: ticket.ceilingHolder)
+        let current = try XCTUnwrap(firstRead)
         decision.acceptScopeRead(current)
         XCTAssertEqual(current.ceiling, ticket.stage)
         XCTAssertEqual(current.pendingProposal?.proposalID, proposal.proposalID)
@@ -226,7 +227,8 @@ import UniformTypeIdentifiers
         XCTAssertEqual(Set(scopeBody.keys), Set(["stage_reviewers", "expected_stage_reviewers"]))
 
         // A handoff keeps the proposal open under a new number and invalidates the old approval.
-        let reviewerOnly = try await decision.scopeChange.save(api: api, ticket: current, holder: ticket.manager)
+        let secondRead = try await decision.scopeChange.save(api: api, ticket: current, holder: ticket.manager)
+        let reviewerOnly = try XCTUnwrap(secondRead)
         XCTAssertEqual(reviewerOnly.ceiling, current.ceiling)
         XCTAssertEqual(reviewerOnly.ceilingHolder, ticket.manager)
         let handedOff = try XCTUnwrap(reviewerOnly.pendingProposal)
@@ -248,6 +250,12 @@ import UniformTypeIdentifiers
         XCTAssertNil(reviewerBody["ceiling"])
         XCTAssertTrue(ReviewStub.state.protectedWrites.isEmpty)
         XCTAssertTrue(Outbox.shared.entries("https://review.invalid").isEmpty)
+
+        // Risk: the write is saved, only the read after it is lost, and the sheet says "Not done".
+        ReviewStub.state.failNextTicketRead()
+        let unread = try await decision.scopeChange.save(api: api, ticket: reviewerOnly, holder: ticket.ceilingHolder)
+        XCTAssertNil(unread)
+        XCTAssertEqual(ReviewStub.state.writes.count, 3)
     }
 
     /// Risk: a reviewer change leaves the note's files under the old number, where no screen
