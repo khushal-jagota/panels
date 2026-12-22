@@ -72,6 +72,7 @@ export interface ServerMoveAttempt extends ServerMoveView {
   readonly move_number: number;
   readonly package: ServerMovePackage | null;
   readonly trusted_ingress: ServerMoveIngress | null;
+  /** When writes closed. The phase is still copying until the copy is complete. */
   readonly paused_at_ms: number | null;
 }
 

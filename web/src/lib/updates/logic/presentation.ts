@@ -111,9 +111,9 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
         action: "Refresh", statusAction: "refresh", running: "Refreshing…" };
     case "unreachable":
     case "offline":
-      return { ...problem, picture: "unreach", title: id === "offline" ? "This device is offline" : "Can't reach Regular Staff",
+      return { ...problem, picture: "cant-reach", title: id === "offline" ? "This device is offline" : "Can't reach Regular Staff",
         line: "Work waits until it's back.", action: "Try now", statusAction: "reconnect", running: "Trying…",
-        done: { title: "Back again", line: "Everything is up to date." } };
+        done: { title: "Back again", line: "Everything is up to date.", picture: "back-again" } };
     case "done":
       return { ...offer, title: "Updated", phase: "done",
         done: { title: "Updated", line: version ? `Now on ${version}.` : undefined } };
@@ -122,7 +122,7 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
       const machine = id === "machine_failed" ? machineFailureCard(status) : null;
       const failure = updateWords(status).failed;
       const retry = machine ? machine.can_retry : status?.card?.action?.does === "retry";
-      return { ...problem, picture: "update", title: machine?.title ?? failure.card, running: "Updating…",
+      return { ...problem, picture: "cant-reach", title: machine?.title ?? failure.card, running: "Updating…",
         action: retry ? failure.retry : undefined, statusAction: retry ? machine ? "retry_machines" : "retry" : undefined };
     }
     case "check_unavailable":
