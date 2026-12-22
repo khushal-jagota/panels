@@ -252,6 +252,12 @@ export class SqliteCommandMailbox {
       options,
     );
   }
+  async repeat_stop(
+    child: WireValue<'ChildReference'>,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    await this.put((tx, now) => data.repeat_stop(tx, child, now, this.machine_id), false, options);
+  }
   async put_model_list_request(
     request: WireValue<'ModelListRequest'>,
     options: { signal?: AbortSignal } = {},

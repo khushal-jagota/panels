@@ -11,6 +11,7 @@ import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { native_fixture_options, unexpected_workspaces } from '../testing/runner_fixture.ts';
+import type { MoveFilesAnswer } from '../transport/artifact_sync.ts';
 import { MachineRunner } from './index.ts';
 
 const mocks = vi.hoisted(() => ({ snapshot: vi.fn() }));
@@ -33,9 +34,9 @@ test('refresh capture and publication share the same owner', async () => {
     throw new Error('No operational work belongs to refresh');
   };
   const files_unsent = vi
-    .fn<(ticket_id: string) => Promise<string | null>>()
-    .mockResolvedValueOnce('a.txt waits')
-    .mockResolvedValue(null);
+    .fn<(ticket_id: string) => Promise<MoveFilesAnswer>>()
+    .mockResolvedValueOnce({ problem: 'a.txt waits', sending: true })
+    .mockResolvedValue({ problem: null });
   const runner = new MachineRunner({
     ...unexpected_workspaces,
     ticket_files_unsent: files_unsent,
@@ -70,7 +71,11 @@ test('refresh capture and publication share the same owner', async () => {
   expect(runner.legacy_cleanup_notice).toBe('fresh');
   // Files that did not go refuse the move, and the question about files alone reads no Worker.
   const ticket = { owner_kind: 'ticket' as const, owner_id: 't_01234567' };
-  expect(await runner.inspect_work_move(ticket)).toEqual({ proof: null, error: 'a.txt waits' });
+  expect(await runner.inspect_work_move(ticket)).toEqual({
+    proof: null,
+    error: 'a.txt waits',
+    files_sending: true,
+  });
   expect(await runner.inspect_work_move({ ...ticket, files_only: true })).toEqual({
     proof: { published_branch: null, published_revision: null },
     error: null,
