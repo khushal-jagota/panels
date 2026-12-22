@@ -67,10 +67,7 @@ final class ServerReachabilityTests: XCTestCase {
         // Tailscale off: the cover rises above the open sheet.
         ConnectionHook.tailscaleOff.post()
         try await state("offline")
-        XCUIDevice.shared.press(.home)
-        // A return during the Home animation is lost, and the app stays behind.
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
-        app.activate()
+        leaveAndReturn(app)
         XCTAssertTrue(open.waitForExistence(timeout: 30))
         XCTAssertTrue(hittable(open), "The cover's fade did not land")
         XCTAssertTrue(continueOffline.isHittable)
@@ -84,9 +81,7 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(app.readableText("Tailscale is off. Messages will send when it’s back on.").exists)
         capture(app, "tailscale-off-banner-in-sheet")
         // The offline choice survives a background return during this outage.
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
-        app.activate()
+        leaveAndReturn(app)
         for _ in 0..<10 {
             XCTAssertFalse(open.exists, "A background return must preserve Continue offline")
             try await Task.sleep(for: .seconds(1))
@@ -198,6 +193,17 @@ final class ServerReachabilityTests: XCTestCase {
     @MainActor private func hittable(_ element: XCUIElement) -> Bool {
         let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
         return XCTWaiter().wait(for: [wait], timeout: 5) == .completed
+    }
+
+    /// A return is lost while the app still counts as the front app, and it then stays behind Home.
+    @MainActor private func leaveAndReturn(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        expectation(for: NSPredicate { _, _ in
+            MainActor.assumeIsolated { app.state == .runningBackground || app.state == .runningBackgroundSuspended }
+        }, evaluatedWith: nil)
+        waitForExpectations(timeout: 10)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "The app did not come back to the front")
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {

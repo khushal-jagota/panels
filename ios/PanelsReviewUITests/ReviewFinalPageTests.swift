@@ -195,13 +195,7 @@ final class ReviewFinalPageTests: XCTestCase {
         let page = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Merged HTML preview")).firstMatch
         let pageTitle = app.readableText("merge-preview.html")
         let imageTitle = app.readableText("review-photo.png")
-        // Refresh is off until the page has loaded, and a tap on it before that does nothing.
-        func menu(_ item: String) {
-            viewer.tap()
-            expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: app.buttons[item])
-            waitForExpectations(timeout: 8)
-            app.buttons[item].tap()
-        }
+        func menu(_ item: String) { viewer.tap(); app.buttons[item].tap() }
         func edgeSwipe() {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.6))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
@@ -243,6 +237,8 @@ final class ReviewFinalPageTests: XCTestCase {
         // A new window loads in the same viewer, not in a sheet with only Close.
         app.webViews.links["Screenshot in a new window"].tap()
         XCTAssertTrue(imageTitle.waitForExistence(timeout: 8))
+        // The title changes before the picture draws. A menu opened between the two can lose a tap.
+        XCTAssertTrue(app.webViews.images.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Close"].exists)
         capture(app, "new-window-loads-in-viewer")
 

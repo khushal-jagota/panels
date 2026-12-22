@@ -97,7 +97,8 @@ final class TextSelectionTests: XCTestCase {
         let edit = app.buttons["Edit Research"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.tap()
-        let editor = app.textViews["Research"].firstMatch
+        // The sheet's title is a text view too, with the same words as its value.
+        let editor = app.textViews.matching(NSPredicate(format: "label == %@", "Research")).firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
         editor.typeText(" revised")
@@ -233,7 +234,10 @@ final class TextSelectionTests: XCTestCase {
         let line = app.buttons["conversation-line"].firstMatch
         if field.identifier == "review.revision", line.exists {
             expectation(for: NSPredicate { _, _ in
-                MainActor.assumeIsolated { app.keyboards.firstMatch.exists && field.frame.midY < line.frame.minY }
+                MainActor.assumeIsolated {
+                    let keyboard = app.keyboards.firstMatch
+                    return keyboard.exists && line.frame.maxY < keyboard.frame.minY && field.frame.midY < line.frame.minY
+                }
             }, evaluatedWith: nil)
             waitForExpectations(timeout: 5)
         }
