@@ -190,7 +190,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   ): Promise<BackendSnapshot> {
     let command_id: string | null = null;
     let timed_out = false;
-    let failure = 'The machine gave no card.';
+    let failure = 'The agent did not answer in time, or its model list could not be read.';
     let cleanup: CatalogCleanup | null = null;
     const start_cleanup = () => (cleanup ??= this.begin_cleanup());
     signal.addEventListener('abort', start_cleanup, { once: true });
@@ -326,7 +326,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
 }
 
-export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendSnapshot {
+export function empty_machine_snapshot(
+  backend_key: BackendInstanceId,
+  diagnosis = 'No model list has been read from the machine yet.',
+): BackendSnapshot {
   return {
     backend_key,
     installed: false,
@@ -338,7 +341,7 @@ export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendS
     default_model_id: null,
     default_reasoning_effort: null,
     update_advisory: null,
-    diagnoses: ['No model list has been read from the machine yet.'],
+    diagnoses: [diagnosis],
     models_complete: false,
   };
 }

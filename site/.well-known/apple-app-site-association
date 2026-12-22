@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["FB99BBDJBA.com.khushaljagota.panels"],
+        "components": [
+          { "/": "/connect", "comment": "Add iPhone: the home address follows #" }
+        ]
+      }
+    ]
+  }
+}

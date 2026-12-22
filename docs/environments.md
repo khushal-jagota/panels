@@ -130,7 +130,7 @@ The home and the machine check ownership and active work before removal. Cleanup
 
 - On the first safe pass after Done, Regular Staff clears the private `build-cache/` and untracked and ignored checkout files. Shared caches keep their own schedules.
 - Regular Staff records the branch and commit in `logs/` before checkout removal. A branch, tag or pull request on origin proves publication. If Git cannot confirm that, only the code and its history wait until day seven.
-- At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire.
+- At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire. `panels file get` says when that is the reason.
 - Deletion skips the wait and the Git check. A deletion marker tells cleanup that a folder belongs to a deleted Ticket. Unknown folders stay in place.
 
 Cleanup protects other Tickets’ checkouts and external worktrees. It checks the folder identity under the same lock that protects Worker starts. Retries remove only the detached copy. The server and CLI share exclusive access to each pass.

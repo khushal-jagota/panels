@@ -96,7 +96,7 @@ export function create_codex_providers(context: CodexProviderContext): CodexProv
     now: context.now,
   });
   return {
-    catalog: async (executable) => {
+    catalog: async (executable, signal) => {
       if (closed) throw new CodexModelCatalogUnavailable('Codex model discovery is shut down.');
       if (backend_io_is_test())
         throw new CodexModelCatalogUnavailable(
@@ -105,7 +105,7 @@ export function create_codex_providers(context: CodexProviderContext): CodexProv
       const controller = new AbortController();
       const operation = probe_codex_model_catalog(executable, {
         environment: context.environment,
-        signal: controller.signal,
+        signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
         child_processes: context.child_processes,
       });
       probes.set(controller, operation);

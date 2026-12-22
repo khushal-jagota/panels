@@ -23,10 +23,17 @@ import { questions_for_review, review_questions_text } from '../tickets/logic/re
 import { same_principal, type ReviewHandoff } from '../tickets/logic/review_transfer.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
+import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { MEMORY_NOTICE_MESSAGE_PREFIX } from '../runtime/worker_memory.ts';
 
-/** A refused or dropped notice waits this long before the mover offers it again. */
-const RETRY_AFTER_SECONDS = 5;
+/** What did not arrive waits this long first, then twice as long each time, up to the limit. */
+const FIRST_WAIT_SECONDS = 5;
+const LONGEST_WAIT_SECONDS = 300;
+// A wait runs from `updated_at` to `not_before`. Both stay as they are while the need is tried
+// again, so the next wait can grow from the last one.
+const LAST_WAIT = 'not_before-updated_at';
+const next_wait = (last: number | null) =>
+  Math.min(LONGEST_WAIT_SECONDS, Math.max(FIRST_WAIT_SECONDS, 2 * (last ?? 0)));
 
 // A former holder hears about a committed move. Its event must survive the diff for current needs.
 const FORMER_REVIEW_PREFIX = 'review_handoff:';
@@ -251,9 +258,8 @@ export function reconcile_ticket_needs(
         now,
       );
     else if (running && !ran && state === 'open')
-      tx.run("UPDATE needs SET state='in_flight',submission_id=?,updated_at=? WHERE need_key=?", [
+      tx.run("UPDATE needs SET state='in_flight',submission_id=? WHERE need_key=?", [
         attempt!.opener_message_id,
-        now,
         need.need_key,
       ]);
     else if (ran && (state === 'open' || state === 'in_flight'))
@@ -266,14 +272,42 @@ export function reconcile_ticket_needs(
     write_former_review_notice(tx, ticket_id, facts.title, options.handoff, now);
 }
 
-/** Tickets whose step opener is open: their stage work waits for the mover. */
-export function open_step_tickets(sql: ReadSql): string[] {
+/** Tickets whose step opener is open and need not wait: their stage work is due. */
+export function open_step_tickets(sql: ReadSql, now: number): string[] {
   return sql
     .all<{ id: string }>(
       "SELECT t.id FROM needs n JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='open' " +
-        'AND t.integrity_error_reason IS NULL AND t.is_backlogged=0 ORDER BY t.updated_at,t.id',
+        'AND (n.not_before IS NULL OR n.not_before<=?) AND t.integrity_error_reason IS NULL AND t.is_backlogged=0 ORDER BY t.updated_at,t.id',
+      [now],
     )
     .map((row) => row.id);
+}
+
+/**
+ * Report what became of a step's opener. If that queues another attempt, the opener did not
+ * arrive, and the next one waits by the rule for notices. A step that is only not ready reports
+ * nothing here, so it never waits.
+ */
+export function settle_opener_or_wait(
+  tx: TransactionSql,
+  ticket_id: string,
+  now: number,
+  report: () => void,
+): void {
+  const opener = () =>
+    tx.get<{ need_key: string; wait: number | null }>(
+      `SELECT need_key,${LAST_WAIT} AS wait FROM needs WHERE ticket_id=? AND kind='step_opener' AND state IN ('open','in_flight')`,
+      [ticket_id],
+    );
+  const failed = opener();
+  report();
+  const next = opener();
+  if (failed === undefined || next === undefined || next.need_key === failed.need_key) return;
+  tx.run("UPDATE needs SET not_before=?,updated_at=? WHERE need_key=? AND state='open'", [
+    now + next_wait(failed.wait),
+    now,
+    next.need_key,
+  ]);
 }
 
 /** Running turns that a change asked to stop, with the conversation each runs in. */
@@ -300,6 +334,43 @@ export function turn_is_stopping(sql: ReadSql, ticket_id: string): boolean {
 /** The turn has stopped, or was not running: the stop is done. */
 export function turn_stopped(tx: TransactionSql, need_key: string): void {
   tx.run("DELETE FROM needs WHERE need_key=? AND state='stopping'", [need_key]);
+}
+
+/** Invalidate a held batch through the same pre-dispatch check as a withdrawn review. */
+function withdraw_schedule_notice(tx: TransactionSql, key: string) {
+  const removed = tx.run("DELETE FROM needs WHERE need_key=? AND state='open'", [key]);
+  const stopped = tx.run(
+    "UPDATE needs SET state='stopping',need_key=need_key||':stopping:'||submission_id WHERE need_key=? AND state='in_flight'",
+    [key],
+  );
+  return removed.changes + stopped.changes > 0;
+}
+
+export function withdraw_schedule_wake(tx: TransactionSql, id: string) {
+  return withdraw_schedule_notice(tx, 'schedule_wake:' + id);
+}
+
+export function write_schedule_notice(
+  tx: TransactionSql,
+  id: string,
+  recipient: Principal,
+  summary: string,
+  now: number,
+  kind: 'schedule_failure' | 'schedule_wake',
+) {
+  const key = kind + ':' + id;
+  withdraw_schedule_notice(tx, key);
+  insert(
+    tx,
+    {
+      need_key: key,
+      kind,
+      recipient,
+      ticket_id: null,
+      summary,
+    },
+    now,
+  );
 }
 
 /** A measure source failed. Its responsible Manager or the Chief hears of each episode once. */
@@ -493,7 +564,10 @@ const TICKET_PAUSED =
 
 /** Open notices the mover may offer now. Backlog pauses reviews, but not former-holder notices. */
 const OFFERABLE =
-  "n.state='open' AND (n.not_before IS NULL OR n.not_before<=?) " +
+  // One notice that waits holds every notice of its recipient. They go together after the wait.
+  "n.state='open' AND NOT EXISTS (SELECT 1 FROM needs w WHERE w.state='open' AND w.recipient_kind=n.recipient_kind AND w.recipient_id=n.recipient_id AND w.not_before>?) " +
+  // While a superseded schedule notice is in delivery, keep only the latest replacement open.
+  "AND (n.kind NOT IN ('schedule_wake','schedule_failure') OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
   `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
@@ -518,6 +592,18 @@ function cutoff_filter(cutoff: number | undefined): string {
   return cutoff === undefined
     ? ''
     : ' AND EXISTS (SELECT 1 FROM tickets s WHERE s.id=n.ticket_id AND s.created_at>=?)';
+}
+
+// A restart can put the mover ahead of the clock. Never deliver yesterday's
+// wake when its replacement is already due, even in a held batch.
+function wake_expired(sql: ReadSql, row: NeedRow, now: number) {
+  return (
+    row.kind === 'schedule_wake' &&
+    !sql.get('SELECT 1 FROM manager_schedules WHERE id=? AND (next_at IS NULL OR next_at>?)', [
+      row.need_key.slice('schedule_wake:'.length),
+      now,
+    ])
+  );
 }
 
 /** The recipients with open notices, oldest first. */
@@ -566,16 +652,19 @@ export function claim_notice_submission(
     [options.now, ...(cutoff === undefined ? [] : [cutoff]), recipient.kind, recipient.id],
   );
   const current = rows.filter((row) => {
-    if (row.kind !== 'source_failure_notice' || source_notice_is_current(tx, row)) return true;
+    if (
+      !wake_expired(tx, row, options.now) &&
+      (row.kind !== 'source_failure_notice' || source_notice_is_current(tx, row))
+    )
+      return true;
     tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
     return false;
   });
   if (current.length === 0) return null;
   const submission_id = NOTICE_SUBMISSION_PREFIX + randomUUID().replaceAll('-', '');
   for (const row of current)
-    tx.run("UPDATE needs SET state='in_flight',submission_id=?,updated_at=? WHERE need_key=?", [
+    tx.run("UPDATE needs SET state='in_flight',submission_id=? WHERE need_key=?", [
       submission_id,
-      options.now,
       row.need_key,
     ]);
   const summaries = current.map((row) => row.summary!);
@@ -585,6 +674,10 @@ export function claim_notice_submission(
     message: compose_message(summaries),
   };
 }
+
+/** The submission reached the recipient ledger, which records every message before it is sent. */
+const IN_LEDGER =
+  "EXISTS (SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)";
 
 /** A derived need is kept as done; a written one has nothing left to do and goes. */
 function finish(tx: TransactionSql, submission_id: string, now: number): void {
@@ -599,27 +692,87 @@ function finish(tx: TransactionSql, submission_id: string, now: number): void {
 }
 
 /**
- * The submission never reached a conversation, or the conversation refused it. Its needs are
- * open again; with `retry_after`, only after the retry wait. Needs whose occasion ended go.
+ * The submission did not arrive: its needs are open again. Every notice that fails, is refused or
+ * is dropped comes back through here, so this holds the one rule for the wait: it is `longer`
+ * each time. An offline machine is no failure, and its wait is always `short`. Without a wait,
+ * the needs can go at once. Needs whose occasion ended go.
  */
 export function return_submission(
   tx: TransactionSql,
   submission_id: string,
   now: number,
-  options: { retry_after?: boolean } = {},
+  options: { wait?: 'longer' | 'short' } = {},
 ): void {
   tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [submission_id]);
+  if (options.wait !== undefined) {
+    const last = tx.get<{ wait: number | null }>(
+      `SELECT MAX(${LAST_WAIT}) AS wait FROM needs WHERE submission_id=?`,
+      [submission_id],
+    )!.wait;
+    tx.run('UPDATE needs SET not_before=?,updated_at=? WHERE submission_id=?', [
+      now + (options.wait === 'longer' ? next_wait(last) : FIRST_WAIT_SECONDS),
+      now,
+      submission_id,
+    ]);
+  }
   tx.run(
-    "UPDATE needs SET state='open',submission_id=NULL,not_before=?,updated_at=? WHERE submission_id=? AND state='in_flight'",
-    [options.retry_after ? now + RETRY_AFTER_SECONDS : null, now, submission_id],
+    "UPDATE needs SET state='open',submission_id=NULL WHERE submission_id=? AND state='in_flight'",
+    [submission_id],
+  );
+}
+
+/**
+ * The send of a notice submission failed. With a ledger row it may have arrived, so it is not
+ * sent again. Without one nothing was sent, and the notices wait for another try.
+ */
+export function submission_failed(tx: TransactionSql, submission_id: string, now: number): void {
+  const handed_over = tx.get(`SELECT 1 FROM needs WHERE submission_id=? AND ${IN_LEDGER}`, [
+    submission_id,
+  ]);
+  if (handed_over) finish(tx, submission_id, now);
+  else return_submission(tx, submission_id, now, { wait: 'longer' });
+}
+
+/**
+ * The recipients that wait, each with what its next try depends on: its saved choice, its
+ * conversation, the disabled models and the messages that reached it. When this changes, the
+ * cause of the failure may be gone.
+ */
+export function waiting_recipients(
+  sql: ReadSql,
+  now: number,
+): (NoticeRecipient & { depends_on: string })[] {
+  return sql.all(
+    'SELECT DISTINCT n.recipient_kind AS kind,n.recipient_id AS id,json_array(' +
+      '(SELECT json_array(t.machine_id,t.employee_backend,t.employee_launch_model,t.employee_launch_reasoning_effort,t.conversation_id) ' +
+      "FROM tickets t WHERE n.recipient_kind='ticket' AND t.id=n.recipient_id)," +
+      '(SELECT json_array(m.manager_backend,m.manager_model,m.manager_reasoning_effort) ' +
+      "FROM managers m WHERE n.recipient_kind='manager' AND m.id=n.recipient_id)," +
+      '(SELECT json_array(c.employee_backend,c.employee_launch_model,c.employee_launch_reasoning_effort) ' +
+      "FROM chief_settings c WHERE n.recipient_kind='chief')," +
+      '(SELECT json_array(a.machine_id,a.conversation_id) FROM agents a ' +
+      "WHERE a.agent_key=CASE n.recipient_kind WHEN 'manager' THEN 'manager_'||n.recipient_id WHEN 'chief' THEN ? END)," +
+      '(SELECT COUNT(*) FROM recipient_deliveries r ' +
+      "WHERE r.recipient_kind=n.recipient_kind AND r.recipient_id=n.recipient_id AND r.state='delivered')," +
+      "(SELECT json_group_array(e.backend_key||' '||e.model_id) FROM backend_model_enablement e WHERE e.enabled=0)" +
+      ") AS depends_on FROM needs n WHERE n.state='open' AND n.not_before>?",
+    [CHIEF_SETTINGS_KEY, now],
+  );
+}
+
+/** What the recipient waits for may be there now: its needs can go at once. */
+export function end_wait(tx: TransactionSql, recipient: NoticeRecipient): void {
+  tx.run(
+    "UPDATE needs SET not_before=NULL WHERE state='open' AND recipient_kind=? AND recipient_id=?",
+    [recipient.kind, recipient.id],
   );
 }
 
 /**
  * The recipient ledger settled a prompt. A step opener's fate goes to the attempt that sent it,
  * through `apply()`. Notices settle here: delivered and uncertain finish them (an uncertain notice
- * may have arrived, so it is not sent again), a refusal or a drop returns them after the retry
- * wait. Called in the same write as the ledger's settle.
+ * may have arrived, so it is not sent again), a refusal or a drop returns them to wait. Called in
+ * the same write as the ledger's settle.
  */
 export function settle_submission(
   tx: TransactionSql,
@@ -634,7 +787,7 @@ export function settle_submission(
   }
   if (state === 'delivered' || state === 'uncertain') finish(tx, sender_message_id, now);
   else if (state === 'refused' || state === 'discarded')
-    return_submission(tx, sender_message_id, now, { retry_after: true });
+    return_submission(tx, sender_message_id, now, { wait: 'longer' });
 }
 
 /** A step opener in flight under this submission: its attempt hears the ledger's outcome. */
@@ -645,13 +798,16 @@ function settle_step_opener(
   reason: string | null,
   now: number,
 ): void {
-  const step = tx.get<{ attempt_id: number }>(
-    "SELECT a.attempt_id FROM needs n JOIN ticket_step_attempts a ON a.opener_message_id=n.submission_id WHERE n.kind='step_opener' AND n.submission_id=?",
+  const step = tx.get<{ attempt_id: number; ticket_id: string }>(
+    "SELECT a.attempt_id,a.ticket_id FROM needs n JOIN ticket_step_attempts a ON a.opener_message_id=n.submission_id WHERE n.kind='step_opener' AND n.submission_id=?",
     [submission_id],
   );
   if (step === undefined) return;
   const outcome = opener_outcome_from_ledger(state, reason);
-  if (outcome !== null) apply(tx, 'opener_outcome', Number(step.attempt_id), outcome, now);
+  if (outcome !== null)
+    settle_opener_or_wait(tx, step.ticket_id, now, () =>
+      apply(tx, 'opener_outcome', Number(step.attempt_id), outcome, now),
+    );
 }
 
 /** Delivery recognises a notice by its submission id. */
@@ -674,7 +830,10 @@ export function admit_notice_submission(
   if (rows.length === 0) reasons.add('notice_needs_ended');
   for (const row of rows) {
     if (row.state === 'stopping') reasons.add('notice_occasion_ended');
-    else if (row.kind === 'source_failure_notice' && !source_notice_is_current(tx, row)) {
+    else if (wake_expired(tx, row, now)) {
+      tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
+      reasons.add('notice_occasion_ended');
+    } else if (row.kind === 'source_failure_notice' && !source_notice_is_current(tx, row)) {
       tx.run('DELETE FROM needs WHERE need_key=?', [row.need_key]);
       reasons.add('source_failure_changed');
     } else if (
@@ -761,15 +920,12 @@ export function take_memory_notice(
  * Notices that a stopped process took and never handed to delivery are open again. A notice that
  * reached the recipient ledger stays in flight: the ledger's own recovery settles it.
  */
-export function release_unsent_submissions(tx: TransactionSql, now: number): void {
+export function release_unsent_submissions(tx: TransactionSql): void {
   tx.run(
-    "UPDATE needs SET state='open',submission_id=NULL,updated_at=? WHERE state='in_flight' AND submission_id LIKE ? " +
-      "AND NOT EXISTS (SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)",
-    [now, NOTICE_SUBMISSION_PREFIX + '%'],
-  );
-  tx.run(
-    "DELETE FROM needs WHERE state='stopping' AND submission_id LIKE ? AND NOT EXISTS " +
-      "(SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)",
+    `UPDATE needs SET state='open',submission_id=NULL WHERE state='in_flight' AND submission_id LIKE ? AND NOT ${IN_LEDGER}`,
     [NOTICE_SUBMISSION_PREFIX + '%'],
   );
+  tx.run(`DELETE FROM needs WHERE state='stopping' AND submission_id LIKE ? AND NOT ${IN_LEDGER}`, [
+    NOTICE_SUBMISSION_PREFIX + '%',
+  ]);
 }

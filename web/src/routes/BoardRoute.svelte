@@ -1,5 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
+  import { COMPACT_LAYOUT_MEDIA_QUERY } from "../lib/compactLayout";
   import { workspaceRailWash } from "../lib/workspaceRailWash";
   import { viewWindow } from "../lib/navigation/views/owner";
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
@@ -212,7 +213,7 @@
     const hidden = railHidden;
     untrack(() => {
       // Only a wide layout moves the page; a phone shows the sidebar on its own screen.
-      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(matchMedia("(min-width: 721px)").matches && !layoutChangesJump());
+      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(!matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && !layoutChangesJump());
       railHiddenBefore = hidden;
     });
   });

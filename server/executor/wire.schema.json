@@ -132,7 +132,7 @@
   "VendorSessionCursorRebound": {"properties":{"vendor_session_cursor":{"type":"string"}},"required":["vendor_session_cursor"],"type":"object"},
   "WaitingConversation": {"properties":{"conversation_id":{"type":"string"},"oldest_sequence":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":["conversation_id","oldest_sequence"],"type":"object"},
   "WorkMoveProof": {"properties":{"published_branch":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null},"published_revision":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null}},"required":["published_branch","published_revision"],"type":"object"},
-  "WorkMoveSourceRequest": {"properties":{"owner_id":{"type":"string"},"owner_kind":{"enum":["ticket","manager","chief"],"type":"string"}},"required":["owner_kind","owner_id"],"type":"object"},
+  "WorkMoveSourceRequest": {"properties":{"files_only":{"default":false,"type":"boolean"},"owner_id":{"type":"string"},"owner_kind":{"enum":["ticket","manager","chief"],"type":"string"}},"required":["owner_kind","owner_id"],"type":"object"},
   "WorkMoveSourceResult": {"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null},"proof":{"anyOf":[{"$ref":"#/$defs/WorkMoveProof"},{"type":"null"}],"default":null}},"required":["proof","error"],"type":"object"},
   "WorkerCleanupUncertainty": {"properties":{"conversation_id":{"type":"string"},"reason":{"type":"string"},"ticket_id":{"type":"string"}},"required":["ticket_id","conversation_id","reason"],"type":"object"},
   "WorkerSetupReport": {"properties":{"child":{"$ref":"#/$defs/ChildReference"},"step":{"enum":["preparing_workspace","starting_worker"],"type":"string"}},"required":["child","step"],"type":"object"},

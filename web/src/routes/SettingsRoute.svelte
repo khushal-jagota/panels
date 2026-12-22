@@ -3,6 +3,7 @@
   import AppearanceSettings from "../components/settings/AppearanceSettings.svelte";
   import NotificationSettings from "../components/settings/NotificationSettings.svelte";
   import AgentSettings from "../components/settings/AgentSettings.svelte";
+  import ScheduleSettings from "../components/settings/ScheduleSettings.svelte";
   import WorkerSettings from "../components/settings/WorkerSettings.svelte";
   import ArchivedSettings from "../components/settings/ArchivedSettings.svelte";
   import UsageSettings from "../components/settings/UsageSettings.svelte";
@@ -20,6 +21,7 @@
   {#if section === "appearance"}<AppearanceSettings />
   {:else if section === "notifications"}<NotificationSettings />
   {:else if section === "agents"}<AgentSettings {detail} />
+  {:else if section === "schedules"}<ScheduleSettings />
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "archived"}<ArchivedSettings />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />

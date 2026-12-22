@@ -1,6 +1,7 @@
 import { CHIEF, OWNER } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import { is_record } from '../records.ts';
+import { ARTIFACTS_DIRECTORY } from '../../files/logic/ticket_folder.ts';
 
 /** A Ticket and its contents have different parents. Its Worker owns the latter. */
 export type Target =
@@ -97,6 +98,7 @@ export function commandTarget(
   const fallback = read ? null : panels;
   const ticket = (id: string): Target => ({ kind: 'ticket', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
+  if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (read) return route.includes('/decision-operations/') ? ticket(id) : null;
@@ -136,6 +138,16 @@ export function commandTarget(
   }
   if (family === 'files' || family === 'conversation-history' || family === 'artifact-catalog') {
     const id = params.manager_id ?? (params.kind === 'manager' ? params.owner_id : undefined);
+    // A Worker reads the artifacts of its own Manager. The file route keeps links inside them.
+    if (
+      family === 'files' &&
+      read &&
+      id &&
+      actor.kind === 'ticket' &&
+      facts.supervisor(actor.id) === id &&
+      params['*']?.startsWith(ARTIFACTS_DIRECTORY + '/')
+    )
+      return null;
     return id ? owned({ kind: 'manager', id }) : fallback;
   }
   if (family === 'work-moves') {

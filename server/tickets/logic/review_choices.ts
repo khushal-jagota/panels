@@ -1,3 +1,4 @@
+import type { Principal } from '../../core/contracts.ts';
 import type { Ticket } from '../contracts.ts';
 import { approvalLabel } from './status_presentation.ts';
 
@@ -24,12 +25,16 @@ export function pendingCeilingApproves(
 }
 
 /** Compute both possible gestures with the same rule the web picker calls. */
-export function reviewChoices(ticket: Ticket) {
+export function reviewChoices(ticket: Ticket, reader: Principal) {
   const stageOrder = ticket.workflow.stages.map((s) => s.id);
   const start = stageOrder.indexOf(ticket.stage);
   const approves = (stage: string, intent: PendingCeilingIntent) =>
     pendingCeilingApproves({ stageOrder }, ticket.stage, ticket.ceiling, stage, true, intent);
   return {
+    /** What the User asked the Reviewer of this stage to check. No Worker reads it. */
+    review_note: ['owner', 'chief', 'manager'].includes(reader.kind)
+      ? (ticket.workflow.stages[start]?.review_note ?? null)
+      : null,
     review_choices: stageOrder.slice(start).map((stage) => ({
       stage,
       approve: approves(stage, 'approve'),
