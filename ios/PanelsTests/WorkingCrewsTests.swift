@@ -213,6 +213,15 @@ final class WorkingCrewsTests: XCTestCase {
         XCTAssertEqual(afterSecond.reduce(0, +), 2, "Two beats must trigger exactly two total nods")
         XCTAssertEqual(hidden0.token, 0)
         XCTAssertEqual(empty0.token, 0)
+
+        // Keeping nod objects across removeCard/stop ensures a mounted figure still nods after re-entry.
+        clock.removeCard("m_a")
+        clock.stop()
+        clock.setCardVisible("m_a", visible: true)
+        clock.updateSeats(["t1"], for: "m_a")
+        let beforeReentry = a0.token
+        clock.beat()
+        XCTAssertEqual(a0.token, beforeReentry + 1, "Existing nod object must keep receiving beats after stop/removeCard")
     }
 
     func testCardAccessibilityValueCombinesSignalAndCrewOrOmitsForOlderHome() {

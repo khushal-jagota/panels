@@ -54,7 +54,6 @@ import Observation
     func removeCard(_ cardId: String) {
         visibleCards.remove(cardId)
         occupiedSeats.removeValue(forKey: cardId)
-        seatNods = seatNods.filter { $0.key.cardId != cardId }
     }
 
     func setActive(_ active: Bool) {
@@ -80,7 +79,6 @@ import Observation
         setActive(false)
         visibleCards.removeAll()
         occupiedSeats.removeAll()
-        seatNods.removeAll()
     }
 
     func beat() {
