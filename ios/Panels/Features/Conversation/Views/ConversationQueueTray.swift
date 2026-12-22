@@ -13,19 +13,16 @@ struct ConversationQueueTray: View {
     @Environment(\.colorScheme) private var scheme
     @State private var openID: String?
     @State private var openHeight: CGFloat = 44
-    /// One line of the queue's text at the current text size.
-    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 20
-    private var rowHeight: CGFloat { max(44, lineHeight + 16) }
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var pinned = true
     @State private var faded = false
 
     private var height: CGFloat {
-        let count = model.waitingPrompts.count
+        let count = model.heldPrompts.count
         if openID != nil {
-            return min(keyboardUp ? 236 : 320, openHeight + (count > 1 ? rowHeight : 0) + 8)
+            return min(keyboardUp ? 236 : 320, openHeight + (count > 1 ? 44 : 0) + 8)
         }
-        return CGFloat(min(count, keyboardUp ? 2 : 3)) * rowHeight + 8
+        return CGFloat(min(count, keyboardUp ? 2 : 3)) * 44 + 8
     }
 
     private var divider: Color {
@@ -33,7 +30,7 @@ struct ConversationQueueTray: View {
     }
 
     var body: some View {
-        let prompts = model.waitingPrompts
+        let prompts = model.heldPrompts
         let bottomRadius: CGFloat = attachedToComposer ? 0 : 14
         let shape = UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: bottomRadius,
                                            bottomTrailingRadius: bottomRadius, topTrailingRadius: 14)
@@ -107,7 +104,7 @@ struct ConversationQueueTray: View {
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    openHeight = rowHeight
+                    openHeight = 44
                     openID = open ? nil : prompt.heldPromptId
                 } label: {
                     let sender = prompt.queueSender.map { Text("\($0) · ").foregroundColor(PanelsTheme.faint) } ?? Text("")
@@ -116,7 +113,7 @@ struct ConversationQueueTray: View {
                         .multilineTextAlignment(.leading).lineLimit(open ? nil : 1)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, open ? 12 : 0)
-                        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .padding(.leading, 14)
                         .contentShape(Rectangle())
                 }
@@ -132,7 +129,7 @@ struct ConversationQueueTray: View {
             }
             Button { change(prompt, true) } label: {
                 Image(systemName: "xmark").font(.system(size: 13))
-                    .foregroundStyle(PanelsTheme.Item.quiet).frame(width: 44, height: rowHeight)
+                    .foregroundStyle(PanelsTheme.Item.quiet).frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Remove from the queue")
