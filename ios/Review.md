@@ -226,11 +226,11 @@ the phone read. A saved revision command without a receipt fails after Update. T
 phone keeps its note and requires a new review.
 
 The microphone records AAC locally after permission, then calls the existing
-conversation voice-transcription endpoint. Words append to the note. The recording
-is saved on disk first, and the outbox transcribes it, including after reconnect or
-relaunch. Meanwhile the note reads `saved`; it reads `transcribing`, with a spinner,
-only while the request is in flight. A failed transcription keeps the audio and
-offers Retry. Explicit discard removes it.
+conversation voice-transcription endpoint. Words join the note with one space. The
+recording is saved on disk first, and the outbox transcribes it, including after
+reconnect or relaunch. Meanwhile the note reads `saved`; it reads `transcribing`,
+with a spinner, only while the request is in flight. A failed transcription keeps
+the audio and offers Retry. Explicit discard removes it.
 
 ### Message card
 

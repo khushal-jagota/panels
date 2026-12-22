@@ -27,6 +27,9 @@ import os
     /// Recordings whose transcription request is in flight now. A saved recording outside
     /// it waits for its turn, offline included. Memory only.
     private(set) var transcriptionsInFlight: Set<String> = []
+    /// Voice IDs whose transcription returned no speech. Memory only, consumed by the recorder.
+    @ObservationIgnored private var emptyVoiceIDs: Set<String> = []
+    func takeEmptyVoice(_ id: String) -> Bool { emptyVoiceIDs.remove(id) != nil }
     @ObservationIgnored private let now: () -> Date
     private struct Backoff { let deadline: Date; let delay: TimeInterval }
     nonisolated static let initialRetryDelay: TimeInterval = 5
@@ -720,6 +723,7 @@ import os
 
     private func processVoice(_ work: PendingWork, api: APIClient, server: String) async {
         guard let file = work.audioFile else { return }
+        let attempt = api.serverConnection?.attempt(server: api.baseURL)
         do {
             let audio = try Data(contentsOf: LocalStore.directory.appendingPathComponent(file))
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
@@ -728,11 +732,27 @@ import os
             let transcript = try await api.transcribeReviewAudio(audio)
             // The local transaction prevents a late duplicate response from appending twice.
             guard self.work(server, id: work.id) != nil else { return }
-            try await store.writeOutgoing(server: server) { try $0.finishVoice(server: server, id: work.id, transcript: transcript) }
+            // Save the draft and update every open box in one main-thread step, before the next key press.
+            let updated = try store.outgoing.finishVoice(server: server, id: work.id, transcript: transcript)
+            if let updated {
+                store.notifyDraftChanged(server: server, id: updated.draftID, text: updated.text)
+            } else if transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                emptyVoiceIDs.insert(work.id)
+            }
             if (try? store.outgoing.audioIsUnowned(file)) == true { try? FileManager.default.removeItem(at: LocalStore.directory.appendingPathComponent(file)) }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileReadCorruptFile {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed, note: "The recording could not be read.") }
-        } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
+        } catch {
+            let failure: Failure
+            if let apiError = error as? APIError, apiError.homeDidNotAnswer {
+                failure = .later
+            } else if (error as? URLError)?.code == .timedOut, api.serverConnection?.answeredSince(attempt) == true {
+                failure = .unsettled("The transcription took too long. Try again.")
+            } else {
+                failure = Self.classify(error)
+            }
+            await settleFailure(failure, id: work.id, server: server)
+        }
     }
 
     private func processMarkRead(_ work: PendingWork, api: APIClient, server: String) async {

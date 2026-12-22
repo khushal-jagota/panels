@@ -67,20 +67,20 @@ enum ConversationLayout {
 @MainActor @Observable final class ConversationModelShelf {
     private final class Entry {
         weak var model: ConversationModel?
-        weak var speech: ConversationSpeech?
-        init(_ model: ConversationModel, _ speech: ConversationSpeech) { self.model = model; self.speech = speech }
+        weak var speech: VoiceRecorder?
+        init(_ model: ConversationModel, _ speech: VoiceRecorder) { self.model = model; self.speech = speech }
     }
     @ObservationIgnored private var entries: [ConversationOwner: Entry] = [:]
     private(set) var openPages: Set<ConversationOwner> = []
     func setPageOpen(_ open: Bool, for owner: ConversationOwner) {
         if open { openPages.insert(owner) } else { openPages.remove(owner) }
     }
-    func register(_ model: ConversationModel, speech: ConversationSpeech, for owner: ConversationOwner) {
+    func register(_ model: ConversationModel, speech: VoiceRecorder, for owner: ConversationOwner) {
         entries = entries.filter { $0.value.model != nil }
         entries[owner] = Entry(model, speech)
     }
     func model(for owner: ConversationOwner) -> ConversationModel? { entries[owner]?.model }
-    func speech(for owner: ConversationOwner) -> ConversationSpeech? { entries[owner]?.speech }
+    func speech(for owner: ConversationOwner) -> VoiceRecorder? { entries[owner]?.speech }
 }
 
 extension EnvironmentValues {
@@ -106,7 +106,7 @@ struct ConversationNavigation: ViewModifier {
     /// inset and Back returns to where the owner left it.
     @State private var surfaceHeight: CGFloat = 0
     @State private var model = ConversationModel()
-    @State private var speech = ConversationSpeech()
+    @State private var speech = VoiceRecorder()
 
     @ViewBuilder func body(content: Content) -> some View {
         if let textEntry { navigation(content: content, textEntry: textEntry) }
@@ -135,7 +135,7 @@ struct ConversationNavigation: ViewModifier {
             .onAppear { pageVisible = true; conversationModels?.register(model, speech: speech, for: owner) }
             .onDisappear { pageVisible = false }
             .onChange(of: store.baseURL) { _, _ in
-                speech.cancel(); model = ConversationModel(); conversationModels?.register(model, speech: speech, for: owner)
+                speech.preserve(); model = ConversationModel(); speech = VoiceRecorder(); conversationModels?.register(model, speech: speech, for: owner)
             }
     }
 
@@ -161,15 +161,15 @@ struct ConversationScreen: View {
     /// from the page docks its own composer, which registers a second model for the owner and
     /// is gone once the artifact closes; the page stays on the model it opened with.
     @State private var sharedModel: ConversationModel?
-    @State private var ownSpeech = ConversationSpeech()
+    @State private var ownSpeech = VoiceRecorder()
     /// The docked recorder this page first shared, kept like the model, so a recording
     /// started on the page keeps going here.
-    @State private var sharedSpeech: ConversationSpeech?
+    @State private var sharedSpeech: VoiceRecorder?
     @Environment(AppStore.self) private var store
     @Environment(\.conversationModels) private var conversationModels
     private var model: ConversationModel { linked ? ownModel : sharedModel ?? conversationModels?.model(for: owner) ?? ownModel }
     private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
-    private var speech: ConversationSpeech { linked ? ownSpeech : sharedSpeech ?? conversationModels?.speech(for: owner) ?? ownSpeech }
+    private var speech: VoiceRecorder { linked ? ownSpeech : sharedSpeech ?? conversationModels?.speech(for: owner) ?? ownSpeech }
 
     var body: some View {
         ScreenTextEntryScope { textEntry in
@@ -216,7 +216,7 @@ struct ConversationScreen: View {
             if sharedSpeech == nil { sharedSpeech = speech }
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
-        .onChange(of: store.baseURL) { _, _ in speech.cancel(); ownModel = ConversationModel(); sharedModel = nil; sharedSpeech = nil }
+        .onChange(of: store.baseURL) { _, _ in speech.preserve(); ownModel = ConversationModel(); ownSpeech = VoiceRecorder(); sharedModel = nil; sharedSpeech = nil }
     }
 
     private func reset(_ id: String) {
@@ -308,7 +308,7 @@ private struct ConversationSurface: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: ConversationModel
-    let speech: ConversationSpeech
+    let speech: VoiceRecorder
     var refreshError: String?
     var retry: (() async -> Void)?
     var checksCurrentConversation = false
@@ -454,7 +454,7 @@ private struct ConversationSurface: View {
         }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.syncOutbox() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
-        .onChange(of: store.baseURL) { _, _ in speech.cancel() }
+        .onChange(of: store.baseURL) { _, _ in speech.preserve() }
     }
 
     private func readConfiguration() async {
@@ -505,7 +505,7 @@ private struct ConversationSurface: View {
         .onChange(of: archivedAt != nil) { _, archived in
             guard archived else { return }
             // The words so far go into the draft, which comes back after Restore.
-            speech.finish()
+            speech.preserve()
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         // Both composers sit a fixed distance from the bottom of the screen, inside the home
@@ -597,7 +597,7 @@ private struct ConversationControls: View {
     let owner: ConversationOwner
     let isPage: Bool
     let open: () -> Void
-    let speech: ConversationSpeech
+    let speech: VoiceRecorder
     let refreshError: String?
     let retry: (() async -> Void)?
     let passesKeyboard: Bool
@@ -635,7 +635,7 @@ private struct ConversationControls: View {
         if let request, let decision, let id = model.conversationID {
             if isPage {
                 AgentAskForm(decision: decision, textLimit: questionHeight,
-                             recording: speech.recording || speech.transcribing || speech.starting,
+                             recording: speech.phase == .recording || speech.transcribing || speech.starting,
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
                              resolved: { Haptics.play(.success) },
@@ -714,8 +714,9 @@ private struct ConversationControls: View {
             requestForm
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
+                    let showsWaitSubtitle = speech.phase == .saved && store.serverConnection.banner?.voiceWaitSubtitle != nil
                     ConversationQueueTray(model: model, keyboardUp: keyboardUp,
-                                          card: request != nil || ConversationLayout.usesCard(answer ?? model, speech),
+                                          card: request != nil || ConversationLayout.usesCard(answer ?? model, speech, showsWaitSubtitle: showsWaitSubtitle),
                                           changingID: changingQueue, change: changeQueue)
                         .transition(.queueFold)
                 }

@@ -234,7 +234,7 @@ extension APIClient {
     func isAnswered(_ question: ReviewAskState.Question) -> Bool {
         let editor = editors[question.questionId]
         let values = answers(for: question)
-        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil, !filesRefused(for: question),
+        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil, editor?.hasPendingVoice != true, !filesRefused(for: question),
               question.multiSelect || values.count <= 1 else { return false }
         if !question.allowOther {
             return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
@@ -248,7 +248,7 @@ extension APIClient {
     }
 
     var canDecline: Bool { userInput?.canDecline == true }
-    var declineReady: Bool { canDecline && available && !editors.values.contains { $0.preparingPhoto } }
+    var declineReady: Bool { canDecline && available && !editors.values.contains { $0.preparingPhoto || $0.hasPendingVoice } }
     /// A decline deletes words, a choice or a file that the User entered.
     var declineLosesAnswer: Bool {
         userInput?.questions.contains { !answers(for: $0).isEmpty || editors[$0.questionId]?.attachments.isEmpty == false } ?? false

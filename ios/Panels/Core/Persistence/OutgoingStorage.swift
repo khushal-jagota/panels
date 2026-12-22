@@ -513,6 +513,11 @@ final class OutgoingStore {
             if row.state != work.state.rawValue { row.state = work.state.rawValue }
             if row.note != work.note { row.note = work.note }
             if row.completed != work.completed { row.completed = work.completed }
+            if row.kind == "voice", work.audioDuration != nil, let payload = try raw(server, "outbox", work.id) {
+                let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+                payload.payload = try encoder.encode(work)
+                payload.updatedAt = .now
+            }
         }
     }
     /// The server only moves a read point forward, so one waiting read per conversation
@@ -735,14 +740,28 @@ final class OutgoingStore {
         let emptied = [saved.completed ?? saved.created, box.text?.updated, box.attachments?.updated].compactMap { $0 }.max() ?? now
         if emptied.addingTimeInterval(Self.finishedLifetime) <= now { try delete(server: server, id: saved.id) }
     }
-    func finishVoice(server: String, id: String, transcript: String, now: Date = .now) throws {
+    /// Spoken words join a draft with one space. Empty words change nothing.
+    nonisolated static func joinVoiceTranscript(_ transcript: String, to draft: String) -> String {
+        let spoken = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spoken.isEmpty else { return draft }
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return spoken }
+        return draft.last?.isWhitespace == true ? draft + spoken : draft + " " + spoken
+    }
+    @discardableResult
+    func finishVoice(server: String, id: String, transcript: String, now: Date = .now) throws -> (draftID: String, text: String)? {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == "voice", let draftID = row.draftID else { throw StoreError.missingWork }
-            guard row.state != "sent" else { return }
-            let draft = try raw(server, "draft", draftID).flatMap { String(data: $0.payload, encoding: .utf8) } ?? ""
-            let text = draft.isEmpty ? transcript : draft + "\n\n" + transcript
-            try writeDraft(text, server: server, id: draftID)
+            guard row.state != "sent" else { return nil }
+            let spoken = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            var updated: (draftID: String, text: String)?
+            if !spoken.isEmpty {
+                let draft = try raw(server, "draft", draftID).flatMap { String(data: $0.payload, encoding: .utf8) } ?? ""
+                let text = Self.joinVoiceTranscript(spoken, to: draft)
+                try writeDraft(text, server: server, id: draftID)
+                updated = (draftID, text)
+            }
             row.state = "sent"; row.note = ""; row.completed = now; row.audioFile = nil; row.expiresAt = now.addingTimeInterval(Self.finishedLifetime)
+            return updated
         }
     }
     func retryVoice(server: String, id: String) throws {

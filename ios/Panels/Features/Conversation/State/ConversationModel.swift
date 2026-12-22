@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
     func displayDraft(_ draft: String)
 }
 
-@MainActor @Observable final class ConversationModel: DraftFilesPage {
+@MainActor @Observable final class ConversationModel: DraftFilesPage, DraftTextPage {
     @ObservationIgnored private let outbox: Outbox
     private var store: LocalStore { outbox.store }
     @ObservationIgnored private let imageWorkStarted: @Sendable () -> Void
@@ -48,6 +48,23 @@ import UniformTypeIdentifiers
     private var customDraftID: String?
     private var recoversConversationIDFromOutbox = true
     private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.path ?? "") }
+    /// The draft key this box saves under, once restored against a server.
+    var voiceDraftID: String? { persistenceAPI == nil ? nil : draftKey }
+    var textDraft: LocalStore.FilesDraft { filesDraft }
+    func showDraft(_ text: String) {
+        guard draft != text else { return }
+        restoring = true
+        draft = text
+        restoring = false
+    }
+    /// True while this draft holds a recording that is live, waiting or failed.
+    private(set) var hasPendingVoice = false
+    func refreshPendingVoice() {
+        guard let api = persistenceAPI else { hasPendingVoice = false; return }
+        let server = LocalStore.server(api.baseURL)
+        hasPendingVoice = ((try? store.outgoing.summaries(server: server, draftID: draftKey)) ?? [])
+            .contains { $0.kind == PendingWork.Kind.voice.rawValue && $0.holdsDraft }
+    }
     private func saveDraft() {
         guard !restoring, let api = persistenceAPI else { return }
         store.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
@@ -62,6 +79,8 @@ import UniformTypeIdentifiers
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
         store.openFilesPage(self)
+        store.openDraftPage(self)
+        refreshPendingVoice()
         defer { restoring = false }
         restoreLens()
         items = []; expandedBodies = [:]; status = nil; older = nil
@@ -1364,12 +1383,6 @@ import UniformTypeIdentifiers
     /// The chat has no rows yet because none arrived, as opposed to a chat that is empty.
     var transcriptLoading: Bool { conversationID != nil && items.isEmpty && loadedConversationID != conversationID }
 
-    func updateSpeechTranscript(_ text: String, prefix: String) {
-        let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
-        let transcript = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = [prefix, transcript].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
     func refresh(using service: any ConversationServing, transcript: Bool) async {
         requestedTranscript = requestedTranscript || transcript
         refreshAgain = true
@@ -1994,7 +2007,8 @@ import UniformTypeIdentifiers
 
     /// Saves the box's words and files in the outbox, which sends them. A send succeeds when it is saved.
     @discardableResult func send(to owner: ConversationOwner) async -> Bool {
-        guard let api = persistenceAPI, !sending, !preparingPhoto,
+        refreshPendingVoice()
+        guard let api = persistenceAPI, !sending, !preparingPhoto, !hasPendingVoice,
               !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
         composerError = nil
         let generation = readerGeneration

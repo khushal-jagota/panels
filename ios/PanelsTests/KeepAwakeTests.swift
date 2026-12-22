@@ -50,21 +50,21 @@ import XCTest
         XCTAssertEqual(applied, [true, false, true, false])
     }
 
-    func testConversationSpeechCancelReleasesItsHold() {
+    func testConversationVoiceCancelReleasesItsHold() {
         let awake = makeAwake()
-        let speech = ConversationSpeech(awake: awake)
-        awake.hold(speech)
-        speech.cancel()
+        let recorder = VoiceRecorder(awake: awake)
+        awake.hold(recorder)
+        recorder.cancel()
         XCTAssertFalse(awake.isAwake)
     }
 
     func testReviewVoiceCancelAndPreserveReleaseTheirHold() {
         let awake = makeAwake()
-        let cancelled = ReviewVoiceCapture(awake: awake)
+        let cancelled = VoiceRecorder(awake: awake)
         awake.hold(cancelled)
         cancelled.cancel()
         XCTAssertFalse(awake.isAwake)
-        let preserved = ReviewVoiceCapture(awake: awake)
+        let preserved = VoiceRecorder(awake: awake)
         awake.hold(preserved)
         preserved.preserve()
         XCTAssertFalse(awake.isAwake)

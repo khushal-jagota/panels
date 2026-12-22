@@ -23,6 +23,14 @@ import SwiftData
     func showFiles(_ files: [ConversationSend.Piece])
 }
 
+/// A box that shows a draft's text. When spoken words arrive, the saved draft and
+/// every open box of that draft update in one step on the main thread.
+@MainActor protocol DraftTextPage: AnyObject {
+    var textDraft: LocalStore.FilesDraft { get }
+    func showDraft(_ text: String)
+    func refreshPendingVoice()
+}
+
 /// Cached reads are evictable by count and size. Finished outgoing work is cleared by
 /// `Outbox.clearFinished`. Drafts, recordings and unfinished work have no age limit.
 @MainActor @Observable final class LocalStore {
@@ -177,6 +185,9 @@ import SwiftData
         if !failedSaves.isEmpty { settled(taken.flatMap { [Self.key(server, "draft", $0), Self.key(server, "attachments", $0)] }) }
         outgoingRevisions[server, default: 0] += 1
         workRevision += 1
+        for case let page as any DraftTextPage in draftPages.allObjects where page.textDraft.server == server {
+            page.refreshPendingVoice()
+        }
         if saveError == outgoingError { saveError = failedSaves.values.first }
         outgoingError = nil
     }
@@ -380,6 +391,15 @@ import SwiftData
     }
     @ObservationIgnored private let filesPages = NSHashTable<AnyObject>.weakObjects()
     func openFilesPage(_ page: any DraftFilesPage) { filesPages.add(page) }
+    @ObservationIgnored private let draftPages = NSHashTable<AnyObject>.weakObjects()
+    func openDraftPage(_ page: any DraftTextPage) { draftPages.add(page) }
+    /// Updates every open box of a draft on the main thread, right after the saved draft changes.
+    func notifyDraftChanged(server: String, id: String, text: String) {
+        let target = FilesDraft(server: server, id: id)
+        for case let page as any DraftTextPage in draftPages.allObjects where page.textDraft == target {
+            page.showDraft(text)
+        }
+    }
     /// The list of a page of this draft whose last save failed. It holds files that no saved list has.
     func unsavedFiles(of draft: FilesDraft) -> [ConversationSend.Piece]? {
         for case let page as any DraftFilesPage in filesPages.allObjects where page.filesDraft == draft {

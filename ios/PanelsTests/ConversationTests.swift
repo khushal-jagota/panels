@@ -422,41 +422,6 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.hasNewOutput)
     }
 
-    func testSpeechOnlyReleasesFinishedCaptureAndRejectsLateCallbacks() {
-        var capture = ConversationSpeechDraft()
-        let cancelled = capture.begin()
-        capture.receive("Discard this", generation: cancelled)
-        capture.cancel()
-        let current = capture.begin()
-        capture.receive(" Keep this\n", generation: current)
-        capture.receive("Late old words", generation: cancelled)
-        XCTAssertNil(capture.finish(generation: cancelled))
-        XCTAssertEqual(capture.finish(generation: current), "Keep this")
-        XCTAssertNil(capture.finish(generation: current))
-    }
-
-    /// An archive takes the composer away while the person records. The recorder then finishes.
-    func testWordsHeardBeforeTheComposerLeavesReachTheDraft() throws {
-        let model = ConversationModel()
-        model.draft = "Water"
-        let prefix = model.draft
-        var capture = ConversationSpeechDraft()
-        let recording = capture.begin()
-        capture.receive("the beds tonight", generation: recording)
-        model.updateSpeechTranscript(try XCTUnwrap(capture.finish(generation: recording)), prefix: prefix)
-        XCTAssertEqual(model.draft, "Water the beds tonight")
-    }
-
-    func testSpeechTranscriptDoesNotLeaveAnEmptyLastLine() {
-        let model = ConversationModel()
-        model.updateSpeechTranscript("First line\nSecond line\n", prefix: "")
-        XCTAssertEqual(model.draft, "First line\nSecond line")
-        model.updateSpeechTranscript(" More words\r\n", prefix: "Existing draft\n")
-        XCTAssertEqual(model.draft, "Existing draft More words")
-        model.updateSpeechTranscript("\n", prefix: "Existing draft")
-        XCTAssertEqual(model.draft, "Existing draft")
-    }
-
     // The gaps follow the server's turn, as on the web: a message from another agent, a refused
     // one that names no sender, and a line outside every turn stay with the turn's rows. The
     // agent's text still arriving stands 32 under a message and 16 under a row.
@@ -2374,28 +2339,27 @@ import os
 /// The message box is a view, so the host tests do not build it.
 @MainActor final class ConversationComposerTests: XCTestCase {
     func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
+        let api = APIClient(baseURL: URL(string: "https://stop-\(UUID().uuidString.lowercased()).invalid")!)
         let turn = ConversationModel()
         turn.draft = "Chat"
-        let insert = ConversationComposer(model: turn, owner: .chief).speechInsertion()
         turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
             #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
-        let speech = ConversationSpeech()
+        let speech = VoiceRecorder()
         defer { speech.cancel() }
         let editor = ConversationModel()
         let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
             replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
-        insert("dictation")
-        XCTAssertEqual(turn.draft, "Chat dictation")
-        XCTAssertEqual(editor.draft, "")
         XCTAssertTrue(box.primaryDisabled)
         XCTAssertTrue(box.answerIncomplete, "Send looks off until each question has an answer")
-        speech.recording = true
+        let live = PendingWork(id: "stop-test-\(UUID().uuidString)", created: .now, kind: .voice, state: .recording, audioFile: "stop.m4a", draftID: "stop-draft")
+        speech.simulateRecording(work: live, api: api)
         XCTAssertFalse(box.answerIncomplete, "Stop recording keeps its look")
         XCTAssertFalse(box.primaryDisabled)
         editor.draft = "First answer"
         XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
         box.primaryAction(box.primary)
-        XCTAssertTrue(speech.transcribing)
+        XCTAssertEqual(speech.phase, .saved)
+        XCTAssertTrue(speech.showingRing)
     }
 
     func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {

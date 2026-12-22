@@ -14,7 +14,7 @@ import Observation
     private var generation = 0
     private var api: APIClient?
     private var server: String { api.map { LocalStore.server($0.baseURL) } ?? "" }
-    var sendBlocked: Bool { busy || storageError != nil || attempt?.mayHaveReachedServer == true }
+    var sendBlocked: Bool { busy || storageError != nil || attempt?.mayHaveReachedServer == true || composer.hasPendingVoice }
     var canRetrySend: Bool { attempt?.gaveUp == true }
     var note: String? {
         guard let attempt else { return nil }
