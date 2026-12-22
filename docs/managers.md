@@ -35,6 +35,21 @@ A Manager acts through the same routes as everyone else. It has no private API. 
 
 The Manager can edit its own page directly. A captured document revision protects an edit from replacing newer content. Its plain goal field states its purpose. Artifacts hold supporting files. Neither replaces a page document.
 
+## Packages
+
+A package is a ready Manager for one kind of work: its name, look, goal and instructions, its questions for a new person, and its [types of Ticket](worker-types.md). It is text only.
+
+- **Add** saves the types, creates the Manager and writes its instructions in its home. The new Manager speaks first, through the [mover](needs.md). Then it is an ordinary Manager and gets no updates. A person's own type keeps its name, and the new one gets another. The model is a suggestion. A package cannot hold a [command stage](worker-steps.md#command-stages).
+- **Make** starts when the User tells a Manager to turn itself into a package. `panels package guide` tells it how. Only the User can publish the draft.
+
+```
+ official packages (in the release) ──────────┐
+                                              ▼
+ author's Manager ─► draft ─► User publishes ─► list service ─► Settings and website
+```
+
+The list service at `packages.regularstaff.com` holds the packages of other people. An author needs no account. The official packages also ship in each release, so a home can add them when the service is away. Only that shipped list gives the official mark. The key that lets a home publish again is in the database. After the User removes a package from the list, its Manager cannot publish it again.
+
 ## Schedules
 
 A Manager or The Boss can schedule a note to itself or a new [Ticket](tickets.md). Each controls its own schedules through the API or [command line](cli.md). No review applies to the schedule. The User can see schedules for active Managers and The Boss in Settings.
@@ -112,7 +127,7 @@ Manager and Chief pages display their text without owner edits. Agents still upd
 
 The Workspace shows The Boss first, then active Managers. In Focus and All, each card has a compact header above one list of Tickets. Each row shows one mark, and rows with the same mark stand together: Needs User review, then the blue dot (a message for the User or a question to answer), Paired, Errored, Needs Manager review, working, and idle rows last. A pointer resting on a mark names it. The marks that need the User take the card's colour, and every spinner in a card is grey. Every spinner in the app turns in step. `web/src/lib/railMark.ts` decides the mark and its place. Settled Managers open from the Settled icon in the sidebar's bottom bar. A Manager page shows its header, recap, conversation, and current work. The Goal and Artifacts rows start closed on each visit and open into a card. The Goal row says "Not set" when the Manager has no goal, and the Artifacts row shows the file count.
 
-Web and desktop save the sidebar choice. The switch goes from Managers only to Focus to All. All is the default and shows every Ticket. Focus hides Staff owned Tickets and those that need Manager review, with an exception for Tickets with a message for the User. Managers only shows large illustrated cards for The Boss and each Manager without Tickets. On these cards and in the iPhone sidebar, two lines in a speech bubble mean an unread message. Three dots mean active work. If both apply, the lines stay until the User reads the message. Idle cards have no bubble. The portrait character selects the scene on every device. Managers with the same character share the scene in their own colors. Settled works the same in all three views, and no view shows an archived Manager.
+Web and desktop save the sidebar choice. The switch goes from Managers only to Focus to All. All is the default and shows every Ticket. Focus hides Staff owned Tickets and those that need Manager review, with an exception for Tickets with a message for the User. Managers only shows large illustrated cards for The Boss and each Manager without Tickets. On these cards, small gray copies of the Manager's character stand below the name, one for each Ticket at work, 20 at most. The server sends the list of working Tickets, because the sidebar does not load every Ticket. It counts a blocked Ticket while its Worker works. It does not count a Ticket on a machine that is away, because its state is unknown. The hover preview gives the full number. A letter means an unread message, and three dots mean the Manager's own work. The iPhone sidebar has no crew and shows the message or the work in a speech bubble. On both, the message comes first until the User reads it. The portrait character selects the scene on every device. Managers with the same character share the scene in their own colors. Settled works the same in all three views, and no view shows an archived Manager.
 
 Ticket groups appear below the header, before the document. They use the sidebar order, with Backlogged and Done last. Done shows the most recently completed Tickets first. Later edits do not change that order. Sidebar Focus does not affect the page. Needs User review, Needs User answer and Paired start open. Each group keeps its count when open or closed. An open group loads one page at a time and shows activity and unread marks. A closed group hides every Ticket. The choice lasts for the visit. Empty groups stay hidden. Recap previews stay in the sidebar.
 
@@ -132,6 +147,7 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 
 - `server/managers/`: the record, settlement, archive and deletion (`service.ts`), launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
 - `server/pages/`: page charts, readings, and headlines.
+- `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.
 - `server/worker_settings/`: Chief's own settings.

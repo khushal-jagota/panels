@@ -1,6 +1,5 @@
 import { selected_machine } from '../snapshot/routes.ts';
 import { home_machine_id } from '../../machines/home.ts';
-/** Thin HTTP transport for local recorded usage and persisted provider allowances. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { HttpError } from '../../core/http/errors.ts';
@@ -82,8 +81,6 @@ function summary_input(raw: Record<string, unknown>): UsageSummaryInput {
     timezone(timeZone);
     for (const name of ['sinceDay', 'untilDay']) {
       const value = query[name] as string;
-      // Years accept Unicode decimal digits. Two-digit months and leading day
-      // alternatives retain the route's ASCII ranges.
       if (
         !/^\p{Decimal_Number}{4}-(?:0[1-9]|1[0-2])-(?:[0-2]\p{Decimal_Number}|3[01])$/u.test(value)
       )
@@ -181,7 +178,6 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
     app.get('/recorded', async (request) => recorded(window_id_of(request.query)));
     app.post('/recorded/open', async (request) => ask(request.query, false));
     app.post('/recorded/refresh', async (request) => ask(request.query, true));
-    // Usage by account: the Usage page, the model popover and the iPhone read this.
     const accounts = () => {
       const state = runtime.backend_state;
       const value = services.database.read((sql) =>
@@ -209,7 +205,6 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       services.database.read((sql) => {
         for (const { machine_id, is_home } of list_machines(sql))
           for (const backend_key of runtime.backend_ids) {
-            // Without machine controls only this server's own backends can be asked.
             const covered =
               backends.machine_backends === undefined
                 ? is_home && backends.reports_allowance_usage(backend_key)
@@ -253,7 +248,6 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       if (!runtime.conversation_runtime_available)
         throw new HttpError(503, 'the conversation system is unavailable');
       if (every_machine) {
-        // Every machine's last observation, an unavailable machine's included.
         const readings: MachineUsageLimits[] = [];
         const failures: Record<string, unknown>[] = [];
         const state = runtime.backend_state;
@@ -278,7 +272,6 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
               });
             const observation = state.read_usage(backend_key, machine.machine_id);
             if (observation === null) continue;
-            // The card owns the account. The copy kept with the figures only says whose they are.
             const { account, card } = services.database.read((sql) => ({
               account: read_card_account(sql, machine.machine_id, backend_key),
               card: read_backend_card(sql, machine.machine_id, backend_key),
@@ -319,7 +312,6 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       return result;
     });
     await app.register(async (scope) => {
-      // This route ignores the request body, including malformed JSON.
       scope.removeAllContentTypeParsers();
       scope.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) =>
         done(null, body),

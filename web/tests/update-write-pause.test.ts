@@ -30,8 +30,8 @@ describe("update write admission", () => {
     expect(resumed).toHaveBeenCalledOnce();
   });
 
-  // Distinct risk: the stuck "Panels is updating" screen. A refusal after a status read that
-  // said "admitted" must make the status poll, and the next admitted read must end the pause.
+  // Risk: A refusal after a status read that said admitted must make the status poll, or the
+  // 'Panels is updating' screen gets stuck.
   it("polls after a refusal that follows an admitted status, and the next read resumes", () => {
     const pause = createUpdateWritePause();
     const admitted = status({ state: "up_to_date", machines: [] } as Partial<UpdateStatus>);
@@ -186,7 +186,8 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   await expect(pending).rejects.toThrow("renderer replaced");
   expect(request).not.toHaveBeenCalled();
   expect(settleRefusedWrite).not.toHaveBeenCalled();
-  // Risk: a saved secret becomes a stored, replayable write. A credential write waits in memory only.
+  // A credential write waits in memory only, because storing it for replay would keep a saved
+  // secret.
   vi.mocked(retainRefusedWrite).mockClear();
   const secret = new AbortController();
   const credential = clientFetch("/api/credentials/requests/r1/save", { method: "POST", body: "{\"value\":\"secret\"}", signal: secret.signal });
@@ -198,7 +199,7 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   observeUpdateAdmission(status(), false);
 });
 
-// Distinct gap: POST snapshots must reach the server even when the browser holds writes.
+// Risk: POST snapshots do not reach the server while the browser holds writes.
 it("dispatches navigation body reads while writes and renderer replacement are paused", async () => {
   const { clientFetch } = await import("../src/lib/clientIdentity");
   const { noteUpdateRefusal, observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");

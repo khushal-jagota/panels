@@ -32,7 +32,7 @@
     saving=true;
     try {
       await save({stage_reviewers:{[stage]:value==="none" ? null : holderFromValue(value)},expected_stage_reviewers:original});
-    } catch { /* The Ticket shows the server error beside its heading. */ }
+    } catch {}
     finally { saving=false; }
   }
 </script>

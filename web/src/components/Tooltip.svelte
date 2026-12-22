@@ -39,12 +39,12 @@
     const control = over?.control;
     if (!control?.isConnected || !tip) return;
     const next = tooltipWords(control, over!.title.text());
-    // A link has its own pop-up. An open popover speaks only through what is in it.
+    // A link has its own preview, whose buttons have tooltips. An open popover speaks only through what is in it.
     const panel = control.closest<HTMLElement>(".popover-panel:not(.rail-hover-panel)");
     // Beside a menu, so that it covers no row. In any other popover it stands at its control.
     const menu = panel?.matches('[role="menu"], .listbox-picker-panel') ? panel : null;
     const open = document.querySelector(".popover-panel:popover-open:not(.rail-hover-panel, .link-hover)");
-    if (!next || linkHover.link || (open && !panel)) return hide();
+    if (!next || (linkHover.link && !control.closest("[data-link-hover]")) || (open && !panel)) return hide();
     const moves = !shown && performance.now() - hiddenAt >= SWITCH_GRACE_MS;
     clearTimeout(closing);
     words = next;

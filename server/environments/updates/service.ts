@@ -1,7 +1,6 @@
 import { has_home_credential } from '../../machines/executor_credentials.ts';
 import { require_snapshot_space, SnapshotSpaceShortage } from './installer/snapshot_space.ts';
 import { is_staged_copy, remove_staged_copies } from '../backup/capture.ts';
-/** The server launches the installer at once. The installer owns the stop and the replacement. */
 import { with_installer_lock } from '../write_admission.ts';
 import { selected_release } from './installer/selection.ts';
 import { next_recovery_action } from './logic/recovery.ts';
@@ -80,7 +79,6 @@ export interface UpdateServiceOptions {
   installer: InstallerOperations;
   machine_updates: MachineUpdateOperations;
   write_admission?: WriteAdmission;
-  /** A reason no update may start now, such as a running server move, or null. */
   install_refusal?: () => string | null;
   /** Tells the owner about a failed update. It must not throw. */
   notify_failure?: (attempt: UpdateAttempt) => void;
@@ -113,7 +111,6 @@ export function validate_release(release: PublishedUpdate): void {
       throw new UpdateConflict('Only GitHub Releases can have no expiry.');
     return;
   }
-  // Publication retention is a real-world boundary, independent of a service test clock.
   let expired = false;
   try {
     const expiry = instant(release.expires_at);
@@ -126,7 +123,6 @@ export function validate_release(release: PublishedUpdate): void {
   if (expired)
     throw new UpdateConflict('The pinned publication expired. Select a retained publication.');
 }
-/** The database file and its WAL, which a backup or a restore copies. */
 function database_file_bytes(path: string): number {
   let total = 0;
   for (const file of [path, path + '-wal'])
@@ -343,7 +339,6 @@ export class UpdateService {
     if (JSON.stringify(release) === JSON.stringify(this.ready)) return;
     const staged = await this.options.staging.stage(provider, release, this.options.current_root);
     if (!this.active(incarnation)) return;
-    // The press repeats the decision against the then-current database.
     const steps = await this.options.installer.node_schema_steps_pending(
       this.options.database,
       staged,
@@ -361,12 +356,14 @@ export class UpdateService {
     }
   }
   private database_change(pending_steps: boolean): boolean {
-    // Older homes enroll their missing local machine on the candidate's first start.
-    // That stores a credential even if no schema revision changes.
+    // Older homes enroll their missing local machine on the candidate's first start, which stores
+    // a credential even without a schema revision change.
     return pending_steps || !this.options.runtime.database.read(has_home_credential);
   }
-  /** One offer owns one temporary image. Serialize replacement, shutdown and the
-   * press with the actual child completion. Never touch an installer's copy. */
+  /**
+   * Serialize snapshot replacement, shutdown and the press with the actual child completion, and
+   * never touch an installer's copy.
+   */
   private prepare_snapshot(release: PublishedUpdate | null): void {
     if (release && this.advancing) return;
     const { database, backup_directory, installer } = this.options;
@@ -411,7 +408,6 @@ export class UpdateService {
         : this.interruption(available_machines);
     const [state, allowed_actions, resolved_detail, deadline_at] = resolve(attempt, available);
     let detail = resolved_detail;
-    // Information only. Running work never refuses or delays an update.
     const interrupted = state === 'available' ? interruption.agents : [];
     if (interrupted.length)
       detail = `The update interrupts this work, and Regular Staff resumes it afterwards: ${interrupted.join(', ')}.`;
@@ -441,7 +437,6 @@ export class UpdateService {
     const agents = this.options.runtime.conversation()?.update_interrupted_work(machine_ids) ?? [];
     return { stops_agents: agents.length > 0, agents, machine_ids };
   }
-  /** Reopen writes and remove the marker of an update that did not reach its installer. */
   private release_update_pause(): void {
     const admission = this.options.write_admission;
     const generation = admission?.reopen('update') ?? null;
@@ -491,7 +486,6 @@ export class UpdateService {
       updated_at: now,
       release,
       detail: null,
-      // The move to installing replaces it with the exact install deadline.
       deadline_at: this.deadline(
         press_deadline_seconds(database_file_bytes(this.options.database)),
       ),
@@ -520,7 +514,6 @@ export class UpdateService {
         } satisfies UpdateConfirmation,
       },
     });
-    // New sends wait from the press. The next status read already shows the pause.
     this.options.write_admission?.close('update', 'sends_closed');
     this.launch();
     return attempt;
@@ -555,7 +548,6 @@ export class UpdateService {
     this.stopping = this.shutdown_settlement = undefined;
     this.options.runtime.assert_database_owned();
     this.running = true;
-    // An attempt that never reached its installer ended with the process that held it.
     const attempt = this.attempts.read();
     if (attempt?.state === 'preparing')
       this.fail(attempt.attempt_id, states('preparing'), RESTARTED_DETAIL);
@@ -609,7 +601,6 @@ export class UpdateService {
       .then(() => this.launch_installer(incarnation))
       .catch((error: unknown) => console.error('Update launch did not complete', error))
       .finally(() => {
-        // An attempt that ended before its installer reopens sends. A stopping server stays closed.
         const admission = this.options.write_admission;
         if (this.active(incarnation) && admission?.state === 'sends_closed')
           admission.reopen('update');
@@ -675,7 +666,7 @@ export class UpdateService {
       );
       if (!this.active(incarnation)) return;
       const snapshot_required = this.database_change(steps_pending);
-      // Take ownership before waiting. A superseding offer cannot remove this copy.
+      // Take the staged snapshot before awaiting, because a superseding offer removes it.
       const started = performance.now();
       if (snapshot_required) {
         const prepared = this.snapshot;
@@ -751,9 +742,8 @@ export class UpdateService {
         health_timeout_seconds: UPDATE_HEALTH_TIMEOUT_SECONDS,
       });
       if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
-      // Everything that can refuse ran first, so running work meets closed writes only
-      // for the moment before the stop. The trial app starts behind this marker, and
-      // the installer removes it at its end.
+      // Close writes only after everything that can refuse has run; the trial app starts behind
+      // this marker, which the installer removes.
       const admission = this.options.write_admission;
       if (admission !== undefined) {
         writes_closed = true;
@@ -765,7 +755,6 @@ export class UpdateService {
         detail: null,
         snapshot_required,
         staged_snapshot,
-        // The installer adds the other parts of the snapshot's work (installer/record.ts).
         extra:
           staged_copy_seconds === null
             ? current.extra
@@ -797,15 +786,14 @@ export class UpdateService {
         );
         if (writes_closed) this.release_update_pause();
       };
-      // The OS can start the unit before its client disconnects or times out.
-      // Serialize the last check with the installer's claim before reopening.
+      // The OS can start the unit before its client disconnects or times out, so the last check
+      // must serialize with the installer's claim.
       if (writes_closed)
         await with_installer_lock(dirname(this.options.database), attempt_id, async () =>
           fail_before_start(),
         );
       else fail_before_start();
     } finally {
-      // Only an attempt that its installer owns keeps the staged copy.
       if (staged_snapshot !== null) {
         const copy = staged_snapshot;
         await Promise.resolve()
@@ -820,7 +808,6 @@ export class UpdateService {
       }
     }
   }
-  /** Every failed update reaches the journal and the owner once. */
   private report_failure(): void {
     try {
       const attempt = this.attempts.read();
@@ -834,7 +821,6 @@ export class UpdateService {
       );
       this.options.notify_failure?.(attempt);
     } catch (error) {
-      // The next change to the record tries again. A report never stops the server.
       if (!(error instanceof UpdateConflict))
         console.error('The update failure could not be reported', error);
     }
