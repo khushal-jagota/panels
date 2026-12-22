@@ -28,6 +28,7 @@ import {
   delete_definition,
   find_definition,
 } from '../worker_types/store.ts';
+import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
 import {
   read_skill,
@@ -260,8 +261,8 @@ export function save_worker_type_definition(
         : render_new_skill(name, description, body);
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
-      write_definition(tx, definition, options.now);
-      return { definition, text };
+      write_definition(tx, keep_stage_designs(tx, definition), options.now);
+      return { definition: read_definition(tx, definition.worker_type), text };
     });
     database.read(load_worker_runtime_definitions);
     try {

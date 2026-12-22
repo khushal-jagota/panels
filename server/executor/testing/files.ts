@@ -1,3 +1,4 @@
+import { MovingHomes } from '../moving_homes.ts';
 import { finished } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import type { Database } from '../../core/database/contracts.ts';
@@ -31,6 +32,7 @@ export function file_fixture(database: Database, path: string) {
   };
   const service = new HomeFiles(path, inbox, mailbox, new ConversationMessageFiles(path), {
     signal: media.signal,
+    moving_homes: new MovingHomes(path),
   });
   return { service, staging, inbox, mailbox, media };
 }

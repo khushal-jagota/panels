@@ -91,6 +91,7 @@ export interface HomeFileInbox {
 }
 export interface HomeFilesOptions {
   readonly signal: AbortSignal;
+  readonly moving_homes: Pick<import('./moving_homes.ts').MovingHomes, 'file' | 'received'>;
 }
 
 export type WireValue<K extends WireRootName> = WireTypes[K];

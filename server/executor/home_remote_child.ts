@@ -1,4 +1,5 @@
 import type { moved_files_request } from '../ticket_workspaces/moved_files.ts';
+import type { awaited_home_request } from '../work_moves/homes_data.ts';
 import type { ExecutorCancellation } from '../conversation/cancellations.ts';
 /** VPS backend adapter. The Mac retains native process ownership; calls create mailbox rows. */
 import { randomUUID } from 'node:crypto';
@@ -102,10 +103,10 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
   );
 }
 const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
-/** Says when the machine must bring a moved Ticket's files before its Worker starts. */
+/** Says when the machine must bring a moved Ticket's files or a moved home before the start. */
 type TicketFilesSupplier = (
   start: ResolvedConversationStart,
-) => ReturnType<typeof moved_files_request>;
+) => ReturnType<typeof moved_files_request> | ReturnType<typeof awaited_home_request>;
 export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;

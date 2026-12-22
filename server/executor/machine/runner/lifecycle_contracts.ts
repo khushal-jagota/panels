@@ -32,6 +32,7 @@ import type {
   MachineRunningChild,
 } from './contracts.ts';
 import type { MachineSourceWorkContract } from './retirement_contracts.ts';
+import type { HomeDepartures } from '../transport/home_departure.ts';
 import type { MoveFilesAnswer } from '../transport/artifact_sync.ts';
 import type { MachineMaintenanceContract } from './maintenance_contracts.ts';
 import type { MachineRunnerLifetimeContract } from './lifetime_contracts.ts';
@@ -82,6 +83,8 @@ export interface MachineRunnerOptions {
   ) => Promise<void>;
   /** The files that still go to the home. After a move, it takes none from this machine. */
   readonly ticket_files_unsent?: (ticket_id: string) => Promise<MoveFilesAnswer>;
+  /** Lists and sends a home whose agent moves away. */
+  readonly home_departures?: Pick<HomeDepartures, 'answer'>;
   readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,

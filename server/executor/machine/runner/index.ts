@@ -3,7 +3,13 @@ import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
 import { child_owner_start_key } from './logic/child_owner.ts';
-import type { WorkMoveSourceRequest, WorkMoveSourceResult } from '../../wire.generated.ts';
+import type {
+  HomeMoveQuestion,
+  WorkMoveSourceRequest,
+  WorkMoveSourceResult,
+} from '../../wire.generated.ts';
+import { supervisor_folder } from './localization.ts';
+import type { Supervisor } from './localization.ts';
 /** The local runner composes existing owners before any native admission can begin. */
 import type {
   BackendEventSink,
@@ -22,7 +28,7 @@ import type {
   WorkerCleanupUncertainty,
 } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
-import { snapshot_cleanup, stopped_sources } from '../cleanup_reconciliation.ts';
+import { snapshot_cleanup } from '../cleanup_reconciliation.ts';
 import type { ExecutorCleanupSnapshot } from '../cleanup_contracts.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import { MailboxRunCancelled } from '../mailbox/contracts.ts';
@@ -87,7 +93,8 @@ export class MachineRunner implements MachineRunnerContract {
       on_failure: failure,
       worker_cleanup: {
         refresh: (ticket_id) => this.refresh_worker_cleanup({ ticket_id }),
-        uncertain: (ticket_id) => this.uncertainties.some((item) => item.ticket_id === ticket_id),
+        uncertainty: (ticket_id) =>
+          this.uncertainties.find((item) => item.ticket_id === ticket_id)?.reason,
       },
     });
     const publication = create_machine_output_publication(options.outbox);
@@ -178,6 +185,7 @@ export class MachineRunner implements MachineRunnerContract {
   }
   async inspect_work_move(request: WorkMoveSourceRequest): Promise<WorkMoveSourceResult> {
     this.assert_admission();
+    if (request.home) return this.answer_home_question(request, request.home);
     const unsent =
       request.owner_kind === 'ticket'
         ? await this.options.ticket_files_unsent?.(request.owner_id)
@@ -245,6 +253,24 @@ export class MachineRunner implements MachineRunnerContract {
         return { proof: null, error: error instanceof Error ? error.message : String(error) };
       }
     });
+  }
+  /** The home stays as it is, so its agent can work during the first pass. */
+  private async answer_home_question(
+    { owner_kind, owner_id }: WorkMoveSourceRequest,
+    question: HomeMoveQuestion,
+  ): Promise<WorkMoveSourceResult> {
+    const { home_departures, native } = this.options;
+    if (!home_departures || owner_kind === 'ticket')
+      return { proof: null, error: 'This machine cannot move a home.' };
+    const owner: Supervisor =
+      owner_kind === 'chief' ? { kind: 'chief' } : { kind: 'manager', id: owner_id };
+    const folder = await this.workspace_lock.run(async () =>
+      supervisor_folder(native.paths, owner, {
+        previous_manager_id: question.previous_manager_id,
+        resuming: false,
+      }),
+    );
+    return home_departures.answer(owner_id, folder, question);
   }
   cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void> {
     return this.workspaces.cleanup(states, now);
@@ -336,24 +362,25 @@ export class MachineRunner implements MachineRunnerContract {
     // Explicit historical rechecks carry no exemption for a healthy current child.
     const snapshot = await snapshot_cleanup(this.options.native.paths, this.options.cleanup, {
       ticket_id,
+      source,
     });
     this.cache_cleanup(snapshot, ticket_id);
+    const remaining = snapshot.uncertainties.find(
+      (item) =>
+        item.ticket_id === ticket_id &&
+        (!item.conversation_id || item.conversation_id === source.conversation_id),
+    );
     if (
       !snapshot.sources.some(
         (item) => same_reference(item.source, source) && item.ticket_id === ticket_id,
       ) &&
-      !(await stopped_sources(this.options.cleanup.read_commands)).some((item) =>
-        same_reference(item, source),
-      )
+      !snapshot.stopped.some((item) => same_reference(item, source))
     )
       return {
         source_available: false,
         complete: false,
-        reason: 'Exact Worker cleanup source is unavailable',
+        reason: remaining?.reason ?? 'Exact Worker cleanup source is unavailable',
       };
-    const remaining = snapshot.uncertainties.find(
-      (item) => item.ticket_id === ticket_id && item.conversation_id === source.conversation_id,
-    );
     return {
       source_available: true,
       complete: remaining === undefined,

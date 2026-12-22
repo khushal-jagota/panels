@@ -19,12 +19,13 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { create, fixture } from '../tests/ticket_fixture.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { buildClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
 import { requestContext } from '../core/authority/identity.ts';
-import type { Principal } from '../core/contracts.ts';
+import { OWNER, type Principal } from '../core/contracts.ts';
 import {
   HOME_MACHINE_ID,
   ORIGINAL_MAC_MACHINE_ID,
@@ -847,6 +848,33 @@ test('a queued Ticket creation and proposal each record once in the chat that as
         },
       ],
     );
+
+    // A machine with an older CLI sends no `read_note`. The refusal brings it the whole note.
+    const message = `Start.\n${'A long line of guidance. '.repeat(80)}\nEnd of the note.`;
+    const { proposal_id } = w.database.read((sql) => read_ticket(sql, ticket_id));
+    w.database.write((tx) =>
+      apply(
+        tx,
+        'decide',
+        ticket_id,
+        'long-note',
+        { decision: 'send_back', field, proposal_id, message },
+        OWNER,
+        1,
+      ),
+    );
+    const file = (sequence: number, extra: JsonObject = {}) =>
+      w.send(
+        w.envelope(sequence, 'ticket.propose', { ticket_id, body: { body: 'Again', ...extra } }),
+      );
+    const refused = await file(3);
+    expect(refused.disposition).toBe('refused');
+    const reason = (refused.result as { error: { message: string } }).error.message;
+    expect(reason).toContain(message.replaceAll('\n', '\n  '));
+    expect(reason).toMatch(
+      /\nEnd your turn\. The message with this note then starts the next one\.$/,
+    );
+    expect((await file(4, { read_note: Number(proposal_id) })).disposition).toBe('accepted');
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }

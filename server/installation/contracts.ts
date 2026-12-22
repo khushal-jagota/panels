@@ -19,6 +19,8 @@ export interface HomeInstallRequest extends HomeInstall {
 /** The installer's stdin request. Only the update token file receives the credential; services see the request without it. */
 export interface HomeInstallSubmission extends HomeInstallRequest {
   readonly update_token?: string;
+  /** Remove the marked root that an interrupted setup left, before this one starts. */
+  readonly remove_unfinished?: boolean;
 }
 export interface HomeInstallationFile {
   readonly path: string;
@@ -94,6 +96,8 @@ export interface HomeInstallDependencies extends HomeInstallHost {
     request: HomeInstallRequest,
     host: HomeInstallHost,
   ) => Promise<HomeServicePlan>;
+  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
+  readonly report_step?: (text: string) => void;
 }
 /** Stop and remove the home services of `root`, refusing any service that names another root. */
 export type HomeServiceRemoval = (

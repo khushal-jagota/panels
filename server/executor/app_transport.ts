@@ -304,6 +304,30 @@ function open_stream(reply: FastifyReply, headers: Record<string, string>): Serv
   response.writeHead(200, headers);
   return response;
 }
+/** A list that breaks off is never complete at the machine. */
+async function file_list_response(
+  reply: FastifyReply,
+  files: AsyncIterable<WireInput<'TicketFileListLine'>> | Iterable<WireInput<'TicketFileListLine'>>,
+): Promise<FastifyReply> {
+  reply.hijack();
+  const line = (value: WireInput<'TicketFileListLine'>) =>
+    Buffer.concat([encode_bounded(value, 'TicketFileListLine'), Buffer.from('\n')]);
+  let sign: ReturnType<typeof setInterval> | undefined;
+  try {
+    const response = open_stream(reply, { 'content-type': 'application/x-ndjson' });
+    sign = setInterval(() => {
+      if (!response.destroyed) response.write(line({}));
+    }, TICKET_FILE_LIST_SIGN_SECONDS * 1000);
+    for await (const file of files) await send_chunk(response, line(file));
+    clearInterval(sign);
+    await send_chunk(response, null);
+  } catch (error) {
+    reply.raw.destroy(error instanceof Error ? error : new Error(String(error)));
+  } finally {
+    clearInterval(sign);
+  }
+  return reply;
+}
 async function input_response(reply: FastifyReply, file: InputFile): Promise<void> {
   reply.hijack();
   const response = reply.raw;
@@ -707,26 +731,38 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       work(async (request, reply) => {
         const { endpoint, identity } = await current_for(request),
           { ticket_id } = request.params as { ticket_id: string };
-        const files = endpoint.ticket_files(identity, ticket_id);
-        reply.hijack();
-        const line = (value: WireInput<'TicketFileListLine'>) =>
-          Buffer.concat([encode_bounded(value, 'TicketFileListLine'), Buffer.from('\n')]);
-        let sign: ReturnType<typeof setInterval> | undefined;
-        try {
-          const response = open_stream(reply, { 'content-type': 'application/x-ndjson' });
-          sign = setInterval(() => {
-            if (!response.destroyed) response.write(line({}));
-          }, TICKET_FILE_LIST_SIGN_SECONDS * 1000);
-          for await (const file of files) await send_chunk(response, line(file));
-          clearInterval(sign);
-          await send_chunk(response, null);
-        } catch (error) {
-          // A list that breaks off is never complete at the machine.
-          reply.raw.destroy(error instanceof Error ? error : new Error(String(error)));
-        } finally {
-          clearInterval(sign);
-        }
-        return reply;
+        return file_list_response(reply, endpoint.ticket_files(identity, ticket_id));
+      }),
+    );
+    app.get(
+      '/api/executor/homes/:owner_id/served-artifacts',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id } = request.params as { owner_id: string };
+        return file_list_response(reply, endpoint.manager_files(identity, owner_id));
+      }),
+    );
+    app.get(
+      '/api/executor/homes/:owner_id/missing/:list_sha256',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id, list_sha256 } = request.params as { owner_id: string; list_sha256: string };
+        const missing = await endpoint.missing_home_files(identity, owner_id, list_sha256);
+        return file_list_response(
+          reply,
+          missing.map((file) => ({ file })),
+        );
+      }),
+    );
+    app.post(
+      '/api/executor/homes/:owner_id/arrived/:move_id',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id, move_id } = request.params as { owner_id: string; move_id: string };
+        await endpoint.home_arrived(identity, owner_id, move_id);
+        return reply.code(204).send();
       }),
     );
     app.post(

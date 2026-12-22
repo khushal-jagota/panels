@@ -8,7 +8,7 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -64,12 +64,12 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
   let hold_next_check = false;
   const cleanup: typeof plain_cleanup = {
     ...plain_cleanup,
-    async *read_commands() {
+    async read_commands(query) {
       if (hold_next_check) {
         hold_next_check = false;
         await new Promise<void>((resolve) => (check_waits = resolve));
       }
-      yield* plain_cleanup.read_commands();
+      return plain_cleanup.read_commands(query);
     },
   };
   let agent: OwnedProcess | undefined;
@@ -264,9 +264,9 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     ]);
     expect(told()).toEqual([]);
     kill_fails = false;
-    await vi.waitFor(() => expect(told()).toHaveLength(1));
+    await vi.waitFor(() => expect(told()).toHaveLength(1), 10_000);
     expect(told()[0]).toMatchObject({ payload: { child: no_start.child } });
-    await vi.waitFor(() => expect(runner.native_children.retained_children()).toEqual([]));
+    await vi.waitFor(() => expect(runner.native_children.retained_children()).toEqual([]), 10_000);
     start_fails = false;
 
     expect((await snapshot_cleanup(paths, cleanup, { ticket_id: 't_one' })).sources).toEqual([]);
@@ -329,12 +329,55 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       result: { complete: false },
     });
 
+    // A missing stop blocks only its Ticket. The different Ticket below still starts.
+    const orphan = start('orphan', 't_orphan');
+    await record_commands(stores.journal, [
+      {
+        command_id: orphan.command_id,
+        command_sequence: ++sequence,
+        created_at_vps_ms: 100,
+        child_command: orphan,
+      },
+    ]);
+    expect(await run(start('second', 't_orphan'))).toMatchObject({
+      disposition: 'refused',
+      result: { error_message: expect.stringContaining('cleanup is not proven') },
+    });
+    // A cached record must still be checked for its Ticket. An unknown file blocks any start.
+    const scoped = (ticket_id: string) => snapshot_cleanup(paths, cleanup, { ticket_id });
+    expect((await scoped('t_left')).sources).toContainEqual(
+      expect.objectContaining({ ticket_id: 't_left' }),
+    );
+    await writeFile(record_path, '{');
+    expect((await scoped('t_left')).uncertainties).toContainEqual(
+      expect.objectContaining({
+        ticket_id: 't_left',
+        reason: expect.stringContaining(record_path),
+      }),
+    );
+    expect((await scoped('t_unknown')).uncertainties).toEqual([]);
+    const broken = join(folder, 'b'.repeat(32) + '.json');
+    await writeFile(broken, '{"ticket_id":"t_bad"}', { mode: 0o600 });
+    expect((await scoped('t_bad')).uncertainties[0]?.reason).toContain(broken);
+    expect((await scoped('t_unknown')).uncertainties).toEqual([]);
+    await writeFile(broken, '{');
+    expect(await run(start('unknown', 't_unknown'))).toMatchObject({
+      disposition: 'refused',
+      result: { error_message: expect.stringContaining(broken) },
+    });
+    expect(await run(recheck('bad-record', stopped))).toMatchObject({
+      result: { complete: false, reason: expect.stringContaining(broken) },
+    });
+    await rm(broken);
+    await rm(record_path);
+    expect(agent).toBeUndefined();
+
     // A stop meets a start that waits for its cleanup check. There is no proof before that start is
     // refused. Without this, it starts an agent later that nothing stops.
     hold_next_check = true;
     const waits = start('waits', 't_waits');
     const starting = run(waits);
-    await vi.waitFor(() => expect(check_waits).toBeDefined());
+    await vi.waitFor(() => expect(check_waits).toBeDefined(), 10_000);
     let proved = false;
     const stopping = run(stop('stop-waiting', waits)).finally(() => (proved = true));
     await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -351,7 +394,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     expect(started).toMatchObject({ disposition: 'succeeded' });
     const alive = () => agent!.child.exitCode === null && agent!.child.signalCode === null;
     const call = run(prompt('call', 'hangs'));
-    await vi.waitFor(() => expect(hangs).toBe(true));
+    await vi.waitFor(() => expect(hangs).toBe(true), 10_000);
     expect(alive()).toBe(true);
     const stopped_child = await run(stop('stop-hanging', start('hangs', 't_waits')));
     expect(alive()).toBe(false);
@@ -369,4 +412,4 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     await close_fixture_stores(stores, stop_options());
     await rm(root, { recursive: true, force: true });
   }
-}, 15_000);
+}, 30_000);

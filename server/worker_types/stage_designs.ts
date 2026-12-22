@@ -8,6 +8,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { StageDesign } from '../tickets/logic/proposal_parts/contracts.ts';
 import { names_saved_design } from '../tickets/logic/proposal_parts/settings.ts';
 import type { StageDefinition } from './contracts.ts';
+import { check_stage_settings } from './store.ts';
 
 export function read_stage_design(sql: ReadSql, sha256: string): string | null {
   return (
@@ -25,12 +26,15 @@ export function keep_stage_designs<
     if (!design || !('html' in design)) return stage;
     const { html } = design;
     if (names_saved_design(html)) {
-      if (read_stage_design(tx, html) === null)
+      const kept = read_stage_design(tx, html);
+      if (kept === null)
         throw new PlannerError(
           'validation',
           `This Panels does not have the design of "${stage.label}". Send its HTML file too.`,
           { stage: stage.id },
         );
+      // The parts can be new, and the design still names the old ones.
+      check_stage_settings(stage, { ...stage, design: { html: kept } });
       return stage;
     }
     const sha256 = createHash('sha256').update(html).digest('hex');

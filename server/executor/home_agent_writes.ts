@@ -44,6 +44,7 @@ import {
   ticket_created_event,
 } from '../tickets/routes.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { read_note_of } from '../tickets/logic/admission.ts';
 import { proposal_filed_event } from '../tickets/logic/proposal_events.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { ticket_json } from '../tickets/views.ts';
@@ -253,6 +254,7 @@ export function write_ticket_mutation(
       principal,
       now: clock.nowUnix(),
       expected_stage: body.expected_stage as string | null | undefined,
+      read_note: read_note_of(body),
       files: uploads ? sent_files(tx, uploads, ticket_id, body.files) : null,
     });
     return { ...ticket_json(ticket, clock.nowUnix()), filed_stage, filed_parts: parts } as Json;

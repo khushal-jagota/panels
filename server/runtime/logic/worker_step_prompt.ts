@@ -13,8 +13,8 @@ function first_read(ticket: Ticket): string {
     ? 'panels ticket show brief'
     : 'panels ticket show workflow';
 }
-export const READ_SEND_BACK =
-  'Read the current send-back reason with panels ticket show --send-back.';
+export const READ_LAST_DECISION =
+  'Read the note of the last decision with panels ticket show --decision.';
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
@@ -50,7 +50,7 @@ export function compose_worker_step_prompt(
     resume_reason?: string | null;
     /** The stage before this one was a command stage, and this is its last run. */
     previous_command_run?: { run_record: string; checkout_changed: boolean } | null;
-    read_send_back?: boolean;
+    last_decision_has_note?: boolean;
     /** Panels has the text that a Send back returned. */
     has_last_text?: boolean;
   },
@@ -102,7 +102,7 @@ export function compose_worker_step_prompt(
   if (ticket.workflow.specialist_skill)
     instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;
   instruction += ` ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
-  if (options.read_send_back) instruction += ` ${READ_SEND_BACK}`;
+  if (options.last_decision_has_note) instruction += ` ${READ_LAST_DECISION}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
   const help = proposal_help(ticket, options.has_last_text ?? false);
@@ -130,7 +130,7 @@ export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = f
     (ticket.workflow.specialist_skill
       ? `Reload ${ticket.workflow.specialist_skill} in full. `
       : '') +
-    `Follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}` +
+    `Follow this Ticket’s workflow guide, then continue this step. ${READ_LAST_DECISION}` +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
     '\n[/Ticket workflow guidance]' +

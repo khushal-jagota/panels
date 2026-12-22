@@ -515,6 +515,9 @@ export class MachinePresenceService {
   brings_ticket_files(): boolean {
     return this.get_record()?.lease?.brings_ticket_files === true;
   }
+  brings_homes(): boolean {
+    return this.get_record()?.lease?.brings_homes === true;
+  }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();
     return record?.executor_incarnation == null ? null : record.identity;
