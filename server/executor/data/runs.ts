@@ -5,7 +5,6 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { machine_unavailable_reason } from '../../tickets/locale_configuration.ts';
 import { current_incarnation, require_incarnation_owner } from '../home_presence_store.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { ExecutorValidationError, decode_json } from '../protocol.ts';
 import type { WireValue } from '../contracts.ts';
 import {
@@ -23,7 +22,7 @@ export interface ChildOwner {
 export class ExecutorStore {
   readonly database: Database;
   readonly machine_id: string;
-  constructor(database: Database, machine_id: string = ORIGINAL_MAC_MACHINE_ID) {
+  constructor(database: Database, machine_id: string) {
     this.database = database;
     this.machine_id = machine_id;
   }

@@ -7,10 +7,11 @@ import { FileStaging } from '../home_files.ts';
 import { PublicationGroup } from './publication.ts';
 import { directory_descriptor, verified_version } from '../files.ts';
 import type { WireValue } from '../contracts.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 
 test('holds retain overwritten inodes through a later conflict and both directories flush after cleanup', async () => {
   const database = fixture(),
-    staging = new FileStaging(fixture_path(database));
+    staging = new FileStaging(fixture_path(database), ORIGINAL_MAC_MACHINE_ID);
   const manifest: WireValue<'FileManifest'> = {
     scope: 'ticket',
     owner_id: 'ticket',

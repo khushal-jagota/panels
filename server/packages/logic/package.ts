@@ -1,7 +1,8 @@
+/** The list service bundles this file, so it must not reach the database or the machine. */
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
-import { parse_avatar_choice, parse_colour } from '../../managers/avatars.ts';
-import { is_new_skill_name } from '../../skills/logic.ts';
+import { parse_avatar_choice, parse_colour } from '../../managers/logic/avatar_choice.ts';
+import { is_new_skill_name } from '../../skills/new_name.ts';
 import type { WorkerTypeDefinition } from '../../worker_types/contracts.ts';
 import { validate_definition } from '../../worker_types/registry.ts';
 import { definition_from_json, definition_to_json } from '../../worker_types/store.ts';

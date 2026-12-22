@@ -20,31 +20,6 @@ import type { AvatarEntry, AvatarsResponse } from './contracts.ts';
 
 const CHIEF_DEFAULT_COLOUR: AvatarColour = 'colour-steel';
 
-export function parse_colour(raw: unknown, chief: true): AvatarColour | null;
-export function parse_colour(raw: unknown, chief?: false): ManagerColour | null;
-export function parse_colour(raw: unknown, chief = false): AvatarColour | null {
-  if (raw === null) return null;
-  const colour = (chief ? AVATAR_COLOURS : NUMBERED_COLOURS).find((key) => key === raw);
-  if (!colour) throw new PlannerError('validation', 'Choose a colour from the avatar palette');
-  return current_colour(colour);
-}
-
-/** A request's `avatar`: a choice of two catalog keys, or null to clear the choice. */
-export function parse_avatar_choice(raw: unknown): Avatar | null {
-  if (raw === null) return null;
-  if (
-    !is_record(raw) ||
-    Object.keys(raw).sort().join(',') !== 'character,eyes' ||
-    !isAvatarCharacter(raw.character) ||
-    !isAvatarEyes(raw.eyes)
-  )
-    throw new PlannerError(
-      'validation',
-      'avatar must be null or { character, eyes } with keys from the avatar catalog',
-    );
-  return { character: raw.character, eyes: raw.eyes };
-}
-
 function stored_avatar(character: string | null, eyes: string | null): Avatar | null {
   if (character === null && eyes === null) return null;
   if (!isAvatarCharacter(character) || !isAvatarEyes(eyes))

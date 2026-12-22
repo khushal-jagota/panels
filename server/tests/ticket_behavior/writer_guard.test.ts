@@ -47,6 +47,7 @@ const DATA_READS = new Set([
   'has_undelivered_notes',
   'is_paired_stage',
   'is_running_command_attempt',
+  'is_step_opener',
   'load_ticket_for_write',
   'manager_deletion_blocks',
   'may_start_turn',
@@ -68,6 +69,7 @@ const DATA_READS = new Set([
   'tickets_reviewed_from_outside',
   'unread_move_note_ticket',
   'unresolved_notes',
+  'user_decision_to_deliver_at',
   'would_create_active_ticket_block_cycle',
 ]);
 
