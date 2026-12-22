@@ -1,5 +1,4 @@
 import type { ExecutorHealth, TicketLocale } from "./ticketMachines";
-import { ORIGINAL_MAC_MACHINE_ID } from "./machines/contracts";
 import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
@@ -85,7 +84,7 @@ export const queries = {
   // itself and so cannot answer inside the revision check's read. It needs no timer: presence
   // moves announce a change (server/executor/home_presence.ts), and the change check reads it
   // again then. Only a Mac update in progress reports its phases without one, so it polls then.
-  executorHealth: (machineId = ORIGINAL_MAC_MACHINE_ID) => ({
+  executorHealth: (machineId: string) => ({
     ...jsonQuery<ExecutorHealth>(["executor-health", machineId],
       `/api/executor/health?machine_id=${encodeURIComponent(machineId)}`),
     refetchInterval: (state: {state: {data?: {body: ExecutorHealth}}}) =>
