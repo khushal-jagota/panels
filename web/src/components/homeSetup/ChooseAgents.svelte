@@ -4,7 +4,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { desktopBridge } from "../../desktop/bridge";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
-  import { readBackends, type BackendSnapshot } from "../../lib/conversation/wire";
+  import { ConversationWireError, queuedBackendUpdate, readBackends, type BackendSnapshot } from "../../lib/conversation/wire";
   import type { DriverPresentation } from "../../lib/drivers/contracts";
   import { agentRow } from "../../lib/homeSetup/agentRow";
   import { fold } from "../../lib/motion/fold";
@@ -45,11 +45,21 @@
   const ready = $derived(rows.filter(row => row.state === "ready"));
   const more = $derived(rows.filter(row => row.state !== "ready"));
 
-  const installing = $derived(rows.some(row => row.state === "installing"));
+  // Only a read that asks says that an install runs, and it asks for every agent. So a running
+  // install is asked for alone, and its end asks for all of them once.
+  const installs = $derived(rows.filter(row => row.state === "installing")
+    .map(row => `${row.driver.driver_kind} ${row.card.pending_update!.update_id}`).join("\n"));
   $effect(() => {
-    if (!installing) return;
-    const timer = setInterval(() => void read(false), INSTALL_POLL_MS);
-    return () => { clearInterval(timer); void read(true); };
+    const machineId = machine?.machine_id;
+    if (installs === "" || !machineId) return;
+    const running = installs.split("\n").map(install => install.split(" ") as [string, string]);
+    const timer = setInterval(async () => {
+      const ended = await Promise.all(running.map(([key, id]) => queuedBackendUpdate(key, machineId, id)
+        // 409: the machine restarted and does not know this install any more.
+        .then(answer => answer.outcome !== "queued", cause => cause instanceof ConversationWireError && cause.status === 409)));
+      if (ended.includes(true)) void read(true);
+    }, INSTALL_POLL_MS);
+    return () => clearInterval(timer);
   });
 
   function look(): void { if (document.visibilityState === "visible") void read(true); }
