@@ -1,34 +1,34 @@
 import Foundation
 import Observation
 
-/// First launch: scan the code, check that the home answers, and wait for Tailscale if it does not.
+/// First launch: scan the code, check that the home answers, and wait with the reason if it does not.
 ///
 /// The address is saved only once the home answers, so the app never opens on a home it
 /// cannot reach. A phone cannot tell "Tailscale is off" from "Tailscale is missing", so one
-/// waiting step covers both. The home being tried stays on disk, apart from the saved home,
+/// reason covers both. The home being tried stays on disk, apart from the saved home,
 /// so the step carries on after iOS ends the app.
 @MainActor @Observable final class FirstConnection {
     enum Phase: Equatable {
         case scanning
         case connecting(URL)
-        case waitingForTailscale(URL)
+        case waiting(URL, HomeCheck.Problem)
     }
 
     private(set) var phase: Phase = .scanning
     /// The home that answered. The app saves it and opens on it.
     private(set) var connectedHome: URL?
     private var attempt: Task<Void, Never>?
-    private let answers: @Sendable (URL) async -> Bool
+    private let check: @Sendable (URL) async -> HomeCheck.Answer
     private let retryInterval: Duration
     private let defaults: UserDefaults
     static let pendingKey = "panels.pendingHome"
 
     /// `resume` is false when a home is already saved, so a left-over attempt never runs.
     init(resume: Bool,
-         answers: @escaping @Sendable (URL) async -> Bool = FirstConnection.homeAnswers,
+         check: @escaping @Sendable (URL) async -> HomeCheck.Answer = { await HomeCheck.ask($0) },
          retryInterval: Duration = .seconds(3),
          defaults: UserDefaults = .standard) {
-        self.answers = answers
+        self.check = check
         self.retryInterval = retryInterval
         self.defaults = defaults
         if !resume { defaults.removeObject(forKey: Self.pendingKey) }
@@ -39,7 +39,7 @@ import Observation
     var pendingHome: URL? {
         switch phase {
         case .scanning: nil
-        case .connecting(let home), .waitingForTailscale(let home): home
+        case .connecting(let home), .waiting(let home, _): home
         }
     }
 
@@ -49,16 +49,20 @@ import Observation
         phase = .connecting(home)
         attempt = Task { [weak self] in
             guard let self else { return }
-            var first = true
             while !Task.isCancelled {
-                if await answers(home) {
-                    guard !Task.isCancelled else { return }
+                let answer = await check(home)
+                guard !Task.isCancelled else { return }
+                switch answer {
+                case .ready(let newDeviceID):
+                    // The home removed this iPhone before. It comes back as a new one, also after
+                    // the app was deleted, because the keychain keeps the earlier id.
+                    if let newDeviceID, (try? NativeClientIdentity.adopt(newDeviceID)) == nil { break }
                     defaults.removeObject(forKey: Self.pendingKey)
                     connectedHome = home
                     return
+                case .failed(let problem):
+                    if phase != .waiting(home, problem) { phase = .waiting(home, problem) }
                 }
-                guard !Task.isCancelled else { return }
-                if first { phase = .waitingForTailscale(home); first = false }
                 try? await Task.sleep(for: retryInterval)
             }
         }
@@ -68,15 +72,5 @@ import Observation
         attempt?.cancel(); attempt = nil
         defaults.removeObject(forKey: Self.pendingKey)
         phase = .scanning
-    }
-
-    /// A Regular Staff home answers `/api/meta` before it checks who is calling.
-    nonisolated static func homeAnswers(_ home: URL) async -> Bool {
-        var request = URLRequest(url: home.appending(path: "api/meta"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { return false }
-        return true
     }
 }

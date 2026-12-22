@@ -42,7 +42,7 @@ struct SharePortraits: ViewModifier {
                         updates[key] = SharePortrait(name: InlineMarkdown.label(title), look: entry.look)
                     }
                 }
-                await ShareSuggestion.refresh(active: active, updates: updates)
+                await ShareSuggestion.refresh(home: current.home, active: active, updates: updates)
             }
     }
 }

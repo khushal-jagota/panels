@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
+  import { COPIED_MARK_MS } from "../lib/copiedMark";
   import { desktopBridge } from "./bridge";
   import MarkdownBlock from "../components/MarkdownBlock.svelte";
   import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
@@ -180,7 +181,7 @@
       await navigator.clipboard.writeText(command);
       copied = true;
       clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => copied = false, 1600);
+      copyTimer = setTimeout(() => copied = false, COPIED_MARK_MS);
     } catch { copyProblem = "The command could not be copied. Select it and copy it."; }
   }
   async function openGuideAtStepFour(): Promise<void> {

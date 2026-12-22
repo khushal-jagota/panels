@@ -3,7 +3,7 @@
   import EmbeddedMediaPreview from "./EmbeddedMediaPreview.svelte";
   import { openMediaViewer } from "../lib/mediaViewer.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
-  import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
+  import FileWait from "./FileWait.svelte";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import type { FilePreviewTarget } from "../lib/filePreview";
   import {
@@ -89,10 +89,11 @@
     (resolved.kind === "image" || resolved.kind === "video" || resolved.kind === "audio") &&
       !error
   );
-  let showsDocument = $derived((shouldFetchText || resolved.kind === "pdf" || (resolved.kind === "html" && !artifactLink)) && !error);
-  // Keep the failure message or link inside the space the picture occupied.
-  let failedImage = $derived(chatMedia && mode === "embedded" && resolved.kind === "image" && Boolean(error));
-  let inline = $derived(!showsMedia && !showsDocument && !failedImage);
+  let showsDocument = $derived((shouldFetchText || resolved.kind === "pdf") && !error);
+  /** A picture, video or sound that did not load. The box keeps its size and says so. The
+   *  small player of a sound in a text says it in its own line (EmbeddedMediaPreview). */
+  let failedMedia = $derived(Boolean(error) && (resolved.kind === "image" || resolved.kind === "video" || resolved.kind === "audio"));
+  let inline = $derived(!showsMedia && !showsDocument && !failedMedia);
 
   let isCard = $derived(mode === "embedded" && showsDocument);
   /** An embedded picture or video: its box is drawn at once, and the media inside it once
@@ -124,6 +125,13 @@
   function onMediaError() {
     error = MEDIA_FETCH_FAILED;
   }
+  let shownPlayer = $state("");
+  const waitsForPlayer = $derived(visible && !error && shownPlayer !== resolved.href);
+  /** The full view's own picture or player can be drawn. A browser that reads no media before
+   *  the press says `suspend`, and its player can be used then. */
+  function playerShown() { shownPlayer = resolved.href; }
+  let attempt = $state(0);
+  function again() { error = ""; shownPlayer = ""; attempt += 1; }
 
   $effect(() => {
     const current = resolved;
@@ -155,6 +163,11 @@
   <a class="file-preview-link" {href} rel="noopener noreferrer">Open {resolved.label}</a>
 {/snippet}
 
+<!-- It fills the viewer (FileDocument), because the file has no size yet. -->
+{#snippet fullWait()}
+  <FileWait name={resolved.label} load={`${resolved.href}\n${attempt}`} waiting={waitsForPlayer} onAgain={again} />
+{/snippet}
+
 <!-- Media retains its name above the transport. -->
 {#snippet nameLink(href: string | undefined)}
   <a class="file-preview-link file-preview-name-link" {href} rel="noopener noreferrer">
@@ -164,9 +177,6 @@
 
 <div
   class={`file-preview file-preview--${mode}${inline ? " file-preview--inline" : ""}${resolved.target.kind !== "external-link" ? " file-preview--managed" : ""}`}
-  class:chat-image-frame={failedImage}
-  data-media-frame={failedImage ? frame.kind : undefined}
-  style={failedImage ? frame.style : undefined}
   data-file-preview
   data-file-preview-kind={resolved.kind}
   bind:this={host} use:visibility={resolved.href}
@@ -203,15 +213,15 @@
         {#if download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
       </div>
     </article>
-  {:else if resolved.kind === "html" && !error}
-    <!-- Drawn before the preview comes into view, so the box it will occupy is already
-         there at first paint. Nothing is fetched until `visible`. -->
-    <article class="file-preview-document">
-      <div class="file-preview-document-header">
-        {@render openLink(resolved.previewHref ?? resolved.href)}
-      </div>
-      <ManagedHtmlDocument href={resolved.href} label={resolved.label} active={visible} />
-    </article>
+  {:else if failedMedia}
+    <div class:file-preview-media={mode === "embedded"} class="failed-media"
+      data-media-frame={frame.kind} style={frame.style} data-file-media-failed>
+      <FileWait name={resolved.label} load={resolved.href} waiting={false} failed cover={false} onAgain={again}
+        reason="It was moved or deleted, this browser cannot open it, or the connection was lost.">
+        {#if download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>
+        {:else if linked}<a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{/if}
+      </FileWait>
+    </div>
   {:else if embeddedMedia && resolved.kind === "image"}
     <button type="button" class="file-preview-media" data-media-open="image"
       data-media-frame={frame.kind} style={frame.style}
@@ -219,7 +229,7 @@
       {#if backdrop}<img class="file-preview-backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
       {#if visible}
         <ChatMediaImage href={resolved.href} kind="image" alt={resolved.label}
-          preview={chatMedia} {inView} onerror={onMediaError} />
+          preview={chatMedia} {inView} hasBackdrop={Boolean(backdrop)} onerror={onMediaError} />
       {/if}
     </button>
   {:else if embeddedMedia && resolved.kind === "video"}
@@ -229,7 +239,7 @@
       {#if backdrop}<video class="file-preview-backdrop" src={`${backdrop}#t=0.1`} preload="metadata" muted playsinline tabindex="-1" aria-hidden="true"></video>{/if}
       {#if visible}
         <ChatMediaImage href={resolved.href} kind="video" alt={resolved.label}
-          preview={chatMedia} {inView} onerror={onMediaError}
+          preview={chatMedia} {inView} hasBackdrop={Boolean(backdrop)} onerror={onMediaError}
           onDuration={seconds => { measuredDuration = { href: resolved.href, seconds }; }} />
       {/if}
       <span class="file-preview-media-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z" /></svg></span>
@@ -238,32 +248,40 @@
   {:else if !visible && !inline}
     <span aria-hidden="true"></span>
   {:else if showsMedia && resolved.kind === "image"}
-    <img
+    {#key attempt}<img
       class="file-preview-image"
       src={resolved.href}
       alt={resolved.label}
       decoding="async"
+      onload={playerShown}
       onerror={onMediaError}
     />
+    {/key}{@render fullWait()}
   {:else if showsMedia && resolved.kind === "audio" && mode === "embedded"}
-    {#key resolved.href}<EmbeddedMediaPreview href={resolved.href} label={resolved.label} kind="audio" onerror={onMediaError} />{/key}
+    {#key resolved.href}<EmbeddedMediaPreview href={resolved.href} label={resolved.label} kind="audio" />{/key}
   {:else if showsMedia && resolved.kind === "video"}
-    <!-- svelte-ignore a11y_media_has_caption -->
+    {#key attempt}<!-- svelte-ignore a11y_media_has_caption -->
     <video
       class="file-preview-video"
       src={resolved.href}
       controls
-      preload="none"
+      preload="metadata"
+      onloadedmetadata={playerShown}
+      onsuspend={playerShown}
       onerror={onMediaError}
     ></video>
+    {/key}{@render fullWait()}
   {:else if showsMedia && resolved.kind === "audio"}
-    <audio
+    {#key attempt}<audio
       class="file-preview-audio"
       src={resolved.href}
       controls
-      preload="none"
+      preload="metadata"
+      onloadedmetadata={playerShown}
+      onsuspend={playerShown}
       onerror={onMediaError}
     ></audio>
+    {/key}{@render fullWait()}
   {:else if error && !linked}
     <FileUnavailable name={resolved.label} />
     {#if mode === "embedded" && download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
@@ -305,6 +323,7 @@
 </div>
 
 <style>
+  .failed-media.file-preview-media { cursor:default; }
   .file-preview-frame--pdf { min-height: min(32rem, 60vh); }
   :global(.file-preview--full) .conversation-text-preview {
     max-height: min(24rem, 50vh);

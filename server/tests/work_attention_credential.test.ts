@@ -29,18 +29,17 @@ async function attention(database: Database) {
   return rows[0]!;
 }
 
-test('a pending key request reads as awaiting your answer, not as working', async () => {
+test('a key request reads as awaiting your answer, not as working, only while it is pending', async () => {
   const database = fixture();
   seed(database, 'pending');
   const row = await attention(database);
   expect(row.awaiting_answer).toBe(true);
   expect(row.conversation_signal).toEqual({ working: false, message_for_owner: false });
-});
-
-test('an answered key request no longer waits on you', async () => {
+  const answered: Record<string, unknown> = {};
   for (const state of ['saved', 'rejected', 'replaced', 'reused']) {
-    const database = fixture();
-    seed(database, state);
-    expect((await attention(database)).awaiting_answer).toBe(false);
+    const other = fixture();
+    seed(other, state);
+    answered[state] = (await attention(other)).awaiting_answer;
   }
+  expect(answered).toEqual({ saved: false, rejected: false, replaced: false, reused: false });
 });

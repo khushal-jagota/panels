@@ -26,12 +26,16 @@ export function mediaFrame(size: MediaSize | null): { kind: "sized" | "fixed"; s
 }
 
 /** Hide a picture or video until it can be drawn, then let the CSS fade it in.
- *  An element that already loaded, or failed, shows at once. */
-export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement) {
+ *  An element that already loaded, or failed, shows at once. `shown` hears it once, unless it failed. */
+export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement, shown?: () => void) {
   const ready = element instanceof HTMLImageElement
     ? () => element.complete
     : () => element.readyState >= HTMLMediaElement.HAVE_METADATA || element.error !== null;
-  const show = () => { element.dataset.mediaLoaded = ""; };
+  const show = (event?: Event) => {
+    if (element.dataset.mediaLoaded !== undefined) return;
+    element.dataset.mediaLoaded = "";
+    if (event?.type !== "error") shown?.();
+  };
   element.dataset.mediaReveal = "";
   if (ready()) show();
   const events = element instanceof HTMLImageElement ? ["load", "error"] : ["loadedmetadata", "loadeddata", "error"];

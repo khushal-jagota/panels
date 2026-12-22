@@ -35,7 +35,7 @@
 </script>
 
 {#if href !== undefined}
-  <a class={buttonClass} {href} {...rest}>{@render children?.()}</a>
+  <a class={buttonClass} {href} {onclick} {...rest}>{@render children?.()}</a>
 {:else}
   <button type="button" class={buttonClass} {disabled} {onclick} {...rest}>
     {@render children?.()}

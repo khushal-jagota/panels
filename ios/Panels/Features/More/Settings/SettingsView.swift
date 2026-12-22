@@ -65,7 +65,7 @@ struct SettingsView: View {
         .onChange(of: section) { _, _ in Haptics.play(.selection) }
         .onChange(of: store.baseURL) { _, _ in notificationEditor.resetError(); dangerousModeEditor.resetError() }
         .sheet(isPresented: $showingServer) {
-            ServerAddressSheet(initialAddress: store.baseURL.absoluteString) { store.configure(baseURL: $0) }
+            ServerAddressSheet(initialAddress: store.baseURL.absoluteString, save: store.changeTypedHome)
         }
     }
     private var hasData: Bool {
@@ -80,16 +80,16 @@ struct SettingsView: View {
                 }.listRowBackground(PanelsTheme.raised)
                 Section {
                     NavigationLink {
-                        SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, skill: workers.chiefOfStaff.skill)
+                        SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, skill: workers.chiefOfStaff.skill).modifier(ServerConnectionBannerInset())
                     } label: { Text(InlineMarkdown.label(workers.chiefOfStaff.label)) }.systemCopyText(InlineMarkdown.label(workers.chiefOfStaff.label))
                     ForEach(skills.filter { ["panels-manager", "panels-worker"].contains($0.name) }, id: \.name) { skill in
-                        NavigationLink(skill.name == "panels-manager" ? "Manager" : "Worker skill") { SettingsSkillDetail(skill: skill) }.systemCopyText(skill.name)
+                        NavigationLink(skill.name == "panels-manager" ? "Manager" : "Worker skill") { SettingsSkillDetail(skill: skill).modifier(ServerConnectionBannerInset()) }.systemCopyText(skill.name)
                     }
                 } header: { MoreSelectableText("Staff", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
                 Section {
                     ForEach(workers.workers.sorted { $0.label < $1.label }) { worker in
                         NavigationLink {
-                            SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, skill: skills.first { $0.name == worker.specialistSkillName })
+                            SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, skill: skills.first { $0.name == worker.specialistSkillName }).modifier(ServerConnectionBannerInset())
                         } label: {
                             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                 Text(InlineMarkdown.label(worker.label))
@@ -149,7 +149,7 @@ struct SettingsView: View {
                                         MoreSelectableText("Kickoff Note", style: .footnote, color: Color(uiColor: .secondaryLabel))
                                     }.listRowBackground(PanelsTheme.raised)
                                 }
-                            }.panelsNavigationTitle(InlineMarkdown.label(schedule.title)).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.play(.tap) }
+                            }.panelsNavigationTitle(InlineMarkdown.label(schedule.title)).navigationBarTitleDisplayMode(.inline).panelsScreen().modifier(ServerConnectionBannerInset()).onAppear { Haptics.play(.tap) }
                         } label: {
                             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                 Text(InlineMarkdown.label(schedule.title)).font(PanelsTheme.TypeScale.itemTitle)
@@ -258,7 +258,7 @@ private struct SettingsAgentDetail: View {
                 MoreSelectableValue("Reasoning", value: configuration.employeeLaunchReasoningEffort?.capitalized ?? "Backend default")
             } header: { MoreSelectableText("Launch Defaults", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             if let skill {
-                Section { NavigationLink("Role skill") { SettingsSkillDetail(skill: skill) } }
+                Section { NavigationLink("Role skill") { SettingsSkillDetail(skill: skill).modifier(ServerConnectionBannerInset()) } }
                     .listRowBackground(PanelsTheme.raised)
             }
             Section { MoreSelectableText("Manage configuration on the web.", style: .footnote, color: PanelsTheme.faint) }
@@ -280,13 +280,24 @@ private struct SettingsSkillDetail: View {
     }
 }
 
+extension AppStore {
+    /// For the address form: why the home did not change, or nil when it did.
+    func changeTypedHome(_ home: URL) async -> String? {
+        let current = baseURL
+        guard case .kept(let problem) = await changeHome(to: home) else { return nil }
+        return problem.text(for: home) + " This iPhone still uses \(HomeCheck.name(current))."
+    }
+}
+
 struct ServerAddressSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var address: String
     @State private var error: String?
-    let save: (URL) -> Void
+    @State private var saving: Task<Void, Never>?
+    /// Why the address was not saved, or nil when it was.
+    let save: (URL) async -> String?
 
-    init(initialAddress: String, save: @escaping (URL) -> Void) {
+    init(initialAddress: String, save: @escaping (URL) async -> String?) {
         _address = State(initialValue: initialAddress)
         self.save = save
     }
@@ -301,20 +312,27 @@ struct ServerAddressSheet: View {
                 } header: {
                     MoreSelectableText("HTTPS Address", style: .footnote, color: Color(uiColor: .secondaryLabel))
                 }.listRowBackground(PanelsTheme.raised)
-            }.panelsNavigationTitle("Server").navigationBarTitleDisplayMode(.inline).panelsScreen()
+            }.panelsNavigationTitle("Server").navigationBarTitleDisplayMode(.inline).panelsScreen().modifier(ServerConnectionBannerInset())
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { saving?.cancel(); dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
+                        if saving != nil { ProgressView() } else { Button("Save") {
                             guard let url = SettingsServerAddress.validated(address) else {
                                 error = "Enter an HTTPS server address without a path."; Haptics.play(.error); return
                             }
-                            save(url)
-                            Haptics.play(.success)
-                            dismiss()
-                        }
+                            error = nil
+                            saving = Task {
+                                error = await save(url)
+                                saving = nil
+                                guard !Task.isCancelled else { return }
+                                Haptics.play(error == nil ? .success : .error)
+                                if error == nil { dismiss() }
+                            }
+                        } }
                     }
                 }
         }.presentationDragIndicator(.visible)
+            // A sheet that was swiped away changes nothing later.
+            .onDisappear { saving?.cancel() }
     }
 }
