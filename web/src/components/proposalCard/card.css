@@ -109,7 +109,8 @@
 .sp-part > .sp-note { margin: -7px 0 11px; }
 
 .sp-part:has([data-frame-stopped]) .sp-full { display: none; }
-.sp-stopped:not(:last-child) { margin-bottom: 20px; }
+.sp-html:not(:last-child) { margin-bottom: 20px; }
+.sp-html:popover-open .sp-stopped { padding: 4px 16px; }
 .sp-html { position: relative; }
 .sp-html[data-part]:not(:popover-open) { max-width: 580px; }
 .sp-frame { display: block; width: 100%; height: 120px; border: 0; border-radius: 8px; background: transparent; }

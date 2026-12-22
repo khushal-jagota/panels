@@ -36,12 +36,30 @@
   let height = $state<number | null>(null);
   let whole = $state(false);
   let full = $state(false);
+  let place = $state<HTMLDivElement>();
   let box = $state<HTMLDivElement>();
   let frame = $state<HTMLIFrameElement>();
   let closeButton = $state<HTMLButtonElement>();
   let link = $state<HTMLAnchorElement>();
   let opener: HTMLElement | null = null;
   const cut = $derived(part && !whole && height !== null && height > PART_HEIGHT * 1.25);
+
+  /** While the pointer is in the column of the card, the place of the HTML does not get shorter, so
+   *  the buttons under it stay where they are. */
+  let kept = $state(0);
+  const column = () => place?.closest("[data-page-scroll]") ?? place;
+  const pointed = () => column()?.matches(":hover") ?? false;
+  /** Call this before each change that can make the place shorter. */
+  function keepPlace(): void {
+    if (place && !full) kept = pointed() ? place.offsetHeight : 0;
+  }
+  $effect(() => {
+    const around = column();
+    // A touch leaves before its click, so the place waits.
+    const free = (event: Event) => { if (!full && (event as PointerEvent).pointerType !== "touch") kept = 0; };
+    around?.addEventListener("pointerleave", free);
+    return () => around?.removeEventListener("pointerleave", free);
+  });
 
   let gone = false;
   let answered = false;
@@ -50,9 +68,9 @@
   let presses: MessagePort | null = null;
   let endRun = () => {};
   function stop(): void {
+    keepPlace();
     endRun();
     endRun = () => {};
-    closeFull();
     page = null;
     height = null;
     answered = false;
@@ -60,6 +78,7 @@
     presses = null;
   }
   async function run(): Promise<void> {
+    keepPlace();
     stopped = "";
     failure = null;
     try {
@@ -98,15 +117,20 @@
       if (presses || !event.ports[0]) return;
       presses = event.ports[0];
       presses.onmessage = ({ data }: MessageEvent<FramePress>) => {
+        if (data.close) return closeFull();
         if (navigator.userActivation?.isActive === false) return;
-        pressedAt = performance.now();
+        // A press counts only if it is newer than the last focus in the page.
+        const at = performance.now() - data.age;
+        if (at > backAt) pressedAt = at;
         if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files);
       };
     } else if (message.kind === "ready") {
       answered = true;
       void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });
-    } else if (message.kind === "height") height = message.height;
-    else closeFull();
+    } else {
+      keepPlace();
+      height = message.height;
+    }
   }
   function follow(href: string, files: ReadonlySet<string>): void {
     const target = frameLink(href, { origins: [location.origin, panelsOrigin()], files });
@@ -114,7 +138,6 @@
     link.href = target.href;
     if (target.kind === "outside") link.target = "_blank";
     else link.removeAttribute("target");
-    closeFull();
     link.click();
   }
 
@@ -122,9 +145,16 @@
    *  cases the focus goes back, and HTML that takes it again and again leaves the card. */
   let pressedAt = -Infinity;
   let tabbedAt = -Infinity;
+  /** When the focus last came to something of the page. */
+  let backAt = -Infinity;
   let left: { from: HTMLElement; at: number } | null = null;
   let taken = 0;
   const within = (ms: number, at: number) => performance.now() - at < ms;
+  function onFocusin(event: FocusEvent): void {
+    if (event.target === frame) return;
+    backAt = performance.now();
+    pressedAt = tabbedAt = -Infinity;
+  }
   function onBlur(): void {
     if (document.activeElement !== frame || within(1000, tabbedAt)) return;
     const from = left && within(50, left.at) ? left.from : null;
@@ -141,6 +171,7 @@
   export async function openFull(): Promise<void> {
     if (!box || page === null) return;
     opener = document.activeElement as HTMLElement | null;
+    if (place) kept = place.offsetHeight;
     // The top layer, so that no card around it can cut it. The frame does not move in the page.
     box.setAttribute("popover", "manual");
     box.showPopover();
@@ -156,6 +187,7 @@
     box?.hidePopover();
     box?.removeAttribute("popover");
     opener?.focus();
+    if (!pointed()) kept = 0;
   }
   onDestroy(() => stopEscape());
   /** The buttons of the card must not act while the HTML covers it. */
@@ -167,18 +199,10 @@
   }
 </script>
 
-<svelte:window onmessage={hear} onblur={onBlur} onfocusout={(event) => { left = { from: event.target as HTMLElement, at: performance.now() }; }}
+<svelte:window onmessage={hear} onblur={onBlur} onfocusin={onFocusin} onfocusout={(event) => { left = { from: event.target as HTMLElement, at: performance.now() }; }}
   onkeydowncapture={(event) => { if (event.key === "Tab") tabbedAt = performance.now(); }} />
 
-{#if stopped || failure}
-  <div class="sp-stopped" data-frame-stopped>
-  {#if stopped}
-    <p class="sp-note"><span>{part ? "This HTML" : "The design"} {stopped}.</span>
-      <Button variant="ghost" onclick={() => void run()}>Run it</Button></p>
-  {:else}<ErrorLine error={failure} />{/if}
-  </div>
-  {@render instead?.()}
-{:else}
+<div bind:this={place} style:min-height={kept ? `${kept}px` : undefined}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions -->
   <div class="sp-html" bind:this={box} data-part={part || undefined} data-more={cut && !full ? "" : undefined} onkeydown={onKeydown}
     role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? title : undefined}>
@@ -189,7 +213,14 @@
         </button>
       </div>
     {/if}
-    {#if page !== null}
+    {#if stopped || failure}
+      <div class="sp-stopped" data-frame-stopped>
+      {#if stopped}
+        <p class="sp-note"><span>{part ? "This HTML" : "The design"} {stopped}.</span>
+          <Button variant="ghost" onclick={() => void run()}>Run it</Button></p>
+      {:else}<ErrorLine error={failure} />{/if}
+      </div>
+    {:else if page !== null}
       <iframe bind:this={frame} class="sp-frame" {title} sandbox={FRAME_SEAL} srcdoc={page} style:color-scheme={appearance.theme}
         style:height={height === null ? undefined : `${cut ? PART_HEIGHT : Math.min(height, FRAME_HEIGHT_LIMIT)}px`}></iframe>
     {:else}<div class="sp-frame"></div>{/if}
@@ -197,4 +228,5 @@
     <!-- svelte-ignore a11y_consider_explicit_label, a11y_missing_attribute -->
     <a bind:this={link} hidden rel="noopener noreferrer"></a>
   </div>
-{/if}
+  {#if stopped || failure}{@render instead?.()}{/if}
+</div>

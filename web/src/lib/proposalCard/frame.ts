@@ -32,13 +32,12 @@ export function frameDocument(html: string, themeCss: string, holds: "part" | "d
 export type FrameMessage =
   | { kind: "start" }
   | { kind: "ready" }
-  | { kind: "close" }
   | { kind: "height"; height: number };
 /** What a frame said, or null for anything else. The writer of the HTML can send any message. */
 export function readFrameMessage(data: unknown): FrameMessage | null {
   if (typeof data !== "object" || data === null) return null;
   const { panels, height } = data as Record<string, unknown>;
-  if (panels === "start" || panels === "ready" || panels === "close") return { kind: panels };
+  if (panels === "start" || panels === "ready") return { kind: panels };
   if (panels === "height" && typeof height === "number" && height > 0)
     return { kind: "height", height: Math.min(Math.ceil(height), FRAME_HEIGHT_LIMIT) };
   return null;
@@ -46,6 +45,10 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
 
 /** What the page hears when a person presses in a frame. Only our own script in the frame says it. */
 export type FramePress = {
+  /** The person pressed Escape. Then nothing else is here. */
+  close?: true;
+  /** How long ago the press was, in milliseconds. */
+  age: number;
   /** The link under the press. */
   href?: string;
   /** In a design: the press was in HTML of an agent, inside a part. */
@@ -58,7 +61,9 @@ export function frameLink(href: string, own: { origins: readonly string[]; files
   { kind: "outside" | "file"; href: string } | null {
   let url: URL;
   try { url = new URL(href, own.origins[0]); } catch { return null; }
-  if (own.origins.includes(url.origin))
+  // The same name on another port or scheme is still the home.
+  const host = ({ hostname }: URL) => hostname.replace(/\.$/, "");
+  if (own.origins.some((origin) => host(new URL(origin)) === host(url)))
     return url.pathname.startsWith("/files/") && own.files.has(href) ? { kind: "file", href: url.pathname + url.search + url.hash } : null;
   return ["http:", "https:"].includes(url.protocol) ? { kind: "outside", href: url.href } : null;
 }

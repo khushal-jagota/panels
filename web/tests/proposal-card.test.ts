@@ -28,6 +28,7 @@ describe("a card", () => {
     // HTML opens only other sites, and a design also the files that its card names.
     const file = "/files/tickets/t_1/artifacts/a.html";
     const refused = ["/files/tickets/t_2/artifacts/a.html", "https://panels.test/#/review", "//panels.test/", "javascript:alert(1)",
+      "http://panels.test/#/review", "https://panels.test:8443/", "https://panels.test./#/review", "https://PANELS.test.:1/api/x",
       "data:text/html,x", "panels://x", "/files/../#/review", "/api/tickets/t_1"];
     const site = "https://example.com/a";
     // The card names all of these. Only the file can open.

@@ -17,6 +17,15 @@
   const sayPressed = presses.port1.postMessage.bind(presses.port1);
   parent.postMessage({ panels: "start" }, "*", [presses.port2]);
   const started = new WeakSet();
+  // This script keeps its own copies, because the HTML after it can replace the originals.
+  const { apply } = Reflect;
+  const getter = (type, name) => {
+    const { get } = Object.getOwnPropertyDescriptor(type.prototype, name);
+    return (one) => apply(get, one, []);
+  };
+  const timeOf = getter(Event, "timeStamp");
+  const keyOf = getter(KeyboardEvent, "key");
+  const now = performance.now.bind(performance);
   // True only after a press in this document or in a frame in it, and not after one on the page.
   const activation = navigator.userActivation;
   const isPressed = activation
@@ -37,7 +46,7 @@
   };
   for (const type of ["pointerdown", "keydown", "input"]) addEventListener(type, () => { changes = 0; }, true);
   for (const type of ["pointerdown", "pointerup"])
-    addEventListener(type, (event) => { if (event.isTrusted) sayPressed({}); }, true);
+    addEventListener(type, (event) => { if (event.isTrusted) sayPressed({ age: now() - timeOf(event) }); }, true);
   addEventListener("DOMContentLoaded", () => {
     send({ panels: "ready" });
     measure();
@@ -60,10 +69,12 @@
     if (!frame) return;
     if (data.panels === "height") frame.style.height = `${Math.min(data.height, 20000)}px`;
     if (data.panels === "ready" && font) source.postMessage(font, "*");
-    if (data.panels === "close") send(data);
     if (data.panels === "start" && ports[0] && !started.has(source)) {
       started.add(source);
-      ports[0].onmessage = (press) => { if (isPressed()) sayPressed({ href: press.data.href, inPart: true }); };
+      ports[0].onmessage = ({ data: press }) => {
+        if (press.close) sayPressed({ close: true });
+        else if (isPressed()) sayPressed({ age: press.age, href: press.href, inPart: true });
+      };
     }
   });
 
@@ -74,11 +85,11 @@
     event.preventDefault();
     const href = link.getAttribute("href");
     if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed({ href });
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href });
   });
   addEventListener("submit", (event) => event.preventDefault());
   addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) send({ panels: "close" });
+    if (event.isTrusted && keyOf(event) === "Escape" && !event.defaultPrevented) sayPressed({ close: true });
   });
 
   // Fill each slider up to its knob, and put the marks of its datalist where its scale has them.
