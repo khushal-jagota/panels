@@ -457,6 +457,16 @@ export class InMemoryConversationSystem implements ConversationSystem {
     await this.kill(conversation_id);
     await finish(null);
   }
+  async force_stop(conversation_id: string): Promise<boolean> {
+    const state = this._conversations.get(conversation_id);
+    if (state) state.turn_is_running = false;
+    return true;
+  }
+  close_after_stop(conversation_id: string): void {
+    const state = this._conversations.get(conversation_id);
+    for (const held of state?.held_prompts.splice(0) ?? [])
+      this._observe_message(state!, 'prompt_discarded', held);
+  }
   async is_running(conversation_id: string): Promise<boolean> {
     return this._conversations.get(conversation_id)?.turn_is_running === true;
   }

@@ -356,6 +356,8 @@ export interface ConversationRecordStore {
   /** Requests of any turn that wait for an answer or for its delivery. */
   open_requests(conversation_id: string): readonly LifecycleFact[];
   has_request(conversation_id: string, identity: string): boolean;
+  /** Planned, and nothing is known to have started. */
+  is_at_intent(conversation_id: string, kind: LifecycleFact['kind'], identity: string): boolean;
   append_events(
     conversation_id: string,
     payloads: readonly ConversationEventPayload[],

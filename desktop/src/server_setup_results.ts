@@ -25,6 +25,7 @@ export const SERVER_SETUP_SENTENCES = {
 
   // While the setup runs. The next try continues from there.
   'other-account': 'Your server is in a different Tailscale account than this Mac.',
+  'git-not-installed': 'Git could not be installed on your server. Try again in a few minutes.',
   'tailscale-not-installed': 'Tailscale could not be installed on your server. Try again in a few minutes.',
   'not-confirmed-in-time': 'The Tailscale page was not confirmed in time. Try again.',
   'home-not-running': 'Regular Staff is on your server, but it does not run.',

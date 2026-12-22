@@ -838,7 +838,10 @@ export async function confirm_remote_child_termination(
   reference: ChildReference,
 ): Promise<void> {
   const state = host.conversation_state(reference.conversation_id);
-  if (state !== null) await own_settlement(state, confirm_termination(host, state, reference));
+  if (state === null) return;
+  const ended = await own_settlement(state, confirm_termination(host, state, reference));
+  // Messages to a restored Manager wait for the end of its old process.
+  if (ended && state.held_prompts.length && !host.shutting_down) host.schedule_drain(state);
 }
 async function interrupt_rewritten(
   host: SqliteProcessConversationSystem,
@@ -851,18 +854,7 @@ async function interrupt_rewritten(
   const session_missing = error instanceof SavedSessionMissing;
   const interrupted = await state.lock.run(async () => {
     if (host.shutting_down || state.running_turn !== running || running.ended) return false;
-    // A home restart can adopt a turn before any acceptance is saved. It is still at intent.
-    const start_never_recorded = host.options.store
-      .lifecycle_facts(state.record.conversation_id)
-      .some(
-        (fact) =>
-          fact.kind === K.turn &&
-          fact.turn_number === running.token.turn_number &&
-          fact.status === S.intent,
-      );
-    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure, null, {
-      start_never_recorded,
-    });
+    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure);
     if (failure) {
       if (state.held_prompts.length && !session_missing) state.stop_hold = 'load_failed';
       if (state.child) host.discard_child(state, state.child);
@@ -891,7 +883,7 @@ async function deliver_rewritten(
   prompt: UndeliveredTurnPrompt,
 ): Promise<void> {
   try {
-    await write_replayed_prompt(host, state, running.token, prompt, () => {
+    await write_replayed_prompt(host, state, running, prompt, () => {
       if (host.shutting_down || state.running_turn !== running || running.ended)
         throw new DeliveryCancelled();
     });

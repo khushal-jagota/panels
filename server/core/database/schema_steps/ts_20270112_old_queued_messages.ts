@@ -11,7 +11,7 @@ const OLD = `FROM conversation_held_prompts h WHERE h.dispatching=0
  * waited more than one day is recorded as not sent instead. Its text stays in the conversation, and
  * its sender gets no notice. A message that perhaps arrived is not changed. */
 export const old_queued_messages_step: SchemaStepBody = {
-  revision: 'ts_20270110_old_queued_messages',
+  revision: 'ts_20270112_old_queued_messages',
   apply(tx) {
     // One list for every statement, so that the clock cannot change it on the way.
     tx.run(`CREATE TEMP TABLE old_queued AS SELECT h.held_prompt_id,h.conversation_id,

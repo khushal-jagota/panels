@@ -432,6 +432,17 @@ export interface ConversationSystem {
     finish: (check_cleanup: ((sql: TransactionSql) => void) | null) => Promise<void>,
     origin?: CancellationOrigin,
   ): Promise<void>;
+  /**
+   * End the agent's process at once, without a wait for its turn to end. True means that the
+   * process is gone. The answer can take as long as the machine is away, so the caller decides
+   * how long it waits. Messages that wait stay, and the caller keeps new work out.
+   */
+  force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean>;
+  /**
+   * The delete or the archive is saved. Discard the messages that wait, before any other work of
+   * this conversation. After a delete it also takes nothing more.
+   */
+  close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
   /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */

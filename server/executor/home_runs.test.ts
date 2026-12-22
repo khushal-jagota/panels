@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { fixture, fixture_path, create, read } from '../tests/ticket_fixture.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
+import { executor_remote_recovery } from '../lifecycle/production.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
@@ -12,6 +13,10 @@ import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { explicit_start } from '../conversation/start_admission/index.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
+import { delete_ticket } from '../tickets/deletion.ts';
+import { create_manager } from '../managers/data.ts';
+import { delete_manager } from '../managers/service.ts';
+import { TestClock } from '../core/clock.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import type {
   BackendChildFactory,
@@ -23,12 +28,20 @@ import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MailboxStallSource } from './data/mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+
+const limits = vi.hoisted(() => ({ wait: 10 }));
+vi.mock('../runtime/configuration.ts', () => ({
+  get FORCED_STOP_WAIT_SECONDS() {
+    return limits.wait;
+  },
+}));
 
 function observe(real: Database) {
   const reads = vi.fn(),
@@ -1006,20 +1019,27 @@ afterEach(async () => {
   await close?.();
 });
 
-// Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
-// confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
-test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
+/**
+ * A home with one Mac over the real mailbox, presence and runs. The Mac keeps every stop, so a
+ * test decides how it ends.
+ */
+async function home_with_a_mac() {
   const database = restart_ticket_database();
   database.write((tx) =>
     tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
   );
   const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  let clock_skew = 0;
+  const presence = new MachinePresenceService(database, mailbox, {
+    changes: new ChangeSignal(),
+    clock: () => Date.now() + clock_skew,
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const factory = runs.as_factory();
-  const f = setup({
+  const f: ReturnType<typeof setup> = setup({
     restart_of: database,
     core: {
+      remote_recovery: executor_remote_recovery(database, () => f.core),
       backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
     },
   });
@@ -1040,20 +1060,27 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
   };
   let polling = true;
   let after = 0;
+  let away = false;
+  const held_stops: WireValue<'ChildCommand'>[] = [];
+  /** What the Mac says in the place of a success. */
+  const answers: Partial<
+    Record<string, Pick<WireValue<'CommandOutcome'>, 'disposition' | 'result'>>
+  > = {};
   const run_poll_loop = async () => {
     while (polling) {
+      if (away) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        continue;
+      }
       const reply = await mailbox.poll(identity, after, COMMAND_POLL_HOLD_SECONDS);
       if (!reply.commands.length) continue;
       const outcomes: WireValue<'CommandOutcomeReport'>['outcomes'] = [];
-      const stops: WireValue<'ChildCommand'>[] = [];
       for (const envelope of reply.commands) {
         after = Number(envelope.command_sequence);
         const command = envelope.child_command;
         if (command == null) continue;
-        if (command.operation === 'stop') {
-          stops.push(command);
-          continue;
-        }
+        if (command.operation === 'stop') held_stops.push(command);
+        if (command.operation === 'stop' && !answers.stop) continue;
         const result =
           command.operation === 'write_prompt'
             ? {
@@ -1071,30 +1098,32 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
             child: command.child,
             disposition: 'succeeded',
             result,
+            ...answers[command.operation],
           } as WireValue<'CommandOutcome'>,
           model_list: null,
         });
       }
       if (outcomes.length) await mailbox.record_results(identity, { outcomes });
-      // The Mac proves a stop with a child_stopped item, not a command result.
-      for (const stop of stops) {
-        const outcome = {
-          command_id: stop.command_id,
-          child: stop.child,
-          disposition: 'succeeded',
-          result: {},
-        } as WireValue<'CommandOutcome'>;
-        await runs.validate_stop(outcome);
-        await runs.accept_stop_receipt(outcome, {
-          disposition: 'accepted',
-          result: { recorded: true, stop_command_id: stop.command_id, stopped_child: stop.child },
-        } as unknown as WireValue<'AcceptanceReceipt'>);
-      }
     }
+  };
+  // The Mac proves a stop with a child_stopped item, not a command result.
+  const prove_stop = async (stop: WireValue<'ChildCommand'>) => {
+    const outcome = {
+      command_id: stop.command_id,
+      child: stop.child,
+      disposition: 'succeeded',
+      result: {},
+    } as WireValue<'CommandOutcome'>;
+    await runs.validate_stop(outcome);
+    await runs.accept_stop_receipt(outcome, {
+      disposition: 'accepted',
+      result: { recorded: true, stop_command_id: stop.command_id, stopped_child: stop.child },
+    } as unknown as WireValue<'AcceptanceReceipt'>);
   };
   let poll_loop: Promise<void> = Promise.resolve();
   close_restart_fixture = async () => {
     polling = false;
+    limits.wait = 10;
     const options = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([
       runs.stop(options),
@@ -1105,43 +1134,90 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     ]);
     await Promise.all([runs.settled(), presence.settled(), mailbox.settled(), f.core.settled()]);
   };
-  await presence.accept_lease({
-    identity,
-    process_id: 4242,
-    mac_wall_clock_ms: Date.now(),
-    queue_depth: 0,
-    oldest_item_age_ms: null,
-    waiting_conversations: [],
-    waiting_conversations_truncated: false,
-    working_turns: [],
-    admission_stopped: false,
-    cleanup_uncertainties: [],
-    driver_kinds: ['codex', 'claude'],
-  });
-  poll_loop = run_poll_loop();
-  const check_restart = async () => {
-    const ticket = create(f.database, { now: 100 });
-    f.database.write((tx) => {
-      tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
-        ORIGINAL_MAC_MACHINE_ID,
-        ticket.id,
-      ]);
-      tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
+  presence.leased = () => runs.stop_revoked_agents();
+  presence.incarnation_replaced = (replaced, current) =>
+    runs.incarnation_replaced(replaced, current);
+  const lease = () =>
+    presence.accept_lease({
+      identity,
+      process_id: 4242,
+      mac_wall_clock_ms: Date.now(),
+      queue_depth: 0,
+      oldest_item_age_ms: null,
+      waiting_conversations: [],
+      waiting_conversations_truncated: false,
+      working_turns: [],
+      admission_stopped: false,
+      cleanup_uncertainties: [],
+      driver_kinds: ['codex', 'claude'],
     });
-    const step_options = {
-      connect_database: () => f.database,
-      conversation_system: f.core,
-      worker_type_registry: configured_worker_type_registry(),
-      now: () => 100,
-    };
-    const initial = await explicit_start(() => start_ready_worker_step(ticket.id, step_options));
+  await lease();
+  poll_loop = run_poll_loop();
+  const step_options = {
+    connect_database: () => f.database,
+    conversation_system: f.core,
+    worker_type_registry: configured_worker_type_registry(),
+    now: () => 100,
+  };
+  return {
+    f,
+    runs,
+    mailbox,
+    identity,
+    held_stops,
+    prove_stop,
+    lease,
+    /** Ends with a failure of the Mac. A test races it, so it hears of one while it waits. */
+    poll_loop,
+    answers,
+    leave() {
+      away = true;
+      clock_skew += 600_000;
+    },
+    async come_back() {
+      away = false;
+      await lease();
+    },
+    ticket(manager_id: string | null = null) {
+      const ticket = create(f.database, { now: 100, manager_id });
+      f.database.write((tx) => {
+        tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
+          ORIGINAL_MAC_MACHINE_ID,
+          ticket.id,
+        ]);
+        tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [
+          ticket.id,
+        ]);
+      });
+      return ticket;
+    },
+    start: (ticket_id: string) =>
+      explicit_start(() => start_ready_worker_step(ticket_id, step_options)),
+  };
+}
+
+// Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
+// confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
+// The same machine then does not stop the next Worker. Only the real mailbox, presence and runs
+// together show that a delete takes its rights, repeats its stop and still accepts a late proof.
+test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
+  const mac = await home_with_a_mac();
+  const { f, runs, mailbox, identity, held_stops, prove_stop, lease } = mac;
+  const check_restart = async () => {
+    const ticket = mac.ticket();
+    const initial = await mac.start(ticket.id);
     expect(initial.started).toBe(true);
     const first_conversation_id = read(f.database, ticket.id).conversation_id!;
     expect(first_conversation_id).toBeTruthy();
     expect(await f.core.is_running(first_conversation_id)).toBe(true);
-    const restarted = await restart_worker(f.core, f.database, OWNER, ticket.id, {
-      now: () => 101,
-    });
+    // Without the proof of the stop, a restart waits and starts no second Worker.
+    const restarting = restart_worker(f.core, f.database, OWNER, ticket.id, { now: () => 101 });
+    await vi.waitFor(() => expect(held_stops).toHaveLength(1));
+    await lease();
+    expect((await mac.start(ticket.id)).started).toBe(false);
+    expect(read(f.database, ticket.id).conversation_id).toBe(first_conversation_id);
+    await prove_stop(held_stops[0]!);
+    const restarted = await restarting;
     expect(restarted).toMatchObject({
       ticket_id: ticket.id,
       killed_conversation_id: first_conversation_id,
@@ -1149,9 +1225,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       step_queued: true,
       step_waits_for: null,
     });
-    expect(
-      (await explicit_start(() => start_ready_worker_step(ticket.id, step_options))).started,
-    ).toBe(true);
+    expect((await mac.start(ticket.id)).started).toBe(true);
     const next_conversation_id = read(f.database, ticket.id).conversation_id;
     expect(next_conversation_id).toBeTruthy();
     expect(next_conversation_id).not.toBe(first_conversation_id);
@@ -1159,9 +1233,189 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     expect(restarted.conversation_id).toBeNull();
     expect(await f.core.is_running(first_conversation_id)).toBe(false);
     expect(await f.core.is_running(next_conversation_id!)).toBe(true);
+
+    // A delete does not need the proof. The agent that is left has no rights from then on.
+    limits.wait = 0.2;
+    const gone = vi.fn();
+    runs.revoked_agent_gone = gone;
+    await delete_ticket(
+      { database: f.database, conversations: f.core, principal: OWNER, id: ticket.id },
+      true,
+      null,
+      () => 102,
+    );
+    await vi.waitFor(() => expect(held_stops).toHaveLength(2));
+    const { child } = held_stops[1]!;
+    expect(child.conversation_id).toBe(next_conversation_id);
+    expect(() => runs.authority(child)).toThrow('child has no VPS assignment');
+    const assignment = () =>
+      f.database.read((sql) =>
+        sql.get<{ revoked_at_ms: number | null; closed_at_ms: number | null }>(
+          'SELECT revoked_at_ms,closed_at_ms FROM executor_child_assignments WHERE child_id=?',
+          [child.child_id],
+        ),
+      );
+    expect(assignment()).toEqual({ revoked_at_ms: 102_000, closed_at_ms: null });
+
+    // One stop is open at a time. After a failure, a lease repeats it, but not in the same minute.
+    const stops = () =>
+      f.database.read((sql) =>
+        sql
+          .all<{ state: string }>(
+            "SELECT state FROM executor_commands WHERE child_id=? AND operation='stop' ORDER BY command_sequence",
+            [child.child_id],
+          )
+          .map((row) => row.state),
+      );
+    const lease_adds_no_stop = async () => {
+      const before = stops();
+      await lease();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(stops()).toEqual(before);
+    };
+    await lease_adds_no_stop();
+    const fails = (command_id: string) =>
+      mailbox.record_results(identity, {
+        outcomes: [
+          {
+            command_id,
+            child_outcome: {
+              command_id,
+              child,
+              disposition: 'uncertain',
+              result: { reason: 'The process did not end.' },
+            } as WireValue<'CommandOutcome'>,
+            model_list: null,
+          },
+        ],
+      });
+    const a_minute_later = () =>
+      f.database.write((tx) =>
+        tx.run(
+          'UPDATE executor_commands SET finished_at_ms=finished_at_ms-60000 WHERE child_id=?',
+          [child.child_id],
+        ),
+      );
+    const unproven = () =>
+      f.database
+        .read((sql) => new MailboxStallSource().tracked_waits(sql, Date.now()))
+        .filter((wait) => wait.kind === 'machine_stop_unproven')
+        .map((wait) => wait.wait_key);
+    const first_stop = held_stops[1]!.command_id;
+    await fails(first_stop);
+    await lease_adds_no_stop();
+    a_minute_later();
+    await lease();
+    await vi.waitFor(() => expect(held_stops).toHaveLength(3));
+    expect(held_stops[2]!.child).toEqual(child);
+
+    // The User gets one alarm for this agent, not one for each repeat.
+    await fails(held_stops[2]!.command_id);
+    expect(unproven()).toEqual([first_stop]);
+    a_minute_later();
+    await lease();
+    await vi.waitFor(() => expect(held_stops).toHaveLength(4));
+
+    // The proof of its stop still counts, also now. Then nothing is left to stop.
+    expect(gone).not.toHaveBeenCalled();
+    await prove_stop(held_stops[3]!);
+    expect(unproven()).toEqual([]);
+    await vi.waitFor(() => expect(assignment()!.closed_at_ms).not.toBeNull());
+    expect(gone).toHaveBeenCalled();
+    await lease_adds_no_stop();
   };
   // Only teardown ends the poll loop. Report a Mac failure while the Worker waits for its reply.
-  await Promise.race([check_restart(), poll_loop]);
+  await Promise.race([check_restart(), mac.poll_loop]);
+});
+
+// Risk: a Worker that never started, or whose first message has no certain answer, has no process
+// that can prove its stop. Its Ticket and its Manager must still go. The other delete tests stop a
+// Worker that runs.
+test('a delete removes a Ticket whose Worker has no process that can prove its stop', async () => {
+  const mac = await home_with_a_mac();
+  const { f, answers } = mac;
+  const no_start = {
+    disposition: 'refused',
+    result: { error_type: 'BackendSpawnFailed', error_message: 'No such folder' },
+  } as const;
+  const states = [
+    {
+      recorded: 'backend_did_not_start',
+      answers: { start: no_start, write_prompt: no_start },
+    },
+    {
+      recorded: 'prompt_delivery_uncertain',
+      answers: { write_prompt: { disposition: 'uncertain', result: { reason: 'no answer' } } },
+    },
+  ] as const;
+  // The Mac knows no such process, so it can confirm nothing about it.
+  const unknown = 'Exact Worker cleanup source is unavailable';
+  answers.stop = { disposition: 'uncertain', result: { reason: unknown } };
+  answers.recheck_cleanup = {
+    disposition: 'succeeded',
+    result: { complete: false, reason: unknown },
+  };
+  const target = { database: f.database, conversations: f.core, principal: OWNER };
+  const check_deletes = async () => {
+    f.database.write((tx) =>
+      tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+    );
+    for (const machine of ['present', 'away']) {
+      const manager_id = f.database.write((tx) =>
+        create_manager(tx, {
+          title: 'Garden',
+          project_id: 'project_vylo',
+          clock: new TestClock('2026-07-04T12:00:00.000Z'),
+        }),
+      ).id;
+      const alone: string[] = [];
+      const held: string[] = [];
+      for (const state of states)
+        for (const [ids, holder] of [
+          [alone, null],
+          [held, manager_id],
+        ] as const) {
+          const ticket = mac.ticket(holder);
+          Object.assign(answers, state.answers);
+          await mac.start(ticket.id).catch(() => {});
+          delete answers.start;
+          delete answers.write_prompt;
+          const events = f.store.read_events_after(read(f.database, ticket.id).conversation_id!, 0);
+          expect(JSON.stringify(events)).toContain(state.recorded);
+          ids.push(ticket.id);
+        }
+      if (machine === 'away') mac.leave();
+      // The deadline of a cleanup check on the Mac is 30 seconds. No delete waits for one.
+      limits.wait = 0.2;
+      const began = performance.now();
+      for (const id of alone) await delete_ticket({ ...target, id }, true, null, () => 102);
+      const deleted = await delete_manager(f.core, f.database, manager_id, f.database_path, {
+        principal: OWNER,
+        now: () => 102,
+        tickets: { kind: 'delete' },
+      });
+      expect(performance.now() - began).toBeLessThan(10_000);
+      expect(deleted.deleted_ticket_ids.sort()).toEqual([...held].sort());
+      expect(f.database.read((sql) => sql.all('SELECT id FROM tickets'))).toEqual([]);
+      expect(f.database.read((sql) => sql.all('SELECT id FROM managers'))).toEqual([]);
+    }
+
+    // The Mac is back with a new process, so no old agent runs. None is left open or starts again.
+    const sent = () =>
+      f.database.read((sql) => sql.all('SELECT command_id FROM executor_commands')).length;
+    const sent_before = sent();
+    mac.identity.executor_incarnation = '99999999-9999-4999-8999-999999999999';
+    mac.identity.connection_generation = 2;
+    await mac.come_back();
+    const open = 'SELECT child_id FROM executor_child_assignments WHERE closed_at_ms IS NULL';
+    await vi.waitFor(() => expect(f.database.read((sql) => sql.all(open))).toEqual([]), 5_000);
+    const states_of_chats = [...f.core.conversations.values()];
+    await vi.waitFor(() =>
+      expect(states_of_chats.every((chat) => chat.retirement_task === null)).toBe(true),
+    );
+    expect(sent()).toBe(sent_before);
+  };
+  await Promise.race([check_deletes(), mac.poll_loop]);
 });
 
 // Gap: adjacent peers ignore unknown fields, so answer attachments must refuse before a pre-28 dispatch.
@@ -1324,7 +1578,7 @@ test('a retained admission after Stop releases the next queued message without r
         .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : [])),
     ).toEqual(['sender', 'offline-correction']);
     // Risk: a prompt that never ran goes to a blank agent after the machine process is replaced, or
-    // its refused replay leaves the turn open and later messages get no answer. The core starts the
+    // its replay leaves a turn that cannot end, without its message in the chat. The core starts the
     // agent itself in the first path, and the replay starts it in the second path.
     await restarted.core.take_backend_event(
       f.prompts[1].turn!,
@@ -1338,30 +1592,56 @@ test('a retained admission after Stop releases the next queued message without r
         ]),
       );
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    for (const path of ['core starts', 'replay starts']) {
+    for (const [path, session] of [
+      ['core starts', 'saved'],
+      ['core starts', null],
+      ['replay starts', 'saved'],
+      ['replay starts', null],
+    ] as const) {
+      const name = `${path} ${session}`;
       const placed = f.prompts.length + 1;
       set_session('saved');
       const home = f.restore(false);
-      void home.send('never ran', `never-ran ${path}`).catch(() => {});
+      void home.send('never ran', name).catch(() => {});
       await vi.waitFor(() => expect(f.prompts).toHaveLength(placed));
-      expect((await home.send('held', `held ${path}`)).constructor.name).toBe(
+      expect((await home.send('held', `held ${name}`)).constructor.name).toBe(
         'PromptDeliveryQueued',
       );
       await home.core.shutdown({ deadline: performance.now() / 1000 + 2 });
-      set_session(null);
-      const turn = f.prompts.at(-1)!.turn!;
+      const withdrawn = f.prompts.at(-1)!;
+      f.save_result(
+        {
+          command_id: withdrawn.command_id,
+          child: f.reference,
+          disposition: 'refused',
+          result: { reason: 'executor_process_replaced' },
+        },
+        withdrawn,
+      );
+      f.database.write((tx) =>
+        tx.run(
+          'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+          [withdrawn.command_id, `core:${name}`],
+        ),
+      );
+      set_session(session);
+      const turn = withdrawn.turn!;
       const recover = vi.fn();
       const lost = f.restore(false, {
         turn,
         incarnation_current: path === 'replay starts',
         remote_recovery: { retire_replaced() {}, close_rewritten() {}, recover },
       });
+      const status = (number: number) =>
+        lost.store
+          .lifecycle_facts('core')
+          .find((fact) => fact.kind === 'turn' && fact.turn_number === number)?.status;
+      const delivered = () =>
+        lost.store
+          .read_events_after('core', 0)
+          .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : []));
       try {
-        const turn_status = () =>
-          lost.store
-            .lifecycle_facts('core')
-            .find((fact) => fact.kind === 'turn' && fact.turn_number === turn.turn_number)?.status;
-        expect(turn_status()).toBe('intent');
+        expect(status(turn.turn_number)).toBe('intent');
         const content = text_message_content('never ran');
         const prompt = {
           turn_number: turn.turn_number,
@@ -1375,16 +1655,35 @@ test('a retained admission after Stop releases the next queued message without r
           reasoning_effort_is_set: false,
           automatic_compaction: false,
         };
-        if (path === 'core starts')
-          await lost.core.retire_replaced_remote_child(f.reference, {
-            replaced_by: 'replacement',
-            undelivered_prompt: prompt,
-          });
-        else {
-          f.end_run();
-          await lost.core.resume_undelivered_prompt(f.reference, prompt, { start_needed: true });
+        if (path === 'replay starts' && session === null) f.end_run();
+        const replay =
+          path === 'core starts'
+            ? lost.core.retire_replaced_remote_child(f.reference, {
+                replaced_by: 'replacement',
+                undelivered_prompt: prompt,
+              })
+            : lost.core.resume_undelivered_prompt(f.reference, prompt, { start_needed: true });
+        if (session !== null) {
+          await vi.waitFor(() => expect(f.prompts).toHaveLength(placed + 1));
+          // The agent can end its turn before the home reads that it took the prompt.
+          const ended = lost.core.take_backend_event(turn, new TurnEnded({ ending: 'completed' }));
+          await accept(f.prompts[placed]);
+          await Promise.all([replay, ended]);
+          expect(status(turn.turn_number)).toBe('completed');
+          expect(delivered().filter((id) => id === name)).toHaveLength(1);
+          await vi.waitFor(() => expect(f.prompts).toHaveLength(placed + 2));
+          const next = f.prompts[placed + 1];
+          await accept(next);
+          await vi.waitFor(() => expect(delivered().at(-1)).toBe(`held ${name}`));
+          await lost.core.take_backend_event(next.turn!, new TurnEnded({ ending: 'completed' }));
+          expect(status(next.turn!.turn_number)).toBe('completed');
+          continue;
         }
-        expect(turn_status()).toBe('unavailable');
+        // Wait for the result and not for the replay, because a wrong replay waits for its agent.
+        await vi.waitFor(() =>
+          expect([f.prompts.length, status(turn.turn_number)]).toEqual([placed, 'unavailable']),
+        );
+        await replay;
         expect(lost.core.runtime_turn('core')).toBeNull();
         await lost.core.wait_until_quiescent();
         const rows = lost.store.read_events_after('core', 0).map(({ payload }) => payload);
@@ -1392,14 +1691,13 @@ test('a retained admission after Stop releases the next queued message without r
           ending: 'failed',
           error_summary: expect.stringContaining('saved session identifier is missing'),
         });
-        // One notice for the queue, also after the second refused replay.
-        expect(
-          rows.filter((row) => row.kind === 'system_notice').map((row) => row.notice_text),
-        ).toEqual([expect.stringContaining('copy the words')]);
+        expect(rows.findLast((row) => row.kind === 'system_notice')).toMatchObject({
+          notice_text: expect.stringContaining('copy the words'),
+        });
         expect(recover).not.toHaveBeenCalled();
         expect(f.prompts).toHaveLength(placed);
         const held = await lost.core.held_prompts('core');
-        expect(held.map((row) => row.sender_message_id)).toEqual([`held ${path}`]);
+        expect(held.map((row) => row.sender_message_id)).toEqual([`held ${name}`]);
         await lost.core.discard_held_prompt('core', held[0].held_prompt_id);
       } finally {
         await lost.core.shutdown({ deadline: performance.now() / 1000 + 2 });

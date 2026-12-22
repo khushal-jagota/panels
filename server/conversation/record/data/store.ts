@@ -326,6 +326,11 @@ export class ConversationStorePrimitives {
   open_requests(conversation_id: string): readonly LifecycleFact[] {
     return this.database.read((sql) => read_open_requests(sql, conversation_id));
   }
+  is_at_intent(conversation_id: string, kind: LifecycleFact['kind'], identity: string): boolean {
+    return this.database.read(
+      (sql) => read_fact(sql, conversation_id, kind, identity)?.status === S.intent,
+    );
+  }
   has_request(conversation_id: string, identity: string): boolean {
     return this.database.read(
       (sql) => read_fact(sql, conversation_id, K.request, identity) !== undefined,

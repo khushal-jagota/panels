@@ -4,6 +4,7 @@ import {
   admit_recipient_delivery,
   finish_recipient_delivery,
 } from '../../message_delivery/data/recipient_deliveries.ts';
+import { conversation_waits_for_deletion } from '../../message_delivery/data/lifecycles.ts';
 import { release_admission_leases } from '../../runtime/admission_locks.ts';
 import { save_held_prompt } from '../record/held_prompts.ts';
 /** Sends, held prompts, and the drain that delivers them. */
@@ -567,7 +568,11 @@ export async function drain_held_prompts(
     deprioritize_held(host, state);
     return;
   }
-  const taken = await state.lock.run(async () => {
+  if (conversation_waits_for_deletion(state.record.conversation_id)) {
+    if (state.held_prompts.length) host.defer_start_drain(state);
+    return;
+  }
+  const taken = await state.lock.run(() => {
     if (state.restart_retired) return false;
     if (
       state.being_killed ||
@@ -590,6 +595,14 @@ export async function drain_held_prompts(
       if (host.shutting_down || host.execution_refusal(state.record.conversation_id) !== null) {
         set_phase(state, 'idle');
         deprioritize_held(host, state);
+        return null;
+      }
+      if (
+        state.held_prompts.length &&
+        conversation_waits_for_deletion(state.record.conversation_id)
+      ) {
+        set_phase(state, 'idle');
+        host.defer_start_drain(state);
         return null;
       }
       if (state.being_killed || state.dispatch_blocked || state.held_prompts.length === 0) {

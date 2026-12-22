@@ -52,10 +52,6 @@ export async function revoke_turn_requests(
   running.callbacks_revoked = true;
 }
 
-export interface TurnEndingOptions {
-  /** The saved turn is still at intent, so it settles as unavailable. */
-  readonly start_never_recorded?: boolean;
-}
 export async function end_turn(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -63,11 +59,16 @@ export async function end_turn(
   ending: import('../events.ts').ConversationTurnEnding,
   error: string | null,
   cancel_fact: LifecycleFact | null = null,
-  { start_never_recorded = false }: TurnEndingOptions = {},
 ): Promise<StoredConversationEvent | null> {
   if (running.ended) return null;
   cancel_no_turn_fallback(state);
   await host.revoke_turn_requests(state, running);
+  // A home restart can adopt a turn before any acceptance is saved. It is still at intent.
+  const start_never_recorded = host.options.store.is_at_intent(
+    state.record.conversation_id,
+    K.turn,
+    String(running.token.turn_number),
+  );
   const interpreted = interpret_backend_event(
     running.token,
     new TurnEnded({ ending, error_summary: error }),

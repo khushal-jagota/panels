@@ -54,6 +54,8 @@ export interface SenderAdmission {
 export interface ReservedTurn {
   readonly token: TurnToken;
   readonly resolved: Deferred<void>;
+  /** Only a replay has this. The events of its turn wait until the start is saved. */
+  readonly start_recorded?: Deferred<void>;
   readonly automatic_compaction: boolean;
   automatic_notice: boolean;
   memory_notice_only: boolean;

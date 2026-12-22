@@ -3,6 +3,7 @@ import { start_session } from '../backends/session.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   recipient_attempts_for,
+  recipient_messages_for_turn,
   mark_recipient_attempt,
   with_recipient_attempts,
 } from '../../message_delivery/data/recipient_deliveries.ts';
@@ -652,17 +653,82 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
   throw error;
 }
 
+/** An agent accepted this prompt. Save its rows and its running turn together. */
+async function save_started_turn(
+  host: DeliveryServices,
+  state: ConversationState,
+  running: RunningTurn,
+  messages: readonly Message[],
+  options: {
+    mode: PromptDeliveryMode;
+    composed_content_delivered: boolean;
+    owner_read_through_sequence: number | null;
+    /** A restart can settle the prompt fact before a replay. A settled fact stays. */
+    prompt_fact_settled?: boolean;
+  },
+): Promise<ModelChangedEventPayload | null> {
+  const [first, ...rest] = messages;
+  const selected =
+    first.selection_change ?? (!state.record.model ? state.child_selection?.selection : null);
+  const change = selected?.model
+    ? new ModelChangedEventPayload({
+        model: selected.model,
+        reasoning_effort: selected.reasoning_effort,
+      })
+    : null;
+  const boundary = options.owner_read_through_sequence;
+  const written = await host.persist(
+    state,
+    () =>
+      host.options.store.append_delivered_prompt(state.record.conversation_id, {
+        prompt: prompt_row(first, options.mode),
+        extra_prompts: rest.map((message) => prompt_row(message, options.mode)),
+        model_change: change,
+        lifecycle: [
+          turn_fact(running.token, S.running),
+          ...(options.prompt_fact_settled ? [] : [prompt_fact(running.token, S.started)]),
+        ],
+        composed_content_delivered: options.composed_content_delivered,
+        recording_receipt: first.recording_receipt,
+        extra_recording_receipts: rest.flatMap((message) =>
+          message.recording_receipt ? [message.recording_receipt] : [],
+        ),
+        owner_read_through_sequence: boundary,
+      }),
+    [field_mutation(state, 'running_turn', running)],
+  );
+  host.note_written(state, written);
+  const owner_rows = written.filter(
+    (row) => row.payload.kind === 'prompt' && row.payload.sender?.kind === 'owner',
+  );
+  if (owner_rows.length > 0)
+    state.record = new ConversationRecord({
+      ...state.record,
+      owner_read_through_sequence: Math.max(
+        state.record.owner_read_through_sequence,
+        boundary ?? Math.max(...owner_rows.map((row) => row.sequence)),
+      ),
+    });
+  state.has_delivered_prompt = true;
+  state.delivery_uncertain = false;
+  set_phase(state, 'running');
+  return change;
+}
+
 /** Write a prompt that never ran again, on its original turn only. */
 export async function write_replayed_prompt(
   host: DeliveryServices,
   state: ConversationState,
-  token: import('../backends/contracts.ts').TurnToken,
+  running: RunningTurn,
   prompt: import('../record/contracts.ts').UndeliveredTurnPrompt,
   check_owner: () => void,
 ): Promise<void> {
+  const { token } = running;
+  const start_recorded = new Deferred<void>();
   const reservation: ReservedTurn = {
     token,
     resolved: new Deferred<void>(),
+    start_recorded,
     automatic_compaction: prompt.automatic_compaction,
     automatic_notice: false,
     memory_notice_only: false,
@@ -677,35 +743,33 @@ export async function write_replayed_prompt(
   try {
     check_owner();
     state.reserved_turn = reservation;
-    // Its original prompt is already durable, so callbacks need no receipt barrier.
+    // A stop must not wait for this write. The events of the turn wait for `start_recorded`.
     reservation.resolved.resolve();
   } finally {
     release();
   }
   let child = state.child;
   const selection_change = selection_change_from_wire(prompt, state.record);
+  const message: Message = {
+    held_prompt_id: '',
+    content: prompt.sender_content,
+    sender_label: prompt.sender_label,
+    sender: null,
+    recipient: null,
+    sender_message_id: null,
+    sent_at_unix_milliseconds: null,
+    snapshot_sent_at_unix_milliseconds: 0,
+    selection_change,
+    owner_read_through_sequence: null,
+    acknowledge_owner_on_failure: false,
+    recovery_references: [],
+    recording_receipt: null,
+    queue_reason: 'requested',
+    delivery_uncertain: false,
+    system_generated: true,
+  };
   try {
-    if (child === null) {
-      const message: Message = {
-        held_prompt_id: '',
-        content: prompt.sender_content,
-        sender_label: prompt.sender_label,
-        sender: null,
-        recipient: null,
-        sender_message_id: null,
-        sent_at_unix_milliseconds: null,
-        snapshot_sent_at_unix_milliseconds: 0,
-        selection_change,
-        owner_read_through_sequence: null,
-        acknowledge_owner_on_failure: false,
-        recovery_references: [],
-        recording_receipt: null,
-        queue_reason: 'requested',
-        delivery_uncertain: false,
-        system_generated: true,
-      };
-      child = await ensure_child(host, state, reservation, message);
-    }
+    child ??= await ensure_child(host, state, reservation, message);
     check_owner();
     const reference = state.retained_child_reference;
     if (reference !== null)
@@ -727,6 +791,20 @@ export async function write_replayed_prompt(
         automatic_compaction: prompt.automatic_compaction,
       }),
     );
+    await state.lock.run(async () => {
+      check_owner();
+      const { store } = host.options;
+      const id = state.record.conversation_id;
+      if (!store.is_at_intent(id, K.turn, String(token.turn_number))) return;
+      const messages = recipient_messages_for_turn(store.start_admission_database, token);
+      const bounds = messages.flatMap((sent) => sent.owner_read_through_sequence ?? []);
+      await save_started_turn(host, state, running, messages.length ? messages : [message], {
+        mode: prompt.mode,
+        composed_content_delivered: accepted.composed_content_delivered,
+        owner_read_through_sequence: bounds.length ? Math.max(...bounds) : null,
+        prompt_fact_settled: !store.is_at_intent(id, K.attempt, `prompt:${token.turn_number}`),
+      });
+    });
     if (accepted.agent_acceptance_proven && state.child === child)
       await host.accept_automatic_start(state, token);
     check_owner();
@@ -740,6 +818,7 @@ export async function write_replayed_prompt(
   } finally {
     if (state.reserved_turn === reservation) state.reserved_turn = null;
     reservation.resolved.resolve();
+    start_recorded.resolve();
   }
 }
 
@@ -1143,14 +1222,6 @@ async function deliver_and_record(
         return new PromptDeliveryRefused({ refusal_reason: delivery.refusal_reason });
       }
       const first = survivors[0];
-      const selected =
-        first.selection_change ?? (!state.record.model ? state.child_selection?.selection : null);
-      const change = selected?.model
-        ? new ModelChangedEventPayload({
-            model: selected.model,
-            reasoning_effort: selected.reasoning_effort,
-          })
-        : null;
       const owner_bounds = survivors
         .filter((message) => message.owner_read_through_sequence !== null)
         .map((message) => message.owner_read_through_sequence!);
@@ -1160,32 +1231,13 @@ async function deliver_and_record(
           : null
         : first.owner_read_through_sequence;
       const running = new_running_turn(reservation);
-      let written: readonly StoredConversationEvent[];
+      let change: ModelChangedEventPayload | null;
       try {
-        written = await host.persist(
-          state,
-          () =>
-            host.options.store.append_delivered_prompt(state.record.conversation_id, {
-              prompt: prompt_row(first, reservation.mode),
-              extra_prompts: survivors
-                .slice(1)
-                .map((message) => prompt_row(message, reservation.mode)),
-              model_change: change,
-              lifecycle: [
-                turn_fact(reservation.token, S.running),
-                prompt_fact(reservation.token, S.started),
-              ],
-              composed_content_delivered: delivery.composed_content_delivered,
-              recording_receipt: first.recording_receipt,
-              extra_recording_receipts: survivors
-                .slice(1)
-                .flatMap((message) =>
-                  message.recording_receipt ? [message.recording_receipt] : [],
-                ),
-              owner_read_through_sequence: boundary,
-            }),
-          [field_mutation(state, 'running_turn', running)],
-        );
+        change = await save_started_turn(host, state, running, survivors, {
+          mode: reservation.mode,
+          composed_content_delivered: delivery.composed_content_delivered,
+          owner_read_through_sequence: boundary,
+        });
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') throw error;
         receipt_save_gave_up = true;
@@ -1196,21 +1248,6 @@ async function deliver_and_record(
         );
         return new PromptDeliveryUncertain();
       }
-      host.note_written(state, written);
-      const owner_rows = written.filter(
-        (row) => row.payload.kind === 'prompt' && row.payload.sender?.kind === 'owner',
-      );
-      if (owner_rows.length > 0)
-        state.record = new ConversationRecord({
-          ...state.record,
-          owner_read_through_sequence: Math.max(
-            state.record.owner_read_through_sequence,
-            boundary ?? Math.max(...owner_rows.map((row) => row.sequence)),
-          ),
-        });
-      state.has_delivered_prompt = true;
-      state.delivery_uncertain = false;
-      set_phase(state, 'running');
       host.finish_held_deliveries(state, reservation.messages);
       if (!host.shutting_down) {
         host.options.emit_change?.();
@@ -1310,12 +1347,9 @@ export async function wait_for_reservation(
   token: TurnToken | null,
   retry_later_at?: number,
 ): Promise<void> {
-  while (
-    state.reserved_turn &&
-    !state.reserved_turn.resolved.settled &&
-    same_turn(state.reserved_turn.token, token)
-  ) {
-    if (host.shutting_down) return;
-    await wait_for_item(state.reserved_turn.resolved.promise, retry_later_at);
+  while (state.reserved_turn && same_turn(state.reserved_turn.token, token)) {
+    const recorded = state.reserved_turn.start_recorded ?? state.reserved_turn.resolved;
+    if (recorded.settled || host.shutting_down) return;
+    await wait_for_item(recorded.promise, retry_later_at);
   }
 }
