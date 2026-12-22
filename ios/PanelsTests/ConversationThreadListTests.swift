@@ -397,28 +397,44 @@ import XCTest
 
     // Item 6. Risk: the composer empties during the animated return after a send from history. The
     // thread jumps to the end and back, or never reports rest, and Earlier messages waits for it.
+    // A message that the phone queues adds no row. Any other message arrives during the return.
     func testComposerThatShrinksDuringAReturnNeitherJumpsNorLeavesTheThreadMoving() async throws {
         let heights: [CGFloat] = [40, 260, 56, 180]
-        let thread = try await thread((0..<60).map { Row(id: "r\($0)", height: heights[$0 % 4]) }, bottomAligned: true)
-        thread.rows.composer = 120
-        thread.rows.animates = true
-        try await settle(thread.view)
-        try await read(thread, at: "r40", top: 100)
-        thread.scroll.update { $0.endGesture(distance: 2000) }
-        try await settle(thread.view)
-        thread.rows.rows.append(Row(id: "sent", height: 60, own: true))
-        thread.scroll.returnToLatest(animated: true)
-        var tops = [thread.top("r41", presented: true)]
-        for frame in 0..<45 {
-            try await Task.sleep(for: .milliseconds(16))
-            if frame == 4 { thread.rows.composer = 44 }
-            tops.append(thread.top("r41", presented: true))
+        for queued in [true, false] {
+            let thread = try await thread((0..<60).map { Row(id: "r\($0)", height: heights[$0 % 4]) }, bottomAligned: true)
+            thread.rows.composer = 120
+            thread.rows.animates = true
+            try await settle(thread.view)
+            try await read(thread, at: "r20", top: 100)
+            thread.scroll.update { $0.endGesture(distance: 2000) }
+            try await settle(thread.view)
+            let last = queued ? "r59" : "sent"
+            if !queued { thread.rows.rows.append(Row(id: "sent", height: 60, own: true)) }
+            let start = thread.view.contentOffset.y
+            thread.scroll.returnToLatest(animated: true)
+            for _ in 0..<200 where thread.view.contentOffset.y < start + 200 { try await Task.sleep(for: .milliseconds(2)) }
+            // The thread's own place: a row further on moves while the rows before it are measured.
+            var places = [thread.view.contentOffset.y]
+            // The list gets the room of the composer between two frames of the return.
+            thread.view.frame.size.height += 76
+            thread.view.layoutIfNeeded()
+            places.append(thread.view.contentOffset.y)
+            if queued {
+                XCTAssertGreaterThan(thread.top(last), thread.visibleBottom + 200, "The return is still on its way")
+                XCTAssertEqual(places[1], places[0], accuracy: 1, "The new height does not move the thread")
+            }
+            thread.rows.composer = 44
+            for _ in 0..<45 {
+                try await Task.sleep(for: .milliseconds(16))
+                places.append(thread.view.layer.presentation()?.bounds.origin.y ?? thread.view.contentOffset.y)
+            }
+            let back = zip(places, places.dropFirst()).map { $0 - $1 }.max()!
+            XCTAssertLessThanOrEqual(back, 1.5, "The thread never moves back: \(places.map { Int($0) })")
+            XCTAssertEqual(thread.layout.frame(of: last)!.maxY - thread.view.contentOffset.y - thread.view.adjustedContentInset.top,
+                           thread.visibleBottom, accuracy: 0.5, "The newest row ends at the bottom")
+            XCTAssertFalse(thread.scroll.moving, "The thread is at rest")
+            XCTAssertTrue(thread.scroll.policy.shouldFollowContent)
         }
-        let back = zip(tops, tops.dropFirst()).map { $1 - $0 }.max()!
-        XCTAssertLessThanOrEqual(back, 1.5, "The thread never moves back: \(tops.map { Int($0) })")
-        XCTAssertEqual(thread.top("sent") + 60, thread.visibleBottom, accuracy: 0.5, "The sent row ends at the bottom")
-        XCTAssertFalse(thread.scroll.moving, "The thread is at rest")
-        XCTAssertTrue(thread.scroll.policy.shouldFollowContent)
     }
 
     // Item 10. Risk: a page over the thread clears the rows on screen, and Back does not give them
