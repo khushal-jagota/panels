@@ -12,6 +12,7 @@ import {
 } from '../tests/ticket_fixture.ts';
 import { is_notice_submission, pre_dispatch_validate } from '../needs/data.ts';
 import { report_ticket_turns } from '../tickets/turn_reports.ts';
+import { decision_notes } from '../tickets/data/step_attempts.ts';
 import { PromptDispatchDecision } from '../conversation/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
@@ -1564,13 +1565,21 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     )!;
     f.database.write((tx) =>
       tx.run(
-        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started' WHERE attempt_id=?",
-        [ticket.step_attempt!.attempt_id],
+        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=? WHERE attempt_id=?",
+        [JSON.stringify([{ operation_id: text, text }]), ticket.step_attempt!.attempt_id],
       ),
     );
     await send(text, 'steer', opener_message_id);
     return opener_message_id;
   };
+  /** The next step carries each note that is not marked received and not delivered. */
+  const note_received = () =>
+    f.database.read((sql) =>
+      sql.get<{ received: number | null }>(
+        "SELECT json_extract(decision_notes,'$[0].received') AS received FROM ticket_step_attempts WHERE attempt_id=?",
+        [ticket.step_attempt!.attempt_id],
+      ),
+    )!.received === 1;
   const step_goes_on = () =>
     expect(read(f.database, ticket.id).step_attempt).toMatchObject({
       attempt_id: ticket.step_attempt!.attempt_id,
@@ -1637,6 +1646,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       'what_changes',
     );
     const returned = await steer_opener('returned, with note two');
+    expect(note_received()).toBe(true);
     const sending = send('urgent', 'send_now');
     await vi.waitFor(() => expect(f.cancels).toHaveLength(2));
     await answer_cancel({ unread_steers: [steers.get('returned, with note two')] });
@@ -1644,6 +1654,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     await sending;
     expect(prompt_texts()[1]).toContain('urgent');
     await vi.waitFor(async () => expect(await waiting()).toEqual([returned]));
+    expect(note_received()).toBe(false);
     expect(rows().filter((row) => row.endsWith('note two'))).toEqual([]);
     await f.core.take_backend_event(
       f.state.running_turn!.token,
@@ -1655,6 +1666,16 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       'prompt:returned, with note two',
     ]);
     step_goes_on();
+    ticket = accept(
+      f.database,
+      propose(f.database, read(f.database, ticket.id), 'Built.'),
+      'implementation',
+    );
+    expect(
+      f.database
+        .read((sql) => decision_notes(sql, ticket.step_attempt!.attempt_id))
+        .map((note) => note.text),
+    ).toEqual(['User approved the Implementation proposal.']);
 
     // No proof. Only the steer after the agent's last sign is doubtful, and nothing goes again.
     await send('answered', 'steer');

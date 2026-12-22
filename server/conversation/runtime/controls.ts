@@ -286,6 +286,7 @@ export async function discard_all(
 ): Promise<void> {
   state.late_steer_generation += 1;
   state.late_steers.clear();
+  for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
   for (const message of [...state.held_prompts]) {
     if (message.delivery_uncertain) continue;
     state.held_prompts.splice(state.held_prompts.indexOf(message), 1);

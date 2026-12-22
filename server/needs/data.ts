@@ -810,6 +810,20 @@ function settle_step_opener(
     );
 }
 
+/** The agent took this opener and may not have read it, so its notes are not received any more. */
+export function doubt_step_opener(
+  tx: TransactionSql,
+  sender_message_id: string,
+  now: number,
+): void {
+  const step = tx.get<{ attempt_id: number }>(
+    'SELECT attempt_id FROM ticket_step_attempts WHERE opener_message_id=?',
+    [sender_message_id],
+  );
+  if (step !== undefined)
+    apply(tx, 'opener_outcome', Number(step.attempt_id), { kind: 'doubted' }, now);
+}
+
 /** Delivery recognises a notice by its submission id. */
 export function is_notice_submission(sender_message_id: string | null): boolean {
   return sender_message_id !== null && sender_message_id.startsWith(NOTICE_SUBMISSION_PREFIX);

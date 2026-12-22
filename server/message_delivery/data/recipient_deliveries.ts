@@ -4,7 +4,11 @@ import {
   recipient_lifecycle,
   require_recipient_available,
 } from './lifecycles.ts';
-import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
+import {
+  doubt_step_opener,
+  settle_submission,
+  write_delivery_failure_notice,
+} from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
@@ -419,7 +423,8 @@ export function settle_recipient_event(
     ],
   );
   // The needs heard the delivery. Doubt cannot fail the Worker step that this message opened.
-  if (doubted) return;
+  if (doubted)
+    return doubt_step_opener(tx, payload.sender_message_id, Math.floor(Date.now() / 1000));
   settled(
     tx,
     submission_id,
