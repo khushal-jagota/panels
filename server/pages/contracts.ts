@@ -16,7 +16,6 @@ export type DatasetResult = Wire.DatasetResult;
 export type CategoryChartRange = Wire.CategoryChartRange;
 export type CategoryChartValue = Wire.CategoryChartValue;
 export type CategoryChartSummary = Wire.CategoryChartSummary;
-/** A Manager or Chief page as the reading engine reads it. */
 export interface ReadingSubject {
   id: string;
   page: PageDocument;

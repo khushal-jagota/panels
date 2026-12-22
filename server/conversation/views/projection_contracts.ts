@@ -1,4 +1,3 @@
-/** How one event contributes to a conversation read. */
 import type { ViewRowKind } from './contracts.ts';
 export type LookupKind =
   | 'tool'
@@ -10,7 +9,6 @@ export type LookupKind =
 export interface EventEffect {
   row_kind: ViewRowKind | null;
   focus_visible: boolean;
-  /** Team shows everything Focus shows, and more. */
   team_visible: boolean;
   lookup_kind: LookupKind | null;
   lookup_id: string | null;

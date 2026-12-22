@@ -2,7 +2,6 @@ import { expect, test } from 'vitest';
 import { antigravity_background_task_description } from './background_work.ts';
 
 // Risk: a subagent launch acknowledgment or ordinary shell tool becomes a false background task.
-// The live ACP trace exposes async intent through this command input, not the execute tool kind.
 test('only an explicit async command supplies a background candidate', () => {
   const update = {
     sessionUpdate: 'tool_call' as const,

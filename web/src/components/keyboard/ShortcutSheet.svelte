@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The keyboard shortcut sheet: every key Panels answers, in three groups. ? or ⌘/ opens it,
-   *  and esc, ? or ⌘/ closes it. */
   import { tick } from "svelte";
   import KeyCaps from "./KeyCaps.svelte";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../../lib/review/return";
@@ -11,7 +9,6 @@
   let dialog = $state<HTMLDialogElement | null>(null);
   let returnFocus: HTMLElement | null = null;
   const open = $derived(keyboardOverlay.open === "sheet");
-  /** The sheet keeps its rows while it moves away, and turns back if it is opened on the way. */
   let closing = $state(false);
 
   $effect(() => {

@@ -11,7 +11,6 @@ export type BackendRefreshAttempt = Readonly<{
 
 type BackendSnapshotRequest = () => Promise<BackendSnapshot[]>;
 
-/** Paint the first catalogue, then enrich the backends Panels updates with update advice. */
 export async function loadBackendPageSnapshots(
   onOrdinarySnapshots: (snapshots: BackendSnapshot[]) => void | Promise<void>,
   ordinaryRequest: BackendSnapshotRequest = () => readBackends(),

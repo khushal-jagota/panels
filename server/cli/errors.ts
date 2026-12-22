@@ -20,7 +20,6 @@ export class CliFailure extends Error {
     this.refusal = options?.refusal;
   }
 }
-/** Command shapes that the generated shape cannot say, such as text on stdin. */
 const recovery: Record<string, string> = {
   'send-message':
     'panels send-message --owner|--chief|--ticket TICKET_ID|--manager MANAGER_ID < MESSAGE_FILE',

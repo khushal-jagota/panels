@@ -1,4 +1,3 @@
-/** Fixed controls over one real mailbox and application database, without a host. */
 import { createInterface } from 'node:readline';
 import { getEventListeners } from 'node:events';
 import type { Database, SqlValue, ReadSql } from '../../core/database/contracts.ts';
@@ -515,7 +514,6 @@ async function execute(action: Action): Promise<unknown> {
     case 'admission':
       return admission_control(action);
     case 'open':
-      // The previous fixture owner already completed its explicit stop controls.
       database?.close();
       signals = 0;
       trace = [];
@@ -554,7 +552,6 @@ async function execute(action: Action): Promise<unknown> {
       });
     case 'validate_lease': {
       if (!presence) presence_owner();
-      // Real transaction validation, without a protocol-version admission claim.
       const validator = presence as unknown as {
         validated_lease(
           sql: ReadSql,

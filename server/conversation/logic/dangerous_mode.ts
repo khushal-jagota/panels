@@ -1,9 +1,7 @@
-/** The answer that Dangerous mode gives to a permission ask. */
 import type { PermissionAskOption } from '../events.ts';
 
 const ALLOW_KINDS_IN_ORDER = ['allow_once', 'allow_always', 'allow_plan_bypass'];
 
-/** The narrowest allow choice the agent offered, shown or withheld. Null if it offered none. */
 export function dangerous_mode_option_id(ask: {
   readonly options: readonly PermissionAskOption[];
   readonly withheld_options: readonly PermissionAskOption[];

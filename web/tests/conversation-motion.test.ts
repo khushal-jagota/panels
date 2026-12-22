@@ -57,7 +57,6 @@ describe('conversation surface frame ownership', () => {
     const line = motion.move(key, t => first.push(t), 120, undefined, true);
     frame(150);
     expect(await line).toBe(true);
-    // The next line was due to start at 120, when the first one was due to end.
     const next: number[] = [];
     const following = motion.move(key, t => next.push(t), 120, undefined, true, 120);
     frame(180);
@@ -101,7 +100,6 @@ it('cancels collapse immediately and restores opacity from before its completed 
   expect(style.opacity).toBe('0');
   const collapsing = collapseConversationRow(node, abort.signal);
   frame(120);
-  // Part way along the move timing.
   expect(parseFloat(style.height)).toBeGreaterThan(0);
   expect(parseFloat(style.height)).toBeLessThan(100);
   abort.abort();

@@ -1,4 +1,3 @@
-/** Scripts retain whole integers that exceed JavaScript's exact number range. */
 export function parse_runtime_json(text: string): unknown {
   return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) =>
     typeof value === 'number' && !Number.isSafeInteger(value) && !/[.eE]/.test(context!.source!)

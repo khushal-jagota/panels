@@ -1,5 +1,4 @@
 import { LINUX_HOME } from './contracts.ts';
-/** Build, seal, and admit the actual Linux archive without publishing a receipt. */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';

@@ -1,4 +1,3 @@
-/** The Worker `npm` wrapper's entry for `npm ci`: CACHE_ROOT REAL_NPM NPM_ARGUMENTS... */
 import { run_npm_ci } from './npm_dependency_cache.ts';
 
 const [cache_root, real_npm, ...argv] = process.argv.slice(2);

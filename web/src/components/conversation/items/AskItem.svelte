@@ -1,8 +1,6 @@
 <script lang="ts" module>
   import type { PermissionAskOption } from "../../../lib/conversation/wire";
 
-  /** What an answered permission ask says it was: the chosen option's kind, in the words of
-   *  the composer tile that answered it. An option of no known kind keeps its own label. */
   export function permissionAnswerLabel(options: readonly PermissionAskOption[], answeredLabel: string | null): string {
     if (answeredLabel === null) return "Permission answered";
     const kind = options.find((option) => option.label === answeredLabel)?.option_kind ?? null;
@@ -11,7 +9,6 @@
     if (kind === "reject_once") return "Permission denied";
     if (kind === "reject_always") return "Permission always denied";
     if (kind === null) {
-      // The recorded label names no offered option: read the common words.
       const label = answeredLabel.trim().toLowerCase();
       if (label === "allow once" || label === "allow") return "Permission allowed once";
       if (label === "always allow") return "Permission always allowed";
@@ -23,8 +20,6 @@
 
 <script lang="ts">
   import LinkedText from "../../LinkedText.svelte";
-  /** A permission ask or a question, as the thread keeps it. While it waits, one still row in
-   *  the accent (the composer above asks it); once settled, answers and status notes stay visible. */
   import ConversationItem from "./ConversationItem.svelte";
   import MessagePieces from "../MessagePieces.svelte";
   import { askDeadSentence, type TranscriptRow } from "../../../lib/conversation/transcript";
@@ -39,9 +34,7 @@
     destinationName = undefined
   }: {
     row: AskRow;
-    /** Where an answer's attachments are served from. */
     conversationId: string;
-    /** The machine's activity is unknown: a waiting ring stands still and says so. */
     activityUncertain?: boolean;
     destinationName?: string;
   } = $props();
@@ -70,7 +63,6 @@
     return "Question answered";
   });
 
-  /** How it ended, after the preview, only where the label alone would overstate it. */
   const ended = $derived.by(() => {
     if (waiting) return activityUncertain ? `Availability on ${machine} unknown` : null;
     if (row.answerFate === "saved") return "Not delivered yet";
@@ -78,14 +70,12 @@
     return null;
   });
 
-  /** Today's full sentence for an answer that has not reached the machine, in the details. */
   const fateSentence = $derived(
     row.answerFate === "saved" ? `Answer saved at home; delivery to ${machine} is pending.`
       : row.answerFate === "unconfirmed" ? `Answer was saved; application on ${machine} is unconfirmed.`
       : null
   );
 
-  /** Why it can no longer be answered, where that says more than "expired". */
   const deadSentence = $derived.by(() => {
     if (row.state !== "dead" || row.deadReason !== "no_ending_recorded") return null;
     const sentence = askDeadSentence(row.deadReason);

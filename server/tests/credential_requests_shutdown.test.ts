@@ -1,4 +1,3 @@
-/** Shutdown races require an exact pause between the committed action and dispatch. */
 import { expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
@@ -41,11 +40,9 @@ test('snapshot validation rejects a nonfinite nullable member without JSON coerc
   expect(() => decode_snapshot({ ...snapshot, replacement: Infinity })).toThrow(
     'invalid credential request snapshot',
   );
-  // A request saved before fields credentials has no fields key.
   expect(decode_snapshot(snapshot).fields).toBeNull();
 });
 
-/** The real core and record fixture behind the credential request routes, with no child or host. */
 async function credential_routes(conversation_id: string) {
   const f = setup();
   const ticket = create(f.database);
@@ -89,8 +86,6 @@ async function credential_routes(conversation_id: string) {
   return { f, writes, operations, app, headers };
 }
 
-// Ordinary HTTP comparisons cannot seal the shared write scope at a pending dispatch.
-// Reuse the real core and record fixture without starting a child or listening host.
 test('a sealed shared write scope refuses late requests and drains an admitted save through dispatch', async () => {
   const { f, writes, operations, app, headers } = await credential_routes('credential-shutdown');
   const entered = new Deferred<void>();
@@ -186,15 +181,14 @@ test('a sealed shared write scope refuses late requests and drains an admitted s
   }
 });
 
-// The Manager accepts narrower TS UUID parsing. Pin that one intentional boundary.
+// This parser refuses some UUID spellings, such as a 0x prefix, on purpose.
 test('credential metadata refuses a hexadecimal UUID prefix', () => {
   expect(() => validate_request(metadata('0x000000000000000000000000000001'))).toThrow(
     'request_id must be a UUID',
   );
 });
 
-// Risk: a fields save stores a partial or different set of values, or a refused save echoes
-// one. The shutdown test above covers only a bearer value. This reuses its route fixture.
+// Risk: A fields save stores a partial or different set of values, or a refused save echoes one.
 test('a fields request saves exactly its named values and refuses a partial set without echo', async () => {
   const { f, operations, app, headers } = await credential_routes('credential-fields');
   vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());

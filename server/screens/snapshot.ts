@@ -1,4 +1,3 @@
-/** A snapshot owns the exact bytes that its manifest describes. */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -37,7 +36,6 @@ async function snapshot(root: string): Promise<ScreenPayload | null> {
     try {
       await lstat(join(root, folder));
     } catch (error) {
-      // Some scripted builds omit the optional static folders.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && folder !== 'web/dist') continue;
       throw error;
     }
@@ -58,7 +56,6 @@ export function screen_digest(payload: ScreenPayload): string {
   return sha256(JSON.stringify(payload.manifest));
 }
 
-/** Only the installed root and the updater's admitted waiting root can supply screens. */
 export class ScreenSnapshots {
   private readonly copies = new Map<string, Promise<ScreenPayload | null>>();
   private readonly installed_root: string;
@@ -93,7 +90,6 @@ export class ScreenSnapshots {
     return Promise.all(
       roots.map((root) =>
         this.read(root).catch((error: unknown) => {
-          // A waiting release can disappear when the installer swaps or retires it.
           if (root !== this.installed_root && (error as NodeJS.ErrnoException).code === 'ENOENT')
             return null;
           throw error;

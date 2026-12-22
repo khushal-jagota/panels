@@ -1,6 +1,3 @@
-/** Gaps: latest-position receipts cannot prove durable message custody or retained bytes.
- * Reuse Ticket SQLite fixtures. No browser or native backend is necessary for local commit/reopen.
- */
 import { createHash } from 'node:crypto';
 import { mkdtemp, open, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -113,7 +110,7 @@ test('receipt loss and a later position preserve the original message across a d
   const { database, store, message, accept } = world();
   const first = message('first');
   const original = accept(first);
-  accept(message('second', 2)); // Identical text is a distinct send under a distinct ID.
+  accept(message('second', 2));
   expect(
     database.read((sql) => sql.all('SELECT submission_id FROM agent_message_acceptances')),
   ).toHaveLength(2);

@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 port, feed, logp = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 REPO = f"/repos/{os.environ.get('REHEARSAL_RELEASE_REPOSITORY', 'khushal-jagota/panels')}/"
 class H(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"  # keep-alive, as GitHub serves; HTTP/1.0 close-after-body crashed a copy home in undici (2 Dec)
+    protocol_version = "HTTP/1.1"  # HTTP/1.1 keep-alive matches what GitHub serves; HTTP/1.0 close-after-body crashed a copy home in undici.
     def log_message(self, *a): pass
     def send(self, code, body):
         b = json.dumps(body).encode()

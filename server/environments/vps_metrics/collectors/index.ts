@@ -1,4 +1,3 @@
-/** This factory is selected explicitly and constructed inside the sampler worker. */
 import { access, readFile, readdir, stat } from 'node:fs/promises';
 import type { BuildCollector } from '../sampler/contracts.ts';
 import type { CollectorPaths, CollectorDependencies } from './contracts.ts';
@@ -52,7 +51,6 @@ export const build_linux_collector: BuildCollector = (raw, config) =>
     },
   );
 
-/** Platform selection occurs inside the owned sampler worker. */
 export const build_home_collector: BuildCollector = async (raw, config) => {
   if (process.platform === 'linux') return build_linux_collector(raw, config);
   if (process.platform === 'darwin') {

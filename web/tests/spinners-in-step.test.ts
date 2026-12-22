@@ -5,9 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SPIN_KEYFRAMES } from '../src/lib/spinnerClock';
 
-// Every spinner turns in step only while each one runs the shared keyframes on the shared timing:
-// lib/spinnerClock.ts finds spinners by that keyframes name. A spinner with keyframes of its own,
-// or another duration, turns out of step again, and nothing on screen fails.
+// spinnerClock finds spinners by the shared keyframes name, so every spinner must use that name
+// and the shared timing.
 type DirEntry = { name: string; parentPath: string; isFile(): boolean };
 const root = new URL('../../', import.meta.url);
 function files(folder: string): string[] {
@@ -24,7 +23,6 @@ describe('spinners in step', () => {
         .filter((match) => /rotate\(/.test(match[2]))
         .map((match) => `${match[1]} in ${path.slice(fileURLToPath(root).length)}`));
     expect(turning).toEqual([`${SPIN_KEYFRAMES} in assets/app.css`]);
-    // Without a start, a spinner that rests turned (the system line) begins its turn from there.
     expect(sources.find(({ path }) => path.endsWith('assets/app.css'))!.text).toMatch(new RegExp(`@keyframes ${SPIN_KEYFRAMES} \\{\\s*from \\{\\s*transform: rotate\\(0deg\\);`));
     const uses = sources.flatMap(({ text }) => [...text.matchAll(new RegExp(`animation:\\s*${SPIN_KEYFRAMES}\\s+([^\\s;]+)`, 'g'))].map((match) => match[1]));
     expect(uses.length).toBeGreaterThan(5);

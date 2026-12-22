@@ -1,4 +1,3 @@
-/** Admitted CLI publication appends through the existing spool owner. */
 import { as_object } from '../../protocol.ts';
 import type { AcceptanceReceipt, CliWrite, QueuedEnvelope } from '../../wire.generated.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
@@ -32,7 +31,6 @@ export class GatewayOutbox {
         row_envelope(this.store.sender_id, row);
       },
     );
-    // The write is queued. A Ticket's files follow separately and never delay it.
     if (ticket_id !== null) this.store.note_ticket_activity(ticket_id);
     return row_envelope(this.store.sender_id, row);
   }

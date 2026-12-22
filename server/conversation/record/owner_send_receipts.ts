@@ -87,7 +87,6 @@ export function clear_owner_send_payload(
   );
 }
 
-/** Recover the outbound message as an ordinary conversation row, without dispatching it. */
 export function recover_owner_sends(database: Database, store: ConversationRecordStore): void {
   const pending = database.read((sql) =>
     sql.all<{

@@ -18,7 +18,6 @@ export function digest(value: unknown): string {
   return createHash('sha256').update(compact(value)).digest('hex');
 }
 export const ORDERING_GENERATION = `intl-${process.versions.icu}-base-v1-review-v5`;
-/** Later sources use the same comparator for membership order, including id tie breaks. */
 export function compareTitles(
   locale: string,
   left: { title: string; id: string },

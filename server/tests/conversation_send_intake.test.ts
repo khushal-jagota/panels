@@ -1,12 +1,9 @@
-/** Real pre-parser transport boundary; route lists send already materialized JSON. */
 import { Readable } from 'node:stream';
 import { expect, test } from 'vitest';
 import { createApp } from '../app.ts';
 import { loadConfig, MAX_CONVERSATION_SEND_REQUEST_BYTES } from '../core/config.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 
-// Distinct gap: no TS test proved either declared or streaming overflow before JSON/dispatch.
-// Reuse the normal app and Ticket DB fixture, with no listening host or scripted provider.
 test('send intake rejects declared and streamed overflow before parsing or dispatch', async () => {
   const database = fixture();
   let dispatched = 0;

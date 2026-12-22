@@ -46,9 +46,8 @@ export function floatingPanel(
     let placed = false;
     async function place(): Promise<void> {
       if (!trigger) return;
-      // Measure the panel at its natural height, so the choice of side is not
-      // decided by a cap from an earlier placement. Uncapped, a list inside has nothing
-      // to scroll and loses its place, so note where each one was and put it back.
+      // Measure the panel uncapped so an earlier cap does not decide the side; uncapped, inner
+      // lists lose their scroll position, so restore it.
       const scrolled = [panel, ...panel.querySelectorAll<HTMLElement>("*")]
         .filter((element) => element.scrollTop > 0)
         .map((element) => [element, element.scrollTop] as const);

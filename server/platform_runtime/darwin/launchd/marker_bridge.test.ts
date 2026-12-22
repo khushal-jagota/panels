@@ -1,4 +1,3 @@
-/** Synthetic ABI bytes prove the final signal door without touching host processes. */
 import { afterEach, expect, test, vi } from 'vitest';
 const fake = vi.hoisted(() => ({
   load: vi.fn<() => { func: (signature: string) => unknown }>(() => ({ func: () => () => 0 })),

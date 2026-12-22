@@ -47,7 +47,6 @@ it('anchors dated gradient offsets to the whole plot when actuals stop before fu
  expect(gradient).toContain('gradientUnits="userSpaceOnUse"');
  expect(gradient).toContain('x1="0%"');
  expect(gradient).toContain('x2="100%"');
- // With viewport coordinates, today's actual endpoint keeps its 50% sample.
  expect(comparisonAt(data.map(item=>[item.position,item.comparisons.actual]),.5)).toBe(false);
  expect(comparisonAt(data.map(item=>[item.position,item.comparisons.actual]),1)).toBeNull();
 });

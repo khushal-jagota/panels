@@ -1,7 +1,6 @@
 /**
- * The card's model list comes from a throwaway `agy acp` session, started in a private directory
- * and stopped once it has answered. The session's files and the directory are removed after.
- * Opening the session also makes agy renew the CLI login when its access token has expired.
+ * Opening an agy ACP session also makes agy renew the CLI login when its access token has
+ * expired.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -73,7 +72,6 @@ export class AntigravityModelCatalog {
       this.reads.delete(read);
     }
   }
-  /** Ends every read and waits until each has stopped its agy, within the shutdown deadline. */
   async shutdown(options?: StopOptions): Promise<void> {
     this.stop_options ??= options;
     if (!this.shutting_down.signal.aborted)
@@ -88,7 +86,6 @@ export class AntigravityModelCatalog {
     let client: AcpClient | null = null;
     let session_id: string | null = null;
     try {
-      // The card has just read `agy --version`, so this normally answers from that verdict.
       await ensure_cli_compatible(antigravity_driver.driver_kind, executable, {
         children: this.one_shot_children,
         signal,
@@ -133,7 +130,6 @@ export class AntigravityModelCatalog {
             );
             after_selecting.set(value, selected.configOptions);
           } catch (error) {
-            // agy refused this one model. The others still count.
             if (!(error instanceof RequestError)) throw error;
           }
         }
@@ -144,7 +140,8 @@ export class AntigravityModelCatalog {
     } finally {
       client?.close();
       try {
-        // Only a stopped agy has finished writing the files this removes.
+        // Only a stopped agy has finished writing its session files, so they are removed after it
+        // stops.
         await (owned as OwnedProcess | null)?.stop(this.stop_options ?? this.get_stop_options?.());
         if (session_id !== null)
           await remove_antigravity_session_files(this.launch_options.home, session_id);

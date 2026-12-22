@@ -38,7 +38,6 @@ export function ProgressCard({ block, value, summary }: { block: ChartBlock; val
 }
 
 export function TimeBudgetCard({ block, value, summary }: { block: ChartBlock; value: number | undefined; summary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status'] }) {
-  // A segment tap persists. A legend tap follows focus and clears on blur.
   const [inspection, setInspection] = useState<{ source: 'mouse' | 'keyboard' | 'touch-legend' | 'touch-segment'; key: number } | null>(null);
   const pointerOrigin = useRef<{ type: string; target: EventTarget } | null>(null);
   const active = inspection?.key ?? null;

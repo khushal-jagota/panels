@@ -1,4 +1,3 @@
-/** Hosted Mac acceptance of the real libproc socket ABI and native resource reader. */
 import { expect, test } from 'vitest';
 import { createServer, createConnection } from 'node:net';
 import { once } from 'node:events';

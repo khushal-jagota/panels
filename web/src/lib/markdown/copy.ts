@@ -1,4 +1,3 @@
-/** One clipboard owner substitutes virtual ranges across the complete selection. */
 type CopyRange = { element: HTMLElement; text: () => string | null };
 type CopyOwner = { ranges: Map<string, CopyRange>; listener: (event: ClipboardEvent) => void };
 const owners = new WeakMap<Document, CopyOwner>();
@@ -52,7 +51,6 @@ function copySelection(document: Document, ranges: Map<string, CopyRange>, event
   const fragments: DocumentFragment[] = [];
   let substituted = false;
   for (const { range, replacements } of selected) {
-    // The full selected fragment retains neighbors and the exact partial endpoints.
     const fragment = range.cloneContents();
     for (const placeholder of fragment.querySelectorAll(`[${ATTRIBUTE}]`)) {
       const value = replacements.get(placeholder.getAttribute(ATTRIBUTE)!);
@@ -60,7 +58,6 @@ function copySelection(document: Document, ranges: Map<string, CopyRange>, event
       placeholder.replaceChildren(document.createTextNode(value));
       substituted = true;
     }
-    // Code-block headers are chrome (a language name, a Copy button), not what was said.
     for (const chrome of fragment.querySelectorAll('[data-markdown-chrome]')) chrome.remove();
     fragments.push(fragment);
   }

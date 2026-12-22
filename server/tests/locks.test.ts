@@ -20,8 +20,6 @@ import {
   runtime_authority_path,
   observe_existing_flock,
 } from '../core/locks/index.ts';
-// A fake lock cannot prove exclusion between processes. The two cases use private files
-// and a Node child that takes the flock through the server's lock module, without a server import.
 const locks = new URL('../core/locks/index.ts', import.meta.url).href;
 const probe =
   'const { acquireLock } = await import(process.argv[1]); if (acquireLock(process.argv[2]) === null) process.exit(23);';
@@ -77,7 +75,6 @@ test('Node ownership excludes another process and dispatcher contention returns 
       );
       expect(observe_existing_flock(`${db}.conversation-owner.lock`)).toBe('held');
     }
-    // The authority survives removal of every pathname under the original instance.
     renameSync(dir, dir + '.moved');
     try {
       expect(() => acquireRuntimeOwnership(db)).toThrow('ConversationRuntimeAlreadyOwned');

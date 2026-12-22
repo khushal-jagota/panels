@@ -1,4 +1,3 @@
-/** Navigation installation and storage for the injected conversation fact source. */
 import { is_complete_attention } from '../conversation/publication/attention_shape.ts';
 import type {
   ConversationAttention,
@@ -61,7 +60,6 @@ function dirtyPublication(tx: TransactionSql, id: string): void {
   );
 }
 
-/** Accept a complete producer snapshot. The caller owns this source transaction. */
 export function installSignal(
   tx: TransactionSql,
   snapshot: SignalSnapshot,
@@ -95,8 +93,6 @@ export function installSignal(
     throw new SignalInstallationError('Signal snapshot is not the complete conversation set');
   const keep = stored_list_is_current(tx, version);
   if (keep) {
-    // Only the conversations whose facts changed are derived again. A new runtime epoch alone
-    // changes no record, because records carry the attention facts and not the epoch.
     const stored = new Map(
       tx
         .all<{ conversation_id: string; attention: string | null }>(
@@ -134,10 +130,6 @@ export function installSignal(
   }
 }
 
-/**
- * True when the stored rail list was built by this code and its projection is complete, so a
- * start can update it instead of building it again from nothing.
- */
 function stored_list_is_current(tx: TransactionSql, version: number | undefined): boolean {
   if (version !== SCHEMA_VERSION) return false;
   if (!tx.get('SELECT 1 FROM navigation_signal_installation WHERE singleton=1')) return false;
@@ -158,7 +150,6 @@ function stored_list_is_current(tx: TransactionSql, version: number | undefined)
   );
 }
 
-/** Store the exact producer boundary before the retained navigation finalizer. */
 export function participateSignal(tx: TransactionSql, batch: SignalBatch): void {
   checkedCursor(batch.base_cursor);
   checkedCursor(batch.cursor);
@@ -251,7 +242,6 @@ function checkedAttention(value: ConversationAttention): void {
   if (!is_complete_attention(value))
     throw new Error('Signal publication requires complete attention');
 }
-/** SQL installation checks run inside the same read snapshot as navigation content. */
 export function validateInstallation(sql: ReadSql, value: CurrentAuthority): void {
   const installed = sql.get<Installation>(
     'SELECT installation_id,scope,runtime_epoch,sequence FROM navigation_signal_installation WHERE singleton=1',

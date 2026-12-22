@@ -2,8 +2,10 @@ import { WebContentsView, type BrowserWindow, type Input, type Event } from 'ele
 import { join } from 'node:path';
 import { DESKTOP_UPDATE_URL } from './configuration';
 
-/** The workspace keeps its renderer and session. Only reveal the second renderer once it
- * has painted the picture. The workspace must not accept input even during that first load. */
+/**
+ * Reveal the second renderer only once it has painted; the workspace must not accept input even
+ * during that first load.
+ */
 export function updateModal(window: BrowserWindow, dismiss: () => void) {
   const view = new WebContentsView({ webPreferences: {
     preload: join(__dirname, '..', 'preload.js'),
@@ -21,9 +23,9 @@ export function updateModal(window: BrowserWindow, dismiss: () => void) {
   resize();
   window.on('resize', resize);
 
-  // Keep the focus reference out of the workspace's script context.
   const workspace = window.webContents;
-  // Inert content still receives document shortcuts. Escape works even before the offer arrives.
+  // Inert content still receives document shortcuts, so block them here; Escape must work even
+  // before the offer arrives.
   const blockInput = (event: Event, input: Input) => {
     event.preventDefault();
     if (input.type === 'keyDown' && input.key === 'Escape') dismiss();

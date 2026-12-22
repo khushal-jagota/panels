@@ -1,4 +1,3 @@
-/** A recording environment has no subprocess or network route for backend actions. */
 import type { BackendProbeEnvironment, CommandOutcome } from './contracts.ts';
 export class RecordingBackendProbeEnvironment implements BackendProbeEnvironment {
   readonly commands: string[][] = [];
