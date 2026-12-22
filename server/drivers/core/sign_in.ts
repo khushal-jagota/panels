@@ -18,6 +18,7 @@ export interface DriverSignInController {
   cancel(session_id: string): Promise<SignInSession>;
   /**
    * Throws SignInReturnUrlRefused for an address it cannot take, and the session stays in force.
+   * The pasted text carries a one-time code. The engine must never log, store or return it.
    */
   submit_return_url?(session_id: string, return_url: string): Promise<SignInSession>;
   sign_out?(): Promise<void>;

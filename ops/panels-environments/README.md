@@ -97,6 +97,10 @@ raises its own OOM score to at least 0, so that the home survives low memory. Wi
 delegation, every conversation still launches, but cleanup keeps its fence because it
 cannot prove that detached processes ended.
 
+The cgroup of the service must keep an empty `cgroup.subtree_control`. Otherwise the
+supervised processes cannot get their own groups, because the server itself stays in the
+parent group.
+
 Install the home service through the ordinary release route. Workers must not reload
 or restart the live service. Workers have no unit or slice of their own. If a home still
 has `panels.slice` or `panels-workers.slice` in `~/.config/systemd/user/`, the operator

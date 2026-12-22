@@ -4,6 +4,8 @@ The supervisor runs the server as one replaceable child process and restarts it 
 
 The refusal protects against an accidental broad process stop, which took the live server down on August 15 and October 20, 2026. It does not protect against a hostile process under the same account. A broad stop can still end the application child. If the startup fails before systemd marks the service active, systemd can skip the stop command, so a graceful stop is not sure there.
 
+The stop command proves its right with a private capability. The capability and its path must never reach the application, an agent, a log or a backup.
+
 `server/installation/service_definition.ts` describes every service that the operating system starts. It gives the home, its machine code and a joined machine 90 seconds to stop. systemd applies that value to each stop phase, and launchd to the whole stop. The update installer waits 120 seconds, so the operating system ends the rest before that.
 
 Keep the stop times in this order:
