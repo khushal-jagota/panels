@@ -58,7 +58,7 @@ struct BackendCardRequests: Sendable {
             do {
                 // The cards show first. The newest versions follow, because that read is slower.
                 for refresh in [false, true] {
-                    cards[machineID] = try await requests.cards(machineID, refresh)
+                    show(try await requests.cards(machineID, refresh), on: machineID, refreshed: refresh)
                     if !readAgain { followQueued() }
                 }
                 checkError = nil
@@ -71,6 +71,22 @@ struct BackendCardRequests: Sendable {
         refreshing = false
     }
 
+    private func show(_ read: [BackendCard], on id: String, refreshed: Bool) {
+        let missing = (cards[id] ?? []).filter { !$0.installed }
+        cards[id] = read.map { card in
+            guard !card.installed, card.installFailure == nil, !refreshed else { return card }
+            var card = card
+            card.installFailure = missing.first { $0.backendKey == card.backendKey }?.installFailure
+            return card
+        }
+        guard id == machineID else { return }
+        for card in read where card.installed && missing.contains(where: { $0.backendKey == card.backendKey }) { dropFailure(card.backendKey) }
+    }
+
+    func dropFailure(_ key: String) {
+        if results[key]?.outcome == "failed" { results[key] = nil }
+    }
+
     private func followQueued() {
         for card in own ?? [] where !updating.contains(card.backendKey) {
             if let pending = card.pendingUpdate, pending.outcome == "queued" { follow(card.backendKey, pending) }
@@ -79,7 +95,7 @@ struct BackendCardRequests: Sendable {
 
     func reload(_ id: String) async {
         if id == machineID { return await refresh() }
-        if let read = try? await requests?.cards(id, false) { cards[id] = read }
+        if let read = try? await requests?.cards(id, false) { show(read, on: id, refreshed: false) }
     }
 
     func update(_ key: String) {

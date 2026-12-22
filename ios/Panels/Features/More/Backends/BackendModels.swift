@@ -27,6 +27,10 @@ struct BackendCard: Decodable, Sendable {
     var refreshFailure: ReadFailure? = nil
     var canSignIn: Bool? = nil
     var canInstall: Bool? = nil
+    /// What to do before this machine can install the agent.
+    var installNote: String? = nil
+    /// Why the last install failed. Only a refreshed read asks the machine.
+    var installFailure: String? = nil
     var pendingUpdate: BackendUpdate? = nil
 }
 struct BackendCards: Decodable, Sendable { let backends: [BackendCard] }
