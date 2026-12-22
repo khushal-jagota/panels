@@ -345,6 +345,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   const chiefEntry = (f: Awaited<ReturnType<typeof setup>>) => {
     const queue = f.database.read(read_review_queue);
     expect(queue.available).toBe(true);
+    expect(queue.scope).toBe(f.producer.capture().permit.scope);
     return queue.entries.find((entry) => entry.kind === 'conversation' && entry.id === 'actual');
   };
   const permission = (detail: string) => ({
@@ -472,6 +473,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     expect(fixture().read(read_review_queue)).toEqual({
       available: false,
       installation_id: null,
+      scope: null,
       counts: null,
       entries: [],
     });

@@ -186,7 +186,7 @@ test('owner event, acceptance, and sender advance commit or roll back together',
       turn: null,
     },
   };
-  const send = () => writes.accept(envelope, identity, async () => null);
+  const send = () => writes.accept(envelope, identity);
   const acceptance = () =>
     f.database.read((sql) => message_from(sql, envelope.submission_id, sender));
   try {

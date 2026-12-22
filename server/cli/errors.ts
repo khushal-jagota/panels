@@ -94,10 +94,3 @@ export function human_error(
   }
   return { exit_code, stdout: '', stderr };
 }
-export function usage_error(
-  command: CommandDefinition,
-  message: string,
-  options: { recovery?: string | null; no_route?: string } = {},
-): never {
-  throw new CliFailure(human_error(command, message, 2, options));
-}

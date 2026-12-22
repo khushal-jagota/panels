@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { is_private_ticket_name } from '../../files/logic/paths.ts';
-import { manifests_equal, relative_manifest, sha256_file } from './checksums.ts';
+import { relative_manifest, sha256_file } from './checksums.ts';
 import type {
   ChecksumManifest,
   ServerStateManifestOptions,
@@ -95,11 +95,4 @@ export async function server_state_manifest(
   return Object.fromEntries(
     Object.entries(manifest).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   );
-}
-
-export async function server_state_valid(
-  paths: ServerStatePaths,
-  recorded: unknown,
-): Promise<boolean> {
-  return manifests_equal(await server_state_manifest(paths), recorded);
 }

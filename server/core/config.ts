@@ -7,11 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { PlannerError } from './contracts.ts';
 import { copy_environment } from './environment.ts';
+import { current_release_repository } from '../environments/release/source.ts';
 import { settings_to_move, VOICE_KEY_FILE, type SettingsToMove } from './moved_settings.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 export { executor_client_settings } from './environment.ts';
 export const HOST = '127.0.0.1';
-export const DB_BUSY_TIMEOUT_MS = 5000;
 export { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 export const MAX_CONVERSATION_SEND_REQUEST_BYTES = 20 * 1024 * 1024;
 /** Only these explicit host inputs cross the installed application launcher boundary. */
@@ -138,8 +138,8 @@ export function update_repository_configuration(
   environment: Readonly<NodeJS.ProcessEnv>,
   server_root?: string,
 ): { readonly repository: string; readonly token_file: string | null } | null {
-  const repository = environment.PLAN_UPDATE_REPOSITORY;
-  if (!repository) return null;
+  if (!environment.PLAN_UPDATE_REPOSITORY) return null;
+  const repository = current_release_repository(environment.PLAN_UPDATE_REPOSITORY);
   const default_file = server_root ? resolve(server_root, 'secrets/update-token') : null;
   const setting = environment.PLAN_UPDATE_TOKEN_FILE ?? default_file;
   const token_file = setting && server_root ? resolve(server_root, setting) : setting || null;

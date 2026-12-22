@@ -22,7 +22,6 @@ export interface LinuxPublicationBuild {
   readonly manifest: AppManifest;
   readonly archive: { readonly filename: string; readonly sha256: string; readonly size: number };
   readonly schema_frontier: readonly string[];
-  readonly schema_floor: string;
   readonly runtime_inventory_sha256: string;
   readonly licenses: {
     readonly filename: string;

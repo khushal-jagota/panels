@@ -34,7 +34,7 @@ export function installer_unit(
     throw new Error('Invalid installer marker path');
   return [
     '[Unit]',
-    'Description=Panels home update',
+    'Description=Regular Staff home update',
     'ConditionPathExists=' + marker.replaceAll('%', '%%'),
     '[Service]',
     'Type=simple',

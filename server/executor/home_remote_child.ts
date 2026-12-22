@@ -173,7 +173,6 @@ export class MachineRemoteChild implements BackendChild {
       operation: arguments_.kind,
       turn,
       arguments: arguments_,
-      file_dependencies: [],
     };
   }
   private async put_initial(command: WireTypes['ChildCommand']): Promise<boolean> {
@@ -473,7 +472,6 @@ export class MachineRemoteChild implements BackendChild {
       operation: arguments_.kind,
       turn: answer.ask.turn,
       arguments: arguments_,
-      file_dependencies: [],
     };
     let saved: boolean;
     try {

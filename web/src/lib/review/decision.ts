@@ -1,7 +1,7 @@
 import { get, writable, type Readable, type Writable } from "svelte/store";
 import { fetchJson, PlannerFetchError } from "../api";
 import { isRemovedHere } from "../deviceRemoval";
-import { connectionStatus } from "../liveSocket";
+import { createSender, SEND_LIMIT_MS, type Connection } from "../outbox/sender";
 import { refreshScreen } from "../resourceVersions/refresh";
 import { readReviewDraft } from "./messages";
 import { afterFailure, retryDelay } from "./sendFailure";
@@ -9,13 +9,10 @@ import type { SentMessagePiece } from "../conversation/wire";
 import type { TicketDetail } from "../types";
 import type { DecisionCommand, DecisionReceipt, ReturnedDecision, SavedDecision } from "./contracts";
 
-// The one owner of decisions. It saves each one on this device before anything else, sends it,
-// waits, and gives it back if it did not count. A screen saves a decision, undoes it and reads
-// the two lists below. No screen sends.
-//
-// A send starts only while the live connection is ready: on the press, when the connection
-// returns, when the app opens, and after a wait. Each send asks for the receipt first and then
-// posts the same bytes under the same operation ID, so a decision counts once.
+// The one owner of decisions. It saves each one on this device before anything else, waits, and
+// gives it back if it did not count. A screen saves a decision, undoes it and reads the two lists
+// below. No screen sends: the shared sender says when. Each send asks for the receipt first and
+// then posts the same bytes under the same operation ID, so a decision counts once.
 
 export type ReviewDecisionBody = Omit<DecisionCommand, "decision" | "field">;
 export type ReviewDecision = { action: DecisionCommand["decision"]; body: ReviewDecisionBody };
@@ -24,7 +21,6 @@ export type DecisionOutcome = "went_through" | "came_back" | "waiting";
 const waitingPrefix = "panels:decision-operation:v1:";
 // An older version sends all that it finds under the first key. It does not read this one.
 const returnedPrefix = "panels:decision-returned:v1:";
-const requestLimitMs = 15_000;
 /** With no answer after this long, the card moves on and the decision waits. */
 export const DECISION_ANSWER_MS = 400;
 
@@ -156,61 +152,34 @@ async function locked<T>(identity: string, action: (held: boolean) => Promise<T>
   return navigator.locks.request(storageKey(identity), { ifAvailable }, lock => action(lock !== null));
 }
 
-/** Set while the live connection is ready. Its signal ends the sends of a connection that dropped. */
-let connection: { since: number; signal: AbortSignal } | null = null;
-const attempts = new Map<string, Promise<DecisionOutcome>>();
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const sender = createSender<DecisionOutcome>({
+  waiting: () => readAll(waitingPrefix).map(identityOf),
+  together: 1,
+  send: async ([identity], connection) => {
+    try { return await locked(identity, () => sendLocked(identity, connection)); }
+    catch {
+      // Storage is full, so nothing was sent. It can have room again.
+      if (!connection.signal.aborted) sender.sendAfter([identity], retryDelay(1));
+      return "waiting";
+    }
+  },
+});
 
 /** Send what waits, now and each time the connection returns. The app calls this when it opens. */
 export function startDecisionSending(): () => void {
-  let link: AbortController | null = null;
-  const drop = () => {
-    link?.abort(); link = null; connection = null;
-    for (const timer of timers.values()) clearTimeout(timer);
-    timers.clear();
-  };
   const fromOtherTab = (event: StorageEvent) => {
     if (event.key !== null && !event.key.startsWith(waitingPrefix) && !event.key.startsWith(returnedPrefix)) return;
     // The other tab's own card waits this long for the answer, so an ordinary press shows nothing here.
     setTimeout(publish, DECISION_ANSWER_MS);
     // It can also close in the middle of its send. This one then takes the lock and goes on.
-    sendWaiting();
+    sender.sendWaiting();
   };
   publish();
   window.addEventListener("storage", fromOtherTab);
-  const stop = connectionStatus.subscribe(status => {
-    if (status !== "connected") return drop();
-    if (link) return;
-    link = new AbortController();
-    connection = { since: Date.now(), signal: link.signal };
-    sendWaiting();
-  });
-  return () => { stop(); drop(); window.removeEventListener("storage", fromOtherTab); };
+  const stop = sender.start();
+  return () => { stop(); window.removeEventListener("storage", fromOtherTab); };
 }
-function sendWaiting(): void {
-  if (connection) for (const saved of readAll(waitingPrefix)) void send(identityOf(saved));
-}
-
-function send(identity: string): Promise<DecisionOutcome> {
-  if (!connection) return Promise.resolve("waiting");
-  const running = attempts.get(identity);
-  if (running) return running;
-  const { since, signal } = connection;
-  const attempt = locked(identity, () => sendLocked(identity, since, signal))
-    .catch((): DecisionOutcome => {
-      // Storage is full, so nothing was sent. It can have room again.
-      if (!signal.aborted) sendAfter(identity, retryDelay(1));
-      return "waiting";
-    })
-    .finally(() => {
-      attempts.delete(identity);
-      // The connection returned while the send of the old one was ending.
-      if (signal.aborted && connection) void send(identity);
-    });
-  attempts.set(identity, attempt);
-  return attempt;
-}
-async function sendLocked(identity: string, since: number, signal: AbortSignal): Promise<DecisionOutcome> {
+async function sendLocked(identity: string, { since, signal }: Connection): Promise<DecisionOutcome> {
   const saved = recall(identity);
   // Another tab settled it.
   if (!saved) return readAll(returnedPrefix).some(entry => identityOf(entry) === identity) ? "came_back" : "went_through";
@@ -220,7 +189,7 @@ async function sendLocked(identity: string, since: number, signal: AbortSignal):
   if (saved.lastTryAt && saved.lastTryAt >= since) {
     if (saved.held) return "waiting";
     const left = saved.lastTryAt + retryDelay(errors) - Date.now();
-    if (left > 0) { sendAfter(identity, left); return "waiting"; }
+    if (left > 0) { sender.sendAfter([identity], left); return "waiting"; }
   }
   const trying = { ...saved, lastTryAt: Date.now(), held: false };
   save(identity, trying);
@@ -234,7 +203,7 @@ async function sendLocked(identity: string, since: number, signal: AbortSignal):
     if (next.do === "hold") { save(identity, { ...trying, held: true }); publish(); }
     else {
       save(identity, { ...trying, serverErrors: next.serverErrors });
-      if (!signal.aborted) sendAfter(identity, retryDelay(next.serverErrors));
+      if (!signal.aborted) sender.sendAfter([identity], retryDelay(next.serverErrors));
     }
     return "waiting";
   }
@@ -246,14 +215,10 @@ async function sendLocked(identity: string, since: number, signal: AbortSignal):
   void refreshScreen().catch(() => {}).finally(() => { if (settling.delete(identity)) publish(); });
   return "went_through";
 }
-function sendAfter(identity: string, delay: number): void {
-  clearTimeout(timers.get(identity));
-  timers.set(identity, setTimeout(() => { timers.delete(identity); void send(identity); }, delay));
-}
 /** The receipt first, then the same command under the same operation ID. */
 async function exchange(saved: SavedDecision, signal: AbortSignal): Promise<DecisionReceipt> {
   const path = `/api/tickets/${encodeURIComponent(saved.ticketId)}/decision-operations/${encodeURIComponent(saved.operationId)}`;
-  const options = { cache: "no-store", signal, limitMs: requestLimitMs } as const;
+  const options = { cache: "no-store", signal, limitMs: SEND_LIMIT_MS } as const;
   const found = validateDecisionResponse(await fetchJson(path, options), saved, true);
   if (found) return found;
   const body = await commandToSend(saved);
@@ -321,8 +286,9 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
       forgetReturnedDecisions(entry => entry.ticketId === ticketId);
       publish();
     });
-    if (!connection) return "waiting";
-    return await Promise.race([send(identity),
+    const sending = sender.sendLine(identity);
+    if (!sending) return "waiting";
+    return await Promise.race([sending,
       new Promise<DecisionOutcome>(resolve => setTimeout(() => resolve("waiting"), DECISION_ANSWER_MS))]);
   } finally {
     // The card moves on first, then the screens hear that the decision waits.
