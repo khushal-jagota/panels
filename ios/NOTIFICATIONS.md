@@ -126,6 +126,8 @@ app saves each registration, with the device ID that the home knows, before the 
 the phone. A home that is off during the change stays on that list. The app tells the person
 once, and asks the home again at each start and each return to the app. Until that home
 answers, or removes this iPhone from its Devices list, its notifications can still arrive.
+Remove keeps nothing on the phone. The app asks each other home on that list once, from memory,
+and the erase does not wait. A home that does not answer then can still send its notifications.
 The old address and the new one can be the same home, which keeps one token for both. So the
 app registers again after each stop that succeeded. In that case, Remove erases this iPhone.
 Remove on the Devices list also deletes every iPhone token that has no device ID, from builds

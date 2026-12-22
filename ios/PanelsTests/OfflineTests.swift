@@ -211,6 +211,22 @@ import XCTest
         XCTAssertFalse(DeviceRemoval.isRemoved(from: home.baseURL))
 
         DeviceRefusalStub.redirected.withLock { $0 = false }
+        // The home removed this iPhone and then accepted it again under a new ID. Requests from
+        // before that still carry the old ID, and their late answers never erase.
+        let before = try home.request(home.url("/api/managers"))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([1]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try NativeClientIdentity.adopt(UUID().uuidString)
+        _ = try await home.data(for: before)
+        _ = try await home.upload(for: before, fromFile: file)
+        // An erase left no ID. The comparison makes none.
+        try NativeClientIdentity.forget()
+        _ = try await home.data(for: before)
+        XCTAssertNil(NativeClientIdentity.current())
+        XCTAssertTrue(heard.withLock { $0 }.isEmpty, "A refusal of an ID that this iPhone no longer has is not a removal")
+        XCTAssertFalse(DeviceRemoval.isRemoved(from: home.baseURL))
+
         let removed = try await home.data(for: home.request(home.url("/api/managers")))
         XCTAssertThrowsError(try APIClient.validate(removed.1, data: removed.0)) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
         XCTAssertEqual(heard.withLock { $0 }, [home.baseURL])
@@ -218,6 +234,11 @@ import XCTest
         // It tells the app again, in case no screen heard the first refusal.
         XCTAssertThrowsError(try home.request(home.url("/api/devices"))) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
         XCTAssertEqual(heard.withLock { $0 }.count, 2)
+        // The erase forgets the ID, and still nothing leaves, also when a caller made a new ID meanwhile.
+        try NativeClientIdentity.forget()
+        XCTAssertThrowsError(try home.request(home.url("/api/devices")))
+        _ = try NativeClientIdentity.deviceID()
+        XCTAssertThrowsError(try home.request(home.url("/api/devices")))
 
         // The app erases only for its saved home, not for a home it left.
         XCTAssertTrue(DeviceRemoval.concernsSavedHome(home.baseURL, saved: home.baseURL))
@@ -344,7 +365,11 @@ import XCTest
         XCTAssertEqual(saved, home)
 
         XCTAssertFalse(entry.refused(by: URL(string: "https://other-home.example.ts.net")!), "Another home's refusal never erases")
-        DeviceRemoval.refused(by: home)
+        // The home accepts this iPhone under a new ID before the app hears the refusal of the old one.
+        DeviceRemoval.refused(by: home, deviceID: try NativeClientIdentity.deviceID())
+        try NativeClientIdentity.adopt(UUID().uuidString)
+        XCTAssertFalse(entry.refused(by: home))
+        DeviceRemoval.refused(by: home, deviceID: try NativeClientIdentity.deviceID())
         XCTAssertTrue(entry.refused(by: home))
         XCTAssertNil(entry.home)
         XCTAssertEqual(keepsWrites.first, false, "New saves stop before the open screens leave")
