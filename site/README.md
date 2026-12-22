@@ -15,7 +15,7 @@ npm --prefix web ci
 node web/site/build.mjs
 ```
 
-The required web check runs it with `--check` and fails if `site/` is old. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
+The required web check runs it with `--check` and fails if `site/` is old. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
 
 - `examples.ts` holds the names, lines and workers of our eight packages, for both pages. `example_guides.ts` holds what stands inside them. An official package in the live list replaces the example with the same `id` on the packages page. The landing page always shows the examples.
 - `section.html` turns the lockers on: change `data-show="screen"` to `data-show="lockers"`. A visitor downloads the pictures of only the one that is on.
@@ -32,7 +32,7 @@ The iPhone app's connect link also lives here:
 
 - `connect.html`, served at `/connect`: the page that the code from Add iPhone opens when the app is not installed. It sends the person to the TestFlight invite. The home's address follows `#` in the link, so the site never receives it.
 - `.well-known/apple-app-site-association`: Apple's file that lets the Camera open `/connect` straight in the app. It names the app as `FB99BBDJBA.com.khushaljagota.panels`.
-- `_headers`: Cloudflare Pages serves the Apple file as `application/json`. Pages reads this file and does not serve it.
+- `_headers`: Cloudflare Pages serves the Apple file as `application/json`. It also sends the content security policy. Pages reads this file and does not serve it.
 
 The page links to them by relative paths. Only the preview tags (`canonical`, `og:url`, `og:image`) use the absolute address https://regularstaff.com, because chat apps need a full address.
 
@@ -65,9 +65,9 @@ The domain setup in Cloudflare:
 - Cloudflare Pages serves `privacy.html` at `/privacy`, and redirects `/privacy.html` there.
 
 After a publish, check the landing page, `/packages`, `/privacy` and a link preview over
-HTTPS while signed out. Unknown paths return the landing page with 200, so also check
+HTTPS while signed out. An unknown path shows `404.html` with status 404. Also check
 that `curl -sI https://regularstaff.com/.well-known/apple-app-site-association` shows
-`content-type: application/json` and that the body is the JSON file, not the landing page.
+`content-type: application/json` and that the body is the JSON file, and that `curl -sI https://regularstaff.com/` shows `content-security-policy`.
 Apple's own copy is at `https://app-site-association.cdn-apple.com/a/v1/regularstaff.com`.
 It can take a day to update. Use https://regularstaff.com/privacy in TestFlight Test
 Information. When the public beta opens, publish again so the landing page

@@ -15,7 +15,9 @@ const split = document.querySelector<HTMLElement>(".split")!;
 const list = split.querySelector<HTMLElement>(".dir-list")!, detail = split.querySelector<HTMLElement>(".det")!;
 const search = split.querySelector<HTMLInputElement>("input")!;
 split.querySelector(".find")!.insertAdjacentHTML("afterbegin", SEARCH.text);
-let cards: readonly Card[] = example_cards, open = "coding", inside: Inside | null = null, list_scroll = 0;
+let cards: readonly Card[] = example_cards, open = "coding", inside: Inside | null = null, list_scroll = 0, detail_drawn = false;
+const phone = matchMedia("(max-width:700px)");
+const open_card = () => cards.find(({ id }) => id === open);
 
 const row = (id: string, picture_of: Html, title: Html, line: string) =>
   html`<button class="dir-row" data-package="${id}" aria-current="${open === id}" data-avatar-gaze>${picture_of}<span><b>${title}</b><span class="l">${line}</span></span></button>`;
@@ -67,19 +69,25 @@ function package_text(card: Card): Html {
 }
 const MAKE = html`<div class="make"><h2>Make your own</h2><p>In Regular Staff, tell one of your Managers this. It writes the package, and you decide if other people can add it.</p><span class="say">Turn yourself into a package.</span></div>`;
 async function draw_detail(): Promise<void> {
-  const card = cards.find(({ id }) => id === open);
+  const card = open_card();
+  detail_drawn = true;
   detail.innerHTML = html`<button class="back" data-back>${BACK}Packages</button>${card ? package_text(card) : MAKE}`.text;
   paint_characters();
   if (!card) return;
-  const body = detail.querySelector(".body")!, read = await read_inside(card);
+  const body = detail.querySelector(".body")!, read = await read_inside(card).catch(() => null);
   if (!body.isConnected) return;
   inside = read;
-  body.innerHTML = inside_text(read).text;
+  body.innerHTML = (read ? inside_text(read) : html`<p class="failed">This package did not load. Try again later.</p>`).text;
 }
 
 function pick(id: string): void {
-  open = id;
   list_scroll = scrollY;
+  // Back returns from a package to the list, which a phone shows one at a time.
+  if (phone.matches) history.pushState({ package: id }, "");
+  show_package(id);
+}
+function show_package(id: string): void {
+  open = id;
   for (const other of list.querySelectorAll<HTMLElement>(".dir-row")) other.setAttribute("aria-current", String(other.dataset.package === id));
   split.setAttribute("data-picked", "");
   void draw_detail();
@@ -135,25 +143,33 @@ split.addEventListener("click", (event) => {
   if (!button) return;
   const { package: id, back, fold: folds, part } = button.dataset;
   if (id) pick(id);
-  else if (back !== undefined) back_to_list();
+  else if (back !== undefined) {
+    if (history.state?.package) history.back();
+    else back_to_list();
+  }
   else if (folds !== undefined) toggle(button);
   else if (part) show_part(button);
+});
+addEventListener("popstate", ({ state }) => {
+  if (state?.package) show_package(state.package);
+  else back_to_list();
 });
 search.addEventListener("input", draw_list);
 
 async function start(): Promise<void> {
-  // The package that is open first waits for the list, so that a real one does not replace its example in view.
-  const listed = read_cards().catch(() => null);
-  await load_characters(example_cards);
+  if (history.state?.package) {
+    open = history.state.package;
+    split.setAttribute("data-picked", "");
+  }
   draw_list();
-  const live = await listed;
+  void load_characters(example_cards);
+  // The package that is open first waits for the list, so that a real one does not replace its example in view.
+  const live = await read_cards().catch(() => null), before = open_card();
   if (live) {
-    await load_characters(live);
-    const before = cards.find(({ id }) => id === open);
     cards = live;
     draw_list();
-    if (split.hasAttribute("data-picked") && before === cards.find(({ id }) => id === open)) return;
-  } else if (split.hasAttribute("data-picked")) return;
-  await draw_detail();
+    void load_characters(live);
+  }
+  if (!detail_drawn || before !== open_card()) await draw_detail();
 }
 void start();

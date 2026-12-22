@@ -4,7 +4,7 @@ const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;"
 const escaped = (text: string) => text.replace(/[&<>"']/g, (mark) => ESCAPES[mark]!);
 function print(value: Value): string {
   if (value instanceof Html) return value.text;
-  if (Array.isArray(value)) return value.map((part: Html) => part.text).join("");
+  if (Array.isArray(value)) return value.map(print).join("");
   return value === null || value === undefined ? "" : escaped(String(value));
 }
 /** Any stranger can publish a package, so each value is plain text unless it is Html. */

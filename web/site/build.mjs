@@ -1,7 +1,8 @@
 /**
  * Writes the parts of `site/` that come from the app: the packages section, the packages page
- * and the characters. With `--check` it writes nothing and fails if one of them is old.
+ * and the characters. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
  */
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,6 +67,19 @@ const parts = {
   script: packages_script,
 };
 files.set("packages.html", read("packages.html").replace(/{{(\w+)}}/g, (_, name) => parts[name]));
+
+const inline_scripts = ["index.html", "packages.html"].flatMap((name) =>
+  [.../** @type {string} */ (files.get(name)).matchAll(/<script>([^]*?)<\/script>/g)].map(([, code]) =>
+    `'sha256-${createHash("sha256").update(code).digest("base64")}'`));
+const POLICY = /^  Content-Security-Policy: .*$/m, headers = readFileSync(resolve(site, "_headers"), "utf8");
+if (!POLICY.test(headers)) throw new Error("site/_headers has no Content-Security-Policy");
+files.set("_headers", headers.replace(POLICY, () => `  Content-Security-Policy: ${[
+  "default-src 'none'",
+  `script-src 'self' ${[...new Set(inline_scripts)].join(" ")}`,
+  "connect-src 'self' https://packages.regularstaff.com",
+  "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self' data:", "manifest-src 'self'",
+  "base-uri 'none'", "form-action 'none'",
+].join("; ")}`));
 
 const old = [...files].filter(([name, content]) => {
   try { return !readFileSync(resolve(site, name)).equals(Buffer.from(content)); } catch { return true; }

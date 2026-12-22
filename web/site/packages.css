@@ -20,6 +20,7 @@
 .iline{margin-top:6px;font-size:19px;line-height:1.45;color:var(--ink-soft)}
 .have{margin-top:12px;font-size:14px;color:var(--ink-3)}
 .have b{font-weight:600;color:var(--ink-soft)}
+.failed{margin-top:28px;font-size:17px;color:var(--ink-soft)}
 .facts{display:grid;gap:12px;margin:28px 0 0}
 .facts>div{display:grid;grid-template-columns:148px minmax(0,1fr);align-items:baseline}
 .facts dt{font-size:15px;color:var(--ink-3)}.facts dd{font-size:17px;line-height:1.5;text-wrap:pretty}
@@ -37,10 +38,10 @@
 .fold{height:0;overflow:hidden}
 .path{display:grid;grid-template-columns:210px minmax(0,1fr);gap:24px;padding:6px 22px 24px 14px}
 .rail{display:flex;flex-direction:column;gap:2px;position:sticky;top:80px;align-self:start}
-.rail button{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px 0 8px;border-radius:9px;font-size:15px;color:var(--ink-soft);text-align:left;white-space:nowrap}
+.rail button{display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 12px 4px 8px;border-radius:9px;font-size:15px;color:var(--ink-soft);text-align:left}
 .rail button:hover{color:var(--ink);background:rgb(60 40 20 / 5%)}
 .rail button[aria-current=true]{background:rgb(60 40 20 / 10%);color:var(--ink);font-weight:500}
-.rail i{width:20px;font-style:normal;font-size:13px;text-align:center;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.rail i{flex:none;width:20px;font-style:normal;font-size:13px;text-align:center;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .st h3{display:flex;align-items:center;justify-content:space-between;min-height:38px;font-size:18px;font-weight:600;letter-spacing:-.01em}
 .st h3 small{font-size:14px;font-weight:400;letter-spacing:0;color:var(--ink-3)}
 .st h4{margin:16px 0 8px;font-size:14px;font-weight:500;color:var(--ink-3)}
@@ -52,7 +53,7 @@
 .qs li{display:flex;gap:10px;padding:11px 16px;font-size:16px;line-height:1.45}.qs li+li{border-top:1px solid var(--hair)}.qs i{font-style:normal;font-size:13px;line-height:23px;color:var(--ink-3)}
 .end{padding:8px 0;color:var(--ink-soft)}
 /* The list and the open package */
-.split{display:grid;grid-template-columns:358px minmax(0,1fr);gap:48px;width:min(1360px,100% - 96px);margin:0 auto;padding:36px 0 140px;align-items:start}
+.split{overflow-wrap:anywhere;display:grid;grid-template-columns:358px minmax(0,1fr);gap:48px;width:min(1360px,100% - 96px);margin:0 auto;padding:36px 0 140px;align-items:start}
 .dir{position:sticky;top:20px;max-height:calc(100vh - 40px);display:flex;flex-direction:column}
 .dir h1{font-size:50px;letter-spacing:-.045em;line-height:1.05}
 .dir .find{height:46px;margin-top:20px;flex:none}
@@ -76,7 +77,7 @@
   .inside{display:flex;flex-direction:column}.inside>*{order:4}.inside .hero-pic{order:-1}.ihead{display:contents}.ihead h2{order:0;margin-top:22px}.inside .iline{order:1}.ihead .btn,.ihead .soon{order:2;margin-top:18px;justify-content:center}.inside .have{order:3}
   .facts>div{grid-template-columns:1fr;gap:1px}.un>button{padding:13px 16px}.un .run{display:none}
   .path{grid-template-columns:minmax(0,1fr);gap:10px;padding:0 14px 18px}
-  .rail{flex-direction:row;position:static;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}.rail button{flex:none}
+  .rail{flex-direction:row;position:static;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}.rail button{flex:none;white-space:nowrap}
   .split{display:block;width:calc(100% - 40px);padding-top:24px}.dir{position:static;max-height:none}.dir-list{overflow:visible;-webkit-mask-image:none;mask-image:none}
   .split[data-picked] .dir,.split:not([data-picked]) .det{display:none}
   .split:not([data-picked]) .dir-row[aria-current=true]{background:none;box-shadow:none}

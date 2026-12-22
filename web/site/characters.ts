@@ -1,5 +1,5 @@
 import { feltLook, canvasPixels, loadFelt, type AvatarRole } from "../src/lib/avatars/felt";
-import { registerAvatar, releaseAvatar, type AvatarMotion } from "../src/lib/avatars/motion";
+import { registerAvatar, releaseAvatar, repaint, type AvatarMotion } from "../src/lib/avatars/motion";
 import scene from "../src/lib/storybook/scene.js";
 import type { Avatar } from "../../server/managers/logic/avatar";
 import { html, type Html } from "./html";
@@ -16,9 +16,15 @@ export function picture(look: Look, px: number, zoom = 1, kind = ""): Html {
 }
 
 const painted = new Map<HTMLCanvasElement, AvatarMotion>();
-export const load_characters = (looks: readonly Look[]) =>
-  Promise.all([...new Set(looks.map((look) => look.avatar.character))].map((character) => loadFelt(character)));
-/** Call this after each change of the page, once the characters on it are loaded. */
+/** A character that does not load leaves its place empty. */
+export async function load_characters(looks: readonly Look[]): Promise<void> {
+  const characters = [...new Set(looks.map((look) => look.avatar.character))];
+  await Promise.allSettled(characters.map(async (character) => {
+    await loadFelt(character);
+    for (const motion of painted.values()) repaint(motion);
+  }));
+}
+/** Call this after each change of the page. */
 export function paint_characters(): void {
   for (const [element, motion] of painted)
     if (!element.isConnected) {
