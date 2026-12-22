@@ -176,6 +176,8 @@ export interface WorkActivityJob {
 export interface WorkActivityCounts {
   tickets_worked_on: number;
   agent_runs: number;
+  tickets_created: number;
+  tickets_finished: number;
 }
 export interface WorkActivityDay {
   date: string;
