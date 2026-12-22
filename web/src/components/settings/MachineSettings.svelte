@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
@@ -77,7 +78,7 @@
     await navigator.clipboard.writeText(text);
     copied = label;
     clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, 1500);
+    copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, COPIED_MARK_MS);
   }
   /** Escape and the scrim close the name step, never the join steps: the credential is shown once. */
   function cancelAdding() { if (!creating && !grant) void finishAdding(); }
