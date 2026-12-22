@@ -16,5 +16,6 @@ export function rescopeFromSnapshots(previous: CurrentViewSnapshot, next: Curren
     upserts: content.records,
     windows: content.windows,
     counts: content.counts,
+    working_tickets: content.working_tickets,
   };
 }

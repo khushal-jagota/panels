@@ -15,7 +15,7 @@ function snapshot(request:ViewRequest,revision='0',name='one'):CurrentViewSnapsh
   return {event:'snapshot',wire_version:3,projection_version:8,view_id:`view-${request.scope_generation}`,
     scope_generation:request.scope_generation,ordering_generation:'fixture',coverage:{...continuity,revision},
     content_version:name,mode:'current',authority:authority(),
-    content:{records:[{kind:'project',id:'p',value:{name}},{kind:'conversation',id:'c',value:{first_unread_owner_message_at:source.value.first_unread_owner_message_at,attention:source.value.attention,owner_read_through_sequence:0}}],windows:[],counts:{running_conversations:1,out_claims:0,review:0,unread:0,settled:0}}};
+    content:{records:[{kind:'project',id:'p',value:{name}},{kind:'conversation',id:'c',value:{first_unread_owner_message_at:source.value.first_unread_owner_message_at,attention:source.value.attention,owner_read_through_sequence:0}}],windows:[],counts:{running_conversations:1,out_claims:0,review:0,unread:0,settled:0},working_tickets:[]}};
 }
 function fixture(options:{reconnectDelayMs?:number}={reconnectDelayMs:100000}) {
   const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void;error:()=>void;dropped:()=>void;signal:AbortSignal;closed:boolean}[]=[];
@@ -64,6 +64,9 @@ describe('bounded navigation owner',()=>{
       source.send(initial);await started;
       const count=()=>navigationWorkingAgentCount(owner.getState().effective);
       expect(count()).toBe(7);
+      // A lost server must not empty the crews: unknown is not idle.
+      const crew=()=>createNavigationPresentationCache()(owner.getState().effective).workingTickets;
+      const atWork={id:'t',parent_kind:'manager' as const,parent_id:'m',machine_id:'here',locale:'local'};
       let revision=0;
       for(const total of [9,0,6]) {
         const previous=owner.getState().publication!;
@@ -71,12 +74,14 @@ describe('bounded navigation owner',()=>{
           scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
           coverage:{...continuity,revision:String(++revision)},previous_coverage:previous.continuity,
           content_version:`count-${revision}`,previous_content_version:previous.view!.contentVersion,
-          upserts:[],evictions:[],windows:[],counts:{...initial.content.counts,running_conversations:total}});
+          upserts:[],evictions:[],windows:[],counts:{...initial.content.counts,running_conversations:total},working_tickets:total ? [atWork] : []});
         expect(count()).toBe(total);
+        expect(crew()).toEqual(total ? [atWork] : []);
         expect(owner.getState().publication!.records).toEqual(initial.content.records);
       }
       source.error();
       expect(count()).toBeNull();
+      expect(crew()).toBeNull();
       expect(owner.getState().effective!.runtimeCurrent).toBe(false);
       expect(owner.getState().publication!.view!.counts.running_conversations).toBe(6);
       const recovering=owner.recover();
@@ -109,7 +114,7 @@ describe('bounded navigation owner',()=>{
       const checkpoint={...initial,event:'checkpoint' as const,previous_coverage:initial.coverage,coverage:{...continuity,revision:'1'}};
       source.send(checkpoint);
       expect(notifications).toBe(before);expect(owner.getState().publication!.continuity.revision).toBe('1');
-      source.send({...checkpoint,event:'patch',previous_coverage:checkpoint.coverage,coverage:{...continuity,revision:'2'},content_version:'two',previous_content_version:'one',upserts:[{kind:'project',id:'p',value:{name:'two'}}],evictions:[],windows:[],counts:initial.content.counts});
+      source.send({...checkpoint,event:'patch',previous_coverage:checkpoint.coverage,coverage:{...continuity,revision:'2'},content_version:'two',previous_content_version:'one',upserts:[{kind:'project',id:'p',value:{name:'two'}}],evictions:[],windows:[],counts:initial.content.counts,working_tickets:[]});
       expect(owner.getState().publication!.continuity.revision).toBe('2');
     }finally{stop();owner.dispose();}
   });
@@ -162,7 +167,7 @@ describe('bounded navigation owner',()=>{
       owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
       expect(connections).toHaveLength(1);expect(updates).toHaveLength(1);
       const base={wire_version:3 as const,projection_version:8 as const,ordering_generation:initial.ordering_generation,authority:initial.authority,
-        windows:[],window_order:['held'],counts:initial.content.counts,evictions:[]};
+        windows:[],window_order:['held'],counts:initial.content.counts,working_tickets:[],evictions:[]};
       connections[0].send({...base,event:'patch',view_id:initial.view_id,scope_generation:initial.scope_generation,
         coverage:{...continuity,revision:'2'},previous_coverage:initial.coverage,content_version:'old-scope',previous_content_version:initial.content_version,
         upserts:[{kind:'project',id:'p',value:{name:'renamed'}}]});
@@ -198,7 +203,7 @@ describe('bounded navigation owner',()=>{
       const patch:ViewFrame={event:'patch',wire_version:3,projection_version:8,view_id:initial.view_id,
         scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
         coverage:{...continuity,revision:'1'},previous_coverage:initial.coverage,content_version:'full',previous_content_version:initial.content_version,
-        upserts:[full],evictions:[],windows:[],counts:initial.content.counts};
+        upserts:[full],evictions:[],windows:[],counts:initial.content.counts,working_tickets:[]};
       connections[0].send(patch);
       const promoted=presentationFor(owner.getState().effective!);
       expect(promoted.rawManagersById.get('settled')?.value.recap).toBe('Retained for selection');

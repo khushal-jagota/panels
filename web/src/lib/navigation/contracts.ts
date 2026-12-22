@@ -547,10 +547,21 @@ export interface ViewCounts {
   settled: number;
 }
 
+/** A Ticket that is not Done and whose Worker works now, with the card it belongs to. */
+export interface ViewWorkingTicket {
+  id: string;
+  parent_kind: "chief" | "manager";
+  parent_id: string;
+  machine_id: string;
+  locale: string;
+}
+
 export interface ViewContent {
   records: Array<ViewRecord>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
+  /** Every one of them, in ID order. The windows hold only some of a card's Tickets. */
+  working_tickets: Array<ViewWorkingTicket>;
 }
 
 export interface ViewIdentity {
@@ -597,6 +608,7 @@ export interface ViewPatch {
   window_order?: Array<string>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
+  working_tickets: Array<ViewWorkingTicket>;
 }
 
 export interface ViewCheckpoint {

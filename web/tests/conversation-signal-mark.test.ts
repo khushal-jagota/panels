@@ -31,6 +31,7 @@ describe("exact conversation signal marks", () => {
 import { railFocus } from "../src/lib/railFocus.svelte";
 import WorkerRow from "../src/components/WorkerRow.svelte";
 import WorkspaceRailCard from "./fixtures/RailCardWithQueryClient.svelte";
+import { applySeatChanges, seatChanges } from "../src/lib/crew/logic/seats";
 
 describe("shared conversation signal consumers", () => {
   it("forwards mixed signal identity through the actual Worker and manager consumers", () => {
@@ -59,6 +60,10 @@ describe("shared conversation signal consumers", () => {
         expect(html).toContain('aria-label="Unread message"');
         expect(html).not.toContain('data-conversation-signal="working"');
       }
+      // A figure is one Ticket: a stop empties only its own place, and the next Ticket takes that place.
+      const stop = seatChanges(["a", "b", "c"], ["a", "c"]);
+      expect(applySeatChanges(["a", "b", "c"], stop)).toEqual(["a", null, "c"]);
+      expect(seatChanges(["a", null, "c"], ["a", "c", "d", "e"])).toEqual([{ place: 1, ticket: "d" }]);
     } finally {
       railFocus.setting = previous;
     }

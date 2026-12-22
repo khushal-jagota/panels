@@ -974,6 +974,11 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
           )?.active,
       );
     expect(answerAlert()).toBe(1);
+    // The crew counts every Worker at work: a blocked one, and one that no window loads.
+    const crew = async () =>
+      ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.working_tickets;
+    const atWork = (id: string) => ({ id, parent_kind: 'manager', parent_id: 'm-settled' });
+    expect(await crew()).toMatchObject([childMsg.id, childProp.id].sort().map(atWork));
     f.database.write((tx) => apply(tx, 'unblock', childProp.id, childMsg.id, now));
     // Settle the Manager: childMsg leaves Review completely; childProp keeps only its parked proposal.
     const settle = (settled: boolean) =>
@@ -1072,6 +1077,7 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       },
     ]);
     expect(await reviewCount()).toBe(2); // Chief ask + childProp proposal
+    expect(await crew()).toEqual([]);
   } finally {
     await f.app.close();
     f.navigation.close();

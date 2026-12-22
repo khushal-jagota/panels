@@ -10,7 +10,7 @@ import type {ViewRequest} from '../src/lib/navigation/contracts';
 it('recovers a silent navigation scope without dropping another socket feed',async()=>{
   vi.useFakeTimers();vi.stubGlobal('window',globalThis);vi.stubGlobal('navigator',{onLine:true,language:'en-US'});
   vi.stubGlobal('addEventListener',vi.fn());vi.stubGlobal('removeEventListener',vi.fn());stubPage();vi.stubGlobal('document',stubPageDocument());
-  const frame=(scope:number,name:string)=>({event:'snapshot',wire_version:3,projection_version:8,view_id:name,scope_generation:scope,ordering_generation:'fixture',coverage:continuity,content_version:name,mode:'current',authority:authority(),content:{records:[],windows:[],counts:{running_conversations:0,out_claims:0,review:0,unread:0,settled:0}}});
+  const frame=(scope:number,name:string)=>({event:'snapshot',wire_version:3,projection_version:8,view_id:name,scope_generation:scope,ordering_generation:'fixture',coverage:continuity,content_version:name,mode:'current',authority:authority(),content:{records:[],windows:[],counts:{running_conversations:0,out_claims:0,review:0,unread:0,settled:0},working_tickets:[]}});
   const fetch=vi.fn(async (_path:string,init:RequestInit)=>{const view=JSON.parse(init.body as string) as ViewRequest;return {ok:true,json:async()=>frame(view.scope_generation,'fallback')};});
   vi.stubGlobal('fetch',fetch);const owner=createScopedNavigationOwner();
   try {
