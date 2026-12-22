@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
@@ -7,6 +9,9 @@ import { definition_from_json, write_definition } from '../worker_types/store.ts
 import { routes as manager_routes } from '../managers/routes.ts';
 import { routes } from './routes.ts';
 import { ChiefResources } from './resource_versions.ts';
+import { read_design_files, write_design_files } from '../cli/stage_designs.ts';
+import type { Invocation } from '../cli/contracts.ts';
+import { read_stage_design } from '../worker_types/stage_designs.ts';
 import type { FastifyRequest } from 'fastify';
 test('preset saves keep independent model and workflow edits and reject competing or unversioned writes and foreign skill names', async () => {
   const database = fixture();
@@ -175,6 +180,50 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect((await stored('/api/skills/invented-skill')).markdown_body).toContain(
       'Edited guidance.',
     );
+
+    // Risk: the files of a Worker type lose its parts or its look on the way to another Panels, a
+    // later save drops them, or a record without its HTML gives cards that nobody can draw.
+    const drawn = '<h1>{{answer}}</h1>';
+    const with_card = async () => {
+      const now = await stored('/api/worker-types/invented');
+      return { now, card: now.stages[1] as { structure: object[]; design: { html: string } } };
+    };
+    const { now: bare } = await with_card();
+    const structure = [{ id: 'answer', kind: 'text', label: 'Answer', guidance: 'One line.' }];
+    const put = (record: any, change: object, edited_from: object | null = record) =>
+      save({
+        ...record,
+        stages: record.stages.map((s: object, i: number) => (i === 1 ? { ...s, ...change } : s)),
+        ...(edited_from && { edited_from }),
+      });
+    expect((await put(bare, { structure, design: { html: drawn } })).statusCode).toBe(200);
+    const { now: carded, card } = await with_card();
+    expect(card.structure).toEqual(structure);
+    expect(card.design.html).toMatch(/^[0-9a-f]{64}$/);
+    const other_part = await put(carded, { structure: [{ ...structure[0], id: 'other' }] });
+    expect(other_part.json().error.message).toContain('{{answer}} is not a name');
+    await app.inject({
+      method: 'PUT',
+      url: '/api/workers/invented/launch-defaults',
+      payload: next,
+    });
+    expect((await with_card()).card).toEqual(card);
+    const folder = join(dirname(fixture_path(database)), 'copy');
+    const [file] = await write_design_files((await with_card()).now, folder, async (sha256) =>
+      database.read((sql) => read_stage_design(sql, sha256)!),
+    );
+    const copy = JSON.parse(readFileSync(file!, 'utf8'));
+    expect(copy.stages[1].design).toEqual({ html: `@${copy.stages[1].id}.html` });
+    await app.inject({ method: 'DELETE', url: '/api/worker-types/invented' });
+    await app.inject({ method: 'DELETE', url: '/api/skills/invented-skill' });
+    database.write((tx) => tx.run('DELETE FROM stage_designs'));
+    expect((await put(copy, { design: card.design }, null)).json().error.message).toContain(
+      'Send its HTML file too',
+    );
+    await read_design_files({ values: { input_json: file } } as unknown as Invocation, copy.stages);
+    expect((await save(copy)).statusCode).toBe(200);
+    expect((await with_card()).card).toEqual(card);
+    expect(database.read((sql) => read_stage_design(sql, card.design.html))).toBe(drawn);
 
     // Homes can hold a name from before the rule.
     const old_record = { ...invented('Old-Skill'), worker_type: 'old' };
