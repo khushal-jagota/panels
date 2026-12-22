@@ -77,10 +77,9 @@ foreground seconds after the first failure. "Tailscale is off" covers the app, s
 eight seconds, and the phone says nothing before that. Timeouts and lost connections need
 three attempts and at least 45 foreground seconds from the first attempt. Existing
 request timeouts can extend that wait. Background time does not establish an outage. A
-return to the app starts a new try at once. "Can’t reach" leaves then with no note, and
-its count starts with the first failed try after the return. "Tell me when it’s back" stays
-until the home answers. The "Tailscale is off" screen stays until the first try after the
-return answers.
+return to the app starts a new try at once. "Can’t reach", "Tell me when it’s back" and the
+"Tailscale is off" screen stay until the home answers. If Tailscale came or went in the
+meantime, the new reason starts its own count at the first failed try.
 The home's HTTP responses, including its errors, and live heartbeats clear it. A 502, 503
 or 504 that the home did not write comes from Tailscale Serve, which stands before the home:
 it counts as a failure, like a refused connection. The home writes its errors as JSON, so
@@ -215,14 +214,15 @@ saved response, so a Ticket page lists its files offline.
 Every message, approval, send-back, mark read, Review recording and ask answer goes
 through one outbox. It saves the action first and shows it as done at once. It then
 sends it while the app is in the foreground and again by itself: without limit while
-the network is down, five times when the server answers 5xx, 408 or 429, then it
-fails. A message with a video or photo whose connection drops or times out also fails
+the network is down or the home restarts, five times when the home itself answers 5xx,
+408 or 429, then it fails. A message with a video or photo whose connection drops or times out also fails
 after five attempts ("the upload kept dropping"). An unreadable reply fails at once. Activation, a new item and a network
 change wake it. After a failed attempt an item
 waits 5 seconds, doubling up to 30; that delay lives only in memory, so a relaunch or
 a regained network tries again at once. While the connection is lost, an item that did
-not reach the server has no clock of its own: it goes when the server answers one of the
-connection's tries, and that wait counts as no attempt. An item that the server answered
+not reach the home goes when the home answers one of the connection's tries, or after 30
+seconds, because a try can hang. A 502 from Tailscale did not reach the home
+(`homeDidNotAnswer`). None of this counts as an attempt. An item that the home answered
 without settling keeps its own wait and its count. Outside the foreground nothing is sent,
 except the one short attempt a [notification reply](NOTIFICATIONS.md) gets.
 

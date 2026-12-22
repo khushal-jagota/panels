@@ -11,8 +11,8 @@ struct ServerReadFailure: LocalizedError, Sendable {
     /// A read that a lost connection failed emits no local note. The shared connection
     /// owner decides when a loss shows its banner.
     var note: String? { cannotReach ? nil : message }
-    /// A network fault or a cancel. An answer from the proxy is not in here: the outbox counts it
-    /// toward its five tries.
+    /// A network fault or a cancel. An answer from the proxy is not in here: `homeDidNotAnswer`
+    /// names it.
     static func isPassing(_ error: any Error) -> Bool {
         if error is APIError { return false }
         return isCancel(error) || ServerConnectionFailure(error) != nil

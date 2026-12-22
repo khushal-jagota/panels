@@ -34,8 +34,8 @@ import os
     private struct Backoff { let deadline: Date; let delay: TimeInterval }
     nonisolated static let initialRetryDelay: TimeInterval = 5
     nonisolated static let maximumRetryDelay: TimeInterval = 30
-    /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds):
-    /// enough to ride out a server restart, short enough that the lane soon moves on.
+    /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds), short
+    /// enough that the lane soon moves on. A server restart does not count.
     nonisolated static let unsettledAttemptBound = 5
     nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
     nonisolated static let missingVideoNote = "Not sent · the video file is gone."
@@ -43,8 +43,9 @@ import os
     private struct MissingVideoBytes: Error {}
     /// Foreground memory only: a relaunch or a regained network path tries again at once.
     @ObservationIgnored private var backoff: [String: [String: Backoff]] = [:]
-    /// Items whose last attempt did not reach the server. While the connection is lost they have
-    /// no clock of their own: they go when the server answers one of the connection's tries.
+    /// Items whose last attempt did not reach the server. While the connection is lost they go when
+    /// the server answers one of the connection's tries. A try can hang, so they also go by
+    /// themselves after the longest wait.
     @ObservationIgnored private var unreached: [String: Set<String>] = [:]
     init(store: LocalStore, now: @escaping () -> Date = { .now }) { self.store = store; self.now = now }
 
@@ -230,12 +231,15 @@ import os
             if event == nil { return }
         }
     }
-    /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits,
-    /// or everything waits for the connection.
+    /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits.
     func retryDelay(server: String, connectionLost: Bool = false) -> TimeInterval? {
         guard let rows = try? store.outgoing.runnable(server: server) else { return nil }
-        return rows.filter { !(connectionLost && waitsForConnection($0.id, server: server)) }
-            .map { max(1, backoff[server]?[$0.id]?.deadline.timeIntervalSince(now()) ?? 0) }.min()
+        return rows.map { max(1, due($0.id, server: server, connectionLost: connectionLost).timeIntervalSince(now())) }.min()
+    }
+    private func due(_ id: String, server: String, connectionLost: Bool) -> Date {
+        guard let wait = backoff[server]?[id] else { return .distantPast }
+        guard connectionLost, unreached[server]?.contains(id) == true else { return wait.deadline }
+        return wait.deadline.addingTimeInterval(Self.maximumRetryDelay - wait.delay)
     }
     /// The server can be reached again. A wait that ends here is no attempt, and an item that the
     /// server answered without settling keeps its own wait.
@@ -244,7 +248,6 @@ import os
         for id in released { backoff[server]?[id] = nil }
         foregroundWakes[server]?.continuation.yield(())
     }
-    private func waitsForConnection(_ id: String, server: String) -> Bool { unreached[server]?.contains(id) == true }
     /// Outside the foreground loop nothing watches the connection, so a notification reply just tries.
     private func connectionLost(_ api: APIClient) -> Bool {
         foregroundWakes[LocalStore.server(api.baseURL)] != nil && api.serverConnection?.state == .lost
@@ -376,8 +379,7 @@ import os
                 let lost = connectionLost(api)
                 let ready = rows.filter {
                     !visited.contains($0.id) && !activeLanes.contains($0.lane)
-                        && !(lost && waitsForConnection($0.id, server: server))
-                        && (backoff[server]?[$0.id]?.deadline ?? .distantPast) <= now()
+                        && due($0.id, server: server, connectionLost: lost) <= now()
                 }
                 for row in ready where activeLanes.count < 2 && !activeLanes.contains(row.lane) {
                     visited.insert(row.id); activeLanes.insert(row.lane)
@@ -411,17 +413,21 @@ import os
     private static func isRefusal(_ error: APIError) -> Bool {
         !error.isUpdateRequired && (400..<500).contains(error.status) && ![408, 429].contains(error.status)
     }
+    /// A network fault, or an answer that Tailscale gave in place of a home that restarts.
+    private static func didNotReachHome(_ error: Error) -> Bool {
+        (error as? APIError)?.homeDidNotAnswer == true || ServerReadFailure.isPassing(error)
+    }
     private static func classify(_ error: Error) -> Failure {
         if let error = error as? APIError {
             if error.isUpdateRequired { return .updateRequired }
-            if error.beforeSend { return .later }
+            if error.beforeSend || didNotReachHome(error) { return .later }
             if isRefusal(error) { return .refused("Not sent · " + error.message) }
             return error.status == 0 ? .refused(error.message) : .unsettled("Not sent · " + error.message)
         }
         if error is MissingVideoBytes { return .refused(missingVideoNote) }
         if error is DecisionResponseError { return .refused("The server returned an invalid decision response. Refresh and review again.") }
         if error is DecodingError { return .unreadable }
-        if ServerReadFailure.isPassing(error) { return .later }
+        if didNotReachHome(error) { return .later }
         return .unsettled("Not sent · " + error.localizedDescription)
     }
     /// A connection that drops or times out while a file travels counts toward the bound,
@@ -688,7 +694,7 @@ import os
             let waits: Bool
             do { waits = try await Self.askStillWaits(answer, api: api) }
             catch {
-                await settleFailure(ServerReadFailure.isPassing(error) ? .later : .unsettled("Not sent · " + error.localizedDescription), id: work.id, server: server)
+                await settleFailure(Self.didNotReachHome(error) ? .later : .unsettled("Not sent · " + error.localizedDescription), id: work.id, server: server)
                 return
             }
             if waits {
