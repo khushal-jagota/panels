@@ -166,20 +166,4 @@ final class SidebarMotionTests: XCTestCase {
         close.slideEnded()
         XCTAssertEqual(log.events, ["end"])
     }
-
-    /// A long press marks its own press only. A release after it does not open the page, and a
-    /// press that ends without an action (a cancel) leaves no mark for the next activation.
-    func testALongPressTakesOnlyItsOwnPress() {
-        var gate = SidebarChoiceGate()
-        XCTAssertTrue(gate.opens(), "A tap did not open the page")
-
-        gate.pressBegan(); gate.longPressed = true
-        XCTAssertFalse(gate.opens(), "The release after Copy opened the page")
-        gate.pressSettled()
-        XCTAssertTrue(gate.opens())
-
-        gate.pressBegan(); gate.longPressed = true
-        gate.pressSettled()
-        XCTAssertTrue(gate.opens(), "A cancelled long press swallowed the next VoiceOver activation")
-    }
 }

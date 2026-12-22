@@ -123,7 +123,10 @@ struct TicketView: View {
                         HStack(spacing: 0) {
                             NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(title).multilineTextAlignment(.leading) }
                                 .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
-                                .systemCopyText(title)
+                                .pageActionMenu([[.copy], [.removeBlocker]], can: { $0 == .copy || !blockerRemoval.busy }) { action in
+                                    if action == .removeBlocker { remove(blocker) }
+                                    else { UIPasteboard.general.string = title; Haptics.play(.success) }
+                                }
                             Button { remove(blocker) } label: {
                                 Image(systemName: "xmark").font(.caption).foregroundStyle(PanelsTheme.faint)
                                     .frame(width: 44, height: 44).contentShape(Rectangle())
