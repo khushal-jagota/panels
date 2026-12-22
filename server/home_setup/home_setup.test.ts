@@ -9,10 +9,15 @@ import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { read_launch_defaults } from '../managers/data.ts';
 import type { Config } from '../core/config.ts';
 import { initialize_worker_settings } from '../worker_settings/startup.ts';
-import { read_chief_settings } from '../worker_settings/service.ts';
+import { read_chief_settings, update_worker_launch_defaults } from '../worker_settings/service.ts';
 import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
 import { read_definitions } from '../worker_types/store.ts';
-import { finish_home_setup, read_home_setup, read_note } from './data.ts';
+import {
+  finish_home_setup,
+  read_home_setup,
+  read_note,
+  save_types_with_chosen_agent,
+} from './data.ts';
 import { FirstTaskSender } from './first_task.ts';
 import { add_packages, choose_agent } from './service.ts';
 
@@ -112,6 +117,23 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     choose_agent(services, 'opencode', 'free-model');
     expect(agents().get('coder')).toEqual(['opencode', 'free-model']);
     expect(agents().get('designer')).toEqual(['claude', '']);
+
+    // The server stopped before the mark, or the page lost the answer. The same Add repairs it.
+    save_types_with_chosen_agent(path, []);
+    await add_packages(services, ['coding']);
+    choose_agent(services, 'opencode', 'other-model');
+    expect(agents().get('coder')).toEqual(['opencode', 'other-model']);
+
+    // The person gives one type another model, and it stays.
+    const own_choice = {
+      ...chosen,
+      employee_launch_model: 'my-model',
+      edited_from: { ...chosen, employee_launch_model: 'other-model' },
+    };
+    update_worker_launch_defaults(database, 'coder', own_choice, 1);
+    choose_agent(services, 'opencode', 'free-model');
+    expect(agents().get('coder')).toEqual(['opencode', 'my-model']);
+    expect(agents().get('debugger')).toEqual(['opencode', 'free-model']);
   } finally {
     database.close();
   }

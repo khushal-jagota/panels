@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
+import type { Package } from '../packages/contracts.ts';
 import { add_package, read_package } from '../packages/service.ts';
 import { stored_catalog } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
@@ -14,15 +16,17 @@ import { agent_is_ready, first_model, type AgentCard } from './ready_agent.ts';
 
 /**
  * The Boss and new Managers get this agent, and so does each Worker type whose own agent is not
- * ready. An empty model is the agent's own default.
+ * ready. A type that got its agent this way follows a later choice, until the person changes it.
+ * An empty model is the agent's own default.
  */
 export function choose_agent(services: AreaServices, backend_key: string, model: string): void {
   const { database, clock, config } = services;
-  const with_chosen_agent = new Set(read_types_with_chosen_agent(config.db_path));
   const agent = require_conversation_backend_key(backend_key);
+  const with_chosen_agent = new Set(read_types_with_chosen_agent(config.db_path));
   database.write((tx) => {
     // An agent whose install or sign-in still runs has no models yet, and starts with its default.
     const card = ready_card(tx, agent);
+    const old_defaults = read_chief_settings(tx).launch_defaults;
     const defaults = {
       employee_backend: agent,
       employee_launch_model: model || (card ? first_model(card) : ''),
@@ -33,6 +37,7 @@ export function choose_agent(services: AreaServices, backend_key: string, model:
     for (const type of read_definitions(tx)) {
       const own = launch_defaults(type.worker_profile);
       if (ready_card(tx, own.employee_backend) === null) with_chosen_agent.add(type.worker_type);
+      else if (!isDeepStrictEqual(own, old_defaults)) with_chosen_agent.delete(type.worker_type);
       if (with_chosen_agent.has(type.worker_type))
         write_definition(tx, change_launch_defaults(type, own, defaults), clock.nowUnix());
     }
@@ -44,31 +49,39 @@ function ready_card(sql: ReadSql, key: string): AgentCard | null {
   const card = stored_catalog(sql, home_machine_id(sql), require_conversation_backend_key(key));
   return card !== null && agent_is_ready(card) ? card : null;
 }
-/** The types of a package get the agent of The Boss where their own is not ready, as all types do. */
+/**
+ * The types of a package get the agent of The Boss where their own is not ready, as all types do.
+ * A package that is here already is done, but its types can still miss their mark in the note.
+ */
 export async function add_packages(services: AreaServices, ids: readonly string[]): Promise<void> {
-  const { database, clock, config } = services;
   for (const id of ids) {
-    const { package: source } = await read_package(services, id);
-    const own_agent = new Map(
-      source.ticket_types.map(({ definition }) => [
-        definition.worker_type,
-        definition.profile.default_backend,
-      ]),
-    );
-    const added = new Set((await add_package(services, id)).worker_types);
-    const with_chosen_agent = new Set(read_types_with_chosen_agent(config.db_path));
-    database.write((tx) => {
-      const chosen = read_chief_settings(tx).launch_defaults;
-      for (const type of read_definitions(tx).filter((item) => added.has(item.worker_type))) {
-        const now = launch_defaults(type.worker_profile);
-        const ready = ready_card(tx, now.employee_backend) !== null;
-        if (!ready)
-          write_definition(tx, change_launch_defaults(type, now, chosen), clock.nowUnix());
-        if (!ready || now.employee_backend !== own_agent.get(type.worker_type))
-          with_chosen_agent.add(type.worker_type);
-      }
-    });
-    save_types_with_chosen_agent(config.db_path, [...with_chosen_agent]);
+    const { package: source, added_manager_id } = await read_package(services, id);
+    if (added_manager_id === null)
+      await add_package(services, id).catch(async (error: unknown) => {
+        // Another window can be first.
+        if ((await read_package(services, id)).added_manager_id === null) throw error;
+      });
+    fit_types(services, source);
   }
-  database.read(load_worker_runtime_definitions);
+  services.database.read(load_worker_runtime_definitions);
+}
+function fit_types({ database, clock, config }: AreaServices, source: Package): void {
+  const own_agent = new Map(
+    source.ticket_types.map(({ definition }) => [
+      definition.worker_type,
+      definition.profile.default_backend,
+    ]),
+  );
+  const with_chosen_agent = new Set(read_types_with_chosen_agent(config.db_path));
+  database.write((tx) => {
+    const chosen = read_chief_settings(tx).launch_defaults;
+    for (const type of read_definitions(tx).filter((item) => own_agent.has(item.worker_type))) {
+      const now = launch_defaults(type.worker_profile);
+      const ready = ready_card(tx, now.employee_backend) !== null;
+      if (!ready) write_definition(tx, change_launch_defaults(type, now, chosen), clock.nowUnix());
+      if (!ready || now.employee_backend !== own_agent.get(type.worker_type))
+        with_chosen_agent.add(type.worker_type);
+    }
+  });
+  save_types_with_chosen_agent(config.db_path, [...with_chosen_agent]);
 }

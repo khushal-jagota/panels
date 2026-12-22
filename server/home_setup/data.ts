@@ -69,12 +69,6 @@ export function hold_first_task_again(db_path: string, text: string, failed_star
   const note = read_note(db_path);
   if (note) write_note(db_path, { ...note, first_task: held(text, failed_starts) });
 }
-/** Another agent gets its own tries. */
-export function forget_failed_starts(db_path: string): void {
-  const note = read_note(db_path);
-  if (note?.first_task)
-    write_note(db_path, { ...note, first_task: { ...note.first_task, failed_starts: 0 } });
-}
 export function remove_home_setup(db_path: string): void {
   rmSync(note_path(db_path), { force: true });
 }

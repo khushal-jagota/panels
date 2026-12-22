@@ -83,10 +83,13 @@
   async function goTo(next: HomeSetupStep): Promise<void> { await save(next); step = next; }
   let packagePicks = $state<string[]>([]);
   async function packagesChosen(ids: string[]): Promise<void> {
-    if (ids.length > 0) await mutateJson("/api/home-setup/packages", { method: "POST", body: { package_ids: ids } });
-    // The page has the new list only later, so this step reads the answer itself.
+    const failure = ids.length === 0 ? null
+      : await mutateJson("/api/home-setup/packages", { method: "POST", body: { package_ids: ids } }).then(() => null, (cause: unknown) => ({ cause }));
+    // The home can add a package although its answer got lost. A failed read throws nothing here.
     const { data } = await packages.refetch();
-    await goTo(data?.packages.some(item => item.id === "coding" && item.added_manager_id) ? "github" : "task");
+    const here = (id: string) => !!data?.packages.find(item => item.id === id)?.added_manager_id;
+    if (failure && !ids.every(here)) throw failure.cause;
+    await goTo(ids.includes("coding") || here("coding") || hasCoding ? "github" : "task");
   }
   async function finish(task: string): Promise<void> {
     const setup = await mutateJson<HomeSetup>("/api/home-setup/finish", { method: "POST", body: task ? { first_task: task } : {} });

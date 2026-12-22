@@ -50,6 +50,14 @@ export class FirstTaskSender {
     this.note = read_note(this.services.config.db_path);
     this.wake();
   }
+  /** Another agent gets its own tries, and a refused message was a try of the last one. */
+  agent_changed(): void {
+    const { config, database } = this.services;
+    const task = read_note(config.db_path)?.first_task;
+    if (task && database.read((sql) => recorded_send(sql, task))?.state === 'refused')
+      hold_first_task_again(config.db_path, task.text, 0);
+    this.begin();
+  }
   /** Each change of the home can be the one that the task waits for. */
   wake(): void {
     if (!this.note || this.sending || Date.now() < this.not_before) return;

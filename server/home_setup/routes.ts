@@ -1,12 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { HOME_SETUP_STEPS, type HomeSetupStep } from './contracts.ts';
-import {
-  finish_home_setup,
-  forget_failed_starts,
-  read_home_setup,
-  save_setup_step,
-} from './data.ts';
+import { finish_home_setup, read_home_setup, save_setup_step } from './data.ts';
 import { FirstTaskSender } from './first_task.ts';
 import { add_packages, choose_agent } from './service.ts';
 
@@ -51,9 +46,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       // The Boss changes the agent on purpose, until his first conversation.
       if (after_setup ? first_task.read() : read_home_setup(db_path).unfinished_step) {
         choose_agent(services, backend_key, model);
-        forget_failed_starts(db_path);
+        first_task.agent_changed();
       }
-      first_task.begin();
       return read_home_setup(db_path);
     },
   );
