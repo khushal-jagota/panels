@@ -402,8 +402,16 @@ import XCTest
         var ask = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
         ask.pendingAsk = .init(isRunning: true, pendingPermissionAsk: nil,
                                pendingUserInput: .init(requestId: "palette", questions: [style, colours, file]))
+        let chat = ConversationModel()
+        chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+        chat.selectConversation("c")
+        chat.draft = "Unsent follow-up"
+        chat.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "route.txt")]
         let decision = ReviewAskDecision()
         await decision.load(item: ask, api: api, viewFreshAt: .now)
+        let editor = try XCTUnwrap(decision.editors["pageStyle"])
+        XCTAssertTrue(editor.draft.isEmpty)
+        XCTAssertTrue(editor.attachments.isEmpty)
         decision.toggle("Light", in: style)
         decision.editors["pageStyle"]?.draft = " Dark "
         decision.wordsChanged(in: style)
@@ -420,6 +428,14 @@ import XCTest
         await reopened.load(item: ask, api: api, viewFreshAt: .now)
         XCTAssertEqual(reopened.answers(for: colours), ["Blue", "Ochre"])
         XCTAssertTrue(reopened.complete)
+        chat.reloadDraft()
+        XCTAssertEqual(chat.draft, "Unsent follow-up")
+        XCTAssertEqual(chat.attachments.first?.fileName, "route.txt")
+        XCTAssertEqual(chat.resetWarning, "This ends the current one. Your draft stays.")
+        chat.selectConversation(nil)
+        chat.reloadDraft()
+        XCTAssertEqual(chat.draft, "Unsent follow-up")
+        XCTAssertEqual(chat.attachments.first?.data, "YWJj")
         let sent = await reopened.sendAnswer(api: api)
         XCTAssertTrue(sent)
         let duplicate = await decision.sendAnswer(api: api)

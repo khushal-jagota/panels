@@ -142,6 +142,10 @@ struct ConversationScreen: View {
     /// A link to one exact conversation reads as history once another is current.
     let linked: Bool
     /// A linked conversation reads on its own; otherwise the page shares its owner's docked model.
+    @State private var resetID: String?
+    @State private var resetting = false
+    @State private var startedNew = false
+    @State private var resetNote: String?
     @State private var ownModel = ConversationModel()
     /// The docked model this page first shared, kept for the page's life. An artifact opened
     /// from the page docks its own composer, which registers a second model for the owner and
@@ -158,8 +162,8 @@ struct ConversationScreen: View {
 
     var body: some View {
         ScreenTextEntryScope { textEntry in
-            ConversationSurface(owner: owner, conversationID: conversationID, isPage: true, active: true, open: {},
-                                model: model, speech: speech, checksCurrentConversation: linked && conversationID != nil,
+            ConversationSurface(owner: owner, conversationID: startedNew ? nil : conversationID, isPage: true, active: true, open: {},
+                                model: model, speech: speech, checksCurrentConversation: linked && !startedNew && conversationID != nil,
                                 passesKeyboard: !linked)
                 .navigationTitle("").navigationBarTitleDisplayMode(.inline)
                 .modifier(ConversationBarWithoutEdge())
@@ -173,15 +177,27 @@ struct ConversationScreen: View {
                                 }
                             }
                             .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
+                            if let id = model.conversationID, !linked || store.currentConversationID(owner) == .some(id) {
+                                Button("New conversation") { resetID = id }.disabled(resetting)
+                            }
                         } label: {
                             Image(systemName: "ellipsis")
                         }
                         .accessibilityLabel("Conversation actions")
                         .accessibilityIdentifier("conversation-actions")
                         .accessibilityValue(model.lens.rawValue.capitalized)
+                        .confirmationDialog("New conversation?", isPresented: Binding(
+                            get: { resetID != nil }, set: { if !$0 { resetID = nil } }
+                        ), titleVisibility: .visible, presenting: resetID) { id in
+                            Button("New conversation", role: .destructive) { reset(id) }
+                            Button("Cancel", role: .cancel) {}
+                        } message: { _ in Text(model.resetWarning) }
                     }
                 }
         }
+        .alert("New conversation", isPresented: Binding(get: { resetNote != nil }, set: { if !$0 { resetNote = nil } })) {
+            Button("OK") {}
+        } message: { Text(resetNote ?? "") }
         .onAppear {
             guard !linked else { return }
             conversationModels?.setPageOpen(true, for: owner)
@@ -190,6 +206,23 @@ struct ConversationScreen: View {
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
         .onChange(of: store.baseURL) { _, _ in speech.cancel(); ownModel = ConversationModel(); sharedModel = nil; sharedSpeech = nil }
+    }
+
+    private func reset(_ id: String) {
+        guard !resetting, model.conversationID == id else { return }
+        resetting = true
+        Task {
+            defer { resetting = false }
+            do {
+                let retained = try await store.client.resetConversation(owner)
+                if retained != nil {
+                    resetNote = "The Manager recovered its existing conversation. Its history remains available."
+                } else {
+                    startedNew = true
+                    if model.conversationID == id { model.selectConversation(nil) }
+                }
+            } catch { resetNote = error.localizedDescription }
+        }
     }
 }
 
@@ -462,7 +495,7 @@ private struct ConversationSurface: View {
     /// One status line, then "New ›" while a message waits, or only the chevron.
     @ViewBuilder private var header: some View {
         if !isPage {
-            let working = model.lens != .focus && dockActivity == .known && (model.status?.activity == .working || model.status?.activity == .background)
+            let working = dockActivity == .known && (model.status?.activity == .working || model.status?.activity == .background)
             // The elapsed time ticks only while the agent works.
             TimelineView(.periodic(from: .now, by: working ? 1 : 3600)) { context in
                 let words = dockStatusWords(now: context.date)
@@ -507,7 +540,6 @@ private struct ConversationSurface: View {
         case .unknown: return "Current activity is unknown"
         case .known:
             if activity == .working || activity == .background {
-                if model.lens == .focus { return "Conversation" }
                 guard let started = model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
                 return "Working for " + ConversationItemPresentation.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
             }
@@ -534,36 +566,73 @@ private struct ConversationControls: View {
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var decision = ReviewAskDecision()
+    @State private var questionIndex = 0
+
+    private var request: ConversationStatus.RequestIdentity? { model.status?.requests.first }
+    private var messageLabel: String? {
+        guard request != nil else { return nil }
+        return model.effectiveDeliveryMode == "send_now" ? "Send this message now" : "Hold this message until the turn ends"
+    }
+
+    private var question: ReviewAskState.Question? {
+        guard isPage, let input = decision.userInput, input.requestId == request?.requestId,
+              input.questions.indices.contains(questionIndex) else { return nil }
+        return input.questions[questionIndex]
+    }
+    private var answer: ConversationModel? { question.flatMap { decision.editors[$0.questionId] } }
+
     var body: some View {
-        let hasRequest = model.status?.requests.isEmpty == false && model.conversationID != nil
-        VStack(spacing: hasRequest ? 8 : -8) {
-            if isPage, !model.heldPrompts.isEmpty {
-                ConversationQueueTray(model: model, keyboardUp: keyboardUp,
-                                      card: ConversationLayout.usesCard(model, speech), attachedToComposer: !hasRequest,
-                                      changingID: changingQueue, change: changeQueue)
-                    .transition(.queueFold)
-            }
-            if !isPage, let request = model.status?.requests.first {
-                Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
-                    .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
-            } else if isPage, model.status?.requests.isEmpty == false, let id = model.conversationID {
-                if let problem = model.error ?? refreshError {
-                    Text(problem).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Web.error)
-                }
-                Button("Stop the turn", role: .destructive) {
-                    Task {
-                        guard model.conversationID == id, model.status?.requests.isEmpty == false else { return }
-                        Haptics.play(.press)
-                        do {
-                            try await store.client.interruptConversation(id)
-                            await model.refresh(using: store.client, transcript: true)
+        VStack(spacing: 0) {
+            if let request, let id = model.conversationID {
+                if isPage {
+                    AgentAskForm(decision: decision, questionIndex: $questionIndex, keyboardUp: keyboardUp,
+                                 current: { model.conversationID == id && self.request == request },
+                                 reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
+                                 resolved: { Haptics.play(.success) })
+                        .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)") {
+                            questionIndex = 0
+                            let next = ReviewAskDecision()
+                            decision = next
+                            await next.loadChat(request, id: id, owner: owner, api: store.client)
                         }
-                        catch { model.error = error.localizedDescription; Haptics.play(.error) }
-                    }
-                }.frame(minHeight: 44)
-            } else {
-                ConversationComposer(model: model, owner: owner, speech: speech, refreshError: refreshError, retry: retry,
-                                     passesKeyboard: passesKeyboard)
+                } else {
+                    Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
+                        .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+                }
+            }
+            VStack(spacing: -8) {
+                if isPage, !model.heldPrompts.isEmpty {
+                    ConversationQueueTray(model: model, keyboardUp: keyboardUp,
+                                          card: ConversationLayout.usesCard(answer ?? model, speech),
+                                          changingID: changingQueue, change: changeQueue)
+                        .transition(.queueFold)
+                }
+                if let editor = answer, let question, let request, let id = model.conversationID {
+                    ConversationComposer(model: editor, owner: owner, reviewReply: true, placeholder: "Or write a reply",
+                        sendReply: {
+                            Task {
+                                if await decision.sendAnswer(api: store.client, current: { model.conversationID == id && self.request == request }) {
+                                    Haptics.play(.success)
+                                }
+                            }
+                        }, replySendDisabled: !decision.complete || !decision.available, statusNote: "Send this answer",
+                        answeringQuestion: true, chatTurn: model)
+                        .id(question.questionId)
+                        .padding(.horizontal, AgentPageLayout.gutter)
+                        .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
+                        .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
+                } else {
+                    ConversationComposer(model: model, owner: owner, placeholder: request == nil ? nil : "Or write a reply",
+                        statusNote: messageLabel,
+                        speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard)
+                }
+            }
+        }
+        .overlay(alignment: .top) {
+            if answer == nil, let query = model.commandQuery, let id = model.conversationID {
+                ConversationCommands(model: model, id: id, query: query)
+                    .id(id)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.heldPrompts.map(\.heldPromptId))
@@ -593,25 +662,13 @@ private struct ConversationControls: View {
     }
 }
 
-/// Only the request button depends on which rows are visible. Keep changes to
-/// that set out of the thread's own redraws.
-private struct ConversationRequestInset: View {
+/// Observe visibility separately so scrolling does not rebuild the thread.
+private struct VisibleConversationRows: View {
     let scroll: ConversationThreadScroll
     let model: ConversationModel
-    let requests: [ConversationStatus.RequestIdentity]
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let request = requests.first(where: { pending in
-                !scroll.visibleRowIDs.contains(pending.rowKey) && model.rows.contains { $0.item?.key == pending.rowKey }
-            }) {
-                Button(request.kind == "permission" ? "Show permission request" : "Show question") {
-                    scroll.show(request.rowKey)
-                }
-                .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
-            }
-        }
-        .onChange(of: scroll.visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
+        Color.clear.onChange(of: scroll.visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
     }
 }
 
@@ -672,9 +729,8 @@ private struct ThreadEntry: Identifiable, Equatable {
         case loading(failed: Bool)
         /// Team keeps a hidden turn's clock above its first task; Focus keeps it at the end.
         case workHead(ConversationStatus.BackgroundWork, activityUnknown: Bool)
-        case row(ConversationRow, steps: [ConversationRow], request: ConversationStatus.RequestIdentity?,
+        case row(ConversationRow, steps: [ConversationRow],
                  activityUnknown: Bool, note: String?, handoff: String?, readOnly: Bool, lens: ConversationLens)
-        case request(ConversationStatus.RequestIdentity)
         case stopped
     }
     let id: String
@@ -704,13 +760,6 @@ struct ConversationThread: View {
         readOnly ? [] : model.status?.requests ?? []
     }
 
-    @ViewBuilder private func askCard(_ request: ConversationStatus.RequestIdentity) -> some View {
-        if let id = model.conversationID {
-            ConversationAskCard(request: request, id: id, owner: owner, model: model)
-                .id("\(store.baseURL)|\(id)|\(request.rowKey)|\(request.requestId)")
-        }
-    }
-
     private var activityUnknown: Bool {
         model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
     }
@@ -720,11 +769,11 @@ struct ConversationThread: View {
     @Environment(\.screenTextEntry) private var textEntry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func note(_ row: ConversationRow) -> String? {
-        guard let item = row.item, let body = model.expandedBodies[item.key] ?? item.body?.value else { return row.note }
-        guard let generic = body.answerSentence else { return row.note }
+        guard let item = row.item, let body = model.expandedBodies[item.key] ?? item.body?.value else { return row.drawnNote }
+        guard let generic = body.answerSentence else { return row.drawnNote }
         let name = store.machines.first { $0.machineId == model.presentedMachineId }?.name
-        guard let specific = body.answerSentence(machineName: name) else { return row.note }
-        return row.note?.replacingOccurrences(of: generic, with: specific) ?? specific
+        guard let specific = body.answerSentence(machineName: name) else { return row.drawnNote }
+        return row.drawnNote?.replacingOccurrences(of: generic, with: specific) ?? specific
     }
     private func workHead(_ turn: ConversationStatus.BackgroundWork, activityUnknown: Bool) -> some View {
         ConversationTurnClock(model: model, key: turn.key, startedAt: turn.startedAtUnixMilliseconds,
@@ -771,6 +820,7 @@ struct ConversationThread: View {
         let hidden = model.hiddenWorkTurn
         let firstWorkRow = hidden.flatMap { turn in layout.shown.first { $0.item?.turnKey == turn.key }?.id }
         for row in layout {
+            if requests.contains(where: { $0.rowKey == row.item?.key }) { continue }
             if model.lens != .focus, let turn = hidden, row.id == firstWorkRow {
                 entries.append(.init(id: "~head|" + row.id, gap: layout.gapAbove[row.id] ?? 0, content: .workHead(turn, activityUnknown: unknown)))
             }
@@ -780,12 +830,8 @@ struct ConversationThread: View {
                 || row.presentation == .system || row.presentation == .workGroup
             entries.append(.init(id: row.id, gap: layout.gapAbove[row.id] ?? 0, content: .row(
                 row, steps: layout.steps[row.id] ?? [],
-                request: requests.first { $0.rowKey == row.item?.key }, activityUnknown: showsActivity && unknown,
+                activityUnknown: showsActivity && unknown,
                 note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens)))
-        }
-        // Status also names requests outside the retained transcript.
-        for request in requests where !layout.shown.contains(where: { $0.item?.key == request.rowKey }) {
-            entries.append(.init(id: request.rowKey, gap: 16, content: .request(request)))
         }
         if model.status?.stoppedWithoutEnding == true, !model.rows.contains(where: { $0.body?.kind == "turn_stopped" }) {
             entries.append(.init(id: "~stopped", gap: 16, content: .stopped))
@@ -812,11 +858,9 @@ struct ConversationThread: View {
                     .accessibilityIdentifier("conversation-transcript-loading")
             case .workHead(let turn, let unknown):
                 workHead(turn, activityUnknown: unknown)
-            case .row(let row, let steps, let request, let unknown, let note, let handoff, _, _):
-                threadRow(row, steps: steps, request: request, activityUnknown: unknown, note: note)
+            case .row(let row, let steps, let unknown, let note, let handoff, _, _):
+                threadRow(row, steps: steps, activityUnknown: unknown, note: note)
                     .environment(\.focusHandoff, handoff.map { FocusHandoff(turn: $0, clock: clockSize) })
-            case .request(let request):
-                askCard(request)
             case .stopped:
                 ConversationStatusLineView(line: .init(mark: .icon(.stop), words: "Stopped before it finished"))
                     .accessibilityIdentifier("conversation-stopped-without-ending")
@@ -838,7 +882,7 @@ struct ConversationThread: View {
             entries: entries(layout), scroll: scroll, bottomAligned: focus,
             animatesInserts: focus && !reduceMotion && appeared,
             topInset: ConversationTopFade.tail, bottomInset: focus ? 12 : 32,
-            rises: { entry in if case .row(let row, _, _, _, _, _, _, _) = entry.content { row.own } else { false } },
+            rises: { entry in if case .row(let row, _, _, _, _, _, _) = entry.content { row.own } else { false } },
             gap: \.gap,
             holdsPlace: { entry in
                 switch entry.content {
@@ -855,9 +899,7 @@ struct ConversationThread: View {
             // Messages scroll under the bar and fade into the page there.
             .ignoresSafeArea(.container, edges: .top)
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
-            .safeAreaInset(edge: .bottom) {
-                ConversationRequestInset(scroll: scroll, model: model, requests: requests)
-            }
+            .background { VisibleConversationRows(scroll: scroll, model: model) }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
@@ -890,20 +932,15 @@ struct ConversationThread: View {
     }
 
     @ViewBuilder private func threadRow(_ row: ConversationRow, steps: [ConversationRow],
-                                        request: ConversationStatus.RequestIdentity?, activityUnknown: Bool,
+                                        activityUnknown: Bool,
                                         note: String?) -> some View {
         VStack(alignment: row.own ? .trailing : .leading, spacing: 0) {
             HStack(spacing: 0) {
                 if row.own && model.lens != .focus { Spacer(minLength: 28) }
-                // A live permission request or question is answered here, in its card.
-                if let request {
-                    askCard(request)
-                } else {
-                    ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
+                ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
                                               answerNote: note, readOnly: readOnly, steps: steps,
                                               chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil)
                         .layoutPriority(1)
-                }
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)

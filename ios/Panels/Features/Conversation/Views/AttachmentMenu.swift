@@ -22,13 +22,14 @@ private struct PickedVideo: Transferable, Sendable {
 /// The menu and system pickers share the draft that owns the trigger.
 struct AttachmentMenu<Trigger: View>: View {
     let model: ConversationModel
+    var multiple = false
     var command: (() -> Void)? = nil
     @ViewBuilder let trigger: () -> Trigger
 
     @Environment(\.screenTextEntry) private var textEntry
     @State private var importFile = false
     @State private var pickPicture = false
-    @State private var picture: PhotosPickerItem?
+    @State private var pictures: [PhotosPickerItem] = []
     @State private var camera = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var cameraAvailable = false
@@ -62,22 +63,24 @@ struct AttachmentMenu<Trigger: View>: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera) }
         }
-        .photosPicker(isPresented: $pickPicture, selection: $picture, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
-        .onChange(of: picture) { _, selected in
-            guard let selected else { return }
-            picture = nil
+        .photosPicker(isPresented: $pickPicture, selection: $pictures, maxSelectionCount: multiple ? nil : 1, selectionBehavior: multiple ? .ordered : .default, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+        .onChange(of: pictures) { _, items in
+            guard !items.isEmpty else { return }
+            pictures = []
             attaching {
-                if let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .movie) }) {
-                    await model.attachVideo(fileName: "Video." + (type.preferredFilenameExtension ?? "mov"), load: {
-                        guard let video = try await selected.loadTransferable(type: PickedVideo.self) else {
-                            throw APIError(status: 0, message: "This video could not be read. Try another video.")
+                for selected in items {
+                    if let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .movie) }) {
+                        await model.attachVideo(fileName: "Video." + (type.preferredFilenameExtension ?? "mov"), load: {
+                            guard let video = try await selected.loadTransferable(type: PickedVideo.self) else {
+                                throw APIError(status: 0, message: "This video could not be read. Try another video.")
+                            }
+                            return video.url
+                        }, release: { try? FileManager.default.removeItem(at: $0) })
+                    } else {
+                        let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .image) }) ?? .jpeg
+                        await model.attachPhoto(fileName: "Picture." + (type.preferredFilenameExtension ?? "jpg"), type: type) {
+                            try await selected.loadTransferable(type: Data.self)
                         }
-                        return video.url
-                    }, release: { try? FileManager.default.removeItem(at: $0) })
-                } else {
-                    let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .image) }) ?? .jpeg
-                    await model.attachPhoto(fileName: "Picture." + (type.preferredFilenameExtension ?? "jpg"), type: type) {
-                        try await selected.loadTransferable(type: Data.self)
                     }
                 }
             }
@@ -101,17 +104,19 @@ struct AttachmentMenu<Trigger: View>: View {
                 }
             }.ignoresSafeArea()
         }
-        .fileImporter(isPresented: $importFile, allowedContentTypes: [.data]) { result in
+        .fileImporter(isPresented: $importFile, allowedContentTypes: [.data], allowsMultipleSelection: multiple) { result in
             do {
-                let url = try result.get()
+                let urls = try result.get()
                 attaching {
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    let type = UTType(filenameExtension: url.pathExtension)
-                    if type?.conforms(to: .movie) == true || ["mp4", "mov", "webm", "m4v"].contains(url.pathExtension.lowercased()) {
-                        await model.attachVideo(fileName: url.lastPathComponent, load: { url })
-                    } else {
-                        await model.attachFile(url, type: type)
+                    for url in urls {
+                        let access = url.startAccessingSecurityScopedResource()
+                        defer { if access { url.stopAccessingSecurityScopedResource() } }
+                        let type = UTType(filenameExtension: url.pathExtension)
+                        if type?.conforms(to: .movie) == true || ["mp4", "mov", "webm", "m4v"].contains(url.pathExtension.lowercased()) {
+                            await model.attachVideo(fileName: url.lastPathComponent, load: { url })
+                        } else {
+                            await model.attachFile(url, type: type)
+                        }
                     }
                 }
             } catch { model.error = error.localizedDescription; Haptics.play(.error) }
@@ -123,6 +128,8 @@ struct AttachmentMenu<Trigger: View>: View {
     private func attaching(_ work: @escaping @MainActor () async -> Void) {
         let shown = model.error
         Task {
+            if multiple { model.importsInFlight += 1 }
+            defer { if multiple { model.importsInFlight -= 1 } }
             await work()
             Haptics.playError(shown: shown, now: model.error)
         }

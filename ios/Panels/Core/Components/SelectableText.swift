@@ -3,6 +3,7 @@ import UIKit
 import ObjectiveC
 
 extension EnvironmentValues {
+    @Entry var wholeMessageCopy = false
     @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
 
@@ -43,6 +44,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     var lineLimit: Int?
     var tracking: CGFloat
     var onSelectionChanged: (Bool) -> Void
+    @Environment(\.wholeMessageCopy) private var wholeMessageCopy
     @Environment(\.markdownLinkInk) private var linkInk
     @Environment(\.openURL) private var openURL
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
@@ -85,6 +87,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        (view as? SelectionTextView)?.linksOnly = wholeMessageCopy
         context.coordinator.onSelectionChanged = { active in
             onSelectionChanged(active)
             selectionChanged(active)
@@ -295,6 +298,16 @@ struct PanelsSelectableText: UIViewRepresentable {
 /// A read-only text view can retain its range after the native menu resigns. Clear
 /// that range with its responder so an ancestor's swipe guard cannot stay latched.
 @MainActor private class SelectionTextView: UITextView {
+    // The message owns long presses. Keep UIKit's native link actions on linked text.
+    var linksOnly = false
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard super.point(inside: point, with: event) else { return false }
+        guard linksOnly else { return true }
+        guard let range = characterRange(at: point) else { return false }
+        let index = offset(from: beginningOfDocument, to: range.start)
+        return index < textStorage.length && textStorage.attribute(.link, at: index, effectiveRange: nil) != nil
+    }
+
     var selectionEnded: (() -> Void)?
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()

@@ -420,6 +420,7 @@ struct ConversationConfiguration: Decodable, Sendable {
     let supportsSteer: Bool
     let model: String?
     let reasoningEffort: String?
+    var machineWaitingReason: String?
     var heldPrompts: [HeldPrompt] = []
     let latestSequence: Int?
     let ownerReadThroughSequence: Int?
@@ -437,7 +438,7 @@ struct ConversationConfiguration: Decodable, Sendable {
         }
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
     }
-    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, heldPrompts, latestSequence, ownerReadThroughSequence }
+    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, latestSequence, ownerReadThroughSequence }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decodeIfPresent(String.self, forKey: .machineId)
@@ -447,6 +448,7 @@ struct ConversationConfiguration: Decodable, Sendable {
         supportsSteer = try values.decodeIfPresent(Bool.self, forKey: .supportsSteer) ?? true
         model = try values.decodeIfPresent(String.self, forKey: .model)
         reasoningEffort = try values.decodeIfPresent(String.self, forKey: .reasoningEffort)
+        machineWaitingReason = try values.decodeIfPresent(String.self, forKey: .machineWaitingReason)
         heldPrompts = try values.decodeIfPresent([HeldPrompt].self, forKey: .heldPrompts) ?? []
     }
 }

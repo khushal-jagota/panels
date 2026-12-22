@@ -76,7 +76,8 @@ struct AgentAskForm: View {
     let decision: ReviewAskDecision
     var refusal: String? = nil
     var review = false
-    var messageDraft: ConversationModel?
+    var questionIndex: Binding<Int> = .constant(0)
+    var keyboardUp = false
     let current: () -> Bool
     let reload: () async -> Void
     let resolved: () -> Void
@@ -91,13 +92,15 @@ struct AgentAskForm: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: review ? 12 : 4) {
             if decision.state?.waiting == true {
-                HStack(spacing: 6) {
-                    Text(decision.permission == nil ? "Needs User answer" : "Needs User permission")
-                        .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
-                    if review { Text("· From \(from)").foregroundStyle(PanelsTheme.Web.tertiary) }
-                }.panelsScaledFont(size: 13, weight: .medium)
+                if review {
+                    HStack(spacing: 6) {
+                        Text(decision.permission == nil ? "Needs User answer" : "Needs User permission")
+                            .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
+                        Text("· From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
+                    }.panelsScaledFont(size: 13, weight: .medium)
+                }
 
                 if decision.deliveryUncertain {
                     Text("Delivery is uncertain. Retry checks the receipt before sending the same answer.")
@@ -108,14 +111,25 @@ struct AgentAskForm: View {
                 } else if let permission = decision.permission {
                     permissionView(permission)
                 } else if let input = decision.userInput {
-                    ForEach(input.questions, id: \.questionId) { question in
+                    if review {
+                        ForEach(input.questions, id: \.questionId) { question in questionView(question) }
+                    } else if input.questions.indices.contains(questionIndex.wrappedValue) {
+                        if input.questions.count > 1 {
+                            Picker("Question", selection: questionIndex) {
+                                ForEach(input.questions.indices, id: \.self) { number in
+                                    Text("Question \(number + 1)").tag(number)
+                                }
+                            }.pickerStyle(.segmented)
+                        }
+                        let question = input.questions[questionIndex.wrappedValue]
                         questionView(question)
-                    }
-                    if !review {
-                        Button("Send answer", action: sendAnswer)
-                            .buttonStyle(ReviewButtonStyle(primary: true))
-                            .disabled(!decision.complete)
-                            .accessibilityIdentifier("chat.ask.send")
+                        // A listed choice can complete the answer without a draft in the box.
+                        if !question.takesWords || (decision.complete && decision.editors[question.questionId]?.hasDraft == false) {
+                            Button("Send answer", action: sendAnswer)
+                                .buttonStyle(ReviewButtonStyle(primary: true))
+                                .disabled(!decision.complete)
+                                .accessibilityIdentifier("chat.ask.send")
+                        }
                     }
                 }
             } else if decision.error == nil {
@@ -130,7 +144,7 @@ struct AgentAskForm: View {
             }
         }
         .disabled(decision.loaded && ((!decision.available && !decision.deliveryUncertain) || !current()))
-        .padding(16)
+        .padding(review ? 16 : 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
@@ -138,15 +152,39 @@ struct AgentAskForm: View {
         }
     }
 
+    @ViewBuilder private func requestText<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if review { content() }
+        else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4, content: content)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: keyboardUp ? 46 : 130)
+            .clipped()
+        }
+    }
+
+    @ViewBuilder private func options<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if review { content() }
+        else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8, content: content).fixedSize(horizontal: true, vertical: false)
+            }.scrollIndicators(.hidden)
+        }
+    }
+
     @ViewBuilder private func permissionView(_ permission: ReviewAskState.Permission) -> some View {
-        InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
-            .fixedSize(horizontal: false, vertical: true)
-        if let detail = permission.detail, !detail.isEmpty {
-            Text(detail).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled)
+        requestText {
+            InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityIdentifier("review.ask.detail")
+            if let detail = permission.detail, !detail.isEmpty {
+                Text(detail).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityIdentifier("review.ask.detail")
+            }
         }
         if permission.options.isEmpty {
             Text("No answers are available. Stop the turn to cancel this request.")
@@ -156,17 +194,19 @@ struct AgentAskForm: View {
                     .buttonStyle(ReviewButtonStyle())
             }
         }
-        ForEach(permission.orderedOptions, id: \.optionId) { option in
-            Button {
-                guard current() else { return }
-                let shown = decision.error
-                if decision.answerPermission(option, askID: permission.askId, api: store.client) { resolved() }
-                else { Haptics.playError(shown: shown, now: decision.error) }
-            } label: {
-                Text(InlineMarkdown.label(option.label)).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        options {
+            ForEach(permission.orderedOptions, id: \.optionId) { option in
+                Button {
+                    guard current() else { return }
+                    let shown = decision.error
+                    if decision.answerPermission(option, askID: permission.askId, api: store.client) { resolved() }
+                    else { Haptics.playError(shown: shown, now: decision.error) }
+                } label: {
+                    Text(InlineMarkdown.label(option.label)).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(ReviewButtonStyle(primary: option.optionKind == "allow_once"))
+                .accessibilityIdentifier(option.optionKind == "allow_once" ? "review.ask.approve" : "review.ask.option.\(option.optionId)")
             }
-            .buttonStyle(ReviewButtonStyle(primary: option.optionKind == "allow_once"))
-            .accessibilityIdentifier(option.optionKind == "allow_once" ? "review.ask.approve" : "review.ask.option.\(option.optionId)")
         }
     }
 
@@ -174,56 +214,50 @@ struct AgentAskForm: View {
 
     @ViewBuilder private func questionView(_ question: ReviewAskState.Question) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let header = question.header, !header.isEmpty {
-                InlineProse(header).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+            requestText {
+                if let header = question.header, !header.isEmpty {
+                    InlineProse(header).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+                }
+                InlineProse(question.question).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 4)
             }
-            InlineProse(question.question).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 4)
-            ForEach(question.options, id: \.label) { option in
-                let chosen = (decision.selected[question.questionId] ?? []).contains(option.label)
-                Button { Haptics.play(.selection); decision.toggle(option.label, in: question) } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: question.multiSelect ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle"))
-                            .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
-                            .padding(.top, 1)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(InlineMarkdown.label(option.label)).panelsScaledFont(size: 13.5, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
-                            if let description = option.description, !description.isEmpty {
-                                Text(InlineMarkdown.label(description)).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.secondary)
+            options {
+                ForEach(question.options, id: \.label) { option in
+                    let chosen = (decision.selected[question.questionId] ?? []).contains(option.label)
+                    Button { Haptics.play(.selection); decision.toggle(option.label, in: question) } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: question.multiSelect ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle"))
+                                .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
+                                .padding(.top, 1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(InlineMarkdown.label(option.label)).panelsScaledFont(size: 13.5, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
+                                if let description = option.description, !description.isEmpty {
+                                    Text(InlineMarkdown.label(description)).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.secondary)
+                                }
                             }
+                            Spacer(minLength: 0)
                         }
-                        Spacer(minLength: 0)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 13).padding(.vertical, 11)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .background(chosen ? PanelsTheme.accentSurface : PanelsTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? PanelsTheme.accent.opacity(0.48) : Color.clear, lineWidth: 1))
+                        .contentShape(Rectangle())
                     }
-                    .multilineTextAlignment(.leading)
-                    .padding(.horizontal, 13).padding(.vertical, 11)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .background(chosen ? PanelsTheme.accentSurface : PanelsTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? PanelsTheme.accent.opacity(0.48) : Color.clear, lineWidth: 1))
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                    .accessibilityIdentifier("review.ask.option.\(option.label)")
+                    .systemCopyText([option.label, option.description].compactMap { $0 }.map(InlineMarkdown.label).joined(separator: "\n"))
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(chosen ? .isSelected : [])
-                .accessibilityIdentifier("review.ask.option.\(option.label)")
-                .systemCopyText([option.label, option.description].compactMap { $0 }.map(InlineMarkdown.label).joined(separator: "\n"))
             }
-            if let editor = decision.editors[question.questionId], let owner = decision.owner {
-                if let messageDraft, !messageDraft.preparingPhoto,
-                   !messageDraft.draft.isEmpty || !messageDraft.attachments.isEmpty,
-                   editor.draft.isEmpty, editor.attachments.isEmpty,
-                   decision.userInput?.questions.first(where: { $0.takesWords }) == question {
-                    Button("Copy message draft into answer") {
-                        editor.draft = messageDraft.draft
-                        editor.attachments = messageDraft.attachments
-                        decision.wordsChanged(in: question)
-                    }.frame(minHeight: 44)
-                }
+            if review, let editor = decision.editors[question.questionId], let owner = decision.owner {
                 ConversationComposer(model: editor, owner: owner, reviewReply: true,
                                      placeholder: question.options.isEmpty ? "Type your answer…" : "Or answer in your own words…",
                                      sendReply: sendAnswer, replySendDisabled: !decision.complete, answeringQuestion: true)
                     .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
                     .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
-            } else {
+            } else if review {
                 Text(question.multiSelect ? "Choose one or more listed answers." : "Choose one listed answer.")
                     .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)
             }
@@ -236,29 +270,5 @@ struct AgentAskForm: View {
             if await decision.sendAnswer(api: store.client, current: current) { resolved() }
             else { Haptics.playError(shown: shown, now: decision.error) }
         }
-    }
-}
-
-/// Stay in the transcript even when the request body is deferred or outside the current page.
-struct ConversationAskCard: View {
-    let request: ConversationStatus.RequestIdentity
-    let id: String
-    let owner: ConversationOwner
-    let model: ConversationModel
-    @Environment(AppStore.self) private var store
-    @State private var decision = ReviewAskDecision()
-
-    private func current() -> Bool {
-        model.conversationID == id && model.status?.requests.contains(request) == true
-    }
-
-    private func load() async {
-        guard current() else { return }
-        await decision.loadChat(request, id: id, owner: owner, api: store.client)
-    }
-
-    var body: some View {
-        AgentAskForm(decision: decision, messageDraft: model, current: current, reload: load, resolved: { Haptics.play(.success) })
-            .task { await load() }
     }
 }

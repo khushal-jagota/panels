@@ -1407,10 +1407,12 @@ import UniformTypeIdentifiers
 
     func testHeldPromptRecoveredWithoutDuplicatingLocalQueue() async throws {
         let model = ConversationModel()
-        let json = #"{"backend_key":"codex","model":"sol","reasoning_effort":"medium","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"message-1","sender_label":"You","text":"Waiting"}]}"#
+        let json = #"{"backend_key":"codex","model":"sol","reasoning_effort":"medium","machine_waiting_reason":"Waiting for Studio Mac","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"message-1","sender_label":"You","text":"Waiting"}]}"#
         let configuration = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(json.utf8))
         model.applyConfiguration(configuration)
         model.applyConfiguration(configuration)
+        XCTAssertEqual(model.machineWaitingReason, "Waiting for Studio Mac")
+        XCTAssertEqual(model.resetWarning, "This ends the current one. Queued messages will be discarded.")
         // A queued message waits in the tray only, as on the web, and once.
         XCTAssertEqual(model.heldPrompts.map(\.text), ["Waiting"])
         XCTAssertTrue(model.rows.isEmpty, "A queued message is not also drawn in the thread")

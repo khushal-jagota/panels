@@ -31,9 +31,11 @@ import UniformTypeIdentifiers
     private(set) var composerRevision = 0
     private var composerConfigurationGeneration = 0
     private var clearedMessageDrafts: [String: (revision: Int, draftKey: String)] = [:]
+    var commandQuery: String?
     var draft = "" {
         didSet {
             composerRevision += 1
+            if !draft.hasPrefix("/") { commandQuery = nil }
             focusedEditor?.displayDraft(draft)
             saveDraft()
         }
@@ -110,7 +112,7 @@ import UniformTypeIdentifiers
         liveConversationID = nil; displayByteSizes = [:]; lastDisplaySave = .distantPast
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
-        heldPrompts = []; error = nil; loadingOlder = false
+        heldPrompts = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
         outgoingText = [:]; outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
@@ -606,6 +608,7 @@ import UniformTypeIdentifiers
     var hasUnread = false
     private var readThroughSequence = 0
     private var readPositionConversationID: String?
+    var machineWaitingReason: String?
     var heldPrompts: [ConversationConfiguration.HeldPrompt] = [] { didSet { if oldValue != heldPrompts { projectionRevision += 1 } } }
     var older: ConversationCursor?
     var error: String?
@@ -636,9 +639,20 @@ import UniformTypeIdentifiers
     var preparingDraftPhotos: Bool { draftPreparationID != nil }
     private(set) var preparingOutgoingID: String?
     private var outgoingPreparationID: UUID?
-    var preparingPhoto: Bool { !preparingVideos.isEmpty || !preparingPhotos.isEmpty || preparingDraftPhotos || preparingOutgoingID != nil }
+    var importsInFlight = 0
+    var preparingPhoto: Bool { importsInFlight > 0 || !preparingVideos.isEmpty || !preparingPhotos.isEmpty || preparingDraftPhotos || preparingOutgoingID != nil }
     private var preparedAttachments: [ConversationSend.Piece] = []
     var deliveryMode = "steer"
+    var effectiveDeliveryMode: String {
+        status?.requests.isEmpty == false && deliveryMode == "steer" ? "queue" : deliveryMode
+    }
+    var hasDraft: Bool { !draft.isEmpty || !attachments.isEmpty }
+    var resetWarning: String {
+        var words = ["This ends the current one."]
+        if !heldPrompts.isEmpty { words.append("Queued messages will be discarded.") }
+        if hasDraft { words.append("Your draft stays.") }
+        return words.joined(separator: " ")
+    }
     /// The conversation's backend can join a running turn, as the server last said.
     var supportsSteer = true
     enum QueueSteer { case hidden, disabled, enabled }
@@ -836,7 +850,7 @@ import UniformTypeIdentifiers
     private var runningModel: String?
     private var runningEffort: String?
     private func configureIntent(_ message: inout ConversationSend) {
-        message.mode = deliveryMode
+        message.mode = effectiveDeliveryMode
         message.backendKey = conversationID == nil ? backendKey : nil
         message.model = conversationID == nil || selectedModel != runningModel ? selectedModel : nil
         let effortChanged = conversationID == nil || reasoningEffort != runningEffort
@@ -1038,6 +1052,7 @@ import UniformTypeIdentifiers
     }
     func applyConfiguration(_ configuration: ConversationConfiguration) {
         conversationMachineId = configuration.machineId
+        machineWaitingReason = configuration.machineWaitingReason
         heldPrompts = configuration.heldPrompts
         if readPositionConversationID != conversationID {
             readPositionConversationID = conversationID

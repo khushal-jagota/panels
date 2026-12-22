@@ -20,7 +20,12 @@ struct ConversationComposer: View {
     var retryReply = false
     var onCaptureChanged: ((Bool) -> Void)? = nil
     var answeringQuestion = false
-    private var sendLabel: String { answeringQuestion ? "Send answer" : "Send message" }
+    var chatTurn: ConversationModel?
+    private var turn: ConversationModel? { chatTurn ?? (reviewReply ? nil : model) }
+    private var sendLabel: String {
+        guard answeringQuestion else { return "Send message" }
+        return chatTurn == nil ? "Send answer" : "Send this answer"
+    }
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,7 +42,8 @@ struct ConversationComposer: View {
     @State private var inputID = UUID()
     @State private var commandRequest = 0
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
-    private var stopsTurn: Bool { !reviewReply && model.status?.turnRunning == true && model.draft.isEmpty && model.attachments.isEmpty && !speech.recording }
+    private var canStop: Bool { turn?.status?.turnRunning == true && !capturingSpeech }
+    private var stopsTurn: Bool { canStop && !card }
     private var card: Bool { ConversationLayout.usesCard(model, speech) }
     private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
     private var replySending: Bool { reviewReply && model.sending }
@@ -106,6 +112,7 @@ struct ConversationComposer: View {
         VStack(spacing: 0) {
             VStack(spacing: 8) { feedback }
                 .padding(.horizontal, 16)
+                .padding(.top, turn != nil && statusNote != nil ? 6 : 0)
             ZStack(alignment: .bottom) {
                 if capturingSpeech {
                     Color.clear.frame(height: ConversationLayout.restingHeight)
@@ -163,7 +170,7 @@ struct ConversationComposer: View {
                     }
                     Spacer(minLength: 0)
                 } else {
-                    AttachmentMenu(model: model, command: answeringQuestion ? nil : {
+                    AttachmentMenu(model: model, multiple: turn != nil, command: answeringQuestion ? nil : {
                         if !model.draft.hasPrefix("/") { model.draft = "/" + model.draft }
                         commandRequest += 1
                         textEntry?.requestFocus(inputID)
@@ -172,12 +179,20 @@ struct ConversationComposer: View {
                             .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
                             .frame(width: 44, height: 44)
                     }
+                    .disabled(model.importsInFlight > 0)
                     .accessibilityLabel(answeringQuestion ? "Add attachment" : "Add attachment or command")
                     if card && !reviewReply && !typeSize.isAccessibilitySize { configurationControls }
                     Spacer(minLength: 0)
                 }
                 if !speech.recording && !speech.starting && !speech.transcribing && (card || stopsTurn) {
                     Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }.accessibilityLabel("Record voice input")
+                }
+                if canStop && card {
+                    Button(action: stopTurn) {
+                        Image(systemName: "stop.fill").foregroundStyle(PanelsTheme.ink)
+                            .frame(width: 30, height: 30).background(PanelsTheme.strong, in: Circle())
+                            .frame(width: 44, height: 44)
+                    }.accessibilityLabel("Stop the turn")
                 }
                 Button { primaryAction() } label: {
                     Group {
@@ -229,13 +244,20 @@ struct ConversationComposer: View {
                 let accepted = await model.send(to: owner, using: store.client)
                 if accepted { Haptics.play(.success) } else { Haptics.playError(shown: shownError, now: model.error) }
             }
-        } else if stopsTurn, let id = model.conversationID {
-            Haptics.play(.press)
-            Task {
-                do { try await store.client.interruptConversation(id); await model.refresh(using: store.client, transcript: true) }
-                catch { model.error = error.localizedDescription; Haptics.play(.error) }
-            }
-        } else { startVoice() }
+        } else if stopsTurn { stopTurn() }
+        else { startVoice() }
+    }
+
+    private func stopTurn() {
+        guard let turn, let id = turn.conversationID else { return }
+        Haptics.play(.press)
+        Task {
+            guard turn.conversationID == id else { return }
+            do {
+                try await store.client.interruptConversation(id)
+                await turn.refresh(using: store.client, transcript: true)
+            } catch { turn.error = error.localizedDescription; Haptics.play(.error) }
+        }
     }
     /// Loads one dropped image in its own format, then attaches it.
     private func receiveImage(_ provider: NSItemProvider, fallbackName: String) {
@@ -299,6 +321,7 @@ private struct ComposerEditor: UIViewRepresentable {
         }
         if startCommand {
             view.selectedRange = NSRange(location: 1, length: 0)
+            context.coordinator.updateCommand(view)
         }
     }
 
@@ -332,17 +355,28 @@ private struct ComposerEditor: UIViewRepresentable {
 
         func textViewDidBeginEditing(_ view: UITextView) {
             editor.model.focusedEditor = self
+            updateCommand(view)
             editor.entry?.requestFocus(editor.inputID)
         }
 
         func textViewDidEndEditing(_ view: UITextView) {
-            if editor.model.focusedEditor === self { editor.model.focusedEditor = nil }
+            if editor.model.focusedEditor === self { editor.model.focusedEditor = nil; editor.model.commandQuery = nil }
             if editor.entry?.focus.wrappedValue == editor.inputID { editor.entry?.focus.wrappedValue = nil }
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             editRevision = editor.model.composerRevision
             return true
+        }
+
+        func textViewDidChangeSelection(_ view: UITextView) {
+            if !applyingDraft && editor.model.focusedEditor === self { updateCommand(view) }
+        }
+
+        func updateCommand(_ view: UITextView) {
+            let prefix = (view.text as NSString).substring(to: view.selectedRange.location)
+            let query = prefix.hasPrefix("/") && !prefix.contains(where: { $0.isWhitespace }) ? String(prefix.dropFirst()) : nil
+            if editor.model.commandQuery != query { editor.model.commandQuery = query }
         }
 
         func textViewDidChange(_ view: UITextView) {
@@ -355,6 +389,7 @@ private struct ComposerEditor: UIViewRepresentable {
                 displayDraft(model.draft)
             } else if view.text != model.draft {
                 model.draft = view.text
+                updateCommand(view)
             }
         }
     }
@@ -507,5 +542,62 @@ struct ImagePaste: ViewModifier {
         #else
         content
         #endif
+    }
+}
+
+/// Anchored outside the controls so filtering does not resize the thread or cover the tray.
+struct ConversationCommands: View {
+    let model: ConversationModel
+    let id: String
+    let query: String
+    @State private var room: CGFloat = 0
+    @Environment(AppStore.self) private var store
+    @State private var commands: [ConversationCommand]?
+    @State private var failure: String?
+
+    var body: some View {
+        let all = commands ?? []
+        let matches = all.filter { query.isEmpty || $0.displayText.localizedCaseInsensitiveContains(query) }
+        let prefix = "/" + query.lowercased()
+        let ordered = matches.filter { $0.displayText.lowercased().hasPrefix(prefix) }
+            + matches.filter { !$0.displayText.lowercased().hasPrefix(prefix) }
+        let height = min(max(0, room), CGFloat(max(1, min(ordered.count, 5))) * 44)
+        ScrollView {
+            VStack(spacing: 0) {
+                if ordered.isEmpty {
+                    Text(failure ?? (commands == nil ? "Loading…" : all.isEmpty ? "No entries here." : "No catalog entry matches that."))
+                        .font(ConversationTypography.metadata).frame(minHeight: 44)
+                }
+                ForEach(ordered, id: \.displayText) { command in
+                    Button {
+                        let rest = model.draft.drop(while: { !$0.isWhitespace })
+                        let trim = command.insertionText.hasSuffix(" ") && rest.first == " "
+                        model.draft = command.insertionText + String(rest.dropFirst(trim ? 1 : 0))
+                        model.commandQuery = nil
+                    } label: {
+                        HStack {
+                            Text(command.displayText).layoutPriority(1)
+                            Text(command.description).foregroundStyle(PanelsTheme.muted)
+                        }.font(ConversationTypography.body).lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.horizontal, 14).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+        .id(query)
+        .frame(height: height)
+        .background(PanelsTheme.composer, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(PanelsTheme.border))
+        .padding(.horizontal, 16)
+        .offset(y: -height - 4)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
+            let safeTop = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
+            room = top - safeTop - 52
+        }
+        .task(id: id) {
+            do { commands = try await store.client.commands(id) }
+            catch { if !Task.isCancelled { failure = error.localizedDescription } }
+        }
     }
 }
