@@ -261,6 +261,8 @@ async function state_json(
       input instanceof UserInputRequestedEventPayload
         ? {
             request_id: input.request_id,
+            // Present only when the backend can send a distinct decline. An older reader ignores it.
+            ...(input.can_decline ? { can_decline: true } : {}),
             questions: input.questions.map((question) => ({
               question_id: question.question_id,
               header: question.header,
@@ -271,6 +273,7 @@ async function state_json(
               })),
               multi_select: question.multi_select,
               allow_other: question.allow_other,
+              ...(question.text_only ? { text_only: true } : {}),
             })),
           }
         : null,
@@ -773,6 +776,26 @@ export function createConversationRoutes(
           attached.finish('uncertain');
           throw error;
         }
+      },
+    );
+    app.post<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/user-input-declines',
+      async (request) => {
+        const fields = body_fields(request.body);
+        const request_id = fields.text('request_id');
+        const operation_id = answer_operation_id(fields);
+        fields.extras(['request_id', 'operation_id']);
+        fields.finish();
+        answerable_conversation(runtime, request.params.conversation_id, operation_id);
+        return {
+          fate: await answer_error(() =>
+            runtime.core.decline_user_input(
+              request.params.conversation_id,
+              request_id!,
+              operation_id,
+            ),
+          ),
+        };
       },
     );
     app.get<{ Params: { conversation_id: string; operation_id: string } }>(

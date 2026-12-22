@@ -241,6 +241,13 @@ export class ScriptedChild implements BackendChild {
     return await this.#request('answer_user_input', { request_id, answers, ...options });
   }
 
+  async decline_user_input(
+    request_id: string,
+    options: Parameters<BackendChild['decline_user_input']>[1] = {},
+  ): Promise<AnswerFate> {
+    return await this.#request('decline_user_input', { request_id, ...options });
+  }
+
   async withdraw_delivery(): Promise<boolean> {
     return await this.#request('withdraw_delivery');
   }

@@ -77,6 +77,16 @@ function answers_the_agent_may_not_have(
           ],
         ),
       );
+      if (args.user_input_action === 'decline') {
+        const texts = [...questions.values()].map((text) => `"${text}"`).join(', ');
+        lines.push(
+          `Before the restart you asked: ${texts || `"${args.request_id}"`}. The user declined to answer. ` +
+            (never_reached
+              ? 'That decline never reached you.'
+              : 'That decline may already have reached you before the restart.'),
+        );
+        continue;
+      }
       asked = args.answers.map((answer) => [
         questions.get(answer.question_id) ?? answer.question_id,
         answer.answers.join(', '),

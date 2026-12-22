@@ -10,6 +10,7 @@ export const ORIGINAL_MAC_MACHINE_ID = 'ee17b608-a449-4966-a808-a791ba7df1c7';
 
 export interface ExecutorIdentity {
   supports_work_moves?: boolean;
+  supports_user_input_decline?: boolean;
   protocol_version: number;
   application_revision: string;
   build_id?: string;
@@ -63,6 +64,11 @@ export function validate_identity(
     typeof identity.supports_work_moves !== 'boolean'
   )
     throw new ProtocolRefused('machine work-move capability has wrong type');
+  if (
+    identity.supports_user_input_decline !== undefined &&
+    typeof identity.supports_user_input_decline !== 'boolean'
+  )
+    throw new ProtocolRefused('machine question-decline capability has wrong type');
   if (typeof identity.application_revision !== 'string' || !strip(identity.application_revision))
     throw new ProtocolRefused('application revision must be a nonempty diagnostic label');
   if (identity.build_id !== undefined && !/^[0-9a-f]{64}$/.test(identity.build_id))
@@ -111,8 +117,14 @@ export function parse_identity(
     throw new ProtocolRefused('machine build identity has wrong type');
   if (Object.hasOwn(raw, 'supports_work_moves') && typeof raw.supports_work_moves !== 'boolean')
     throw new ProtocolRefused('machine work-move capability has wrong type');
+  if (
+    Object.hasOwn(raw, 'supports_user_input_decline') &&
+    typeof raw.supports_user_input_decline !== 'boolean'
+  )
+    throw new ProtocolRefused('machine question-decline capability has wrong type');
   const identity: ExecutorIdentity = {
     supports_work_moves: (raw.supports_work_moves ?? false) as boolean,
+    supports_user_input_decline: (raw.supports_user_input_decline ?? false) as boolean,
     ...(raw.build_id === undefined ? {} : { build_id: raw.build_id as string }),
     protocol_version: raw.protocol_version as number,
     application_revision: raw.application_revision as string,

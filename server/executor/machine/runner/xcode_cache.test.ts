@@ -95,6 +95,7 @@ test('managed Mac starts deliver a shared cache through the backend without shar
               cancel_running_turn: unexpected,
               answer_permission_ask: unexpected,
               answer_user_input: unexpected,
+              decline_user_input: unexpected,
               async start(resolved) {
                 expect(resolved).toBe(start);
                 starts++;

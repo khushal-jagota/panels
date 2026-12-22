@@ -709,6 +709,16 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
         )
       : AnswerFate.refused;
   }
+  async decline_user_input(
+    conversation_id: string,
+    request_id: string,
+    operation_id: string | null = null,
+  ): Promise<AnswerFate> {
+    const state = this.conversation_state(conversation_id);
+    return state
+      ? own_settlement(state, answers.decline_user_input(this, state, request_id, operation_id))
+      : AnswerFate.refused;
+  }
   /** Automatic answers on their way, so that a switch to off can wait for them. */
   readonly dangerous_mode_answers = new Set<Promise<void>>();
   /** The Dangerous mode switch changed: answer, or give back, the asks that wait. */

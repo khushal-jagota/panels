@@ -620,6 +620,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     }
     return AnswerFate.applied;
   }
+  /** Codex questions carry no decline, so a decline is refused. */
+  async decline_user_input(request_id: string): Promise<AnswerFate> {
+    throw new B.UserInputAnswerWriteFailed(request_id);
+  }
   async withdraw_delivery(): Promise<boolean> {
     return true;
   }

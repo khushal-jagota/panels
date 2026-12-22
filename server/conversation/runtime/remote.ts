@@ -373,22 +373,24 @@ export function initialize_retained_runs(
       const turn_start = has_user_input
         ? host.options.store.current_turn_start_sequence(record.conversation_id)
         : null;
-      const questions = new Map(
+      const requests =
         turn_start !== null
           ? host.options.store
               .read_events_after(record.conversation_id, turn_start)
               .flatMap((row) =>
-                row.payload instanceof UserInputRequestedEventPayload
-                  ? [[row.payload.request_id, row.payload.questions] as const]
-                  : [],
+                row.payload instanceof UserInputRequestedEventPayload ? [row.payload] : [],
               )
-          : [],
+          : [];
+      const questions = new Map(requests.map((payload) => [payload.request_id, payload.questions]));
+      const user_input_can_decline = new Set(
+        requests.filter((payload) => payload.can_decline).map((payload) => payload.request_id),
       );
       const pending = run.incarnation_current && run.pending_prompt !== null;
       const running = pending
         ? null
         : adopted_running_turn(run.turn, facts, questions, {
             executor_process_current: run.incarnation_current,
+            user_input_can_decline,
           });
       if (running !== null)
         running.memory_notice_only = host.options.store.open_turn_holds_only_memory_notices(

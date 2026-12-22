@@ -22,6 +22,9 @@ import {
   TokenUsageReported,
   ToolCallFinished,
   TurnEnded,
+  UserInputAnswerWriteFailed,
+  UserInputFailed,
+  UserInputRequested,
 } from '../../conversation/backends/contracts.ts';
 import type {
   BackendEventSink,
@@ -40,11 +43,13 @@ import {
   text_message_content,
 } from '../../conversation/message_content.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
+import { UserInputAnswer } from '../../conversation/events.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
 import { AcpBackendChild } from './child.ts';
 import { AcpClient, AcpLauncher, type AcpHandlers } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor } from './flavor.ts';
+import { oh_my_pi_elicitation } from '../oh_my_pi/elicitation.ts';
 import { session_models } from '../hermes_agent/runtime.ts';
 import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
 
@@ -185,10 +190,15 @@ function scripted(
       });
     },
     /** The agent asks permission to run the tool call `tool_call_id`. Its ask id is `<id>:<n>`. */
-    ask(tool_call_id: string, paths: string[] = [tool_call_id], sessionId: string = SESSION) {
+    ask(
+      tool_call_id: string,
+      paths: string[] = [tool_call_id],
+      sessionId: string = SESSION,
+      id = `ask-${tool_call_id}`,
+    ) {
       input.enqueue({
         jsonrpc: '2.0',
-        id: `ask-${tool_call_id}`,
+        id,
         method: 'session/request_permission',
         params: {
           sessionId,
@@ -204,6 +214,15 @@ function scripted(
             { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
           ],
         },
+      });
+    },
+    /** The agent raises an interactive form over `elicitation/create`. Its request id is `elicit-<label>`. */
+    elicit(label: string, requestedSchema: Record<string, unknown>, sessionId: string = SESSION) {
+      input.enqueue({
+        jsonrpc: '2.0',
+        id: `elicit-${label}`,
+        method: 'elicitation/create',
+        params: { sessionId, mode: 'form', message: 'A question', requestedSchema },
       });
     },
     /** The agent's process ends: its output closes. */
@@ -253,6 +272,51 @@ const cancelled_reply = (peer: ReturnType<typeof scripted>, id: string) =>
       (message as { result?: { outcome?: { outcome?: string } } }).result?.outcome?.outcome ===
       'cancelled',
   );
+// The pinned askDialog shape, as Oh My Pi sends it.
+const SUPPORTED_FORM = {
+  type: 'object',
+  properties: {
+    q0: {
+      type: 'string',
+      title: 'Pick a branch',
+      description: 'Deploy',
+      oneOf: [
+        { const: 'main', title: 'main', description: 'The released branch' },
+        { const: 'dev', title: 'dev' },
+      ],
+      default: 'main',
+    },
+    q0__other: { type: 'string', title: 'Other (type your own)' },
+  },
+};
+const with_companion = (rule: Record<string, unknown>) => ({
+  ...SUPPORTED_FORM,
+  properties: {
+    ...SUPPORTED_FORM.properties,
+    q0__other: { ...SUPPORTED_FORM.properties.q0__other, ...rule },
+  },
+});
+// Plan approval's bare enum, and rules that the SDK parser drops or that Panels cannot honor.
+const UNSUPPORTED_FORMS = {
+  plan: {
+    type: 'object',
+    properties: { value: { type: 'string', enum: ['Approve and execute', 'Refine plan'] } },
+  },
+  const: with_companion({ const: 'b' }),
+  pattern: with_companion({ pattern: '^xyz$' }),
+  required: { ...SUPPORTED_FORM, required: ['q0'] },
+};
+const answer_to = (value: string) => [new UserInputAnswer({ question_id: 'q0', answers: [value] })];
+const latest_input_request = (peer: ReturnType<typeof scripted>) =>
+  [...peer.events]
+    .reverse()
+    .find((event): event is UserInputRequested => event instanceof UserInputRequested)?.request;
+const elicit_reply = (peer: ReturnType<typeof scripted>, label: string) =>
+  (responses_to(peer, `elicit-${label}`).at(-1) as { result?: Record<string, unknown> } | undefined)
+    ?.result;
+const client_elicitation = (peer: ReturnType<typeof scripted>) =>
+  (peer.requests('initialize')[0] as { params: { clientCapabilities?: { elicitation?: unknown } } })
+    .params.clientCapabilities?.elicitation;
 
 // A moved Manager home must send the retained session and the relocated path in one request.
 test('a relocated session keeps agent defaults and requests rebind if the agent exits while idle', async () => {
@@ -534,10 +598,17 @@ test('a tool call is open only while the agent runs it', async () => {
 test('unsolicited ACP activity and permission share an admitted turn until explicit cancellation', async () => {
   const token = { conversation_id: 'scripted', turn_number: 2 };
   const start_agent_turn = vi.fn(async (_reason: string, _signal?: AbortSignal) => token);
-  const peer = scripted({ schedules_native_timer: antigravity_schedules_native_timer }, ordinary, {
-    start_agent_turn,
-  });
+  const peer = scripted(
+    {
+      schedules_native_timer: antigravity_schedules_native_timer,
+      elicitation: oh_my_pi_elicitation,
+    },
+    ordinary,
+    { start_agent_turn },
+  );
   await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  // The form capability is advertised because this flavor opts in.
+  expect(client_elicitation(peer)).toEqual({ form: {} });
   peer.update({ sessionUpdate: 'usage_update', used: 12, size: 100 });
   peer.update({ sessionUpdate: 'available_commands_update', availableCommands: [] });
   // An update or ask for another session on this one wire reaches nothing: not this turn, the
@@ -612,7 +683,63 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
   expect(turn_ended(peer)).toBe(false);
   expect(start_agent_turn).toHaveBeenCalledOnce();
   await peer.child.answer_permission_ask('edit:1', 'deny');
+  // Questions share the same admitted turn. The first surfaces as a declinable user-input request,
+  // never a permission, and carries the decoded form. An answer that does not fit is refused and
+  // leaves it open; a fitting answer accepts and carries the content back, and the turn runs on.
+  peer.elicit('one', SUPPORTED_FORM);
+  await vi.waitFor(() =>
+    expect(peer.events.filter((event) => event instanceof UserInputRequested)).toHaveLength(1),
+  );
+  const first = latest_input_request(peer)!;
+  expect(first.can_decline).toBe(true);
+  expect(first.questions.map((question) => question.question)).toEqual(['Pick a branch']);
+  expect(
+    await peer.child.answer_user_input(first.request_id, [
+      new UserInputAnswer({ question_id: 'q0', answers: ['main', 'extra'] }),
+    ]),
+  ).toBe('refused');
+  expect(responses_to(peer, 'elicit-one')).toHaveLength(0);
+  expect(await peer.child.answer_user_input(first.request_id, answer_to('dev'))).toBe('applied');
+  expect(elicit_reply(peer, 'one')).toEqual({ action: 'accept', content: { q0: 'dev' } });
+  expect(turn_ended(peer)).toBe(false);
+  // A second question is declined: the whole request is refused to the agent, distinct from Stop,
+  // and the turn still runs.
+  peer.elicit('two', SUPPORTED_FORM);
+  await vi.waitFor(() =>
+    expect(peer.events.filter((event) => event instanceof UserInputRequested)).toHaveLength(2),
+  );
+  expect(await peer.child.decline_user_input(latest_input_request(peer)!.request_id)).toBe(
+    'applied',
+  );
+  expect(elicit_reply(peer, 'two')).toEqual({ action: 'decline' });
+  expect(turn_ended(peer)).toBe(false);
+  // Typed words go back in their own field.
+  peer.elicit('typed', SUPPORTED_FORM);
+  await vi.waitFor(() =>
+    expect(peer.events.filter((event) => event instanceof UserInputRequested)).toHaveLength(3),
+  );
+  await peer.child.answer_user_input(latest_input_request(peer)!.request_id, answer_to('hotfix'));
+  expect(elicit_reply(peer, 'typed')).toEqual({
+    action: 'accept',
+    content: { q0__other: 'hotfix' },
+  });
+  // An unsupported form is cancelled through the real SDK parser, and opens no question.
+  for (const [name, form] of Object.entries(UNSUPPORTED_FORMS)) {
+    peer.elicit(name, form);
+    await vi.waitFor(() => expect(elicit_reply(peer, name)).toEqual({ action: 'cancel' }));
+  }
+  expect(peer.events.filter((event) => event instanceof UserInputFailed)).toHaveLength(
+    Object.keys(UNSUPPORTED_FORMS).length,
+  );
+  // The last question is left open; Stop cancels it — never an answer and never a decline — while
+  // no question ever became a permission ask (the only permission was the edit above).
+  peer.elicit('three', SUPPORTED_FORM);
+  await vi.waitFor(() =>
+    expect(peer.events.filter((event) => event instanceof UserInputRequested)).toHaveLength(4),
+  );
+  expect(peer.events.filter((event) => event instanceof PermissionAskRaised)).toHaveLength(1);
   await peer.child.cancel_running_turn();
+  expect(elicit_reply(peer, 'three')).toEqual({ action: 'cancel' });
   expect((await peer.ended).ending).toBe('interrupted');
   expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(1);
   expect(peer.events.filter((event) => event instanceof AgentMessageCompleted)).toEqual([
@@ -622,6 +749,36 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
     true,
   );
   await peer.child.stop();
+  // One id on two open requests is ambiguous in either order. Neither gets a reply, so no late
+  // answer can grant the other, and the turn ends once instead of holding a dead ask.
+  for (const order of ['form then permission', 'permission then form']) {
+    const reuse = scripted({ elicitation: oh_my_pi_elicitation }, ordinary, { start_agent_turn });
+    await reuse.child.start(reuse.resolved, { vendor_session_cursor: null });
+    reuse.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hi' } });
+    const raise = [
+      () => reuse.elicit('same', SUPPORTED_FORM),
+      () => reuse.ask('same', ['same'], SESSION, 'elicit-same'),
+    ];
+    if (order === 'permission then form') raise.reverse();
+    raise[0]!();
+    await vi.waitFor(() =>
+      expect(
+        reuse.events.filter(
+          (event) => event instanceof UserInputRequested || event instanceof PermissionAskRaised,
+        ),
+      ).toHaveLength(1),
+    );
+    raise[1]!();
+    expect((await reuse.ended).ending).toBe('failed');
+    await expect(reuse.child.answer_permission_ask('same:1', 'allow')).rejects.toThrow('same:1');
+    await expect(reuse.child.answer_user_input('elicit:1', answer_to('dev'))).rejects.toThrow(
+      'elicit:1',
+    );
+    await tick();
+    expect(responses_to(reuse, 'elicit-same')).toEqual([]);
+    expect(reuse.events.filter((event) => event instanceof TurnEnded)).toHaveLength(1);
+    await reuse.child.stop();
+  }
 });
 
 // Risk: an agy timer neither kept its child nor met the Ticket rule, its end started a turn, or
@@ -711,6 +868,20 @@ test('refused idle admission cancels a permission without inventing a turn', asy
   expect(peer.writes.at(-1)).toMatchObject({ result: { outcome: { outcome: 'cancelled' } } });
   expect(
     peer.events.some((event) => event instanceof PermissionAskRaised || event instanceof TurnEnded),
+  ).toBe(false);
+  // A question with no live turn, from a flavor that never advertised forms, is cancelled once
+  // before any admission: it opens no turn (the admission count does not move) and raises neither
+  // a user-input request nor a failure, and no form capability was offered for it.
+  expect(client_elicitation(peer)).toBeUndefined();
+  const admissions = start_agent_turn.mock.calls.length;
+  peer.elicit('idle', SUPPORTED_FORM);
+  await vi.waitFor(() => expect(responses_to(peer, 'elicit-idle')).toHaveLength(1));
+  expect(elicit_reply(peer, 'idle')).toEqual({ action: 'cancel' });
+  expect(start_agent_turn.mock.calls.length).toBe(admissions);
+  expect(
+    peer.events.some(
+      (event) => event instanceof UserInputRequested || event instanceof UserInputFailed,
+    ),
   ).toBe(false);
   await peer.child.stop();
 });

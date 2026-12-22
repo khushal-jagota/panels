@@ -193,6 +193,8 @@ export interface UserInputQuestion {
   options: Array<UserInputOption>;
   multi_select: boolean;
   allow_other: boolean;
+  /** The answer is words only: the agent cannot take a file with it. */
+  text_only?: true;
 }
 
 export interface UserInputAnswer {
@@ -204,8 +206,10 @@ export interface UserInputAnswer {
 export interface UserInputRowBody {
   kind: "user_input";
   request_id: string;
+  /** Whether a person may decline the whole request. Absent on an older row means no decline. */
+  can_decline?: boolean;
   questions: Array<UserInputQuestion>;
-  state: "live" | "answered" | "failed" | "dead";
+  state: "live" | "answered" | "declined" | "failed" | "dead";
   dead_reason: AskDeadReason | null;
   answers: Array<UserInputAnswer> | null;
   failure_detail: string | null;

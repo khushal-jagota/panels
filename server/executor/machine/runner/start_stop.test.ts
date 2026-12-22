@@ -99,6 +99,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
               cancel_running_turn: unexpected,
               answer_permission_ask: unexpected,
               answer_user_input: unexpected,
+              decline_user_input: unexpected,
               async check_resume(resolved, cursor) {
                 expect(resolved.workspace_folder).toBe(root);
                 expect(cursor).toBe('retained-session');
@@ -200,6 +201,7 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
           cancel_running_turn: unexpected,
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
+          decline_user_input: unexpected,
           async start() {},
           stop: () => scratch.close(),
         }),
@@ -439,6 +441,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
             cancel_running_turn: unexpected,
             answer_permission_ask: unexpected,
             answer_user_input: unexpected,
+            decline_user_input: unexpected,
             async start(_resolved: unknown, launch: { before_thread?: () => Promise<void> }) {
               events.push('transport');
               await launch.before_thread?.();

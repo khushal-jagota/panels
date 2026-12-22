@@ -20,7 +20,7 @@ import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } fr
 import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
-export type UserInputState = "live" | "answered" | "failed" | "dead";
+export type UserInputState = "live" | "answered" | "declined" | "failed" | "dead";
 
 /** Why a dead ask is dead. Both are the same death — its turn is gone — but they are not
  *  the same story, and a reader who was told the wrong one would go looking for a turn
@@ -172,6 +172,8 @@ export type TranscriptRow =
       sequence: number;
       createdAt: number;
       requestId: string;
+      /** Whether the backend can take a decline of the whole request, distinct from stopping. */
+      canDecline?: boolean;
       questions: readonly UserInputQuestion[];
       state: UserInputState;
       deadReason: PermissionAskDeadReason | null;

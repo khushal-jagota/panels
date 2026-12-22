@@ -2,6 +2,8 @@
 import type {
   AvailableCommand,
   ContentBlock,
+  CreateElicitationRequest,
+  CreateElicitationResponse,
   JsonRpcId,
   PermissionOption,
   PromptResponse,
@@ -14,6 +16,7 @@ import {
   AgentMessageCompleted,
   AgentMessageDelta,
   BackendPermissionAsk,
+  BackendUserInputRequest,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
   ComposerCatalogReported,
@@ -26,7 +29,10 @@ import {
   ToolCallProgress,
   ToolCallStarted,
   TurnEnded,
+  UserInputFailed,
+  UserInputRequested,
 } from '../../conversation/backends/contracts.ts';
+import type { UserInputAnswer } from '../../conversation/events.ts';
 import type { BackendEventSink, TurnToken } from '../../conversation/backends/contracts.ts';
 import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../conversation/contracts.ts';
 import { ConversationTurnEnding, PlanEntry, ToolCallStatus } from '../../conversation/events.ts';
@@ -36,7 +42,7 @@ import { normalized_failure_summary } from '../../conversation/backends/failure_
 import { Deferred } from '../../core/deferred.ts';
 import type { AcpRequest } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
-import type { AcpFlavor, AcpPromptOutcomeWatch } from './flavor.ts';
+import type { AcpFlavor, AcpPromptOutcomeWatch, DecodedElicitationForm } from './flavor.ts';
 import type { AcpMessages } from './messages.ts';
 import { permission_choice, permission_scope } from './permission.ts';
 import { acp_error_text } from './session_configuration.ts';
@@ -47,6 +53,13 @@ export interface ParkedPermissionAsk {
   readonly tool_call_id: string;
   readonly options: readonly PermissionOption[];
 }
+/** One interactive question waiting for a person. Its answer stays parked until answered or settled. */
+export interface ParkedElicitation {
+  readonly answer: Deferred<CreateElicitationResponse>;
+  /** The JSON-RPC id of the `elicitation/create` request this reply returns to. */
+  readonly request_id: JsonRpcId;
+  readonly form: DecodedElicitationForm;
+}
 export interface AcpTurn {
   readonly token: TurnToken;
   readonly request: AcpRequest<PromptResponse>;
@@ -55,6 +68,8 @@ export interface AcpTurn {
   pieces: MessagePiece[];
   message_id: string | null;
   readonly parked_asks: Map<string, ParkedPermissionAsk>;
+  /** Interactive questions waiting for a person. A question cannot outlive its turn. */
+  readonly parked_user_inputs: Map<string, ParkedElicitation>;
   /** Tool calls started in this turn and not yet finished. A tool call cannot outlive its turn. */
   readonly open_tool_calls: Set<string>;
   readonly background_candidates: Map<string, string>;
@@ -337,6 +352,51 @@ export class AcpEvents {
     );
     return { answer: answer.promise };
   }
+  /**
+   * An interactive question. Decode it with the agent's own form vocabulary; an undecodable or
+   * unsupported shape raises no question and is cancelled, so no answer can ever be built for it.
+   * The reply returns only within this turn, and it is never a permission grant.
+   */
+  async request_input(
+    params: CreateElicitationRequest,
+    id: JsonRpcId,
+  ): Promise<{ answer: Promise<CreateElicitationResponse> }> {
+    const cancelled = { answer: Promise.resolve({ action: 'cancel' as const }) };
+    const turn = this.turn;
+    if (!turn || turn.stopping) return cancelled;
+    this.heard_from_agent(turn);
+    const request_id = `elicit:${++this.asks_raised}`;
+    const form = this.flavor.elicitation?.decode(params) ?? null;
+    if (form === null) {
+      await this.sink.report(
+        turn.token,
+        new UserInputFailed({
+          request_id,
+          detail: `${this.flavor.label} sent a question Regular Staff cannot show, so it was cancelled.`,
+        }),
+      );
+      return cancelled;
+    }
+    const answer = new Deferred<CreateElicitationResponse>();
+    turn.parked_user_inputs.set(request_id, { answer, request_id: id, form });
+    await this.sink.report(
+      turn.token,
+      new UserInputRequested({
+        request: new BackendUserInputRequest({
+          request_id,
+          questions: form.questions,
+          can_decline: true,
+        }),
+      }),
+    );
+    return { answer: answer.promise };
+  }
+  /** A question was answered or declined. The turn continues, and it is heard from again. */
+  settled_user_input(turn: AcpTurn, request_id: string): void {
+    turn.parked_user_inputs.delete(request_id);
+    if (this.turn !== turn) return;
+    this.heard_from_agent(turn);
+  }
   /** The flavor's outcome watch, taken before the prompt is written. */
   watch_outcome(session_id: string): AcpPromptOutcomeWatch | null {
     try {
@@ -373,6 +433,7 @@ export class AcpEvents {
       pieces: [],
       message_id: null,
       parked_asks: new Map(),
+      parked_user_inputs: new Map(),
       open_tool_calls: new Set(),
       background_candidates: new Map(),
       silence: new Deferred<string>(),
@@ -423,7 +484,7 @@ export class AcpEvents {
     if (turn.quiet_end_timer !== null) clearTimeout(turn.quiet_end_timer);
     turn.quiet_end_timer = setTimeout(() => {
       turn.quiet_end_timer = null;
-      if (turn.parked_asks.size > 0) return;
+      if (turn.parked_asks.size > 0 || turn.parked_user_inputs.size > 0) return;
       for (const id of turn.open_tool_calls) if (!this.native_timer_calls.has(id)) return;
       outcome.resolve({ stopReason: 'end_turn' });
     }, limit);
@@ -440,7 +501,8 @@ export class AcpEvents {
     if (turn.silence_timer !== null) clearTimeout(turn.silence_timer);
     turn.silence_timer = setTimeout(() => {
       turn.silence_timer = null;
-      if (turn.parked_asks.size > 0) return this.heard_from_agent(turn);
+      if (turn.parked_asks.size > 0 || turn.parked_user_inputs.size > 0)
+        return this.heard_from_agent(turn);
       if (
         turn.open_tool_calls.size > 0 &&
         turn.limits_held_by_tool_calls < OPEN_TOOL_CALL_SILENCE_LIMITS
@@ -575,6 +637,10 @@ export class AcpEvents {
     for (const parked of turn.parked_asks.values())
       parked.answer.resolve({ outcome: { outcome: 'cancelled' } });
     turn.parked_asks.clear();
+    // Stop, cancellation and turn end send a question `cancel`, never a decline and never an answer.
+    for (const parked of turn.parked_user_inputs.values())
+      parked.answer.resolve({ action: 'cancel' });
+    turn.parked_user_inputs.clear();
   }
   /**
    * Begin Stop for the given turn. Mark it stopping and answer every outstanding ask cancelled, so

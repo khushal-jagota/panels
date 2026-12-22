@@ -214,6 +214,7 @@ function openTurnAsk(sql: ReadSql, id: string): WaitingAsk | null {
       : {
           kind: 'user_input',
           request_id: stored.request_id,
+          ...(stored.can_decline ? { can_decline: true } : {}),
           questions: stored.questions.map((question: Row) => ({
             question_id: question.question_id,
             header: question.header,
@@ -224,6 +225,7 @@ function openTurnAsk(sql: ReadSql, id: string): WaitingAsk | null {
             })),
             multi_select: question.multi_select,
             allow_other: question.allow_other,
+            ...(question.text_only ? { text_only: true } : {}),
           })),
         };
   return {

@@ -28,6 +28,9 @@ import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
+import { accept_lease_in_transaction } from './home_presence_store.ts';
+import { decode_value, ExecutorValidationError } from './protocol.ts';
+import { machine_lease_request } from '../machines/fixture.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -1187,6 +1190,93 @@ test('attachment answers refuse old or unknown executor identity before any nati
     });
     // A current peer passes capability admission and reaches the ordinary core attachment guard.
     await expect(runs.save_answer(command)).rejects.toThrow('require attached conversations');
+    // A decline is admitted in the transaction that inserts it, against the stored lease. An
+    // executor that is replaced, or that does not advertise declines, takes no command.
+    const ask = {
+      child: answer.child,
+      turn: answer.turn!,
+      ask_id: 'q',
+      kind: 'user_input' as const,
+    };
+    const decline = (command_id: string): WireValue<'ChildCommand'> => ({
+      ...answer,
+      command_id,
+      operation: 'answer_user_input',
+      arguments: {
+        kind: 'answer_user_input',
+        request_id: 'q',
+        answers: [],
+        user_input_action: 'decline',
+        answer: {
+          answer_id: command_id,
+          ask,
+          option_id: null,
+          user_input_action: 'decline',
+          user_input_answers: [],
+          accepted_at_vps_ms: 1,
+        },
+      },
+    });
+    const lease = (executor_incarnation: string, supports_user_input_decline?: boolean) => {
+      const request = machine_lease_request();
+      database.write((tx) =>
+        accept_lease_in_transaction(
+          tx,
+          {
+            ...request,
+            identity: { ...request.identity, executor_incarnation, supports_user_input_decline },
+          },
+          1,
+        ),
+      );
+    };
+    lease(answer.child.executor_incarnation);
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,'ticket','ticket',0)",
+        [answer.child.executor_incarnation, answer.child.child_id, answer.child.conversation_id],
+      ),
+    );
+    const put = async (command_id: string) => {
+      const placed = await mailbox.put_child_command(decline(command_id));
+      return 'result' in placed ? placed.result.reason : 'inserted';
+    };
+    expect(await put('unsupported')).toBe('question_decline_unsupported');
+    expect(mailbox.command_row('unsupported')).toBeNull();
+    lease(answer.child.executor_incarnation, true);
+    expect(await put('supported')).toBe('inserted');
+    lease('22222222-2222-4222-8222-222222222222', true);
+    expect(await put('replaced')).toBe('executor_process_replaced');
+    // The action tag is admitted on a question only, with its whole durable answer.
+    const args = decline('tag').arguments as WireValue<'AnswerUserInput'>;
+    const refused: WireValue<'ChildCommand'>[] = [
+      { ...decline('tag'), arguments: { ...args, kind: 'answer_user_input', answer: null } },
+      {
+        ...decline('tag'),
+        arguments: {
+          ...args,
+          kind: 'answer_user_input',
+          answer: { ...args.answer!, user_input_answers: null },
+        },
+      },
+      {
+        ...answer,
+        command_id: 'tag',
+        arguments: {
+          kind: 'answer_permission_ask',
+          ask_id: 'ask',
+          option_id: 'allow',
+          answer: {
+            ...args.answer!,
+            ask: { ...ask, ask_id: 'ask', kind: 'permission' },
+            option_id: 'allow',
+            user_input_answers: null,
+          },
+        },
+      },
+    ];
+    for (const command of refused)
+      expect(() => decode_value(command, 'ChildCommand')).toThrow(ExecutorValidationError);
   } finally {
     const options = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([runs.stop(options), presence.stop(options), mailbox.stop(options)]);

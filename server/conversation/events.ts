@@ -4,6 +4,7 @@ import type { CredentialRequestRowBody } from '../../web/src/lib/conversation/vi
 import type { MessageContent, MessageImage, MessageFile } from './message_content.ts';
 import {
   AnswerFate,
+  UserInputAction,
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
   DeploymentRecoveryReference,
@@ -104,6 +105,11 @@ export class UserInputQuestion {
   readonly options: readonly UserInputOption[];
   readonly multi_select: boolean;
   readonly allow_other: boolean;
+  /**
+   * The backend can carry only the picked options and at most one typed answer, and no file. The
+   * core refuses anything else before it saves the answer, so the question stays correctable.
+   */
+  declare readonly text_only?: true;
   constructor(values: {
     question_id: string;
     header: string;
@@ -111,6 +117,7 @@ export class UserInputQuestion {
     options: readonly UserInputOption[];
     multi_select: boolean;
     allow_other: boolean;
+    text_only?: boolean;
   }) {
     this.question_id = values.question_id;
     this.header = values.header;
@@ -118,6 +125,7 @@ export class UserInputQuestion {
     this.options = values.options;
     this.multi_select = values.multi_select;
     this.allow_other = values.allow_other;
+    if (values.text_only) this.text_only = true;
   }
 }
 
@@ -576,9 +584,16 @@ export class UserInputRequestedEventPayload {
   readonly kind = ConversationEventKind.user_input_requested;
   readonly request_id: string;
   readonly questions: readonly UserInputQuestion[];
-  constructor(values: { request_id: string; questions: readonly UserInputQuestion[] }) {
+  /** Whether a person may decline the whole request. An older reader without this shows no decline. */
+  readonly can_decline: boolean;
+  constructor(values: {
+    request_id: string;
+    questions: readonly UserInputQuestion[];
+    can_decline?: boolean;
+  }) {
     this.request_id = values.request_id;
     this.questions = values.questions;
+    this.can_decline = values.can_decline ?? false;
   }
 }
 
@@ -590,18 +605,24 @@ export class UserInputAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
+  /** `answer` is an ordinary reply; `decline` is the explicit refusal of the whole request,
+   * which carries no selections. A row without the tag is an answer, so older rows read
+   * correctly. Decline is never inferred from an empty `answers`. */
+  readonly user_input_action: UserInputAction;
   constructor(values: {
     request_id: string;
     answers: readonly UserInputAnswer[];
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
+    user_input_action?: UserInputAction;
   }) {
     this.request_id = values.request_id;
     this.answers = values.answers;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
+    this.user_input_action = values.user_input_action ?? UserInputAction.answer;
   }
 }
 
