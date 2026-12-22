@@ -271,7 +271,7 @@ enum NativeClientIdentity {
         /// Nil only when there is no item. Any other failure throws.
         var read: @Sendable () throws -> Data?
         var store: @Sendable (Data) throws -> Void
-        var remove: @Sendable () -> Void
+        var remove: @Sendable () throws -> Void
 
         /// An item in memory, for tests.
         static func memory() -> Keychain {
@@ -297,7 +297,7 @@ enum NativeClientIdentity {
     private static let keychain = Keychain(
         read: { try SharedServerAddress.read(keychainKey) },
         store: { try SharedServerAddress.store($0, for: keychainKey) },
-        remove: { SharedServerAddress.remove(keychainKey) })
+        remove: { try SharedServerAddress.remove(keychainKey) })
 #else
     // Host tests run on a Mac. They keep the id in memory, never in the Mac's own keychain.
     private static let keychain = Keychain.memory()
@@ -332,12 +332,16 @@ enum NativeClientIdentity {
         return id
     }
 
-    /// After Remove: the next request comes from a new installation.
-    static func forget() {
-        lock.withLock {
-            keychain.remove()
-            UserDefaults.standard.removeObject(forKey: legacyKey)
+    /// After Remove: the next request comes from a new installation. Throws while the id stays.
+    static func forget() throws {
+        try forget(keychain: keychain, defaults: .standard)
+    }
+
+    static func forget(keychain: Keychain, defaults: UserDefaults) throws {
+        try lock.withLock {
             cached = nil
+            defaults.removeObject(forKey: legacyKey)
+            try keychain.remove()
         }
     }
 

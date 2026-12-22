@@ -183,9 +183,10 @@ import XCTest
         XCTAssertNil(try store.record(server: "b", kind: "cache", id: "too-large"))
         XCTAssertEqual(store.draft(server: "a", id: "draft"), "Keep")
     }
-    /// Remove on another device. Only HTTP 410 with `device_removed` counts. It is recorded for
-    /// the home the request was for, also after a redirect, and the app hears it through an
-    /// injected announcement, so this test never erases a simulator app that hosts it.
+    /// Remove on another device. Only HTTP 410 with `device_removed`, answered by the home itself,
+    /// counts; after a redirect another server answered, as for the browser and the Mac app.
+    /// The app hears it through an injected announcement, so this test never erases a simulator
+    /// app that hosts it.
     func testOnlyTheHomesRemovedAnswerStopsRequestsAndTellsTheApp() async throws {
         let heard = OSAllocatedUnfairLock(initialState: [URL]())
         let real = DeviceRemoval.announce
@@ -195,6 +196,7 @@ import XCTest
         config.protocolClasses = [DeviceRefusalStub.self]
         let home = APIClient(baseURL: URL(string: "https://removed-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: config))
 
+        DeviceRefusalStub.redirected.withLock { $0 = false }
         DeviceRefusalStub.code.withLock { $0 = "gone" }
         let other = try await home.data(for: home.request(home.url("/api/managers")))
         XCTAssertThrowsError(try APIClient.validate(other.1, data: other.0)) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
@@ -202,8 +204,14 @@ import XCTest
         XCTAssertFalse(DeviceRemoval.isRemoved(from: home.baseURL))
 
         DeviceRefusalStub.code.withLock { $0 = DeviceRemoval.code }
+        DeviceRefusalStub.redirected.withLock { $0 = true }
+        let redirected = try await home.data(for: home.request(home.url("/api/managers")))
+        XCTAssertNotEqual(redirected.1.url?.host, home.baseURL.host, "The stub answers from a redirected address")
+        XCTAssertTrue(heard.withLock { $0 }.isEmpty, "A refusal after a redirect is not the home's")
+        XCTAssertFalse(DeviceRemoval.isRemoved(from: home.baseURL))
+
+        DeviceRefusalStub.redirected.withLock { $0 = false }
         let removed = try await home.data(for: home.request(home.url("/api/managers")))
-        XCTAssertNotEqual(removed.1.url?.host, home.baseURL.host, "The stub answers from a redirected address")
         XCTAssertThrowsError(try APIClient.validate(removed.1, data: removed.0)) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
         XCTAssertEqual(heard.withLock { $0 }, [home.baseURL])
         // Nothing more leaves for that home: a later request would carry a new id and add the phone again.
@@ -302,6 +310,134 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: video.path))
         store.saveDraft("A new start", server: "b", id: "text")
         XCTAssertEqual(LocalStore(url: directory.appendingPathComponent("test.store")).draft(server: "b", id: "text"), "A new start")
+    }
+    /// Risk: after Remove and Start again in one run, the same home is still treated as
+    /// removed or the old first connection stays "connecting", so the phone erases itself
+    /// again or never opens the home. Only the saved home's refusal erases.
+    func testStartAgainAfterAnEraseOpensTheSameHomeWithoutAnotherErase() async throws {
+        let suite = "app-entry-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let real = DeviceRemoval.announce
+        DeviceRemoval.announce = { _ in }
+        defer { DeviceRemoval.announce = real; DeviceRemoval.startAgain() }
+        let home = URL(string: "https://fern-home.example.ts.net")!
+        var saved: URL?
+        var erases = 0
+        var keepsWrites = [Bool]()
+        let entry = AppEntry(home: nil, erasePending: false, effects: .init(
+            saved: { saved }, save: { saved = $0 },
+            erase: { erases += 1; return true },
+            keepsWrites: { keepsWrites.append($0) },
+            firstConnection: { FirstConnection(resume: $0, answers: { _ in true }, retryInterval: .milliseconds(10), defaults: defaults) }))
+
+        let first = entry.firstConnection
+        try await connect(entry, to: home)
+        XCTAssertEqual(entry.home, home)
+        XCTAssertEqual(saved, home)
+
+        XCTAssertFalse(entry.refused(by: URL(string: "https://other-home.example.ts.net")!), "Another home's refusal never erases")
+        DeviceRemoval.refused(by: home)
+        XCTAssertTrue(entry.refused(by: home))
+        XCTAssertNil(entry.home)
+        XCTAssertEqual(keepsWrites.first, false, "New saves stop before the open screens leave")
+        XCTAssertFalse(entry.acceptsLinks, "The removed screen takes no connect link")
+        try await waitUntil { entry.removal == .erased }
+        XCTAssertFalse(entry.refused(by: home), "A later refusal does not start a second erase")
+
+        entry.startAgain()
+        XCTAssertNil(entry.removal)
+        XCTAssertTrue(entry.acceptsLinks)
+        XCTAssertEqual(keepsWrites.last, true)
+        XCTAssertFalse(entry.firstConnection === first, "Start again begins a new first connection")
+        XCTAssertEqual(entry.firstConnection.phase, .scanning)
+
+        try await connect(entry, to: home)
+        XCTAssertEqual(entry.home, home, "The same home opens again")
+        XCTAssertFalse(DeviceRemoval.isRemoved(from: home), "Requests to the home leave again")
+        XCTAssertEqual(erases, 1)
+
+        // A kill during the erase: the next launch finishes it and does not resume a home it was trying.
+        defaults.set(home.absoluteString, forKey: FirstConnection.pendingKey)
+        let relaunch = AppEntry(home: home, erasePending: true, effects: .init(
+            saved: { nil }, save: { _ in XCTFail("No home is saved while the erase is pending") },
+            erase: { true }, keepsWrites: { _ in },
+            firstConnection: { FirstConnection(resume: $0, answers: { _ in true }, defaults: defaults) }))
+        XCTAssertNil(relaunch.home)
+        XCTAssertEqual(relaunch.removal, .erasing)
+        XCTAssertEqual(relaunch.firstConnection.phase, .scanning)
+        XCTAssertNil(defaults.string(forKey: FirstConnection.pendingKey))
+    }
+
+    private func connect(_ entry: AppEntry, to home: URL) async throws {
+        entry.firstConnection.connect(to: home)
+        try await waitUntil { entry.firstConnection.connectedHome == home }
+        entry.connected(home)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { return XCTFail("Timed out") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    /// Risk: the screen says "It erased what it kept" while the old id or a recording stays,
+    /// because a failed delete or an unsaved marker was ignored.
+    func testEveryFailedEraseStepIsReported() async throws {
+        struct Refused: Error {}
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        // The marker's folder is a file, so the marker cannot be saved. Every step still runs.
+        let blocked = directory.appendingPathComponent("blocked")
+        try Data().write(to: blocked)
+        let ran = OSAllocatedUnfairLock(initialState: 0)
+        let plan = DeviceErasePlan(marker: blocked.appendingPathComponent("PanelsDeviceRemoved"), steps: [
+            .init(name: "address and id") { ran.withLock { $0 += 1 } },
+        ])
+        let erased = await plan.run()
+        XCTAssertFalse(erased, "An unsaved marker is a failed erase")
+        XCTAssertEqual(ran.withLock { $0 }, 1)
+
+        // The keychain keeps the id: forgetting it fails.
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "device-forget-\(UUID().uuidString)"))
+        let stuck = NativeClientIdentity.Keychain(read: { Data("kept".utf8) }, store: { _ in }, remove: { throw Refused() })
+        XCTAssertThrowsError(try NativeClientIdentity.forget(keychain: stuck, defaults: defaults))
+
+        // A recording that cannot be deleted fails the store's erase.
+        let store = LocalStore(url: directory.appendingPathComponent("test.store"))
+        let recordings = directory.appendingPathComponent("recordings")
+        try FileManager.default.createDirectory(at: recordings, withIntermediateDirectories: true)
+        try Data([1]).write(to: recordings.appendingPathComponent("voice.m4a"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: recordings.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: recordings.path) }
+        XCTAssertThrowsError(try store.eraseAll())
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: recordings.path)
+        XCTAssertNoThrow(try store.eraseAll())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recordings.path))
+    }
+
+    /// Risk: a screen that leaves during the erase saves a draft or a recording after the store
+    /// was erased, so the removed phone keeps it.
+    func testTheStoreKeepsNothingNewFromTheEraseUntilStartAgain() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalStore(url: directory.appendingPathComponent("test.store"))
+        store.refuseWrites()
+        store.saveDraft("Fictional words typed on the way out", server: "a", id: "text")
+        XCTAssertThrowsError(try store.put(server: "a", kind: "attachments", id: "text", data: Data([1])))
+        XCTAssertThrowsError(try store.outgoing.enqueue(pending("late"), server: "a"))
+        do { try await store.cacheResponse(server: "a", id: "read", data: Data([1])); XCTFail("A cached read was kept") } catch {}
+        XCTAssertNil(store.draft(server: "a", id: "text"))
+        XCTAssertTrue(try store.records(kind: "attachments").isEmpty)
+
+        store.acceptWrites()
+        store.saveDraft("A new start", server: "b", id: "text")
+        XCTAssertEqual(store.draft(server: "b", id: "text"), "A new start")
+        XCTAssertNoThrow(try store.outgoing.enqueue(pending("new"), server: "b"))
     }
     func testCachedReadsAndPlainDraftsDoNotInvalidateOutgoingWorkButEnqueueAndRemovalDo() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1647,15 +1783,16 @@ func replaceOutgoingPayload(_ payload: Data, storeURL: URL, server: String, id: 
     return original
 }
 
-/// Answers every request with HTTP 410 and the code under test, from a redirected address.
+/// Answers every request with HTTP 410 and the code under test, from the home or a redirected address.
 private final class DeviceRefusalStub: URLProtocol, @unchecked Sendable {
     static let code = OSAllocatedUnfairLock(initialState: "")
+    static let redirected = OSAllocatedUnfairLock(initialState: false)
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let redirected = URL(string: "https://redirected.invalid\(request.url?.path ?? "")")!
+        let answered = Self.redirected.withLock { $0 } ? URL(string: "https://redirected.invalid\(request.url?.path ?? "")")! : request.url!
         let body = Data(#"{"error":{"code":"\#(Self.code.withLock { $0 })","message":"x","detail":{}}}"#.utf8)
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: redirected, statusCode: 410, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: answered, statusCode: 410, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }

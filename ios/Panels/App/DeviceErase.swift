@@ -13,6 +13,8 @@ import WebKit
 
     /// One erase at a time. A second call waits for the one already running.
     static func run() async -> Bool {
+        // Screens that leave during the erase must not save anything new. Start again reopens.
+        LocalStore.shared.refuseWrites()
         if let running { return await running.value }
         let task = Task { await plan.run() }
         running = task
@@ -23,16 +25,18 @@ import WebKit
     private static var plan: DeviceErasePlan { DeviceErasePlan(marker: DeviceErasePlan.defaultMarker, steps: [
         .init(name: "address and id") {
             SettingsServerAddress.forget()
-            SharedServerAddress.forget()
-            NativeClientIdentity.forget()
+            try SharedServerAddress.forget()
+            try NativeClientIdentity.forget()
         },
         .init(name: "saved copy and outbox") {
+            // A cached read already queued lands before the erase, not after it.
+            await LocalStore.shared.flushCache()
             if LocalStore.shared.isOpen { try LocalStore.shared.eraseAll() }
             // A store that never opened holds nothing open; its files go from disk.
             else if FileManager.default.fileExists(atPath: LocalStore.directory.path) {
                 try FileManager.default.removeItem(at: LocalStore.directory)
             }
-            await ArtifactCopies.shared.eraseAll()
+            try await ArtifactCopies.shared.eraseAll()
         },
         .init(name: "notifications") {
             NotificationController.shared.forget()

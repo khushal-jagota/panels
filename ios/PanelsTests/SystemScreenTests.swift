@@ -90,6 +90,8 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(devices.home.name, "Studio Mac mini")
         XCTAssertEqual(devices.devices.map(\.title), ["iPhone", "Mac app"])
         XCTAssertEqual(devices.devices.map(\.thisDevice), [true, false])
+        XCTAssertEqual(devices.devices.map(\.canRemove), [false, true], "This iPhone has no Remove")
+        XCTAssertEqual(devices.without(devices.devices[1]).devices.map(\.deviceId), ["80E77E89"], "A removed device leaves the list at once")
         XCTAssertEqual(devices.devices.last?.added, Date(timeIntervalSince1970: 1779706800))
     }
     // Risk: the Devices list shows a raw hardware identifier for a phone newer than the table.

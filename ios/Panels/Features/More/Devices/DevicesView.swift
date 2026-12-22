@@ -42,7 +42,7 @@ struct DevicesView: View {
             DeviceDetailView(device: device) { removed in
                 opened = nil
                 removedName = removed.title
-                list = list.map { DevicesList(home: $0.home, devices: $0.devices.filter { $0.id != removed.id }) }
+                list = list?.without(removed)
                 Task { await load() }
             }
         }
@@ -97,7 +97,7 @@ struct DeviceDetailView: View {
                 MoreSelectableValue("Added", value: DeviceTimes.day(device.added))
                 MoreSelectableValue("Last used", value: device.thisDevice ? "Now" : DeviceTimes.used(device.lastUsed))
             }.listRowBackground(PanelsTheme.raised)
-            if device.thisDevice {
+            if !device.canRemove {
                 Section {
                     MoreSelectableText("This is the device you are using. Remove it from another device.", style: .footnote, color: PanelsTheme.muted)
                 }.listRowBackground(PanelsTheme.raised)
@@ -108,6 +108,12 @@ struct DeviceDetailView: View {
                     }
                     .disabled(removing)
                     .accessibilityIdentifier("devices.remove")
+                    // On the button, so the confirm points at Remove where iOS shows a popover.
+                    .confirmationDialog("Remove \(device.title)?", isPresented: $confirming, titleVisibility: .visible) {
+                        Button("Remove from Regular Staff", role: .destructive) { Task { await remove() } }
+                    } message: {
+                        Text("It erases what it kept when it next connects.")
+                    }
                     if let error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
                 } footer: {
                     Text("\(device.title) will no longer reach your Regular Staff. When it next connects, it erases what it kept and returns to its start. If you find it, you can add it again.")
@@ -115,11 +121,6 @@ struct DeviceDetailView: View {
             }
         }
         .panelsNavigationTitle(device.title).panelsScreen()
-        .confirmationDialog("Remove \(device.title)?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Remove from Regular Staff", role: .destructive) { Task { await remove() } }
-        } message: {
-            Text("It erases what it kept when it next connects.")
-        }
     }
 
     @MainActor private func remove() async {

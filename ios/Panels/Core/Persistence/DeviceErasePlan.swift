@@ -17,11 +17,14 @@ struct DeviceErasePlan {
 
     var pending: Bool { FileManager.default.fileExists(atPath: marker.path) }
 
-    /// True when everything was erased. False keeps the marker for the next launch.
+    /// True when everything was erased. False keeps the marker for the next launch. A marker
+    /// that cannot be saved is a failure too, though every step still runs, address and id first.
     func run() async -> Bool {
-        try? FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Data().write(to: marker, options: .atomic)
         var erased = true
+        do {
+            try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: marker, options: .atomic)
+        } catch { erased = false }
         for step in steps {
             do { try await step.run() } catch { erased = false }
         }

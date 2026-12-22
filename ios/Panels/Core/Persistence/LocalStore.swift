@@ -37,6 +37,15 @@ import SwiftData
     private var outgoingRevisions: [String: Int] = [:]
     func outgoingRevision(_ server: String) -> Int { outgoingRevisions[server, default: 0] }
     var saveError: String?
+    /// True from the start of an erase after Remove until Start again. A screen that leaves
+    /// during the erase can try to save on its way out; nothing new is kept then.
+    private(set) var refusesWrites = false
+    struct WritesRefused: LocalizedError {
+        var errorDescription: String? { "This iPhone was removed, so it keeps nothing new." }
+    }
+    func refuseWrites() { refusesWrites = true }
+    func acceptWrites() { refusesWrites = false }
+    private func admitWrite() throws { if refusesWrites { throw WritesRefused() } }
     private(set) var outgoingError: String?
     private(set) var cacheErrors: [String: String] = [:]
     private var cacheWriteGenerations: [String: Int] = [:]
@@ -108,6 +117,7 @@ import SwiftData
     }
     var outgoing: OutgoingStore {
         get throws {
+            try admitWrite()
             guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
             return OutgoingStore(container: container, writes: durableWrites, beforeSave: beforeSave,
                 onPayloadDecode: onPayloadDecode, changed: { [weak self] in self?.outgoingChanged($0) },
@@ -117,6 +127,7 @@ import SwiftData
 
     func writeOutgoing<Value: Sendable>(server: String, beforePublish: () -> Void = {},
                                         _ operation: @escaping @Sendable (OutgoingStore) throws -> Value) async throws -> Value {
+        try admitWrite()
         guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
         let writes = durableWrites
         let (result, saved) = await withCheckedContinuation { continuation in
@@ -180,6 +191,7 @@ import SwiftData
         return OutgoingStore.makeContext(container)
     }
     func cacheResponse(server: String, id: String, data: Data, updated: Date = .now) async throws {
+        try admitWrite()
         guard let cacheWriter else { throw startupError ?? CocoaError(.fileWriteUnknown) }
         cacheWriteGenerations[server, default: 0] += 1
         let generation = cacheWriteGenerations[server]
@@ -193,6 +205,7 @@ import SwiftData
     }
     /// Admission is synchronous and bounded. A cache save never delays live content.
     func enqueueCacheResponse(server: String, id: String, data: Data, updated: Date = .now) {
+        guard !refusesWrites else { return }
         guard let cacheWriter else {
             cacheErrors[server] = "Couldn’t open the response cache."
             return
@@ -212,6 +225,7 @@ import SwiftData
     func put(server: String, kind: String, id: String, data: Data, draft: (String, String)? = nil) throws {
         precondition(kind != "outbox", "Outgoing work is saved through LocalStore.outgoing.")
         guard kind != "cache" || data.count <= Self.cacheByteLimit else { return }
+        try admitWrite()
         do {
             try withDraftWrites(kind, alsoWritesDraft: draft != nil) {
                 let context = try readContext()
@@ -247,6 +261,7 @@ import SwiftData
     /// One save and one observer wake for the whole batch.
     func remove(server: String, kind: String, ids: [String]) throws {
         guard !ids.isEmpty else { return }
+        try admitWrite()
         if kind == "outbox" { try outgoing.remove(server: server, ids: ids); return }
         try withDraftWrites(kind) {
             let context = try readContext()
@@ -270,10 +285,12 @@ import SwiftData
             try context.delete(model: OutgoingMetadata.self)
             try context.save()
         }
+        // Every other file in the store's folder, such as recordings and videos. A file that
+        // stays fails the erase, so the app never says it erased what it still holds.
         let manager = FileManager.default
-        for file in (try? manager.contentsOfDirectory(at: location.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
+        for file in try manager.contentsOfDirectory(at: location.deletingLastPathComponent(), includingPropertiesForKeys: nil)
         where !file.lastPathComponent.hasPrefix(location.lastPathComponent) {
-            try? manager.removeItem(at: file)
+            try manager.removeItem(at: file)
         }
         saveError = nil; outgoingError = nil; cacheErrors = [:]
         for server in outgoingRevisions.keys { outgoingRevisions[server, default: 0] += 1 }

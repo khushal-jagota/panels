@@ -5,6 +5,11 @@ struct DevicesList: Decodable, Sendable {
     struct Home: Decodable, Sendable { let name: String }
     let home: Home
     let devices: [DeviceEntry]
+
+    /// The list right after Remove, before the home answers again.
+    func without(_ removed: DeviceEntry) -> DevicesList {
+        DevicesList(home: home, devices: devices.filter { $0.id != removed.id })
+    }
 }
 
 struct DeviceEntry: Decodable, Sendable, Hashable, Identifiable {
@@ -24,6 +29,8 @@ struct DeviceEntry: Decodable, Sendable, Hashable, Identifiable {
         }
     }
     var title: String { name ?? kindLabel }
+    /// The phone in hand shows as This iPhone. Only another device can remove it.
+    var canRemove: Bool { !thisDevice }
     var symbol: String {
         switch kind {
         case "ios": "iphone"

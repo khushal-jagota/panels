@@ -43,13 +43,16 @@ enum SharedServerAddress {
     }
 
     /// After Remove: the share sheet no longer knows the home.
-    static func forget() { remove(account) }
+    static func forget() throws { try remove(account) }
 
-    static func remove(_ key: String) {
-        SecItemDelete(query(key) as CFDictionary)
+    /// Throws unless the item is gone, so an erase never reports success while it stays.
+    static func remove(_ key: String) throws {
+        let status = SecItemDelete(query(key) as CFDictionary)
 #if targetEnvironment(simulator)
         UserDefaults.standard.removeObject(forKey: simulatorKey(key))
+        if status == errSecMissingEntitlement { return }
 #endif
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 
     struct KeychainError: LocalizedError {

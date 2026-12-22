@@ -71,8 +71,7 @@ struct APIClient: MessageTransport {
             try await admit(request)
             let result = try await session.data(for: request)
             await serverConnection?.answered(attempt, response: result.1)
-            // The request was for this home, so its refusal is this home's, also after a redirect.
-            if DeviceRemoval.isRefusal(result.1, data: result.0) { DeviceRemoval.refused(by: baseURL) }
+            if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) { DeviceRemoval.refused(by: baseURL) }
             return result
         } catch {
             if navigation, !Task.isCancelled { await serverConnection?.failed(error, attempt: attempt) }
@@ -93,7 +92,7 @@ struct APIClient: MessageTransport {
         let attempt = await serverConnection?.attempt(server: baseURL)
         let result = try await session.upload(for: request, fromFile: file)
         await serverConnection?.answered(attempt, response: result.1)
-        if DeviceRemoval.isRefusal(result.1, data: result.0) { DeviceRemoval.refused(by: baseURL) }
+        if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) { DeviceRemoval.refused(by: baseURL) }
         return result
     }
 

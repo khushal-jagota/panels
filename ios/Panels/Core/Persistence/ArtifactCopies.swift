@@ -153,9 +153,11 @@ actor ArtifactCopies {
     }
 
     /// After Remove: the copies and their index leave.
-    func eraseAll() {
-        try? FileManager.default.removeItem(at: directory)
+    /// Throws when the copies stay on disk.
+    func eraseAll() throws {
         loaded = nil
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        try FileManager.default.removeItem(at: directory)
     }
 
     private func remove(_ key: String, from index: inout [String: Entry]) {

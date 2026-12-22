@@ -27,6 +27,13 @@ enum DeviceRemoval {
         return (try? JSONDecoder().decode(Envelope.self, from: data))?.error.code == code
     }
 
+    /// The refusal came from `home` itself. After a redirect another server answered, and its
+    /// answer never erases this iPhone; the browser and the Mac app follow the same rule.
+    static func isRefusal(_ response: URLResponse, data: Data, from home: URL) -> Bool {
+        guard let answered = response.url, origin(answered) == origin(home) else { return false }
+        return isRefusal(response, data: data)
+    }
+
     /// The home that the request was for refused this iPhone. Send nothing more to it: a
     /// request after the erase would carry a new id and add this iPhone again. Then tell the
     /// app, which erases only if this is its saved home.
