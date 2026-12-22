@@ -1,7 +1,13 @@
 /** Client declarations describe versions. Authority still comes from the existing boundary. */
 import type { ClientIdentity, ClientKind } from './contracts.ts';
 const kinds = new Set<ClientKind>(['ios', 'desktop', 'browser', 'machine', 'cli']);
-const numeric_fields = ['build', 'bridge_version', 'protocol_version', 'outbox_format'] as const;
+const numeric_fields = [
+  'build',
+  'bridge_version',
+  'protocol_version',
+  'outbox_format',
+  'failure_records_version',
+] as const;
 
 /** The middleware already checked the header. It names the caller and grants nothing. */
 export function declared_client(header: string | string[] | undefined): ClientIdentity | null {

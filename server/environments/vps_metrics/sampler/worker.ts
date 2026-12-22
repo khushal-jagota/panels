@@ -40,18 +40,10 @@ port.on('message', (message: SamplerCommand) => {
     wake = undefined;
     return;
   }
-  if (message.type === 'stream_close' || message.type === 'client_events') {
-    // Nobody waits for these writes. A lost record must never disturb the stream or the request.
+  if (message.type === 'stream_close') {
     if (stopped) return;
     try {
-      if (message.type === 'stream_close') store.add_stream_close(message.record);
-      else
-        store.add_client_events(
-          message.device_id,
-          message.client_kind,
-          message.received_at,
-          message.events,
-        );
+      store.add_stream_close(message.record);
     } catch (error) {
       console.warn('VPS metrics could not store a connection record: ' + reason(error));
     }
@@ -66,6 +58,16 @@ port.on('message', (message: SamplerCommand) => {
     return;
   }
   try {
+    if (message.type === 'client_events') {
+      store.add_client_events(
+        message.device_id,
+        message.client_kind,
+        message.received_at,
+        message.events,
+      );
+      send({ type: 'stored', request: message.request });
+      return;
+    }
     const expiry = store.renew_activity(float(message.now));
     send({ type: 'activity', request: message.request, expiry: encode(float(expiry)) });
   } catch (error) {

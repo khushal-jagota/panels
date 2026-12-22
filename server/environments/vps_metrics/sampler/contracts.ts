@@ -23,6 +23,7 @@ export type SamplerCommand =
   | { type: 'stream_close'; record: StreamCloseRecord }
   | {
       type: 'client_events';
+      request: string;
       device_id: string;
       client_kind: string;
       received_at: number;
@@ -33,6 +34,7 @@ export type SamplerReply =
   | { type: 'ready' }
   | { type: 'ownership'; owner: boolean }
   | { type: 'failure'; payload: string | null }
+  | { type: 'stored'; request: string }
   | { type: 'activity'; request: string; expiry: string }
   | { type: 'error'; request: string; error: MetricsErrorWire }
   | { type: 'startup_error'; message: string }

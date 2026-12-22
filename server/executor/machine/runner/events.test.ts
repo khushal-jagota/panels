@@ -24,6 +24,7 @@ import { row_envelope } from '../storage/envelopes.ts';
 import type { BackendEvent, QueuedEnvelope } from '../../wire.generated.ts';
 import { decode_event_arguments } from '../../backend_events.ts';
 import type { MachineNativeChildrenContract, MachineRunningChild } from './contracts.ts';
+import { MachineCommandService } from './service.ts';
 import { MachineRunnerEvents } from './events.ts';
 import { create_machine_output_publication } from './publication.ts';
 import { MachineSourceWork } from './source_work.ts';
@@ -192,8 +193,11 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       arguments: { reason: 'Sub-agent finished' },
     });
     // An actual cancel followed by send-now replacement cannot overtake activation.
+    const report_failure = vi.fn();
     const dependencies = {
       incarnation: 'inc',
+      journal: { async finish() {} },
+      report_failure,
       state,
       native_children: { get: () => child, is_retiring: () => false },
     } as unknown as MachineCommandDependencies;
@@ -205,25 +209,20 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       arguments: { kind: 'cancel_running_turn' },
     } as const;
     // A steer for an ended prior turn must refuse without waiting for its replacement.
+    const commands = new MachineCommandService(dependencies);
     const send_steer = (turn_number: number) =>
-      dispatch_command(
-        dependencies,
-        {
-          command_id: `steer-${turn_number}`,
-          child: reference,
-          turn: { conversation_id: 'one', turn_number },
-          operation: 'steer',
-          arguments: {
-            kind: 'steer',
-            content: [{ text: 'Old turn' }],
-            sender_content: [{ text: 'Old turn' }],
-            sender_label: 'Owner',
-          },
+      commands.run({
+        command_id: `steer-${turn_number}`,
+        child: reference,
+        turn: { conversation_id: 'one', turn_number },
+        operation: 'steer',
+        arguments: {
+          kind: 'steer',
+          content: [{ text: 'Old turn' }],
+          sender_content: [{ text: 'Old turn' }],
+          sender_label: 'Owner',
         },
-        new Map(),
-        {} as MachineCommandWork,
-        () => {},
-      );
+      });
     const stale_steer = await send_steer(1);
     expect(stale_steer.result).toMatchObject({
       kind: 'steer_refused',
@@ -294,13 +293,8 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     expect(fresh_copy_delivered).toHaveBeenCalledOnce();
     expect(cancelled_tokens).toEqual([token]);
-    const stale_cancel = await dispatch_command(
-      dependencies,
-      { ...cancel_command, command_id: 'late-cancel' },
-      new Map(),
-      {} as MachineCommandWork,
-      () => {},
-    );
+    const stale_cancel = await commands.run({ ...cancel_command, command_id: 'late-cancel' });
+    expect(report_failure).not.toHaveBeenCalled();
     expect(stale_cancel).toMatchObject({
       disposition: 'refused',
       result: { reason: 'cancel_turn_no_longer_active' },

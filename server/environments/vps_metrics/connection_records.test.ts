@@ -17,7 +17,7 @@ import { metrics_config } from './configuration.ts';
 import { Store } from './data/store.ts';
 import { MetricsRuntime } from './runtime.ts';
 import { create_metrics_routes } from './routes.ts';
-import type { ConnectionRecords } from './connection_records.ts';
+import { parse_client_events, type ConnectionRecords } from './connection_records.ts';
 
 // Existing coverage reaches the metrics runtime only through scripted probes and a mocked
 // composition, so none of it proves that a real stream close reaches the store and the read.
@@ -200,6 +200,14 @@ describe('with a running metrics server', () => {
         },
       ],
     });
+    const failure = {
+      version: 1,
+      events: [
+        { at: 1, kind: 'command_failed', reason: 'List models: permission denied', count: 1 },
+      ],
+    };
+    expect((await post('bad', failure)).status).toBe(422);
+    expect(() => parse_client_events(failure, 'desktop')).toThrow();
     expect((await post(null, batch('x'))).status).toBe(400);
     expect((await post('bad', { ...batch('x'), version: 2 })).status).toBe(422);
     expect(
@@ -271,9 +279,66 @@ test('records older than 30 days are deleted and the rest read back oldest first
   store.add_stream_close(record(old));
   store.add_client_events('mac', 'desktop', old, [{ at: old, kind: 'online' }]);
   store.add_client_events('mac', 'desktop', recent, [{ at: recent, kind: 'online' }]);
+  // Retries and later repeats cannot inflate a count or leak to ordinary connection history.
+  const failure = (at: number, count: number) =>
+    parse_client_events(
+      {
+        version: 1,
+        events: [
+          {
+            at,
+            kind: 'update_failed',
+            count,
+            reason: 'Install\nfailed password=private token=secret /Users/example/key',
+            message: 'private',
+            content: 'file data',
+          },
+        ],
+      },
+      'desktop',
+    );
+  store.add_client_events('mac', 'desktop', old, failure(old, 1));
+  for (const count of [1, 3, 3, 1])
+    store.add_client_events('mac', 'desktop', recent, failure(recent, count));
   store.prune(now);
   const reads = createReadAccess(path, { busyTimeoutMs: 100 });
   try {
+    const failures = reads.read((sql) =>
+      store.connection_records(sql, {
+        since: 0,
+        until: now * 1000,
+        device_id: 'mac',
+        client_kind: 'desktop',
+        failures: true,
+        limit: 10,
+      }),
+    );
+    expect(failures).toEqual({
+      stream_closes: [],
+      client_events: [
+        {
+          id: expect.any(Number),
+          at: recent,
+          received_at: recent,
+          client_kind: 'desktop',
+          device_id: 'mac',
+          kind: 'update_failed',
+          reason: 'Install failed password=[redacted]',
+          count: 3,
+        },
+      ],
+    });
+    expect(
+      parse_client_events(
+        {
+          version: 1,
+          events: [
+            { at: 1, kind: 'worker_start_failed', reason: 'Read /home/name/file', count: 1 },
+          ],
+        },
+        'machine',
+      )[0]?.reason,
+    ).toBe('Read [home]');
     const kept = reads.read((sql) =>
       store.connection_records(sql, { since: 0, until: now * 1000, device_id: null, limit: 10 }),
     );
