@@ -494,7 +494,8 @@ function diskStore(t) {
   try {
     delete require.cache[json];
     delete require.cache[store];
-    return require(store).updateStore;
+    const { updateStore, forgetOtherUpdates } = require(store);
+    return { ...updateStore, forgetOtherUpdates };
   } finally {
     Module._load = load;
   }
@@ -954,6 +955,9 @@ test('iPhone confirmation updates an open Mac with an unsaved draft', async t =>
       run.restore('0.0.3');
       assert.ok(Number.isFinite(run.result().completedAt));
       assert.equal(run.result().attemptId, 'from-iphone');
+      assert.equal(await run.adopt(harness.status, harness.protect()), 'ignored');
+      // The app changes to another server and comes back while the confirmation is still open.
+      for (const address of ['https://another.example', home]) harness.store.forgetOtherUpdates(address);
       assert.equal(await run.adopt(harness.status, harness.protect()), 'ignored');
       assert.equal(harness.native.restarts(), 1);
       assert.deepEqual(harness.saves, [true]);
