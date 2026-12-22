@@ -11,6 +11,7 @@
  * The rules are plain functions, so every case is testable without a browser. The one
  * piece that touches a frame is `watchArtifactFrame`.
  */
+import { pageSwipeWheel } from "./pageSwipe/pageSwipe";
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
@@ -391,6 +392,7 @@ export function watchArtifactFrame(
     // key itself (a lightbox closing on Escape) keeps it.
     inside.addEventListener("click", click);
     inside.addEventListener("keydown", keydown);
+    if (handlers.desktop) inside.addEventListener("wheel", pageSwipeWheel, { passive: true });
     navigation?.addEventListener("currententrychange", report);
     // The link pop-up for links inside the artifact, placed over the frame's content.
     const stopHover = linkHoverAvailable() ? watchLinkHover(inside, "every", () => {
@@ -405,6 +407,7 @@ export function watchArtifactFrame(
       try {
         page.removeEventListener("click", click);
         page.removeEventListener("keydown", keydown);
+        page.removeEventListener("wheel", pageSwipeWheel);
         navigation?.removeEventListener("currententrychange", report);
         stopHover?.();
       } catch { /* nothing left to remove */ }

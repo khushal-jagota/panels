@@ -22,6 +22,7 @@
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import { createConversationDismissal } from "../lib/conversation/dismissal";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pageCopies";
   import { initialTicketConversationState } from "../lib/conversation/ticketConversationState";
   import {
     type DeliveredMessage,
@@ -165,7 +166,7 @@
     const ownership = canonicalTicket && 'stage_ownership' in canonicalTicket.value ? canonicalTicket.value.stage_ownership : undefined;
     if (ownership === undefined || seededConversationStateFromStatus) return;
     seededConversationStateFromStatus = true;
-    conversationState = requestedConversationId ? "opened" : initialTicketConversationState(ownership);
+    conversationState = returningConversationState() ?? (requestedConversationId ? "opened" : initialTicketConversationState(ownership));
   });
 
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });

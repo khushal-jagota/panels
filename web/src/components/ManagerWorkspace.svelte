@@ -18,6 +18,7 @@
 
 
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pageCopies";
   import {
     type BackendSnapshot,
     type DeliveredMessage,
@@ -97,7 +98,7 @@
   let historyOwner=$derived({kind:'manager' as const,id:itemId});
   $effect(()=>navigation.owner.setDemand('manager',{selected:historyOwner,selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('manager',undefined));
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   let requestedConversationApplied: string | null | undefined;
   $effect(() => {
     if (!workspace.data || requestedConversationApplied === requestedConversationId) return;
