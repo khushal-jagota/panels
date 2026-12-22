@@ -228,9 +228,9 @@ private struct ConversationMediaLoad: View {
         }
         .task(id: "\(requestIdentity)|\(loaded ? 0 : store.connectionSession)") { await load() }
         .fullScreenCover(isPresented: $showing) {
-            ConversationMediaViewer(name: item.name, isImage: item.kind == .image, isVideo: item.kind == .video) {
+            ConversationMediaViewer(name: item.name, isImage: item.kind == .image, isVideo: item.kind == .video) { arriving in
                 if let original { return original }
-                return try await store.client.downloadChatOriginal(item.url(store.client), fileName: item.fileName)
+                return try await store.client.downloadChatOriginal(item.url(store.client), fileName: item.fileName, arriving: arriving)
             }
         }
     }
@@ -358,37 +358,41 @@ struct ConversationMediaViewer: View {
     let name: String
     let isImage: Bool
     let isVideo: Bool
-    let load: () async throws -> ConversationMediaFile
+    let load: (_ arriving: @escaping DownloadArrival.Report) async throws -> ConversationMediaFile
     @Environment(\.dismiss) private var dismiss
     @State private var document: ConversationMediaFile?
     @State private var image: UIImage?
     @State private var player: AVPlayer?
-    @State private var error: String?
+    @State private var wait = FileWait()
+    private var shown: Bool { image != nil || player != nil || (document != nil && !isImage && !isVideo) }
 
     var body: some View {
         NavigationStack {
             Group {
                 if let image { ArtifactImageView(image: image).accessibilityLabel(name) }
                 else if let player { VideoPlayer(player: player).onDisappear { player.pause() } }
-                else if let error { Text(error).foregroundStyle(PanelsTheme.muted).padding() }
                 else if let document, !isImage && !isVideo { ConversationFilePreview(url: document.url) }
-                else { RingSpinner() }
+                else { Color.clear }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .fileWait($wait, place: shown ? nil : wait.place, name: name) { wait.readAgain() }
+            .modifier(ServerConnectionBannerInset())
             .background(PanelsTheme.surface)
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("conversation-media-close") } }
         }
-        .task {
+        .task(id: wait.read) {
+            guard !shown else { return }
+            wait.start()
             do {
-                let original = try await load()
+                let original = try await load { [number = wait.load] in wait.answer(load: number) }
                 try Task.checkCancellation()
                 document = original
                 if isImage {
                     let loaded = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: original.url.path) }.value
                     try Task.checkCancellation()
+                    guard let loaded else { throw APIError(status: 0, message: "This image could not be opened.") }
                     image = loaded
-                    if image == nil { error = "This image could not be opened." }
                 } else if isVideo {
                     let asset = AVURLAsset(url: original.url)
                     guard try await asset.load(.isPlayable) else {
@@ -399,9 +403,7 @@ struct ConversationMediaViewer: View {
                     player?.play()
                 }
             } catch {
-                if !Task.isCancelled {
-                    self.error = ServerReadFailure.note(error) ?? "This attachment could not load."
-                }
+                if !Task.isCancelled { wait.fail(error) }
             }
         }
     }

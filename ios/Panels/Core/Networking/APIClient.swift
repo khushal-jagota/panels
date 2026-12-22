@@ -90,6 +90,19 @@ struct UnconfirmedAction: Error {}
     }
 }
 
+/// Reports the first bytes of a download. The async download call itself returns only at the end.
+final class DownloadArrival: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    typealias Report = @MainActor @Sendable () -> Void
+    private let report: Report
+    private var received: NSKeyValueObservation?
+    init(_ report: @escaping Report) { self.report = report }
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        received = task.observe(\.countOfBytesReceived, options: [.old]) { [report] _, change in
+            if change.oldValue == 0 { Task { @MainActor in report() } }
+        }
+    }
+}
+
 /// Shared reads and Ticket machine catalogue transport.
 struct APIClient: MessageTransport {
     let baseURL: URL
@@ -140,10 +153,11 @@ struct APIClient: MessageTransport {
         }
     }
 
-    func download(for request: URLRequest) async throws -> (URL, URLResponse) {
+    /// `arriving` runs once, when the first bytes of the file are in.
+    func download(for request: URLRequest, arriving: @escaping DownloadArrival.Report = {}) async throws -> (URL, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
-        let result = try await session.download(for: request)
+        let result = try await session.download(for: request, delegate: DownloadArrival(arriving))
         await serverConnection?.answered(attempt, response: result.1)
         return result
     }

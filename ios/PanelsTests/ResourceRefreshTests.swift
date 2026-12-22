@@ -1641,6 +1641,60 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         owner.stop()
     }
 
+    /// Risk: a read that began before a change is shown as the answer to it. A Manager's
+    /// workspace has no version, so nothing corrects that page later.
+    func testChangeDuringAReadIsAnsweredByOneNewerRead() async throws {
+        @MainActor final class Answers { var shown: [String?] = [] }
+        let transport = OwnerTransport(), answers = Answers()
+        let owner = owner(transport)
+        let handle = owner.handle(ResourceRegistration<String>(key: "/api/manager", versioned: false))
+        func settle() async { for _ in 0..<20 { await Task.yield() } }
+        func ask(_ read: @escaping @MainActor () async -> Void) { Task { await read(); answers.shown.append(handle.value) } }
+        await transport.holdFirst()
+        handle.acquire(); defer { handle.release(); owner.stop() }
+        try await until { await transport.count == 1 }
+        await transport.setBody("server change")
+        for _ in 0..<2 { ask { await handle.refreshAfterServerChange() } }
+        await settle()
+        var count = await transport.count
+        XCTAssertEqual(count, 1, "A signal lets the running read end")
+        await transport.holdFirst(); await transport.finishFirst()
+        try await until { await transport.count == 2 }
+        await settle()
+        XCTAssertEqual(answers.shown, [], "The callers wait for the newer read")
+        // A later signal asks for one more read, and the first callers do not wait for that one.
+        await transport.setBody("later change")
+        let later = Task { await handle.refreshAfterServerChange() }
+        await settle()
+        await transport.holdFirst(); await transport.finishFirst()
+        try await until { await transport.count == 3 }
+        try await until { await answers.shown.count == 2 }
+        XCTAssertEqual(answers.shown, ["server change", "server change"])
+        await transport.finishFirst(); await later.value; await settle()
+        XCTAssertEqual(handle.value, "later change")
+        count = await transport.count
+        XCTAssertEqual(count, 3, "Two signals during one read give one more read")
+
+        // A person's action replaces a running read at once, and answers the signal that waits too.
+        answers.shown = []
+        await transport.holdFirst()
+        ask { await handle.refresh() }
+        try await until { await transport.count == 4 }
+        ask { await handle.refreshAfterServerChange() }
+        await settle()
+        await transport.setBody("own save"); await transport.holdFirst()
+        let save = Task { await handle.refreshNow() }
+        try await until { await transport.count == 5 }
+        await transport.finishFirst(); await settle()
+        XCTAssertEqual(answers.shown, [], "The callers of the stopped read wait for the new one")
+        await transport.finishFirst(); await save.value
+        try await until { await answers.shown.count == 2 }
+        XCTAssertEqual(answers.shown, ["own save", "own save"])
+        await settle()
+        count = await transport.count
+        XCTAssertEqual(count, 5, "One new read answers the person and the signal")
+    }
+
     /// A Sidebar choice starts the page's reads before the page builds. The page's own demand,
     /// during the read or after it, takes that read instead of a second one.
     func testOpenedReadAnswersThePageThatMountsAfterTheChoice() async throws {
@@ -1684,8 +1738,7 @@ private actor OwnerTransport {
     private var probeOverride: String?
     private var pendingProbe: CheckedContinuation<ResourceVersions, Never>?
     private var savedProbe: ResourceVersions?
-    private var first: CheckedContinuation<ResourceRead, Never>?
-    private var saved: ResourceRead?
+    private var held: [(saved: ResourceRead, read: CheckedContinuation<ResourceRead, Never>)] = []
     func holdFirst() { hold = true }
     func delayReads() { delay = true }
     func failReads() { failure = true }
@@ -1718,13 +1771,14 @@ private actor OwnerTransport {
         if delay { try? await Task.sleep(for: .milliseconds(20)) }
         let revision = revisions[key] ?? revision
         let result = ResourceRead(data: Data("\"\(body ?? revision)\"".utf8), epoch: "epoch", revision: revision)
-        if hold { hold = false; saved = result; return await withCheckedContinuation { first = $0 } }
+        if hold { hold = false; return await withCheckedContinuation { held.append((result, $0)) } }
         return result
     }
+    /// Ends the oldest held read.
     func finishFirst(revision: String? = nil) {
-        if let revision { first?.resume(returning: ResourceRead(data: Data("\"\(revision)\"".utf8), epoch: "epoch", revision: revision)) }
-        else if let saved { first?.resume(returning: saved) }
-        first = nil; saved = nil
+        guard !held.isEmpty else { return }
+        let (saved, read) = held.removeFirst()
+        read.resume(returning: revision.map { ResourceRead(data: Data("\"\($0)\"".utf8), epoch: "epoch", revision: $0) } ?? saved)
     }
 }
 

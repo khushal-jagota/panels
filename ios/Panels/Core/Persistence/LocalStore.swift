@@ -341,6 +341,9 @@ import SwiftData
         while let next = carriedDrafts[Self.key(server, "attachments", id)] { id = next }
         return id
     }
+    func note(server: String, id: String) -> SavedNote? {
+        SavedNote(text: draft(server: server, id: id), files: try? record(server: server, kind: "attachments", id: id)?.payload)
+    }
     func saveDraft(_ value: String, server: String, id: String) {
         do { try put(server: server, kind: "draft", id: id, data: Data(value.utf8)) }
         catch { saveError = "Draft could not be saved: \(error.localizedDescription)" }

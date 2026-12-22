@@ -69,6 +69,7 @@ struct ReviewView: View {
                 .id("\(item.id)#\(session.exits)").transition(.identity)
         } else if session.unavailable || session.loaded {
             ReviewSummaryView(summary: session.summary, workingCount: store.runningWorkerCount ?? 0, isActive: active,
+                              waitingLine: ConnectionWait(store.serverConnection.banner).flatMap(savedWork.waiting.goes),
                               unavailable: session.unavailable) { pass in
                 Haptics.play(.selection)
                 session.startPass(pass)
@@ -90,9 +91,9 @@ struct ReviewView: View {
                 TicketActionsSheet(ticket: detail, canChange: !terminal, client: store.client,
                     onDeleted: {
                         actionItem = nil
-                        Task { await store.reviewQueueResource.refresh() }
+                        Task { await store.reviewQueueResource.refreshNow() }
                     },
-                    refresh: { await store.reviewQueueResource.refresh() })
+                    refresh: { await store.reviewQueueResource.refreshNow() })
             } else {
                 Color.clear
             }
@@ -219,6 +220,7 @@ struct ReviewView: View {
                 let decision = session.askDecisions.decision(for: item)
                 let viewFreshAt = store.viewFreshAt
                 if !decision.loaded { loads.append { await decision.load(item: item, api: api, viewFreshAt: viewFreshAt) } }
+            case ReviewItem.returnedType: break
             default:
                 let decision = session.decisions.decision(for: item)
                 if decision.proposal == nil {
@@ -261,9 +263,12 @@ private struct ReviewCardScreen<Bar: View>: View {
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
                           refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: { resolve($0) })
+        case ReviewItem.returnedType:
+            ReviewReturnedCard(item: item, isActive: isActive, returned: session.returnedDecision(item.id), motion: motion, onSkip: skip,
+                               onResolve: { resolve($0) })
         default:
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
-                               refusal: session.refusalNotes[item.id], notice: session.notice?.item.id == item.id ? session.notice : nil,
+                               refusal: session.returnedDecision(item.id), notice: session.notice?.item.id == item.id ? session.notice : nil,
                                cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } },
                                onResolve: { resolve($0) }, busyAction: $busyAction)
         }

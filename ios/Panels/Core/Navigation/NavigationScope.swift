@@ -175,6 +175,13 @@ extension NavigationPresentation {
 }
 
 extension NavigationPresentation {
+    /// Why this proposal does not wait any more, when the view knows it.
+    func settledReason(_ version: ProposalVersion, in snapshot: ViewSnapshot) -> String? {
+        for case .ticket(let id, let row) in snapshot.content.records where id == version.ticketID {
+            return row.integrityError == nil ? version.settledReason(gate: row.gatingField, pending: row.proposalCreatedAt) : nil
+        }
+        return nil
+    }
     /// Whether this exact proposal still waits for a decision, from anyone. Nil when the
     /// view does not carry its Ticket.
     func proposalWaits(_ item: ReviewItem, in snapshot: ViewSnapshot) -> Bool? {

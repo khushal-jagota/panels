@@ -64,7 +64,7 @@ struct OrchestratorView: View {
         .resourceDemand(resource)
         .resourceDemand(contentResource)
         .holderFirstReads(firstReads)
-        .reload(onChangeOf: store.managerStamp(currentManagerID)) { await resource.refresh() }
+        .reload(onChangeOf: store.managerStamp(currentManagerID)) { await resource.refreshAfterServerChange() }
         .panelsRefreshable { await load() }
         .screenLoadState("orchestrator", hasContent: settled, error: error) { await load() }
         .accessibilityIdentifier("orchestrator-screen")

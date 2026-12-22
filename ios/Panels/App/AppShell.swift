@@ -12,6 +12,7 @@ struct AppShell: View {
     @State private var updateRequired = false
     @State private var savedReviewWork = ReviewSavedWork()
     @State private var reviewSession = ReviewSession()
+    @State private var rowActions = RowActions()
     @State private var destination: AppDestination = .review
     @State private var paths: [AppDestination: [AppRoute]] = [:]
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
@@ -73,7 +74,7 @@ struct AppShell: View {
         }
         .background {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                ServerConnectionCoverPresenter(store: store, updateRequired: updateRequired,
+                ServerConnectionCoverPresenter(store: store, savedWork: savedReviewWork, updateRequired: updateRequired,
                     update: store.updateActions.cover(store.updateStatus, connected: store.updateConnected, now: context.date))
             }
         }
@@ -94,6 +95,7 @@ struct AppShell: View {
         // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
+        .environment(rowActions)
         .resourceDemand(store.healthResources)
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
@@ -105,6 +107,11 @@ struct AppShell: View {
         .onChange(of: ReviewSavedWork.Key(server: LocalStore.server(store.baseURL), revision: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))), initial: true) { _, key in
             savedReviewWork.refresh(key.server)
         }
+        .onChange(of: waitingInputs, initial: true) { _, inputs in
+            if !inputs.lingers { savedReviewWork.refreshWaiting(inputs.saved.server) }
+        }
+        // Success is quiet. A decision that came back is felt on any page.
+        .onChange(of: reviewSession.decisionReturns) { old, new in if new > old { Haptics.play(.error) } }
         // The shell keeps Review's queue current wherever the owner is, so the card on
         // screen is always in the latest window and a return finds it as it is.
         .onChange(of: reviewInputs, initial: true) { _, _ in
@@ -126,6 +133,7 @@ struct AppShell: View {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
         .modifier(SharePortraits())
+        .modifier(RowActionSheets(actions: rowActions, client: store.client))
         .onReceive(NotificationCenter.default.publisher(for: ConnectionTestHooks.changed)) { _ in
             fakeNetwork = ConnectionTestHooks.networkAvailable
         }
@@ -136,7 +144,7 @@ struct AppShell: View {
             store.serverConnection.networkAvailable = available
             if available, scenePhase == .active {
                 store.resources.resumeActiveReads()
-                Task { await store.refresh() }
+                Task { await store.refresh(afterWrite: false) }
             }
         }
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
@@ -268,12 +276,22 @@ struct AppShell: View {
          store.connection, String(store.connectionSession)]
     }
 
+    private struct WaitingInputs: Equatable {
+        let saved: ReviewSavedWork.Key
+        let lingers: Bool
+    }
+    private var waitingInputs: WaitingInputs {
+        let server = LocalStore.server(store.baseURL)
+        return WaitingInputs(saved: .init(server: server, revision: LocalStore.shared.outgoingRevision(server)),
+                             lingers: store.serverConnection.bannerLingers)
+    }
+
     private var reviewBadge: Int {
         let count = store.counts?.review ?? store.review?.entryTotal ?? 0
         guard let review = store.review else { return count }
         let pending = ReviewSavedWork.pendingDecisionTickets(in: review.items,
             decisions: savedReviewWork.decisions(LocalStore.server(store.baseURL)))
-        return review.reviewBadge(count: count, pendingDecisionTickets: pending)
+        return review.reviewBadge(count: count, pendingDecisionTickets: pending) + reviewSession.cards.count(where: \.isReturned)
     }
 
     // MARK: Sidebar
