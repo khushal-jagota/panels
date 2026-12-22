@@ -15,6 +15,28 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertTrue(lost.uncertain)
     }
 
+    /// The server names phases, not steps. A wrong step would tell the User to fix the wrong thing.
+    func testMoveMarksTheStepThatFailedAndTheStepThatWaitsAtTheDestination() throws {
+        func progress(_ item: String, finished: String) throws -> WorkMoveProgress {
+            let body = Data(#"{"operations":[{"operation_id":"old","machine_id":"m1","everything":false,"started_at_ms":1,"finished_at_ms":2,"items":[{"conversation_id":null,"owner":{"kind":"chief"},"title":"","phase":"complete","phases":[],"result":{"moved":true,"error":null}}]},{"operation_id":"new","machine_id":"m2","everything":false,"started_at_ms":1000,"finished_at_ms":\#(finished),"items":[{"owner":{"kind":"chief"},"title":"",\#(item)}]}]}"#.utf8)
+            let moves = try APIClient.decoder().decode(WorkMoveOperations.self, from: body).operations
+            let progress = try XCTUnwrap(WorkMoveProgress(moves, owner: WorkMoveOwner(Principal(kind: "chief", id: "chief"))))
+            XCTAssertEqual(progress.operation.operationId, "new")
+            return progress
+        }
+        let failed = try progress(#""conversation_id":"c1","phase":"failed","phases":[{"phase":"queued","started_at_ms":1000,"finished_at_ms":1200},{"phase":"stopping","started_at_ms":1200,"finished_at_ms":2200},{"phase":"verifying","started_at_ms":2200,"finished_at_ms":6000},{"phase":"failed","started_at_ms":6000,"finished_at_ms":6000}],"result":{"moved":false,"error":"The branch is not pushed."}"#, finished: "6000")
+        XCTAssertEqual(failed.steps(now: 9000).map(\.state), [.done, .failed, .skipped, .skipped, .skipped])
+        XCTAssertEqual(failed.steps(now: 9000).map(\.ms), [1200, 3800, nil, nil, nil])
+        XCTAssertTrue(failed.canRetry)
+        XCTAssertFalse(failed.active)
+
+        let waiting = try progress(#""conversation_id":"c1","phase":"queued","phases":[{"phase":"queued","started_at_ms":1000,"finished_at_ms":1200},{"phase":"recovering","started_at_ms":1200,"finished_at_ms":2200},{"phase":"queued","started_at_ms":2200,"finished_at_ms":null}],"result":null"#, finished: "null")
+        XCTAssertEqual(waiting.steps(now: 20_000).map(\.state), [.done, .done, .done, .done, .active])
+        XCTAssertEqual(waiting.steps(now: 20_000).map(\.slow), [false, false, false, false, true])
+        XCTAssertEqual(waiting.steps(now: nil).map(\.ms), [200, nil, nil, 1000, nil], "No running time before the home confirms the move")
+        XCTAssertTrue(waiting.active)
+    }
+
     private func worker(_ changes: [String: Any] = [:]) throws -> ManagerTicket {
 #if SWIFT_PACKAGE
         let url = try XCTUnwrap(Bundle.module.url(forResource: "manager", withExtension: "json", subdirectory: "Fixtures"))

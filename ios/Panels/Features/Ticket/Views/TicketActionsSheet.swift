@@ -12,6 +12,14 @@ struct TicketActionsSheet: View {
     @State private var running: String?
     @State private var deletion: TicketDeletion?
     @State private var progress: String?
+    @State private var opened: PageAction?
+    @State private var moveStarted = false
+    /// The last recheck's answer. The sheet stays open to show it, and stays usable while the check runs.
+    @State private var cleanup: String?
+    @State private var cleanupFailed = false
+    @State private var rechecking = false
+    @State private var rechecks = 0
+    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -21,8 +29,11 @@ struct TicketActionsSheet: View {
                     row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
                     row(ticket.isBacklogged ? "Resume ticket" : "Backlog ticket", systemImage: ticket.isBacklogged ? "play" : "pause", id: "backlog", work: setBacklog)
                 }
+                ForEach(PageAction.ticket(canChange: canChange)) { pageAction($0) }
                 Button { copyLink() } label: { Label("Copy link", systemImage: "doc.on.doc") }
                     .foregroundStyle(.primary).accessibilityIdentifier("ticket-action-copy-link")
+            } footer: {
+                if let cleanup { Text(cleanup).textSelection(.enabled).foregroundStyle(cleanupFailed ? PanelsTheme.error : PanelsTheme.muted).accessibilityIdentifier("ticket-cleanup-result") }
             }
             Section {
                 Button(role: .destructive) {
@@ -39,7 +50,18 @@ struct TicketActionsSheet: View {
                 .accessibilityIdentifier("ticket-action-delete")
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+        .task(id: rechecks) { if rechecks > 0 { await recheckCleanup() } }
+        .sheet(item: $opened, onDismiss: { if moveStarted { dismiss() } }) { opened in
+            if opened == .moveMachine {
+                WorkMoveSheet(owner: WorkMoveOwner(Principal(kind: "ticket", id: ticket.id)), currentMachineID: ticket.machineId) { moveStarted = true }
+            } else {
+                StartingBranchSheet(current: ticket.startingBranch) { branch in
+                    try await client.setStartingBranch(ticket.id, branch: branch)
+                    await refresh()
+                }
+            }
+        }
         .disabled(progress != nil)
         .interactiveDismissDisabled(progress != nil || action.busy)
         .alert(deletion?.title ?? "", isPresented: Binding(
@@ -82,6 +104,40 @@ struct TicketActionsSheet: View {
         } label: {
             HStack { Label(title, systemImage: systemImage); Spacer(); if action.busy && running == id { ProgressView() } }
         }.foregroundStyle(.primary).accessibilityIdentifier("ticket-action-\(id)")
+    }
+
+    private func pageAction(_ item: PageAction) -> some View {
+        Button {
+            guard item == .recheckCleanup else { opened = item; return }
+            rechecking = true; cleanup = nil; rechecks += 1; Haptics.play(.press)
+        } label: {
+            HStack {
+                Label(item.title, systemImage: item.systemImage)
+                Spacer()
+                switch item {
+                case .moveMachine: value(TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
+                case .startingBranch: value(ticket.startingBranch ?? "Project default")
+                case .recheckCleanup: if rechecking { ProgressView() }
+                }
+            }.contentShape(Rectangle())
+        }.disabled(item == .recheckCleanup && rechecking).foregroundStyle(.primary).accessibilityIdentifier("ticket-action-\(item.id)")
+    }
+
+    private func value(_ text: String) -> some View {
+        Text(text).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.middle)
+    }
+
+    /// The check can take a minute, so it does not hold the sheet as the other actions do.
+    private func recheckCleanup() async {
+        do {
+            let answer = try await client.recheckWorkerCleanup(ticket.id)
+            guard !Task.isCancelled else { return }
+            cleanup = answer; cleanupFailed = false; Haptics.play(.success)
+        } catch {
+            guard !Task.isCancelled else { return }
+            cleanup = error.localizedDescription; cleanupFailed = true; Haptics.play(.error)
+        }
+        rechecking = false
     }
 
     private func askForRecap() async throws {

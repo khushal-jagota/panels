@@ -1112,8 +1112,8 @@ struct ConversationModelSheet: View {
     /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
     private var error: String? { loaded && (openingReadFailed || catalog.value == nil) ? catalog.failure?.message : nil }
     private var selected: TicketBackend? { backends.first { $0.id == picks.backend } }
-    private var choice: TicketBackend.Model? { selected?.choice(picks.model) }
-    private var efforts: [String] { selected?.efforts(for: picks.model) ?? [] }
+    private var choice: TicketBackend.Model? { picks.picked(in: selected) }
+    private var efforts: [String] { picks.efforts(in: selected) }
     private var locked: Bool { model.conversationID != nil }
 
     private func seed() {
@@ -1156,7 +1156,7 @@ struct ConversationModelSheet: View {
                 }
                 Section("Model") {
                     Picker("Model", selection: Binding(get: { picks.model }, set: { picks.model = $0; Haptics.play(.selection) })) {
-                        ForEach(selected?.choices ?? []) { item in Text(item.name).tag(item.id) }
+                        ForEach(picks.rows(in: selected)) { item in Text(item.name).tag(item.id) }
                     }.pickerStyle(.inline).labelsHidden()
                 }
                 if !efforts.isEmpty {

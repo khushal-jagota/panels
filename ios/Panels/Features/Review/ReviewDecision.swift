@@ -91,10 +91,17 @@ struct ReviewCardExit: Equatable {
 }
 
 @MainActor @Observable final class ReviewDecision {
-    /// The Ticket's view stamp when the last load started; a read-ahead taken before a
-    /// later change is not current when its card is shown.
     let scopeChange = DecisionScopeChange()
-    var loadedStamp: String?
+    /// The Ticket's view stamp that the last good read belongs to; a read-ahead taken before a
+    /// later change is not current when its card is shown.
+    private(set) var loadedStamp: String?
+    /// The view gets a Ticket's record only after its card asks for it, so its first stamp can
+    /// come after the read. It then belongs to that read. Each later stamp is a change.
+    func accept(stamp: String?) {
+        if ticketIsCurrent, loadedStamp == nil { loadedStamp = stamp }
+    }
+    /// The plan on the phone is the one that the server has, as far as the view shows.
+    func planIsCurrent(stamp: String?) -> Bool { ticketIsCurrent && loadedStamp == stamp }
     var ticket: TicketDetail?
     var manifest: ReviewWorkerManifest?
     var revisionDraft = "" { didSet { persistDraft(revisionDraft, old: oldValue, suffix: ":guidance") } }
@@ -147,6 +154,17 @@ struct ReviewCardExit: Equatable {
     var error: String?
     var changed = false
     var loading = false
+    /// The server gave this Ticket in the last read. False for the copy saved on this phone.
+    private(set) var ticketIsCurrent = false
+    /// The first read did not get through. `contact` is the connection's count when it began.
+    private var failedRead: (message: String, contact: Int?)?
+    static let timeoutMessage = "The server did not answer in time."
+    /// What a card with no proposal says. Until the home answers anything after that read began,
+    /// it can be a loss, which the connection banner explains.
+    func failureNote(contact: Int?) -> String? {
+        guard proposal == nil, let failedRead, failedRead.contact == nil || failedRead.contact != contact else { return nil }
+        return failedRead.message
+    }
     var busy = false
     private(set) var resolved = false
 
@@ -172,7 +190,7 @@ struct ReviewCardExit: Equatable {
         lhs.field == rhs.field && lhs.createdAt == rhs.createdAt && lhs.proposalID == rhs.proposalID
     }
 
-    func load(item: ReviewItem, api: APIClient, discardDraft: Bool = false) async {
+    func load(item: ReviewItem, api: APIClient, discardDraft: Bool = false, stamp: () -> String? = { nil }) async {
         while loading {
             do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
         }
@@ -186,6 +204,8 @@ struct ReviewCardExit: Equatable {
         }
         loading = true
         defer { loading = false }
+        ticketIsCurrent = false; failedRead = nil
+        let contact = api.serverConnection?.contact, before = stamp()
         do {
             let fetched = try await api.ticket(item.ticketId)
             guard !Task.isCancelled else { return }
@@ -209,14 +229,20 @@ struct ReviewCardExit: Equatable {
                 throw APIError(status: 0, message: "This proposal field is unavailable for its Worker type.")
             }
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
-            ticket = fetched; manifest = lifecycle; changed = false
+            ticket = fetched; manifest = lifecycle; changed = false; ticketIsCurrent = true
+            loadedStamp = before ?? stamp()
             let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: LocalStore.server(api.baseURL), ticketID: fetched.id)) ?? []
             let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
             error = terminal?.note
         } catch {
             // A read that cannot reach the server says nothing: the card keeps what it
-            // has, and its decision is saved and sent when the server answers.
-            guard !Task.isCancelled, !(error is URLError) else { return }
+            // has, and its decision is saved and sent when the server answers. A card with
+            // no proposal says why once the server answers something else.
+            guard !Task.isCancelled else { return }
+            if let error = error as? URLError {
+                failedRead = (error.code == .timedOut ? Self.timeoutMessage : error.localizedDescription, contact)
+                return
+            }
             self.error = error.localizedDescription
         }
     }
@@ -231,7 +257,7 @@ struct ReviewCardExit: Equatable {
             error = "The proposal changed. Refresh Review before a decision. Your note is kept."
             return
         }
-        ticket = current
+        ticket = current; ticketIsCurrent = true
     }
 
     func captureApproval(api: APIClient, includeNote: Bool = true) -> Approval? {

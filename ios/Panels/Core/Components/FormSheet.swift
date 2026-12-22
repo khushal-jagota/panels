@@ -34,6 +34,7 @@ struct SheetForm<Content: View>: View {
     let title: String
     var confirmTitle: String? = nil
     var canConfirm = true
+    var cancelTitle = "Cancel"
     var hasUnsavedChanges = false
     @State private var confirmDiscard = false
     let action: SheetAction
@@ -54,7 +55,7 @@ struct SheetForm<Content: View>: View {
             .panelsNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button(cancelTitle) {
                         if hasUnsavedChanges { confirmDiscard = true }
                         else { dismiss() }
                     }

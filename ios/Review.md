@@ -142,6 +142,9 @@ At accessibility text sizes, the controls stay above the keyboard and the decisi
 The note accepts text, voice and files. A file alone suffices for Send back.
 An empty request puts the cursor in the note. Brief omits Send back.
 Without a Worker conversation the card explains why Send back is unavailable.
+If the first read of a card fails, the card shows the reason and Try again as soon as the server
+answers anything else. During a loss the card stays quiet, because the connection banner explains
+it. It reads again when the server returns.
 
 The viewer docks the card's own controls below the file: a proposal's note and
 decision row, or a message's reply and Mark read, on the card's decision, so a note
@@ -151,7 +154,8 @@ stacked viewer closes, then the queue moves on. When the card stops being the sh
 one, as when another card's refusal comes to the front, the viewers close.
 
 The first Approve tap reserves the action and captures the displayed proposal and
-note. A final proposal shows progress immediately. For other proposals the tap
+note. The tap approves at once if no later stage has a Reviewer. The phone must hold the
+server's current plan, with an entry for each unfinished stage. In any doubt the tap
 opens the shared approval sheet. Approve keeps the saved plan unless the User selects
 a shortcut. The shortcut sets the next review and preserves all choices after it.
 Confirming the sheet shows progress while the phone prepares and saves the decision
