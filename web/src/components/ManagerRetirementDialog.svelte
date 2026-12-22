@@ -31,9 +31,9 @@
 
   const total = $derived(facts ? facts.open + facts.done : 0);
   const removesTickets = $derived(action === "delete" && fate === "delete" && total > 0);
-  const tickets = (count: number, kind = "") => `${count} ${kind ? kind + " " : ""}${count === 1 ? "Ticket" : "Tickets"}`;
-  const ticketFacts = $derived(!facts ? "" : facts.open && facts.done ? `It has ${facts.open} open and ${facts.done} done Tickets.`
-    : facts.open ? `It has ${tickets(facts.open, "open")}.` : `It has ${tickets(facts.done, "done")}.`);
+  const tickets = (count: number, kind = "") => `${count} ${kind ? kind + " " : ""}${count === 1 ? "Worker" : "Workers"}`;
+  const ticketFacts = $derived(!facts ? "" : facts.open && facts.done ? `It has ${facts.open} unfinished and ${facts.done} done Workers.`
+    : facts.open ? `It has ${tickets(facts.open, "unfinished")}.` : `It has ${tickets(facts.done, "done")}.`);
 
   const NAMED_BLOCKS = 3;
   const blockedNames = $derived.by(() => {
@@ -96,7 +96,7 @@
     const path = `/api/managers/${encodeURIComponent(managerId)}`;
     const options = { transport: "http" as const };
     message = null;
-    pending = action === "archive" ? "Stopping Manager…" : removesTickets ? "Stopping Workers and deleting…" : "Deleting Manager…";
+    pending = action === "archive" ? "Stopping Manager…" : removesTickets ? (facts.open ? "Stopping and deleting Workers…" : "Deleting Workers…") : "Deleting Manager…";
     try {
       if (action === "archive") {
         await mutateJson(path + "/archive", { ...options, method: "POST", body: { tickets_to: holder } });
@@ -139,8 +139,8 @@
         {#if action === "archive"}
           <p>It stops and leaves the sidebar. Its chat, page{facts.done ? "," : " and"} files{facts.done ? ` and ${tickets(facts.done, "done")}` : ""} stay. You can restore it from Settings.</p>
           {#if facts.open}
-            <div class="choice"><span>Move {tickets(facts.open, "open")} to</span>{@render destination("Who takes the open Tickets")}</div>
-            <p class="note">{facts.open === 1 ? "Its Worker keeps" : "Their Workers keep"} going.</p>
+            <div class="choice"><span>Move {tickets(facts.open, "unfinished")} to</span>{@render destination("Who takes the unfinished Workers")}</div>
+            <p class="note">{facts.open === 1 ? "It keeps" : "They keep"} going.</p>
           {/if}
         {:else}
           <p>This permanently deletes the Manager, its schedules, its page and its files. You can no longer open its chat.</p>
@@ -148,13 +148,13 @@
             <p>{ticketFacts}</p>
             <div class="choice">
               <label><input type="radio" name={heading + "-fate"} value="move" bind:group={fate} disabled={pending !== null} />Move {total === 1 ? "it" : "them"} to</label>
-              {@render destination("Who takes the Tickets")}
+              {@render destination("Who takes the Workers")}
             </div>
-            {#if fate === "move" && facts.open}<p class="note nested">Workers on open Tickets keep going.</p>{/if}
+            {#if fate === "move" && facts.open}<p class="note nested">Unfinished Workers keep going.</p>{/if}
             <div class="choice">
               <label><input type="radio" name={heading + "-fate"} value="delete" bind:group={fate} disabled={pending !== null} />Delete {total === 1 ? "it" : "them"} too</label>
             </div>
-            {#if removesTickets}<p class="warning nested">{facts.open ? "This stops their Workers. " : ""}The Tickets, their files and any unpushed work are gone for good.</p>{/if}
+            {#if removesTickets}<p class="warning nested">{facts.open ? "This stops and deletes the Workers." : "This deletes the Workers."} Their files and any unpushed work are gone for good.</p>{/if}
             {#if removesTickets && blockedNames}<p class="warning">This removes a block on {blockedNames}. Work can start if all other checks pass.</p>{/if}
           {/if}
         {/if}

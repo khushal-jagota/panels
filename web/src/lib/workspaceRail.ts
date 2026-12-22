@@ -139,7 +139,7 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with the User on" : "Working on"} ${stage}`;
   else if (ticket.conversation_signal?.running_command) current = `Running the command of ${stage}`;
   else if (ticket.worker_setup) current = `At ${stage}`;
-  else current = `At ${stage} · Worker idle`;
+  else current = `At ${stage} · Idle`;
   return { current, approval };
 }
 

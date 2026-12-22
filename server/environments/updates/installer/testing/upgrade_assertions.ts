@@ -610,6 +610,150 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270204_worker_type_names(tx) {
+    // Only the old default labels change; edited names and existing Tickets stay untouched.
+    const mk = (
+      worker_type: string,
+      label: string,
+      stage_label: string,
+      skill: string,
+      guidance = '',
+    ) =>
+      JSON.stringify({
+        worker_type,
+        label,
+        guidance,
+        stages: [
+          {
+            id: 'needs_brief',
+            label: 'Brief',
+            gating_field: 'brief',
+            is_terminal: false,
+            ownership_mode: 'worker',
+            instructions: '',
+          },
+          {
+            id: 'needs_proposed_tickets',
+            label: stage_label,
+            gating_field: 'proposed_tickets',
+            is_terminal: false,
+            ownership_mode: 'worker',
+            instructions: `Good ${stage_label}.`,
+          },
+          {
+            id: 'done',
+            label: 'Done',
+            gating_field: null,
+            is_terminal: true,
+            ownership_mode: null,
+            instructions: '',
+          },
+        ],
+        fields: [
+          { id: 'brief', label: 'Brief' },
+          { id: 'proposed_tickets', label: stage_label },
+        ],
+        profile: {
+          specialist_skill: skill,
+          default_backend: 'codex',
+          default_model: '',
+          default_reasoning_effort: null,
+          toolset_profile: 'default',
+        },
+      });
+    tx.run(
+      `INSERT INTO worker_types(worker_type,position,definition_json,updated_at) VALUES
+        ('new_worker',90,?,0),('initiative_planning',91,?,0),('edited_plan',92,?,0)
+       ON CONFLICT(worker_type) DO UPDATE SET definition_json=excluded.definition_json`,
+      [
+        mk('new_worker', 'New Worker', 'Drafting', 'panels-worker-new-worker'),
+        mk(
+          'initiative_planning',
+          'Initiative Planning',
+          'Proposed Tickets',
+          'panels-worker-initiative-planning',
+          'Flow: Proposed Tickets.',
+        ),
+        mk(
+          'edited_plan',
+          'Edited Plan',
+          'Custom Stage',
+          'panels-worker-edited-plan',
+          'Flow: Proposed Tickets.',
+        ),
+      ],
+    );
+    tx.run(
+      `INSERT INTO managed_skills(skill_name,source_text,updated_at) VALUES
+        ('panels-worker-new-worker','---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nUser note.\n',0),
+        ('panels-worker-initiative-planning','---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nUser note about Proposed Tickets.\n',0),
+        ('panels-worker-edited-plan','---\nname: panels-worker-edited-plan\ndescription: d\n---\n\nUser note about Proposed Tickets.\n',0)
+       ON CONFLICT(skill_name) DO UPDATE SET source_text=excluded.source_text`,
+    );
+    return {
+      read: (sql) => ({
+        types: sql
+          .all<{ worker_type: string; definition_json: string }>(
+            "SELECT worker_type,definition_json FROM worker_types WHERE worker_type IN ('new_worker','initiative_planning','edited_plan') ORDER BY worker_type",
+          )
+          .map((row) => {
+            const def = JSON.parse(row.definition_json);
+            return {
+              worker_type: row.worker_type,
+              label: def.label,
+              stage: def.stages[1].label,
+              field: def.fields[1].label,
+              guidance: def.guidance,
+            };
+          }),
+        skills: sql.all(
+          "SELECT skill_name,source_text FROM managed_skills WHERE skill_name IN ('panels-worker-new-worker','panels-worker-initiative-planning','panels-worker-edited-plan') ORDER BY skill_name",
+        ),
+      }),
+      expected: {
+        types: [
+          {
+            worker_type: 'edited_plan',
+            label: 'Edited Plan',
+            stage: 'Custom Stage',
+            field: 'Custom Stage',
+            guidance: 'Flow: Proposed Tickets.',
+          },
+          {
+            worker_type: 'initiative_planning',
+            label: 'Initiative Planning',
+            stage: 'Proposed Workers',
+            field: 'Proposed Workers',
+            guidance: 'Flow: Proposed Workers.',
+          },
+          {
+            worker_type: 'new_worker',
+            label: 'New Worker type',
+            stage: 'Drafting',
+            field: 'Drafting',
+            guidance: '',
+          },
+        ],
+        skills: [
+          {
+            skill_name: 'panels-worker-edited-plan',
+            source_text:
+              '---\nname: panels-worker-edited-plan\ndescription: d\n---\n\nUser note about Proposed Tickets.\n',
+          },
+          {
+            skill_name: 'panels-worker-initiative-planning',
+            source_text:
+              '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nUser note about Proposed Workers.\n',
+          },
+          {
+            skill_name: 'panels-worker-new-worker',
+            source_text:
+              '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker type\nUser note.\n',
+          },
+        ],
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);

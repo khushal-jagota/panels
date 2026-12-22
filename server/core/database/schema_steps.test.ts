@@ -16,6 +16,7 @@ import {
 import { application_schema_seed } from './admission.ts';
 import { SCHEMA_STEPS, link_schema_steps } from './schema_steps/contracts.ts';
 import { machine_names_step } from './schema_steps/ts_0025_machine_names.ts';
+import { worker_type_names_step } from './schema_steps/ts_20270204_worker_type_names.ts';
 import {
   LIVE_NAVIGATION_VIEW_ORDERED_TABLE,
   LIVE_SIGNAL_SOURCE_AGENTS_TRIGGERS,
@@ -800,7 +801,7 @@ it('removes nested Tickets blocks without changing other document data or exact 
   }
 });
 
-it('the machine names step rewrites stored Mac names and keeps every row', () => {
+it('the machine names and worker type name steps rewrite only old defaults and keep every row', () => {
   // The step's SQL names old values, so a step that matches no rows still succeeds, and the chain
   // test holds no such rows.
   const connection = new BetterSqlite3(':memory:');
@@ -848,5 +849,245 @@ it('the machine names step rewrites stored Mac names and keeps every row', () =>
     );
   } finally {
     connection.close();
+  }
+
+  // Prove all six worker_type_names_step cases: both old names, edited names, edited skills,
+  // installed Coding package, empty home without types, and existing Tickets keeping old stages.
+  const run_names_step = (db: BetterSqlite3.Database) =>
+    worker_type_names_step.apply(
+      { run: (sql) => db.exec(sql) },
+      {
+        all: <Row>(sql: string) => db.prepare(sql).all() as Row[],
+        text_function: (name, fn) => db.function(name, { deterministic: true }, fn),
+      },
+    );
+  const setup_tables = (db: BetterSqlite3.Database) =>
+    db.exec(`
+      CREATE TABLE worker_types (worker_type TEXT PRIMARY KEY, position INTEGER NOT NULL, definition_json TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE managed_skills (skill_name TEXT PRIMARY KEY, source_text TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE tickets (id TEXT PRIMARY KEY, workflow_json TEXT NOT NULL);
+    `);
+  const mk_type = (
+    worker_type: string,
+    label: string,
+    stage_label: string,
+    skill: string,
+    guidance = '',
+  ) =>
+    JSON.stringify({
+      worker_type,
+      label,
+      guidance,
+      stages: [
+        {
+          id: 'needs_brief',
+          label: 'Brief',
+          gating_field: 'brief',
+          is_terminal: false,
+          ownership_mode: 'worker',
+          instructions: '',
+        },
+        {
+          id: 'needs_proposed_tickets',
+          label: stage_label,
+          gating_field: 'proposed_tickets',
+          is_terminal: false,
+          ownership_mode: 'worker',
+          instructions: `A good ${stage_label} field.`,
+        },
+        {
+          id: 'done',
+          label: 'Done',
+          gating_field: null,
+          is_terminal: true,
+          ownership_mode: null,
+          instructions: '',
+        },
+      ],
+      fields: [
+        { id: 'brief', label: 'Brief' },
+        { id: 'proposed_tickets', label: stage_label },
+      ],
+      profile: {
+        specialist_skill: skill,
+        default_backend: 'codex',
+        default_model: '',
+        default_reasoning_effort: null,
+        toolset_profile: 'default',
+      },
+    });
+
+  // Case 1: home without types succeeds cleanly.
+  const empty = new BetterSqlite3(':memory:');
+  try {
+    setup_tables(empty);
+    run_names_step(empty);
+    assert.deepEqual(empty.prepare('SELECT * FROM worker_types').all(), []);
+  } finally {
+    empty.close();
+  }
+
+  // Case 2: home with both old names, edited skills, installed Coding package, edited stage name,
+  // and an existing Ticket keeping its old stages.
+  const home = new BetterSqlite3(':memory:');
+  try {
+    setup_tables(home);
+    const old_ticket_workflow = JSON.stringify({
+      label: 'Initiative Planning',
+      stages: [{ id: 'needs_proposed_tickets', label: 'Proposed Tickets' }],
+      fields: [{ id: 'proposed_tickets', label: 'Proposed Tickets' }],
+    });
+    home.prepare('INSERT INTO tickets VALUES (?, ?)').run('t_old', old_ticket_workflow);
+    const ins_type = home.prepare('INSERT INTO worker_types VALUES (?, ?, ?, 0)');
+    ins_type.run(
+      'new_worker',
+      0,
+      mk_type('new_worker', 'New Worker', 'Drafting', 'panels-worker-new-worker'),
+    );
+    ins_type.run(
+      'initiative_planning',
+      1,
+      mk_type(
+        'initiative_planning',
+        'Initiative Planning',
+        'Proposed Tickets',
+        'panels-worker-initiative-planning',
+        'Sequence: Proposed Tickets.',
+      ),
+    );
+    ins_type.run(
+      'planner',
+      2,
+      mk_type(
+        'planner',
+        'Planner',
+        'Proposed Tickets',
+        'panels-worker-planner',
+        'Coding package planner.',
+      ),
+    );
+    ins_type.run(
+      'custom_plan',
+      3,
+      mk_type(
+        'custom_plan',
+        'Custom Plan',
+        'Planned Work',
+        'panels-worker-custom-plan',
+        'Do not touch Proposed Tickets here.',
+      ),
+    );
+    const ins_skill = home.prepare('INSERT INTO managed_skills VALUES (?, ?, 0)');
+    ins_skill.run(
+      'panels-worker-new-worker',
+      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nCustom User prose stays.\n',
+    );
+    ins_skill.run(
+      'panels-worker-initiative-planning',
+      '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nCustom User prose stays.\nProposed Tickets -> Done.\n',
+    );
+    ins_skill.run(
+      'panels-worker-planner',
+      '---\nname: panels-worker-planner\ndescription: d\n---\n\n# Planner\n## Proposed Tickets\nPackage instructions.\n',
+    );
+    ins_skill.run(
+      'panels-worker-custom-plan',
+      '---\nname: panels-worker-custom-plan\ndescription: d\n---\n\nKeep Proposed Tickets untouched.\n',
+    );
+
+    run_names_step(home);
+
+    const read_type = (id: string) =>
+      JSON.parse(
+        (
+          home.prepare('SELECT definition_json FROM worker_types WHERE worker_type=?').get(id) as {
+            definition_json: string;
+          }
+        ).definition_json,
+      );
+    const read_skill = (name: string) =>
+      (
+        home.prepare('SELECT source_text FROM managed_skills WHERE skill_name=?').get(name) as {
+          source_text: string;
+        }
+      ).source_text;
+
+    assert.equal(read_type('new_worker').label, 'New Worker type');
+    assert.equal(
+      read_skill('panels-worker-new-worker'),
+      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker type\nCustom User prose stays.\n',
+    );
+    assert.equal(read_type('initiative_planning').stages[1].label, 'Proposed Workers');
+    assert.equal(read_type('initiative_planning').fields[1].label, 'Proposed Workers');
+    assert.equal(read_type('initiative_planning').guidance, 'Sequence: Proposed Workers.');
+    assert.equal(
+      read_type('initiative_planning').stages[1].instructions,
+      'A good Proposed Workers field.',
+    );
+    assert.equal(
+      read_skill('panels-worker-initiative-planning'),
+      '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nCustom User prose stays.\nProposed Workers -> Done.\n',
+    );
+    assert.equal(read_type('planner').stages[1].label, 'Proposed Workers');
+    assert.equal(read_type('planner').fields[1].label, 'Proposed Workers');
+    assert.equal(
+      read_skill('panels-worker-planner'),
+      '---\nname: panels-worker-planner\ndescription: d\n---\n\n# Planner\n## Proposed Workers\nPackage instructions.\n',
+    );
+    assert.equal(read_type('custom_plan').stages[1].label, 'Planned Work');
+    assert.equal(read_type('custom_plan').guidance, 'Do not touch Proposed Tickets here.');
+    assert.equal(
+      read_skill('panels-worker-custom-plan'),
+      '---\nname: panels-worker-custom-plan\ndescription: d\n---\n\nKeep Proposed Tickets untouched.\n',
+    );
+    assert.equal(
+      (
+        home.prepare("SELECT workflow_json FROM tickets WHERE id='t_old'").get() as {
+          workflow_json: string;
+        }
+      ).workflow_json,
+      old_ticket_workflow,
+    );
+  } finally {
+    home.close();
+  }
+
+  // Case 3: edited new_worker type label stays untouched along with its skill.
+  const edited = new BetterSqlite3(':memory:');
+  try {
+    setup_tables(edited);
+    edited
+      .prepare('INSERT INTO worker_types VALUES (?, 0, ?, 0)')
+      .run(
+        'new_worker',
+        mk_type('new_worker', 'Role Builder', 'Drafting', 'panels-worker-new-worker'),
+      );
+    edited
+      .prepare('INSERT INTO managed_skills VALUES (?, ?, 0)')
+      .run(
+        'panels-worker-new-worker',
+        '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nKeep untouched.\n',
+      );
+    run_names_step(edited);
+    const def = JSON.parse(
+      (
+        edited
+          .prepare("SELECT definition_json FROM worker_types WHERE worker_type='new_worker'")
+          .get() as { definition_json: string }
+      ).definition_json,
+    );
+    assert.equal(def.label, 'Role Builder');
+    assert.equal(
+      (
+        edited
+          .prepare(
+            "SELECT source_text FROM managed_skills WHERE skill_name='panels-worker-new-worker'",
+          )
+          .get() as { source_text: string }
+      ).source_text,
+      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nKeep untouched.\n',
+    );
+  } finally {
+    edited.close();
   }
 });

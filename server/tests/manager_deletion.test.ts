@@ -180,7 +180,7 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
   expect(refused.json().error).toMatchObject({
     code: 'revision_conflict',
     message:
-      "The Manager's Tickets changed, so nothing was deleted. Check the new numbers and try again.",
+      "The Manager's Workers changed, so nothing was deleted. Check the new numbers and try again.",
   });
   expect(await f.core.is_running(workers[0]!)).toBe(true);
   await delete_ticket(

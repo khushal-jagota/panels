@@ -287,7 +287,7 @@ export function preview_manager_deletion(sql: ReadSql, id: string): ManagerDelet
 function require_ticket_destination(sql: ReadSql, manager_id: string, to: TicketHolder): void {
   if (to.kind === 'chief') return;
   if (to.id === manager_id)
-    throw new PlannerError('validation', 'Choose The Boss or another Manager for the Tickets.');
+    throw new PlannerError('validation', 'Choose The Boss or another Manager for the Workers.');
   const target = read_manager(sql, to.id).item;
   if (target.archived_at !== null) throw manager_is_archived(target);
 }
@@ -301,7 +301,7 @@ function require_tickets_can_move(sql: ReadSql, ticket_ids: readonly string[]): 
     if (damaged)
       throw new PlannerError(
         'validation',
-        `Ticket "${damaged.title}" is damaged and cannot move. Repair or delete it first.`,
+        `Worker "${damaged.title}" is damaged and cannot move. Repair or delete it first.`,
         { ticket_id: id },
       );
   }

@@ -98,7 +98,7 @@ export function workMoveDuration(ms: number): string {
 }
 
 export type WorkMoveKind = WorkMoveOwner["kind"];
-const KIND_NOUN: Record<WorkMoveKind, string> = {ticket: "Ticket", manager: "Manager", chief: "the Boss"};
+const KIND_NOUN: Record<WorkMoveKind, string> = {ticket: "Worker", manager: "Manager", chief: "the Boss"};
 
 export function workMoveNextStep(item: WorkMoveItem, kind: WorkMoveKind, sourceName: string | null): string {
   if (!item.result?.error) return "";

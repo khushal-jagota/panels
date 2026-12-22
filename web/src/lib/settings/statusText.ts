@@ -5,7 +5,7 @@ import { ageText } from "../age";
 /** A machine row's status, which search lists as the row's value too. */
 export function machineStatus(machine: Machine): { away: boolean; rest: string; text: string } {
   const running = machine.running_workers === null ? "Running unknown" : `${machine.running_workers} ${machine.running_workers === 1 ? "Worker" : "Workers"} running`;
-  const waiting = machine.available ? "" : ` · ${machine.waiting_tickets} ${machine.waiting_tickets === 1 ? "Ticket waits" : "Tickets waiting"}`;
+  const waiting = machine.available ? "" : ` · ${machine.waiting_tickets} ${machine.waiting_tickets === 1 ? "Worker waits" : "Workers waiting"}`;
   const rest = `${running}${waiting}`;
   return { away: !machine.available, rest, text: `${machine.available ? "Available" : "Away"} · ${rest}` };
 }
@@ -55,7 +55,7 @@ export function deviceText(
 /** When a Manager was archived, in Unix seconds, and the done Tickets that it keeps. */
 export function archivedText(archived_at: number, done: number, now: Date = new Date()): string {
   const day = archivedDay(archived_at, now);
-  return done ? `Archived ${day} · ${done} done ${done === 1 ? "Ticket" : "Tickets"}` : `Archived ${day}`;
+  return done ? `Archived ${day} · ${done} done ${done === 1 ? "Worker" : "Workers"}` : `Archived ${day}`;
 }
 export function archivedDay(archived_at: number, now: Date = new Date()): string {
   return dayLabel(new Date(archived_at * 1000), now);

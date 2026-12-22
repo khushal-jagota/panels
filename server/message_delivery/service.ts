@@ -46,7 +46,7 @@ export function sender_label(ctx: RequestContext, detail?: ReadSql): string {
   if (sender.kind === 'chief') return 'Chief';
   if (sender.kind === 'unidentified') return 'External sender';
   if (sender.kind === 'ticket') {
-    if (!detail) return `Ticket ${sender.id}`;
+    if (!detail) return `Worker ${sender.id}`;
     const ticket = read_ticket(detail, sender.id);
     const under =
       ticket.manager_kind === 'chief'

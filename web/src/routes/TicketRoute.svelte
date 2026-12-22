@@ -310,18 +310,18 @@
     <div class="ticket-page" data-broken-ticket>
       <main class="ticket-doc" data-page-scroll>
         <header class="ticket-head">
-          <p class="worker-eyebrow">Broken Ticket</p>
+          <p class="worker-eyebrow">Broken Worker</p>
           <h1 class="ticket-title">{linkLabels(brokenTicket.title)}</h1>
         </header>
         <ErrorLine error={{message:brokenTicket.integrity_error.reason}} />
       </main>
     </div>
   {:else}
-  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading ticket...">
+  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading Worker...">
     {#if healthyTicket && manifestMissingWorkerType}
       <div class="ticket-page" data-ticket-manifest-error>
         <ErrorLine
-          error={{ code: "invalid_workflow", message: "The Ticket workflow is unavailable." }}
+          error={{ code: "invalid_workflow", message: "The Worker’s workflow is unavailable." }}
         />
       </div>
     {:else if masthead}
@@ -389,7 +389,7 @@
           {:else if ticket.error && !healthyTicket}<ErrorLine error={ticket.error} />{/if}
         </header>
 
-        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading ticket..." />{/if}
+        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading Worker..." />{/if}
         {#if section && whole}
         {@const detail=section.detail}
         {@const lc=section.lifecycle}

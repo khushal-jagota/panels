@@ -14,7 +14,7 @@ const due = `FROM manager_schedules s LEFT JOIN managers m ON s.actor_kind='mana
 function failure_reason(error: unknown) {
   if (!(error instanceof PlannerError)) return 'An internal error stopped the run.';
   if (error.code === 'ticket_block_invalid' && error.detail.blocking_ticket_id)
-    return 'A Ticket that blocks this one no longer exists.';
+    return 'A Worker that blocks this one no longer exists.';
   const message = error.message.trim();
   return /[.!?]$/.test(message) ? message : message + '.';
 }
@@ -40,8 +40,8 @@ export function run_due(tx: TransactionSql, id: string, now: number) {
   if (open) {
     result = 'skipped';
     reason = open.is_backlogged
-      ? 'The last Ticket is in the backlog.'
-      : 'The last Ticket is still open.';
+      ? 'The last Worker is in the backlog.'
+      : 'The last Worker is not finished.';
   } else {
     try {
       if (ticket) {
@@ -63,7 +63,7 @@ export function run_due(tx: TransactionSql, id: string, now: number) {
         next === null
           ? 'No further runs.'
           : `The next run is ${when(next, timing.zone, 'year')} ${timing.zone}.`;
-      const action = ticket ? 'create the Ticket' : 'record the wake';
+      const action = ticket ? 'create the Worker' : 'record the wake';
       write_schedule_notice(
         tx,
         id,

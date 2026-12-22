@@ -25,7 +25,7 @@ describe("a worker waiting on an answer", () => {
 
 describe("an unread message", () => {
   it("keeps its own mark on every screen", () => {
-    expect(workItemWorkGroups([{ ...quiet, awaiting_reply: true }])[0].label).toBe("Staff owned");
+    expect(workItemWorkGroups([{ ...quiet, awaiting_reply: true }])[0].label).toBe("Worker owned");
   });
 
 });

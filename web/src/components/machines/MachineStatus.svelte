@@ -23,7 +23,7 @@
     const movedTo = machineId && record?.machine_id && record.machine_id !== machineId ? machineName(record.locale, record.machine_id, machines.data?.machines) : null;
     if (item.agent?.kind === "chief") return { ...item, title: "The Boss", href: workspaceAddress({kind:"chief"}), movedTo };
     if (item.agent?.kind === "manager") return { ...item, title: recordManagers[index]?.data?.title ?? "Manager", href: workspaceAddress({kind:"manager",id:item.agent.id}), movedTo };
-    return { ...item, title: record?.title ?? "Affected Ticket", href: workspaceAddress({kind:"ticket",id:item.ticket_id}), movedTo };
+    return { ...item, title: record?.title ?? "Affected Worker", href: workspaceAddress({kind:"ticket",id:item.ticket_id}), movedTo };
   }).filter(item => !ticket || item.movedTo === null));
   const legacyCleanup = $derived(health?.legacy_cleanup_notice);
 </script>
@@ -45,7 +45,7 @@
       <span class="machine-contact" data-machine-presence>{presenceLabel}</span>
     {/if}
     {#each cleanup as item}
-      <span class="machine-status-title" data-worker-cleanup-notice>{item.movedTo ? `An old process may still run on ${name}` : "Worker cleanup not proven"}</span>
+      <span class="machine-status-title" data-worker-cleanup-notice>{item.movedTo ? `An old process may still run on ${name}` : "Cleanup not proven"}</span>
       <span class="machine-contact"><a href={item.href}>{linkLabels(item.title)}</a>{#if item.movedTo}{" "}now runs on {item.movedTo}. {name} reports{/if}: {item.reason}</span>
     {/each}
     {#if legacyCleanup}<span class="machine-contact" data-worker-cleanup-notice>{legacyCleanup}</span>{/if}
