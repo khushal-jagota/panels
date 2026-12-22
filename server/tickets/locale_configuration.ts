@@ -80,3 +80,15 @@ export function machine_unavailable_reason(machine_id: string, connection: ReadS
   const refusal = read_presence(connection, machine_id)?.refusal;
   return refusal ? render_refusal(name, refusal) : `Waiting for ${name}`;
 }
+/**
+ * Why the machine's code cannot take a command run now, or null. Machine code from before command
+ * runs says nothing. Machine code that stops or updates would hand the run straight back.
+ */
+export function command_run_blocker(sql: ReadSql, machine_id: string): string | null {
+  const lease = read_presence(sql, machine_id)?.lease;
+  if (lease?.command_runs !== true)
+    return `the machine ${read_machine(sql, machine_id).name} needs an update before it runs commands`;
+  if (lease.admission_stopped)
+    return `the machine ${read_machine(sql, machine_id).name} is stopping or updating`;
+  return null;
+}

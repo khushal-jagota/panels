@@ -306,6 +306,9 @@
     "ts_20270111_structured_proposals": [
       "ts_20270110_agent_revocation"
     ],
+    "ts_20270112_command_runs": [
+      "ts_20270111_structured_proposals"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

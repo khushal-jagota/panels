@@ -97,7 +97,7 @@ export const TICKET_GROUPS = [
   'done',
 ] as const;
 export type TicketGroup = (typeof TICKET_GROUPS)[number];
-export type AgentState = 'idle' | 'setting_up' | 'working' | 'errored';
+export type AgentState = 'idle' | 'setting_up' | 'working' | 'running_command' | 'errored';
 /** What the server decides about a Ticket. It goes out with every Ticket, and screens show it. */
 export interface TicketPresentation {
   /** Where work lists place the Ticket. An unread message is a row mark there, never a group. */
@@ -159,14 +159,18 @@ function ticket_group(
   if (awaiting_answer) return 'awaiting_answer';
   if (actions.assigned) return 'assigned';
   if (actions.awaiting_agent_approval) return 'status_awaiting_approval';
-  if (state === 'errored') return 'errored';
-  if (state !== 'idle' || value.ticket_status === 'agent_owned') return 'agent';
+  // The stage and the Ticket's status decide the group. What the Worker is doing does not.
+  if (value.ticket_status === 'errored' || state === 'errored') return 'errored';
+  if (value.ticket_status === 'agent_owned') return 'agent';
   if (value.ticket_status === 'empty' && value.gating_field != null) return 'agent';
   return 'empty';
 }
-/** A live turn outranks Worker setup, and setup outranks every resting state. */
+/** A command run and a live turn outrank Worker setup, and setup outranks every resting state. */
 function agentState(value: Facts, attention: Facts | null): AgentState {
   if ('integrity_error' in value) return 'errored';
+  // A command stage's step is its run: its attempt is active from the start to the result.
+  if (value.stage_ownership === 'command' && value.ticket_status === 'agent_owned')
+    return 'running_command';
   if (attention?.signal?.working) return 'working';
   if (value.worker_setup) return 'setting_up';
   if (value.ticket_status === 'errored') return 'errored';
@@ -230,6 +234,7 @@ export function currentStageLabel(
       return 'Paired';
   }
   if (facts.agent_state === 'setting_up') return 'Setting up';
+  if (facts.agent_state === 'running_command') return 'Running command';
   return facts.agent_state === 'working' ? 'Working' : 'Waiting';
 }
 
