@@ -43,6 +43,9 @@ export function create_machine_catalog(options: {
       options.host.environment,
       options.host.executable_path,
     );
+  void environment
+    .remove_install_leftovers?.()
+    .catch(() => console.warn('Could not remove what an unfinished agent install left.'));
   const failed_cleanup = new Map<ModelCatalogCleanupFailed, string>();
   let environment_stop: Promise<PromiseSettledResult<void | undefined>[]> | undefined;
   let source_stop_options: StopOptions | undefined;

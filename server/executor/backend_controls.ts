@@ -65,7 +65,7 @@ export async function run_backend_request(
       // The same job list as updates: the install goes on when the asker leaves, and an install
       // and an update of one agent never run together.
       const result =
-        updates && signal ? await updates.start(key, signal, perform) : await perform(signal);
+        updates && signal ? await updates.start(key, signal, perform, true) : await perform(signal);
       return { ...result };
     }
     if (request.operation === 'cancel_update') {
@@ -79,8 +79,10 @@ export async function run_backend_request(
     }
     if (request.operation === 'capabilities') {
       const update = updates?.status(request.backend_key, request.update_id);
+      const install_failure = updates?.install_failure(request.backend_key);
       return {
         ...(update ? { update: { ...update } } : {}),
+        ...(install_failure ? { install_failure } : {}),
         can_sign_in: source?.sign_in !== undefined,
         reports_allowance_usage: source?.allowance_usage !== undefined,
       };

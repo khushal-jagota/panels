@@ -1,9 +1,10 @@
-import { retain_release } from './releases.ts';
+import { remove_dead_runs, retain_release } from './releases.ts';
+import { readdir } from 'node:fs/promises';
 import { local_command, machine_configuration } from '../../drivers/core/machine_configuration.ts';
 import { is_record } from '../../core/records.ts';
 /** Production machine I/O stays outside card and route policy. */
 import { FIRST_INSTALL, managed_root, install_bundled, original_installation } from './bundled.ts';
-import { private_npm } from './npm_tool.ts';
+import { private_npm, remove_dead_npm_runs } from './npm_tool.ts';
 import { spawnSync } from 'node:child_process';
 import type { AccountInstall } from '../../drivers/core/account_install.ts';
 import { BackendCommands } from './commands.ts';
@@ -234,10 +235,22 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
       ? null
       : (built_in_of(name)?.manifest.executable.override_environment_name ?? null);
   }
-  async npm_command(signal?: AbortSignal): Promise<readonly string[]> {
+  async npm_command(options: {
+    readonly private: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<readonly string[]> {
     require_production_io();
-    const npm = this.on_path('npm');
-    return npm === null ? private_npm(this.user_local_npm_prefix(), signal) : [npm];
+    const npm = options.private ? null : this.on_path('npm');
+    return npm === null ? private_npm(this.user_local_npm_prefix(), options.signal) : [npm];
+  }
+  /** What a killed install left, for every agent. Its next install would also remove it. */
+  async remove_install_leftovers(): Promise<void> {
+    require_production_io();
+    const local = this.user_local_npm_prefix();
+    const agents = managed_root(local, '');
+    for (const name of await readdir(agents).catch(() => []))
+      await remove_dead_runs(join(agents, name));
+    await remove_dead_npm_runs(local);
   }
   real_path(path: string): string {
     require_production_io();

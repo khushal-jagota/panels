@@ -407,7 +407,7 @@ test('an update uses only its recording environment and distinguishes changed, u
   expect(environment.calls).toEqual(Array.from({ length: 3 }, () => ['synthetic-cli', 'update']));
   const signal = AbortSignal.timeout(5000);
   const control = (
-    operation: 'update_backend' | 'capabilities' | 'cancel_update',
+    operation: 'update_backend' | 'capabilities' | 'cancel_update' | 'install_backend',
     update_id?: string,
   ) =>
     run_backend_request(

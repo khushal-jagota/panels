@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   writeFileSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { create } from 'tar';
 import { tmpdir } from 'node:os';
@@ -90,6 +91,36 @@ test('finds nvm (the newest version), fnm, volta, bun and a custom npm prefix an
     (await read('/project/node_modules/@anthropic-ai/claude-code/bin/claude.exe')).update_command,
   ).toBeNull();
   expect(environment.registry_lookups).toEqual(['@anthropic-ai/claude-code']);
+  // A copy of ours keeps the package it came from. OpenCode 1 does not become OpenCode 2.
+  const opencode = built_in_driver_of('opencode')!.manifest;
+  const copy = join(custom.home, '.local/share/panels/backends/opencode/release-aaaaaa');
+  Object.assign(environment, { install_bundled: () => {} });
+  for (const name of ['opencode-ai', '@opencode/cli']) {
+    environment.real_paths.set(
+      join(copy, 'bin/opencode'),
+      join(copy, 'lib/node_modules', name, 'bin/opencode'),
+    );
+    const advisory = await update_advisory(
+      opencode.status_recipe,
+      join(copy, 'bin/opencode'),
+      '1.0.0',
+      environment,
+      opencode.account_install,
+    );
+    expect(advisory![local_action]).toMatchObject({ source: { package: name } });
+  }
+  Object.assign(environment, { install_bundled: undefined });
+  // Where the vendors' own installers put Kimi and Grok.
+  for (const [kind, target] of [
+    ['kimi_code', '.kimi-code/bin/kimi'],
+    ['grok_build', '.grok/downloads/agent-host-2.0.25-linux-x86_64'],
+  ] as const) {
+    environment.real_paths.set('/found', join(custom.home, target));
+    const { status_recipe } = built_in_driver_of(kind)!.manifest;
+    expect(
+      (await update_advisory(status_recipe, '/found', '2.0.0', environment))!.update_command,
+    ).not.toBeNull();
+  }
   const local = ['/custom/installer', 'update'];
   Object.assign(environment, { site_updater: () => local });
   const admin = await read('/site/unknown/tool');
@@ -148,7 +179,7 @@ test('PATH wins over the folder scan and only a verified upgrade replaces a bund
       external,
     );
     version = 'unreadable';
-    expect((await publish()).exit_code).not.toBe(0);
+    await expect(publish()).rejects.toThrow('does not start');
     expect(executable()).toBe(active);
     const guard = new BackendLaunchGuard();
     const launch = await guard.begin_launch('claude', new AbortController().signal);
@@ -187,18 +218,42 @@ test('a first install is the last choice, only a right program counts as found, 
     writeFileSync(join(prefix, 'bin', 'claude'), '#!/bin/sh\n', { mode: 0o755 });
     return { exit_code: fails ? 1 : 0, standard_output: '', standard_error: '' };
   };
-  const first_install = () =>
-    install_bundled(environment, 'claude', { kind: 'npm', package: 'test-tool' }, null, {
-      timeout_seconds: 1,
-    });
+  const first_install = (runs_own_script?: boolean) =>
+    install_bundled(
+      environment,
+      'claude',
+      { kind: 'npm', package: 'test-tool', runs_own_script },
+      null,
+      { timeout_seconds: 5 },
+    );
+  const own_npm: boolean[] = [];
+  Object.assign(environment, {
+    npm_command: async (options: { private: boolean }) => {
+      own_npm.push(options.private);
+      return ['npm'];
+    },
+  });
   const root = join(home, '.local/share/panels/backends/claude');
   try {
     // A failure before the switch leaves no copy and no folder.
     expect((await first_install()).exit_code).toBe(1);
     expect(find()).toBeNull();
     expect(readdirSync(root)).toEqual([]);
+    // A killed run leaves its folder. The next install removes it, and never one that still runs.
+    const run_of = (name: string, pid: number) => {
+      mkdirSync(join(root, name));
+      writeFileSync(join(root, name, '.installing'), String(pid));
+    };
+    run_of('release-dead00', spawnSync('true').pid);
+    run_of('release-alive0', process.ppid);
+    expect((await first_install()).exit_code).toBe(1);
+    expect(readdirSync(root)).toEqual(['release-alive0']);
+    rmSync(join(root, 'release-alive0'), { recursive: true });
     fails = false;
     expect((await first_install()).exit_code).toBe(0);
+    // Only the engine's own npm limits install scripts to the one package that needs its script.
+    expect((await first_install(true)).exit_code).toBe(0);
+    expect(own_npm.slice(-2)).toEqual([false, true]);
     const copy = find()!;
     expect(copy.startsWith(root + '/release-')).toBe(true);
     // The person's own copy wins as soon as it is there, and ours stays for when it goes.
@@ -280,6 +335,15 @@ test('a first install is the last choice, only a right program counts as found, 
     answer = () =>
       new Response(bytes.subarray(0, 40), { headers: { 'content-length': String(bytes.length) } });
     await expect(publish()).rejects.toThrow('before its end');
+    answer = () => new Response(bytes, { headers: { 'content-length': String(2 ** 40) } });
+    await expect(publish()).rejects.toThrow('more than expected');
+    const failing = (error: Error) => () =>
+      new Response(new ReadableStream({ start: (stream) => stream.error(error) }));
+    answer = failing(Object.assign(new Error('write'), { code: 'ENOSPC' }));
+    await expect(publish()).rejects.toThrow('disk of this machine is full');
+    // A stream that never ends holds the install no longer than its limit.
+    answer = () => new Response(new ReadableStream());
+    await expect(publish()).rejects.toThrow('did not finish');
     expect(readdirSync(tool_root)).toEqual([]);
     answer = () => new Response(bytes);
     expect((await publish()).exit_code).toBe(0);

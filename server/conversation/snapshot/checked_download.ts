@@ -1,7 +1,7 @@
 /** Vendor downloads: HTTPS on every hop, whole or not at all, and checked before anything runs. */
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { chmod, mkdir, rename } from 'node:fs/promises';
+import { chmod, mkdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -16,6 +16,18 @@ export class AccountInstallStopped extends Error {}
 
 const REDIRECT_LIMIT = 5;
 const TEXT_LIMIT_BYTES = 1024 * 1024;
+const MIB = 1024 * 1024;
+/** Far above what each download is today, and far below a disk. */
+export const SCRIPT_LIMIT_BYTES = 5 * MIB;
+export const ARCHIVE_LIMIT_BYTES = 512 * MIB;
+
+/** Whether an error, or what caused it, is a disk or a quota that is used up. */
+export function disk_is_full(error: unknown): boolean {
+  for (let at = error; at instanceof Error; at = at.cause)
+    if (['ENOSPC', 'EDQUOT'].includes((at as NodeJS.ErrnoException).code ?? '')) return true;
+  return false;
+}
+export const DISK_FULL = 'The disk of this machine is full. Free some space, then try again.';
 
 /** Follows redirects itself, because `fetch` would also follow one to plain HTTP. */
 async function open(address: string, signal?: AbortSignal): Promise<Response> {
@@ -64,9 +76,16 @@ export async function download_file(
   address: string,
   path: string,
   algorithm: 'sha256' | 'sha512',
+  limit_bytes: number,
   signal?: AbortSignal,
 ): Promise<Buffer> {
   const response = await open(address, signal);
+  const too_large = () =>
+    new AccountInstallStopped(`${new URL(address).host} sent more than expected.`);
+  if (Number(response.headers.get('content-length') ?? 0) > limit_bytes) {
+    await response.body?.cancel();
+    throw too_large();
+  }
   const hash = createHash(algorithm);
   let length = 0;
   await mkdir(dirname(path), { recursive: true });
@@ -77,6 +96,7 @@ export async function download_file(
         for await (const chunk of source) {
           hash.update(chunk);
           length += chunk.length;
+          if (length > limit_bytes) throw too_large();
           yield chunk;
         }
       },
@@ -85,6 +105,8 @@ export async function download_file(
     );
   } catch (cause) {
     signal?.throwIfAborted();
+    if (cause instanceof AccountInstallStopped) throw cause;
+    if (disk_is_full(cause)) throw new AccountInstallStopped(DISK_FULL, { cause });
     throw new AccountInstallStopped('The download stopped before its end. Try again.', { cause });
   }
   const expected = response.headers.get('content-length');
@@ -129,11 +151,13 @@ export async function install_archive(
       `The vendor published no checksum for ${file}, so it was not installed. Try again later.`,
     );
   const path = join(prefix, file);
-  if ((await download_file(archive, path, 'sha256', signal)).toString('hex') !== expected)
+  const digest = await download_file(archive, path, 'sha256', ARCHIVE_LIMIT_BYTES, signal);
+  if (digest.toString('hex') !== expected)
     throw new AccountInstallStopped(
       `${file} does not match the vendor's checksum, so it was not installed. Try again later.`,
     );
   // Only the program leaves the archive. Everything else in it stays packed.
   await extract({ file: path, cwd: prefix, strict: true }, [source.program]);
+  await rm(path);
   await chmod(join(prefix, source.program), 0o755);
 }

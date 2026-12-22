@@ -118,6 +118,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     const home_sign_in = vi.fn(() => null);
     const operations: string[] = [];
     let available = true;
+    let installs = true;
+    let install_failure: string | undefined;
     let sign_in_state = 'pending';
     let queued = false;
     const queue_entry = {
@@ -157,7 +159,9 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           get available() {
             return available;
           },
-          installs: true,
+          get installs() {
+            return installs;
+          },
           async request(request) {
             operations.push(request.operation);
             if (!available) throw new Error('machine absent');
@@ -166,6 +170,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
                 can_sign_in: true,
                 reports_allowance_usage: true,
                 ...(queued ? { update: queue_entry } : {}),
+                install_failure,
               };
             if (request.operation === 'update_backend') {
               expect(request.allow_queue).toBe(true);
@@ -302,6 +307,21 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect((await install('codex')).json().outcome).toBe('succeeded');
       expect(operations).toEqual(['install_backend']);
       expect(card.can_install).toBeUndefined();
+      // A machine without the agent: it can install it, says why the last try failed, or, with
+      // older code, says what to do first.
+      const missing = async () => {
+        catalog_snapshot.mockResolvedValueOnce({ ...snapshot, installed: false });
+        const answer = await app.inject({ method: 'GET', url: path + '&refresh=true' });
+        const { can_install, install_note, install_failure: why } = answer.json().backends[0];
+        return { can_install, install_note, why };
+      };
+      install_failure = 'The disk is full.';
+      expect(await missing()).toEqual({ can_install: true, why: install_failure });
+      installs = false;
+      install_failure = undefined;
+      expect(await missing()).toEqual({
+        install_note: 'Update Regular Staff on this machine, then you can install it from here.',
+      });
       available = false;
       const cached = (await app.inject({ method: 'GET', url: path })).json().backends[0];
       expect(cached.cached_usage.windows[0].used_percent).toBe(17);

@@ -109,6 +109,7 @@ async function machine_cards(
   return Promise.all(
     snapshots.map(async (snapshot) => {
       let update;
+      let install_failure: string | undefined;
       let capabilities = runtime.backend_state?.read_machine_capabilities(
         machine_id,
         snapshot.backend_key,
@@ -129,6 +130,7 @@ async function machine_cards(
           });
         if (value !== null) {
           if (value.update) update = decode_machine_update(value.update);
+          if (typeof value.install_failure === 'string') install_failure = value.install_failure;
           capabilities = {
             can_sign_in: value.can_sign_in === true,
             reports_allowance_usage: value.reports_allowance_usage === true,
@@ -143,6 +145,9 @@ async function machine_cards(
             throw new HttpError(409, 'The selected machine changed. Read its models again.');
         }
       }
+      const installable =
+        controls?.available === true &&
+        runtime.driver_of(snapshot.backend_key)?.manifest.account_install !== undefined;
       return {
         ...(update ? { pending_update: update } : {}),
         ...snapshot_json(
@@ -151,10 +156,12 @@ async function machine_cards(
           {
             driver: runtime.driver_of(snapshot.backend_key),
             ...capabilities,
-            can_install:
-              controls?.available === true &&
-              controls.installs === true &&
-              runtime.driver_of(snapshot.backend_key)?.manifest.account_install !== undefined,
+            can_install: installable && controls?.installs === true,
+            install_note:
+              installable && controls?.installs !== true
+                ? 'Update Regular Staff on this machine, then you can install it from here.'
+                : undefined,
+            install_failure,
           },
           machine_id,
         ),

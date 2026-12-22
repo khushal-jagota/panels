@@ -5,8 +5,13 @@
 import { validate_cli_version } from '../backends/cli_compatibility.ts';
 import type { AccountInstall, ScriptAccountInstall } from '../../drivers/core/account_install.ts';
 import type { BuiltInDriverFacts } from '../../drivers/built_in_manifests.ts';
-import { AccountInstallStopped, download_file, install_archive } from './checked_download.ts';
-import { prune_releases } from './releases.ts';
+import {
+  AccountInstallStopped,
+  SCRIPT_LIMIT_BYTES,
+  download_file,
+  install_archive,
+} from './checked_download.ts';
+import { begin_run, prune_releases, remove_dead_runs } from './releases.ts';
 import { join, basename } from 'node:path';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile, readFile } from 'node:fs/promises';
 import { local_action, type BackendUpdateAdvisory } from './contracts.ts';
@@ -53,7 +58,7 @@ async function run_script(
   options: ProbeCommandOptions,
 ): Promise<CommandOutcome> {
   const script = join(prefix, 'installer.sh');
-  await download_file(source.address, script, 'sha256', options.signal);
+  await download_file(source.address, script, 'sha256', SCRIPT_LIMIT_BYTES, options.signal);
   // The script's own curl keeps to HTTPS too.
   await writeFile(join(prefix, '.curlrc'), 'proto = "=https"\nproto-redir = "=https"\n');
   return environment.run(['/bin/bash', script, ...(source.arguments ?? [])], {
@@ -82,9 +87,12 @@ async function fill(
       throw new AccountInstallStopped(`Install ${command} on this machine, then try again.`);
   if (source.kind === 'npm') {
     const cache = join(prefix, '.npm-cache');
-    const npm = (await environment.npm_command?.(options.signal)) ?? [
-      environment.executable_path('npm') ?? 'npm',
-    ];
+    // An older npm of the machine runs the scripts of every dependency. Only the engine's own npm
+    // keeps to the one package that is named.
+    const npm = (await environment.npm_command?.({
+      private: source.runs_own_script === true,
+      signal: options.signal,
+    })) ?? [environment.executable_path('npm') ?? 'npm'];
     const result = await environment.run(
       [
         ...npm,
@@ -119,7 +127,7 @@ export async function install_bundled(
   source: AccountInstall,
   /** Null: the machine has no such agent. */
   previous: Pick<BackendSnapshot, 'executable_path' | 'version'> | null,
-  options: ProbeCommandOptions,
+  { signal: asked_to_stop, ...limits }: ProbeCommandOptions,
   driver?: Pick<BuiltInDriverFacts, 'driver_kind' | 'manifest'>,
 ): Promise<CommandOutcome> {
   const root = managed_root(environment.user_local_npm_prefix(), name);
@@ -131,8 +139,16 @@ export async function install_bundled(
     : path === null
       ? FIRST_INSTALL
       : original_installation(path, environment.real_path(path));
+  // One limit for the whole run, its downloads included.
+  const time_is_up = AbortSignal.timeout(limits.timeout_seconds * 1000);
+  const options: ProbeCommandOptions = {
+    ...limits,
+    signal: asked_to_stop ? AbortSignal.any([asked_to_stop, time_is_up]) : time_is_up,
+  };
   await mkdir(root, { recursive: true, mode: 0o700 });
+  await remove_dead_runs(root);
   const prefix = await mkdtemp(join(root, 'release-'));
+  const end_run = await begin_run(prefix);
   const link = join(root, '.' + basename(prefix));
   let published = false;
   try {
@@ -144,11 +160,7 @@ export async function install_bundled(
     });
     const version = parse_version(verified.standard_output + verified.standard_error);
     if (verified.exit_code !== 0 || !version)
-      return {
-        exit_code: -1,
-        standard_output: '',
-        standard_error: 'The new installation did not report its version.',
-      };
+      throw new AccountInstallStopped('The new copy does not start on this machine.');
     if (driver !== undefined) {
       validate_cli_version(
         driver.driver_kind,
@@ -163,11 +175,7 @@ export async function install_bundled(
           timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
         });
         if (answer.exit_code !== 0 || !check.pattern.test(answer.standard_output))
-          return {
-            exit_code: -1,
-            standard_output: '',
-            standard_error: 'The new installation is another program with the same name.',
-          };
+          throw new AccountInstallStopped('The new copy is another program with the same name.');
       }
     }
     if (managed && previous?.version === version) return result;
@@ -177,7 +185,15 @@ export async function install_bundled(
     await rename(link, join(root, 'current'));
     published = true;
     return result;
+  } catch (error) {
+    if (time_is_up.aborted && !asked_to_stop?.aborted)
+      throw new AccountInstallStopped(
+        `It did not finish in ${Math.round(limits.timeout_seconds / 60)} minutes. Check the connection of this machine, then try again.`,
+        { cause: error },
+      );
+    throw error;
   } finally {
+    await end_run().catch(() => {});
     if (!published) {
       await rm(link, { force: true });
       // An installer can leave a process that still writes here. The reason of the failure matters

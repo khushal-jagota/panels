@@ -5,6 +5,7 @@ import type { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 
 interface Job {
   readonly id: string;
+  readonly install: boolean;
   readonly cancel: AbortController;
   readonly queued: PromiseWithResolvers<void>;
   workers?: () => number;
@@ -42,8 +43,15 @@ export class BackendUpdates {
       output_tail: '',
       detail: workers
         ? `Update waiting for ${workers} Worker${workers === 1 ? '' : 's'}`
-        : 'Updating…',
+        : job.install
+          ? 'Installing…'
+          : 'Updating…',
     };
+  }
+  /** Why the last install of this agent failed, for a page that did not see it. Memory only. */
+  install_failure(key: string): string | undefined {
+    const job = this.jobs.get(key);
+    return job?.install && job.result?.outcome === 'failed' ? job.result.detail : undefined;
   }
   cancel(key: string, id: string) {
     const job = this.jobs.get(key);
@@ -55,11 +63,13 @@ export class BackendUpdates {
     key: BackendInstanceId,
     signal: AbortSignal,
     update: (signal: AbortSignal) => Promise<BackendUpdateResult>,
+    install = false,
   ): Promise<BackendUpdateResult> {
     const active = this.status(key);
     if (active) return active;
     const job: Job = {
       id: randomUUID(),
+      install,
       cancel: new AbortController(),
       queued: Promise.withResolvers<void>(),
     };

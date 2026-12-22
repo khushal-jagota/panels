@@ -36,16 +36,20 @@ export async function update_advisory(
   const managed = executable_path.startsWith(
     managed_root(environment.user_local_npm_prefix(), recipe.executable_name) + '/',
   );
-  // The engine updates its own copy the way it installed it.
-  if (managed && environment.install_bundled && account_install)
-    return managed_advisory(account_install);
-  if (!has_update_recipe(recipe)) return null;
+  if (!has_update_recipe(recipe) && !(managed && account_install)) return null;
   const installation = classify_install_method(
     recipe,
     executable_path,
     environment.real_path(executable_path),
     environment.real_path(environment.user_local_npm_prefix()),
   );
+  // The engine updates its own copy the way it installed it, from the package the copy came from.
+  if (managed && environment.install_bundled && account_install)
+    return managed_advisory(
+      installation?.registry_package
+        ? npm_source(installation.registry_package, account_install)
+        : account_install,
+    );
   const read_only =
     installation?.npm_prefix && !environment.prefix_is_owned_and_writable(installation.npm_prefix);
   if (

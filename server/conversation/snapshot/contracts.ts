@@ -87,10 +87,15 @@ export interface BackendProbeEnvironment {
     previous: Pick<BackendSnapshot, 'executable_path' | 'version'> | null,
     options: ProbeCommandOptions,
   ): Promise<CommandOutcome>;
-  /** The npm to run, with its arguments. A machine without npm gets a private one. */
-  npm_command?(signal?: AbortSignal): Promise<readonly string[]>;
+  /** The npm to run, with its arguments: the machine's own, or the engine's private one when the
+   * machine has none or `private` asks for it. */
+  npm_command?(options: {
+    readonly private: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<readonly string[]>;
   /** The setting that names this command, when it names a missing file or another program. */
   broken_override?(executable_name: string): string | null;
+  remove_install_leftovers?(): Promise<void>;
   shutdown?(): Promise<void>;
   executable_path(executable_name: string): string | null;
   real_path(path: string): string;

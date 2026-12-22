@@ -15,7 +15,7 @@ import type {
   SnapshotOptions,
 } from './contracts.ts';
 import { cancellable_environment } from './cancellation.ts';
-import { AccountInstallStopped } from './checked_download.ts';
+import { AccountInstallStopped, DISK_FULL, disk_is_full } from './checked_download.ts';
 import { BackendCliIncompatible } from '../backends/cli_compatibility.ts';
 import { with_previous_catalog } from './logic/catalog.ts';
 import { parse_version } from './logic/versions.ts';
@@ -29,6 +29,21 @@ function output_tail_of(result: CommandOutcome): string {
   return [...[result.standard_output, result.standard_error].filter(Boolean).join('\n')]
     .slice(-UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS)
     .join('');
+}
+/** Why the engine made no new copy, for an install and an update alike. */
+function stopped_because(backend_key: string, error: unknown): string {
+  if (error instanceof AccountInstallStopped || error instanceof BackendCliIncompatible)
+    return error.message;
+  if (disk_is_full(error)) return DISK_FULL;
+  console.error(`agent install failed backend=${backend_key}`, error);
+  return 'It could not finish on this machine. Try again.';
+}
+function installer_failure(result: CommandOutcome): string {
+  return /ENOSPC|EDQUOT|no space left on device/i.test(
+    result.standard_output + result.standard_error,
+  )
+    ? DISK_FULL
+    : `Its installer stopped with code ${result.exit_code}. Try again.`;
 }
 export class BackendSnapshotService implements BackendSnapshotServiceContract, BackendInstaller {
   private readonly options: BackendSnapshotServiceOptions;
@@ -250,13 +265,9 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         );
       } catch (error) {
         options.signal?.throwIfAborted();
-        if (error instanceof AccountInstallStopped || error instanceof BackendCliIncompatible)
-          return failed(error.message);
-        console.error(`agent install failed backend=${backend_key}`, error);
-        return failed('The install could not finish on this machine. Try again.');
+        return failed(stopped_because(backend_key, error));
       }
-      if (result.exit_code !== 0)
-        return failed('The install did not finish. Try again.', output_tail_of(result));
+      if (result.exit_code !== 0) return failed(installer_failure(result), output_tail_of(result));
       const after = await read();
       if (!after.installed)
         return failed('The install finished, but this machine does not find the agent.');
@@ -316,6 +327,12 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         } else result = await run();
       } catch (error) {
         options.signal?.throwIfAborted();
+        if (action && 'source' in action)
+          return {
+            outcome: 'failed',
+            detail: stopped_because(backend_key, error),
+            output_tail: '',
+          };
         result = {
           exit_code: -1,
           standard_output: '',
@@ -332,7 +349,10 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       if (result.exit_code !== 0)
         return {
           outcome: 'failed',
-          detail: `The update command exited with code ${result.exit_code}.`,
+          detail:
+            action && 'source' in action
+              ? installer_failure(result)
+              : `The update command exited with code ${result.exit_code}.`,
           output_tail,
         };
       if (!after.installed || after.version === null)

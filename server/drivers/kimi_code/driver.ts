@@ -41,7 +41,7 @@ export const kimi_code_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'kimi login',
       registry_package_name: '@moonshot-ai/kimi-code',
-      native_path_marker: '/.local/bin/kimi',
+      native_path_marker: ['/.local/bin/kimi', '/.kimi-code/bin/kimi'],
       native_update_command: ['kimi', 'upgrade', '-y'],
       manual_only_detail: 'Update Kimi Code CLI on the machine that runs it.',
     },
