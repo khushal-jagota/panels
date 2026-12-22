@@ -73,6 +73,9 @@ export async function server_state_manifest(
     if (!(await info(directory))) continue;
     const tree = await relative_manifest(directory, {
       strict: true,
+      ...(name === 'files'
+        ? { leave_out: (path: string) => options.leave_out?.(`files/${path}`) }
+        : {}),
       exclude:
         name === 'files'
           ? excluded_served_path
