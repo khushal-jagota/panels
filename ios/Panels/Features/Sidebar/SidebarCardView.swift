@@ -155,7 +155,7 @@ struct SidebarCardView: View {
             switch card.phase {
             case .done:
                 HStack(spacing: 6) {
-                    Image(systemName: "checkmark").foregroundStyle(Look.tick)
+                    Image(systemName: "checkmark").foregroundStyle(Look.tick).accessibilityHidden(true)
                     Text("Done")
                 }
             case .running(let progress):
@@ -170,6 +170,7 @@ struct SidebarCardView: View {
                     HStack(spacing: 6) {
                         Text(text).lineLimit(1)
                         Image(systemName: card.kind == .problem ? "arrow.triangle.2.circlepath" : "arrow.right")
+                            .accessibilityHidden(true)
                     }
                     .padding(.horizontal, slim ? 0 : 13).padding(.vertical, slim ? 0 : 6)
                     .frame(minHeight: slim ? 0 : 28)

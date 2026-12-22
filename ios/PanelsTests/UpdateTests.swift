@@ -100,7 +100,11 @@ import XCTest
             "attempt_id": "new-attempt", "state": "done", "to_sha": "running-sha",
             "interruption": ["stops_agents": false, "agents": [], "machine_ids": []]
         ]]).sidebarReceipt(observed: "new-attempt"))
-        for card in [offer, problem, receipt] { XCTAssertNotNil(card.pictureFile, card.id) }
+        let named = ["update", "cant-reach", "back-again", "add-iphone", "iphone-added", "another-computer",
+                     "notifications", "old-iphone"].map {
+            SidebarCard(id: $0, kind: .setup, size: .medium, picture: $0, title: $0)
+        }
+        for card in [offer, problem, receipt] + named { XCTAssertNotNil(card.pictureFile, card.id) }
     }
     #endif
 

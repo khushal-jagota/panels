@@ -514,7 +514,8 @@ the queue across page changes and sidebar closes. Update uses the same offer,
 confirmation and retries as Settings. The top banner alone reports connection
 loss. Connection and update covers take precedence over the entire sidebar.
 With larger text the card grows and its words keep their size, up to the second
-accessibility size. An open Settled or Usage card gives up the same height.
+accessibility size. An open Settled or Usage card then gets shorter, also in landscape,
+so the bottom row stays in view.
 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All

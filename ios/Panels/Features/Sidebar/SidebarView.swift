@@ -111,7 +111,11 @@ struct SidebarView: View {
 
     /// A card's content stops at about half the Sidebar and scrolls past it.
     /// A status card that larger text made taller than its usual 204 points takes the rest from here.
-    private var cardContentLimit: CGFloat { max(160, panelHeight / 2 - 30 - max(0, slotHeight - 204)) }
+    /// On a short panel, as in landscape, it also leaves room for the bottom row.
+    private var cardContentLimit: CGFloat {
+        let half = max(160, panelHeight / 2 - 30 - max(0, slotHeight - 204))
+        return max(44, min(half, panelHeight - slotHeight - 120))
+    }
 
     /// The same icon closes its card; another icon puts its card in the box at once, and the
     /// box moves to its height. The card measures itself before the box opens to it.
