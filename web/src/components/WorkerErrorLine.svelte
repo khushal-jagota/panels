@@ -24,6 +24,7 @@
   let curing = $state(false);
   let cured = $state(false);
   let cureError = $state<unknown>(null);
+  $effect(() => { void ticket.worker_error_reason; cured = false; cureError = null; });
   async function useConnectedAccount(): Promise<void> {
     curing = true;
     cureError = null;
@@ -50,7 +51,7 @@
     {#if open}
       <div class="worker-error-card" id={`worker-error-${uid}`}>
         {#each words.body as sentence, index}
-          <p>{sentence}{#if words.action && index === 0}{" "}{#if words.action.kind === "connect_github"}<a href={settingsHref("github")}>{words.action.words}</a>{:else}<button type="button" class="worker-error-cure" disabled={curing} onclick={() => void useConnectedAccount()} data-worker-error-cure>{words.action.words}</button>{/if}, then press Restart and retry.{/if}</p>
+          <p>{sentence}{#if words.action && index === 0}{" "}{#if words.action.kind === "connect_github"}<a class="worker-error-cure" href={settingsHref("github")}>{words.action.words}</a>{:else}<button type="button" class="worker-error-cure" disabled={curing} onclick={() => void useConnectedAccount()} data-worker-error-cure>{words.action.words}</button>{/if}, then press Restart and retry.{/if}</p>
         {/each}
         {#if cured}<p role="status">Git uses the new account now.</p>{/if}
         {#if cureError}<p class="worker-error-failure" role="alert">{errorMessage(cureError)}</p>{/if}
@@ -78,7 +79,7 @@
   .worker-error-card p { margin: 0 0 var(--space-1); }
   .worker-error-ends { margin:0 0 var(--space-2); white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:var(--type-xs); color:var(--tone-primary); }
   .worker-error-card a { color:var(--link-ink); }
-  .worker-error-card a, .worker-error-cure { padding:0; border:0; background:none; color:var(--tone-strong); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+  .worker-error-card .worker-error-cure { padding:0; border:0; background:none; color:var(--tone-strong); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
   .worker-error-cure:disabled { color:inherit; cursor:default; }
   .worker-error-failure { color: var(--accent-error); }
   .worker-error-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }

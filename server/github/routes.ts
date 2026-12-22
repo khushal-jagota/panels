@@ -2,7 +2,6 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { install_number, selected_machine } from '../conversation/snapshot/routes.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { MachineBackendControls } from '../executor/backend_control_relay.ts';
 import type { BackendRequest } from '../executor/wire.generated.ts';
 import { is_record } from '../core/records.ts';
@@ -65,8 +64,6 @@ export function create_github_routes({
       const projects = services.database.write((tx) =>
         create_chosen_projects(tx, repositories, services.clock.nowUnix()),
       );
-      for (const { repository_url } of projects)
-        app.executor_registry?.get(HOME_MACHINE_ID)?.mailbox.warm_repository(repository_url!);
       return { projects };
     });
   };

@@ -1,6 +1,5 @@
 <script lang="ts">
-  /* The repositories of the connected account, with a search. The setup and Settings both draw
-   * this list. A repository that is a project already stays ticked, and cannot be chosen again. */
+  /* A repository that is a project already stays ticked, and cannot be chosen again. */
   import { findRepositories, type GitHubRepository } from "../../lib/github/github";
 
   let { repositories, chosen = $bindable() }: {
@@ -42,7 +41,7 @@
 </div>
 
 <style>
-  .github-code { display:grid; border-radius:var(--radius-lg); overflow:clip; background:var(--github-code-fill, var(--surface-recessed)); font-family:var(--font-ui); }
+  .github-code { display:grid; border-radius:var(--radius-lg); overflow:clip; background:var(--surface-recessed); font-family:var(--font-ui); }
   .github-find { display:flex; align-items:center; gap:9px; height:46px; padding:0 var(--space-4); color:var(--tone-tertiary); background:var(--wash-context); }
   .github-find:focus-within { box-shadow:inset 0 0 0 var(--focus-width) var(--focus-ring); border-radius:var(--radius-lg) var(--radius-lg) 0 0; }
   svg { flex:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }

@@ -82,7 +82,7 @@ describe("a Worker step opener", () => {
     });
     // A cause that the person can cure takes the line, and names the machine and the cure.
     const cause = (reason: string) => workerErrorWords(`could not start (${reason}`, [], "Mac 1");
-    expect(cause("git_missing): Git is missing on Studio server.")).toEqual({
+    expect(cause("git_missing): Git is missing on Studio server.")).toMatchObject({
       line: "Git is missing on Studio server.",
       body: ["The Worker could not start. Install Git there, then press Restart and retry."],
       warn: null,

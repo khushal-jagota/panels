@@ -41,7 +41,7 @@ else if (args[0] === 'api') {
   if (args.includes('user')) console.log(saved.account);
   else if (args.some((arg) => arg.startsWith('repos/acorn-books/'))) process.exit(0);
   else if (args.some((arg) => arg.startsWith('user/repos')))
-    console.log('{"full_name":"acorn-books/shop","default_branch":"main","is_private":true}');
+    console.log('{"full_name":"acorn-books/shop","default_branch":"main"}');
   else fail(1, 'gh: Not Found (HTTP 404)');
 }
 `;
@@ -134,7 +134,7 @@ test('a person connects with a code, Git takes the sign-in, and sign-out ends it
   expect(machine.sign_in.read()?.account_label).toBe('mira');
   expect(git_account()).toBe('mira');
   expect(await machine.repositories()).toEqual([
-    { full_name: 'acorn-books/shop', default_branch: 'main', is_private: true },
+    { full_name: 'acorn-books/shop', default_branch: 'main' },
   ]);
   expect(await machine.sign_in.start()).toMatchObject({
     state: 'confirmed',
@@ -174,6 +174,8 @@ test('Git keeps a sign-in of its own that works, until the person takes the conn
   expect(revoked).toEqual(['gho_mira']);
   expect(git_account()).toBe('sam');
   expect(readFileSync(join(home, '.gitconfig'), 'utf8').trim()).toBe(settings.trim());
+  await expect(machine.use_for_git()).rejects.toThrow('GitHub is not connected');
+  expect(git_account()).toBe('sam');
 });
 
 test('a refused clone names its cause, or gives Git the sign-in that it lacks', async () => {

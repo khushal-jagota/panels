@@ -13,12 +13,13 @@ export type GitHubStatus = {
   /** "unknown": GitHub did not answer. */
   state: "connected" | "not_connected" | "unknown";
   account: string | null;
+  installing_gh?: boolean;
+  gh_install_failure?: string;
 };
 export type GitHubRepository = {
   /** `owner/name` */
   full_name: string;
   default_branch: string;
-  is_private: boolean;
   project_id: string | null;
 };
 
@@ -98,9 +99,13 @@ export function machineConnection(facts: {
   othersConnected: boolean;
 }): MachineConnection {
   if (!facts.available) return { text: "Away", action: null };
-  if (facts.status === null) return facts.reading || facts.error === null
-    ? { text: "Checking…", action: null } : { text: facts.error, action: "check_again" };
+  // A row that is connected stays so while it is read again, unless that read fails.
+  if (facts.reading && (facts.status?.state !== "connected" || facts.error !== null)) return { text: "Checking…", action: null };
+  if (facts.error !== null) return { text: facts.error, action: "check_again" };
+  if (facts.status === null) return { text: "Checking…", action: null };
   if (!facts.status.git_installed) return { text: "Git is missing. Install it there, then check again.", action: "check_again" };
+  if (facts.status.installing_gh) return { text: "Installing GitHub's tool…", action: "check_again" };
+  if (facts.status.gh_install_failure) return { text: `The last install failed. ${facts.status.gh_install_failure}`, action: "connect" };
   if (facts.status.state === "connected") return { text: `Connected as ${facts.status.account}`, action: "sign_out" };
   if (facts.status.state === "unknown") return { text: "GitHub did not answer.", action: "check_again" };
   return { text: facts.othersConnected ? "Not connected. Staff there cannot open private code." : "Not connected", action: "connect" };

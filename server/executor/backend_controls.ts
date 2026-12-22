@@ -122,8 +122,19 @@ export async function run_backend_request(
     if (request.backend_key === GITHUB_CONTROL_KEY && github === undefined)
       throw new SignInUnavailable('This machine cannot connect GitHub.');
     switch (request.operation) {
-      case 'github_status':
-        return { ...(await github!.status()) };
+      case 'github_status': {
+        const status = await github!.status();
+        if (status.gh_installed) {
+          updates?.found(GITHUB_CONTROL_KEY);
+          return { ...status };
+        }
+        const failure = updates?.install_failure(GITHUB_CONTROL_KEY);
+        return {
+          ...status,
+          installing_gh: updates?.status(GITHUB_CONTROL_KEY) !== undefined,
+          ...(failure === undefined ? {} : { gh_install_failure: failure }),
+        };
+      }
       case 'github_repositories':
         return {
           repositories: (await github!.repositories()).map((repository) => ({

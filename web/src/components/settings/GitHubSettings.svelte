@@ -44,12 +44,13 @@
     signOutError = null;
     try {
       await signOutOfGitHub(leaving.machine_id);
-      await reread(leaving.machine_id);
       await signOutSheet.close();
     } catch (error) {
       signOutError = errorMessage(error);
     } finally {
       signingOut = false;
+      // A request that failed here can still have finished on the machine.
+      void reread(leaving.machine_id);
     }
   }
 
@@ -138,7 +139,7 @@
   </div>
 </SettingsSheet>
 
-<SettingsSheet bind:this={codeSheet} title="Choose your code" onCancel={() => void codeSheet.close()} onClosed={() => { source = null; }}>
+<SettingsSheet bind:this={codeSheet} title="Choose your code" onCancel={() => { if (!adding) void codeSheet.close(); }} onClosed={() => { source = null; }}>
   <p>Connected as {source?.account}. Each one becomes a project.</p>
   {#if codeError}<p role="alert">{codeError}</p>{/if}
   {#if repositories !== null}
@@ -147,7 +148,7 @@
     <p role="status">Loading your code…</p>
   {/if}
   <div class="settings-actions">
-    <Button variant="ghost" onclick={() => void codeSheet.close()}>Cancel</Button>
+    <Button variant="ghost" disabled={adding} onclick={() => void codeSheet.close()}>Cancel</Button>
     {#if repositories === null && codeError !== null}
       <Button variant="primary" onclick={() => void readCode()}>Try again</Button>
     {:else}

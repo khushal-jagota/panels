@@ -111,7 +111,7 @@ export class GitHubMachine {
       [
         ...['api', '--hostname', HOST, '--paginate', 'user/repos?per_page=100&sort=pushed'],
         '--jq',
-        '.[] | select(.archived | not) | select(.permissions.push) | {full_name, default_branch, is_private: .private}',
+        '.[] | select(.archived | not) | select(.permissions.push) | {full_name, default_branch}',
       ],
       LIST_SECONDS,
     );
@@ -131,8 +131,15 @@ export class GitHubMachine {
     return [...new Map(repositories.map((item) => [item.full_name, item])).values()];
   }
 
-  /** `gh auth setup-git` would replace the person's own lines, so ours are in an included file. */
   async use_for_git(): Promise<void> {
+    // Our lines hide the sign-in that Git has, so they must lead to one that works.
+    if ((await this.login()).status !== 'authenticated')
+      throw new SignInUnavailable('GitHub is not connected on this machine.');
+    await this.write_git_settings();
+  }
+
+  /** `gh auth setup-git` would replace the person's own lines, so ours are in an included file. */
+  private async write_git_settings(): Promise<void> {
     const file = this.git_settings_file();
     const helper = `!${shell_quote(this.lasting_gh())} auth git-credential`;
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
@@ -168,7 +175,7 @@ export class GitHubMachine {
     const connected = login.status === 'authenticated';
     if (saved.state === 'none') {
       if (!connected) return { sentence: github_not_connected(repository) };
-      await this.use_for_git();
+      await this.write_git_settings();
       return 'retry';
     }
     if (!connected) return { sentence: github_no_access(repository, saved.account) };
@@ -287,7 +294,7 @@ export class GitHubMachine {
   }
   /** Leaves a Git that reaches GitHub alone. Any other Git takes `gh`'s sign-in. */
   private async let_git_sign_in(): Promise<void> {
-    if ((await this.git_sign_in()).state === 'none') await this.use_for_git();
+    if ((await this.git_sign_in()).state === 'none') await this.write_git_settings();
   }
   private async git_sign_in(): Promise<GitSignIn> {
     const answer = await this.git(
