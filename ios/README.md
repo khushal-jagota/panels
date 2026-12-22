@@ -1225,6 +1225,8 @@ group needs entitlements.
 ## Text entry and navigation
 
 Read-only titles, recaps, messages and Markdown use native text selection and Copy.
+A long press on a Ticket or Manager recap also offers Ask for a recap on its
+page and in Review. The action sends the same request as the page menu.
 Text stays separate from disclosure buttons. Useful row names and configuration
 values offer the system edit menu on a long press, while a tap retains the row's
 action. Navigation titles keep their native layout and also support text selection.
