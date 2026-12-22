@@ -387,6 +387,97 @@ import XCTest
         XCTAssertTrue(order([]).isEmpty)
     }
 
+    // Risk: the dock reads a status and no rows, and a question that only the dock saw is gone
+    // when the chat opens offline.
+    func testQuestionSeenOnlyInTheDockIsKeptWithoutRows() async throws {
+        let api = makeAPI()
+        defer { clean(api) }
+        let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(
+            #"{"page":{"items":[],"projection_version":4},"status":{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"request-1","row_key":"row","source_sequence":4}}}"#.utf8))
+        func open() -> ConversationModel {
+            let chat = ConversationModel()
+            chat.selectConversation("spoken")
+            chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+            return chat
+        }
+        let dock = open()
+        _ = await dock.applyTail(.snapshot(snapshot), transcript: false, using: api)
+        await dock.finishDisplayWrites()
+        let page = open()
+        XCTAssertEqual(page.pendingRequests, snapshot.status.requests)
+        XCTAssertEqual(page.pendingRequests.count, 1)
+        XCTAssertTrue(page.transcriptLoading, "No rows were loaded, and the chat does not say that it is empty")
+
+        var closed = snapshot.status
+        closed.pendingUserInput = nil
+        _ = await dock.applyTail(.snapshot(.init(page: snapshot.page, status: closed)), transcript: false, using: api)
+        await dock.finishDisplayWrites()
+        XCTAssertTrue(open().pendingRequests.isEmpty)
+    }
+
+    func testFailedQuestionRetriesOnCurrentFrameAndReopensOfflineInANewModel() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        ReviewMessageProtocol.state.ask = true
+        ReviewMessageProtocol.state.offline = true
+        defer { clean(api) }
+        let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(
+            #"{"page":{"items":[],"projection_version":4},"status":{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"request-1","row_key":"row","source_sequence":4}}}"#.utf8))
+        func open() -> ConversationModel {
+            let chat = ConversationModel()
+            chat.selectConversation("spoken")
+            chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+            return chat
+        }
+        let chat = open()
+        chat.draft = "Chat words"
+        let generation = chat.beginTail()
+        _ = await chat.applyTail(.snapshot(snapshot), using: api)
+        let request = try XCTUnwrap(chat.pendingRequests.first)
+        let decision = try XCTUnwrap(chat.askDecision)
+        await decision.loadChat(request, id: "spoken", owner: .chief, api: api)
+        XCTAssertNotNil(decision.error)
+        let failedRead = chat.askReadRevision
+        ReviewMessageProtocol.state.offline = false
+        _ = await chat.applyTail(.snapshot(snapshot), using: api)
+        XCTAssertNotEqual(chat.askReadRevision, failedRead)
+        await decision.loadChat(request, id: "spoken", owner: .chief, api: api)
+        XCTAssertNil(decision.error)
+        let editor = try XCTUnwrap(decision.editors["colour"])
+        editor.draft = "Green"
+        chat.endTail(generation: generation)
+        await chat.finishDisplayWrites()
+
+        ReviewMessageProtocol.state.offline = true
+        let other = open()
+        XCTAssertEqual(other.status?.authority, "stale")
+        XCTAssertEqual(other.pendingRequests, [request])
+        let restored = try XCTUnwrap(other.askDecision)
+        await restored.loadChat(request, id: "spoken", owner: .chief, api: api)
+        XCTAssertEqual(restored.userInput?.questions.first?.question, "Which colour?")
+        XCTAssertEqual(restored.editors["colour"]?.draft, "Green")
+        XCTAssertEqual(other.draft, "Chat words")
+        XCTAssertEqual(other.effectiveDeliveryMode, "queue")
+        let wrong = ReviewAskDecision()
+        await wrong.loadChat(.init(kind: request.kind, requestId: "other", rowKey: "row", sourceSequence: 9),
+                             id: "spoken", owner: .chief, api: api)
+        XCTAssertNil(wrong.userInput)
+
+        let answer = try XCTUnwrap(restored.editors["colour"])
+        var sent = false
+        let box = ConversationComposer(model: answer, owner: .chief, reviewReply: true,
+            sendReply: { sent = true }, answeringQuestion: true, chatTurn: other)
+        let press = box.primary
+        other.status = snapshot.status
+        other.status?.pendingUserInput = nil
+        box.primaryAction(press)
+        XCTAssertFalse(sent)
+        let message = ConversationComposer(model: other, owner: .chief)
+        XCTAssertNotEqual(press, message.primary)
+        other.draft = ""
+        XCTAssertNotEqual(press, message.primary)
+    }
+
     func testChatAnswersOnlyTheMatchingLiveQuestion() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -429,8 +520,19 @@ import XCTest
         var ask = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
         ask.pendingAsk = .init(isRunning: true, pendingPermissionAsk: nil,
                                pendingUserInput: .init(requestId: "palette", questions: [style, colours, file]))
-        let decision = ReviewAskDecision()
+        let chat = ConversationModel()
+        chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+        chat.selectConversation("c")
+        chat.draft = "Unsent follow-up"
+        chat.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "route.txt")]
+        let current = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"palette","row_key":"input","source_sequence":2}}"#.utf8))
+        chat.status = current
+        let decision = try XCTUnwrap(chat.askDecision)
         await decision.load(item: ask, api: api, viewFreshAt: .now)
+        let editor = try XCTUnwrap(decision.editors["pageStyle"])
+        XCTAssertTrue(editor.draft.isEmpty)
+        XCTAssertTrue(editor.attachments.isEmpty)
         decision.toggle("Light", in: style)
         decision.editors["pageStyle"]?.draft = " Dark "
         decision.wordsChanged(in: style)
@@ -438,6 +540,17 @@ import XCTest
         decision.toggle("Blue", in: colours)
         decision.editors["colours"]?.draft = "Ochre"
         decision.wordsChanged(in: colours)
+        decision.chatQuestionIndex = 1
+        chat.endTail(generation: chat.beginTail())
+        chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+        XCTAssertEqual(chat.pendingRequests, current.requests)
+        XCTAssertTrue(chat.askDecision === decision)
+        chat.status = current
+        XCTAssertEqual(chat.askDecision?.chatQuestionIndex, 1)
+        XCTAssertEqual(chat.askDecision?.answers(for: colours), ["Blue", "Ochre"])
+        chat.status?.pendingUserInput = nil
+        XCTAssertNil(chat.askDecision)
+        XCTAssertEqual(chat.draft, "Unsent follow-up")
         XCTAssertFalse(decision.complete)
         // The answer route takes four fields on a picture, so a photo's size stays on the phone.
         decision.editors["file"]?.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt"),
@@ -447,8 +560,17 @@ import XCTest
         await reopened.load(item: ask, api: api, viewFreshAt: .now)
         XCTAssertEqual(reopened.answers(for: colours), ["Blue", "Ochre"])
         XCTAssertTrue(reopened.complete)
+        chat.reloadDraft()
+        XCTAssertEqual(chat.draft, "Unsent follow-up")
+        XCTAssertEqual(chat.attachments.first?.fileName, "route.txt")
+        XCTAssertEqual(chat.resetWarning, "This ends the current one. Your draft stays.")
+        chat.selectConversation(nil)
+        chat.reloadDraft()
+        XCTAssertEqual(chat.draft, "Unsent follow-up")
+        XCTAssertEqual(chat.attachments.first?.data, "YWJj")
         let sent = await reopened.sendAnswer(api: api)
         XCTAssertTrue(sent)
+        XCTAssertEqual(reopened.feedback, "Answer saved on this iPhone. Waiting for delivery.")
         let duplicate = await decision.sendAnswer(api: api)
         XCTAssertFalse(duplicate)
         let deadline = ContinuousClock.now + .seconds(5)
@@ -799,10 +921,10 @@ private final class ReviewMessageState: @unchecked Sendable {
                 events.append(["sequence": 90, "kind": "agent_message", "payload": ["text": "Internal output"]])
                 return try JSONSerialization.data(withJSONObject: ["events": events])
             }
-            if _ask, path.hasSuffix("/conversations/c") {
+            if _ask, path.hasSuffix("/conversations/c") || path.hasSuffix("/conversations/spoken") {
                 return try JSONSerialization.data(withJSONObject: ["is_running": true, "pending_permission_ask": NSNull(), "pending_user_input": [
                     "request_id": "request-1", "questions": [["question_id": "colour", "header": "", "question": "Which colour?",
-                    "options": [["label": "Blue", "description": "Calm"], ["label": "Red", "description": "Loud"]], "multi_select": false, "allow_other": false]]]])
+                    "options": [["label": "Blue", "description": "Calm"], ["label": "Red", "description": "Loud"]], "multi_select": false, "allow_other": path.hasSuffix("/spoken")]]]])
             }
             return try JSONSerialization.data(withJSONObject: ["backend_key": "codex", "is_running": false, "held_prompts": held.map { ["held_prompt_id": $0, "sender_message_id": $0, "text": "Queued once"] }, "owner_read_through_sequence": 1, "latest_sequence": 90])
         }

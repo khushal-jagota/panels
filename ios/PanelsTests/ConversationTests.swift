@@ -296,65 +296,6 @@ import UniformTypeIdentifiers
         }
     }
 
-    func testFocusMotionCountsOnlyChangedRowsEvenWhenHistoryIsMeasuredWithAReply() {
-        func bubble(_ text: String, _ height: CGFloat) -> FocusThreadFrame.Row {
-            .init(ConversationRow(id: text, text: text, own: false, note: nil), height: height)
-        }
-        var frame = FocusThreadFrame(ids: ["history", "question"], measured: ["question": bubble("When?", 40)])
-        XCTAssertEqual(frame.shift(from: .init()), 0)
-        var prior = frame
-        frame.measured["history"] = bubble("Earlier", 318)
-        frame.measured["question"] = bubble("When?", 49)
-        XCTAssertEqual(frame.shift(from: prior), 0)
-
-        prior = frame
-        frame.measured["history"] = bubble("Earlier", 437)
-        frame.ids.append("answer")
-        frame.measured["answer"] = bubble("Today.", 50)
-        XCTAssertEqual(frame.shift(from: prior), 50)
-
-        prior = frame
-        frame.measured.removeValue(forKey: "history")
-        frame.measured["answer"] = bubble("Today at noon.", 74)
-        XCTAssertEqual(frame.shift(from: prior), 24)
-
-        prior = frame
-        frame.tap = .init(id: "answer", sequence: 1)
-        frame.measured["answer"] = bubble("Today at noon.", 60)
-        frame.measured["question"] = bubble("When?", 90)
-        XCTAssertEqual(frame.shift(from: prior), -14)
-        prior.overflows = true
-        frame.overflows = true
-        XCTAssertEqual(frame.shift(from: prior), 0, "A tap must not shift the whole scrollable thread")
-        prior = frame
-        frame.measured["answer"] = bubble("Today at noon.", 68)
-        XCTAssertEqual(frame.shift(from: prior), 0)
-    }
-
-    func testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives() {
-        var frame = FocusThreadFrame(ids: ["prior"], viewport: 400)
-        var prior = frame
-        frame.ids.append("sent")
-        frame.measured["sent"] = .init(ConversationRow(id: "sent", text: "Hello", own: true, note: nil), height: 48)
-        frame.viewport = 447
-        XCTAssertEqual(frame.shift(from: prior), 1)
-        prior = frame
-        frame.ids.append("clock")
-        frame.measured["clock"] = .init(ConversationRow(id: "clock", text: "", own: false, note: nil), height: 48, gap: 12)
-        XCTAssertEqual(frame.shift(from: prior), 48)
-
-        // A reply before the clock narrows its gap. A send restores it.
-        let clock = ConversationRow(id: "clock", text: "", own: false, note: nil)
-        frame.ids.insert("reply", at: 2)
-        frame.measured["clock"] = .init(clock, height: 39, gap: 3)
-        prior = frame
-        frame.ids.insert("more", at: 3)
-        frame.measured["more"] = .init(ConversationRow(id: "more", text: "More", own: true, note: nil), height: 68)
-        frame.measured["clock"] = .init(clock, height: 48, gap: 12)
-        frame.viewport = 505
-        XCTAssertEqual(frame.shift(from: prior), 19)
-    }
-
     func testLatestRequiresDistanceAndDoesNotFlickerAtThreshold() {
         var policy = ConversationScrollPolicy()
         policy.beginGesture()
@@ -423,25 +364,6 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.heldForTap)
     }
 
-    func testHeldScrollAddsMovesUntilItLandsAndForgetsAClampedTarget() {
-        var held = ConversationHeldScroll()
-        // Two moves before the scroll lands add up from the measured place.
-        XCTAssertEqual(held.hold(moved: 100, measured: 500), 600)
-        XCTAssertEqual(held.hold(moved: 50, measured: 500), 650)
-        held.measure(500) // Content grew, the scroll has not landed yet.
-        XCTAssertEqual(held.target, 650)
-        held.measure(650)
-        XCTAssertNil(held.target)
-        // The list clamped the scroll short of the target: the next move starts from there.
-        _ = held.hold(moved: 300, measured: 650)
-        held.measure(800)
-        XCTAssertNil(held.target)
-        XCTAssertEqual(held.hold(moved: 20, measured: 800), 820)
-        // Rows above shrank near the top: the target stops at the top of the content.
-        held.release()
-        XCTAssertEqual(held.hold(moved: -80, measured: 30), 0)
-    }
-
     func testLatestGestureInterruptsReturnAndKeepsReadingPosition() {
         var policy = ConversationScrollPolicy()
         policy.beginGesture()
@@ -459,6 +381,29 @@ import UniformTypeIdentifiers
         policy.endGesture(distance: -20)
         XCTAssertTrue(policy.shouldFollowContent)
         XCTAssertFalse(policy.hasNewOutput)
+    }
+
+    func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
+        let turn = ConversationModel()
+        turn.draft = "Chat"
+        let insert = ConversationComposer(model: turn, owner: .chief).speechInsertion()
+        turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
+        let speech = ConversationSpeech()
+        defer { speech.cancel() }
+        let editor = ConversationModel()
+        let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
+            replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
+        insert("dictation")
+        XCTAssertEqual(turn.draft, "Chat dictation")
+        XCTAssertEqual(editor.draft, "")
+        XCTAssertTrue(box.primaryDisabled)
+        speech.recording = true
+        XCTAssertFalse(box.primaryDisabled)
+        editor.draft = "First answer"
+        XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
+        box.primaryAction(box.primary)
+        XCTAssertTrue(speech.transcribing)
     }
 
     func testSpeechOnlyReleasesFinishedCaptureAndRejectsLateCallbacks() {
@@ -998,7 +943,49 @@ import UniformTypeIdentifiers
         let continued = await model.applyTail(try changes(from: 5), using: service)
         XCTAssertTrue(continued)
     }
-    /// Uncertain, and a fate this build does not know, show "Delivery unconfirmed" and never retry.
+    /// F8 of "Find iPhone regressions and faults". Risk: the User's own send leaves them where they
+    /// were reading, so the message lands out of sight. Each send that draws a message is a move
+    /// to the end, as on the web, including one whose delivery is not yet known.
+    func testEachOwnSendThatDrawsAMessageIsAMoveToTheEnd() async {
+        let model = ConversationModel()
+        model.draft = " \n "
+        _ = await model.send(to: .chief, using: ConversationStub(fate: "started"))
+        XCTAssertEqual(model.ownSends, 0, "A send that draws nothing moves nothing")
+        model.draft = "First"
+        _ = await model.send(to: .chief, using: ConversationStub(fate: "started"))
+        XCTAssertEqual(model.ownSends, 1)
+        model.draft = "Second"
+        let accepted = await model.send(to: .chief, using: ConversationStub(fate: "uncertain"))
+        XCTAssertFalse(accepted)
+        XCTAssertEqual(model.ownSends, 2, "An uncertain send drew its message too")
+    }
+
+    /// The User's rule (21 Dec): an update that clears on its own in about a second leaves no line
+    /// and no gap under the message, and does not mark Latest. Failures and longer waits stay.
+    func testOnlyLastingNotesAreDrawnUnderMessagesAndSteps() throws {
+        var body = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt_uncertain"}"#.utf8))
+        let staff = ConversationItemPresentation.messageReceived(body, name: "The Boss")
+        XCTAssertEqual(staff.label, "Message")
+        XCTAssertEqual(staff.preview, "from The Boss")
+        XCTAssertNil(staff.ended)
+        let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
+        XCTAssertEqual(staff, ConversationItemPresentation.messageReceived(accepted, name: "The Boss"))
+        body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])
+        let step = ConversationRow(id: "step", text: "Start", own: false, note: ConversationDelivery.unconfirmedNote, body: body)
+        XCTAssertNil(step.drawnNote)
+        var refused = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt_refused"}"#.utf8))
+        XCTAssertEqual(ConversationItemPresentation.messageReceived(refused, name: "The Boss").ended, "Not delivered")
+        refused.workerStep = body.workerStep
+        XCTAssertEqual(ConversationRow(id: "step", text: "Start", own: false, note: "Not delivered", body: refused).drawnNote, "Not delivered")
+        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationDelivery.unconfirmedNote).drawnNote)
+        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered").drawnNote, "Not delivered")
+        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationItemPresentation.discardedNote).drawnNote,
+                       ConversationItemPresentation.discardedNote, "A discarded message keeps its note")
+        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: nil).drawnNote)
+        XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Delivery unconfirmed").drawnNote, "Only the User's messages and steps carry notes")
+    }
+
+    /// Uncertain, and a fate this build does not know, keep the outcome without a caption or retry.
     func testUncertainOrUnknownSendShowsUnconfirmedAndDoesNotRetry() async {
         let blankModel = ConversationModel()
         blankModel.draft = " \n "
@@ -1121,10 +1108,12 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.error?.lowercased().contains("photo") == true)
     }
 
-    func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async {
+    func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async throws {
         let model = ConversationModel()
         model.draft = "Keep this caption"
 
+        let bytes = try Self.jpegPhoto(size: 16)
+        await model.attachPhoto(fileName: "First.jpg", type: .jpeg) { bytes }
         let attached = await model.attachPhoto(fileName: "Picture.png", type: .png) {
             XCTAssertTrue(model.preparingPhoto)
             return nil
@@ -1132,9 +1121,16 @@ import UniformTypeIdentifiers
 
         XCTAssertFalse(attached)
         XCTAssertFalse(model.preparingPhoto)
-        XCTAssertTrue(model.attachments.isEmpty)
+        await model.attachPhoto(fileName: "Last.jpg", type: .jpeg) { bytes }
+        XCTAssertEqual(model.attachments.compactMap(\.fileName), ["First.jpg", "Picture.png", "Last.jpg"])
         XCTAssertEqual(model.draft, "Keep this caption")
-        XCTAssertEqual(model.error, ConversationImagePreparation.Failure.unreadable.localizedDescription)
+        XCTAssertEqual(model.failedAttachment, ConversationImagePreparation.Failure.unreadable.localizedDescription)
+        model.attachments.removeAll { $0.preparationError != nil }
+        let pieces = try await model.preparedContent()
+        XCTAssertEqual(pieces.compactMap(\.fileName), ["First.jpg", "Last.jpg"])
+        await model.attachPhoto(fileName: "Corrupt.jpg", type: .jpeg) { Data("unreadable".utf8) }
+        XCTAssertEqual(model.attachments.last?.fileName, "Corrupt.jpg")
+        XCTAssertNotNil(model.attachments.last?.preparationError)
     }
 
     func testOversizedJPEGAndMultiplePhotosFitTheSharedImageBudget() async throws {
@@ -1443,31 +1439,73 @@ import UniformTypeIdentifiers
 
     func testHeldPromptRecoveredWithoutDuplicatingLocalQueue() async throws {
         let model = ConversationModel()
-        let json = #"{"backend_key":"codex","model":"sol","reasoning_effort":"medium","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"message-1","text":"Waiting"}]}"#
+        let json = #"{"backend_key":"codex","model":"sol","reasoning_effort":"medium","machine_waiting_reason":"Waiting for Studio Mac","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"message-1","sender_label":"You","text":"Waiting"}]}"#
         let configuration = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(json.utf8))
         model.applyConfiguration(configuration)
         model.applyConfiguration(configuration)
+        XCTAssertEqual(model.machineWaitingReason, "Waiting for Studio Mac")
+        XCTAssertEqual(model.resetWarning, "This ends the current one. Queued messages will be discarded.")
         // A queued message waits in the tray only, as on the web, and once.
         XCTAssertEqual(model.heldPrompts.map(\.text), ["Waiting"])
         XCTAssertTrue(model.rows.isEmpty, "A queued message is not also drawn in the thread")
         model.selectedModel = "user-selection"
         model.applyConfiguration(configuration)
         XCTAssertEqual(model.selectedModel, "user-selection")
-        let held = json.replacingOccurrences(of: #""held_prompt_id""#, with: #""queue_reason":"attachment","held_prompt_id""#)
+        XCTAssertNil(model.heldPrompts.first?.queueSender)
+        let held = json.replacingOccurrences(of: #""sender_label":"You","text":"Waiting""#, with:
+            #""sender_label":"Release notes","queue_reason":"attachment","content":[{"piece":"text","text":"See"},{"piece":"image","file_name":"Garden.png"},{"piece":"file","file_name":"Notes.txt"}]"#)
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
         XCTAssertEqual(model.heldPrompts.map(\.heldPromptId), ["held-1"])
+        XCTAssertEqual(model.heldPrompts.first?.queueSender, "Release notes")
+        XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See · Garden.png · Notes.txt")
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
+        // Item 8 of "Fix iPhone chat thread faults". Risk: the row arrives before the next read of
+        // the queue, and the message shows in the tray and in the thread.
+        model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(
+            #"{"kind":"row","key":"row-1","sender_message_id":"message-1","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"See"}]}}}"#.utf8))]
+        XCTAssertEqual(model.rows.count, 1)
+        XCTAssertEqual(model.heldPrompts.count, 1, "The queue is not read again yet")
+        XCTAssertTrue(model.waitingPrompts.isEmpty, "The delivered message shows once, in the thread")
+        model.items = []
         // Risk: a backend that cannot join a running turn still offers Steer, or an older
         // server's view, which has no supports_steer, loses it.
         XCTAssertTrue(configuration.supportsSteer, "A view without supports_steer keeps Steer")
         XCTAssertTrue(model.supportsSteer)
         XCTAssertEqual(model.deliveryMode, "steer")
+        XCTAssertEqual(model.queueSteer, .disabled)
+        let running = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}"#
+        model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(running.utf8))
+        XCTAssertEqual(model.queueSteer, .enabled)
         let withoutSteer = json.replacingOccurrences(of: #""model":"sol""#, with: #""supports_steer":false,"model":"sol""#)
         let refused = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(withoutSteer.utf8))
         XCTAssertFalse(refused.supportsSteer)
         model.applyConfiguration(refused)
         XCTAssertFalse(model.supportsSteer)
+        XCTAssertEqual(model.queueSteer, .hidden)
         XCTAssertEqual(model.deliveryMode, "queue", "Steer is not offered, so it is not the kept choice")
+    }
+
+    func testRequestKeepsQueueModeUntilCurrentStatusClearsIt() async throws {
+        let model = ConversationModel()
+        model.selectConversation("conv_1")
+        let service = ConversationStub(fate: "held")
+        let current = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p","row_key":"row","source_sequence":1}}"#.utf8))
+        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
+        model.status = current
+        XCTAssertEqual(model.effectiveDeliveryMode, "queue")
+        model.endTail(generation: model.beginTail())
+        XCTAssertEqual(model.status?.authority, "stale")
+        model.draft = "After the turn"
+        _ = await model.send(to: .chief, using: service)
+        let message = await service.lastMessage
+        XCTAssertEqual(message?.mode, "queue")
+        model.status = current
+        model.deliveryMode = "send_now"
+        XCTAssertEqual(model.effectiveDeliveryMode, "send_now")
+        model.deliveryMode = "steer"
+        model.status?.pendingPermission = nil
+        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
     }
 
     // The server holds any message that names a model until a new turn, so an unchanged
@@ -1603,7 +1641,7 @@ import UniformTypeIdentifiers
         let id = try XCTUnwrap(model.outgoing.first?.id)
         await service.setSnapshot(Self.snapshot([]))
         for (receipt, note, retry) in [("prompt_uncertain", "Delivery unconfirmed", nil), ("prompt_refused", "Not delivered", id),
-                                       ("prompt_discarded", "Not delivered · no longer applicable", nil)] as [(String, String, String?)] {
+                                       ("prompt_discarded", "discarded without being delivered", nil)] as [(String, String, String?)] {
             await service.setReceipt(receipt)
             await model.refresh(using: service, transcript: true)
             XCTAssertEqual(model.rows.first?.note, note, receipt)
@@ -1704,7 +1742,16 @@ import UniformTypeIdentifiers
         model.draft = "Hello"
         _ = await model.send(to: .chief, using: service)
         let id = try XCTUnwrap(model.outgoing.first?.id)
-        model.applyHeldChange(.init(fate: "suppressed", discarded: nil, refusalReason: nil, reason: "no longer current"), senderID: id)
+        func change(_ json: String) throws -> ConversationHeldChange {
+            try APIClient.decoder().decode(ConversationHeldChange.self, from: Data(json.utf8))
+        }
+        // A successful HTTP response can still leave the message in the queue.
+        XCTAssertFalse(try change(#"{"promoted":true,"fate":"queued"}"#).succeeded)
+        XCTAssertFalse(try change(#"{"promoted":false}"#).succeeded)
+        XCTAssertTrue(try change(#"{"promoted":true,"fate":"injected"}"#).succeeded)
+        let suppressed = try change(#"{"promoted":true,"fate":"suppressed","reason":"no longer current"}"#)
+        XCTAssertFalse(suppressed.succeeded)
+        model.applyHeldChange(suppressed, senderID: id)
         XCTAssertEqual(model.rows.first?.note, "Not delivered · no longer current")
         XCTAssertNil(model.rows.first?.retryID)
     }
@@ -1817,7 +1864,8 @@ import UniformTypeIdentifiers
 
             // A cleared server link is a known destination change, not permission to
             // infer the current conversation from an earlier outgoing message.
-            model.selectConversation(nil)
+            model.didResetConversation("old")
+            model.selectConversation("old") // The page task restarts before the store catches up.
             model.restore(owner: owner, api: api, recoverConversationID: false)
             XCTAssertNil(model.conversationID)
             XCTAssertTrue(model.rows.isEmpty)
@@ -1862,46 +1910,6 @@ import UniformTypeIdentifiers
         await service.releaseSnapshot()
         await pending.value
         XCTAssertTrue(model.items.isEmpty)
-    }
-
-    func testPageInsertionSeeksAnEvictedRowAndRestoresAgainstTheInsetViewport() {
-        let row = ConversationReadingRow()
-        row.page = .init(id: "Answer 60", screen: 60)
-        let first = row.page!.token
-        var seeks: [String] = []
-        row.seekPage { seeks.append($0) }
-        row.seekPage { seeks.append($0) }
-        XCTAssertEqual(seeks, ["Answer 60"], "The insert can seek before any row reports")
-        XCTAssertNil(row.restoredOffset())
-        row.expirePage(first)
-        XCTAssertNil(row.page, "An evicted row cannot disable normal compensation forever")
-
-        row.page = .init(id: "Answer 49", screen: 60)
-        row.seekPage { seeks.append($0) }
-        row.expirePage(first)
-        row.places["Answer 49"] = .init(top: 5332, onScreen: 44, bottomOnScreen: 142, gap: 32)
-        row.offset = 5288
-        XCTAssertNil(row.restoredOffset())
-        row.offset = 5288 + 12 // contentOffset + contentInsets.top
-        XCTAssertEqual(row.restoredOffset(), 5272)
-        XCTAssertNil(row.page)
-    }
-
-    func testVisibleRowsAfterLongJumpDiscardStaleFramesButWaitForPendingHold() {
-        let row = ConversationReadingRow()
-        row.places["old"] = .init(top: 20, onScreen: 20, bottomOnScreen: 80, gap: 0)
-        XCTAssertNil(row.visibleIDs())
-        row.height = 600
-        XCTAssertEqual(row.visibleIDs(), ["old"])
-        row.offset = 8000
-        XCTAssertEqual(row.visibleIDs(), [])
-        _ = row.held.hold(moved: 200, measured: row.offset)
-        XCTAssertNil(row.visibleIDs())
-        row.places["current"] = .init(top: 8220, onScreen: 20, bottomOnScreen: 80, gap: 0)
-        XCTAssertEqual(row.visibleIDs(), ["current"])
-        row.held.measure(8200)
-        row.offset = 8200
-        XCTAssertEqual(row.visibleIDs(), ["current"])
     }
 
     func testTrimWaitsForIdleThenRefreshesOnceWithoutLosingTheReadBoundary() async throws {
@@ -1961,7 +1969,6 @@ import UniformTypeIdentifiers
         model.beginTail()
         _ = await model.applyTail(.snapshot(try page(211...310)), using: service)
         XCTAssertEqual(model.items.first?.key, "r11")
-        XCTAssertEqual(model.olderPageRevision, 0, "A trim changed the first key without requesting a page seek")
         XCTAssertEqual(model.items.last?.key, "r310")
         XCTAssertFalse(model.waitingForTrim)
         model.setThreadMoving(true)
@@ -2023,6 +2030,43 @@ import UniformTypeIdentifiers
         XCTAssertNil(model.openReadBoundary(active: true))
     }
 
+    /// F9 of "Find iPhone regressions and faults". Risk: Latest's page change outlives its read.
+    /// A read that failed, or a drag into history before the read landed, left it armed, and a
+    /// later read then replaced the history the reader was in. Latest's own success is above.
+    func testLatestThatFailsOrIsOvertakenByADragKeepsTheReadersHistory() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub(fate: "started")
+        let records: [[String: Any]] = (1...320).map { index in
+            var row = Self.item("row-\(index)", kind: "agent_message", text: "Words \(index)")
+            row["order"] = ["sequence": index, "slot": 0]
+            return row
+        }
+        await service.setSnapshot(Self.snapshot(records))
+        await model.refresh(using: service, transcript: true)
+        model.setVisibleRows(["row-21"])
+        let older = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(Array(records.prefix(20))).utf8)).page.items
+        await service.setPage(ConversationPage(items: older, older: nil))
+        await model.loadOlder(using: service)
+        XCTAssertEqual(model.items.first?.id, "row-1")
+        XCTAssertTrue(model.hasNewerHistory)
+
+        await service.setSnapshot("not a snapshot")
+        await model.returnToLatest(using: service)
+        await service.setSnapshot(Self.snapshot(records))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(model.items.first?.id, "row-1", "A read after a failed Latest keeps the reader's history")
+        XCTAssertTrue(model.hasNewerHistory, "and Latest stays offered")
+
+        await service.holdNextSnapshot()
+        let latest = Task { await model.returnToLatest(using: service) }
+        while !(await service.snapshotHeld) { await Task.yield() }
+        model.dragStarted()
+        await service.releaseSnapshot()
+        await latest.value
+        XCTAssertEqual(model.items.first?.id, "row-1", "A drag into history before Latest's read landed keeps the reader's history")
+        XCTAssertTrue(model.hasNewerHistory)
+    }
+
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub(fate: "started")
@@ -2042,7 +2086,6 @@ import UniformTypeIdentifiers
         let page = ConversationPage(items: try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(Array(records.prefix(20))).utf8)).page.items, older: nil)
         await service.setPage(page)
         await model.loadOlder(using: service)
-        XCTAssertEqual(model.olderPageRevision, 1)
         XCTAssertEqual(model.items.count, 300)
         XCTAssertTrue(model.items.contains { $0.id == "row-21" })
         XCTAssertEqual(model.items.first?.id, "row-1")
@@ -2193,7 +2236,7 @@ import UniformTypeIdentifiers
         await model.refresh(using: service, transcript: true)
         let layout = model.threadLayout
         XCTAssertEqual(layout.shown.map(\.id), ["earlier", "latest", "turn"])
-        XCTAssertEqual(layout.textInset(for: try XCTUnwrap(layout.shown.first { $0.id == "latest" })), 3)
+        XCTAssertEqual(layout.gapAbove["latest"], 3)
         XCTAssertEqual(layout.gapAbove["turn"], 16)
 
         var team = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(Self.snapshot(fixture.timeline).utf8)) as? [String: Any])
@@ -2591,6 +2634,65 @@ import SwiftUI
 import os
 
 @MainActor final class ConversationPreviewTests: XCTestCase {
+    func testLinkActionSurvivesRemovalOfItsChatRow() throws {
+        let url = try XCTUnwrap(URL(string: "https://panels.example/files/chief/artifacts/shot.png"))
+        var opened: [URL] = []
+        let button = UIButton()
+        do {
+            let coordinator = PanelsSelectableText.Coordinator()
+            coordinator.openURL = { opened.append($0) }
+            let open = UIAction(title: "Open Link") { _ in XCTFail("System link action ran") }
+            open.accessibilityIdentifier = "dd-open-url"
+            let copy = UIAction(title: "Copy Link") { _ in XCTFail("Copy ran") }
+            let group = UIMenu(options: .displayInline, children: [open])
+            let menu = coordinator.linkMenu(for: url, replacing: UIMenu(children: [copy, group]))
+            XCTAssertEqual((menu.children.first as? UIAction)?.identifier, copy.identifier)
+            let nested = try XCTUnwrap(menu.children.last as? UIMenu)
+            let action = try XCTUnwrap(nested.children.first as? UIAction)
+            button.addAction(action, for: .primaryActionTriggered)
+        }
+
+        button.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(opened, [url])
+    }
+
+    func testTapKeepsItsDestinationWhenTheSameRowGetsNewText() throws {
+        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        var opened: [String] = []
+        func row(_ name: String) -> some View {
+            let text = InlineMarkdown.render("[Read](/files/chief/artifacts/\(name).png)", baseURL: home)
+            return PanelsSelectableText(text)
+                .environment(\.openURL, OpenURLAction { url in
+                    opened.append("\(name):\(url.lastPathComponent)")
+                    return .handled
+                })
+        }
+        let host = UIHostingController(rootView: row("first"))
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer { window.isHidden = true }
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        func textView(in view: UIView) -> UITextView? {
+            if let text = view as? UITextView { return text }
+            return view.subviews.lazy.compactMap { textView(in: $0) }.first
+        }
+        let text = try XCTUnwrap(textView(in: host.view))
+        let coordinator = try XCTUnwrap(text.delegate as? PanelsSelectableText.Coordinator)
+        let url = try XCTUnwrap(text.attributedText.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+        let button = UIButton()
+        let action = coordinator.linkAction(for: url, replacing: UIAction { _ in XCTFail("Default action ran") })
+        button.addAction(action, for: .primaryActionTriggered)
+
+        host.rootView = row("second")
+        host.view.layoutIfNeeded()
+        XCTAssertTrue(textView(in: host.view) === text)
+        let updated = try XCTUnwrap(text.attributedText.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+        XCTAssertEqual(updated.lastPathComponent, "second.png")
+        button.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(opened, ["first:first.png"])
+    }
+
     // The ordinary picture test measures an eager row. A virtual row can
     // silently clip the final native line if the two text engines disagree.
     func testFocusReplyFitsNativeTextAfterWidthAndTypeChange() async throws {
@@ -2646,7 +2748,7 @@ import os
             let host = UIHostingController(rootView: AnyView(
                 VStack(spacing: 0) {
                     ForEach(0..<copies, id: \.self) { _ in
-                        ConversationTranscriptRow(row: row, model: model, activityUnknown: false)
+                        ConversationTranscriptRow(row: row, model: model, activityUnknown: false, open: .constant(false))
                     }
                 }.environment(store).frame(width: 353)
             ))
