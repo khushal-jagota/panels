@@ -24,7 +24,7 @@
 </script>
 
 <div class="first-words" data-boss-first-words>
-  {#if task.text !== null}<article class="chat-u"><MessagePieces content={[{ piece: "text", text: task.text }]} conversationId="" /></article>{/if}
+  {#if task.text !== null}<article class="chat-u"><MessagePieces bubble content={[{ piece: "text", text: task.text }]} conversationId="" /></article>{/if}
   {#if words}
     <article class="chat-a">
       <p>{words}</p>
