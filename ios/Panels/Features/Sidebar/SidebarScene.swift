@@ -244,9 +244,9 @@ struct StoryPrint: Equatable, Sendable {
     let colours: [String]
     let day: SceneByDay?
 
-    /// Every value that changes the pixels. `day` follows from the colours.
+    /// Every value that changes the pixels.
     var key: String {
-        "\(day != nil):\(character):\(stacked):\(String(describing: title)):\(width)x\(height)@\(scale):\(colours)"
+        "\(String(describing: day)):\(character):\(stacked):\(String(describing: title)):\(width)x\(height)@\(scale):\(colours)"
     }
 
     init?(character: String?, colours: [String], day: SceneByDay?, scale: CGFloat, card: CGSize,
