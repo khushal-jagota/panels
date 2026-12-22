@@ -584,8 +584,10 @@ private struct ConversationControls: View {
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
     private var messageLabel: String? {
         guard let request else { return nil }
-        if isPage, request.kind == "user_input", decision?.loaded != true {
-            return "Message only · Question unavailable"
+        // While the request loads, the box says nothing new.
+        if isPage, decision?.loaded != true {
+            guard decision?.error != nil else { return nil }
+            if request.kind == "user_input" { return "Message only · Question unavailable" }
         }
         return model.effectiveDeliveryMode == "send_now" ? "Send this message now" : "Hold this message until the turn ends"
     }
@@ -641,7 +643,7 @@ private struct ConversationControls: View {
                                   resolved: { Haptics.play(.success) })
         }
         return ConversationComposer(model: editor ?? model, owner: owner, reviewReply: editor != nil,
-            placeholder: request == nil ? nil : "Or write a reply",
+            placeholder: request == nil || (isPage && decision?.loaded != true) ? nil : "Or write a reply",
             sendReply: send,
             replySendDisabled: editor != nil && (decision?.complete != true || decision?.available != true),
             statusNote: editor == nil ? messageLabel : "Send this answer",
@@ -669,6 +671,13 @@ private struct ConversationControls: View {
     private var controls: some View {
         VStack(spacing: 0) {
             requestForm
+                .overlay {
+                    if commandsCoverRequest {
+                        GeometryReader { space in
+                            commands(covering: space.size.height).frame(maxHeight: .infinity, alignment: .bottom)
+                        }
+                    }
+                }
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
                     ConversationQueueTray(model: model, keyboardUp: keyboardUp,
@@ -680,15 +689,21 @@ private struct ConversationControls: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
-        .overlay(alignment: .top) {
-            if answer == nil, let query = model.commandQuery, let id = model.conversationID {
-                ConversationCommands(model: model, id: id, query: query)
-                    .id(id)
-            }
-        }
+        .overlay(alignment: .top) { if !commandsCoverRequest { commands() } }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.waitingPrompts.map(\.heldPromptId))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
+    }
+
+    /// At accessibility sizes the controls scroll and clip, so a list above them does not show.
+    /// It covers the request instead, just above the box.
+    private var commandsCoverRequest: Bool { isPage && typeSize.isAccessibilitySize && request != nil }
+
+    @ViewBuilder private func commands(covering: CGFloat? = nil) -> some View {
+        if answer == nil, let query = model.commandQuery, let id = model.conversationID {
+            ConversationCommands(model: model, id: id, query: query, covering: covering)
+                .id(id)
+        }
     }
 
     private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {

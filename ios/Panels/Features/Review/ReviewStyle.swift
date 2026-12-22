@@ -175,6 +175,7 @@ struct DecisionNoteActions: View {
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
     @State private var requestedNote = false
+    @State private var picking = AttachmentPicking()
     private var empty: Bool {
         note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true)
     }
@@ -195,7 +196,7 @@ struct DecisionNoteActions: View {
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     if let attachments {
-                        AttachmentMenu(model: attachments) {
+                        AttachmentMenu(model: attachments, picking: $picking) {
                             Image(systemName: "plus").font(.system(size: 16, weight: .medium)).frame(width: 40, height: 40).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
@@ -235,6 +236,7 @@ struct DecisionNoteActions: View {
             }
         }
         .foregroundStyle(PanelsTheme.Web.text)
+        .modifier(AttachmentPickers(picking: $picking))
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
         .onChange(of: focusRequest) { _, _ in textEntry?.requestFocus(inputID) }

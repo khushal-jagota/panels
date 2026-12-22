@@ -19,19 +19,20 @@ private struct PickedVideo: Transferable, Sendable {
     }
 }
 
-/// The menu and system pickers share the draft that owns the trigger.
+/// Which picker is open, and the draft where the User opened it.
+struct AttachmentPicking {
+    var draft: ConversationModel?
+    var photos = false, camera = false, files = false
+}
+
+/// The menu only opens a picker. `AttachmentPickers` shows it, on a view that outlives this one.
 struct AttachmentMenu<Trigger: View>: View {
     let model: ConversationModel
-    var multiple = false
+    @Binding var picking: AttachmentPicking
     var command: (() -> Void)? = nil
     @ViewBuilder let trigger: () -> Trigger
 
     @Environment(\.screenTextEntry) private var textEntry
-    @State private var pickerDraft: ConversationModel?
-    @State private var importFile = false
-    @State private var pickPicture = false
-    @State private var pictures: [PhotosPickerItem] = []
-    @State private var camera = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var cameraAvailable = false
 
@@ -39,20 +40,17 @@ struct AttachmentMenu<Trigger: View>: View {
         Menu {
             Button("Photos", systemImage: "photo.on.rectangle") {
                 textEntry?.endEditing()
-                pickerDraft = model
-                pickPicture = true
+                picking = AttachmentPicking(draft: model, photos: true)
             }
             if cameraAvailable {
                 Button("Camera", systemImage: "camera") {
                     textEntry?.endEditing()
-                    pickerDraft = model
-                    camera = true
+                    picking = AttachmentPicking(draft: model, camera: true)
                 }
             }
             Button("Files", systemImage: "folder") {
                 textEntry?.endEditing()
-                pickerDraft = model
-                importFile = true
+                picking = AttachmentPicking(draft: model, files: true)
             }
             if let command {
                 Divider()
@@ -67,9 +65,21 @@ struct AttachmentMenu<Trigger: View>: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera) }
         }
-        .photosPicker(isPresented: $pickPicture, selection: $pictures, maxSelectionCount: multiple ? nil : 1, selectionBehavior: multiple ? .ordered : .default, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+    }
+}
+
+/// The system pickers of one composer. A question that arrives moves the + button, and a picker
+/// that hung on the button closed with it and lost the picture.
+struct AttachmentPickers: ViewModifier {
+    @Binding var picking: AttachmentPicking
+    var multiple = false
+    @State private var pictures: [PhotosPickerItem] = []
+
+    func body(content: Content) -> some View {
+        content
+        .photosPicker(isPresented: $picking.photos, selection: $pictures, maxSelectionCount: multiple ? nil : 1, selectionBehavior: multiple ? .ordered : .default, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: pictures) { _, items in
-            guard !items.isEmpty, let model = pickerDraft else { return }
+            guard !items.isEmpty, let model = picking.draft else { return }
             pictures = []
             attaching(to: model) {
                 for (index, selected) in items.enumerated() {
@@ -90,10 +100,10 @@ struct AttachmentMenu<Trigger: View>: View {
                 }
             }
         }
-        .sheet(isPresented: $camera) {
+        .sheet(isPresented: $picking.camera) {
             ConversationCamera { capture in
-                guard let model = pickerDraft else { return }
-                camera = false
+                guard let model = picking.draft else { return }
+                picking.camera = false
                 switch capture {
                 case .photo(let image):
                     attaching(to: model) { await model.attachPhoto(fileName: "Photo.jpg") { image.jpegData(compressionQuality: 0.85) } }
@@ -110,8 +120,8 @@ struct AttachmentMenu<Trigger: View>: View {
                 }
             }.ignoresSafeArea()
         }
-        .fileImporter(isPresented: $importFile, allowedContentTypes: [.data], allowsMultipleSelection: multiple) { result in
-            guard let model = pickerDraft else { return }
+        .fileImporter(isPresented: $picking.files, allowedContentTypes: [.data], allowsMultipleSelection: multiple) { result in
+            guard let model = picking.draft else { return }
             do {
                 let urls = try result.get()
                 attaching(to: model) {

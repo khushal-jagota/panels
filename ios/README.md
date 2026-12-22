@@ -1159,7 +1159,8 @@ a refusal keeps them with the note.
 The plus button opens a menu with Photos, Camera, and Files in conversations and
 Review and Ticket notes. Photos opens the system picker for both photos and videos.
 Camera can capture either on supported devices. Files opens the system file browser.
-The conversation composer also offers Command below a divider. The phone copies the source into its
+The conversation composer also offers Command below a divider. The pickers belong to the
+composer, not to the plus button, so a question that arrives does not close them. The phone copies the source into its
 persistent store before the picker releases it. Drafts and outgoing work keep file
 references instead of base64 video bytes.
 
