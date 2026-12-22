@@ -11,12 +11,9 @@ import { text_message_content } from '../conversation/message_content.ts';
 import type { NativeMessageOperation } from '../conversation/contracts.ts';
 import type { StoredConversationEvent } from '../conversation/record/contracts.ts';
 import type { Clock } from '../core/clock.ts';
-import {
-  conversation_attention_snapshot,
-  advance_conversation_attention,
-  capture_conversation_attention,
-  conversation_attention,
-} from '../notifications/attention.ts';
+import { capture_conversation_attention } from '../notifications/attention.ts';
+import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
 import { read_page, read_row } from '../conversation/views/data/storage.ts';
 import { Deferred } from '../core/deferred.ts';
 import { AgentWrites } from '../executor/home_agent_writes.ts';
@@ -126,22 +123,11 @@ test('owner custody records and publishes once while native and conversation-lin
 test('owner event, acceptance, and sender advance commit or roll back together', async () => {
   let fail_commit = false;
   const published: StoredConversationEvent[] = [];
+  let producer: SignalPublicationCoordinator | undefined;
   const f = setup({
-    record: {
-      prepare_attention(tx, conversation_id) {
-        const snapshot = conversation_attention_snapshot(tx, conversation_id);
-        if (snapshot === null) return null;
-        return (source, change) => {
-          const attention = advance_conversation_attention(source, snapshot, change.written, {
-            owner_read_through_sequence: change.owner_read_through_sequence,
-            occurred_at: change.occurred_at,
-          });
-          capture_conversation_attention(source, conversation_id, change.occurred_at, attention);
-        };
-      },
-    },
     database: {
       commitSteps: [
+        (tx) => producer?.finalize_signal(tx),
         () => {
           if (fail_commit) throw Object.assign(new Error('Disk full'), { code: 'SQLITE_FULL' });
         },
@@ -149,6 +135,13 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     },
     core: { publish_event: (event) => published.push(event) },
   });
+  producer = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+    published: (tx, id, attention) => capture_conversation_attention(tx, id, 100, attention),
+  });
+  producer.bind_runtime((id) => f.core.runtime_turn(id));
+  producer.initialize();
   await f.start();
   const identity: ExecutorIdentity = {
     executor_incarnation: '11111111-1111-4111-8111-111111111111',
@@ -214,7 +207,9 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     ).toBeUndefined();
     expect(published).toEqual([]);
     expect(
-      f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.unread_message),
+      f.database.read(
+        (sql) => current_attention(sql, ['core']).get('core')!.signal.message_for_owner,
+      ),
     ).toBe(false);
     expect(
       f.database.read((sql) =>
@@ -233,7 +228,9 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     expect(f.store.read_events_after('core', 0)).toHaveLength(1);
     expect(published).toHaveLength(1);
     expect(
-      f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.unread_message),
+      f.database.read(
+        (sql) => current_attention(sql, ['core']).get('core')!.signal.message_for_owner,
+      ),
     ).toBe(true);
     expect(
       f.database.read((sql) =>

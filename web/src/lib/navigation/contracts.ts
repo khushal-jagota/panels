@@ -204,7 +204,6 @@ export interface ConversationValue {
   owner_read_through_sequence: number;
   latest_agent_activity_sequence: number;
   latest_agent_activity_at: number | null;
-  error_acknowledged_through_sequence: number;
   lifecycle_summary: LifecycleSummary;
   attention: AttentionKnowledge;
 }
@@ -500,7 +499,6 @@ export interface ViewConversationValue {
   latest_owner_message_sequence?: number | null;
   pending_ask?: PendingAsk | null;
   owner_read_through_sequence: number;
-  error_acknowledged_through_sequence: number;
   attention: AttentionKnowledge;
 }
 

@@ -459,10 +459,21 @@ export interface ConversationSignal {
   working: boolean;
   message_for_owner: boolean;
 }
+/** One question that waits for the User's answer, named by the event that asked it. */
+export interface OpenQuestion {
+  readonly kind: 'permission' | 'user_input';
+  readonly request_id: string;
+  readonly sequence: number;
+  readonly asked_at: number;
+}
+/** What a conversation needs from the User. The coordinator decides it and publishes it once. */
 export interface ConversationAttention {
   readonly activity: ConversationActivity;
   readonly signal: ConversationSignal;
   readonly awaiting_answer: boolean;
+  /** Oldest first. A key request is not one of them, because it outlives the turn. */
+  readonly open_questions: readonly OpenQuestion[];
+  /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
 }
 export class ConversationSignalPublicationV1 {

@@ -97,6 +97,20 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   observeUpdateAdmission(status(), false);
   expect(request).toHaveBeenCalledTimes(3);
   expect(retainRefusedWrite).not.toHaveBeenCalled();
+
+  // Risk: a held sign-out stops staff on a machine after the person left. A pasted code is a secret.
+  const signIn = "/api/conversation/backends/claude/sign-in";
+  for (const [method, path] of [["DELETE", signIn], ["POST", signIn], ["POST", `${signIn}/s1/return-url`]] as const) {
+    request.mockClear();
+    request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "screens_outdated" } }),
+      { status: 409, headers: { "X-Panels-Write-Admitted": "false" } }));
+    const send = () => clientFetch(`${path}?machine_id=mac`, { method });
+    for (const answer of [await send(), await send()])
+      expect((await answer.json()).error.message).toBe("Wait for the update to finish, then try again.");
+    observeUpdateAdmission(status(), false);
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+  expect(retainRefusedWrite).not.toHaveBeenCalled();
 });
 
 afterEach(() => vi.unstubAllGlobals());

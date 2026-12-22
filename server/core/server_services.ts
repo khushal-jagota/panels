@@ -47,6 +47,7 @@ import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
+import { capture_conversation_attention } from '../notifications/attention.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
 import {
@@ -232,6 +233,8 @@ export class ServerServices {
     const publication = new SignalPublicationCoordinator({
       database,
       require_runtime_ownership: this.requireOwnership,
+      published: (tx, conversation_id, attention) =>
+        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention),
     });
     this.publication = publication;
     areas.bindPublication(publication);
@@ -276,16 +279,7 @@ export class ServerServices {
       open_runs,
     );
     this.assert_startup_open();
-    areas.initialize(
-      database,
-      config,
-      clock,
-      () => {
-        if (dispatcher_admitted(config, this.dispatcher !== null))
-          reconcile_background_attention({ database });
-      },
-      open_runs,
-    );
+    areas.initialize(database, config, clock, open_runs);
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
@@ -340,13 +334,14 @@ export class ServerServices {
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
         running: await core.is_running(conversation_id),
-        permissions: [...(await core.pending_permission_ask_ids(conversation_id))],
-        inputs: [...(await core.pending_user_input_request_ids(conversation_id))],
       }));
     publication.bind_runtime((conversation_id) => core?.runtime_turn(conversation_id) ?? null);
     options.beforePublication?.(database);
     this.assert_startup_open();
     publication.initialize();
+    // The alerts read what this server just published, not what the last one left.
+    if (dispatcher_admitted(config, this.dispatcher !== null))
+      reconcile_background_attention({ database });
     areas.attachNavigation();
     const testContext: TestCompositionContext = {
       ...context,
