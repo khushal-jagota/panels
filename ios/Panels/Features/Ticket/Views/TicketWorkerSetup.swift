@@ -2,10 +2,11 @@ import SwiftUI
 
 struct TicketWorkerSetup: View {
     let ticket: TicketDetail
+    private var key: ModelCatalogs.Key { .init(.ticket(ticket.id), machineID: ticket.machineId) }
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var backends: [TicketBackend] = []
+    private var backends: [TicketBackend] { loaded ? store.modelCatalogs[key]?.pickerChoices() ?? [] : [] }
     @State private var backend: String
     @State private var model: String
     @State private var effort: String
@@ -13,11 +14,11 @@ struct TicketWorkerSetup: View {
     @State private var loaded = false
     @State private var loadError: String?
     private var selected: TicketBackend? { backends.first { $0.id == backend } }
-    private var efforts: [String] { selected?.availableModels.first { $0.id == model }?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+    private var efforts: [String] { selected?.choice(model)?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
 
     private var canSave: Bool {
         guard let selected else { return false }
-        return model.isEmpty || selected.availableModels.contains { $0.enabled && $0.id == model }
+        return selected.choice(model) != nil
     }
 
     init(ticket: TicketDetail, refresh: @escaping () async -> Void) {
@@ -26,11 +27,23 @@ struct TicketWorkerSetup: View {
         _model = State(initialValue: ticket.employeeLaunchModel ?? "")
         _effort = State(initialValue: ticket.employeeLaunchReasoningEffort ?? "")
     }
+    // An effort-only edit must preserve the original ID or inherited default.
+    private var originalChoice: TicketBackend.Model? {
+        selected?.choice(ticket.employeeLaunchModel ?? selected?.defaultModelId)
+    }
+
+    private var savedModel: String? {
+        if backend == ticket.employeeBackend, model == originalChoice?.id {
+            return ticket.employeeLaunchModel
+        }
+        return model
+    }
+
     var body: some View {
         SheetForm(title: "Worker setup", confirmTitle: "Save", canConfirm: canSave, action: action, confirm: {
             Task {
                 if await action.run({
-                    try await store.client.setTicketWorkerConfiguration(ticket.id, backend: backend, model: model.isEmpty ? nil : model, effort: effort.isEmpty ? nil : effort)
+                    try await store.client.setTicketWorkerConfiguration(ticket.id, backend: backend, model: savedModel, effort: effort.isEmpty ? nil : effort)
                     await refresh()
                 }) { dismiss() }
             }
@@ -43,13 +56,13 @@ struct TicketWorkerSetup: View {
             if !backends.isEmpty {
                 Picker("Backend", selection: $backend) {
                     if selected == nil { Text("Choose a backend").tag(backend) }
-                    ForEach(backends) { item in Text(store.backendLabel(item.id)).tag(item.id) }
+                    ForEach(backends) { item in Text(item.label(in: store.drivers)).tag(item.id) }
                 }
             }
             if selected != nil {
                 Picker("Model", selection: $model) {
-                    Text("Backend default").tag("")
-                    ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
+                    if model.isEmpty { Text("Choose a model").tag("") }
+                    ForEach(selected?.choices ?? []) { item in Text(item.name).tag(item.id) }
                 }
             }
             if !efforts.isEmpty {
@@ -60,11 +73,15 @@ struct TicketWorkerSetup: View {
             }
             if let loadError { Text(loadError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         }
-            .task {
-                do { let catalog = try await store.client.conversationBackends(owner: .ticket(ticket.id)); backends = catalog.pickerChoices(); loaded = true }
+            .task(id: key) {
+                loadError = nil
+                do { try await store.loadCatalog(key, owner: .ticket(ticket.id), refresh: true) }
                 catch { loadError = error.localizedDescription }
+                guard !Task.isCancelled else { return }
+                loaded = true
+                model = originalChoice?.id ?? ""
             }
-            .onChange(of: backend) { _, _ in model = selected?.defaultModelId ?? ""; effort = selected?.defaultReasoningEffort ?? "" }
+            .onChange(of: backend) { _, _ in model = selected?.choice(selected?.defaultModelId)?.id ?? ""; effort = selected?.defaultReasoningEffort ?? "" }
             .onChange(of: model) { _, _ in if !efforts.contains(effort) { effort = "" } }
     }
 }

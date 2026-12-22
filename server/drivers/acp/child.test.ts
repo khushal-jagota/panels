@@ -283,6 +283,13 @@ test('a prompt whose write began when the wire failed is not handed to a fresh c
 
 // Risk: a model's effort is set against the previous model's options, or before the model.
 test('start sets the model, then the effort the new model offers', async () => {
+  const fresh = scripted({}, ordinary);
+  await fresh.child.start(new ResolvedConversationStart({ ...fresh.resolved, model: '' }), {
+    vendor_session_cursor: null,
+  });
+  expect(fresh.child.default_model_ids).toEqual(['family']);
+  expect(fresh.requests('session/set_config_option')).toEqual([]);
+  await fresh.child.stop();
   const peer = scripted({}, (method) => {
     if (method === 'session/new')
       return {
@@ -515,8 +522,27 @@ test('a tool call is open only while the agent runs it', async () => {
 test('unsolicited ACP activity and permission share an admitted turn until explicit cancellation', async () => {
   const token = { conversation_id: 'scripted', turn_number: 2 };
   const start_agent_turn = vi.fn(async (_reason: string, _signal?: AbortSignal) => token);
-  const peer = scripted({}, ordinary, { start_agent_turn });
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  const peer = scripted(
+    {},
+    (method) =>
+      method === 'initialize'
+        ? {
+            result: {
+              protocolVersion: 1,
+              agentCapabilities: { sessionCapabilities: { systemPrompt: {} } },
+            },
+          }
+        : ordinary(method),
+    { start_agent_turn },
+  );
+  const notice = { text: 'Fresh checkout', delivered: vi.fn() };
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null, notice });
+  expect(peer.requests('session/new')).toMatchObject([
+    {
+      params: { systemPrompt: { mode: 'append', content: [{ type: 'text', text: notice.text }] } },
+    },
+  ]);
+  expect(notice.delivered).toHaveBeenCalledOnce();
   peer.update({ sessionUpdate: 'usage_update', used: 12, size: 100 });
   peer.update({ sessionUpdate: 'available_commands_update', availableCommands: [] });
   await tick();
@@ -641,9 +667,10 @@ test('an open schedule call keeps a timer, each quiet fire is its own turn, and 
 
 // Risk: a busy core can refuse admission. No unowned permission or event can escape that refusal.
 test('refused idle admission cancels a permission without inventing a turn', async () => {
-  const start_agent_turn = vi.fn(async () => null);
+  const start_agent_turn = vi.fn(async (): Promise<TurnToken | null> => null);
   const peer = scripted({}, ordinary, { start_agent_turn });
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  const notice = { text: 'Fresh checkout', delivered: vi.fn() };
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null, notice });
   peer.ask('refused');
   await vi.waitFor(() =>
     expect(peer.writes.some((value) => 'id' in value && value.id === 'ask-refused')).toBe(true),
@@ -652,6 +679,17 @@ test('refused idle admission cancels a permission without inventing a turn', asy
   expect(
     peer.events.some((event) => event instanceof PermissionAskRaised || event instanceof TurnEnded),
   ).toBe(false);
+  expect(notice.delivered).not.toHaveBeenCalled();
+  expect(peer.requests('session/prompt')).toHaveLength(0);
+  // A legacy peer has no session instructions. Only an admitted turn can carry them.
+  start_agent_turn.mockResolvedValueOnce({ conversation_id: 'scripted', turn_number: 1 });
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Wake' } });
+  await vi.waitFor(() => expect(notice.delivered).toHaveBeenCalledOnce());
+  expect(peer.requests('session/prompt')).toMatchObject([
+    { params: { prompt: [{ type: 'text', text: notice.text }] } },
+  ]);
+  peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+  await peer.ended;
   await peer.child.stop();
 });
 

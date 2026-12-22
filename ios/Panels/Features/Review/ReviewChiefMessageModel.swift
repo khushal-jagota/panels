@@ -14,11 +14,11 @@ import Observation
     private var generation = 0
     private var api: APIClient?
     private var server: String { api.map { LocalStore.server($0.baseURL) } ?? "" }
-    var sendBlocked: Bool { busy || storageError != nil || canRetrySend }
+    var sendBlocked: Bool { busy || storageError != nil || attempt?.mayHaveReachedServer == true }
     var canRetrySend: Bool { attempt?.gaveUp == true }
     var note: String? {
         guard let attempt else { return nil }
-        if attempt.gaveUp { return ConversationDelivery.unconfirmedNote }
+        if attempt.mayHaveReachedServer { return ConversationDelivery.unconfirmedNote }
         if attempt.refused { return attempt.note.isEmpty ? "The message did not reach the Boss." : attempt.note }
         return attempt.note.isEmpty ? nil : attempt.note
     }
@@ -91,7 +91,7 @@ import Observation
             let content = try await composer.preparedContent(updateDraft: false)
             guard generation == self.generation, !content.isEmpty else { return false }
             refreshAttempt()
-            guard storageError == nil, !canRetrySend else { return false }
+            guard storageError == nil, attempt?.mayHaveReachedServer != true else { return false }
             let created = Date.now
             let id = UUID().uuidString
             // Home picks Chief's current conversation. The send marks no messages read.

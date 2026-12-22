@@ -16,7 +16,7 @@ import XCTest
         let session = ReviewSession()
         var shown = item()
         shown.latestOwnerMessageSequence = 66
-        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, freshSession: nil)
+        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, session: 0, connected: false)
         session.startPass(.new)
         let decision = session.messageDecisions.decision(for: shown, savedWork: savedWork)
         await decision.load(item: shown, api: api)
@@ -53,7 +53,7 @@ import XCTest
         newer.latestOwnerMessageSequence = 67
         XCTAssertEqual(newer.id, shown.id)
         stub.newMessage = true
-        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, freshSession: nil)
+        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, session: 0, connected: false)
         XCTAssertEqual(session.cards, [newer])
         heldRead.release.signal()
         await refresh.value
@@ -313,6 +313,33 @@ import XCTest
         XCTAssertEqual(posts.map { $0["sender_message_id"] as? String }, [original.id, original.id])
         XCTAssertEqual((posts.last?["content"] as? [[String: Any]])?.first?["text"] as? String, "Maybe it landed")
         XCTAssertEqual(Outbox.shared.entries(LocalStore.server(api.baseURL), conversationID: "c").count, 1)
+    }
+    /// Risk: a reply whose video upload failed for good never left the phone, but Retry sends
+    /// its first words in place of the words now in the reply.
+    func testReplyWithAFailedUploadSendsItsEditedWords() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        defer { clean(api) }
+        let server = LocalStore.server(api.baseURL)
+        let work = PendingWork(id: "upload", created: .now, kind: .message, owner: .chief,
+            message: ConversationSend(conversationId: "c", content: [.init(text: "First words")], senderMessageId: "upload",
+                                      sentAtUnixMilliseconds: 1, ownerReadThroughSequence: 66))
+        try LocalStore.shared.outgoing.enqueue(work, server: server)
+        // The upload runs before the send begins, so its failure has no attempt.
+        _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: work.id, bound: 1, note: Outbox.droppedUploadNote)
+        let decision = ReviewMessageDecision()
+        await decision.load(item: item(), api: api)
+        decision.present(through: decision.through)
+        XCTAssertEqual(decision.attempt?.id, work.id)
+        XCTAssertEqual(decision.composer.draft, "First words")
+        decision.composer.draft = "Edited words"
+        let sent = await decision.send()?.value ?? false
+        XCTAssertTrue(sent)
+        try await waitForReply(decision, state: .sent, api: api)
+        let posts = ReviewMessageProtocol.state.bodies.filter { $0["sender_message_id"] != nil }
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual((posts.first?["content"] as? [[String: Any]])?.first?["text"] as? String, "Edited words")
+        XCTAssertEqual(Outbox.shared.entries(server, conversationID: "c").count, 1)
     }
     func testUncertainPermissionRetryKeepsItsOriginalScopeAndOperation() async throws {
         let api = makeAPI()

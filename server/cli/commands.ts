@@ -729,6 +729,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  command('simulator handoff', 'Exclude this Ticket’s clone from cleanup for a Manager handoff.', [
+    argument('udid', '<UDID>', text),
+    json_output(),
+  ]);
+
   group('preview', "Publish a Ticket's running application as a preview link.", 'supervisor');
   const preview_ticket = () =>
     option('ticket_id', '--ticket <TICKET_ID>', text, {

@@ -83,7 +83,7 @@ it('does not construct an SDK query after a refused version check', async () => 
   expect(spawn).not.toHaveBeenCalled();
 });
 
-it('closes the exact probe on timeout and reaps only its recorded child', async () => {
+it('reaps only the recorded child and bounds the SDK wait after the handshake times out', async () => {
   vi.useFakeTimers();
   const children = new OneShotChildren();
   const initialization = new Deferred<unknown>();
@@ -116,9 +116,10 @@ it('closes the exact probe on timeout and reaps only its recorded child', async 
       settled = true;
     })
     .catch(() => {});
-  const result = expect(probing).rejects.toThrow(
-    'claude did not finish its startup handshake in time',
-  );
+  const result = expect(probing).rejects.toMatchObject({
+    primary: { message: 'claude did not finish its startup handshake in time' },
+    cleanup_errors: [{ code: 'SDK_READ_TIMEOUT' }],
+  });
   await vi.advanceTimersByTimeAsync(30_000);
   expect(close).toHaveBeenCalled();
   expect(signal_group).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
@@ -131,8 +132,9 @@ it('closes the exact probe on timeout and reaps only its recorded child', async 
   child.emit('close', null);
   await vi.advanceTimersByTimeAsync(0);
   expect(settled).toBe(false);
-  initialization.resolve({ models });
+  await vi.advanceTimersByTimeAsync(2_000);
   await result;
+  initialization.resolve({ models });
   children.seal();
   await children.settled();
   expect(spawn).toHaveBeenCalledExactlyOnceWith('/synthetic/selected-cli', [], {

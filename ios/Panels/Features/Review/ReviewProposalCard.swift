@@ -24,7 +24,7 @@ struct ReviewProposalCard: View {
     /// A notice or a refusal of a proposal that no longer waits turns the decision off.
     private var actionable: Bool { notice == nil && decision.ready }
     var body: some View {
-        ReviewCardFrame(title: decision.ticket?.title ?? item.title, recap: recap, inline: true, motion: motion,
+        ReviewCardFrame(title: decision.ticket?.title ?? item.title, recap: recap, recapTarget: item.recapTarget, inline: true, motion: motion,
                         locked: busyAction != nil || decision.busy, onSkip: onSkip, refresh: { await refresh() }) {
             VStack(alignment: .leading, spacing: 14) {
                 if let notice {

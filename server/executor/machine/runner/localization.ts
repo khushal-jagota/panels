@@ -122,7 +122,8 @@ async function mapped_workspace(
     throw new BackendSpawnFailed(`Workspace unavailable: ${workspace_failure(error)}`);
   }
 }
-type LocalizationOptions = MachineNativeChildrenOptions & Pick<WorkspaceOptions, 'defer_clone'>;
+type LocalizationOptions = MachineNativeChildrenOptions &
+  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy'>;
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
@@ -153,6 +154,7 @@ async function localize_ticket_folder(
       }
       workspace = await prepare_workspace(folder, ticket_id, repository, {
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
+        on_fresh_copy: options.on_fresh_copy,
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
@@ -169,8 +171,10 @@ async function localize_ticket_folder(
       'Do not create or remove worktrees. Keep scratch and dependencies inside it. ' +
       `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
       'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
-      'Panels removes the complete Ticket folder seven days after the Ticket ends, ' +
-      'unless unpublished or uncommitted work prevents safe removal.'
+      'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
+      'Panels can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
+      'Before Done, check that origin holds your commits. ' +
+      'Panels clears all but logs seven days after Done or on deletion.'
     : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
       'Continue the work there, including any unpublished changes. ' +
       `Write reviewable output under ${artifacts}, and link it as ${link}.`;
@@ -256,7 +260,10 @@ export async function localize_start(
   let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
     role_text +=
-      '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Use the returned UDID only for this Ticket. Never share the clone. After the Ticket ends, Panels can shut down the clone and delete it on a later pass.';
+      '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Record the exact UDID of every simulator you create, including direct simctl devices. ' +
+      'After last use, shut down and delete each by UDID. Never select by name or delete the source device. ' +
+      'If a Manager requests a handoff, keep that device active. For a Panels clone, first run `panels simulator handoff <UDID>` and check that it succeeds. ' +
+      'Pass its UDID and deletion duty to the next Worker. Delete any device you receive after last use.';
     identity.set(
       'XCODE_XCCONFIG_FILE',
       await prepare_xcode_compilation_cache(

@@ -638,10 +638,11 @@ test('Focus times overlapping background tasks through cancellation on their own
     expect(status.rest.latest_turn?.started_at_unix_milliseconds).toBe(106000);
     expect(status.rest.background_work).toBeUndefined();
   });
-  // Even after the second turn settles, the old build belongs to the first.
+  // A late parent link in the second turn must not restart the build clock.
+  next.push(['background_task_started', { ...build, parent_task_id: 'agent' }]);
   expect(
     timing([...next, ['turn_ended', { ending: 'completed', error_summary: null }], cancelled]),
-  ).toMatchObject({ key: 'turn:e1', duration_seconds: 7 });
+  ).toMatchObject({ key: 'turn:e1', duration_seconds: 8 });
 });
 
 // A prompted turn no longer supplies every turn boundary. Prove the new start opens
@@ -650,6 +651,11 @@ test('an agent-started turn owns its work and keeps background task history', ()
   // The launch settles before its link arrives. A later outcome must replace
   // that launch on the live tail and on a fresh page, across the turn boundary.
   const link = { task_id: 'archive', run_id: 'run', task_description: 'Check tests' };
+  const monitor = {
+    task_id: 'watch',
+    parent_task_id: link.task_id,
+    task_description: 'Watch results',
+  };
   const linked = projected(
     [
       events[0],
@@ -662,10 +668,13 @@ test('an agent-started turn owns its work and keeps background task history', ()
         { tool_call_id: 'call', tool_call_status: 'completed', detail: 'Launched' },
       ],
       ['background_task_started', link],
+      ['background_task_started', { task_id: 'watch', task_description: 'Watch results' }],
       ['turn_ended', { ending: 'completed' }],
-      ['agent_turn_started', { turn_number: 2, reason: 'Reply' }],
+      ['agent_turn_started', { turn_number: 2, reason: 'Background task "Watch results" stopped' }],
       ['background_task_started', { ...link, tool_call_id: 'call' }],
+      ['background_task_started', monitor],
       ['background_task_ended', { ...link, task_status: 'failed' }],
+      ['background_task_ended', { ...monitor, task_status: 'stopped' }],
     ],
     'claude',
   );
@@ -673,18 +682,23 @@ test('an agent-started turn owns its work and keeps background task history', ()
     linked.read((sql) => {
       for (const lens of ['focus', 'full'] as const) {
         const status = read_status(sql, 'c', lens, live, { running: true });
-        const changes = conversation_view_changes(sql, 'c', lens, 5, [], status)!;
+        const changes = conversation_view_changes(sql, 'c', lens, 6, [], status)!;
         expect(changes.removed_keys).toEqual(expect.arrayContaining(['e2', 'e4']));
         expect(changes.status.background_tasks).toEqual([]);
         for (const items of [changes.upserts, read_page(sql, 'c', lens).items]) {
+          expect(items.map((item) => item.key)).toContain('turn:e7');
+          expect(items.map((item) => item.key)).not.toContain('e7');
           expect(
-            items.filter(
-              (item) =>
-                item.kind === 'row' &&
-                (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
-            ),
+            items
+              .filter(
+                (item) =>
+                  item.kind === 'row' &&
+                  (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+              )
+              .sort((a, b) => a.order.sequence - b.order.sequence),
           ).toMatchObject([
-            { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+            { key: 'e5', parent_task_key: 'e8', body: { value: { task_status: 'stopped' } } },
+            { key: 'e8', body: { value: { launches_subagent: true, task_status: 'failed' } } },
           ]);
         }
       }

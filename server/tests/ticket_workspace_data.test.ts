@@ -11,6 +11,17 @@ test('cleanup waits for a Done Ticket to go idle without moving its finish', () 
   const db = fixture();
   const ticket = create(db);
   const state = () => db.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id])[0]!);
+  // A stale pause must not authorize removal after a resume, even though
+  // both snapshots have no Done date. Older peers omit the optional flag.
+  const live = state();
+  const backlog = (value: number) =>
+    db.write((sql) => sql.run('UPDATE tickets SET is_backlogged=? WHERE id=?', [value, ticket.id]));
+  backlog(1);
+  const paused = state();
+  expect(db.read((sql) => can_clean_workspace(sql, live))).toBe(false);
+  expect(db.read((sql) => can_clean_workspace(sql, paused))).toBe(true);
+  backlog(0);
+  expect(db.read((sql) => can_clean_workspace(sql, paused))).toBe(false);
   db.write((sql) => {
     sql.run(
       "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL,done_at=? WHERE id=?",

@@ -193,6 +193,7 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
   } finally {
     reconnect.resolve();
   }
+  await expect(card).toContainText("Back again", { timeout: WAIT_MS });
   await expect(card).toBeHidden({ timeout: WAIT_MS });
   expect(sockets).toHaveLength(2);
   await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Socket drop after' });
@@ -248,7 +249,7 @@ async function checkMachineRetry(page: Page): Promise<void> {
   desk.state = 'failed';
   desk.present = desk.can_retry = true;
   const retry = page.locator('[data-status-action="retry_machines"]:visible').first();
-  await expect(retry).toHaveText("Desk didn't update", { timeout: WAIT_MS });
+  await expect(retry).toHaveAccessibleName("Desk didn't update", { timeout: WAIT_MS });
   await captureSuccess(page, 'machine-retry.png');
   const retryPath = '**/api/updates/attempts/install/machines/desk/retry';
   await page.route(retryPath, async route => {
@@ -264,6 +265,6 @@ async function checkMachineRetry(page: Page): Promise<void> {
   desk.state = 'current';
   desk.changed = false;
   desk.build_id = desk.target_build_id;
-  await expect(page.locator('[data-status-state="done"]:visible').first()).toHaveText('Updated', { timeout: WAIT_MS });
+  await expect(page.locator('[data-status-state="done"]:visible').first().locator(".title")).toHaveText('Updated', { timeout: WAIT_MS });
   await captureSuccess(page, 'machine-updated.png');
 }

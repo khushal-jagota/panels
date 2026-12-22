@@ -3,6 +3,10 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     @Environment(AppStore.self) private var store
+    private func backend(_ configuration: EmployeeConfiguration) -> TicketBackend? {
+        store.modelCatalogs[.owner(.chief)]?.backends.first { $0.id == configuration.employeeBackend }
+    }
+
     private var section: String { store.settingsTab }
     @State private var notificationEditor = NotificationPreferenceEditor()
     @State private var dangerousModeEditor = DangerousModeEditor()
@@ -56,6 +60,9 @@ struct SettingsView: View {
             }.listRowBackground(PanelsTheme.raised)
         }
         .panelsNavigationTitle("Settings").panelsScreen()
+        .task(id: section == "Config" ? store.baseURL : nil) {
+            if section == "Config" { try? await store.loadCatalog(.owner(.chief), owner: .chief) }
+        }
         .resourceDemand(workerResource, active: section == "Config")
         .resourceDemand(skillResource, active: section == "Config")
         .resourceDemand(dangerousModeResource, active: section == "Config")
@@ -80,7 +87,7 @@ struct SettingsView: View {
                 }.listRowBackground(PanelsTheme.raised)
                 Section {
                     NavigationLink {
-                        SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, skill: workers.chiefOfStaff.skill)
+                        SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, backend: backend(workers.chiefOfStaff.launchDefaults), skill: workers.chiefOfStaff.skill)
                     } label: { Text(InlineMarkdown.label(workers.chiefOfStaff.label)) }.systemCopyText(InlineMarkdown.label(workers.chiefOfStaff.label))
                     ForEach(skills.filter { ["panels-manager", "panels-worker"].contains($0.name) }, id: \.name) { skill in
                         NavigationLink(skill.name == "panels-manager" ? "Manager" : "Worker skill") { SettingsSkillDetail(skill: skill) }.systemCopyText(skill.name)
@@ -88,15 +95,18 @@ struct SettingsView: View {
                 } header: { MoreSelectableText("Staff", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
                 Section {
                     ForEach(workers.workers.sorted { $0.label < $1.label }) { worker in
+                        let card = backend(worker.launchDefaults)
+                        let subtitle = ModelName.display(worker.launchDefaults.employeeLaunchModel, in: card)
+                            ?? card?.label(in: store.drivers) ?? store.backendLabel(worker.launchDefaults.employeeBackend)
                         NavigationLink {
-                            SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, skill: skills.first { $0.name == worker.specialistSkillName })
+                            SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, backend: backend(worker.launchDefaults), skill: skills.first { $0.name == worker.specialistSkillName })
                         } label: {
                             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                 Text(InlineMarkdown.label(worker.label))
-                                Text(worker.launchDefaults.employeeLaunchModel ?? store.backendLabel(worker.launchDefaults.employeeBackend))
+                                Text(subtitle)
                                     .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                             }
-                        }.systemCopyText(InlineMarkdown.label(worker.label) + "\n" + (worker.launchDefaults.employeeLaunchModel ?? store.backendLabel(worker.launchDefaults.employeeBackend)))
+                        }.systemCopyText(InlineMarkdown.label(worker.label) + "\n" + subtitle)
                     }
                 } header: { MoreSelectableText("Worker types", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             }
@@ -249,12 +259,13 @@ private struct SettingsAgentDetail: View {
     @Environment(AppStore.self) private var store
     let title: String
     let configuration: EmployeeConfiguration
+    let backend: TicketBackend?
     let skill: ManagedSkill?
     var body: some View {
         List {
             Section {
-                MoreSelectableValue("Backend", value: store.backendLabel(configuration.employeeBackend))
-                MoreSelectableValue("Model", value: configuration.employeeLaunchModel ?? "Backend default")
+                MoreSelectableValue("Backend", value: backend?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend))
+                MoreSelectableValue("Model", value: ModelName.display(configuration.employeeLaunchModel, in: backend) ?? "Backend default")
                 MoreSelectableValue("Reasoning", value: configuration.employeeLaunchReasoningEffort?.capitalized ?? "Backend default")
             } header: { MoreSelectableText("Launch Defaults", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             if let skill {

@@ -93,13 +93,15 @@ export class ConversationViewReader {
      *  viewport does not animate them in as arrivals. */
     caughtUpThroughSequence = 0;
     private receivedSnapshot = false;
-    private initialLiveOutput: string | null = null;
-    private initialLiveOutputTurn: string | null = null;
-    /** An existing snapshot body is layout restoration, not newly arriving text. */
+    private initialLiveOutput: ConversationViewStatus['live_output'] = null;
+    /** A growing snapshot body is restoration until its first paint. Another
+     * output generation is a new arrival, even if it belongs to the same turn. */
     liveOutputIsArrival(reference: ViewBodyReference, replacingBody: boolean): boolean {
+        const initial = this.initialLiveOutput;
         const output = this.status?.live_output;
-        const turn = output ? JSON.stringify([output.runtime_epoch, output.turn_key]) : null;
-        return this.initialLiveOutput === null || turn !== this.initialLiveOutputTurn || replacingBody && this.initialLiveOutput !== JSON.stringify(reference);
+        return !initial?.byte_count || !output || initial.runtime_epoch !== output.runtime_epoch
+            || initial.turn_key !== output.turn_key || initial.reference.version !== reference.version
+            || replacingBody && initial.reference.byte_count !== reference.byte_count;
     }
     private rangeTimer: ReturnType<typeof setTimeout> | null = null;
     revision = $state(0);
@@ -212,7 +214,7 @@ export class ConversationViewReader {
         this.restorationOwner = null;
         this.wakeLatest();
     }
-    constructor(readonly id: string, readonly lens: ConversationViewLens, readonly transcript: boolean, private changed: () => void = () => { }, private initialAnchor: ViewReaderAnchor | null = null, private expanded = new Set<string>(), readonly openTools = new SvelteSet<string>(), useKept = true) {
+    constructor(readonly id: string, readonly lens: ConversationViewLens, readonly transcript: boolean, private changed: (frame?: "first" | "update") => void = () => { }, private initialAnchor: ViewReaderAnchor | null = null, private expanded = new Set<string>(), readonly openTools = new SvelteSet<string>(), useKept = true) {
         this.restoring = transcript && initialAnchor !== null && !initialAnchor.following;
         this.restorationAnchor = this.restoring ? initialAnchor ? copyViewReaderAnchor(initialAnchor) : null : null;
         this.restorationOutcome = this.restoring ? 'pending' : 'idle';
@@ -229,8 +231,7 @@ export class ConversationViewReader {
             this.safeReadThroughSequence = held.safeReadThroughSequence;
             this.newestReadWitness = held.newestReadWitness;
             this.receivedSnapshot = true;
-            this.initialLiveOutput = held.status.live_output ? JSON.stringify(held.status.live_output.reference) : null;
-            this.initialLiveOutputTurn = held.status.live_output ? JSON.stringify([held.status.live_output.runtime_epoch, held.status.live_output.turn_key]) : null;
+            this.initialLiveOutput = held.status.live_output;
             // Drawn at once. What changed while it was away is added below it when the tail
             // answers, without the arrival motion.
             this.entryPhase = 'placing';
@@ -244,8 +245,7 @@ export class ConversationViewReader {
         if (!this.resuming) return;
         this.resuming = false;
         this.caughtUpThroughSequence = through;
-        this.initialLiveOutput = status.live_output ? JSON.stringify(status.live_output.reference) : null;
-        this.initialLiveOutputTurn = status.live_output ? JSON.stringify([status.live_output.runtime_epoch, status.live_output.turn_key]) : null;
+        this.initialLiveOutput = status.live_output;
     }
     /** The kept window cannot be brought up to date. Forget it and let the owner start over. */
     private refuseKeptWindow(source: { close(): void }): void {
@@ -493,10 +493,17 @@ export class ConversationViewReader {
             };
             this.source = source;
             const active = () => !this.disposed && generation === this.generation;
-            const ready = () => { this.loading = false; this.tailTrouble = false; this.updateTrouble(); this.changed(); if (!settled) {
-                settled = true;
-                resolve();
-            } };
+            const ready = () => {
+                this.loading = false;
+                this.tailTrouble = false;
+                this.updateTrouble();
+                // Only live frames carry this flag. A resumed subscription can start with changes.
+                this.changed(settled ? "update" : "first");
+                if (!settled) {
+                    settled = true;
+                    resolve();
+                }
+            };
             const fail = (error: unknown) => { if (!active())
                 return; source.close(); this.source = null; this.loading = false; this.tailTrouble = true; this.updateTrouble();
                 if (this.entryPhase === 'loading') this.entryPhase = 'error';
@@ -522,8 +529,7 @@ export class ConversationViewReader {
                     this.acquireReadWitness(value.page, value.coverage.through_sequence, true);
                     if (!this.receivedSnapshot) {
                         this.receivedSnapshot = true;
-                        this.initialLiveOutput = value.status.live_output ? JSON.stringify(value.status.live_output.reference) : null;
-                        this.initialLiveOutputTurn = value.status.live_output ? JSON.stringify([value.status.live_output.runtime_epoch, value.status.live_output.turn_key]) : null;
+                        this.initialLiveOutput = value.status.live_output;
                     }
                     base = value.status;
                     this.noteStatus(value.status);

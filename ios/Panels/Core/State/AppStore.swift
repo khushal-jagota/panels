@@ -14,7 +14,16 @@ import SwiftUI
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
     /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
+    private(set) var modelCatalogs = ModelCatalogs()
+
+    func loadCatalog(_ key: ModelCatalogs.Key, owner: ConversationOwner, refresh: Bool = false) async throws {
+        try await modelCatalogs.load(key, refresh: refresh) { [client] in
+            try await client.conversationBackends(owner: owner)
+        }
+    }
+
     var restartingWorkers: Set<String> = []
+    var sidebarCards = SidebarCards()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
     private(set) var homeCompatibility: HomeCompatibility
@@ -152,10 +161,12 @@ import SwiftUI
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast
+        if self.baseURL != baseURL { modelCatalogs = ModelCatalogs() }
         self.baseURL = baseURL
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
+        sidebarCards = SidebarCards()
         updateActions.reset()
         resources.configure(api: client)
         SettingsServerAddress.save(baseURL)
@@ -308,6 +319,7 @@ import SwiftUI
 
     private func openStream(_ request: ViewRequest) -> ViewStream {
         streamsOpened += 1
+        resources.followChanges()
         let id = streamsOpened, api = client
         return ViewStream(id: id, request: request, task: Task { await self.consume(request, api: api, stream: id) })
     }
@@ -520,6 +532,8 @@ import SwiftUI
                     if connection == "Reconnecting" { connectionSession += 1 }
                     connection = "Following changes"
                     errors["Navigation"] = nil
+                    // A stream that opened just after a drop can find the old signal not yet ended.
+                    resources.followChanges()
                     Task { await Outbox.shared.drain(api: api) }
                 } else { admit(next, request: request) }
                 // A page that waited for the next stream was carried by another screen's

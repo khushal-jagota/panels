@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -105,6 +105,27 @@ const setup = test.extend<{ mac: Awaited<ReturnType<typeof fixture>> }>({
   },
 });
 
+// The normal end pass must leave a handed-off device alone across executor restarts.
+setup('only the creator can exempt its exact clone from automatic cleanup', async ({ mac }) => {
+  const { store, create, devices, clone, actions, pass } = mac;
+  const kept = await create();
+  devices.push({ ...clone, state: 'Booted' });
+  clone.udid = device().udid;
+  const abandoned = await create();
+  devices.push(clone);
+  await expect(store.handoff('t_bbbbbbbb', kept)).rejects.toThrow('no verified clone');
+  mac.lookup.mockResolvedValueOnce({
+    simulator_public_key: 'another issuer',
+    at_vps_ms: 100_000,
+    states: [],
+  });
+  await expect(store.handoff(ticket_id, kept)).rejects.toThrow('no verified clone');
+  expect(await store.ticket_ids()).toHaveLength(2);
+  expect(await store.handoff(ticket_id, kept)).toBe(kept);
+  await pass();
+  expect(actions).toEqual([['delete', abandoned]]);
+});
+
 setup('creation signs only a new UDID from simctl in the assigned workspace', async ({ mac }) => {
   const { store, workspace, source, clone, create, simctl, keys } = mac;
   for (const bad of ['booted', 'all', '', source.udid.slice(1), source.udid + 'x', null])
@@ -179,7 +200,6 @@ setup(
     }
     unavailable.isAvailable = false;
     devices.push(target, unavailable);
-    await rm(folder, { recursive: true });
     const deleted = { ticket_id, done_at: null, deleted: true };
     const worker = {
       owner: { kind: 'ticket', id: ticket_id },
@@ -190,9 +210,19 @@ setup(
       background_task_ids: new Set(),
     } as unknown as MachineRunningChild;
     children.push(worker);
+    const paused = { ticket_id, done_at: null, deleted: false, is_backlogged: true };
+    const cache = join(folder, 'build-cache');
+    await mkdir(cache);
+    await pass(paused);
+    await access(cache);
     await pass(deleted);
     expect(approve).not.toHaveBeenCalled();
     worker.open_tool_calls.clear();
+    await pass(paused);
+    await expect(access(cache)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(actions).toEqual([]);
+    expect(children).toContain(worker);
+    await rm(folder, { recursive: true });
     let between = false;
     let next_saw_waiter = false;
     approve
