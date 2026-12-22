@@ -1,6 +1,7 @@
 import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
 import { move, valueNow } from "../motion/engine";
+import { untilMoved } from "../motion/presence";
 import { MAKE_ROOM_MS, TIMINGS, timingProgress } from "../motion/timings";
 import { depth } from "../pageSwipe/logic/depth";
 
@@ -97,7 +98,7 @@ function goUnder(page: HTMLElement, moved: HTMLElement): TransitionConfig {
   shade.className = "page-swipe-shade";
   page.append(shade);
   move(shade, { opacity: end.shade }, "move", { from: { opacity: 0 }, hold: true });
-  return { duration: move(moved, { x: end.under }, "move", { hold: true }).duration };
+  return untilMoved(page, move(moved, { x: end.under }, "move", { hold: true }));
 }
 
 /** What the page and the moves of its deck both know. */
@@ -151,7 +152,7 @@ export function deckPartOut(node: HTMLElement, { deck }: DeckParams): Transition
     // A follower still gliding from an earlier part keeps the rest of that glide.
     for (const follower of followers) move(follower, { y: 0 }, "move", { from: { y: closed + valueNow(follower, "y") }, delay: GAP_DELAY_MS });
   }
-  return { duration: move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }).duration };
+  return untilMoved(node, move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }));
 }
 
 /** What belongs to a part but stands outside it, such as the request for a recap that only a
@@ -196,5 +197,5 @@ export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): Transitio
     node.style.zIndex = "-1";
     return goUnder(node, node);
   }
-  return { duration: move(node, { y: tokens.layerRise, opacity: 0 }, "move", { hold: true }).duration };
+  return untilMoved(node, move(node, { y: tokens.layerRise, opacity: 0 }, "move", { hold: true }));
 }

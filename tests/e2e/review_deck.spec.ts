@@ -73,7 +73,9 @@ async function addMoveEndReader(page: Page): Promise<void> {
       const follow = async () => {
         let last: Animation | undefined;
         for (;;) {
-          const move = node.getAnimations().find((animation) =>
+          // The place of a whole card moves. A part of a card moves itself.
+          const moved = node.matches('[data-deck-item]') ? node.parentElement! : node;
+          const move = moved.getAnimations().find((animation) =>
             (animation.effect as KeyframeEffect).getKeyframes().some((frame) => 'transform' in frame));
           if (!move || move === last) return;
           last = move;
