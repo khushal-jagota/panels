@@ -101,7 +101,7 @@ struct ReviewReturnedCard: View {
         composer.conversationID = ticket.conversationId
         Haptics.prepare(.success)
         Task {
-            guard await composer.send(to: owner, using: store.client) else { return }
+            guard await composer.send(to: owner) else { return }
             Haptics.play(.success)
             finish()
         }
