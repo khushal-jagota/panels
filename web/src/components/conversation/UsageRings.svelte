@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { BackendUsageWindow } from "../../lib/conversation/wire";
+  import { limitHasReset, RESET_LIMIT } from "../../lib/usage/usageAccounts";
   import { usageIsNearlySpent, usageWindow } from "../../lib/conversation/usagePresentation";
 
   let {
@@ -16,7 +17,8 @@
 
   let week = $derived(usageWindow(windows, "seven_day"));
   let values = $derived(
-    [{ kind: "seven_day", label: "week", window: week }].filter((value) => !compact || value.window !== null)
+    [{ kind: "seven_day", label: "week", window: week, hasReset: week !== null && limitHasReset(week.resets_at, Date.now()) }]
+      .filter((value) => !compact || value.window !== null)
   );
 
   function circumference(radius: number): number {
@@ -29,9 +31,10 @@
     return `${remaining} ${total - remaining}`;
   }
 
-  function ringLabel(label: string, window: BackendUsageWindow | null): string {
+  function ringLabel(label: string, window: BackendUsageWindow | null, hasReset: boolean): string {
     if (checking) return `${label}: checking`;
     if (window === null) return `${label}: nothing reported`;
+    if (hasReset) return `${label}: ${RESET_LIMIT.spoken}`;
     const reset = new Intl.DateTimeFormat(undefined, {
       dateStyle: "medium",
       timeStyle: "short"
@@ -47,13 +50,13 @@
     <span
       class="usage-ring"
       class:absent={value.window === null}
-      class:spent={!checking && value.window !== null && usageIsNearlySpent(value.window.used_percent)}
+      class:spent={!checking && !value.hasReset && value.window !== null && usageIsNearlySpent(value.window.used_percent)}
       class:checking
-      title={ringLabel(value.label, value.window)}
-      aria-label={ringLabel(value.label, value.window)}
+      title={ringLabel(value.label, value.window, value.hasReset)}
+      aria-label={ringLabel(value.label, value.window, value.hasReset)}
       data-usage-window={value.kind}
-      data-usage-percent={value.window?.used_percent}
-      data-remaining-percent={value.window?.remaining_percent}
+      data-usage-percent={value.hasReset ? undefined : value.window?.used_percent}
+      data-remaining-percent={value.hasReset ? undefined : value.window?.remaining_percent}
     >
       <span class="usage-ring-visual">
         <svg
@@ -71,7 +74,7 @@
             stroke-width={compact ? 2 : 2.5}
             stroke-dasharray={value.window === null ? "2 3" : undefined}
           />
-          {#if value.window !== null && !checking}
+          {#if value.window !== null && !checking && !value.hasReset}
             <circle
               class="usage-ring-arc"
               cx={compact ? 9 : 17}
@@ -86,7 +89,7 @@
           {/if}
         </svg>
         {#if !compact}
-          <span class="usage-ring-percent" aria-hidden="true">{value.window === null || checking ? "—" : value.window.remaining_percent}</span>
+          <span class="usage-ring-percent" aria-hidden="true">{value.hasReset ? RESET_LIMIT.percent : value.window === null || checking ? "—" : value.window.remaining_percent}</span>
         {/if}
       </span>
       {#if !compact}<span class="usage-ring-label" aria-hidden="true">{value.label}</span>{/if}

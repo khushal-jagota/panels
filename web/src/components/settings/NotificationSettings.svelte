@@ -34,7 +34,9 @@
   };
 
   function isIosBrowserOutsideStandalone(): boolean {
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    // Safari on an iPad calls itself a Mac, and no Mac has a touch screen.
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent)
+      || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     const standalone = Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     return ios && !standalone;
   }
