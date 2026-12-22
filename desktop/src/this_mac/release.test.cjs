@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const { findMacHomeRelease } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/release.js'));
+const { findMacHomeRelease, macHomeReleaseAtFixedAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/release.js'));
 const { installFolderPathTooLong } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/setup.js'));
 
 const shared = JSON.parse(readFileSync(join(__dirname, '../../../server/environments/release/testing/published_releases.json'), 'utf8'));
@@ -30,6 +30,18 @@ for (const item of shared.cases.filter((entry) => entry.revision === undefined))
       if (page) return listed.slice((page[1] - 1) * 100, page[1] * 100);
       return releases[item.releases.findIndex(({ number }) => path === `releases/assets/${number}0`)].publication;
     }).then((found) => found.assetId, (error) => error.message.includes('failed its trust check') ? 'refused' : 'none');
+    assert.equal(answer, item.answers.darwin_home);
+  });
+}
+
+for (const item of shared.fixed_address_cases.filter((entry) => entry.revision === undefined)) {
+  test(`the app answers the shared case at the fixed address: ${item.name}`, () => {
+    const file = isObject(item.file) ? JSON.stringify(built(item.file).publication) : item.file;
+    let answer;
+    try { answer = macHomeReleaseAtFixedAddress(file)?.assetId ?? 'list'; } catch (error) {
+      assert.match(error.message, /failed its trust check/);
+      answer = 'refused';
+    }
     assert.equal(answer, item.answers.darwin_home);
   });
 }

@@ -24,6 +24,7 @@
   import UpdateCover from "./components/UpdateCover.svelte";
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
+  import { startPagesAhead } from "./lib/pagesAhead";
   import SignInSheetHost from "./components/settings/SignInSheetHost.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { updateRoute } from "./lib/updates/route";
@@ -65,6 +66,7 @@
     window.addEventListener("keydown", blockUpdateKeys, true);
     return () => window.removeEventListener("keydown", blockUpdateKeys, true);
   });
+  onMount(startPagesAhead);
   const navigation = provideNavigationApplication();
   let displayed = $state.raw<import("./lib/navigation/knowledge").EffectiveNavigationView | null>(null);
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });

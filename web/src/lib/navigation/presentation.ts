@@ -257,9 +257,6 @@ export function createNavigationPresentationCache() {
   };
 }
 
-// Held section metadata reuses the same per-fact presentation rules.
-export { value as navigationKnownBoolean };
-
 /** Membership comes from the server window, not dependency rows resident for another surface. */
 export function navigationWindow(view:NavigationPresentation|null|undefined,section:ViewWindow['request']['section'],owner:ViewWindow['request']['owner']=null,childFilter:ViewWindow['request']['child_filter']='all',group:ViewWindow['request']['group']='all'):ViewWindow|undefined {
   return view?.viewWindows.find(window=>window.request.section===section && window.request.owner?.kind===owner?.kind && window.request.owner?.id===owner?.id && window.request.child_filter===childFilter && window.request.group===group);
