@@ -336,6 +336,27 @@ export function read_card_account(
     account_detail: identity?.status === 'authenticated' ? identity.detail : null,
   };
 }
+/**
+ * Whether Usage covers one machine's backend: it reports usage there and the owner uses it.
+ * Saved figures prove both. Without figures, the machine must say that the backend reports
+ * usage, and its card must not say that the backend is not installed or signed out.
+ */
+export function usage_covers_backend(
+  sql: ReadSql,
+  machine: string,
+  backend_key: BackendInstanceId,
+): boolean {
+  if (backend_card_state(sql).read_usage(backend_key, machine) !== null) return true;
+  const row = sql.get<{ capabilities_json: string | null; snapshot_json: string | null }>(
+    'SELECT state.capabilities_json,card.snapshot_json FROM machine_backend_state state LEFT JOIN machine_backend_snapshots card USING(machine_id,backend_key) WHERE state.machine_id=? AND state.backend_key=?',
+    [machine, backend_key],
+  );
+  if (!row?.capabilities_json || !JSON.parse(row.capabilities_json).reports_allowance_usage)
+    return false;
+  if (row.snapshot_json === null) return true;
+  const card = decode_machine_snapshot(row.snapshot_json);
+  return card.installed && card.identity?.status !== 'unauthenticated';
+}
 function stored_catalog(
   sql: ReadSql,
   machine: string,

@@ -102,6 +102,9 @@ export function recorded_failure_detail(detail: string | null): string | null {
       .trimStart()
   );
 }
+export function without(ids: ReadonlySet<string>, id: string): Set<string> {
+  return new Set([...ids].filter((held) => held !== id));
+}
 function copy_turn(running: RunningTurn): RunningTurn {
   return {
     ...running,
@@ -137,6 +140,7 @@ export function interpret_backend_event(
     (compacted ||
       event instanceof PermissionAskRaised ||
       event instanceof UserInputRequested ||
+      event instanceof UserInputFailed ||
       event instanceof TurnEnded)
       ? copy_turn(running)
       : null;
@@ -192,12 +196,28 @@ export function interpret_backend_event(
     predicted?.pending_user_input_questions.set(identity, event.request.questions);
     predicted?.user_input_provider_ids.set(identity, event.request.request_id);
   } else if (event instanceof UserInputFailed && token) {
-    payloads = [
-      new UserInputFailedEventPayload({
-        ...event,
-        request_id: `${token.turn_number}:user_input:${event.request_id}`,
-      }),
-    ];
+    const identity = `${token.turn_number}:user_input:${event.request_id}`;
+    payloads = [new UserInputFailedEventPayload({ ...event, request_id: identity })];
+    // A question that was asked and then failed waits for nobody, also after a restart and also
+    // when an answer is on its way.
+    if (
+      predicted &&
+      (predicted.pending_user_input_questions.delete(identity) ||
+        predicted.answering_request_ids.has(identity))
+    ) {
+      predicted.answering_request_ids = without(predicted.answering_request_ids, identity);
+      predicted.user_input_provider_ids.delete(identity);
+      lifecycle = [
+        {
+          kind: K.request,
+          identity,
+          turn_number: token.turn_number,
+          operation: O.user_input,
+          status: S.unavailable,
+          provider_identity: event.request_id,
+        },
+      ];
+    }
   } else if (event instanceof TurnEnded && running) {
     compaction_result =
       running.automatic_compaction && event.ending === 'completed' && !running.compaction_confirmed
@@ -228,6 +248,7 @@ export function interpret_backend_event(
       predicted.ended = true;
       predicted.pending_permission_ask_ids.clear();
       predicted.pending_user_input_questions.clear();
+      predicted.answering_request_ids = new Set();
       predicted.permission_provider_ids.clear();
       predicted.user_input_provider_ids.clear();
     }

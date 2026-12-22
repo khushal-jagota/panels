@@ -11,9 +11,9 @@ import {
   type SentMessage, type SentMessageFate, type SentMessageInput
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
-import type { PendingAttachment, VideoUploadAdapter, VideoUploadStatus } from '../src/lib/conversation/videoUploads/contracts';
+import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
 import { tabStorage } from "./support/tabStorage";
-import { recallSentMessages, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
+import { recallSentMessages, saveDraftPieces, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
 
@@ -210,11 +210,11 @@ describe('the ledger', () => {
     return { id, fileName: `file-${id}.png`, byteCount: 4, mediaType: 'image/png', receivedBytes: 0, phase: 'uploading',
       destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' }, file: new File(['abcd'], `file-${id}.png`), ...extra };
   }
-  function uploadService(transfer: VideoUploadAdapter['transfer']): VideoUploadAdapter {
-    const ready = (upload_id: string): VideoUploadStatus => ({ upload_id, destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' },
+  function uploadService(transfer: AttachmentUploadAdapter['transfer']): AttachmentUploadAdapter {
+    const ready = (upload_id: string): AttachmentUploadStatus => ({ upload_id, destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' },
       filename: 'f', byte_count: 4, received_bytes: 4, state: 'ready', media_type: 'image/png', expires_at: 0, error: null });
     let next = 0;
-    return { reserve: vi.fn(async () => ready(`u${++next}`)), transfer: vi.fn(transfer), status: vi.fn(async id => ready(id)), cancel: vi.fn(async () => undefined) };
+    return { reserve: vi.fn(async () => ready(`u${++next}`)), transfer: vi.fn(transfer), status: vi.fn(async id => ready(id)), copy: vi.fn(), cancel: vi.fn(async () => undefined) };
   }
   function sending(ledger: SentMessageLedger): string[] {
     const posted: string[] = [];
@@ -285,6 +285,26 @@ describe('the ledger', () => {
       ['unsent', { kind: 'waiting' }, true],
       ['reply', { kind: 'waiting' }, true]
     ]);
+  });
+
+  // Gap: a step back to the released build read none of the unsent messages, or could not edit them.
+  it('saves what the released build can read: a listed pointer, and only the names it knows', async () => {
+    const rows = new Map<string, unknown>();
+    setSentMessageFileStoreForTest({ read: async key => rows.get(key), write: async (key, value) => { rows.set(key, value); },
+      remove: async key => { rows.delete(key); } });
+    const file = { piece: 'file' as const, data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'notes.txt' };
+    const draft = { text: 'words', pendingImages: [], pendingFiles: [], attachmentOrder: [{ kind: 'upload' as const, id: 4 }],
+      runSelection: null, compositionRevision: 1 };
+    await saveSentMessages('back', [message({ kind: 'waiting' }, { content: [file],
+      composerAttempt: { content: [file], carriedRunSelection: null, draftBeforeSend: draft, draftAfterSend: draft } })]);
+    await saveDraftPieces('back', [file]);
+    for (const key of ['panels.sent-messages.back', 'panels.conversation.outgoing.back']) {
+      const pointer = JSON.parse(stored.get(key)!);
+      expect(pointer).toEqual({ storage: 'indexed_db', store_key: expect.any(String), reservations: [] });
+      expect(rows.get(pointer.store_key)).toHaveLength(1);
+    }
+    const [saved] = rows.get(JSON.parse(stored.get('panels.sent-messages.back')!).store_key) as SentMessage[];
+    expect(saved!.composerAttempt!.draftBeforeSend.attachmentOrder).toEqual([{ kind: 'video', id: 4 }]);
   });
 
   it('reads what the build before the ledger saved, once', async () => {

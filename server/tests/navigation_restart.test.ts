@@ -44,7 +44,11 @@ test('a restart keeps the rail list, takes in what changed, and rebuilds for new
     producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
     producer.bind_runtime(() =>
       working.turn
-        ? { pending_permission_ask_ids: new Set(), pending_user_input_questions: new Map() }
+        ? {
+            pending_permission_ask_ids: new Set(),
+            pending_user_input_questions: new Map(),
+            answering_request_ids: new Set(),
+          }
         : null,
     );
     producer.initialize();

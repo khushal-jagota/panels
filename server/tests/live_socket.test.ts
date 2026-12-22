@@ -39,6 +39,7 @@ let changes: ChangeSignal;
 let navigation: ReturnType<typeof createSignalNavigationRuntime>;
 let producer: SignalPublicationCoordinator;
 let address: string;
+let config: ReturnType<typeof loadConfig>;
 let database: ReturnType<typeof fixture>;
 const closes: StreamCloseRecord[] = [];
 
@@ -63,7 +64,7 @@ beforeEach(async () => {
   navigation = createSignalNavigationRuntime(producer);
   navigation.attach();
   attached = true;
-  const config = loadConfig(undefined, {
+  config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: LOGIN,
@@ -133,7 +134,7 @@ async function refusal(extra: Record<string, string>): Promise<number> {
   return (response as { statusCode: number }).statusCode;
 }
 
-test('the upgrade needs the login and an allowed origin, and a socket with no origin is native', async () => {
+test('the upgrade needs an allowed origin on every home and the login on a hosted one, and a socket with no origin is native', async () => {
   expect(await refusal({})).toBe(403);
   expect(await refusal(headers({ Origin: 'https://evil.example.test' }))).toBe(403);
   for (const origin of [WEB_ORIGIN, 'panels://app', undefined]) {
@@ -168,6 +169,18 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
       client.socket.send(JSON.stringify({ op: 'request', path, id: 4, known: summary.digest }));
       expect((await client.next(4)).data).toMatchObject({ status: 304, body: '' });
     }
+    client.socket.close();
+    await client.closed;
+  }
+  // Without Tailscale, the address of the server is the Host. A raw upgrade skips the request
+  // hooks, so the HTTP write test does not cover it.
+  config.trusted_ingress_provider = null;
+  for (const origin of ['https://other.example.test', 'null'])
+    expect(await refusal({ Origin: origin })).toBe(403);
+  for (const origin of [address.replace('ws:', 'http:'), 'panels://app', undefined]) {
+    const client = connect(origin ? { Origin: origin } : {});
+    await client.hello();
+    expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
     client.socket.close();
     await client.closed;
   }

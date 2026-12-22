@@ -1,18 +1,18 @@
 import type { Principal } from '../core/contracts.ts';
 /** An accepted decision owns its uploads across Worker claims and conversation creation. */
 import type { SentPiece } from '../conversation/http.ts';
-import { adopt_upload_piece } from '../conversation/video_send_admission.ts';
-import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
-import type { CheckedVideoUpload } from '../conversation/video_uploads/contracts.ts';
+import { adopt_upload_piece } from '../conversation/attachment_send_admission.ts';
+import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import type { CheckedAttachmentUpload } from '../conversation/attachment_uploads/contracts.ts';
 import type { MediaSize, MessageFile, MessageImage } from '../conversation/message_content.ts';
 
 export function decision_attachment_admission(
-  service: VideoUploadService | undefined,
+  service: AttachmentUploadService | undefined,
   ticket_id: string,
   decision_id: string,
   sender: Principal,
   sent: readonly SentPiece[],
-  checks: CheckedVideoUpload[],
+  checks: CheckedAttachmentUpload[],
   budget: { remaining: number },
 ):
   | {
@@ -28,7 +28,7 @@ export function decision_attachment_admission(
   );
   if (!refs.length) return undefined;
   if (!service) throw new Error('Decision attachments require the upload service.');
-  const by_id = new Map<string, CheckedVideoUpload>();
+  const by_id = new Map<string, CheckedAttachmentUpload>();
   service.database.write((tx) => {
     for (const piece of refs) {
       if (piece.piece !== 'attachment_upload' && piece.piece !== 'video_upload') continue;

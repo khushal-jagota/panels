@@ -139,6 +139,10 @@ The web has one composer, `Composer.svelte`. The conversation, a Review reply, t
 
 Every web composer accepts files through one picker, file paste, and a drop onto the whole composer. Conversation, Review, approval, and artifact views share one file-size policy. File type does not determine which composer accepts it. Images, videos, and other files use the same streamed upload service.
 
+Each file can be up to 250 MiB. Files that are not sent yet can hold 10 GiB in total, and a sent file leaves that total. The server always keeps 5 GiB of disk free. When an upload would pass that, it is refused and says that the disk is full.
+
+When the conversation refuses a message, it keeps the files. **Try again** and **Edit** use those stored files: the server copies each one into a new upload, so any file that went once can go again. The server also still accepts small files inside a message, because the installed iPhone app sends them that way.
+
 Claude receives each picture inline with its local file path, even during a turn. Regular Staff keeps the path out of the chat record.
 
 A Manager can give one Worker a readable copy with `panels send-message --ticket <ticket-id> --message "Review these files" --file report.html --file screenshot.png`. Home accepts the message when it holds all the files and saves the delivery. Each file can be up to 250 MiB. The Worker's prompt lists local paths that the machine downloads before delivery.
@@ -336,7 +340,7 @@ When an agent sends a message with `panels send-message`, Regular Staff writes a
 
 Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goal and [notices](needs.md), the Chief a recap request, and any interrupted conversation its recovery notice, all through the ordinary send path.
 
-The notebook feeds attention: messages to the owner, open asks, and failures become the marks the rail, [Review](review.md), and [notifications](notifications.md) read. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn notifies the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
+Each conversation publishes one status: its unread message mark, its open questions and whether its last turn failed. The rail, the open conversation, [Review](review.md) and [notifications](notifications.md) all read it, so they agree. A question stays open until its own answer is accepted, it fails, or its turn ends. If the home restarts while an answer is on its way, the question stays open until its turn ends and takes no second answer. A permission that Dangerous mode is answering is not open. If several questions wait, a screen shows one, and the next one follows its answer. A failure clears when work starts again, also when the agent starts it alone. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn notifies the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
 
 After each application save, Regular Staff updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
@@ -352,7 +356,7 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 
 ## Code
 
-- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachments and video uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
+- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachment uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
 - `server/message_delivery/`: Send Message.
 - `server/runtime/conversation_start.ts`: starting a conversation and choosing its folder.
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.

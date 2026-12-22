@@ -1,17 +1,23 @@
 import { writable } from "svelte/store";
 import { UPDATE_CONFIRMATION_MS } from "./updates/config";
 
+/** The felt pictures in assets/sidebar-cards, each named by its use. */
+export type SidebarPicture =
+  | "cant-reach" | "back-again" | "update" | "add-iphone" | "iphone-added"
+  | "another-computer" | "notifications" | "old-iphone";
+export const pictureUrl = (picture: SidebarPicture) => `/assets/sidebar-cards/${picture}.webp`;
+
 export type SidebarCard = {
   id: string;
   kind: "problem" | "version" | "step" | "cleanup" | "notice";
   size: "large" | "medium" | "slim";
-  picture?: string;
+  picture?: SidebarPicture;
   title: string;
   line?: string;
   action?: string;
   press?: () => void;
   running?: string;
-  done?: { title: string; line?: string };
+  done?: { title: string; line?: string; picture?: SidebarPicture };
   phase?: "rest" | "running" | "done";
   otherDevice?: boolean;
   statusAction?: "install" | "refresh" | "retry" | "reconnect" | "retry_machines";
