@@ -1,6 +1,6 @@
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { read_stall_presence } from '../executor/home_presence_store.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { STALL_CHECK_INTERVAL_SECONDS } from './configuration.ts';
 import { finding_key, TRACKED_WAIT_KINDS } from './contracts.ts';
 import type { StallFinding, StallSource, WaitRegistry, TrackedWait } from './contracts.ts';
@@ -66,13 +66,12 @@ export class StallChecker {
     const now_ms = this.clock();
     const registry_waits = this.registry.snapshot();
     const sources = this.sources();
-    const { records, waits, open_findings, destinations } = this.database.read((sql) => {
+    const { home, records, waits, open_findings, destinations } = this.database.read((sql) => {
       const records = new Map(
         sql
           .all<{ machine_id: string }>('SELECT machine_id FROM machine_presence')
           .map((row) => [row.machine_id, read_stall_presence(sql, row.machine_id)]),
       );
-      if (!records.has(ORIGINAL_MAC_MACHINE_ID)) records.set(ORIGINAL_MAC_MACHINE_ID, null);
       const waits = [
         ...registry_waits,
         ...sources.flatMap((source) => [...source.tracked_waits(sql, now_ms)]),
@@ -96,19 +95,20 @@ export class StallChecker {
           );
         if (row !== undefined) destinations.set(id, row.machine_id);
       }
-      return { records, waits, open_findings, destinations };
+      return { home: home_machine_id(sql), records, waits, open_findings, destinations };
     });
     const groups = new Map<string, TrackedWait[]>([...records.keys()].map((id) => [id, []]));
     for (const wait of waits) {
-      const machine =
-        wait.machine_id || destinations.get(wait.conversation_id ?? '') || ORIGINAL_MAC_MACHINE_ID;
+      const machine = wait.machine_id || destinations.get(wait.conversation_id ?? '') || home;
       if (!groups.has(machine)) groups.set(machine, []);
       groups.get(machine)!.push(wait);
     }
     const rebuilt = new Map<string, StallFinding[]>();
     for (let finding of open_findings) {
-      let machine = destinations.get(finding.conversation_id ?? '') ?? ORIGINAL_MAC_MACHINE_ID;
+      let machine = destinations.get(finding.conversation_id ?? '') ?? home;
       const marker = finding.finding_key.indexOf(':machine=');
+      // Earlier versions left the machine out of such a key, so nothing tells whose stall it is.
+      if (marker === -1 && finding.conversation_id === null) continue;
       if (marker !== -1) {
         const rest = finding.finding_key.slice(marker + ':machine='.length);
         const separator = rest.indexOf(':');
@@ -140,7 +140,7 @@ export class StallChecker {
       });
       for (const item of found)
         overdue.push(
-          machine !== ORIGINAL_MAC_MACHINE_ID && item.wait.conversation_id === null
+          item.wait.conversation_id === null
             ? {
                 ...item,
                 wait: { ...item.wait, wait_key: `machine=${machine}:${item.wait.wait_key}` },

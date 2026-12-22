@@ -4,6 +4,7 @@ import { read_presence } from '../executor/home_presence_store.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { now_ms } from '../executor/clock.ts';
 import { executor_platform } from '../machines/executor_credentials.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { with_installer_lock } from './write_admission.ts';
 import { notify_update_failure } from './updates/failure_notice.ts';
 import type { UpdateAttempt } from './updates/contracts.ts';
@@ -100,6 +101,8 @@ export async function createEnvironmentRuntime(
   let updates: UpdateService;
   const machine_updates = operations.create_machine({
     root: join(data_directory, 'mac-updates'),
+    // After a failed update, the previous version reads the records of Mac 1 at this place.
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     platform_for: (machine_id) =>
       context.database.read((sql) => executor_platform(sql, machine_id)),
     machines: () =>

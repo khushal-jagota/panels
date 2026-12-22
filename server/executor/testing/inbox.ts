@@ -4,6 +4,7 @@ import { createDatabase } from '../../core/database/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { InboxStore, MissingFiles } from '../data/inbox.ts';
 import { FileStaging } from '../home_files.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { decode_value, parse_identity, ExecutorValidationError } from '../protocol.ts';
 import type { WireValue } from '../contracts.ts';
 const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {
@@ -21,7 +22,7 @@ const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {
   }[];
 };
 const database = createDatabase(spec.path),
-  store = new InboxStore(database, new FileStaging(spec.path));
+  store = new InboxStore(database, new FileStaging(spec.path, ORIGINAL_MAC_MACHINE_ID));
 const identity = parse_identity(spec.identity, { check_versions: false }),
   envelope = decode_value(spec.envelope, 'QueuedEnvelope');
 try {

@@ -35,6 +35,8 @@ export interface MachineInvocation {
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
+  /** Set before the catalog, which answers the home's requests with it. */
+  readonly github?: import('../../../github/machine.ts').GitHubMachine;
 }
 export interface MachineHostContext extends MachineInvocation {
   readonly identity: import('../../../execution_identity.ts').ExecutorIdentity;

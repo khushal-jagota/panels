@@ -8,7 +8,6 @@ import { read_recovery_facts } from './recovery.ts';
 import { request_control } from '../../lifecycle/control.ts';
 import { assert_installer_path } from './installer/configuration.ts';
 import { home_machine_id } from '../../machines/home.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -539,9 +538,6 @@ export class UpdateService {
     if (attempt === null || machine === undefined)
       throw new UpdateConflict('The machine update changed or already moved on.');
     return { attempt, machine };
-  }
-  retry_mac(attempt_id: string): UpdateAttempt {
-    return this.retry_machine(ORIGINAL_MAC_MACHINE_ID, attempt_id).attempt;
   }
   start(): void {
     if (this.running) return;

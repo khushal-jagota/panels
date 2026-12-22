@@ -282,7 +282,10 @@ test('a refused remote take restores runtime before the global finalizer and pub
       payload: {},
       file_dependencies: [],
     };
-    const inbox = new InboxStore(f.database, new FileStaging(f.database_path));
+    const inbox = new InboxStore(
+      f.database,
+      new FileStaging(f.database_path, ORIGINAL_MAC_MACHINE_ID),
+    );
     const result = await f.core.take_backend_event(
       running.token,
       new TurnEnded({ ending: 'completed' }),
@@ -611,7 +614,10 @@ test('remote transient frames publish once after their durable receipt without t
     // Admission announces the accepted message; count only the transient frames below.
     publish_frame.mockClear();
     const token = f.core.runtime_turn('core')!.token;
-    const inbox = new InboxStore(f.database, new FileStaging(f.database_path));
+    const inbox = new InboxStore(
+      f.database,
+      new FileStaging(f.database_path, ORIGINAL_MAC_MACHINE_ID),
+    );
     const before = f.database.read((sql) => sql.all('SELECT * FROM conversation_events'));
     const events = [
       new AgentMessageDelta({ text_delta: 'offline output' }),
