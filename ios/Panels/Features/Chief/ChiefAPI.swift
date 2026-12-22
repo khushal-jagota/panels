@@ -75,7 +75,9 @@ struct ActiveTickets: Decodable, Sendable {
     }
     let pages: [WorkerGroup: Page]
 
-    static func rows(_ pages: [Page]) -> [TicketSummary] {
+    // A new anchor invalidates the whole tail. Swap the chain only when it is complete.
+    static func rows(_ loaded: [Page], retaining previous: [Page] = []) -> [TicketSummary] {
+        let pages = loaded.count < previous.count && loaded.last?.next != nil ? previous : loaded
         var seen = Set<String>()
         return pages.flatMap(\.tickets).filter { seen.insert($0.id).inserted }
     }
@@ -107,6 +109,6 @@ struct ActiveTickets: Decodable, Sendable {
         url.path = "/api/navigation/view/snapshot"
         // ViewRequest contains only strings and integers, with stable sorted keys.
         url.queryItems = [URLQueryItem(name: "view", value: try! ViewRequest(windows: windows).encoded())]
-        return ResourceRegistration(key: url.string!, versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+        return ResourceRegistration(key: url.string!, versioned: false, signalRefreshInterval: group == nil ? 10 : ResourceLimits.fallbackSeconds)
     }
 }
