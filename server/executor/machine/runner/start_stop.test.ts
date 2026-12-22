@@ -47,12 +47,6 @@ vi.mock('node:timers/promises', async (original) => ({
   setTimeout: vi.fn(async () => undefined),
 }));
 
-// A repeat of a stop that could not send its kill comes after 20 ms here, not 5 s.
-vi.mock('../../../worker_supervision/config.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../worker_supervision/config.ts')>()),
-  UNSENT_KILL_REPEAT_SECONDS: 0.02,
-}));
-
 test('initialization retries wait for exact cleanup, stay bounded and protect the process from updates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-start-retry-'));
   const reference = {
@@ -248,6 +242,10 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
   };
   try {
     const report_failure = vi.fn();
+    // A repeated stop waits a real, short time here.
+    vi.mocked(pause).mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     const ignoring = new Set<string>(),
       accepted = new Set<string>();
     let tries = 0;
@@ -355,6 +353,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
     await owner.settled();
     expect(failures).toEqual([]);
   } finally {
+    vi.mocked(pause).mockImplementation(async () => undefined);
     await chmod(locked, 0o700);
     warn.mockRestore();
     processes.seal();
