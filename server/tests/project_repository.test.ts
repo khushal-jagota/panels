@@ -79,14 +79,16 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   database.write((tx) => updateProject(tx, created.id, { name: 'Renamed' }, now + 1));
   expect(database.read(projectsRevision)).not.toBe(before);
 
-  database.write((tx) =>
+  database.write((tx) => {
+    const { repository_url } = readProject(tx, created.id);
+    updateProject(tx, 'project_vylo', { repository_url }, now);
     updateProject(
       tx,
       'project_other',
       { repository_url: 'https://github.com/example/other.git' },
       now,
-    ),
-  );
+    );
+  });
   database.write((tx) =>
     tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
   );
@@ -105,15 +107,15 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   };
   const waits = create(database, { manager_id: garden });
   const runs = started(create(database, { manager_id: garden }));
-  const chosen = create(database, { manager_id: open, project_id: created.id });
+  const named = create(database, { manager_id: open, project_id: created.id });
   const none = create(database, { manager_id: open });
   const bare = started(create(database, { manager_id: open }));
-  const all = () => [waits, runs, chosen, none, bare].map(project);
+  const all = () => [waits, runs, named, none, bare].map(project);
   expect(all()).toEqual(['project_vylo', 'project_vylo', created.id, null, null]);
   expect(() => create(database, { manager_id: garden, project_id: created.id })).toThrow(
     'does not match manager',
   );
-  expect(() => edit(database, chosen, { project_id: 'missing' })).toThrow('invalid project_id');
+  expect(() => edit(database, named, { project_id: 'missing' })).toThrow('invalid project_id');
 
   // A Manager gets another project, then its first one.
   set(garden, 'project_other');
@@ -186,7 +188,7 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     edit(database, ticket, { manager: { kind: 'manager', id: open } });
   expect(() => edit(database, runs, { project_id: 'project_other' })).toThrow('same repository');
   expect(edit(database, runs, { project_id: created.id }).project_id).toBe(created.id);
-  expect(edit(database, chosen, { project_id: null }).project_id).toBe(null);
+  expect(edit(database, named, { project_id: null }).project_id).toBe(null);
   // The Manager has a project again, so its Tickets cannot name another one.
   expect(() => edit(database, waits, { project_id: null })).toThrow('does not match manager');
 });
