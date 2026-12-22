@@ -1925,11 +1925,11 @@ import UniformTypeIdentifiers
     private(set) var ticketTitles: [String: TicketTitle] = [:]
     @ObservationIgnored private var ticketTitleReads: Set<String> = []
 
-    func readTicketTitle(_ id: String, using client: APIClient) async {
+    func readTicketTitle(_ id: String, using resources: ResourceOwner) async {
         guard ticketTitles[id] == nil, ticketTitleReads.insert(id).inserted else { return }
         do {
-            ticketTitles[id] = .title(try await client.ticket(id).title)
-        } catch let error as APIError where error.status == 404 {
+            ticketTitles[id] = .title(try await resources.read(TicketResources.detail(id)).detail.title)
+        } catch let error as ServerReadFailure where error.status == 404 {
             ticketTitles[id] = .deleted
         } catch {
             // A later appearance reads again.

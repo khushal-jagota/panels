@@ -7,6 +7,12 @@ struct ServerReadFailure: LocalizedError, Sendable {
     /// cancel, a lost live socket, or an answer from the proxy and not from the home. TLS,
     /// ATS and malformed URL or response errors do not pass by themselves.
     let cannotReach: Bool
+    /// The status that the home answered with.
+    let status: Int?
+    /// The request ran out of time, or the proxy answered for the home.
+    let noAnswer: Bool
+    /// The home answered, and the record moved on again during the read.
+    let changedDuringRead: Bool
     let message: String
     /// A read that a lost connection failed emits no local note. The shared connection
     /// owner decides when a loss shows its banner.
@@ -43,6 +49,9 @@ struct ServerReadFailure: LocalizedError, Sendable {
         // Only a network fault. The open chat follows this, and a home that restarts must not restart it.
         isServerUnreachable = fault == .unreachable && !(error is APIError)
         cannotReach = fault != nil || Self.isCancel(error) || Self.isLiveSocketLoss(error)
+        noAnswer = (error as? URLError)?.code == .timedOut || (error as? APIError)?.homeDidNotAnswer == true
+        changedDuringRead = error is ResourceAdmissionError
+        status = noAnswer ? nil : (error as? APIError)?.status
         message = error.localizedDescription
     }
 }
@@ -230,10 +239,7 @@ enum TicketFilter: String, CaseIterable, Sendable { case active, backlogged, don
 extension APIClient {
     static func cacheable(_ path: String) -> Bool {
         !path.contains("/receipts") && !path.contains("/body") && !path.contains("/pages") &&
-        (path == "/api/workers" || path.hasPrefix("/api/tickets") ||
-         path.hasPrefix("/api/managers") || path.hasPrefix("/api/worker-types") ||
-         path == "/api/workers/chief-of-staff/settings" || path == "/api/chief/conversation" || path == "/api/drivers" ||
-         path.hasPrefix("/api/conversation/conversations/"))
+        path.hasPrefix("/api/conversation/conversations/")
     }
     @MainActor func cached<T: Decodable>(_ path: String, query: [URLQueryItem] = []) -> T? {
         cachedRead(path, query: query)?.value
@@ -244,9 +250,6 @@ extension APIClient {
               let row = try? LocalStore.shared.record(server: LocalStore.server(baseURL), kind: "cache", id: url.absoluteString),
               let value = try? Self.decoder().decode(T.self, from: row.payload) else { return nil }
         return (value, row.updated)
-    }
-    @MainActor func cachedTicket(_ id: String) -> TicketDetail? {
-        cached("/api/tickets", query: [.init(name: "detail", value: "full"), .init(name: "id", value: id)])
     }
 }
 

@@ -1695,6 +1695,25 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(count, 5, "One new read answers the person and the signal")
     }
 
+    /// Risk: a Review card opens as late as the slowest read of another screen.
+    func testAVersionCheckWaitsForNoReadOfAnotherScreen() async throws {
+        @MainActor final class Answer { var came = false }
+        let transport = OwnerTransport(), answer = Answer()
+        let owner = owner(transport)
+        let card = owner.handle(ResourceRegistration<String>(key: "/api/card"))
+        let other = owner.handle(ResourceRegistration<String>(key: "/api/other"))
+        card.acquire(); other.acquire()
+        await card.refresh(); await other.refresh()
+        await transport.clearReads(); await transport.holdFirst()
+        await transport.setRevision("2", keys: ["/api/other"])
+        let check = Task { await card.revalidate(); answer.came = true }
+        try await until { await answer.came }
+        try await until { await transport.readKeys == ["/api/other"] }
+        XCTAssertEqual(other.value, "1", "The other read still runs")
+        await transport.finishFirst(); await check.value
+        card.release(); other.release(); owner.stop()
+    }
+
     /// A Sidebar choice starts the page's reads before the page builds. The page's own demand,
     /// during the read or after it, takes that read instead of a second one.
     func testOpenedReadAnswersThePageThatMountsAfterTheChoice() async throws {

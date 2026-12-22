@@ -54,14 +54,14 @@ struct ReviewProposalCard: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                 } else if let failureNote {
                     Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
-                    Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
+                    Button("Try again") { Task { await load(.now) } }.panelsScaledFont(size: 13)
                 } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
                 if let error = decision.error, refusal?.shown(on: decision.ticket) == nil, decision.proposal == nil || decision.changed {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     Button(decision.changed ? "Reload proposal" : "Try again") {
-                        Task { await store.refresh(); await decision.load(item: item, api: store.client, discardDraft: decision.changed, stamp: { stamp }) }
+                        Task { await store.refresh(); await load(.now, discardDraft: decision.changed) }
                     }.disabled(decision.busy).panelsScaledFont(size: 13)
                 }
             }
@@ -81,12 +81,12 @@ struct ReviewProposalCard: View {
             let firstAppearance = !appeared; appeared = true
             if firstAppearance, decision.isReadAhead, decision.loadedStamp == stamp { return }
             guard sheet == nil, busyAction == nil, notice == nil || decision.proposal == nil else { return }
-            await load()
+            await load(firstAppearance ? .check : .now)
         }
         .onChange(of: stamp) { _, stamp in decision.accept(stamp: stamp) }
         .reload(onChangeOf: stamp) {
             guard isActive, sheet == nil, busyAction == nil, notice == nil else { return }
-            await load()
+            await load(.changed)
         }
     }
 
@@ -100,12 +100,12 @@ struct ReviewProposalCard: View {
         .disabled(!actionable || busyAction != nil)
     }
 
-    private func load() async {
-        await decision.load(item: item, api: store.client, stamp: { stamp })
+    private func load(_ reading: ReviewDecision.Reading, discardDraft: Bool = false) async {
+        await decision.load(item: item, api: store.client, resources: store.resources, reading: reading, discardDraft: discardDraft, stamp: { stamp })
     }
     private func refresh() async {
         guard notice == nil else { return }
-        await load()
+        await load(.now)
     }
 }
 
@@ -191,7 +191,7 @@ struct ReviewProposalDock: View {
     /// The home holds the new Reviewer, from this save or as a check found it. `current` is nil
     /// when the read after the save failed.
     private func reviewerSaved(_ current: TicketDetail?, ticketID: String, holder: Principal) {
-        if let current { decision.acceptScopeRead(current) }
+        decision.reviewerChanged(ticketID, current: current, resources: store.resources)
         // Moved to someone else here: the card is held so the move reads as
         // the owner's, not as a notice, and leaves once the sheet closes. The stream
         // can close the sheet first, so a save that finds it closed leaves now.

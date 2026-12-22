@@ -135,10 +135,31 @@ a light impact on proposals and selection feedback on messages and asks. Crossin
 threshold gives a light impact.
 
 The next cards are read ahead, three at a time with the shown one: a proposal with its
-worker manifest, a message with its unread run, an ask with its wording. Each read is
-also saved on the phone. Offline, a message or ask card uses that saved copy, so Mark
+workflow, a message with its unread run, an ask with its wording. Each read is
+also saved on the phone. Offline, a card uses that saved copy, so a decision, Mark
 read and an answer still save. A card this phone never read acts on the cached
-`/api/review/queue` entry instead. Each message carries its newest message sequence to the
+`/api/review/queue` entry instead. A proposal card that this phone never read waits
+for its first read.
+
+A proposal card reads the Ticket from the same shared copy as the Ticket page
+(`TicketResources.detail`). While Review is open, it holds the copies of the shown card and
+the next two. The card keeps its own Ticket after each read, so a change of the shared copy
+moves nothing under the reader. It takes the shared copy again when it opens, when its
+Ticket changes, on a pull and on a new connection. Only the field, the time and the number of
+the proposal say if the proposal changed. The card reads the Ticket directly (`GET /api/tickets`)
+in these cases, and the shared copy counts again only after a new read:
+
+- before and after a change of Reviewer
+- after the server refused a decision on the card
+- when the shared copy does not hold the proposal that the queue names.
+
+After a restart, the saved copy counts again. If the app closes before the new read, and it
+starts with no network, the card can show the Reviewer from before the change.
+
+The server checks the proposal number and the Reviewers of each decision, so an old copy
+cannot approve a changed proposal.
+
+Each message carries its newest message sequence to the
 owner (`latest_sequence`), and each ask carries its `pending_ask` while it is 4 KB or less.
 A message card then shows only its title and recap. Its Mark read reads through that newest
 message, so a later message stays unread. This is a deliberate exception to "Mark read
@@ -326,7 +347,9 @@ Simulator.
   tap saves through sequence 66 and that 67 survives the exit on the same card ID.
   The artifact cases check the last shown boundary, a boundary of zero, and a refusal.
 - `ReviewDecisionTests` covers approval with the visible proposal id, next gate and
-  holder; changed proposals; send-back guidance; a refused decision bringing back its
+  holder; changed proposals; the shared Ticket copy: a card read early and then revised, a new
+  version with the same proposal, three cards offline after a restart, a change of Reviewer,
+  and a refusal while the copy is old; the title of a deleted Ticket in chat; send-back guidance; a refused decision bringing back its
   note and attachments; voice; and deployment expiry.
 - `OutboxRecoveryTests` (in `OfflineTests.swift`) checks that a decision's
   attachments are frozen before sending, resent as the same bytes after a lost

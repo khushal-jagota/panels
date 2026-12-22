@@ -60,6 +60,8 @@ struct ReviewView: View {
             guard active, snapshotCurrent else { return }
             await readAhead()
         }
+        // The shared Tickets of these cards stay in memory and current while Review is open.
+        .resourceDemand(isActive ? session.upcoming(Self.readAhead).filter(\.isProposal).map { store.resources.handle(TicketResources.detail($0.ticketId)) } : [])
     }
 
     @ViewBuilder private func content(_ textEntry: ScreenTextEntryContext) -> some View {
@@ -209,7 +211,7 @@ struct ReviewView: View {
     /// manifest, a message with its unread run, an ask with its wording. Each read is
     /// also saved on the phone, so a card read ahead still works offline.
     private func readAhead() async {
-        let api = store.client
+        let api = store.client, resources = store.resources
         var loads: [@MainActor @Sendable () async -> Void] = []
         for item in session.upcoming(Self.readAhead) {
             switch item.reviewItemType {
@@ -225,7 +227,7 @@ struct ReviewView: View {
                 let decision = session.decisions.decision(for: item)
                 // The shown card reads itself again on each connection.
                 if decision.proposal == nil || (!decision.isReadAhead && item.id != session.shown?.id) {
-                    loads.append { await decision.load(item: item, api: api, stamp: { store.ticketStamp(item.ticketId) }) }
+                    loads.append { await decision.load(item: item, api: api, resources: resources, stamp: { store.ticketStamp(item.ticketId) }) }
                 }
             }
         }
