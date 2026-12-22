@@ -78,6 +78,20 @@ final class TextSelectionTests: XCTestCase {
         clear(note, expected: "Offline recovery proof", in: app)
         dismissKeyboard(in: app)
 
+        let setup = app.buttons["ticket-worker-setup"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 5))
+        let setupText = setup.label
+        XCTAssertTrue(setupText.hasPrefix("Claude"))
+        copy(setup, in: app, capture: "ticket-worker-setup-copy")
+        paste(into: note, expected: setupText, in: app)
+        clear(note, expected: setupText, in: app)
+        dismissKeyboard(in: app)
+        setup.tap()
+        let sheet = app.navigationBars["Worker setup"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        sheet.buttons["Cancel"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+
         // A rejected save must leave the only copy of the draft under the User's control.
         app.buttons["ticket-step-research"].tap()
         let edit = app.buttons["Edit Research"]
