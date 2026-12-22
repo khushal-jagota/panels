@@ -311,6 +311,15 @@ struct ViewCounts: Codable, Equatable, Sendable {
     let settled: Int
 }
 
+/// A Ticket that is not Done and whose Worker works now, with the card it belongs to.
+struct ViewWorkingTicket: Codable, Equatable, Sendable {
+    let id: String
+    let parentKind: String
+    let parentId: String
+    let machineId: String
+    let locale: String
+}
+
 struct ViewContinuity: Codable, Equatable, Sendable {
     let scope: String
     let schemaVersion: Int
@@ -334,6 +343,8 @@ struct ViewContent: Codable, Sendable {
     var records: [ViewRecord]
     var windows: [ViewWindow]
     var counts: ViewCounts
+    /// Present on homes that send the working-crew list; nil on older homes or saved launch copies.
+    var workingTickets: [ViewWorkingTicket]? = nil
 }
 
 /// One coherent bounded view: records, window membership and global counts.
@@ -366,6 +377,7 @@ extension ViewSnapshot {
                 attention: ViewAttention(current: nil, durable: value.attention.durable),
                 latestOwnerMessageSequence: value.latestOwnerMessageSequence))
         }
+        snapshot.content.workingTickets = nil
         return ViewSnapshot(wireVersion: wireVersion, projectionVersion: projectionVersion, viewId: viewId,
             scopeGeneration: scopeGeneration, orderingGeneration: orderingGeneration, coverage: coverage,
             contentVersion: contentVersion, mode: "saved", authority: authority, content: snapshot.content)
@@ -386,6 +398,8 @@ struct ViewPatch: Codable, Sendable {
     let evictions: [RecordKey]
     let windows: [ViewWindow]
     let counts: ViewCounts
+    /// The whole new list when it changed, or nil while unchanged or on an older home.
+    var workingTickets: [ViewWorkingTicket]? = nil
 }
 
 struct ViewCheckpoint: Codable, Sendable {

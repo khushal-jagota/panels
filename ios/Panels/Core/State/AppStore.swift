@@ -81,6 +81,10 @@ import SwiftUI
     /// time for a view restored at launch.
     private(set) var viewFreshAt: Date?
     var counts: ViewCounts?
+    /// Working Tickets from the latest live navigation view; nil on older homes or before live updates arrive.
+    private(set) var workingTickets: [ViewWorkingTicket]?
+    /// Last resolved crews per parent ID, so a card keeps its crew while a remote machine's health is pending.
+    @ObservationIgnored private var lastWorkingCrews: [String: [String]?]?
     /// Workers running now, from the navigation stream's global counts. Nil unless the stream
     /// is following changes: a count saved with the checkpoint is not shown as current.
     var runningWorkerCount: Int? { connection == "Following changes" ? counts?.runningConversations : nil }
@@ -89,6 +93,28 @@ import SwiftUI
     func executorHealth(_ machineId: String?) -> ExecutorHealth? {
         guard let machineId, joinedMachines.contains(where: { $0.machineId == machineId }) else { return nil }
         return resources.handle(ChiefResources.executorHealth(machineId)).value
+    }
+
+    /// Working Ticket IDs for The Boss (`"chief"`) or a Manager ID.
+    /// Returns nil when the home does not send the list or before live updates arrive.
+    func workingCrew(for parentId: String) -> [String]? {
+        let resolved = WorkingCrewsResolver.resolve(
+            tickets: workingTickets,
+            machineState: { [self] machineId in
+                if machinesResource.value == nil && machinesResource.failure == nil {
+                    return .pending
+                }
+                guard joinedMachines.contains(where: { $0.machineId == machineId }) else { return .away }
+                let handle = resources.handle(ChiefResources.executorHealth(machineId))
+                if let health = handle.value {
+                    return health.activityKnown ? .present : .away
+                }
+                return handle.failure == nil ? .pending : .away
+            },
+            previous: lastWorkingCrews
+        )
+        if let resolved { lastWorkingCrews = resolved }
+        return WorkingCrewsResolver.crew(for: parentId, in: resolved)
     }
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
@@ -236,7 +262,7 @@ import SwiftUI
         updateActions.reset()
         workerTypes.close()
         resources.configure(api: client)
-        managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
+        managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; workingTickets = nil; lastWorkingCrews = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
         errors = [:]
         updateScope(opening: false)
@@ -416,6 +442,7 @@ import SwiftUI
         if let settled = presentation.workspaceSettledManagers(in: snapshot) { workspaceSettled = settled }
         chiefSignal = presentation.chief?.signal.conversationSignal
         counts = snapshot.content.counts
+        workingTickets = snapshot.content.workingTickets
         let stamps = Dictionary(snapshot.content.records.compactMap { record in record.stamp.map { (record.key, $0) } }, uniquingKeysWith: { _, latest in latest })
         if stamps != recordStamps { recordStamps = stamps }
         self.presentation = presentation

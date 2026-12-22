@@ -14,7 +14,9 @@ struct SidebarView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     private var avatars: ResourceHandle<AvatarsResponse> { store.resources.handle(AvatarResources.all) }
+    @State private var crewClock = SidebarCrewClock()
     /// The card open above the bottom row, one at a time.
     @State private var drawer: SidebarDrawer?
     /// What the box holds: the open card, or the one closing, so it closes with its content.
@@ -89,7 +91,13 @@ struct SidebarView: View {
         .onChange(of: drawer == .settled, initial: true) { _, open in
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
         }
-        .onDisappear { store.setNavigationDemand("sidebar.settled", nil) }
+        .onChange(of: scenePhase == .active && !reduceMotion, initial: true) { _, active in
+            crewClock.setActive(active)
+        }
+        .onDisappear {
+            store.setNavigationDemand("sidebar.settled", nil)
+            crewClock.stop()
+        }
         .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0 }
     }
 
@@ -103,12 +111,18 @@ struct SidebarView: View {
         case .manager(let id): Principal(kind: "manager", id: id)
         }
         let busy = actions.isBusy(target.id)
+        let crewTickets = store.workingCrew(for: target.id)
         return Button { select(destination) } label: { Text(title) }
-            .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
+            .buttonStyle(SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
+                                              signal: signal, crewTickets: crewTickets, crewClock: crewClock))
             .accessibilityLabel(title)
-            .accessibilityValue(signal?.spokenState ?? "")
+            .accessibilityValue(CrewWords.cardAccessibilityValue(spokenSignal: signal?.spokenState,
+                                                                 workingCount: crewTickets?.count))
             .accessibilityIdentifier(identifier)
             .accessibilityAddTraits(selected ? .isSelected : [])
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                crewClock.setCardVisible(target.id, visible: visible)
+            }
             .pageActionMenu(PageAction.agentMenu(settled: owner == .chief ? nil : false), radius: PanelsTheme.Web.cardRadius,
                             can: { actions.can($0, target.id) }) {
                 run($0, on: target, title: title)
@@ -535,9 +549,12 @@ private struct SidebarTitleSize: PreferenceKey {
 private struct SidebarPortraitStyle: ButtonStyle {
     typealias Rail = PanelsTheme.Web.Rail
     let width: CGFloat
+    let cardId: String
     let title: String
     let look: AvatarLook?
     let signal: ConversationSignal?
+    let crewTickets: [String]?
+    let crewClock: SidebarCrewClock
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
@@ -611,6 +628,19 @@ private struct SidebarPortraitStyle: ButtonStyle {
                         speech(label).fade(day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)).opacity(visible ? 1 : 0)
                             .animation(still ? nil : PanelsTiming.state.animation, value: visible)
                             .allowsHitTesting(false)
+                    }
+                    .overlay {
+                        if crewTickets != nil {
+                            let placement = CrewPlacement(
+                                width: card.size.width,
+                                height: card.size.height,
+                                nameHeight: label?.height ?? lineHeight,
+                                stacked: stacked,
+                                narrow: narrow
+                            )
+                            ManagerCrewView(cardId: cardId, look: look, tickets: crewTickets,
+                                            placement: placement, clock: crewClock)
+                        }
                     }
             }
         }
