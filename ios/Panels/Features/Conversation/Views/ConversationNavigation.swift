@@ -537,7 +537,7 @@ private struct ConversationControls: View {
     var body: some View {
         let hasRequest = model.status?.requests.isEmpty == false && model.conversationID != nil
         VStack(spacing: hasRequest ? 8 : -8) {
-            if isPage, !model.heldPrompts.isEmpty {
+            if isPage, !model.waitingPrompts.isEmpty {
                 ConversationQueueTray(model: model, keyboardUp: keyboardUp,
                                       card: ConversationLayout.usesCard(model, speech), attachedToComposer: !hasRequest,
                                       changingID: changingQueue, change: changeQueue)
@@ -566,7 +566,7 @@ private struct ConversationControls: View {
                                      passesKeyboard: passesKeyboard)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.heldPrompts.map(\.heldPromptId))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.waitingPrompts.map(\.heldPromptId))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
     }

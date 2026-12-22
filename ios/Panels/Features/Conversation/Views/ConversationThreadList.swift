@@ -207,6 +207,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             laidOutSize = view.contentSize
             layout.settle()
             measure()
+            if !isMoving, scroll?.visibleRowIDs.isEmpty == true, view.window != nil { publishVisibleRows() }
         }
 
         /// How far the newest line was at the end of the last layout pass. A resize reads it before

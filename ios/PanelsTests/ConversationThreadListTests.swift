@@ -26,6 +26,10 @@ import XCTest
         var scale: CGFloat = 1
         /// Rows keep their area when the width changes, as wrapped text does.
         var wraps = false
+        /// Another page covers the thread.
+        var covered: [Int] = []
+        /// The rows on screen that the model was told about.
+        var reported: Set<String> = []
     }
 
     private struct Cell: View {
@@ -433,6 +437,39 @@ import XCTest
         }
     }
 
+    // Item 10. Risk: a page over the thread clears the rows on screen, and Back does not give them
+    // again. Old fix for a switch of view: c695de039.
+    func testRowsOnScreenAreKnownAgainAfterBack() async throws {
+        struct Covered: View {
+            let rows: Rows
+            let scroll: ConversationThreadScroll
+            var body: some View {
+                NavigationStack(path: Bindable(rows).covered) {
+                    Harness(rows: rows, scroll: scroll, bottomAligned: false)
+                        .onDisappear { scroll.visibleRowIDs = []; rows.reported = [] }
+                        .onChange(of: scroll.visibleRowIDs) { _, ids in rows.reported = ids }
+                        .navigationDestination(for: Int.self) { _ in Color.blue }
+                }
+            }
+        }
+        let model = Rows()
+        model.rows = rows("r", 40)
+        let scroll = ConversationThreadScroll()
+        let (_, view) = try await mount(Covered(rows: model, scroll: scroll))
+        try await settle(view)
+        let shown = scroll.visibleRowIDs
+        XCTAssertTrue(shown.contains("r39"))
+        model.covered = [1]
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(scroll.visibleRowIDs.isEmpty)
+        model.covered = []
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(scroll.visibleRowIDs, shown)
+        XCTAssertEqual(model.reported, shown, "The page hears of it too")
+    }
+
+    // MARK: The real chat
+
     private func mount(_ root: some View) async throws -> (UIWindow, UICollectionView) {
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 700)
@@ -570,6 +607,29 @@ import XCTest
         }
         XCTAssertGreaterThan(seen.count, 5)
         XCTAssertEqual(seen.min(), 1, "The bubble never fades: \(seen)")
+    }
+
+    // Item 9. Risk: the tray has a fixed height for each message, so the largest text sizes cut it.
+    func testTheTrayHoldsAWholeLineAtTheLargestTextSize() async throws {
+        let model = ConversationModel()
+        let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"a","text":"Check the pier"},{"held_prompt_id":"b","text":"Then the lamps"}]}"#
+        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
+        let tray = ConversationQueueTray(model: model, keyboardUp: false, card: false, attachedToComposer: true,
+                                         changingID: nil, change: { _, _ in })
+        func height(_ size: DynamicTypeSize, _ category: UIContentSizeCategory) -> (tray: CGFloat, line: CGFloat) {
+            let host = UIHostingController(rootView: tray.environment(\.dynamicTypeSize, size))
+            let line = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: .init(preferredContentSizeCategory: category)).lineHeight
+            return (host.sizeThatFits(in: CGSize(width: 393, height: 700)).height, line)
+        }
+        XCTAssertEqual(height(.large, .large).tray, 96, "Two rows of 44 points at the usual size")
+        let largest = height(.accessibility5, .accessibilityExtraExtraExtraLarge)
+        XCTAssertGreaterThanOrEqual(largest.tray, 2 * largest.line + 8)
+        // Item 8. Risk: the row of a delivered message arrives before the next read of the queue,
+        // and the message shows in the tray and in the thread.
+        model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(
+            #"{"kind":"row","key":"row-1","sender_message_id":"a","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Check the pier"}]}}}"#.utf8))]
+        XCTAssertEqual(model.rows.count, 1)
+        XCTAssertEqual(height(.large, .large).tray, 52, "Only the message that still waits")
     }
 }
 #endif
