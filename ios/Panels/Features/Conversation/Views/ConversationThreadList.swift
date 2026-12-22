@@ -7,6 +7,8 @@ import UIKit
     @ObservationIgnored private(set) var policy = ConversationScrollPolicy()
     private(set) var showLatest = false
     private(set) var hasNewOutput = false
+    /// The thread stands where a field inside it needs it. Latest would lie over the buttons of its card.
+    fileprivate(set) var editsField = false
     /// Rows at least partly on screen, published when the set changes.
     var visibleRowIDs: Set<String> = []
     /// A finger, a glide or a return to Latest is moving the thread.
@@ -336,7 +338,12 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         }
 
         /// The place to go back to when the keyboard of a field inside the thread closes.
-        private var placeBeforeField: ConversationThreadListLayout.Anchor?
+        private var placeBeforeField: ConversationThreadListLayout.Anchor? {
+            didSet {
+                let edits = placeBeforeField != nil
+                if let scroll, scroll.editsField != edits { scroll.editsField = edits }
+            }
+        }
 
         /// A field inside the thread, such as a key card's, has the keyboard: the thread moves only as
         /// far as the field and the end of its row, where the card's buttons are, need to stand above it.
