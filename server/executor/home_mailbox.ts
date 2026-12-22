@@ -11,8 +11,6 @@ import type {
   MailboxRow,
   MailboxSettlements,
   MailboxSettledListener,
-  PromptWrittenAgain,
-  LateSteerAfterRestart,
   WireValue,
 } from './contracts.ts';
 import { now_ms } from './clock.ts';
@@ -613,18 +611,6 @@ export class SqliteCommandMailbox {
   }
   open_command_ids_of(child: WireValue<'ChildReference'>): readonly string[] {
     return this.read((sql) => data.open_command_ids_of(sql, child));
-  }
-  prompt_withdrawn_at_replacement(
-    child: WireValue<'ChildReference'>,
-    turn: MailboxCounter,
-  ): WireValue<'WritePrompt'> | null {
-    return this.read((sql) => data.prompt_withdrawn_at_replacement(sql, child, turn));
-  }
-  prompts_written_again(): readonly PromptWrittenAgain[] {
-    return this.read((sql) => data.prompts_written_again(sql, this.machine_id));
-  }
-  late_steers_left_by_a_restart(): readonly LateSteerAfterRestart[] {
-    return this.read((sql) => data.late_steers_left_by_a_restart(sql, this.machine_id));
   }
   start_of(child: WireValue<'ChildReference'>): WireValue<'ResolvedConversationStart'> | null {
     const command = this.start_command(child);

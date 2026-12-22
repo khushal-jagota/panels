@@ -103,6 +103,13 @@
   // A cover that the page starts with is already on screen: its frame does not fade in again.
   let coverBoot = $state(startedCovered);
   const pausedForPolling = $derived($updatePause.blocked || !!updateSession.progress);
+  const homeSetup = createQuery(() => queries.homeSetup());
+  const setupOpen = $derived(!!homeSetup.data?.unfinished_step);
+  let HomeSetup = $state.raw<typeof import("./components/homeSetup/HomeSetup.svelte").default>();
+  $effect(() => {
+    if (setupOpen) void import("./components/homeSetup/HomeSetup.svelte").then(module => { HomeSetup = module.default; });
+    else if (!homeSetup.isPending) document.documentElement.removeAttribute("data-office-opens");
+  });
   const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
     // attempt that another client started. While an update runs, or the page is paused, the
@@ -345,6 +352,7 @@
 
   // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
   function toggleOverlay(name: "commands" | "sheet"): void {
+    if (setupOpen) return;
     keyboardOverlay.open = keyboardOverlay.open === name ? null : name;
   }
   onMount(() => {
@@ -421,7 +429,7 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
-<div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
+<div class="shell" inert={shellBlocked || setupOpen} aria-busy={shellBlocked}>
   <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
@@ -449,6 +457,7 @@
   </nav>
 </div>
 
+{#if setupOpen && HomeSetup}<HomeSetup />{/if}
 <UpdatePause covered={!!cover || coverOnScreen} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}

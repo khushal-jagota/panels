@@ -24,6 +24,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Historical attention](attention.md): where the owner was involved between two dates.
 - [Projects](projects.md): the catalog that classifies work.
 - [The setup office](setup-office.md): the picture and the frame of every setup step.
+- [The setup of a new home](home-setup.md): how a home knows that it is new, and the step "Choose your agents".
 - [Design](design.md): visual principles and the shared page kit.
 - [Live screens](live-updates.md): why an open screen moves after a write.
 - [Usage](usage.md): allowance, spend and backend setup.

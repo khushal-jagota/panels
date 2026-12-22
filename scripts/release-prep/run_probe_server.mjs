@@ -7,6 +7,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writ
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { finish_home_setup } from '../../server/environments/release/testing/finish_home_setup.ts';
 
 const [checkout, probe, out, seed] = process.argv.slice(2).map((p) => resolve(p));
 const root = mkdtempSync(join(tmpdir(), 'panels-ios-probe-'));
@@ -82,6 +83,7 @@ try {
   const meta = await fetch(`${base}/api/meta`, { signal: AbortSignal.timeout(15000) });
   const body = await meta.json();
   if (meta.status !== 200 || body.test_mode !== true) throw new Error('The server is not in test mode');
+  await finish_home_setup(base);
   const run = spawnSync(process.execPath, [probe, base, out], { encoding: 'utf8' });
   process.stdout.write(run.stdout);
   process.stderr.write(run.stderr);

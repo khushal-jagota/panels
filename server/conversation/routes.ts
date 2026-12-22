@@ -4,7 +4,7 @@ import { read_question, shown_of_each_kind } from './publication/questions.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
-import { accepted_unplaced_messages } from '../message_delivery/data/recipient_deliveries.ts';
+import { accepted_unplaced_messages } from '../message_delivery/data/messages.ts';
 /** Product conversation HTTP surface, sharing the record and process runtime. */
 import { read_machine } from '../machines/data.ts';
 import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
@@ -213,11 +213,7 @@ async function state_json(
       conversation_machine_waiting_reason(sql, conversation_id, Date.now()),
     ),
     pending_messages: runtime.record.database.read((sql) =>
-      accepted_unplaced_messages(
-        sql,
-        conversation_id,
-        new Set(held_prompts.flatMap((held) => held.sender_message_id ?? [])),
-      ),
+      accepted_unplaced_messages(sql, conversation_id),
     ),
     held_prompts: held_prompts.map((held) => ({
       held_prompt_id: held.held_prompt_id,
@@ -229,7 +225,6 @@ async function state_json(
       sender: held.sender,
       recipient: held.recipient,
       queue_reason: held.queue_reason,
-      delivery_uncertain: held.delivery_uncertain,
     })),
     pending_permission_ask:
       permission?.kind === 'permission'
