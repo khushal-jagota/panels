@@ -439,6 +439,8 @@ opening a page. The Updates row opens the software update page. Its detail names
 an offer or a failure. An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
 Machine failures have one retry action that uses each machine’s own target.
+Archived lists the archived Managers, the last archived first. A name opens the page to read. Each
+row has Restore, and its menu has Delete.
 Update actions run once and never enter the message outbox.
 VPS has its own navigation row.
 
@@ -1106,6 +1108,15 @@ Back returns to the source, and the viewer retains
 the source conversation or Review controls. Global Settings uses the Chief conversation.
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
+
+An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
+composer. A message that waited offline is refused, and its words stay in the composer for a new Send after Restore.
+
+`ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
+(`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the
+Tickets changed, the sheet shows the server's reason and the new numbers. After an answer that did not arrive,
+the app only reads the Manager. If it is still there, the sheet shows “Deletion status unknown” with Check again,
+and never that the delete failed. Only a new press sends a second delete.
 
 Ordinary Ticket and Manager files still use the native reader.
 Checklist item deadlines can be edited in place. Markdown keeps its links.
