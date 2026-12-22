@@ -490,6 +490,13 @@ const OFFERABLE =
   ')) ' +
   `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))`;
 
+/** A Manager that is archived or deleted no longer hears of waiting events. */
+export function drop_notices_to_manager(tx: TransactionSql, manager_id: string): void {
+  tx.run("DELETE FROM needs WHERE recipient_kind='manager' AND recipient_id=? AND state='open'", [
+    manager_id,
+  ]);
+}
+
 /** A Done Ticket's Worker no longer hears of its undelivered messages. */
 function drop_notices_to_done_tickets(tx: TransactionSql): void {
   tx.run(

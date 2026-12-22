@@ -35,6 +35,9 @@ export type ListPageFacts = {
 
 export type ManagerSummary = WorkAttention & {
   settled?: boolean;
+  /** Unix seconds, while the Manager is archived. */
+  archived_at?: number | null;
+  ticket_needs?: Record<string, number>;
   id: string;
   title: string;
   project_id: string;
@@ -311,6 +314,8 @@ export type BoardManager = {
   updated_at: number;
   conversation_signal?: ConversationSignal;
   settled?: boolean;
+  /** Unix seconds, while the Manager is archived. */
+  archived_at?: number | null;
   project_id?: string;
   project?: string;
   id: string;
