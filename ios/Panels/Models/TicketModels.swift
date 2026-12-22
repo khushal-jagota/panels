@@ -4,6 +4,8 @@ import Observation
 struct TicketDetail: Codable, Identifiable, Sendable {
     var locale: String? = nil
     var machineId: String? = nil
+    /// Nil means the Project default.
+    var startingBranch: String? = nil
     let id: String
     let title: String
     let workerType: String?
@@ -192,19 +194,26 @@ struct ModelChoice: Equatable, Sendable {
     var model = ""
     var effort = ""
     private var filled = false
+    /// What the sheet started from: a list decides only what else the picker shows.
+    private var savedBackend = "", savedModel = "", savedEffort = ""
+    /// The row that stands for the saved model. Lists can name one model by different IDs.
+    private var savedRow = ""
 
     init(backend: String = "", model: String = "", effort: String = "") {
         self.backend = backend; self.model = model; self.effort = effort
     }
 
     /// Fills in the setup that the sheet starts from, as soon as the list has its card. Later
-    /// lists leave the picks alone, but fill in a model that no earlier list had.
+    /// lists leave the picks alone, but fill in a default model that no earlier list had.
     mutating func fill(from start: ModelChoice, in cards: [TicketBackend]) {
+        savedBackend = start.backend; savedModel = start.model; savedEffort = start.effort
         guard let card = cards.first(where: { $0.id == start.backend }) else {
-            if backend.isEmpty { self = start }
+            if backend.isEmpty { backend = start.backend; model = start.model; effort = start.effort }
             return
         }
-        let offered = card.choice(start.model.isEmpty ? card.defaultModelId : start.model)?.id ?? ""
+        let offered = card.choice(start.model.isEmpty ? card.defaultModelId : start.model)?.id ?? start.model
+        if backend == start.backend, !start.model.isEmpty, !savedRow.isEmpty, model == savedRow { model = offered }
+        savedRow = offered
         let first = !filled && (backend.isEmpty || backend == start.backend)
         guard first || (filled && model.isEmpty && backend == start.backend && !offered.isEmpty) else { return }
         backend = start.backend
@@ -214,9 +223,27 @@ struct ModelChoice: Equatable, Sendable {
         dropMissingEffort(in: cards)
     }
 
-    /// A level that the list does not offer is not sent. Without a card, nothing is known.
+    /// The list's models, and the saved model as one more row if the list does not offer it.
+    func rows(in card: TicketBackend?) -> [TicketBackend.Model] {
+        guard let card else { return [] }
+        guard card.id == savedBackend, !savedModel.isEmpty, card.choice(savedModel) == nil else { return card.choices }
+        return card.choices + [.init(modelId: savedModel, displayName: ModelName.display(savedModel, in: card),
+                                     enabled: true, reasoningEffortOptions: nil)]
+    }
+    /// The picked row. Nil keeps the sheet's button off.
+    func picked(in card: TicketBackend?) -> TicketBackend.Model? { rows(in: card).first { $0.id == model } ?? card?.choice(model) }
+
+    /// The levels to pick from. The list knows no levels of an unlisted model, so its saved level stays.
+    func efforts(in card: TicketBackend?) -> [String] {
+        guard let card else { return [] }
+        let offered = card.efforts(for: model)
+        let unlisted = card.id == savedBackend && model == savedModel && card.choice(model) == nil
+        return unlisted && !savedEffort.isEmpty && !offered.contains(savedEffort) ? offered + [savedEffort] : offered
+    }
+
+    /// A level that the sheet does not offer is not sent. Without a card, nothing is known.
     mutating func dropMissingEffort(in cards: [TicketBackend]) {
-        guard let card = cards.first(where: { $0.id == backend }), !card.efforts(for: model).contains(effort) else { return }
+        guard let card = cards.first(where: { $0.id == backend }), !efforts(in: card).contains(effort) else { return }
         effort = ""
     }
 

@@ -52,6 +52,7 @@ struct ManagerDocumentContent: Decodable, Sendable {
     let goal: String
     let recap: String
     var recapRequestedAt: Double? = nil
+    var machineId: String? = nil
 }
 extension ManagerResources {
     static func content(_ id: String) -> ResourceRegistration<ManagerDocumentContent> {
