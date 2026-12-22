@@ -785,39 +785,45 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
       b.database.read((sql) => sql.all("SELECT 1 FROM messages WHERE message_id='two'")),
     ).toHaveLength(1);
   },
-  async 'a start that is taken back keeps the messages with the link'(b) {
+  async 'a message whose start is refused leaves the moved ones in sight'(b) {
     await wait_in_order(b);
     const { core } = b.home;
     vi.spyOn(core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
     await start_move(b).run();
-    const rows = () =>
-      b.database.read((sql) =>
-        sql.all<{ conversation_id: string | null }>(
-          "SELECT DISTINCT conversation_id FROM messages WHERE message_id IN ('two','three')",
-        ),
-      );
-    expect(rows()).toEqual([{ conversation_id: null }]);
-    const refuse = () =>
-      vi
-        .spyOn(core, 'send')
-        .mockResolvedValueOnce(
-          new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
-        );
-    // The stop of the refused conversation fails, so its link and its messages stay.
-    refuse();
-    const kill = core.kill.bind(core);
-    vi.spyOn(core, 'kill').mockImplementationOnce(async (...stop) => {
-      await kill(...stop);
-      throw new Error('No proof.');
-    });
-    await b.home.send('lost').catch(() => {});
-    const linked = b.home.here();
-    expect(linked).not.toBe('core');
-    expect(rows()).toEqual([{ conversation_id: linked }]);
+    vi.spyOn(core, 'send').mockResolvedValueOnce(
+      new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
+    );
+    await b.home.send('refused');
+    expect(b.home.here()).not.toBe('core');
+    expect(await b.home.waiting()).toEqual(['two', 'three']);
     await start_move(b).resume();
     await start_move(b).resume();
     await b.settle();
     expect(b.machine.received).toEqual(['hello', OPENER, TWO_THREE]);
+  },
+  async 'a Steer that the old agent did not read goes along, and what it worked on is quoted'(b) {
+    for (const id of ['unread', 'read']) {
+      await b.home.send(id, 'steer');
+      const steer = await b.home.take('steer');
+      await b.home.answer(steer, STEER_ACCEPTED);
+      await until(() => expect(b.home.status(id)).toBe('delivered'));
+      if (id === 'unread') b.machine.unread_steers = [steer.command_id];
+    }
+    await b.home.send('two');
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    b.machine.unread_steers = [];
+    await b.settle();
+    const [, , , opener, rest] = b.machine.received;
+    expect(opener).toMatch(
+      /worked on this when the move stopped it[^]*hello[^]*read[^]*End of the messages/,
+    );
+    expect(opener).not.toContain('unread');
+    expect(rest).toMatch(/^unread[^]*two$/);
+    expect(b.machine.received).toHaveLength(5);
+    // The next move cuts nothing, so its first message quotes nothing.
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    await b.settle();
+    expect(b.machine.received.at(-1)).not.toContain('when the move stopped it');
   },
   async 'a reset drops them as it drops a queue'(b) {
     await wait_in_order(b);

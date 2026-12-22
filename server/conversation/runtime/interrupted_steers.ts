@@ -28,8 +28,10 @@ export function await_unread_steers(
 ): void {
   if (!turn_has_steers(host.options.store.start_admission_database, turn)) return;
   const answered = new Deferred<void>();
-  state.cancelled_steers.set(command_id, { answered, discard: state.being_killed });
-  if (state.being_killed) return;
+  // A move waits for this answer and takes the steer along.
+  const discard = state.being_killed && !state.moving;
+  state.cancelled_steers.set(command_id, { answered, discard });
+  if (discard) return;
   const task = observe_promise(answered.promise, CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000).then(
     () => {
       if (!state.unread_answers.delete(task) || host.shutting_down) return;
@@ -96,7 +98,8 @@ async function return_steer(
   // A steer that already went back has a new attempt, so a repeated answer finds nothing.
   const message = delivered_steer(database, turn, steer_id);
   if (message === null) return;
-  if (!discard)
+  // A move closed its agent, and this conversation keeps the steer until the move takes it.
+  if (!discard && !state.moving)
     try {
       database.read((sql) =>
         require_message_target_of(sql, state.record.conversation_id, message.sender_message_id),

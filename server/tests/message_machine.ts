@@ -63,6 +63,8 @@ export class HandMachine {
   loads_sessions = false;
   /** After a Stop, the queue waits for the word of the agent. */
   confirms_stops = false;
+  /** The steers that the agent names as unread when a Stop comes. */
+  unread_steers: string[] = [];
   taken_through = 0;
   /** Every message that reached the agent, in order, as the agent reads it. */
   readonly received: string[] = [];
@@ -197,7 +199,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
         agent_acceptance_proven: true,
       },
       steer: { kind: 'steer_accepted', composed_content_delivered: true },
-      cancel_running_turn: { cancellation: 'published', unread_steers: [] },
+      cancel_running_turn: { cancellation: 'published', unread_steers: machine.unread_steers },
     })[command.operation as string] ?? {};
   const item = (
     kind: 'backend_event' | 'child_stopped',

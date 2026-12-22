@@ -589,7 +589,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   end_move(conversation_id: string, { moved }: { moved: boolean }): void {
     const state = this.conversation_state(conversation_id);
-    if (state === null || !state.moving) return;
+    if (state === null) return;
     if (moved) state.restart_retired = true;
     state.moving = false;
     this.schedule_drain(state);
