@@ -467,7 +467,7 @@ private struct ConversationSurface: View {
             TimelineView(.periodic(from: .now, by: working ? 1 : 3600)) { context in
                 let words = dockStatusWords(now: context.date)
                 let latest = model.latestMessage
-                let notDelivered = latest?.own == true && latest?.note != nil && latest?.note != ConversationItemPresentation.discardedNote
+                let notDelivered = latest?.own == true && latest?.drawnNote != nil && latest?.note != ConversationItemPresentation.discardedNote
                 Button(action: open) {
                     HStack(spacing: 8) {
                         if dockActivity == .known && model.status?.activity?.holdsWork == true { RingSpinner(size: .compact) }

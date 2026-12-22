@@ -349,7 +349,7 @@ struct ConversationTranscriptRow: View {
     /// A Worker step opener: each decision as its own line with its note under it, then the
     /// Worker brief folded behind one line. A failed step keeps all decisions in Focus.
     @ViewBuilder private func workerStep(_ opener: ConversationBody.WorkerStep) -> some View {
-        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens, failed: row.note != nil)
+        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens, failed: row.drawnNote != nil)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.decisions.enumerated()), id: \.offset) { _, decision in
                 ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision))

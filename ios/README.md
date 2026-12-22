@@ -673,7 +673,9 @@ the queue tray above the composer. It shows three lines, or two with the keyboar
 Scroll for older messages, tap a line to read it, or use its X to remove it.
 An open line and its context menu offer Steer on supported backends during a turn.
 Receipts settle delivery even when
-the corresponding row falls outside the loaded window.
+the corresponding row falls outside the loaded window. An uncertain receipt
+adds no caption to a message or Worker step and leaves Focus and Latest alone.
+Staff messages keep their sender without a claim that the message arrived.
 System and other-agent prompts retain their sender labels in the thread and latest
 line; only owner prompts are attributed to You. Conversation pages share one refresh
 error inside the composer; a read that cannot reach the server shows none. Speech errors, attachments and retry controls also stay

@@ -104,11 +104,10 @@ enum ConversationItemPresentation {
     static func messageReceived(_ body: ConversationBody, name: String) -> ConversationItemLine {
         let outcome: String? = switch body.kind {
         case "prompt_refused": "Not delivered"
-        case "prompt_uncertain": "Not confirmed"
         case "prompt_discarded": "Discarded"
         default: nil
         }
-        return ConversationItemLine(mark: .icon(.message), label: outcome == nil ? "Message received" : "Message",
+        return ConversationItemLine(mark: .icon(.message), label: "Message",
             preview: "from \(name)", ended: outcome)
     }
 
@@ -130,7 +129,6 @@ enum ConversationItemPresentation {
 
     /// The technical detail remains available through Copy error.
     static func stepFailure(_ body: ConversationBody) -> String {
-        if body.kind == "prompt_uncertain" { return "Not confirmed · The connection dropped while it was sent" }
         let reason = switch body.reason {
         case "backend_did_not_start": "The Worker did not start"
         case "model_resolution_failed": "The Worker's model is unavailable"
