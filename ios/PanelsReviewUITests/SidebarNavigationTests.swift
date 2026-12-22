@@ -81,7 +81,7 @@ final class SidebarNavigationTests: XCTestCase {
             h.write(Data(String(format: "%.3f TEST %@\n", Date().timeIntervalSince1970, line).utf8)); try? h.close()
         }
         var passed = false
-        for v in (environment["KEYBOARD_TRIALS"] ?? "v0,x1,x2").split(separator: ",").map(String.init) {
+        for v in (environment["KEYBOARD_TRIALS"] ?? "v0,x1").split(separator: ",").map(String.init) {
             var good = true
             let app = XCUIApplication()
             app.launchArguments = ["--conversation-stub", base]
@@ -98,13 +98,19 @@ final class SidebarNavigationTests: XCTestCase {
                 note("\(v) \(name): keyboard=\(keyboard.exists) page=\(actions.exists) boxBottom=\(Int(input.frame.maxY)) text=\(input.value as? String ?? "")")
             }
             func hold() { if !keyboard.exists { input.tap(); _ = keyboard.waitForExistence(timeout: 5) } }
-            hold(); input.typeText("Kept")
+            // Typed text of XCTest hides the keyboard on the screen, so this taps the keys as a person does.
+            func type(_ text: String) {
+                for letter in text { keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", String(letter))).firstMatch.tap() }
+            }
+            hold(); type("kept"); state("typed on the page", true)
             note("\(v) > open"); line.tap(); _ = actions.waitForExistence(timeout: 8); state("open", true)
+            hold(); type("in"); state("typed in the chat", true)
             note("\(v) > cancel"); edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.45)), withVelocity: .slow, thenHoldForDuration: 0.5); state("canceled swipe", true)
+            hold(); type("more"); state("typed after the canceled swipe", true)
             hold()
             note("\(v) > back"); app.backButton.tap(); _ = line.waitForExistence(timeout: 5); state("back button", true)
-            hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); state("second open", true); hold()
-            note("\(v) > swipe"); edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45))); _ = line.waitForExistence(timeout: 5); state("full swipe", true)
+            hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); state("second open", true); hold(); type("again"); state("typed before the swipe", true)
+            note("\(v) > swipe"); edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45))); _ = line.waitForExistence(timeout: 5); state("full swipe", true); type("back"); state("typed on the page after the swipe", true)
             hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); sleep(1)
             app.collectionViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap(); _ = keyboard.waitForNonExistence(timeout: 5); state("closed on page", false)
             note("\(v) > back closed"); app.backButton.tap(); _ = line.waitForExistence(timeout: 5); state("back after close", false)
