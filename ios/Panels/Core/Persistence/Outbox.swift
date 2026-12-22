@@ -323,12 +323,19 @@ import os
     /// A task owns one lane until its request settles. Other lanes can use the second slot.
     func drain(api: APIClient, wakeForeground: Bool = true) async {
         let server = LocalStore.server(api.baseURL)
+        guard SettingsServerAddress.latest(api.baseURL) == api.baseURL else { return }
         if wakeForeground { foregroundWakes[server]?.continuation.yield(()) }
         guard !draining.contains(server) else { drainWakes[server]?.yield(.changed); return }
         draining.insert(server)
         let (wakes, continuation) = AsyncStream<DrainWake>.makeStream()
         drainWakes[server] = continuation
-        defer { continuation.finish(); drainWakes[server] = nil; draining.remove(server) }
+        defer {
+            continuation.finish(); drainWakes[server] = nil; draining.remove(server)
+            // The new foreground task can start while the old request still owns this lane.
+            if SettingsServerAddress.latest(api.baseURL) != api.baseURL {
+                foregroundWakes[server]?.continuation.yield(())
+            }
+        }
         do {
             let files = try await store.writeOutgoing(server: server) { try $0.expire(server: server) }
             try removeExpiredAudio(files)
@@ -340,6 +347,10 @@ import os
         await withTaskGroup(of: Void.self) { group in
             var wake = wakes.makeAsyncIterator()
             while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate {
+                if SettingsServerAddress.latest(api.baseURL) != api.baseURL {
+                    await group.waitForAll()
+                    break
+                }
                 let rows = (try? store.outgoing.runnable(server: server)) ?? []
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }

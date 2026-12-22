@@ -10,7 +10,7 @@ struct APIError: LocalizedError, Sendable {
     /// The proxy answered in place of the home, or the home said that it stops or starts. It is
     /// a lost connection.
     var homeDidNotAnswer = false
-    /// An identity lookup failed before the request carrying work could start.
+    /// The check failed before sending, or the home explicitly declined to admit the write.
     var beforeSend = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
@@ -134,7 +134,12 @@ extension MessageTransport {
         // The transport that sent the request has already told the app; see APIClient.data(for:).
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
-            let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
+            let detail = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error
+            let message = detail?.message
+            if http.statusCode == 503, detail?.code == "update_in_progress",
+               http.value(forHTTPHeaderField: "X-Panels-Write-Admitted") == "false" {
+                throw APIError(status: 503, message: message ?? "Server returned HTTP 503.", beforeSend: true)
+            }
             if message == nil, http.statusCode == 503, let detail = (try? JSONDecoder().decode(PlainDetail.self, from: data))?.detail {
                 throw APIError.unavailable(detail)
             }

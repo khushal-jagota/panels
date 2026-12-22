@@ -193,7 +193,12 @@ struct APIClient: MessageTransport {
         do {
             try await admit(request)
             let saved = SettingsServerAddress.selection()
-            let result = try await session.data(for: request, delegate: DirectRequest.shared)
+            let result: (Data, URLResponse)
+            do { result = try await session.data(for: request, delegate: DirectRequest.shared) }
+            catch {
+                if request.httpBody != nil { try await checkInterruptedWrite(error, saved: saved) }
+                throw error
+            }
             try await checkResponse(result.1, saved: saved)
             await serverConnection?.answered(attempt, response: result.1)
             if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
@@ -220,11 +225,27 @@ struct APIClient: MessageTransport {
         return result
     }
 
+    // A move can interrupt the request body before the old server returns its 503.
+    private func checkInterruptedWrite(_ error: Error, saved: SavedHome?) async throws {
+        guard let code = (error as? URLError)?.code, [.networkConnectionLost, .timedOut].contains(code),
+              let saved, saved.address == baseURL, baseURL.scheme == "https" else { return }
+        guard SettingsServerAddress.selection() == saved else { throw CancellationError() }
+        guard let reply = try? await HomeLocation.ask(baseURL, session: HomeLocation.probeSession(session)),
+              case .moved = reply else { return }
+        await serverConnection?.moved(from: saved, reply: reply)
+        throw URLError(.cannotConnectToHost)
+    }
+
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
         let saved = SettingsServerAddress.selection()
-        let result = try await session.upload(for: request, fromFile: file, delegate: DirectRequest.shared)
+        let result: (Data, URLResponse)
+        do { result = try await session.upload(for: request, fromFile: file, delegate: DirectRequest.shared) }
+        catch {
+            try await checkInterruptedWrite(error, saved: saved)
+            throw error
+        }
         try await checkResponse(result.1, saved: saved)
         await serverConnection?.answered(attempt, response: result.1)
         if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
