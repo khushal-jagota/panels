@@ -129,7 +129,7 @@
     }
     clearProblem();
     try { thisMac = await desktopBridge().setUpThisMac!(); }
-    catch (error) { thisMac = { downloaded: 0, size: null, detail: null, address: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
+    catch (error) { thisMac = { downloaded: 0, size: null, detail: null, address: null, kept_command_note: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
   }
   function back(): void {
     if (busy || settingUp || findAction?.busy) return;
@@ -283,6 +283,7 @@
                     </li>
                   {/each}
                 </ol>
+                {#if thisMac.kept_command_note}<p class="hint">{thisMac.kept_command_note}</p>{/if}
               {/if}
               {#if thisMac?.phase === "failed"}<p class="problem" role="alert"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.25" /><path d="M8 4.75v3.75M8 11h.01" /></svg><span>{thisMac.problem}</span></p>{/if}
             {/if}

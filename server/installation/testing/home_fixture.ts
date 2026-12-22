@@ -44,7 +44,6 @@ export async function home_install_fixture() {
     archive: join(base, 'archive'),
     archive_sha256: 'a'.repeat(64),
     revision: 'b'.repeat(40),
-    update_token: 'gho_fixtureUpdateToken0123456789',
   } satisfies HomeInstallSubmission;
   const unit = join(account, '.config/systemd/user/com.panels.test.service');
   const events: string[] = [];

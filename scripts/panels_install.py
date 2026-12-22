@@ -90,10 +90,13 @@ def preflight(args: argparse.Namespace, target: str) -> None:
             raise ValueError(
                 "The executor socket path exceeds 103 UTF-8 bytes. Choose a shorter --root."
             )
-        command_link = Path.home() / ".local/bin/panels"
-        if not getattr(args, "skip_command_link", False) and (command_link.exists() or command_link.is_symlink()):
+        # Two machine codes in one account would both claim the agents' account skill links. A test
+        # home has its own agent folders.
+        joined = Path.home() / "Library/Application Support/Panels/executor-typescript"
+        if target == "darwin" and not args.isolated_providers and os.path.lexists(joined):
             raise ValueError(
-                f"The panels command already exists: {command_link}. It will not be replaced."
+                "This Mac already does work for another Regular Staff home. One macOS account "
+                "can serve one home. Use another macOS account for this one."
             )
         with socket.socket() as listener:
             try:
@@ -673,6 +676,14 @@ def main() -> None:
                 args.service = "panels-executor-typescript.service"
         args.root = (args.root or default_root).expanduser().absolute()
         preflight(args, target)
+        command_link = Path.home() / ".local/bin/panels"
+        if args.command == "home" and not args.skip_command_link and os.path.lexists(command_link):
+            args.skip_command_link = True
+            print(
+                f"There is already a panels command, and it stays: {command_link}. "
+                f"This home's own command is {args.root / 'app/bin/panels'}.",
+                flush=True,
+            )
         print("Host prerequisites passed. Select and check the release.", flush=True)
         with tempfile.TemporaryDirectory(prefix="panels-install-") as temporary:
             # Node resolves the entry module. Keep argv on that same path even
@@ -693,7 +704,10 @@ def main() -> None:
                     linux_node = linux_executor_node(payload, receipt["revision"])
                 check_linux_contract(payload)
             environment = {
-                key: value for key, value in os.environ.items() if not key.startswith("PLAN_")
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith(("PLAN_", "LD_", "DYLD_"))
+                and key not in ("NODE_OPTIONS", "NODE_PATH")
             }
             if args.command == "home":
                 node = payload / "node/bin/node"
@@ -726,9 +740,6 @@ def main() -> None:
                     "credential": getpass.getpass("Private machine credential: "),
                     "home": str(Path.home()),
                 }
-                for variable in list(environment):
-                    if variable in ("NODE_OPTIONS", "NODE_PATH") or variable.startswith("DYLD_"):
-                        environment.pop(variable)
             else:
                 assert linux_node is not None
                 command = [
@@ -748,8 +759,6 @@ def main() -> None:
                     "home": str(Path.home()),
                     "node_executable": str(linux_node),
                 }
-                for variable in ("NODE_OPTIONS", "NODE_PATH", "LD_PRELOAD", "LD_LIBRARY_PATH"):
-                    environment.pop(variable, None)
             print(
                 "Release checksum passed. Install the server and machine code."
                 if args.command == "home"

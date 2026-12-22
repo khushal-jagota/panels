@@ -651,7 +651,6 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     );
     const token_file = join(root, 'data/secrets/update-token');
     for (const [name, content] of Object.entries(units)) {
-      assert(!content.includes(f.request.update_token), name);
       if (name === 'com.panels.test.machine.service') {
         assert(!content.includes('PLAN_UPDATE_TOKEN_FILE'));
         assert(content.includes(`PLAN_EXECUTOR_ROOT=${join(root, 'machine/data')}`));
@@ -664,8 +663,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
         assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }
-    assert.equal(readFileSync(token_file, 'utf8'), f.request.update_token + '\n');
-    assert.equal(statSync(token_file).mode & 0o777, 0o600);
+    assert(!existsSync(token_file));
     assert.equal(statSync(dirname(token_file)).mode & 0o777, 0o700);
     const wrapper = `#!/bin/sh\nexec ${shell_quote(join(root, 'app/bin/panels'))} "$@"\n`;
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
