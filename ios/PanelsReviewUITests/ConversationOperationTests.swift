@@ -287,7 +287,8 @@ final class ConversationOperationTests: XCTestCase {
         XCTAssertTrue(secret.waitForExistence(timeout: 5))
         let save = app.buttons["credential-save"].firstMatch
         XCTAssertFalse(save.isEnabled, "Save goes before a key is entered")
-        secret.tap(); secret.typeText("  ghp_exampleExampleExample1234  ")
+        checkCard(app, field: secret, name: "key")
+        secret.typeText("  ghp_exampleExampleExample1234  ")
         XCTAssertTrue(app.readableText("29 characters · Removes spaces at the ends").waitForExistence(timeout: 5))
         capture(app, "credential-key-entered")
         XCTAssertTrue(save.isEnabled)
@@ -297,7 +298,8 @@ final class ConversationOperationTests: XCTestCase {
         // The fields request asks for each named value and a file for the private key.
         let keyID = app.secureTextFields["credential-field-key_id"]
         XCTAssertTrue(keyID.waitForExistence(timeout: 5))
-        keyID.tap(); keyID.typeText("ABC123")
+        checkCard(app, field: keyID, name: "fields")
+        keyID.typeText("ABC123")
         let issuer = app.secureTextFields["credential-field-issuer_id"]
         issuer.tap(); issuer.typeText("issuer-1")
         let choose = app.buttons["credential-file-private_key"]
@@ -335,6 +337,27 @@ final class ConversationOperationTests: XCTestCase {
         XCTAssertEqual(writes.first?["value"] as? Int, 33, "The phone sends the key as typed; the server trims it")
         XCTAssertEqual(writes[1]["value"] as? [String], ["issuer_id", "key_id", "private_key"])
         XCTAssertEqual(writes.last?["rejected"] as? Bool, true)
+    }
+
+    /// Trial only: with the keyboard open in a card's field, the field and the card's buttons stand above it.
+    /// A tapped key keeps the keyboard on the screen, which `typeText` can hide.
+    @MainActor private func checkCard(_ app: XCUIApplication, field: XCUIElement, name: String) {
+        let keyboard = app.keyboards.firstMatch
+        let before = Int(field.frame.minY)
+        field.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "No keyboard for \(name)")
+        sleep(1)
+        capture(app, "card-keyboard-\(name)")
+        let top = keyboard.frame.minY
+        func next(_ id: String) -> XCUIElement? {
+            app.buttons.matching(identifier: id).allElementsBoundByIndex.filter { $0.frame.minY > field.frame.minY }.min { $0.frame.minY < $1.frame.minY }
+        }
+        let save = next("credential-save"), decline = next("credential-decline")
+        print("KEY CARD \(name): field \(before) -> \(Int(field.frame.minY))-\(Int(field.frame.maxY)), decline end \(Int(decline?.frame.maxY ?? -1)), save end \(Int(save?.frame.maxY ?? -1)), keyboard top \(Int(top))")
+        XCTAssertGreaterThan(field.frame.minY, app.navigationBars.firstMatch.frame.maxY - 1, "\(name): the field is under the bar")
+        for button in [save, decline] {
+            XCTAssertLessThanOrEqual(button?.frame.maxY ?? .infinity, top + 1, "\(name): the keyboard covers a button of the card")
+        }
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
