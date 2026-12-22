@@ -176,28 +176,31 @@ function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
 }
 
 /**
- * The newest question or permission ask, as `latest_ask_at` reads it, while it is still open:
- * its turn has not ended and it was not answered. A key request also awaits an answer and
- * outlives its turn, so the waiting attention alone does not say that this ask still waits.
+ * The newest question or permission ask that is still open: its turn has not ended, it did not
+ * fail, and it was not answered. An answer to a newer ask leaves an older one open. A key request
+ * also awaits an answer and outlives its turn, so the waiting attention alone does not say that
+ * an ask still waits.
  */
 function openTurnAsk(sql: ReadSql, id: string): WaitingAsk | null {
+  // A refused answer leaves the ask waiting; an answer with no fate is an applied one.
   const event = sql.get<{ sequence: number; kind: string; payload: string; created_at: number }>(
-    "SELECT sequence,kind,payload,created_at FROM conversation_events WHERE conversation_id=? AND kind IN ('permission_asked','user_input_requested') ORDER BY sequence DESC LIMIT 1",
+    `SELECT sequence,kind,payload,created_at FROM conversation_events a
+     WHERE conversation_id=? AND kind IN ('permission_asked','user_input_requested')
+       AND sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events
+         WHERE conversation_id=a.conversation_id AND kind='turn_ended'),0)
+       AND NOT EXISTS (SELECT 1 FROM conversation_events s
+         WHERE s.conversation_id=a.conversation_id AND s.sequence>a.sequence AND (
+           (a.kind='permission_asked' AND s.kind='permission_answered'
+             AND json_extract(s.payload,'$.ask_id')=json_extract(a.payload,'$.ask_id')
+             AND COALESCE(json_extract(s.payload,'$.fate'),'applied')<>'refused')
+           OR (a.kind='user_input_requested' AND s.kind IN ('user_input_answered','user_input_failed')
+             AND json_extract(s.payload,'$.request_id')=json_extract(a.payload,'$.request_id')
+             AND COALESCE(json_extract(s.payload,'$.fate'),'applied')<>'refused')))
+     ORDER BY sequence DESC LIMIT 1`,
     [id],
   );
   if (!event) return null;
   const stored = JSON.parse(event.payload);
-  const [answered, identity, value] =
-    event.kind === 'permission_asked'
-      ? ['permission_answered', '$.ask_id', stored.ask_id]
-      : ['user_input_answered', '$.request_id', stored.request_id];
-  // A refused answer leaves the ask waiting; an answer with no fate is an applied one. This
-  // reads the events after the ask, which is only while the conversation awaits an answer.
-  const closed = sql.get(
-    "SELECT 1 FROM conversation_events WHERE conversation_id=? AND sequence>? AND (kind='turn_ended' OR (kind=? AND json_extract(payload,?)=? AND COALESCE(json_extract(payload,'$.fate'),'applied')<>'refused')) LIMIT 1",
-    [id, event.sequence, answered, identity, value],
-  );
-  if (closed) return null;
   const ask: PendingAsk =
     event.kind === 'permission_asked'
       ? {

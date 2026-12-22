@@ -491,14 +491,29 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
   };
   const f = await setup(true, [], [[1, 'user_input_requested', ask]]);
   try {
-    const queue = f.database.read(read_review_queue);
-    expect(queue.available).toBe(true);
-    const entry = queue.entries.find((item) => item.kind === 'ticket' && item.id === f.ticketId);
-    expect(entry).toMatchObject({
+    const waiting = () => {
+      const queue = f.database.read(read_review_queue);
+      expect(queue.available).toBe(true);
+      return queue.entries.find((item) => item.kind === 'ticket' && item.id === f.ticketId);
+    };
+    expect(waiting()).toMatchObject({
       kind: 'ticket',
       id: f.ticketId,
       ask: { pending_ask: { kind: 'user_input', ...ask } },
     });
+    // Distinct risk: an answer to the newer of two questions hid the older one, which still waits.
+    const add = (sequence: number, kind: string, payload: object) =>
+      f.database.write((tx) =>
+        tx.run("INSERT INTO conversation_events VALUES('ticket-conversation',?,?,?,0)", [
+          sequence,
+          kind,
+          JSON.stringify(payload),
+        ]),
+      );
+    add(2, 'user_input_requested', { ...ask, request_id: 'request-2' });
+    expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-2' } } });
+    add(3, 'user_input_answered', { request_id: 'request-2', answers: [] });
+    expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-1' } } });
   } finally {
     await f.app.close();
     f.navigation.close();
