@@ -4,7 +4,7 @@
  * update, a send waiting for its answer, or a Review reply still being checked. They are
  * read once into the ledger, and their old keys are removed. This file can go one release
  * after the ledger ships, when no tab can hold the old keys any more. */
-import type { PendingAttachment } from "../videoUploads/contracts";
+import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import type { PromptDeliveryMode } from "../wire";
 import { KEPT_NOTE, recalled, runSelectionEntry, sentMessagePieceFrom } from "./store";
@@ -103,7 +103,7 @@ function composerEntries(key: string): SentMessage[] {
       if (typeof context?.messageId !== "string" || !attempt?.draftBeforeSend || !Array.isArray(attempt.content)) return [];
       const sentAt = typeof entry.sentAtUnixMilliseconds === "number" ? entry.sentAtUnixMilliseconds : Date.now();
       const mode = entry.mode as PromptDeliveryMode;
-      const uploads = (attempt.draftBeforeSend.pendingVideos ?? []) as PendingAttachment[];
+      const uploads = ((attempt.draftBeforeSend as { pendingVideos?: unknown }).pendingVideos ?? []) as PendingAttachment[];
       const content = attempt.content.filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload");
       const message: SentMessage = {
         messageId: context.messageId, restored: true, conversationId: context.expectedConversationId ?? null,

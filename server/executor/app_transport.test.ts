@@ -1,11 +1,13 @@
 import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
 import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
 import { routes as messages } from '../message_delivery/routes.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import {
   attachment_test_core,
   prove_message_attachment_delivery,
 } from './testing/message_attachment_delivery.ts';
+import { routes as files } from '../files/routes.ts';
+import { prove_file_copies } from './testing/file_copies.ts';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -294,6 +296,32 @@ test('a machine saves and removes files for its own Ticket only', async () => {
     });
   try {
     expect((await lease(PROTOCOL_VERSION)).statusCode).toBe(200);
+    // A changed executable can only invalidate its own machine's card. No models cross this route.
+    const notification = (selected: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/executor/backends/example/changed',
+        remoteAddress: '127.0.0.1',
+        headers: selected,
+      });
+    expect(
+      (await notification({ ...headers, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+    ).toBe(403);
+    expect((await notification(headers)).statusCode).toBe(404);
+    const catalog = registry.get(ORIGINAL_MAC_MACHINE_ID)!.catalog;
+    const reread = vi.spyOn(catalog, 'snapshot').mockResolvedValueOnce({} as never);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/executor/backends/antigravity/changed',
+          remoteAddress: '127.0.0.1',
+          headers,
+        })
+      ).statusCode,
+    ).toBe(202);
+    expect(reread).toHaveBeenCalledWith('antigravity', { refresh: true, after_change: true });
+    reread.mockRestore();
     // The authenticated endpoint owns this transient provider code, not its durable mailbox.
     const controls = registry.get(ORIGINAL_MAC_MACHINE_ID)!.backend_controls;
     let secret_id = '';
@@ -411,10 +439,11 @@ test('machine code on the home account reaches executor routes, and only those, 
     executor: registry,
     previews,
     conversationSystem: attachment_core,
-    uploads: new VideoUploadService(database, path),
+    uploads: new AttachmentUploadService(database, path),
     areas: [
       { prefix: '', routes: previews.routes },
       { prefix: '/api', routes: messages },
+      { prefix: '', routes: files },
     ],
   });
   registry.configure(attachment_core, app, undefined);
@@ -534,6 +563,11 @@ test('machine code on the home account reaches executor routes, and only those, 
         "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','chief-conversation') " +
           'ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
       );
+    });
+    await prove_file_copies(database, path, client, {
+      ticket_id: ticket.id,
+      child: child_reference,
+      server_url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`,
     });
     const chief = { authorization: `Bearer ${issue_launch_token(database, 'chief-conversation')}` };
     const chief_call = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
@@ -699,4 +733,4 @@ test('machine code on the home account reaches executor routes, and only those, 
     await app.close();
   }
   expect(existsSync(socket_path)).toBe(false);
-}, 15_000);
+}, 30_000);

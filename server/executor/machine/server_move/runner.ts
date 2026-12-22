@@ -227,10 +227,14 @@ export class MachineServerMove {
       record as unknown as Record<string, unknown>,
     );
   }
-  /** The run's instruction once its package is ready, or null when the run is not active. */
+  /**
+   * The run's instruction once its package is ready, or null when the run is not active. A server
+   * that is already installed ends the run here, before either machine downloads the package.
+   */
   private async wait_for_package(
     requests: ServerMoveRequests,
     move_id: string,
+    root: string,
   ): Promise<ServerMoveInstruction | null> {
     for (;;) {
       const instruction = await requests.instruction();
@@ -240,6 +244,7 @@ export class MachineServerMove {
         !['preparing', 'copying'].includes(instruction.phase)
       )
         return null;
+      await this.require_no_server(root);
       if (instruction.package !== null) return instruction;
       await sleep(SERVER_MOVE_INSTRUCTION_POLL_SECONDS * 1000, undefined, { signal: this.signal });
     }
@@ -351,13 +356,16 @@ export class MachineServerMove {
     }
     return { missed, manifest: staged_list };
   }
+  private async require_no_server(root: string): Promise<void> {
+    if (await exists(root))
+      throw new ServerMoveFailure(`A server is already installed at ${root}.`);
+  }
   /**
    * Before the pause: the new root must not exist, and the installer's rename of the staged
    * folder into it must stay on one filesystem.
    */
   private async require_install_root(root: string): Promise<void> {
-    if (await exists(root))
-      throw new ServerMoveFailure(`A server is already installed at ${root}.`);
+    await this.require_no_server(root);
     let ancestor = dirname(root);
     while (!(await exists(ancestor)) && dirname(ancestor) !== ancestor)
       ancestor = dirname(ancestor);
@@ -385,7 +393,8 @@ export class MachineServerMove {
       commit_refused = false;
     try {
       record = await this.with_requests(this.options.server_session(), async (old) => {
-        const instruction = await this.wait_for_package(old, move_id);
+        const root = server_install_root(this.options.platform, this.options.home);
+        const instruction = await this.wait_for_package(old, move_id, root);
         if (instruction === null) {
           log(`Server move ${move_id}: the old server has no active run for it.`);
           return undefined;
@@ -415,7 +424,6 @@ export class MachineServerMove {
         await this.options.extract(archive, payload, server_package, this.signal);
         const listed = await old.files(move_id);
         const { missed } = await this.stage(old, move_id, data, listed.manifest, false);
-        const root = server_install_root(this.options.platform, this.options.home);
         await this.require_install_root(root);
         log(
           `Server move ${move_id}: copied ${Object.keys(listed.manifest).length - missed} files while the server runs; asking it to pause.`,
@@ -425,8 +433,7 @@ export class MachineServerMove {
         const staged = await this.stage(old, move_id, data, complete.manifest, true);
         await this.check_staged(data, staged.manifest);
         log(`Server move ${move_id}: the copied files match the complete list. Installing.`);
-        if (await exists(root))
-          throw new ServerMoveFailure(`A server is already installed at ${root}.`);
+        await this.require_no_server(root);
         current = {
           ...current,
           installation: { root, service: SERVER_MOVE_DEFAULT_SERVICE, executor_link: null },

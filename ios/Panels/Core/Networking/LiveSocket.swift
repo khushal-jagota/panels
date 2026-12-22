@@ -5,8 +5,9 @@ import Foundation
 // `server/live_updates/contracts.ts`; `docs/live-updates.md` describes it in prose.
 //
 // This type only moves frames. A consumer keeps its own recovery: when the socket ends,
-// each open stream ends with an error, and its owner reopens it with its own backoff and
-// cursors, as it did with an event stream. The server replays nothing.
+// each open stream ends with an error, and its owner reopens it from its own cursors, as it
+// did with an event stream. The change signal reopens with the navigation view. The server
+// replays nothing.
 
 /// One server frame. `data` holds the payload bytes exactly as the server wrote them.
 struct LiveEnvelope: Sendable {
@@ -43,7 +44,7 @@ enum LiveSocketError: Error, Equatable {
     case malformed
     /// A skipped sequence number: the socket lost a frame.
     case sequenceGap
-    /// The server closed the socket. 4001 is "update needed"; 4002 and 4003 are named too.
+    /// The server closed the socket. 4001 is "update needed" and 4004 "device removed"; 4002 and 4003 are named too.
     case closed(code: Int)
 }
 
@@ -82,6 +83,9 @@ struct URLSessionLiveTransport: LiveSocketTransport {
             } catch {
                 // A close frame ends `receive`; the code is on the task.
                 let code = task.closeCode.rawValue
+                // Only the home itself can remove this iPhone. A close from where a redirect led is a drop.
+                if code == DeviceRemoval.liveCloseCode, let home = task.originalRequest?.url,
+                   !DeviceRemoval.answered(by: home, response: task.response?.url) { throw error }
                 if code >= 4000 { throw LiveSocketError.closed(code: code) }
                 throw error
             }
@@ -239,11 +243,16 @@ actor LiveSocket {
         connection?.close(); connection = nil
     }
 
-    /// "Update needed" uses the existing update flow; every other close is a drop.
+    /// "Update needed" uses the existing update flow, and "device removed" erases this iPhone.
+    /// Every other close is a drop.
     private static func failure(_ error: Error, server: URL) -> Error {
         if case LiveSocketError.closed(let code) = error, code == 4001 {
             NativeBuildGate.requireUpdate(server)
             return APIError(status: 426, message: NativeBuildGate.message)
+        }
+        if case LiveSocketError.closed(let code) = error, code == DeviceRemoval.liveCloseCode {
+            DeviceRemoval.refused(by: server)
+            return APIError(status: 410, message: DeviceRemoval.message)
         }
         return error
     }

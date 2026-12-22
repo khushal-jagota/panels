@@ -71,6 +71,7 @@ struct APIClient: MessageTransport {
             try await admit(request)
             let result = try await session.data(for: request)
             await serverConnection?.answered(attempt, response: result.1)
+            if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) { DeviceRemoval.refused(by: baseURL) }
             return result
         } catch {
             if navigation, !Task.isCancelled { await serverConnection?.failed(error, attempt: attempt) }
@@ -91,6 +92,7 @@ struct APIClient: MessageTransport {
         let attempt = await serverConnection?.attempt(server: baseURL)
         let result = try await session.upload(for: request, fromFile: file)
         await serverConnection?.answered(attempt, response: result.1)
+        if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) { DeviceRemoval.refused(by: baseURL) }
         return result
     }
 
@@ -175,18 +177,25 @@ extension APIClient {
 }
 
 extension APIClient {
-    func conversationBackends(owner: ConversationOwner) async throws -> TicketBackendCatalog {
-        guard case .ticket(let id) = owner else { return try await get("/api/conversation/backends") }
-        struct Body: Encodable { let ticketId: String }
-        var request = try self.request(try url("/api/conversation/backends"))
-        request.httpMethod = "POST"
+    /// A machine's model list. A Ticket whose machine is unknown is named in the body instead.
+    func modelCatalogData(ticketID: String?, query: [URLQueryItem]) async throws -> Data {
+        var request = try self.request(try url("/api/conversation/backends", query: query))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 25
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
-        request.httpBody = try encoder.encode(Body(ticketId: id))
+        if let ticketID {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(["ticket_id": ticketID])
+        }
         let (data, response) = try await self.data(for: request)
-        try Self.validate(response, data: data)
-        return try Self.decoder().decode(TicketBackendCatalog.self, from: data)
+        do { try Self.validate(response, data: data) }
+        catch let error as APIError {
+            // This route says why in `detail`, for example that the machine is unavailable.
+            guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let detail = answer["detail"] as? String else { throw error }
+            throw APIError(status: error.status, message: detail)
+        }
+        return data
     }
 }
 
@@ -200,8 +209,4 @@ extension APIClient {
         try Self.validate(response, data: data)
         return data
     }
-}
-
-extension APIClient {
-    func executorHealth() async throws -> ExecutorHealth { try await get("/api/executor/health") }
 }

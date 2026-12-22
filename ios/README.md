@@ -1,9 +1,24 @@
 # Regular Staff for iOS
 
 Regular Staff for iPhone requires iOS 18 or later. Connect your device to Tailscale.
-On first launch, enter your home's HTTPS address from Tailscale Serve.
-The app keeps that address for later launches.
-To change the address, open Settings from the Sidebar.
+On first launch, the app opens on its own scanner. On the Mac, Settings → Add iPhone
+shows one code: a link to `https://regularstaff.com/connect` with the home's Tailscale
+Serve address after `#`. The iPhone's Camera opens that link in the app through the
+associated domain `regularstaff.com`. Without the app, the page sends the person to
+TestFlight, and the new app scans the same code. "Type an address instead", under the
+scanner, takes a typed HTTPS address. Both doors read the link with `ConnectLink`.
+Every scanned code or opened link for a new home asks "Connect to <host>?" first, in its
+own window above the "can't reach" cover, because anyone's link can reach the app.
+The app saves the address only after the home answers `/api/meta` (`HomeCheck`). Until then
+it waits and says why: Tailscale is off, the iPhone is offline, the home refused the Tailscale
+account, or the home does not answer. "Edit the address" corrects a typing mistake. It checks again every three seconds and carries on by itself. The
+home being tried stays on disk apart from the saved address, so the step resumes after
+iOS ends the app. The app keeps the saved address for later launches.
+To change the address, open Settings from the Sidebar. A scanned code, a link and a typed
+address all change the home through `AppStore.changeHome`: the new home answers first, and the
+old one stays if it does not. The address becomes the new home at one point in `configure`.
+Unsent messages and drafts stay on the iPhone for each home. If the new home removed this
+iPhone before, the app takes a new device ID there and erases nothing.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
 `scripts/app-icons/make_app_icons.py` makes the app icon, with dark and tinted
@@ -58,7 +73,8 @@ stream is left to follow, as in the background. Every frame, a heartbeat too, is
 with the server. A socket with no frame for 35 seconds is replaced; the server's heartbeat
 every 15 seconds keeps a good one open. A skipped sequence number or any close except
 "update needed" is a drop: every open stream ends with an error and its owner reopens it
-with its own cursor and backoff, and the server replays nothing. "Update needed" sets the
+from its own cursor, and the server replays nothing. The change signal reopens with the
+navigation subscription and has no retry clock of its own. "Update needed" sets the
 same update latch as a refused request. A subscription that was current
 reconnects after one second, as the web does; failures retry after 1, 2, 4 and
 then 8 seconds. Short interruptions stay quiet. A sustained loss of server contact shows the native full-screen cover described in [Saved data and interrupted connections](Offline.md). Then saved work drains, as before.
@@ -187,8 +203,9 @@ Files from a proposal keep its decision controls.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
 Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
-No further review clears all later reviews. A final approval takes one tap.
+A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
+Approve also takes one tap when the current plan has no later Reviewer.
 
 ## Build and run headless
 
@@ -288,7 +305,7 @@ Use one-off Simulator reviews for appearance and visual polish.
 | `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` | Reach Chief and Review through the Sidebar, reply, and follow the conversation route. |
 | `ReviewMessagesTests/testSplitCardsSkipAndReturn` | Act on a Review item and return to skipped work. |
 | `OfflineOperationTests/testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` | Send, approve, send back and mark read through dropped connections and lost replies; each lands once while transient failures stay quiet. Try again resends a refused message once. |
-| `ServerReachabilityTests/testUnreachableServerShowsCoverAndRecovers` | A short loss stays quiet; sustained loss covers an open sheet. Continue offline retains saved work, and recovery clears the cover and sends queued work once. |
+| `ServerReachabilityTests/testConnectionReasonsCoverBannerAndRecover` | A short loss stays quiet. With Tailscale faked off, the cover rises above an open sheet; Continue offline restores it, leaves a banner and survives a background return. The can’t-reach and offline banners leave screens usable, "is back" follows Tell me, and saved work lands once. |
 
 Discover the native tests before a release run. Discovery must find all five
 methods. A selection that executes zero tests fails, even if Xcode returns success.
@@ -367,13 +384,15 @@ VoiceOver reads the visible mark by its web name. Active groups start open; Back
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
-The actions button in the bar opens a grouped Form sheet with Ask for a recap and
-Copy link. Orchestrators also offer Settle or Reopen. Recaps show up to eight lines.
+The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
+machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
+Move machine. `PageAction` holds the page actions, so that a second menu can offer the same ones.
+A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
+Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
-Ask for a recap uses the existing recap-request endpoint through the API adapter.
-It sends only after an explicit tap and waits inside the sheet, as the Ticket
-actions do. A refused delivery shows inline in the sheet. An uncertain delivery shows
+Tickets, Managers and The Boss show “Writing a new recap” until the requested recap arrives or ten minutes pass.
+The app sends a request only after a tap. A refused delivery shows inline in the sheet. An uncertain delivery shows
 no connection note. Simulator verification
 uses read-only navigation; recap requests are verified with an in-process mocked
 URL session and never sent to the live server during tests. Settling also has
@@ -429,12 +448,12 @@ VPS reads machine measurements, CPU history, services and paged processes. Its
 The app never renews the server's activity lease. Stale readings keep their sample
 time and show “No feed”. Pull-to-refresh also reloads history.
 
-Settings reads agent launch defaults, role skills, schedules and notification
+Settings reads agent launch defaults, role skills, machine status and notification
 preferences. Notification switches change the same server preferences as the web.
 A failed save retains the confirmed value and offers Retry. Other configuration
 remains read-only; management stays on the web.
-The Server sheet changes only this app's stored HTTPS address. Its save closure
-can be replaced by a stub. Native notification permission, APNs token handling and tap routing are implemented.
+The Server sheet changes only this app's stored HTTPS address, after the new home answers.
+Its save closure returns why it did not, and a stub can replace it. Native notification permission, APNs token handling and tap routing are implemented.
 Server delivery remains disabled until the APNs endpoint and Apple signing are
 configured; see [the notification handoff](NOTIFICATIONS.md).
 
@@ -507,6 +526,14 @@ The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
 can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
+
+One [felt card](../docs/sidebar-cards.md) can sit above Review. The app keeps
+the queue across page changes and sidebar closes. Update uses the same offer,
+confirmation and retries as Settings. The top banner alone reports connection
+loss. Connection and update covers take precedence over the entire sidebar.
+With larger text the card grows and its words keep their size, up to the second
+accessibility size. An open Settled or Usage card then gets shorter, also in landscape,
+so the bottom row stays in view.
 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All
@@ -652,15 +679,28 @@ their tap targets. Labels can grow with the text size. The bottom uses the
 system safe area plus one point, matching the 35-point reference on the target
 phone. Backend names and marks come from the server's driver list. The three built-in
 backends keep their bundled marks; another backend shows its PNG icon, or its initials.
-The model sheet reads the backend catalog and applies the selected model
+The composer and Worker setup use the machine's catalog. Both show only installed
+backends with access and enabled models. An active chat shows all eligible backends
+with the backend control disabled. The server supplies model names, including
+the resolved name when available. The app also looks up disabled rows for display.
+Without a label, it formats the model ID like the web. Requests keep the model ID.
+Each machine's catalog is one shared resource in `ResourceOwner`, active while a screen shows
+it. It is read again when the server's catalog changes, after a reconnect and for a new home,
+and each picker refreshes it. A failed refresh keeps the last good result, also after a restart.
+In a picker, a tap on a backend saves nothing: only Use or Save writes.
+A list never refuses the saved model. If the list omits it, the picker shows it as one more row and keeps its level.
+The model sheet applies the selected model
 and reasoning to the next message. A message names a model or reasoning only when
 the pick differs from what the conversation runs on. The server holds a message
 that names a model until a new turn, so an unchanged pick would turn every steer
 into a wait. The selection follows the conversation until the owner picks another
 value. An existing conversation keeps its backend.
-The plus menu accepts files, library pictures, camera photos and a slash command. A message
+The plus menu accepts several files or library items at once. Each successful item keeps its selection order.
+Command or a slash at the start of the draft opens a filtered list above the queue.
+The list uses the current conversation’s commands. A message
 uses the default delivery mode: steer, or queue when the conversation's backend cannot join
-a running turn. Stop interrupts the running turn. The separate
+a running turn. Stop interrupts the running turn and stays beside Send when a draft exists.
+A long press copies a whole message. New conversation asks for confirmation. A reset discards queued messages and keeps the unsent draft and its files. The separate
 microphone remains available while working or editing a draft.
 
 A message appears at once with no delivery label, and the outbox sends it again
@@ -668,10 +708,14 @@ with the same ID until the server answers. The local message and its server row
 share one visual identity and position. Only a refusal shows: a "Not delivered"
 line with its reason under the message, Try again, and a "…" menu with Edit, Choose
 another model when the model was the reason, Copy error and Dismiss. Suppressed
-delivery says why the message was not delivered. A message the server holds, such as attachments or a model change
-waiting for the turn to end, appears above the composer with the server's reason,
-Steer in and removal, including after relaunch. Receipts settle delivery even when
-the corresponding row falls outside the loaded window.
+delivery says why the message was not delivered. Only the full conversation shows
+the queue tray above the composer. The server’s machine wait reason appears above its rows. It shows three lines, or two with the keyboard up.
+Scroll for older messages, tap a line to read it, or use its X to remove it.
+An open line and its context menu offer Steer on supported backends during a turn.
+Receipts settle delivery even when
+the corresponding row falls outside the loaded window. An uncertain receipt
+adds no caption to a message or Worker step and leaves Focus and Latest alone.
+Staff messages keep their sender without a claim that the message arrived.
 System and other-agent prompts retain their sender labels in the thread and latest
 line; only owner prompts are attributed to You. Conversation pages share one refresh
 error inside the composer; a read that cannot reach the server shows none. Speech errors, attachments and retry controls also stay
@@ -684,7 +728,7 @@ points from the bottom, and fades away within 32 points. Touching the thread or
 making a small scroll does not make it flash. The 44-point button sits at the
 lower right, 16 points above the conversation area boundary, clear of the line
 and composer. A small dot means output arrived while the reader was away; it is
-not an unread-message count. Tapping returns to the scroll view's bottom edge,
+not an unread-message count. Tapping returns to the thread's bottom edge,
 keeps the keyboard and draft, and resumes following through streamed completion.
 The return uses the shared entrance motion; Reduce Motion makes it immediate.
 A step, run or failed turn grows into one card. In Focus the Subagent bubble
@@ -721,8 +765,7 @@ item is quiet, and a failure says so in red. An item with more to show opens in 
 a card, with a copy button. A run of tool calls says what it did in one sentence, such as
 "Ran 2 commands, read 1 file", and opens onto its steps. Subagents, background tasks,
 asks, safety checks, commands, model changes and messages between agents are their own
-items. A request that still waits for the owner shows its answer card in place of its
-item. The words and icons are ported from the web's code, so both apps say the same thing.
+items. A live request appears above the queue and composer. The words and icons are ported from the web's code, so both apps say the same thing.
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
 items. Short 28-point separators are two points thick between adjacent agent messages. Conversation prose, code,
 composer text and dock text use 15-point text with Dynamic Type. Markdown headings
@@ -737,9 +780,9 @@ local thumbnail remains until its stored replacement loads. Other files retain
 their filename and system preview. Video intake belongs to the composer upload flow.
 
 Chat and Review share the same answer cards. The conversation dock opens the current
-request in the thread. A permission card shows the requested access and the agent’s
-choices. Each question that allows a written answer has its own composer for text
-and files. [Review](Review.md) describes how the phone saves and sends answers.
+request above the message box. A permission keeps its own choices. The box holds a message for the end of the turn.
+A free-text question uses the box for an answer. Each answer has its own text and files.
+The chat draft returns when the question closes. [Review](Review.md) describes how the phone saves and sends answers.
 
 A credential request uses the same form in the thread and in Review. A pending card asks for the key name and the
 key in secure text entry, or one entry per named field, and a file field takes a file from
@@ -757,11 +800,34 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
-Opening shows the latest line. While the owner reads, the thread holds the row at
-the top of the screen when rows above it change height. Linked and attached pictures and videos reserve their full width before the first load.
-A known size sets the height between 48 and 240 points. Without a size, the box
-stays 240 points high. Errors and retries fit inside it. Rows share one request
-per preview and reuse the decoded picture from memory when they return.
+Opening shows the latest line. The thread is a UIKit collection view with its own
+layout; each row is still SwiftUI. The layout measures each row and keeps the
+reader's place in the same pass. While following, the place is the newest line.
+Otherwise it is the first message at or below the top of the screen. Earlier
+messages, loading and diagnostics rows never hold the place. Under a finger the
+held row stays where the finger put it, even past the top edge. Rows arrive and
+leave with one motion. A composer that shrinks during that motion, as after Send,
+joins it. Rows on screen are told to the model only when the thread is at rest.
+Gaps between rows are part of the layout, not padding inside a row, and the short
+divider between two replies is a row of its own. A list that holds no message opens
+at rest at the newest line, so Focus stays empty until its replies are measured. The
+list knows its own moves. Any other scroll, such as VoiceOver or Page Up, is the
+reader's and leaves Latest as a drag does. The thread keeps what the reader opened,
+because a row that leaves the screen loses its cell.
+`ConversationThreadListTests` runs the real thread in a window and checks what the
+reader sees: a held row under rows that change above it, a message after Earlier
+messages, the rows on screen after a return to Latest, rows measured late, and Send.
+It also runs the real chat for opening, the divider and the timer's bubble.
+
+A picture, video or file in the chat is one tile, whatever its source: a file
+attached to a message, a link to a conversation file, or a picture in a folder.
+Every tile loads through one shared preview store, has the same loading, error
+and retry states, and draws in one box. The box has its final size before the
+first load. A known size sets the height between 48 and 240 points. Without a
+size, the box stays 240 points high. A link keeps the size it first had. Rows
+share one request per preview and reuse the decoded picture from memory when they
+return. In Focus a tile far from the screen keeps its box and loads nothing until
+it comes near. A tile that did not load reads again on the next connection.
 Speech starts on an explicit tap after permission. Words are held until recording
 ends, then appear as an editable draft. A page and its own full conversation share one
 recorder, so a recording keeps going when you open that conversation or go Back.
@@ -1001,13 +1067,11 @@ the same Ticket and conversation identities on either machine. Permission and in
 requests still direct the reader to the web to answer. The transcript distinguishes
 an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
-Settings › Updates offers server updates and a single retry for failed machines. Existing scheduled-task detail
-shows the schedule's machine when one is saved.
+Settings › Updates offers server updates and a single retry for failed machines.
 
-Usage reads the current date-range summary and refreshes pricing through the rates
-endpoint before rescanning. Source failures, unpriced records and cached/unavailable
-pricing stay visible. These figures describe the server's recorded CLI sources;
-they do not establish a combined Mac/VPS usage total.
+At the reset time, the sidebar and Limits show “reset” with an empty bar until the provider supplies a new percentage.
+Tokens and Cost show one bar per hour for the last 24 hours. Longer periods use calendar days.
+Source failures, unpriced records and stale prices stay visible.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
 
@@ -1036,7 +1100,9 @@ including their section spacing. Tickets stay in one fixed place and old authore
 Tickets blocks do not render.
 
 Chat, page cards, recaps, Ticket fields, Review and Settings use the same Markdown link rules.
-A file link opens the in-app viewer. Back returns to the source, and the viewer retains
+In chat, a tap and Open Link use the same rules. Ticket links open in Panels.
+Outside web links open in the browser. A file link opens the in-app viewer.
+Back returns to the source, and the viewer retains
 the source conversation or Review controls. Global Settings uses the Chief conversation.
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
@@ -1128,7 +1194,8 @@ a refusal keeps them with the note.
 The plus button opens a menu with Photos, Camera, and Files in conversations and
 Review and Ticket notes. Photos opens the system picker for both photos and videos.
 Camera can capture either on supported devices. Files opens the system file browser.
-The conversation composer also offers Command below a divider. The phone copies the source into its
+The conversation composer also offers Command below a divider. The pickers belong to the
+composer, not to the plus button, so a question that arrives does not close them. The phone copies the source into its
 persistent store before the picker releases it. Drafts and outgoing work keep file
 references instead of base64 video bytes.
 
@@ -1220,6 +1287,8 @@ group needs entitlements.
 ## Text entry and navigation
 
 Read-only titles, recaps, messages and Markdown use native text selection and Copy.
+A long press on a recap for a Ticket, a Manager, or The Boss puts Ask for a recap
+first in the menu on pages and in Review. The action sends the same request as the page menu.
 Text stays separate from disclosure buttons. Useful row names and configuration
 values offer the system edit menu on a long press, while a tap retains the row's
 action. Navigation titles keep their native layout and also support text selection.

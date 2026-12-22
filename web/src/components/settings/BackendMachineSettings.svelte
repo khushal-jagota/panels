@@ -3,7 +3,6 @@
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
-  import BackendGuidedSignIn from "../conversation/BackendGuidedSignIn.svelte";
   import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
   import type { SheetAction, SheetPorts } from "../../lib/conversation/backendSignInSheet";
   import SettingsPage from "./SettingsPage.svelte";
@@ -13,7 +12,7 @@
   import { backendStatus } from "../../lib/settings/statusText";
   import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
-  import { backendCanBeSignedIn, backendNeedsGuidedSignIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
+  import { backendCanBeSignedIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { backendLabel } from "../../lib/drivers/presentation";
@@ -22,16 +21,18 @@
   import {
     readBackends,
     updateBackend,
+    queuedBackendUpdate,
+    ConversationWireError,
     type BackendSnapshot,
     type BackendUpdateResult,
     type ConversationBackendKey
   } from "../../lib/conversation/wire";
 
-  let { machineId, isHome, machineChoice }: { machineId: string; isHome: boolean; machineChoice: Snippet } = $props();
+  let { machineId, machineChoice }: { machineId: string; machineChoice: Snippet } = $props();
   const drivers = createQuery(() => queries.drivers());
   const machines = createQuery(() => queries.machines());
-  /** The guided sign-in names the machine whose terminal the owner must use. */
-  const machineName = $derived(machines.data?.machines.find(item => item.machine_id === machineId)?.name ?? "this machine");
+  const machine = $derived(machines.data?.machines.find(item => item.machine_id === machineId));
+  const machineName = $derived(machine?.name ?? "this machine");
   let snapshots = $state<BackendSnapshot[]>([]);
   /** Keep registry order. Additional cards belong only to the selected machine. */
   const backends = $derived.by(() => {
@@ -116,46 +117,89 @@
     try {
       const result = await loadBackendPageSnapshots(value => { snapshots = value; },
         () => readBackends(false, machineId), () => readBackends(true, machineId));
-      if (result.snapshots) snapshots = result.snapshots;
+      if (result.snapshots) {
+        snapshots = result.snapshots;
+        for (const card of snapshots) {
+          if (card.pending_update?.outcome === "queued" && !updating[card.backend_key])
+            follow(card.backend_key, card.pending_update);
+        }
+      }
       refreshError = result.error;
     } finally {
       refreshing = false;
     }
   }
 
+  // The machine owns the queue. An open page reads the count for active jobs only.
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  let closed = false;
+  let queueErrors = $state<Record<string, string>>({});
+  function follow(key: string, result: BackendUpdateResult) {
+    if (closed) return;
+    results[key] = result;
+    updating[key] = true;
+    clearTimeout(timers.get(key));
+    timers.set(key, setTimeout(() => void checkQueue(key), 5000));
+  }
+  async function finish(key: string, result: BackendUpdateResult) {
+    if (closed) return;
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+    delete queueErrors[key];
+    results[key] = result;
+    // A failed command can still change the installation.
+    if (result.outcome !== "cancelled") await withinScreenWait(refresh());
+    updating[key] = false;
+  }
+  async function checkQueue(key: string, cancel = false) {
+    const current = results[key];
+    if (!current?.update_id || current.outcome !== "queued") return;
+    clearTimeout(timers.get(key));
+    try {
+      const result = await queuedBackendUpdate(key, machineId, current.update_id, cancel);
+      if (results[key] !== current) return;
+      delete queueErrors[key];
+      if (result.outcome === "queued") follow(key, result);
+      else await finish(key, result);
+    } catch (problem) {
+      if (results[key] !== current) return;
+      if (!cancel && problem instanceof ConversationWireError && problem.status === 409) {
+        await finish(key, { outcome: "failed", detail: problem.message, output_tail: "" });
+        return;
+      }
+      queueErrors[key] = cancel ? "Could not confirm cancellation. Checking again…" : "Could not read the queue. Checking again…";
+      follow(key, current);
+    }
+  }
   async function update(key: ConversationBackendKey) {
     if (updating[key]) return;
     updating[key] = true;
     delete results[key];
     try {
-      results[key] = await updateBackend(key, machineId);
+      const result = await updateBackend(key, machineId);
+      if (result.outcome === "queued") follow(key, result);
+      else await finish(key, result);
     } catch (problem) {
-      results[key] = {
+      await finish(key, {
         outcome: "failed",
         detail: problem instanceof Error ? problem.message : "The update request did not succeed.",
         output_tail: ""
-      };
-    } finally {
-      // An unsuccessful command can still change the installation. The row offers Update
-      // until the read shows the new version, so the control waits for that read for a
-      // short, limited time. A second press would run the install again.
-      await withinScreenWait(refresh());
-      updating[key] = false;
+      });
     }
   }
 
   onMount(() => {
     void refresh();
+    return () => {
+      closed = true;
+      for (const timer of timers.values()) clearTimeout(timer);
+    };
   });
 
   /** The Update button shows whenever Panels can run the update, as before the redesign:
    *  an update that is already current can still repair a broken installation. */
   function offersUpdate(snapshot: BackendSnapshot | undefined): boolean {
-    return isHome && Boolean(snapshot?.installed && snapshot.update_advisory?.update_command);
-  }
-
-  function failureLine(label: string, snapshot: BackendSnapshot | undefined): string {
-    return snapshot?.version ? `The update did not finish. ${label} is still on ${snapshot.version}.` : "The update did not finish.";
+    return Boolean(snapshot?.installed && snapshot.update_advisory?.update_command);
   }
 </script>
 
@@ -163,7 +207,7 @@
   {#snippet actions()}
     {@render machineChoice()}
     <Button variant="secondary" disabled={refreshing || anyUpdating} onclick={() => void refresh()}>
-      {refreshing ? "Checking…" : isHome ? "Check for updates" : "Refresh"}
+      {refreshing ? "Checking…" : "Check for updates"}
     </Button>
   {/snippet}
   {#if refreshError}<p class="backend-refresh-error" role="alert">Could not refresh backend versions. {refreshError}</p>{/if}
@@ -183,15 +227,19 @@
     <SettingsSection first>
       {#each backends as backend (backend.key)}
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}
-        {@const result = results[backend.key]}
-        {@const failed = result?.outcome === "failed" && !updating[backend.key]}
+        {@const result = updating[backend.key] ? undefined : results[backend.key]}
+        {@const failed = result?.outcome === "failed"}
+        {@const pending = results[backend.key]?.outcome === "queued" ? results[backend.key] : undefined}
         <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
-          error={failed ? failureLine(backend.label, snapshot) : null}>
+          error={failed ? `${backend.label} update failed on ${machineName}. ${result.detail}` : null}>
           {#snippet control()}
             {@const { signIn: needs, menu } = rowActions(backend)}
             <div class="backend-controls" data-backend={backend.key} aria-busy={!!updating[backend.key]}>
-              {#if offersUpdate(snapshot) || updating[backend.key]}
-                <Button disabled={!!updating[backend.key] || refreshing} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label}`}>
+              {#if pending?.workers}
+                <Button variant="secondary" disabled={!machine?.available} onclick={() => void checkQueue(backend.key, true)}
+                  aria-label={`Cancel ${backend.label} update on ${machineName}`}>Cancel update</Button>
+              {:else if offersUpdate(snapshot) || updating[backend.key]}
+                <Button disabled={!machine?.available || !!updating[backend.key] || refreshing} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
                   {updating[backend.key] ? "Updating…" : "Update"}
                 </Button>
               {/if}
@@ -213,17 +261,14 @@
             {#if snapshot?.refresh_failure && !refreshing}
               <p class="backend-card-failure" role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</p>
             {/if}
-            {#if result && !updating[backend.key]}
-              <div class="backend-after">
-                <p class="backend-result" role={result.outcome === "failed" ? "alert" : "status"}>{result.detail}</p>
-                {#if result.outcome === "failed" && result.output_tail}
-                  <details class="backend-output"><summary>Update output</summary><pre class="backend-codebox">{result.output_tail}</pre></details>
-                {/if}
-              </div>
+            {#if pending?.workers}
+              <p class="backend-after backend-result" role="status">{pending.detail}. New starts wait. Cancel to let them start without the update.</p>
             {/if}
-            {#if snapshot && backendNeedsGuidedSignIn(snapshot)}
-              <BackendGuidedSignIn label={backend.label} {machineName} command={snapshot.identity?.login_command ?? ""}
-                checking={refreshing} onCheck={() => void refresh()} />
+            {#if queueErrors[backend.key]}<p role="alert">{queueErrors[backend.key]}</p>{/if}
+            {#if failed && result.output_tail}
+              <details class="backend-after backend-output"><summary>Update output</summary><pre class="backend-codebox">{result.output_tail}</pre></details>
+            {:else if result && !failed}
+              <p class="backend-after backend-result" role="status">{result.detail}</p>
             {/if}
           {/snippet}
         </SettingsRow>
@@ -240,7 +285,7 @@
   @media (pointer: coarse) { .backend-menu-slot { width:40px; } }
   .backend-logins { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-card-failure { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
-  .backend-after { display:grid; gap:var(--space-2); padding:0 0 var(--space-4); }
+  .backend-after { padding:0 0 var(--space-4); }
   .backend-result { margin:0; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-output summary { width:max-content; cursor:pointer; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .backend-output summary:hover { color:var(--tone-secondary); }

@@ -60,7 +60,6 @@ struct PageChecklist: View {
             }
         }.background(PanelsTheme.PageKit.surface, in: RoundedRectangle(cornerRadius: 24))
             .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(PanelsTheme.PageKit.border))
-            .onAppear { opened = !supplementary; expanded = items.first { $0["state"].text != "done" }?.id }
             .accessibilityElement(children: .contain).accessibilityIdentifier("page-checklist-\(block.id)")
     }
     private func row(_ item: PageJSON, filed: Bool) -> some View {

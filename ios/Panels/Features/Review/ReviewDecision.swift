@@ -20,12 +20,13 @@ struct DecisionGuidance: Sendable, Equatable {
     /// A reviewer transfer must wait for the original draft, even with its note closed.
     @MainActor static func voicePending(store: LocalStore, server: String, draftID: String) -> Bool {
         let work = try? store.outgoing.summaries(server: server, draftID: draftID)
-        return work?.contains { $0.kind == "voice" && $0.state != "sent" } ?? true
+        return work?.contains { $0.kind == "voice" && $0.holdsDraft } ?? true
     }
 
     /// A handoff changes the decision number even when this phone was away.
-    /// Index the last draft by the exact proposal content. Only unsent words can
-    /// follow it. Outbox work and captured approvals stay on the original number.
+    /// Index the last draft by the exact proposal content. Only an unsent note can
+    /// follow it, words and files. While unfinished work holds the note, both stay on the
+    /// original number and the index does not move, so a later load tries again.
     @MainActor static func restoreNote(server: String, ticketID: String, proposal: TicketProposal, discard: Bool = false) -> String {
         let store = LocalStore.shared
         let prefix = "review:\(ticketID):\(proposal.field):\(proposal.createdAt):"
@@ -35,12 +36,18 @@ struct DecisionGuidance: Sendable, Equatable {
         let prior = store.draft(server: server, id: source).flatMap(Int.init)
         let exact = store.draft(server: server, id: key)
         guard (prior ?? -1) < proposal.proposalID else { return exact ?? "" }
-        store.saveDraft(String(proposal.proposalID), server: server, id: source)
-        guard exact == nil, !discard, let prior else { return exact ?? "" }
-        let previous = prefix + "\(prior):guidance"
-        guard let text = store.draft(server: server, id: previous), !text.isEmpty,
-              let work = try? store.outgoing.summaries(server: server, draftID: previous),
-              work.isEmpty else { return "" }
+        func moveIndex() { store.saveDraft(String(proposal.proposalID), server: server, id: source) }
+        guard exact == nil, !discard, let prior else { moveIndex(); return exact ?? "" }
+        // The index can stay behind while work holds a note, so a newer note may exist.
+        let noted = (prior..<proposal.proposalID).last { number in
+            ["draft", "attachments"].contains { (try? store.record(server: server, kind: $0, id: prefix + "\(number):guidance")) != nil }
+        }
+        let previous = prefix + "\(noted ?? prior):guidance"
+        guard let work = try? store.outgoing.summaries(server: server, draftID: previous),
+              !work.contains(where: \.holdsDraft) else { return "" }
+        moveIndex()
+        store.carryAttachments(server: server, from: previous, to: key)
+        guard let text = store.draft(server: server, id: previous), !text.isEmpty else { return "" }
         store.saveDraft(text, server: server, id: key)
         return text
     }
@@ -84,10 +91,17 @@ struct ReviewCardExit: Equatable {
 }
 
 @MainActor @Observable final class ReviewDecision {
-    /// The Ticket's view stamp when the last load started; a read-ahead taken before a
-    /// later change is not current when its card is shown.
     let scopeChange = DecisionScopeChange()
-    var loadedStamp: String?
+    /// The Ticket's view stamp that the last good read belongs to; a read-ahead taken before a
+    /// later change is not current when its card is shown.
+    private(set) var loadedStamp: String?
+    /// The view gets a Ticket's record only after its card asks for it, so its first stamp can
+    /// come after the read. It then belongs to that read. Each later stamp is a change.
+    func accept(stamp: String?) {
+        if ticketIsCurrent, loadedStamp == nil { loadedStamp = stamp }
+    }
+    /// The plan on the phone is the one that the server has, as far as the view shows.
+    func planIsCurrent(stamp: String?) -> Bool { ticketIsCurrent && loadedStamp == stamp }
     var ticket: TicketDetail?
     var manifest: ReviewWorkerManifest?
     var revisionDraft = "" { didSet { persistDraft(revisionDraft, old: oldValue, suffix: ":guidance") } }
@@ -140,6 +154,17 @@ struct ReviewCardExit: Equatable {
     var error: String?
     var changed = false
     var loading = false
+    /// The server gave this Ticket in the last read. False for the copy saved on this phone.
+    private(set) var ticketIsCurrent = false
+    /// The first read did not get through. `contact` is the connection's count when it began.
+    private var failedRead: (message: String, contact: Int?)?
+    static let timeoutMessage = "The server did not answer in time."
+    /// What a card with no proposal says. Until the home answers anything after that read began,
+    /// it can be a loss, which the connection banner explains.
+    func failureNote(contact: Int?) -> String? {
+        guard proposal == nil, let failedRead, failedRead.contact == nil || failedRead.contact != contact else { return nil }
+        return failedRead.message
+    }
     var busy = false
     private(set) var resolved = false
 
@@ -165,7 +190,7 @@ struct ReviewCardExit: Equatable {
         lhs.field == rhs.field && lhs.createdAt == rhs.createdAt && lhs.proposalID == rhs.proposalID
     }
 
-    func load(item: ReviewItem, api: APIClient, discardDraft: Bool = false) async {
+    func load(item: ReviewItem, api: APIClient, discardDraft: Bool = false, stamp: () -> String? = { nil }) async {
         while loading {
             do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
         }
@@ -179,6 +204,8 @@ struct ReviewCardExit: Equatable {
         }
         loading = true
         defer { loading = false }
+        ticketIsCurrent = false; failedRead = nil
+        let contact = api.serverConnection?.contact, before = stamp()
         do {
             let fetched = try await api.ticket(item.ticketId)
             guard !Task.isCancelled else { return }
@@ -202,14 +229,20 @@ struct ReviewCardExit: Equatable {
                 throw APIError(status: 0, message: "This proposal field is unavailable for its Worker type.")
             }
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
-            ticket = fetched; manifest = lifecycle; changed = false
+            ticket = fetched; manifest = lifecycle; changed = false; ticketIsCurrent = true
+            loadedStamp = before ?? stamp()
             let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: LocalStore.server(api.baseURL), ticketID: fetched.id)) ?? []
             let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
             error = terminal?.note
         } catch {
             // A read that cannot reach the server says nothing: the card keeps what it
-            // has, and its decision is saved and sent when the server answers.
-            guard !Task.isCancelled, !(error is URLError) else { return }
+            // has, and its decision is saved and sent when the server answers. A card with
+            // no proposal says why once the server answers something else.
+            guard !Task.isCancelled else { return }
+            if let error = error as? URLError {
+                failedRead = (error.code == .timedOut ? Self.timeoutMessage : error.localizedDescription, contact)
+                return
+            }
             self.error = error.localizedDescription
         }
     }
@@ -224,7 +257,7 @@ struct ReviewCardExit: Equatable {
             error = "The proposal changed. Refresh Review before a decision. Your note is kept."
             return
         }
-        ticket = current
+        ticket = current; ticketIsCurrent = true
     }
 
     func captureApproval(api: APIClient, includeNote: Bool = true) -> Approval? {
@@ -353,16 +386,16 @@ struct ReviewCardExit: Equatable {
         return item.unreadRunIsCovered(through: bound)
     }
     /// Decided proposals, handled messages and answered asks leave Review at once. A
-    /// refusal brings them back. An ask stays hidden while its saved answer waits to be
-    /// sent, including after a relaunch.
+    /// refusal brings them back. A stale window can outlive delivery and a relaunch.
+    /// A receipt must identify the exact question before it can hide it.
     static func cards(_ items: [ReviewItem], decisions: [OutgoingStore.Summary]) -> [ReviewItem] {
         items.filter { item in
             if item.isAsk {
                 guard item.keyRequest == nil else { return true }
                 return !decisions.contains { saved in
-                    guard saved.kind == "askAnswer", saved.state == "waiting", saved.conversationID == item.conversationId else { return false }
-                    guard let id = item.pendingAsk?.askIdentity, let savedID = saved.askID else { return true }
-                    return savedID == id
+                    guard saved.kind == "askAnswer", saved.conversationID == item.conversationId else { return false }
+                    guard let id = item.pendingAsk?.askIdentity, let savedID = saved.askID else { return saved.state == "waiting" }
+                    return savedID == id && (saved.state == "waiting" || saved.state == "sent")
                 }
             }
             return !decisions.contains { !$0.refused && (item.isMessage ? covers($0, item) : decides($0, item)) }

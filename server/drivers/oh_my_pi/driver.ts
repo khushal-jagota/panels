@@ -25,9 +25,10 @@ export const oh_my_pi_driver: AgentDriver<null> = {
         'Install Oh My Pi and put `omp` on PATH or set PLAN_OMP_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
-      registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      registry_package_name: '@oh-my-pi/pi-coding-agent',
+      homebrew_packages: ['omp'],
+      native_path_marker: '/.local/bin/omp',
+      native_update_command: ['omp', 'update'],
       manual_only_detail: 'Update Oh My Pi on the machine that runs it.',
     },
     // The menu number moves between versions, so the answer reads it off the menu.

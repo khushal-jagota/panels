@@ -21,10 +21,10 @@ describe("persistent shell addresses", () => {
   });
 
   it("preserves preview and workspace open-file query state", () => {
-    const query = "?source=ticket&ticket=t_1&path=artifacts%2Freport.html";
+    const query = "?source=ticket&ticket=t_00000001&path=artifacts%2Freport.html";
     expect(parseShellDestination("#/preview" + query)).toMatchObject({ name: "preview", hash: "#/preview" + query });
-    const input = "#/workspace/t_1" + query;
-    expect(parseShellDestination(input)).toMatchObject({ name: "workspace", hash: input, workspace: { openFile: { kind: "ticket-file", ticketId: "t_1", path: "artifacts/report.html" } } });
+    const input = "#/workspace/t_00000001" + query;
+    expect(parseShellDestination(input)).toMatchObject({ name: "workspace", hash: input, workspace: { openFile: { kind: "ticket-file", ticketId: "t_00000001", path: "artifacts/report.html" } } });
   });
 
   it.each(["#/settings/unknown", "#/settings/config/unknown", "#/backends/config/unknown", "#/vps/unknown", "#/review/unknown", "#/day/2026-07-29", "#/sprint", "#/feedback", "#/workspace/utility/feedback", "#/dev", "#/dev/goal-components", "#/dev/conversation", "#/dev/file-preview-gallery", "#/dev/goal-components/unknown"])("keeps an unavailable destination explicit: %s", hash => {

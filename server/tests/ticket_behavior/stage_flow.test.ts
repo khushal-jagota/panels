@@ -48,13 +48,15 @@ test('the Chief hears an early review move before the current stage auto-approve
 test('a proposal at the ceiling parks and its holder hears of it once', async () => {
   const world = await open_world();
   const manager = await world.create_manager();
+  const question = 'Does the change cover the Brief?';
   const ticket = await world.create({
+    stage_review_questions: { needs_what_changes: [question] },
     supervisor: { manager },
     ceiling: 'needs_what_changes',
     holder: { manager },
   });
   await world.settle();
-  world.take();
+  expect(JSON.stringify(world.take())).not.toContain(question);
   await world.work(ticket, 'What changes.');
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
@@ -62,6 +64,7 @@ test('a proposal at the ceiling parks and its holder hears of it once', async ()
     ticket_status: 'awaiting_approval',
     needs: 'agent_approval',
     pending_proposal: { field: 'what_changes', body: 'What changes.' },
+    workflow: { worker_profile_id: 'panels-worker-coding' },
     review_choices: [
       { stage: 'needs_what_changes', scope: false, approve: false },
       { stage: 'needs_implementation', scope: true, approve: true },
@@ -72,6 +75,7 @@ test('a proposal at the ceiling parks and its holder hears of it once', async ()
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
   expect(notices[0]!.text).toContain(`Ticket \`${ticket}\` (Behavior Ticket) filed a proposal`);
+  expect(notices[0]!.text).toContain('  Review questions\n  1. ' + question);
   // An unrelated edit, such as a recap, sends no second notice.
   expect((await world.worker(ticket).edit(ticket, { recap: 'Waiting.' })).status).toBe(200);
   await world.settle();
@@ -240,9 +244,9 @@ test('a holder move hands the parked proposal to the new holder', async () => {
   await world.work(ticket);
   await world.settle();
   world.take();
-  const moved = await world.owner.edit(ticket, {
-    ceiling_holder: { kind: 'manager', id: manager },
-  });
+  const note = 'Does the change cover the Brief?';
+  const to_manager = { ceiling_holder: { kind: 'manager', id: manager }, review_note: note };
+  const moved = await world.owner.edit(ticket, to_manager);
   expect(moved.status).toBe(200);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
@@ -254,6 +258,22 @@ test('a holder move hands the parked proposal to the new holder', async () => {
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('The User moved the review of Behavior Ticket to you.');
   expect(notice!.text).toContain('filed a proposal for');
+  const question = `Review questions\n  1. ${note} (from the User)`;
+  expect(notice!.text).toContain(question);
+  // The Manager's own send-back keeps the review, and the User's note with it.
+  expect((await world.manager(manager).send_back(ticket, 'Smaller, please.')).status).toBe(200);
+  await world.settle();
+  expect(JSON.stringify(world.take())).not.toContain(note);
+  await world.work(ticket);
+  await world.settle();
+  expect(world.take()).toMatchObject([
+    { to: `manager:${manager}`, kind: 'notice', text: expect.stringContaining(question) },
+  ]);
+  // The User and the Reviewer read the note. The Worker's own credential does not get it.
+  expect((await world.manager(manager).show(ticket)).body).toMatchObject({ review_note: note });
+  const own = await world.worker(ticket).show(ticket);
+  expect(own).toMatchObject({ status: 200, body: { id: ticket, review_note: null } });
+  expect(JSON.stringify(own.body)).not.toContain(note);
   // The owner takes the review. The Manager hears who decides it now.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
@@ -284,6 +304,16 @@ test('a holder move hands the parked proposal to the new holder', async () => {
     },
   ]);
   expect(await world.owner_messages(ticket)).toEqual([]);
+
+  // A send-back by the User takes the review, so it ends the note.
+  await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } });
+  await world.owner.edit(ticket, to_manager);
+  expect(await world.ticket(ticket)).toMatchObject({ review_note: note });
+  expect((await world.owner.send_back(ticket, 'Smaller, please.')).status).toBe(200);
+  expect(await world.ticket(ticket)).toMatchObject({
+    ceiling_holder: { kind: 'owner', id: 'owner' },
+    review_note: null,
+  });
 });
 
 test('a Ticket move with a parked proposal returns it to the owner (#3)', async () => {

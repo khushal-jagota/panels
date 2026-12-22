@@ -4,6 +4,7 @@ import { discover_model, require_usable_model } from '../conversation/backend_st
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { CHIEF, PlannerError } from '../core/contracts.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
@@ -15,7 +16,7 @@ import {
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { video_send_admission } from '../conversation/video_send_admission.ts';
+import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
 import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
@@ -102,7 +103,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     const ticket = services.database.write((tx) =>
       apply(tx, 'employee_configuration', request.params.ticket_id, { ...resolved, now }),
     );
-    return services.database.read((sql) => ticket_detail(sql, ticket.id, now));
+    return services.database.read((sql) =>
+      ticket_detail(sql, ticket.id, now, requestContext(request, sql).principal),
+    );
   });
   app.post<{
     Params: {
@@ -258,7 +261,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         parsed,
         async (body, remember_destination, recording_receipt) => {
           const created_conversation_id = conversation_start.new_conversation_id();
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
             files,

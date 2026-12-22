@@ -1,3 +1,5 @@
+import { write_create_ticket } from '../tickets/routes.ts';
+import { claim_notice_submission } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import {
   bind_model_source,
@@ -20,7 +22,9 @@ import {
   mid_step_memory_loss_prompt,
 } from '../runtime/logic/worker_step_prompt.ts';
 import { TicketWorkspaceResources } from '../tickets/resource_versions.ts';
-import { OWNER } from '../core/contracts.ts';
+import { save as save_schedule, schedule } from '../schedules/data.ts';
+import { run_due } from '../schedules/clock.ts';
+import { CHIEF, OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
 import {
@@ -123,18 +127,30 @@ test('a saved workflow without Brief stays readable but cannot start a new Ticke
 test('a proposal for a Stage the Ticket has left is refused and files nothing', () => {
   const db = fixture();
   const t = create(db);
-  const file = (expected_stage: string | null) =>
+  const file = (expected_stage: string | null, id = t.id) =>
     db.write((tx) =>
-      data.file_proposal_with_stage(tx, t.id, {
+      data.file_proposal_with_stage(tx, id, {
         body: 'Text',
-        principal: worker(t.id),
+        principal: worker(id),
         now,
         expected_stage,
       }),
     );
   expect(() => file('needs_consequences')).toThrow(/Ticket is at Stage .*not needs_consequences/);
+  expect(() => file('consequences')).toThrow(/Ticket is at Stage .*not consequences/);
   expect(read(db, t.id).pending_proposal).toBeNull();
   expect(file(t.stage).filed_stage).toBe(t.stage);
+  const current = read(db, t.id);
+  const field = current.workflow.stages.find((stage) => stage.id === current.stage)!.gating_field;
+  expect(file(field).filed_stage).toBe(current.stage);
+  // This field has the ID of the Stage before it, so the name means the Stage the Ticket has left.
+  const workflow = JSON.parse(
+    JSON.stringify(t.workflow).replaceAll('"what_changes"', '"needs_brief"'),
+  );
+  const custom = create(db, { workflow: { ...workflow, specialist_skill: null } });
+  expect(custom.stage).toBe('needs_what_changes');
+  expect(() => file('needs_brief', custom.id)).toThrow(/not needs_brief/);
+  expect(read(db, custom.id).pending_proposal).toBeNull();
 });
 
 test('only an accepted Brief changes the title supplied with approval, even on replay', () => {
@@ -375,14 +391,52 @@ test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
   advance(db, blockers[1]!);
   expect(start_step(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
 });
-test('a_creation_blocker_outranks_a_parked_brief', () => {
+test('a scheduled Ticket keeps the creation blocker ahead of its parked Brief', () => {
   const db = fixture(),
-    blocker = create(db),
-    t = create(db, {
-      title: 'Parked and blocked',
-      settle_kickoff: false,
-      blocked_by_ticket_ids: [blocker.id],
-    });
+    blocker = create(db);
+  const name = 'Orchard';
+  const at = db.write((tx) =>
+    save_schedule(
+      tx,
+      CHIEF,
+      name,
+      {
+        daily: true,
+        times: ['09:00'],
+        zone: 'Europe/London',
+        ticket: {
+          title: 'Parked and blocked',
+          brief: 'Pick pears.',
+          worker_type: 'coding',
+          ceiling_holder: OWNER,
+          blocked_by_ticket_ids: [blocker.id],
+        },
+      },
+      now,
+      false,
+    ),
+  ).next_at!;
+  const id = db.read((sql) => schedule(sql, CHIEF, name).id);
+  // An edit at the due instant must commit the old Brief before it changes the schedule.
+  const edited = db.write((tx) =>
+    save_schedule(tx, CHIEF, name, { ticket: { brief: 'Pick apples.' } }, at, true),
+  );
+  expect.soft(edited.last_at).toBe(at);
+  // A second pass can see the same slot before the first transaction commits.
+  for (let i = 0; i < 2; i++) db.write((tx) => run_due(tx, id, at));
+  const t = read(
+    db,
+    db.read((sql) => schedule(sql, CHIEF, name).last_ticket_id!),
+  );
+  expect(t.pending_proposal?.body).toBe('Pick pears.');
+  expect(t.workflow.specialist_skill).toBe(blocker.workflow.specialist_skill);
+  expect(t.employee_launch_model).toBe(blocker.employee_launch_model);
+  expect(db.read((sql) => sql.get('SELECT COUNT(*) AS count FROM tickets'))).toEqual({ count: 2 });
+  db.write((tx) => run_due(tx, id, at + 86400));
+  expect(db.read((sql) => schedule(sql, CHIEF, name))).toMatchObject({
+    result: 'skipped',
+    last_ticket_id: t.id,
+  });
   expect(t.stage).toBe('needs_brief');
   expect(t.pending_proposal).not.toBeNull();
   expect(t.ticket_status).toBe('blocked');
@@ -481,10 +535,68 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
   ).toBe(true);
 });
 
+// A scheduled launch must distinguish a saved model from a new choice, just like a direct Ticket.
+async function check_scheduled_model(db: ReturnType<typeof fixture>) {
+  const backend = parse_backend_instance_id('claude');
+  const input = { title: 'Pears', brief: 'Count pears.', worker_type: 'coding' };
+  const createSchedule = (name: string, ticket: Record<string, unknown>) =>
+    db.write((tx) =>
+      save_schedule(
+        tx,
+        CHIEF,
+        name,
+        { daily: true, times: ['13:00'], zone: 'UTC', ticket },
+        now,
+        false,
+      ),
+    );
+  const change = (name: string, ticket: Record<string, unknown>) =>
+    db.write((tx) => save_schedule(tx, CHIEF, name, { ticket }, now + 1, true));
+  createSchedule('Default', input);
+  const backendOnly = { employee_backend: 'claude' };
+  const error = 'a choice of another backend has to name its model';
+  expect(() =>
+    db.write((tx) => write_create_ticket(tx, { ...input, ...backendOnly }, CHIEF, now)),
+  ).toThrow(error);
+  expect.soft(() => change('Default', backendOnly)).toThrow(error);
+  const saved = createSchedule('Fruit', {
+    ...input,
+    ...backendOnly,
+    employee_launch_model: 'older-exact',
+  });
+  const src = new TicketModelSnapshots();
+  src.models = ['newer'];
+  src.model = 'newer';
+  const card = await src.snapshot(backend);
+  db.write((tx) => save_machine_model_list(tx, saved.ticket!.input.machine_id as string, card));
+  expect.soft(() => change('Fruit', { title: 'Count fruit' })).not.toThrow();
+  expect(() => change('Fruit', { employee_launch_model: 'missing' })).toThrow('not offered');
+  const due = saved.next_at!;
+  const row = () => db.read((sql) => schedule(sql, CHIEF, 'Fruit'));
+  const id = row().id;
+  db.write((tx) => run_due(tx, id, due));
+  expect(row().result).toBe('created');
+  const first = read(db, row().last_ticket_id!);
+  expect(first.employee_launch_model).toBe('older-exact');
+  expect(first.title).toBe('Count fruit');
+  db.write((tx) => {
+    apply(tx, 'delete', first.id, { principal: OWNER, now: due });
+    write_model_enablement(tx, backend, 'older-exact', false);
+    run_due(tx, id, due + 86400);
+  });
+  expect(row().result).toBe('failed');
+  const notice = db.write((tx) =>
+    claim_notice_submission(tx, { kind: 'chief', id: 'chief' }, { now: due + 86401 }),
+  );
+  expect(notice?.message).toContain('“Fruit” failed');
+  expect(notice?.message).toContain('is disabled.');
+}
+
 // Gap: original-Mac comparisons cannot prove that runtime overrides use another
 // destination's complete catalogue. Reuse the ordinary Ticket database without a host.
 test('Worker model checks refresh the destination catalog but launch uses only saved data', async () => {
   const db = fixture();
+  await check_scheduled_model(db);
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
   db.write((tx) => seed_machine_lease(tx, grant.machine_id));
   const ticket = create(db, {
@@ -758,7 +870,7 @@ test('a late opener outcome changes only its own attempt and versions unresolved
     db.read((sql) => {
       const snapshot = resources.capture(
         sql,
-        {} as FastifyRequest,
+        { raw: { rawHeaders: [] }, headers: {} } as unknown as FastifyRequest,
         `/api/tickets/${ticket.id}/workspace`,
       )!;
       return {

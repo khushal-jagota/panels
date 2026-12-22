@@ -9,6 +9,8 @@ struct ResourceRegistration<Value: Decodable & Sendable>: Sendable {
     var signalRefreshInterval: TimeInterval? = nil
     var discardOnFailure: (@Sendable (any Error) -> Bool)? = nil
     var nextRefreshAt: (@Sendable (Value) -> Double?)? = nil
+    /// A domain whose saved facts can be empty reads its body and revision from its own route.
+    var read: (@Sendable (APIClient, String) async throws -> ResourceRead)? = nil
     var decode: @Sendable (Data) throws -> Value = { try APIClient.decoder().decode(Value.self, from: $0) }
 }
 
@@ -20,7 +22,6 @@ enum ResourceLimits {
     static let coalescingSeconds = 1.5
     static let fallbackSeconds: TimeInterval = 30
     static let maximumRetrySeconds: TimeInterval = 120
-    static let maximumStreamRetrySeconds = 60
     static func retrySeconds(_ failures: Int) -> TimeInterval {
         min(maximumRetrySeconds, fallbackSeconds * pow(2, Double(min(max(0, failures - 1), 2))))
     }
@@ -53,6 +54,7 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var decodeErrors: [String: String] = [:]
     @ObservationIgnored var signalRefreshInterval: TimeInterval?
     @ObservationIgnored var discardOnFailure: (@Sendable (any Error) -> Bool)?
+    @ObservationIgnored var read: (@Sendable (APIClient, String) async throws -> ResourceRead)?
     @ObservationIgnored var lastAttempt = Date.distantPast
     @ObservationIgnored var failures = 0
     @ObservationIgnored var retryAt = Date.distantPast
@@ -258,6 +260,7 @@ struct ResourceDeadlineClock: Sendable {
         let type = String(reflecting: T.self)
         entry.signalRefreshInterval = registration.signalRefreshInterval
         entry.discardOnFailure = registration.discardOnFailure
+        entry.read = registration.read
         entry.decoders[type] = ResourceDecoder(decode: { data in
             let value = try registration.decode(data)
             return ResourceDecoded(value: value, deadline: registration.nextRefreshAt?(value))
@@ -347,23 +350,24 @@ struct ResourceDeadlineClock: Sendable {
         resumeActiveReads()
         guard !alreadyRunning else { return }
         evict()
+        followChanges()
+    }
+    /// Opens the change signal unless it is open. It ends with the socket and has no retry of
+    /// its own: the navigation view shares that socket, and its retry calls this.
+    func followChanges() {
+        guard running, changes == nil else { return }
         let expected = generation, api = api
         changes = Task { [weak self] in
             guard let self, generation == expected, running, !Task.isCancelled else { return }
-            var failures = 0
-            while !Task.isCancelled, generation == expected {
-                do {
-                    var first = true
-                    for try await _ in api.changes() {
-                        guard generation == expected, !Task.isCancelled else { return }
-                        if first { first = false; failures = 0; resumeActiveReads() }
-                        else { signal() }
-                    }
-                } catch { if Task.isCancelled { return } }
-                guard generation == expected else { return }
-                failures += 1
-                do { try await Task.sleep(for: .seconds(min(ResourceLimits.maximumStreamRetrySeconds, 3 * (1 << min(failures - 1, 5))))) } catch { return }
-            }
+            do {
+                var first = true
+                for try await _ in api.changes() {
+                    guard generation == expected, !Task.isCancelled else { return }
+                    if first { first = false; resumeActiveReads() }
+                    else { signal() }
+                }
+            } catch {}
+            if generation == expected { changes = nil }
         }
     }
     func stop() {
@@ -473,9 +477,9 @@ struct ResourceDeadlineClock: Sendable {
                 guard Date() >= entry.retryAt else { scheduleFallback(entry, after: entry.retryAt); continue }
                 if scheduledReads[entry.key] == nil {
                     scheduledReads[entry.key] = Task {
+                        defer { if expected == self.generation { self.scheduledReads[entry.key] = nil } }
                         guard self.generation == expected, entry.demands > 0, !Task.isCancelled else { return }
                         await self.refresh(entry, automatic: true)
-                        if expected == self.generation { self.scheduledReads[entry.key] = nil }
                     }
                 }
             }
@@ -554,7 +558,8 @@ struct ResourceDeadlineClock: Sendable {
             for attempt in 0..<2 {
                 do {
                     let probeGeneration = entry.probeGeneration
-                    let result = try await transport.read(api, entry.key, entry.versioned && entry.supportsVersionedRead)
+                    let result = if let read = entry.read { try await read(api, entry.key) }
+                        else { try await transport.read(api, entry.key, entry.versioned && entry.supportsVersionedRead) }
                     guard expected == generation, readGeneration == entry.generation, entry.server == server, !Task.isCancelled else { return }
                     if try await obsolete(result, for: entry, since: probeGeneration, api: api,
                                           ownerGeneration: expected, readGeneration: readGeneration) {

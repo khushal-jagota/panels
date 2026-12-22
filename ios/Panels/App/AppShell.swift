@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// One destination is on screen and mounted at a time, in its own NavigationStack.
 /// The shell keeps every destination's page path, so a return shows the page left.
@@ -21,10 +22,24 @@ struct AppShell: View {
     @State private var arrivals = 0
     /// The last card close. A later destination drops its page switch.
     @State private var cardClose: SidebarCardClose?
+    /// Screen tests only: the network path that `ConnectionTestHooks` fakes.
+    @State private var fakeNetwork = ConnectionTestHooks.networkAvailable
+    private var networkAvailable: Bool { fakeNetwork ?? Outbox.shared.networkAvailable }
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     /// The server-owned Review queue. Version probing refreshes it on every change signal.
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
+
+    private var cardRequests: [SidebarCard] {
+        var cards: [SidebarCard] = []
+        if let status = store.updateStatus {
+            if let update = status.sidebarCard(busy: store.updateActions.busy(status)) { cards.append(update) }
+            if !store.contentCovered, let receipt = status.sidebarReceipt(observed: store.updateActions.observedAttempt) {
+                cards.append(receipt)
+            }
+        }
+        return cards
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -65,12 +80,21 @@ struct AppShell: View {
         .onChange(of: store.updateStatus?.answerKey, initial: true) { _, _ in
             store.updateActions.observe(store.updateStatus)
         }
+        .onChange(of: cardRequests, initial: true) { _, cards in store.sidebarCards.show(cards) }
+        .task(id: store.sidebarCards.confirmation) {
+            guard let id = store.sidebarCards.confirmation else { return }
+            let remaining = store.sidebarCards.visible?.expiresAt?.timeIntervalSinceNow
+            let hold = min(remaining ?? SidebarCard.confirmationSeconds, SidebarCard.confirmationSeconds)
+            do { try await Task.sleep(for: .seconds(max(0, hold))) } catch { return }
+            store.sidebarCards.expire(id)
+        }
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
         // An artifact opened from a Review card docks that card's own controls, on the
         // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
+        .resourceDemand(store.healthResources)
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await notifications.refresh(using: store.client) }
@@ -84,8 +108,7 @@ struct AppShell: View {
         // The shell keeps Review's queue current wherever the owner is, so the card on
         // screen is always in the latest window and a return finds it as it is.
         .onChange(of: reviewInputs, initial: true) { _, _ in
-            reviewSession.update(store: store, savedWork: savedReviewWork,
-                                 freshSession: store.connection == "Following changes" ? store.connectionSession : nil)
+            reviewSession.update(store: store, savedWork: savedReviewWork)
         }
         .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
@@ -103,7 +126,14 @@ struct AppShell: View {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
         .modifier(SharePortraits())
-        .onChange(of: Outbox.shared.networkAvailable) { _, available in
+        .onReceive(NotificationCenter.default.publisher(for: ConnectionTestHooks.changed)) { _ in
+            fakeNetwork = ConnectionTestHooks.networkAvailable
+        }
+        .onChange(of: store.serverConnection.banner) { _, banner in
+            if banner == .homeBack { tellHomeIsBack() }
+        }
+        .onChange(of: networkAvailable, initial: true) { _, available in
+            store.serverConnection.networkAvailable = available
             if available, scenePhase == .active {
                 store.resources.resumeActiveReads()
                 Task { await store.refresh() }
@@ -117,6 +147,20 @@ struct AppShell: View {
         .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
             store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
             if AppStore.follows(scenePhase) { await store.run() }
+        }
+    }
+
+    /// "Tell me when it's back" outside the app: a local notification, only while the app is
+    /// still running but not on screen, and only when notifications are already allowed.
+    private func tellHomeIsBack() {
+        guard UIApplication.shared.applicationState != .active else { return }
+        let name = ServerConnectionBanner.serverName(store.baseURL)
+        Task {
+            let center = UNUserNotificationCenter.current()
+            guard [.authorized, .provisional, .ephemeral].contains(await center.notificationSettings().authorizationStatus) else { return }
+            let content = UNMutableNotificationContent()
+            content.body = "\(name) is back."
+            try? await center.add(UNNotificationRequest(identifier: "connection-home-back", content: content, trigger: nil))
         }
     }
 

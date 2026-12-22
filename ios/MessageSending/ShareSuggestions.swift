@@ -14,6 +14,28 @@ struct ShareManager: Codable, Hashable, Identifiable, Sendable {
     let project: String
 }
 
+/// The last Manager list that the share sheet saw, for one home. It lives beside the home's
+/// address in the keychain, because the app cannot erase what the extension keeps on its own.
+struct SavedShareManagers: Sendable {
+    static let key = "Share managers"
+    private struct Saved: Codable { let home: URL; let managers: [ShareManager] }
+    var read: @Sendable () -> Data?
+    var store: @Sendable (Data) -> Void
+
+    func managers(for home: URL) -> [ShareManager] {
+        guard let saved = read().flatMap({ try? JSONDecoder().decode(Saved.self, from: $0) }), saved.home == home else { return [] }
+        return saved.managers
+    }
+    func save(_ managers: [ShareManager], for home: URL) {
+        if let data = try? JSONEncoder().encode(Saved(home: home, managers: managers)) { store(data) }
+    }
+
+    /// The list that the app and the share sheet both reach.
+    static let shared = SavedShareManagers(
+        read: { (try? SharedServerAddress.read(key)) ?? nil },
+        store: { try? SharedServerAddress.store($0, for: key) })
+}
+
 private struct ShareManagerPage: Decodable {
     struct Pagination: Decodable { let nextOffset: Int? }
     let managers: [ShareManager]
@@ -73,17 +95,32 @@ struct SharePortrait: Codable, Equatable, Sendable {
 }
 
 extension ShareSuggestion {
+    static let portraitsKey = "Share portraits"
     private static let log = Logger(subsystem: "com.khushaljagota.panels", category: "Share suggestions")
-    private static let key = "Share portraits"
+
+    /// After Remove: the Manager names and portraits that the share sheet kept leave the keychain.
+    /// Throws while one of them stays.
+    static func forgetSaved() throws {
+        let portraits = Result { try SharedServerAddress.remove(portraitsKey) }
+        let managers = Result { try SharedServerAddress.remove(SavedShareManagers.key) }
+        try portraits.get(); try managers.get()
+    }
+
+    /// After a change of home: nothing here names the old home's Managers. The new home's list
+    /// writes its own.
+    static func forgetHome() {
+        do { try forgetSaved() } catch { log.error("Could not forget the old home's Managers: \(error.localizedDescription)") }
+        Task { try? await INInteraction.deleteAll() }
+    }
 
     private static func portraits() -> [String: SharePortrait] {
-        guard let data = SharedServerAddress.data(for: key) else { return [:] }
+        guard let data = SharedServerAddress.data(for: portraitsKey) else { return [:] }
         return (try? JSONDecoder().decode([String: SharePortrait].self, from: data)) ?? [:]
     }
 
     /// Only a full active list can establish that a Manager disappeared. Keep the old key
     /// if SiriKit fails, so another refresh can retry the deletion.
-    static func refresh(active: Set<String>, updates: [String: SharePortrait]) async {
+    static func refresh(home: URL, active: Set<String>, updates: [String: SharePortrait]) async {
         let old = portraits()
         var next = old.merging(updates) { _, new in new }
         for id in old.keys where !active.contains(id) {
@@ -94,9 +131,10 @@ extension ShareSuggestion {
                 next[id] = nil
             } catch { log.error("Could not remove a share suggestion: \(error.localizedDescription)") }
         }
-        guard !Task.isCancelled else { return }
+        // An erase or a change of home can finish while this waits. Its names must not come back.
+        guard !Task.isCancelled, SharedServerAddress.read() == home else { return }
         if old != next, let data = try? JSONEncoder().encode(next) {
-            SharedServerAddress.write(data, for: key)
+            SharedServerAddress.write(data, for: portraitsKey)
         }
     }
 

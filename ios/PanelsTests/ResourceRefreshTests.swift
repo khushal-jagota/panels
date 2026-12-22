@@ -1,5 +1,9 @@
 import Foundation
 import os
+#if canImport(UIKit)
+import SwiftUI
+import UIKit
+#endif
 import XCTest
 @testable import Panels
 
@@ -46,6 +50,208 @@ import XCTest
         XCTAssertFalse(evidence.isCovered, "Background time cannot join separate short drops")
     }
 
+    /// Risk: the wrong reason. A LAN or test server, a phone with no network, or a carrier's
+    /// 100.64/10 cellular address must never show "Tailscale is off", which covers the app.
+    /// The admission timing above is unchanged; this proves only which reason it names.
+    func testConnectionLossNamesTheReasonThePhoneCanSee() throws {
+        for (interface, address, expected) in [
+            ("utun4", [100, 101, 7, 9], true), ("utun0", [100, 64, 0, 1], true), ("utun2", [100, 127, 255, 254], true),
+            ("pdp_ip0", [100, 101, 7, 9], false), ("utun4", [100, 128, 0, 1], false), ("utun4", [100, 63, 255, 255], false),
+            ("utun4", [0xFD, 0x7A, 0x11, 0x5C, 0xA1, 0xE0] + Array(repeating: 1, count: 10), true),
+            ("utun4", [0xFE, 0x80] + Array(repeating: 0, count: 14), false),
+        ] as [(String, [UInt8], Bool)] {
+            XCTAssertEqual(TailscaleTunnel.isTailscaleAddress(interface: interface, address: address), expected, "\(interface) \(address)")
+        }
+        for (address, expected) in [
+            ("https://home.example-tailnet.ts.net", true), ("https://HOME.Example-Tailnet.TS.NET", true),
+            ("https://home.example-tailnet.ts.net.", true), ("https://HOME.example-tailnet.ts.NET.:443/", true),
+            ("http://127.0.0.1:8080", false), ("https://ts.net.example.com", false), ("https://home.local", false),
+        ] {
+            XCTAssertEqual(TailscaleTunnel.serves(URL(string: address)!), expected, address)
+        }
+
+        var time: TimeInterval = 0
+        var tunnel = false
+        func outage(_ url: URL) throws -> ServerConnection {
+            let connection = ServerConnection(server: url, now: { time }, tunnelUp: { tunnel })
+            connection.begin()
+            time = 0
+            connection.failed(URLError(.cannotFindHost), attempt: try XCTUnwrap(connection.attempt(server: url)))
+            time = 8
+            connection.failed(URLError(.cannotFindHost), attempt: try XCTUnwrap(connection.attempt(server: url)))
+            return connection
+        }
+        let tailnet = URL(string: "https://home.example-tailnet.ts.net.")!
+        let connection = try outage(tailnet)
+        XCTAssertEqual(connection.loss, .tailscaleOff, "A trailing dot is still a Tailscale home")
+        XCTAssertTrue(connection.isCovered)
+        connection.networkAvailable = false
+        XCTAssertEqual(connection.loss, .offline, "No network wins over a missing tunnel")
+        XCTAssertFalse(connection.isCovered)
+        connection.networkAvailable = true
+        XCTAssertEqual(connection.loss, .tailscaleOff, "A network flap keeps a confirmed outage")
+        connection.continueOffline()
+        XCTAssertFalse(connection.isCovered, "Continue offline puts the Tailscale screen away")
+        tunnel = true
+        connection.failed(URLError(.timedOut), attempt: try XCTUnwrap(connection.attempt(server: tailnet)))
+        XCTAssertEqual(connection.loss, .homeUnreachable, "With the tunnel back, the home itself does not answer")
+        connection.answered(try XCTUnwrap(connection.attempt(server: tailnet)))
+        XCTAssertNil(connection.loss)
+
+        tunnel = false
+        XCTAssertEqual(try outage(URL(string: "http://127.0.0.1:8080")!).loss, .homeUnreachable,
+                       "A server outside Tailscale never needs the tunnel")
+        let quiet = ServerConnection(server: tailnet, now: { time }, tunnelUp: { tunnel })
+        quiet.networkAvailable = false
+        XCTAssertEqual(quiet.loss, .offline, "No network needs no failure rule")
+
+        // Failures while the phone has no network say nothing about the home.
+        let train = URL(string: "http://127.0.0.1:8080")!
+        let away = ServerConnection(server: train, now: { time }, tunnelUp: { tunnel })
+        away.begin()
+        time = 0
+        away.networkAvailable = false
+        away.failed(URLError(.notConnectedToInternet), attempt: try XCTUnwrap(away.attempt(server: train)))
+        time = 8
+        away.failed(URLError(.notConnectedToInternet), attempt: try XCTUnwrap(away.attempt(server: train)))
+        away.networkAvailable = true
+        XCTAssertNil(away.loss, "A returning network reads as back online, not as a home that does not answer")
+        // Failures just before iOS reports the drop do not count after a real offline spell.
+        time = 20
+        away.failed(URLError(.notConnectedToInternet), attempt: try XCTUnwrap(away.attempt(server: train)))
+        away.networkAvailable = false
+        time = 40
+        away.networkAvailable = true
+        time = 48
+        away.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(away.attempt(server: train)))
+        XCTAssertNil(away.loss, "The failure from before the offline spell was dropped")
+
+        // A home that is really down still gets named through a flapping network.
+        let flaky = ServerConnection(server: train, now: { time }, tunnelUp: { tunnel })
+        flaky.begin()
+        time = 100
+        flaky.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(flaky.attempt(server: train)))
+        time = 102
+        flaky.networkAvailable = false
+        time = 102.5
+        flaky.networkAvailable = true
+        time = 103
+        flaky.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(flaky.attempt(server: train)))
+        time = 105
+        flaky.networkAvailable = false
+        time = 105.5
+        flaky.networkAvailable = true
+        time = 108
+        flaky.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(flaky.attempt(server: train)))
+        XCTAssertEqual(flaky.loss, .homeUnreachable, "Short flaps keep the outage count")
+    }
+
+    /// Risk: a jumpy or wrong banner. A flapping network must not move the page or repeat
+    /// "Back online.", a home switch must never say the new home "is back", and "is back"
+    /// shows only after "Tell me when it's back".
+    func testConnectionBannerSettlesAndNamesOnlyRealReturns() throws {
+        var time: TimeInterval = 0
+        var tunnel = true
+        let home = URL(string: "http://127.0.0.1:8080")!
+        let connection = ServerConnection(server: home, now: { time }, tunnelUp: { tunnel })
+        connection.begin()
+        func at(_ moment: TimeInterval) { time = moment; connection.settleBanner() }
+
+        // A flap shorter than the wait shows nothing.
+        at(0); connection.networkAvailable = false
+        at(1); connection.networkAvailable = true
+        at(5)
+        XCTAssertNil(connection.banner, "A one-second flap stays quiet")
+        // A real drop shows the banner after the wait, and short returns do not hide it.
+        at(10); connection.networkAvailable = false
+        at(11)
+        XCTAssertNil(connection.banner)
+        at(11.5)
+        XCTAssertEqual(connection.banner, .offline)
+        at(12); connection.networkAvailable = true
+        at(13); connection.networkAvailable = false
+        at(14); connection.networkAvailable = true
+        at(15); connection.networkAvailable = false
+        at(16)
+        XCTAssertEqual(connection.banner, .offline, "Short returns keep the banner still")
+        at(20); connection.networkAvailable = true
+        at(22.9)
+        XCTAssertEqual(connection.banner, .offline)
+        at(23)
+        XCTAssertEqual(connection.banner, .backOnline)
+        at(26.9)
+        XCTAssertEqual(connection.banner, .backOnline)
+        at(27)
+        XCTAssertNil(connection.banner, "The note clears itself")
+
+        // The home does not answer: "is back" only after Tell me.
+        func outage(from start: TimeInterval) throws {
+            at(start)
+            connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
+            at(start + 8)
+            connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
+            at(start + 9.5)
+            XCTAssertEqual(connection.banner, .homeUnreachable)
+        }
+        try outage(from: 30)
+        connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        at(42.5)
+        XCTAssertNil(connection.banner, "Without Tell me, the banner just goes")
+        try outage(from: 50)
+        connection.tellWhenBack = true
+        connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        at(62.5)
+        XCTAssertEqual(connection.banner, .homeBack)
+        XCTAssertFalse(connection.tellWhenBack, "The note uses the choice up")
+        at(67)
+        XCTAssertNil(connection.banner)
+
+        // Tell me, then the app goes to the background and the home returns meanwhile: back in
+        // the app, the first answer still brings the note.
+        try outage(from: 300)
+        connection.tellWhenBack = true
+        connection.pause()
+        at(400)
+        XCTAssertEqual(connection.banner, .homeUnreachable, "The background keeps the outage and the choice")
+        XCTAssertTrue(connection.tellWhenBack)
+        connection.begin()
+        connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        at(403)
+        XCTAssertEqual(connection.banner, .homeBack, "The return shows the note he asked for")
+        at(408)
+
+        // A home switch clears the outage and the banner, with no "is back" for the new home.
+        try outage(from: 470)
+        connection.tellWhenBack = true
+        connection.configure(server: URL(string: "http://127.0.0.1:9090")!)
+        XCTAssertNil(connection.banner)
+        XCTAssertNil(connection.loss)
+        XCTAssertFalse(connection.tellWhenBack)
+        connection.begin()
+        at(500)
+        XCTAssertNil(connection.banner, "The new home never reads as back")
+
+        // Tailscale put aside: a banner after Continue offline, then "Back online.".
+        let tailnet = URL(string: "https://home.example-tailnet.ts.net")!
+        let away = ServerConnection(server: tailnet, now: { time }, tunnelUp: { tunnel })
+        away.begin()
+        tunnel = false
+        time = 200
+        away.failed(URLError(.cannotFindHost), attempt: try XCTUnwrap(away.attempt(server: tailnet)))
+        time = 208
+        away.failed(URLError(.cannotFindHost), attempt: try XCTUnwrap(away.attempt(server: tailnet)))
+        time = 212; away.settleBanner()
+        XCTAssertTrue(away.isCovered)
+        XCTAssertNil(away.banner, "The cover speaks; no banner under it")
+        away.continueOffline()
+        time = 213.5; away.settleBanner()
+        XCTAssertEqual(away.banner, .tailscaleOff)
+        tunnel = true
+        away.answered(try XCTUnwrap(away.attempt(server: tailnet)))
+        time = 216.5; away.settleBanner()
+        XCTAssertEqual(away.banner, .backOnline)
+    }
+
     /// A healthy response or heartbeat must defeat older failures, and an old
     /// server or foreground run must never regain authority over the cover.
     func testConnectionContactAndRequestGenerationBoundOutageEvidence() async throws {
@@ -59,39 +265,39 @@ import XCTest
         time = 10
         connection.failed(URLError(.cannotConnectToHost), attempt: old)
         connection.failed(URLError(.cannotConnectToHost), attempt: old)
-        XCTAssertFalse(connection.isCovered, "An actual HTTP error clears earlier outage evidence")
+        XCTAssertNil(connection.loss, "An actual HTTP error clears earlier outage evidence")
         let current = try XCTUnwrap(connection.attempt(server: url))
         connection.failed(URLError(.cannotConnectToHost), attempt: current)
         time = 19
         let next = try XCTUnwrap(connection.attempt(server: url))
         connection.failed(URLError(.cannotConnectToHost), attempt: next)
-        XCTAssertTrue(connection.isCovered)
+        XCTAssertEqual(connection.loss, .homeUnreachable)
         connection.answered(next, response: HTTPURLResponse(url: URL(string: "https://elsewhere.invalid")!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        XCTAssertTrue(connection.isCovered, "A response from another origin cannot clear this server's outage")
+        XCTAssertEqual(connection.loss, .homeUnreachable, "A response from another origin cannot clear this server's outage")
         RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.supportsVersions = false }
         let api = APIClient(baseURL: url, session: RefreshProtocol.session, serverConnection: connection)
         do {
             _ = try await api.responseData("/api/resource-versions")
             XCTFail("The fixture must refuse this endpoint")
         } catch { XCTAssertEqual((error as? APIError)?.status, 404) }
-        XCTAssertFalse(connection.isCovered, "The shared transport announces HTTP contact before validation throws")
+        XCTAssertNil(connection.loss, "The shared transport announces HTTP contact before validation throws")
         let beforeHeartbeat = try XCTUnwrap(connection.attempt(server: url))
         connection.failed(URLError(.cannotConnectToHost), attempt: beforeHeartbeat)
         time = 28
         connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: url)))
-        XCTAssertTrue(connection.isCovered)
+        XCTAssertEqual(connection.loss, .homeUnreachable)
         connection.answered(next)
-        XCTAssertFalse(connection.isCovered, "A heartbeat proves current server contact")
+        XCTAssertNil(connection.loss, "A heartbeat proves current server contact")
         connection.pause(); connection.begin()
         time = 40
         connection.failed(URLError(.cannotConnectToHost), attempt: current)
         connection.failed(URLError(.cannotConnectToHost), attempt: next)
-        XCTAssertFalse(connection.isCovered)
+        XCTAssertNil(connection.loss)
         connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: url)))
         connection.begin() // The next run starts before the prior run's defer pauses it.
         time = 49
         connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: url)))
-        XCTAssertFalse(connection.isCovered, "A new foreground run discards an unfinished outage even without an earlier pause")
+        XCTAssertNil(connection.loss, "A new foreground run discards an unfinished outage even without an earlier pause")
         connection.configure(server: URL(string: "https://other.invalid")!)
         connection.begin()
         XCTAssertNil(connection.attempt(server: url))
@@ -157,6 +363,10 @@ import XCTest
         let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         await store.readSettings(probing: false)
         XCTAssertEqual(TicketMachine.name("macos", machineId: "mac", machines: store.machines), "Mac 1")
+        XCTAssertEqual(store.executorHealth("studio")?.activityKnown, true)
+        XCTAssertEqual(store.executorHealth("mac")?.activityKnown, false)
+        XCTAssertNil(store.executorHealth(nil))
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/executor/health" }.count }, 2)
         let handle = store.resources.handle(ChiefResources.machines)
         XCTAssertEqual(handle.key, "/api/machines")
         RefreshProtocol.state.withLock { $0.machineName = "Studio"; $0.paths = [] }
@@ -166,13 +376,100 @@ import XCTest
         XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/machines" }.count }, 1)
     }
 
+    // Risk: a sheet that opens during another screen's read finds no list, clears the saved
+    // reasoning level, or a Ticket's list is kept under a machine that it left.
+    func testReadersOfOneMachineShareOneFilledModelList() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture() }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        defer { store.resources.stop() }
+        let readers = (0..<8).map { index in
+            Task { @MainActor in
+                let list = store.modelCatalog(.ticket("t_\(index)"), machineID: "mac")
+                list.acquire(); defer { list.release() }
+                await list.refresh()
+                return list.value != nil
+            }
+        }
+        var seen: [Bool] = []
+        for reader in readers { seen.append(await reader.value) }
+        XCTAssertEqual(seen, Array(repeating: true, count: 8), "Each reader finds the list when its own wait ends")
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/conversation/backends" }.count }, 1)
+        let list = store.modelCatalog(machineID: "mac")
+        XCTAssertEqual(list.key, "/api/conversation/backends?machine_id=mac")
+        XCTAssertEqual(list.entry.revision, "1", "The list and its revision come from one answer")
+        XCTAssertFalse(list.isStale)
+        let home = store.modelCatalog(machineID: nil).key
+        XCTAssertEqual(home, "/api/conversation/backends")
+        XCTAssertEqual(store.modelCatalog(.ticket("t_1"), machineID: "75a49e78-97de-4e28-8dc5-79646761c46f").key, home, "Settings and a chat at home use one list")
+        XCTAssertEqual(store.modelCatalog(.ticket("t 1"), machineID: nil).key, home + "?ticket_id=t%201")
+    }
+
+    // Risk: a name or a sheet that failed offline stays empty until it opens again, a failed
+    // read says that the backend is missing, or a new home shows the last home's models.
+    func testModelListReadsAgainAfterReconnectAndForANewHome() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.pullStreams = true; $0.backendsFailure = .notConnectedToInternet }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        try await until { store.connection == "Following changes" }
+        // A new name each run, so no saved list from an earlier run answers.
+        let machine = UUID().uuidString
+        let list = store.modelCatalog(machineID: machine)
+        list.acquire(); defer { list.release() }
+        await list.refresh()
+        XCTAssertNil(list.value)
+        XCTAssertNotNil(list.failure)
+        XCTAssertNil(ModelListNote.of(loaded: true, failed: list.failure != nil, selected: nil), "Only the error is shown")
+        XCTAssertEqual(ModelListNote.of(loaded: true, failed: false, selected: nil), .unavailable)
+        RefreshProtocol.state.withLock { $0.backendsFailure = nil }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).close()
+        try await until(within: .seconds(5)) { list.value?.backends.first?.choices.first?.name == "refresh.invalid" }
+        XCTAssertNil(list.failure)
+
+        let change = await store.changeHome(to: URL(string: "https://other.refresh.invalid")!)
+        XCTAssertEqual(change, .changed)
+        let next = store.modelCatalog(machineID: machine)
+        XCTAssertNil(next.value, "The last home's models are gone")
+        next.acquire(); defer { next.release() }
+        try await until(within: .seconds(5)) { next.value?.backends.first?.choices.first?.name == "other.refresh.invalid" }
+    }
+
+#if canImport(UIKit)
+    // Khushal's rule: a tap on a backend saves nothing. Only the choice of a model saves. The
+    // real sheet is mounted, because its pickers could write to the chat or the server.
+    func testABackendTapInTheModelSheetSavesAndSendsNothing() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture() }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let model = ConversationModel()
+        model.backendKey = "claude"; model.selectedModel = "claude-model"; model.reasoningEffort = "high"
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer { window.isHidden = true; store.resources.stop() }
+        window.rootViewController = UIHostingController(rootView: ConversationModelSheet(model: model, owner: .chief).environment(store))
+        window.makeKeyAndVisible()
+        func segments(_ view: UIView) -> UISegmentedControl? {
+            view as? UISegmentedControl ?? view.subviews.lazy.compactMap { segments($0) }.first
+        }
+        try await until { segments(window)?.numberOfSegments == 2 && segments(window)?.selectedSegmentIndex == 0 }
+        let reads = RefreshProtocol.state.withLock { $0.paths }
+        let picker = try XCTUnwrap(segments(window))
+        picker.selectedSegmentIndex = 1
+        picker.sendActions(for: .valueChanged)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(segments(window)?.selectedSegmentIndex, 1, "The sheet took the tap")
+        window.rootViewController = nil // Closed without Use.
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual([model.backendKey, model.selectedModel, model.reasoningEffort], ["claude", "claude-model", "high"])
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths }, reads, "No request follows the tap")
+    }
+#endif
+
     func testHealthFailureDoesNotCoverSuccessfulOrdinaryReads() async throws {
         RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.healthFailure = .cannotFindHost }
         let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         await store.refresh()
         XCTAssertNotNil(store.chief)
         XCTAssertTrue(store.errors.isEmpty)
-        XCTAssertTrue(store.resources.handle(ChiefResources.executorHealth).failure?.isServerUnreachable == true)
+        XCTAssertTrue(store.resources.handle(ChiefResources.executorHealth("mac")).failure?.isServerUnreachable == true)
         XCTAssertFalse(store.serverUnreachable, "Health remains diagnostic while navigation and settings succeed")
     }
 
@@ -393,7 +690,7 @@ import XCTest
         XCTAssertEqual(store.connection, "Following changes")
         time = 9
         await store.pull()
-        XCTAssertFalse(connection.isCovered, "Repeated failed replacements cannot cover the healthy followed stream between heartbeats")
+        XCTAssertNil(connection.loss, "Repeated failed replacements cannot cover the healthy followed stream between heartbeats")
     }
 
     /// Risk: a run that ends must not leave the view marked as following. Otherwise the
@@ -408,6 +705,37 @@ import XCTest
         await run.value
         XCTAssertEqual(store.connection, "Connecting")
         try await until { RefreshProtocol.state.withLock { $0.openStreams } == 0 }
+    }
+
+    /// Risk: after a drop the app reads as connected while the change signal still waits on
+    /// a retry clock of its own, so Review, Pages and Ticket detail stay old.
+    func testChangeSignalReturnsWithTheConnectionAfterADrop() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.pullStreams = true }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        try await until { store.connection == "Following changes" && store.chief?.label == "Chief 1" }
+        RefreshProtocol.state.withLock { $0.revision = "2" }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).close()
+        try await until { store.connection != "Following changes" }
+        try await until { store.connection == "Following changes" }
+        try await until(within: .seconds(1)) { store.chief?.label == "Chief 2" }
+        RefreshProtocol.state.withLock { $0.revision = "3" }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).change()
+        try await until(within: .seconds(4)) { store.chief?.label == "Chief 3" }
+    }
+
+    /// Risk: a server that closes each stream after its snapshot starts a loop of full
+    /// snapshots. A stream that was current waits one second before the next one opens.
+    func testAServerThatClosesEveryStreamDoesNotStartALoopOfSnapshots() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.closeStreams = true }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        try await until { RefreshProtocol.state.withLock { $0.events.count } == 1 }
+        let first = ContinuousClock.now
+        try await until { RefreshProtocol.state.withLock { $0.events.count } == 3 }
+        XCTAssertGreaterThan(ContinuousClock.now - first, .seconds(1.8))
     }
 
     private func until(within limit: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async throws {
@@ -448,6 +776,7 @@ private struct RefreshFixture {
     var supportsVersions = true
     var failure: URLError.Code?
     var healthFailure: URLError.Code?
+    var backendsFailure: URLError.Code?
     var sections: [String] = []
     var holdCancellationStreams = false
     /// Every events stream sends one snapshot and stays open; streams after the first
@@ -458,6 +787,10 @@ private struct RefreshFixture {
     /// The first stream sends one snapshot, then a checkpoint with the same content.
     var checkpointStreams = false
     var maxOpenStreams = 0
+    /// Every stream sends one snapshot, and then the server closes it.
+    var closeStreams = false
+    /// The connection in use, so a test can drop it or send a change ping.
+    var socket: RefreshLiveConnection?
     static var authority: [String: Any] { ["delivery_session_id": "d", "availability": ["state": "current", "generation": "1", "reason": NSNull()], "permit": ["scope": "s", "runtime_epoch": "r", "installation_id": "i", "generation": "1"]] }
     static func coverage(_ revision: String) -> [String: Any] {
         ["scope": "s", "schema_version": 11, "semantics": "attention-knowledge-v11-recap-freshness", "epoch": "e", "revision": revision]
@@ -529,6 +862,9 @@ private struct RefreshFixture {
             let frame = try Self.frame(snapshot(String(events.count), working: false, updated: 1))
             return ([(events.count == 1 ? 0 : 0.3, [frame])], false)
         }
+        if closeStreams {
+            return ([(0, [try Self.frame(snapshot(String(events.count), working: false, updated: 1))])], true)
+        }
         if holdCancellationStreams {
             // No delayed gap or snapshot can advance this cancellation test's phases.
             if events.count == 1 {
@@ -575,10 +911,26 @@ private struct RefreshFixture {
         let body: Any
         switch key {
         case "/api/workers/chief-of-staff/settings": body = ["future_field": "preserved", "employee_id": "chief", "label": "Chief " + revision, "recap": "", "skill": ["name": "chief", "description": "", "markdown_body": ""], "launch_defaults": ["employee_backend": "codex"]] as [String: Any]
-        case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName]]]
+        case "/api/conversation/backends":
+            if let backendsFailure { throw URLError(backendsFailure) }
+            let cards: [[String: Any]] = ["claude", "codex"].map { backend in
+                ["backend_key": backend, "installed": true, "reasoning_effort_options": [], "default_model_id": backend + "-model",
+                 "available_models": [["model_id": backend + "-model", "display_name": url.host!, "enabled": true]]]
+            }
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            let machine = parts.queryItems?.first { $0.name == "machine_id" }?.value
+            guard parts.queryItems?.contains(.init(name: "versioned", value: "true")) == true else {
+                body = ["backends": cards]; break
+            }
+            body = ["epoch": epoch, "key": url.path + (machine.map { "?machine_id=" + $0 } ?? ""), "revision": revision, "body": ["backends": cards]] as [String: Any]
+        case "/api/meta": body = [String: Any]()
+        case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName], ["machine_id": "studio", "name": "Second"]]]
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
-        case "/api/executor/health": body = ["mode": "remote", "connection_state": "ready"]
+        case "/api/executor/health":
+            let present = url.query == "machine_id=studio"
+            body = ["mode": "remote", "presence": present ? "present" : "asleep",
+                    "connection_state": present ? "ready" : "disconnected"]
         case "/api/review/queue": body = ["available": true, "installation_id": "installed",
                                           "counts": ["new_entries": 0, "skipped_entries": 0, "new_cards": 0, "skipped_cards": 0],
                                           "entries": []] as [String: Any]
@@ -597,7 +949,7 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         config.httpAdditionalHeaders = ["X-Refresh-Fixture": state.withLock { $0.token }]
         return URLSession(configuration: config)
     }
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "refresh.invalid" }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix("refresh.invalid") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     private let stopped = OSAllocatedUnfairLock(initialState: false)
     override func startLoading() {
@@ -733,6 +1085,28 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         try await until { let keys = await transport.readKeys; return keys.count == 4 && keys.last == "/api/reopened" }
         try await until { handle.value == "2" }
         handle.release()
+    }
+
+    /// Risk: a screen closes after its read was scheduled and before the read started. The
+    /// key stayed scheduled, so no later signal could read that resource again.
+    func testSignalReadsAScreenThatClosedBeforeItsScheduledReadStarted() async throws {
+        let transport = OwnerTransport()
+        let shared = owner(transport)
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/closed-early"))
+        handle.acquire(); defer { shared.stop() }
+        try await until { handle.value == "1" && !handle.isStale }
+        await transport.setRevision("2")
+        // The check marks the copy stale just before it schedules the read. This release is
+        // queued at that moment, so it runs before the scheduled read does.
+        withObservationTracking { _ = handle.isStale } onChange: { Task { @MainActor in handle.release() } }
+        await shared.reconcile(waitForReads: false)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(handle.entry.demands, 0)
+        let reads = await transport.count
+        XCTAssertEqual(reads, 1, "The scheduled read never ran")
+        handle.acquire(); defer { handle.release() }
+        await shared.reconcile()
+        try await until { handle.value == "2" }
     }
 
     func testInvalidatedCopyIsReadEvenWhenTheCheckReturnsTheHeldRevision() async throws {
@@ -1260,7 +1634,9 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
     func send(_ text: String) async throws {
         let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         switch frame["op"] as? String {
-        case "hello": emit(sub: nil, kind: "ready", data: #"{"heartbeat_ms":15000}"#)
+        case "hello":
+            RefreshProtocol.state.withLock { if $0.token == token { $0.socket = self } }
+            emit(sub: nil, kind: "ready", data: #"{"heartbeat_ms":15000}"#)
         case "subscribe": try subscribe(frame)
         case "unsubscribe": release(frame["id"] as! String)
         default: break
@@ -1276,6 +1652,7 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
         frames.continuation.finish()
     }
 
+    func change() { emit(sub: nil, kind: "change", data: "{}") }
     private func emit(sub: String?, kind: String, data: String) {
         open.withLock { state in
             guard !state.closed else { return }

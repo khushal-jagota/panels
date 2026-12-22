@@ -31,8 +31,8 @@ export function principalName(
 ): { readonly current: string } {
   const ticketId = $derived(principal()?.kind === "ticket" ? principal()!.id : null);
   const managerId = $derived(principal()?.kind === "manager" ? principal()!.id : null);
-  const ticket = createQuery(() => ({ ...queries.workspaceTicket(ticketId ?? ""), enabled: ticketId !== null, retry: false }));
-  const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId ?? ""), enabled: managerId !== null, retry: false }));
+  const ticket = createQuery(() => ({ ...queries.ticketTitle(ticketId ?? ""), enabled: ticketId !== null, retry: false }));
+  const manager = createQuery(() => ({ ...queries.managerTitle(managerId ?? ""), enabled: managerId !== null, retry: false }));
   const current = $derived.by(() => {
     const who = principal();
     if (who?.kind === "owner") return "User";

@@ -10,6 +10,8 @@ import { readUsageSummary } from "../src/lib/conversation/recordedUsageWire";
 import { buildChartDays } from "../src/lib/usage/usageChartData";
 import { usageSourceColor, usageSourceLabel, usageSourceOrder } from "../src/lib/usage/usageProviders";
 import { DRIVERS } from "./support/drivers";
+import { ageText } from "../src/lib/age";
+import { deviceText } from "../src/lib/settings/statusText";
 import { observedLine, readUsageAccounts, resetsIn, refreshUsageAccounts, type UsageAccount } from "../src/lib/usage/usageAccounts";
 
 /** One account as the accounts read returns it. */
@@ -66,7 +68,7 @@ describe("T3 Svelte presentation", () => {
   });
   // Distinct risk: each account's state comes from the server's run. A checked account empties its
   // bars and keeps its old numbers; a failed one keeps its figures and says how old they are.
-  it("shows checking, a first reading, no figures, and a failed refresh with its figures' age", () => {
+  it("shows checking, a first reading, no figures, and a failed refresh with its figures' age, in days from 24 hours on", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
     const failure = { outcome: "failed" as const, reason: "the provider did not answer", detail: null, failed_at: "2026-11-26T11:59:00Z" };
     const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
@@ -87,6 +89,14 @@ describe("T3 Svelte presentation", () => {
     expect(resetsIn("2026-11-27T08:59:50Z", now)).toBe("21h");
     expect(resetsIn("2026-11-27T08:59:20Z", now)).toBe("20h 59m");
     expect(observedLine({ ...value, refresh: { running: false, accounts_checking: 0, accounts_in_run: 0 } }, now)).toBe("Observed 12 min ago");
+
+    // Risk: a screen keeps its own age rule, and "30 h ago" shows beside "1 d ago".
+    const hoursAgo = (hours: number) => now - hours * 3_600_000;
+    expect([0, 0.5, 23.99, 24, 30, 47.9, 48, 960].map((hours) => ageText(hoursAgo(hours), now)))
+      .toEqual(["just now", "30 min ago", "23 h ago", "1 d ago", "1 d ago", "1 d ago", "2 d ago", "40 d ago"]);
+    expect(observedLine({ observed_at: new Date(hoursAgo(30)).toISOString(), accounts: [], refresh: { running: false, accounts_checking: 0, accounts_in_run: 0 } }, now)).toBe("Observed 1 d ago");
+    const device = { kind: "browser" as const, name: null, added_at: 0, last_used_at: hoursAgo(30) / 1000, this_device: false };
+    expect(deviceText(device, new Date(now)).description).toBe("Last used 1 d ago · Browser");
   });
 });
 

@@ -278,15 +278,15 @@ export class OutboxStore {
     );
     return row === undefined ? null : item_row(row);
   }
-  delivery_started(submission_id: string): number {
+  /** Adds time in contact with the home to a waiting item, and returns all that it used. */
+  spend_delivery_contact(submission_id: string, contact_ms: number): number {
     this.admit();
     const row = this.held(submission_id);
     if (row === null) throw file_error('outbox item is absent');
     const value = stored_payload(row),
-      state = delivery_state(row);
-    if (state.started_at_ms !== null) return state.started_at_ms;
-    const started_at_ms = counter(this.clock.now_ns() / 1_000_000n);
-    value.delivery = { ...state, started_at_ms };
+      used = (value.delivery_contact_ms ?? 0) + contact_ms;
+    if (contact_ms === 0) return used;
+    value.delivery_contact_ms = used;
     this.database.write((tx) => {
       tx.run('UPDATE items SET payload_json=? WHERE submission_id=?', [
         Buffer.from(JSON.stringify(value)),
@@ -294,7 +294,7 @@ export class OutboxStore {
       ]);
       this.assert_healthy();
     });
-    return started_at_ms;
+    return used;
   }
   fail_delivery(
     submission_id: string,

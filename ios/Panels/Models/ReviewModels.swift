@@ -400,7 +400,7 @@ struct ReviewResponse: Equatable, Sendable {
     var ticketsWithMessagesOrAsk: Set<String> = []
     /// The server installation the queue came from; offline skips are stored under it.
     var installationId: String? = nil
-    /// The queue came from the server in this app run, not from the copy saved on the phone.
+    /// The queue is not stale: a read or a version check confirmed it, and nothing marked it old since.
     var current = false
     /// Total server Review entries (`new_entries + skipped_entries`).
     var entryTotal = 0
@@ -479,6 +479,12 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var owningTicketID: String? {
         if isProposal { return ticketId }
         return ownerKind == "ticket" ? ownerId : nil
+    }
+    var recapTarget: Principal? {
+        if let owningTicketID { return Principal(kind: "ticket", id: owningTicketID) }
+        if ownerKind == "chief" { return Principal(kind: "chief", id: "chief") }
+        guard ownerKind == "manager", let ownerId else { return nil }
+        return Principal(kind: "manager", id: ownerId)
     }
     var owner: ConversationOwner? {
         switch ownerKind {

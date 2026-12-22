@@ -391,7 +391,7 @@
               {@const current = name === section.record.value.gating_field}
               {#snippet reviewer()}
                 <StageReviewer stage={lc.gatedStage[name]} stageLabel={lc.fieldLabel[name]} {detail}
-                  pending={current && !!detail.pending_proposal} save={updateScope} />
+                  pending={current && !!detail.pending_proposal} save={current && detail.pending_proposal ? saveScope : updateScope} />
               {/snippet}
               {#snippet work()}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
@@ -402,7 +402,7 @@
                 proposalCard={current && pageProposal ? {
                   ticketId: stableId, conversationId: detail.conversation_id, proposal: pageProposal, lifecycle: lc,
                   stage: detail.stage, ceiling: detail.ceiling, holder: detail.ceiling_holder, manager: ticketManager,
-                  canReturn: Boolean(detail.conversation_id), briefDetail: detail, onScope: updateScope,
+                  canReturn: Boolean(detail.conversation_id), briefDetail: detail,
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
                 {reviewer} live={current && sectionFacts ? {...sectionFacts, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:detail.is_backlogged, blocked:detail.blocked, conversation_id:detail.conversation_id, machine_id:detail.machine_id, locale:detail.locale} : undefined}
@@ -435,7 +435,6 @@
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly briefDetail={section.detail} ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
               ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(section.detail.conversation_id)}
               onAccept={async () => { if (routeMounted) artifact.close(); }}
-              onScope={updateScope}
               onReturn={async () => { if (routeMounted) artifact.close(); }} />
           {/key}
         {/if}

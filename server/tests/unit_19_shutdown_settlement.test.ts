@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { expect, test, vi } from 'vitest';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { UsageService } from '../conversation/usage/UsageService.ts';
 import { CredentialRequestOperations } from '../credentials/requests/service.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
@@ -36,13 +36,13 @@ test('four service deadlines reject without completing their actual settlement',
       return null;
     },
   });
-  const video = new VideoUploadService(f.database, f.database_path, {
+  const video = new AttachmentUploadService(f.database, f.database_path, {
     now: () => 100,
     disk_free_bytes: () => 1024,
     probe_video: async () => 'video/mp4',
     limits: {
-      max_video_bytes: 4,
-      video_budget_bytes: 4,
+      max_file_bytes: 4,
+      unsent_budget_bytes: 4,
       free_space_floor_bytes: 0,
       transfer_chunk_bytes: 4,
       progress_record_bytes: 4,

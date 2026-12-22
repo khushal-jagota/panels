@@ -17,7 +17,7 @@ struct ReviewMessageCard: View {
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
     var body: some View {
-        ReviewCardFrame(title: item.title, recap: item.recap, motion: motion, locked: actions.locks(decision), onSkip: onSkip) {
+        ReviewCardFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget, motion: motion, locked: actions.locks(decision), onSkip: onSkip) {
             VStack(alignment: .leading, spacing: 14) {
                 // A refused reply shows its reason in its composer; a refused Mark read here.
                 if let refusal, decision.attempt?.state != .failed {
@@ -187,13 +187,54 @@ private struct ReviewMessageContent: View {
             ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
                 if let text = piece.text {
                     PanelsMarkdown(source: text, baseURL: store.baseURL)
-                } else if let id = piece.storedFileId,
-                          let url = try? store.client.url("/api/conversation/conversations/\(conversationID)/files/\(id)") {
-                    if piece.piece == "image" {
-                        AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { RingSpinner() }
-                            .accessibilityLabel(piece.fileName ?? "Message image")
-                    } else { Link(piece.fileName ?? "File", destination: url).systemCopyText(piece.fileName ?? url.lastPathComponent) }
+                } else if let id = piece.storedFileId {
+                    ReviewAttachment(conversationID: conversationID, id: id, piece: piece).id(id)
                 }
+            }
+        }
+    }
+}
+
+private struct ReviewAttachment: View {
+    let conversationID: String
+    let id: String
+    let piece: ReviewMessageEvent.Piece
+    @Environment(AppStore.self) private var store
+    @State private var showing = false
+    @State private var retry = 0
+    private var isImage: Bool { piece.piece == "image" || piece.mediaType?.hasPrefix("image/") == true }
+    private var name: String { piece.fileName ?? (isImage ? "Message image" : "File") }
+
+    var body: some View {
+        Group {
+            if isImage {
+                AsyncImage(url: try? store.client.conversationFileURL(conversationID, storedFileID: id)) { phase in
+                    switch phase {
+                    case .empty: RingSpinner()
+                    case .success(let image):
+                        image.resizable().scaledToFit()
+                            .accessibilityLabel("Open \(name) full screen")
+                    case .failure:
+                        Label("Image unavailable", systemImage: "photo")
+                            .onChange(of: store.connectionSession) { _, session in retry = session }
+                    @unknown default: EmptyView()
+                    }
+                }
+                .id(retry)
+                // A button can still fire when the finger ends inside a wide picture.
+                // A tap gesture fails as soon as the finger drags the card.
+                .onTapGesture { showing = true }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { showing = true }
+            } else {
+                Button { showing = true } label: {
+                    Text(name).accessibilityLabel("Open \(name)").systemCopyText(piece.fileName ?? id)
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showing) {
+            ConversationMediaViewer(name: name, isImage: isImage, isVideo: piece.mediaType?.hasPrefix("video/") == true) {
+                try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name)
             }
         }
     }

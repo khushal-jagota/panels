@@ -31,13 +31,13 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 ## How it works
 
-The writer records the flag and the edge in the same transaction as the change that caused them. A Ticket's flags follow the change list of the Ticket core: after each change through `apply()`, the attention observer works out the flags of every Ticket that the change named, with one rule. The start-up reconciliation uses the same rule. A conversation event updates the flags of its Ticket, Manager or Chief by the same rule.
+The writer records the flag and the edge in the same transaction as the change that caused them. A Ticket's flags follow the change list of the Ticket core: after each change through `apply()`, the attention observer works out the flags of every Ticket that the change named, with one rule. The start-up reconciliation uses the same rule. When a conversation publishes a new [status](conversations.md), the same transaction updates the flags of its Ticket, Manager or Chief.
 
 A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. The pass wakes only after a commit that changed a flag, a Review skip, or a phone's Live Activity report, because only those can make a push due. A rolled-back write wakes nothing. A timer runs the pass every minute for retries. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Regular Staff checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
 
 [Ticket rules](tickets.md) govern task alerts and queued delivery. Done and backlogged Tickets have no tasks. A blocker suspends assignment and approval. Open requests still qualify unless the Ticket's Manager is settled. Message and failure alerts still report events.
 
-Regular Staff saves each conversation’s flags with the last event they cover. At startup, Regular Staff reads only newer events unless the saved result is outdated or invalid. A background check replays the full history, corrects differences and logs them.
+At startup, each conversation publishes its status first, and the flags then follow it. Neither step reads the full history. A flag that rises at startup takes the time of the newest event, so an old failure sends no late alert.
 
 The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. Questions and permission requests expire with their turn. A pending key request still needs an answer after the turn ends.
 
@@ -112,7 +112,12 @@ subscription, from its client identity header. Remove on the Devices list delete
 app's tokens and subscriptions, with their queued pushes and Live Activities, so its
 notifications stop at once. A Mac app's open notification stream ends before its next
 notification or keep-alive. A token from before this record names no app until the
-phone registers again, which it does each time it opens.
+phone registers again, which it does each time it opens. Remove on an iPhone therefore
+also deletes the tokens that name no app.
+
+When an iPhone changes to another home, it asks the old home to revoke its token. If the
+old home is off, the iPhone says so once and asks again each time the app opens. Until the
+old home answers, or removes the iPhone from its Devices list, its notifications can arrive.
 
 For TestFlight, use an Apple developer membership, an App Store Connect app with the
 matching bundle ID, push capability, and the production APNs environment. Release builds for physical iPhones enable server registration by default.

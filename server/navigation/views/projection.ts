@@ -116,8 +116,12 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Fr
         !!knowledge?.durable.message_for_owner &&
         record(sql, [value.owner_kind, value.owner_id]) !== null,
     ),
-    settled: Number(!!value.settled),
+    settled: Number(listed_as_settled(value)),
   };
+}
+/** Settled Managers have a sidebar list. Archived ones are settled too, but no list shows them. */
+function listed_as_settled(value: Fact): boolean {
+  return !!value.settled && value.archived_at == null;
 }
 function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): Membership[] {
   const [kind, id] = key;
@@ -154,6 +158,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): 
       result.set(memberIdentity(row), row);
     }
     if (kind === 'manager') {
+      if (value.archived_at != null) continue;
       add(
         value.settled ? 'settled' : 'rail_parents',
         null,
@@ -305,7 +310,7 @@ export function updateProjection(
       'SELECT content_hash,settled FROM navigation_view_index WHERE kind=? AND id=?',
       [item.kind, item.id],
     );
-    if (item.kind === 'manager' && old?.settled === Number(item.value.settled))
+    if (item.kind === 'manager' && old?.settled === Number(listed_as_settled(item.value)))
       sameSettlement.add(item.id);
     if (!old || old.content_hash !== digest(project(item, false, true)))
       changed.set(keyString([item.kind, item.id]), [item.kind, item.id]);

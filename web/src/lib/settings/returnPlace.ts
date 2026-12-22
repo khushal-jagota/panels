@@ -20,6 +20,19 @@ export function leaveDeletedTicket(id: string, managerId: string | null): void {
   }
 }
 
+/** A deleted Manager has no page, so every remembered place on it becomes The Boss's page. */
+export function leaveDeletedManager(id: string): void {
+  const isGone = (hash: string) => {
+    const selection = parseWorkspaceAddress(hash)?.selection;
+    return selection?.kind === "manager" && selection.id === id;
+  };
+  const chief = workspaceAddress({ kind: "chief" });
+  if (previous && isGone(previous)) previous = null;
+  if (isGone(placeOutsideReview)) placeOutsideReview = chief;
+  if (isGone(placeOutsideSettings)) placeOutsideSettings = chief;
+  if (isGone(location.hash)) location.replace(chief);
+}
+
 /** Where "Back to Panels" goes: the last address outside Settings in this tab. */
 let placeOutsideSettings = "#/workspace";
 /** Where ⌘I goes back to from Review: the last address outside Review and Settings. */

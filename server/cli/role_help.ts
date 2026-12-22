@@ -5,7 +5,7 @@ type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
   ['Your Ticket', ['ticket show', 'ticket propose', 'conversation search', 'recap']],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
-  ['Talk', ['send-message', 'message status']],
+  ['Talk', ['send-message', 'message status', 'file get']],
   ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
 ];
 const READS: Card[number] = [
@@ -43,9 +43,9 @@ const MANAGER_CARD: Card = [
   DECIDE,
   ['Create and steer', STEER],
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
-  ['Talk', ['send-message', 'message status']],
+  ['Talk', ['send-message', 'message status', 'file get']],
 ];
-/** The Chief also creates, asks, and deletes Managers. */
+/** The Chief also creates, asks, archives, and deletes Managers. */
 const CHIEF_CARD: Card = [
   READS,
   ['Diagnostics', ['conversation cancellations']],
@@ -61,6 +61,9 @@ const CHIEF_CARD: Card = [
       'manager request-recap',
       'manager reset',
       'chief reset',
+      'manager settle',
+      'manager archive',
+      'manager restore',
       'manager delete',
     ],
   ],
@@ -69,7 +72,7 @@ const CHIEF_CARD: Card = [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
   ],
-  ['Talk', ['send-message', 'message status']],
+  ['Talk', ['send-message', 'message status', 'file get']],
 ];
 export const ROLE_CARDS: Record<'worker' | 'manager' | 'chief', Card> = {
   worker: WORKER_CARD,

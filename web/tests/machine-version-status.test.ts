@@ -17,14 +17,16 @@ const away = (presence: "asleep" | "not_heard_from" | "never"): Health => ({ ...
 // ordinary and is told plainly, with no alarm and no claim about activity.
 describe("Mac presence", () => {
   it.each([
-    ["asleep today", away("asleep"), "Asleep since 14:02"],
-    ["not heard from on another day", { ...away("not_heard_from"), since_ms: Date.UTC(2026, 10, 7, 14, 2) }, "Not heard from since 7 Nov, 14:02"],
-    ["never connected", away("never"), "The machine has not connected yet."],
-    ["refused", refused, "The machine needs an update"],
+    ["asleep today", away("asleep"), /^Asleep since 2:02\sPM$/],
+    ["not heard from on another day", { ...away("not_heard_from"), since_ms: Date.UTC(2026, 10, 7, 14, 2) }, /^Not heard from since Nov 7, 2:02\sPM$/],
+    ["never connected", away("never"), /^The machine has not connected yet\.$/],
+    ["refused", refused, /^The machine needs an update$/],
     ["present", present, null],
     ["unknown", { last_contact_at_ms: null }, null],
   ] as const)("labels %s", (_case, health, label) => {
-    expect(machinePresenceLabel(health, now, "UTC")).toBe(label);
+    const shown = machinePresenceLabel(health, now, "UTC");
+    if (label === null) expect(shown).toBeNull();
+    else expect(shown).toMatch(label);
   });
   it("knows Mac activity only while the remote Mac is present", () => {
     expect(machineActivityKnown({ ...present, mode: "remote" })).toBe(true);
@@ -68,7 +70,7 @@ describe("Mac version evidence", () => {
     const ticket = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: true } };
     const html = render(MachineStatus, { props: { health: { ...away("asleep"), refusal: refused.refusal, since_ms: Date.now() }, ticket } }).body;
     expect(html).toContain("Paused: Remote machine is away");
-    expect(html).toMatch(/Asleep since \d{2}:\d{2}</);
+    expect(html).toMatch(/Asleep since \d{1,2}:\d{2}\s[AP]M</);
     expect(html).not.toContain("Machine needs an update");
   });
   it("gives a present Mac priority over retained old evidence", () => {

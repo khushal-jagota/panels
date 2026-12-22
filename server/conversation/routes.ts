@@ -1,3 +1,5 @@
+import { current_attention } from './publication/attention.ts';
+import { read_question, shown_of_each_kind } from './publication/questions.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
@@ -36,12 +38,7 @@ import {
   ConversationStartRequest,
 } from './contracts.ts';
 import type { ConversationAccess } from './contracts.ts';
-import {
-  PermissionAskedEventPayload,
-  UserInputRequestedEventPayload,
-  ToolCallFinishedEventPayload,
-  UserInputAnswer,
-} from './events.ts';
+import { ToolCallFinishedEventPayload, UserInputAnswer } from './events.ts';
 import {
   conversation_message_content,
   delivery_fate_json,
@@ -64,9 +61,9 @@ import {
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from './system.ts';
 import { history_message_rows, type ConversationViewRuntime } from './views/routes.ts';
-import { VideoUploadService } from './video_uploads/service.ts';
-import { VideoUploadError } from './video_uploads/contracts.ts';
-import { video_send_admission } from './video_send_admission.ts';
+import { AttachmentUploadService } from './attachment_uploads/service.ts';
+import { AttachmentUploadError } from './attachment_uploads/contracts.ts';
+import { attachment_send_admission } from './attachment_send_admission.ts';
 
 interface RecordedConversationHttpRuntime {
   readonly core?: SqliteProcessConversationSystem;
@@ -184,24 +181,13 @@ async function state_json(
   if (record === null) throw new HttpError(404, `no conversation ${conversation_id}`);
   const is_running = (await runtime.core?.is_running(conversation_id)) ?? false;
   const held_prompts = (await runtime.core?.held_prompts(conversation_id)) ?? [];
-  const permissions = await runtime.core?.pending_permission_ask_ids(conversation_id);
-  const permission_events = permissions?.size
-    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-    : [];
-  const permission = permission_events.find(
-    (event) =>
-      event.payload instanceof PermissionAskedEventPayload &&
-      permissions?.has(event.payload.ask_id),
-  )?.payload;
-  const inputs = await runtime.core?.pending_user_input_request_ids(conversation_id);
-  const input_events = inputs?.size
-    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-    : [];
-  const input = input_events.find(
-    (event) =>
-      event.payload instanceof UserInputRequestedEventPayload &&
-      inputs?.has(event.payload.request_id),
-  )?.payload;
+  const [permission, user_input] = runtime.record.database.read((sql) => {
+    const attention = current_attention(sql, [conversation_id]).get(conversation_id);
+    const waiting = shown_of_each_kind(attention);
+    return [waiting.permission, waiting.user_input].map(
+      (question) => question && read_question(sql, conversation_id, question),
+    );
+  });
   return {
     conversation_id: record.conversation_id,
     machine_id: runtime.record.database.read(
@@ -245,34 +231,17 @@ async function state_json(
       delivery_uncertain: held.delivery_uncertain,
     })),
     pending_permission_ask:
-      permission instanceof PermissionAskedEventPayload
+      permission?.kind === 'permission'
         ? {
             ask_id: permission.ask_id,
             title: permission.title,
             detail: permission.detail,
-            options: permission.options.map((option) => ({
-              option_id: option.option_id,
-              label: option.label,
-              option_kind: option.option_kind,
-            })),
+            options: permission.options,
           }
         : null,
     pending_user_input:
-      input instanceof UserInputRequestedEventPayload
-        ? {
-            request_id: input.request_id,
-            questions: input.questions.map((question) => ({
-              question_id: question.question_id,
-              header: question.header,
-              question: question.question,
-              options: question.options.map((option) => ({
-                label: option.label,
-                description: option.description,
-              })),
-              multi_select: question.multi_select,
-              allow_other: question.allow_other,
-            })),
-          }
+      user_input?.kind === 'user_input'
+        ? { request_id: user_input.request_id, questions: user_input.questions }
         : null,
   };
 }
@@ -353,7 +322,8 @@ async function answer_error<T>(answer: () => Promise<T>): Promise<T> {
   try {
     return await answer();
   } catch (error) {
-    if (error instanceof VideoUploadError) throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError)
+      throw new HttpError(error.status_code, error.message);
     if (error instanceof Error && error.message === 'operation_id already names a different answer')
       throw new HttpError(422, error.message);
     throw error;
@@ -587,7 +557,7 @@ export function createConversationRoutes(
         return conversation_link_lock(`conversation:${id}`).run(async () => {
           mutable_conversation(runtime, id);
           unassociated_send(runtime, id);
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
             runtime.core.options.message_files,
@@ -755,7 +725,7 @@ export function createConversationRoutes(
             answers,
             uploads,
             services.identity(request).principal,
-            new VideoUploadService(services.database, services.config.db_path),
+            new AttachmentUploadService(services.database, services.config.db_path),
           ),
         );
         try {

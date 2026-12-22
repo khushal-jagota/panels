@@ -6,7 +6,7 @@ export type { BackendScopeRequest, TicketBackendScope, DraftBackendScope } from 
 
 import { mutationHeaders } from "../releaseMonitor";
 import { RequestLimitError } from "../requestLimit/limit";
-import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
+import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS, QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 import { subscribeLive } from "../liveSocket";
 import { DiagnosticExpiredError, isDiagnosticExpiry } from './diagnosticExpiry';
 import type { CredentialRequestRowBody } from "./view/contracts";
@@ -461,6 +461,7 @@ export type BackendUpdateAdvisory = {
 };
 
 export type BackendSnapshot = {
+  pending_update?: BackendUpdateResult;
   machine_agent_name?: string | null;
   backend_key: ConversationBackendKey;
   installed: boolean;
@@ -488,7 +489,9 @@ export type BackendSnapshot = {
 };
 
 export type BackendUpdateResult = {
-  outcome: "succeeded" | "unchanged" | "failed";
+  outcome: "succeeded" | "unchanged" | "failed" | "queued" | "cancelled";
+  update_id?: string;
+  workers?: number;
   detail: string;
   output_tail: string;
 };
@@ -875,6 +878,15 @@ export function updateBackend(
   }, BACKEND_UPDATE_LIMIT_MS);
 }
 
+export function queuedBackendUpdate(
+  backendKey: ConversationBackendKey, machineId: string, updateId: string, cancel = false
+): Promise<BackendUpdateResult> {
+  const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
+  return request<BackendUpdateResult>(backendMachinePath(path, machineId), {
+    method: cancel ? "DELETE" : "GET"
+  }, QUEUED_BACKEND_UPDATE_LIMIT_MS);
+}
+
 export type BackendSignInState =
   | "pending"
   | "awaiting_return_url"
@@ -915,6 +927,7 @@ export function readBackendSignIn(
   );
 }
 
+/** `keepalive` lets the cancel go out while its page closes. */
 export function cancelBackendSignIn(
   backendKey: ConversationBackendKey,
   sessionId: string,
@@ -922,7 +935,7 @@ export function cancelBackendSignIn(
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`, machineId),
-    { method: "DELETE" }
+    { method: "DELETE", keepalive: true }
   );
 }
 

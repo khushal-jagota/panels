@@ -13,16 +13,9 @@ struct SettingsWorker: Decodable, Sendable, Identifiable {
     let launchDefaults: EmployeeConfiguration
 }
 struct SettingsSkills: Decodable, Sendable { let skills: [ManagedSkill] }
-struct SettingsSchedules: Decodable, Sendable { let schedules: [SettingsSchedule] }
-struct SettingsSchedule: Decodable, Sendable, Identifiable {
-    var locale: String? = nil
-    let id: String
-    let title: String
-    let enabled: Bool
-    let cadence: String
-    let localTime: String
-    let workerType: String
-    let kickoffNote: String
+enum SettingsTab: String, CaseIterable {
+    case config = "Config"
+    case notifications = "Notifications"
 }
 struct SettingsNotifications: Codable, Sendable {
     struct Subject: Codable, Sendable {
@@ -43,7 +36,6 @@ struct SettingsDangerousMode: Codable, Sendable { let enabled: Bool }
 extension APIClient {
     func settingsWorkers() async throws -> SettingsWorkers { try await get("/api/workers") }
     func settingsSkills() async throws -> SettingsSkills { try await get("/api/skills") }
-    func settingsSchedules() async throws -> SettingsSchedules { try await get("/api/schedules") }
     func settingsNotifications() async throws -> SettingsNotifications { try await get("/api/notifications/settings") }
     func settingsDangerousMode() async throws -> SettingsDangerousMode { try await get("/api/dangerous-mode") }
     func setNotificationPreference(subjectKey: String, type: String, enabled: Bool) async throws -> SettingsNotifications {
@@ -86,6 +78,11 @@ enum SettingsServerAddress {
         defaults.set(url.absoluteString, forKey: key)
     }
 
+    /// After Remove: the app opens at first launch.
+    static func forget(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+    }
+
     static func validated(_ text: String) -> URL? {
         guard let components = originComponents(text), components.scheme == "https" else { return nil }
         return components.url
@@ -112,7 +109,6 @@ enum SettingsServerAddress {
 enum SettingsResources {
     static let workers = ResourceRegistration<SettingsWorkers>(key: "/api/workers")
     static let skills = ResourceRegistration<SettingsSkills>(key: "/api/skills")
-    static let schedules = ResourceRegistration<SettingsSchedules>(key: "/api/schedules", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let notifications = ResourceRegistration<SettingsNotifications>(key: "/api/notifications/settings", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let dangerousMode = ResourceRegistration<SettingsDangerousMode>(key: "/api/dangerous-mode", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
 }

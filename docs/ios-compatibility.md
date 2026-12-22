@@ -8,7 +8,7 @@ The minimum build is 21. Build 20 and older send a decision with the old proposa
 
 The metadata answer publishes the accepted iPhone build alongside the desktop and machine limits. Older apps that send no build identity cannot receive a build-specific refusal.
 
-The home reports its iPhone compatibility level in `/api/meta`. Level 1 is the original contract. An older home that omits the field still has level 1. Raise the app's minimum only when it needs a newer home contract. The app checks a higher minimum before normal reads, live connections, and sends, including sends from the share sheet.
+The home reports its iPhone compatibility level in `/api/meta`. Level 1 is the original contract. Level 2 adds one upload address for photos, videos and files, `/api/conversation/attachment-uploads`. An older home that omits the field still has level 1. Raise the app's minimum only when it needs a newer home contract. The app checks a higher minimum before normal reads, live connections, and sends, including sends from the share sheet.
 
 If the home is too old, the app covers its screens and keeps drafts and queued work. The cover offers the home's existing Update action when a release is available. The app checks the installed home again before it reconnects after the restart.
 

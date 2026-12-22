@@ -24,6 +24,8 @@ import { cleanup_local_workspaces } from '../../../ticket_workspaces/filesystem.
 import { RETENTION_SECONDS } from '../../../ticket_workspaces/contracts.ts';
 import { failure_reason } from './logic/failure_reason.ts';
 import { Deferred } from '../../../core/deferred.ts';
+import { ChildProcess } from 'node:child_process';
+import { BackendLaunchGuard } from './backend_launch_guard.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import {
   prune_ticket_scratch,
@@ -45,7 +47,7 @@ vi.mock('node:timers/promises', async (original) => ({
   setTimeout: vi.fn(async () => undefined),
 }));
 
-test('initialization retries wait for exact cleanup, stay bounded and exclude other failures', async () => {
+test('initialization retries wait for exact cleanup, stay bounded and protect the process from updates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-start-retry-'));
   const reference = {
     executor_incarnation: 'inc',
@@ -80,7 +82,14 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       let attempts = 0;
       const cleanup_started = new Deferred<void>();
       const cleanup_release = new Deferred<void>();
+      const guard = new BackendLaunchGuard();
+      guard.register('claude', () => '/same/tool');
+      guard.register('custom', () => '/same/tool');
+      const launches: string[] = [];
+      const recovered_process = new ChildProcess();
       const owner = new MachineNativeChildren({
+        backend_launch_guard: guard,
+        on_backend_launch: (backend) => launches.push(backend),
         ...native_fixture_options({
           paths: new ExecutorPaths(join(root, mode)),
           workspace_home: root,
@@ -89,7 +98,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
           on_failure: (error) => {
             throw error;
           },
-          factory: () => () => {
+          factory: (_start, launch) => () => {
             const attempt = ++attempts;
             return {
               stop_outside_lock: false,
@@ -111,6 +120,9 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
                 if (mode === 'other') throw new BackendSpawnFailed('ordinary startup failure');
                 if (mode === 'exhaust' || attempt < 3)
                   throw new BackendInitializationTimeout('initialize');
+                const processes = new ChildProcesses();
+                vi.spyOn(processes, 'spawn').mockReturnValue(recovered_process);
+                guard.launch_processes('claude', processes, launch).spawn('synthetic', [], {});
               },
               async stop() {
                 events.push(`stop${attempt}`);
@@ -137,6 +149,13 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       await cleanup_started.promise;
       expect(attempts).toBe(1);
       expect(vi.mocked(pause)).not.toHaveBeenCalled();
+      // A retry must retain the backend through failed start cleanup. A cancelled
+      // updater must never run later or send a stop to the child.
+      const cancelled = new AbortController();
+      const write = vi.fn(async () => {});
+      const pending = guard.write_when_idle('claude', cancelled.signal, write);
+      cancelled.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
       cleanup_release.resolve();
       const error = await outcome;
       if (mode === 'recover') expect(error).toBeNull();
@@ -149,6 +168,8 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
           mode === 'other' ? 'Cause unknown' : 'Backend initialization timed out',
         );
       expect(attempts).toBe(mode === 'other' ? 1 : 3);
+      expect(launches).toEqual(Array(attempts).fill('claude'));
+      expect(write).not.toHaveBeenCalled();
       expect(setup_reports).toEqual(
         Array.from({ length: attempts }, () => ['preparing_workspace', 'starting_worker']).flat(),
       );
@@ -160,6 +181,37 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
           ? ['checked', 'start1', 'stop1']
           : ['checked', 'start1', 'stop1', 'checked', 'start2', 'stop2'],
       );
+      if (mode === 'recover') {
+        // The native child can remain retained after its process closes.
+        const signal = AbortSignal.timeout(2000);
+        const writing = new Deferred<void>();
+        const finish = new Deferred<void>();
+        const update = guard.write_when_idle('custom', signal, async () => {
+          writing.resolve();
+          await finish.promise;
+        });
+        // A queued update blocks only this installation, including its aliases.
+        const resumed = vi.fn();
+        const blocked = guard.begin_launch('claude', signal).then((release) => {
+          resumed();
+          release();
+        });
+        await guard.write_when_idle('other', signal, write);
+        expect(resumed).not.toHaveBeenCalled();
+        expect(writing.settled).toBe(false);
+        recovered_process.emit('close', 0);
+        await writing.promise;
+        expect(resumed).not.toHaveBeenCalled();
+        finish.resolve();
+        await Promise.all([update, blocked]);
+        expect(resumed).toHaveBeenCalledOnce();
+        const active = await guard.begin_launch('claude', signal);
+        const stale = guard.write_when_idle('claude', signal, write);
+        guard.register('claude', () => '/another/installation');
+        active();
+        await expect(stale).rejects.toThrow('installation changed');
+        expect(write).toHaveBeenCalledOnce();
+      }
       await owner.stop({ deadline: performance.now() / 1000 + 2 });
       await owner.settled();
     }
@@ -324,7 +376,8 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
     );
     expect(localized.role_materials!.role_text).toContain(
       `Write reviewable artifacts and evidence under ${join(folder, 'artifacts')}, ` +
-        'and link them as /files/tickets/t_one/artifacts/<relative-path>.',
+        'and link them as /files/tickets/t_one/artifacts/<relative-path>. ' +
+        'To open a file that your Brief or a message names, run `panels file get <link>`.',
     );
     expect(
       new Map(localized.role_materials!.identity_environment_variables).get(

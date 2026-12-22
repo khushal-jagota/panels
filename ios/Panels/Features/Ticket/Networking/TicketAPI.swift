@@ -48,12 +48,34 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: [String: String]())
     }
 
-    private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body) async throws -> Data {
+    func removeBlocker(_ blockerID: String, from ticketID: String) async throws {
+        var request = try self.request(try url("/api/collections/blockers/\(ticketID)/\(blockerID)"))
+        request.httpMethod = "DELETE"
+        request.timeoutInterval = 25
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+    }
+
+    /// Nil sends an explicit null, which selects the Project default.
+    func setStartingBranch(_ ticketID: String, branch: String?) async throws {
+        _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: ["starting_branch": branch])
+    }
+
+    /// Returns the sentence that the web shows. The check asks the Worker's machine, so it can be slow.
+    func recheckWorkerCleanup(_ ticketID: String) async throws -> String {
+        struct Cleanup: Decodable { let complete: Bool; let reason: String }
+        let data = try await ticketWrite("/api/tickets/\(ticketID)/recheck-worker-cleanup", method: "POST",
+                                         body: [String: String](), timeout: 60)
+        let cleanup = try Self.decoder().decode(Cleanup.self, from: data)
+        return "Worker cleanup \(cleanup.complete ? "complete" : "not proven"). \(cleanup.reason)"
+    }
+
+    private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body, timeout: TimeInterval = 25) async throws -> Data {
         var request = try self.request(try url(path))
         request.httpMethod = method
         request.httpBody = try JSONEncoder().encode(body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = timeout
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         return data

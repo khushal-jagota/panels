@@ -8,7 +8,7 @@
  * The record is keyed by the message's sender ID, which the recorded row also carries.
  * It lives in this page only, holds the most recent sends, and never leaves the browser.
  */
-import type { PendingAttachment } from "./videoUploads/contracts";
+import type { PendingAttachment } from "./attachmentUploads/contracts";
 import type { MediaSize } from "../mediaFrame";
 import { mediaSizeOf } from "../mediaFrame";
 

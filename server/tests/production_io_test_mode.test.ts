@@ -84,7 +84,6 @@ test('a filtered probe can start only outside test mode, which also blocks HTTP'
         url: 'https://recorded.invalid/transcription',
         headers: {},
         data: {},
-        timeout_seconds: 1,
         file: { filename: 'recorded.ogg', contents: new Uint8Array([1]), media_type: 'audio/ogg' },
       }),
     ).rejects.toThrow('Production voice I/O is unavailable in tests');

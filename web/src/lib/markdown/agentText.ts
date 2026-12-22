@@ -16,6 +16,7 @@
  *     a line break.
  *
  * The rendered DOM then gets `presentAgentText`, which marks what only the drawing needs. */
+import { TICKET_ID_PATTERN, isTicketId } from "../ticketId";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
@@ -93,12 +94,11 @@ export function listsAsWritten(source: string): string {
   return out.join("\n");
 }
 
-const TICKET_ID = /^t_[a-z0-9]{8}$/;
-const TICKET_IDS = /(?<![\w/#-])t_[a-z0-9]{8}(?![\w/-])/g;
+const TICKET_IDS = new RegExp(`(?<![\\w/#-])${TICKET_ID_PATTERN}(?![\\w/-])`, "g");
 /** A file in a Ticket's, a manager's or the Chief's folder, as a path on the server's disk or on
  *  a Mac executor's, with or without file://. The capture is its path under /files/. */
-const DISK_FILE = /^(?:file:\/\/)?\/(?:[^\s)]*?\/)?(?:data\/files|Panels\/[^/\s)]+\/artifacts)\/((?:tickets\/t_[a-z0-9]{8}\/artifacts|managers\/[^/\s)]+\/artifacts|chief)\/[^\s)]+)$/;
-const TICKET_ADDRESS = /^\/tickets\/(t_[a-z0-9]{8})\/?$/;
+const DISK_FILE = new RegExp(`^(?:file://)?/(?:[^\\s)]*?/)?(?:data/files|Panels/[^/\\s)]+/artifacts)/((?:tickets/${TICKET_ID_PATTERN}/artifacts|managers/[^/\\s)]+/artifacts|chief)/[^\\s)]+)$`);
+const TICKET_ADDRESS = new RegExp(`^/tickets/(${TICKET_ID_PATTERN})/?$`);
 const BARE_FILE = /(?<![\w/\]("`<])\/files\/(?:tickets|managers|chief)\/[^\s)<>`]*[^\s)<>`.,;:!?'"]/g;
 
 export function ticketAddress(id: string): string {
@@ -138,7 +138,7 @@ export function linksThroughPanels(source: string): string {
       }
       return false;
     }
-    if (node.type === "inlineCode" && TICKET_ID.test(node.value ?? "") && !ancestors.some((a) => a.type === "link")) {
+    if (node.type === "inlineCode" && isTicketId(node.value ?? "") && !ancestors.some((a) => a.type === "link")) {
       edits.push({ start, end, value: `[${node.value}](${ticketAddress(node.value!)})` });
       return;
     }

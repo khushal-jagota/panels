@@ -1,3 +1,4 @@
+import { reporter } from '../failures/report';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
 import { UpdateConnectionError, type Adoption, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun, type DesktopUpdateResult,
@@ -69,6 +70,11 @@ export function desktopUpdateRun({
     changed();
   }
 
+  function save(record: ConfirmedUpdate): void {
+    try { store.save(record); }
+    catch (error) { reporter()('save'); throw error; }
+  }
+
   function fail(record: ConfirmedUpdate, detail: string, retryStep: Retry): void {
     record.retryStep = retryStep;
     record.failure = {
@@ -98,6 +104,7 @@ export function desktopUpdateRun({
       record.step = 'machines';
       progress(record);
     } else if (record.macTarget && !record.failure) {
+      reporter()('restart');
       fail(record, `The Mac app restarted at ${installedVersion} instead of ${record.macTarget}.`, 'mac');
     } else progress(record);
   }
@@ -130,7 +137,7 @@ export function desktopUpdateRun({
       if (record.retryStep === 'server') record.retryStep = null;
       target.receipt = receipt.attempt_id;
       target.deadline = receipt.deadline_at;
-      store.save(record);
+      save(record);
       markHandled(record.address, receipt.attempt_id);
     }
     return receipt;
@@ -192,7 +199,7 @@ export function desktopUpdateRun({
       if (record.step !== step) {
         stepTimeout = Date.now() + UPDATE_WAIT_MS;
         record.step = step;
-        store.save(record);
+        save(record);
       }
       progress(record);
       if (complete) {
@@ -231,7 +238,7 @@ export function desktopUpdateRun({
             record.macTarget = version;
             record.awaitMachines = true;
             target.expiresAt = confirmation.expires_at;
-            store.save(record);
+            save(record);
             progress(record);
           }, true);
           if (restarting) return false;
@@ -259,7 +266,7 @@ export function desktopUpdateRun({
         }
         if (retry !== 'server') record.retryStep = null;
         record.savedAt = Date.now();
-        store.save(record);
+        save(record);
       }
       progress(record);
       if (target && (record.awaitMachines || record.step !== 'mac' || action === 'resume')) {
@@ -278,14 +285,14 @@ export function desktopUpdateRun({
       }
       if (record.step !== 'mac') {
         record.step = 'mac';
-        store.save(record);
+        save(record);
         progress(record);
       }
       // installForUpdate always refreshes the feed, even after an empty or failed offer.
       const restarting = await installMac(target?.minimumBridge, version => {
         signal.throwIfAborted();
         record.macTarget = version;
-        store.save(record);
+        save(record);
       });
       if (signal.aborted || restarting) return;
       if (record.macTarget) throw new Error(`The Mac update to ${record.macTarget} is still unavailable.`);
@@ -345,7 +352,7 @@ export function desktopUpdateRun({
         },
       };
       markHandled(at, attempt.attempt_id);
-      try { store.save(run); }
+      try { save(run); }
       catch (error) { console.warn('Could not save the adopted update', error); }
       changed();
       void begin(run, 'resume');

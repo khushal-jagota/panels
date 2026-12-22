@@ -113,11 +113,11 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
         let draftHeldBeforeConfirmation = try await held("draft")
         XCTAssertFalse(draftHeldBeforeConfirmation)
-        let done = app.buttons["decision.stage.done"]
-        XCTAssertTrue(waitForDecisionStage(done))
-        done.tap()
+        let nextStage = app.buttons["decision.stage.needs_implementation"]
+        XCTAssertTrue(waitForDecisionStage(nextStage))
+        nextStage.tap()
         // The toolbar can appear while the medium sheet still clips the note row.
-        let form = app.collectionViews.containing(.button, identifier: "decision.stage.done").element
+        let form = app.collectionViews.containing(.button, identifier: "decision.stage.needs_implementation").element
         form.swipeUp()
         let sheetNote = form.descendants(matching: .any)["decision.note"]
         XCTAssertTrue(sheetNote.waitForExistence(timeout: 5))

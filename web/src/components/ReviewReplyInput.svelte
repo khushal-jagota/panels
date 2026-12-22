@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import DraftComposer from './conversation/DraftComposer.svelte';
-  import type {PendingAttachment, UploadDestination} from '../lib/conversation/videoUploads/contracts';
+  import type {PendingAttachment, UploadDestination} from '../lib/conversation/attachmentUploads/contracts';
   import type {PendingConversationFile} from '../lib/conversation/pendingFiles';
   import type {PendingConversationImage} from '../lib/conversation/pendingImages';
   import {createVoiceCapture,voiceCaptureSupported,type VoiceCapture,type VoiceCaptureState} from '../lib/conversation/voiceCapture';

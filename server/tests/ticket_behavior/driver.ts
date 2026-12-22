@@ -31,7 +31,7 @@ import {
 import { WAITS } from '../../stalls/registry.ts';
 import { Mover } from '../../needs/mover.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
-import { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
 import { BackendPromptRejected, ContextCompacted } from '../../conversation/backends/contracts.ts';
@@ -94,6 +94,8 @@ export interface Response {
 /** One principal's use of today's routes. Each call answers with the HTTP response. */
 export interface Actor {
   propose(ticket: string, body?: string): Promise<Response>;
+  /** The CLI's `ticket show` of the Worker's own Ticket. */
+  show(ticket: string): Promise<Response>;
   /** Approve the parked proposal. The final approval takes no ceiling. */
   approve(
     ticket: string,
@@ -121,6 +123,7 @@ export interface CreateOptions {
   ceiling?: string;
   holder?: Holder;
   worker_type?: string;
+  stage_review_questions?: Record<string, string[]>;
   blocked_by?: string[];
   title?: string;
 }
@@ -321,7 +324,7 @@ async function compose(
       worker_type_registry: configured_worker_type_registry(),
       now: () => context.clock.nowUnix(),
       message_files: new ConversationMessageFiles(context.config.db_path),
-      upload_service: new VideoUploadService(context.database, context.config.db_path),
+      upload_service: new AttachmentUploadService(context.database, context.config.db_path),
     },
   });
   return { server, context, registry, conversations: conversations!, mover, recovery };
@@ -494,6 +497,7 @@ export async function open_world(): Promise<World> {
         : response;
     };
     return {
+      show: (ticket) => as('GET', `/tickets/${ticket}/worker-self`),
       propose: (ticket, body = 'Proposal.') => as('POST', `/tickets/${ticket}/propose`, { body }),
       async approve(ticket, options = {}) {
         // The CLI's `ticket approve`: read the parked proposal, then decide it.
@@ -654,6 +658,7 @@ export async function open_world(): Promise<World> {
             title: options.title ?? 'Behavior Ticket',
             brief: 'Agreed brief.',
             worker_type: options.worker_type ?? 'coding',
+            stage_review_questions: options.stage_review_questions,
             ...(options.supervisor ? { manager: supervisor_body(options.supervisor) } : {}),
             ...(options.ceiling ? { ceiling: options.ceiling } : {}),
             ...(options.holder ? { ceiling_holder: holder_body(options.holder) } : {}),

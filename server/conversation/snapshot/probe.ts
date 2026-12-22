@@ -64,6 +64,7 @@ export async function probe_card(
     executable_path,
     version,
     refresh: context.refresh,
+    signal: context.signal,
   });
   if (identity === null && catalog.identity !== null)
     identity = { ...catalog.identity, login_command: recipe.login_command };

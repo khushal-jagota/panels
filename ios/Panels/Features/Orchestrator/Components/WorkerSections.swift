@@ -1,24 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct WorkerSections<T: GroupedWorker>: View {
-    let tickets: [T]
-    let markColour: Color
-    var showHistory = true
-    var body: some View {
-        VStack(spacing: PanelsTheme.Space.sm) {
-            ForEach(WorkerGroup.allCases.filter { showHistory || ($0 != .backlogged && $0 != .done) }) { group in
-                let rows = WorkerGroup.ordered(tickets.filter { WorkerGroup.classify($0) == group })
-                if !rows.isEmpty || (showHistory && (group == .backlogged || group == .done)) {
-                    WorkerDisclosure(group: group, count: rows.count, unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count, initiallyExpanded: group.initiallyExpanded) {
-                        WorkerRows(tickets: rows, markColour: markColour)
-                    }
-                }
-            }
-        }
-    }
-}
-
 struct WorkerDisclosure<Content: View>: View {
     let group: WorkerGroup
     let count: Int
@@ -73,7 +55,7 @@ struct WorkerRows<T: GroupedWorker>: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.md)
             }
             ForEach(tickets) { ticket in
-                let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth)
+                let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth(ticket.machineId))
                 let group = WorkerGroup.classify(ticket).title
                 let repeatsMark = group == mark?.spokenLabel
                 let title = InlineMarkdown.label(ticket.title)
@@ -89,7 +71,7 @@ struct WorkerRows<T: GroupedWorker>: View {
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).systemCopyText(title).accessibilityIdentifier("worker-\(ticket.id)")
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth))
+                    .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth(ticket.machineId)))
                     .accessibilityValue(mark?.spokenLabel ?? "")
             }
         }

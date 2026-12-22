@@ -2,6 +2,7 @@ import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { check_edited_from } from '../core/stale_save.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -35,8 +36,17 @@ import {
   publish_skill,
   with_skill_publication_lock,
 } from '../skills/service.ts';
-import { has_skill, read_skill_source, write_skill_source } from '../skills/data.ts';
-import { render_skill_from_existing_frontmatter, render_new_skill } from '../skills/logic.ts';
+import {
+  has_skill,
+  read_skill_source,
+  read_skill_source_rows,
+  write_skill_source,
+} from '../skills/data.ts';
+import {
+  is_new_skill_name,
+  render_skill_from_existing_frontmatter,
+  render_new_skill,
+} from '../skills/logic.ts';
 import type {
   ManagedChiefSettings,
   ManagedWorkerLaunchDefaults,
@@ -193,9 +203,11 @@ export function update_chief_recap_in_transaction(
 export function update_chief_launch_defaults(
   database: Database,
   payload: unknown,
+  edited_from?: unknown,
 ): ManagedChiefSettings {
   const d = validate_launch_defaults(payload);
   return database.write((tx) => {
+    check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
     tx.run(
       'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
       [
@@ -231,6 +243,18 @@ export function save_worker_type_definition(
           : 'pick',
       );
       const name = profile.specialist_skill;
+      if (stored?.worker_profile.specialist_skill !== name) {
+        if (!is_new_skill_name(name))
+          fail(
+            `The skill name "${name}" is not valid. Use lowercase letters a to z, digits, hyphens and underscores. Start with a letter or a digit.`,
+            { skill_name: name },
+          );
+        // Old names can have capitals. Agent launches and Mac disks treat both spellings as one name.
+        if (read_skill_source_rows(tx).some((row) => row.skill_name.toLowerCase() === name))
+          fail(`The skill name "${name}" is taken. Choose another skill name.`, {
+            skill_name: name,
+          });
+      }
       const patch = skill === null ? null : normalize_skill_patch(name, skill);
       const body = render_workflow_guide(definition);
       if (patch && 'markdown_body' in patch && patch.markdown_body !== body)
