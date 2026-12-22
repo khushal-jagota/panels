@@ -172,17 +172,16 @@ import XCTest
         RefreshProtocol.state.withLock { $0 = RefreshFixture() }
         let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         defer { store.resources.stop() }
-        let seen = await withTaskGroup(of: Bool.self) { group in
-            for index in 0..<8 {
-                group.addTask { @MainActor in
-                    let list = store.modelCatalog(.ticket("t_\(index)"), machineID: "mac")
-                    list.acquire(); defer { list.release() }
-                    await list.refresh()
-                    return list.value != nil
-                }
+        let readers = (0..<8).map { index in
+            Task { @MainActor in
+                let list = store.modelCatalog(.ticket("t_\(index)"), machineID: "mac")
+                list.acquire(); defer { list.release() }
+                await list.refresh()
+                return list.value != nil
             }
-            return await group.reduce(into: [Bool]()) { $0.append($1) }
         }
+        var seen: [Bool] = []
+        for reader in readers { seen.append(await reader.value) }
         XCTAssertEqual(seen, Array(repeating: true, count: 8), "Each reader finds the list when its own wait ends")
         XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/conversation/backends" }.count }, 1)
         let list = store.modelCatalog(machineID: "mac")
