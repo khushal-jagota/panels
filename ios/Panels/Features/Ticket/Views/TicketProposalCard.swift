@@ -284,7 +284,7 @@ struct TicketDecisionDock: View {
                 canReturn: presentation.ticket.canSendBack, ready: ready, approvalOff: approvalOff != nil, ends: presentation.finalApproval,
                 busyAction: decision.busyAction, error: decision.error ?? voice.error,
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,
-                attachments: decision.noteAttachments,
+                attachments: decision.noteAttachments, isCommandStage: presentation.ticket.isCommandStage,
                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                 onApprove: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)

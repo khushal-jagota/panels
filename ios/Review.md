@@ -149,8 +149,11 @@ The note, Send back and Approve sit inside the card. The two decisions share a q
 The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.
 At accessibility text sizes, the controls stay above the keyboard and the decisions stack.
 The note accepts text, voice and files. A file alone suffices for Send back.
+At a command stage the note takes text only. A file that it already holds stays, and both
+decisions wait until the person removes it.
 An empty request puts the cursor in the note. Brief omits Send back.
-Without a Worker conversation the card explains why Send back is unavailable.
+Without a Worker conversation the card explains why Send back is unavailable, except at a
+command stage, where the command's next run takes the note.
 If the first read of a card fails, the card shows the reason and Try again as soon as the server
 answers anything else. During a loss the card stays quiet, because the connection banner explains
 it. It reads again when the server returns.
