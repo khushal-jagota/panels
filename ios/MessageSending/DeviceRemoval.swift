@@ -30,8 +30,18 @@ enum DeviceRemoval {
     /// The refusal came from `home` itself. After a redirect another server answered, and its
     /// answer never erases this iPhone; the browser and the Mac app follow the same rule.
     static func isRefusal(_ response: URLResponse, data: Data, from home: URL) -> Bool {
-        guard let answered = response.url, origin(answered) == origin(home) else { return false }
-        return isRefusal(response, data: data)
+        answered(by: home, response: response.url) && isRefusal(response, data: data)
+    }
+
+    /// The answer came from `home`'s host and port, not from where a redirect led. No answer
+    /// address is no proof, so it does not count. `wss` and `ws` are `https` and `http` here.
+    static func answered(by home: URL, response: URL?) -> Bool {
+        guard let response else { return false }
+        func place(_ url: URL) -> String {
+            let secure = ["https", "wss"].contains(url.scheme?.lowercased() ?? "https")
+            return "\(secure):\(url.host?.lowercased() ?? ""):\(url.port ?? (secure ? 443 : 80))"
+        }
+        return place(home) == place(response)
     }
 
     /// The home that the request was for refused this iPhone. Send nothing more to it: a

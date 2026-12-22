@@ -290,7 +290,8 @@ import SwiftData
         let manager = FileManager.default
         for file in try manager.contentsOfDirectory(at: location.deletingLastPathComponent(), includingPropertiesForKeys: nil)
         where !file.lastPathComponent.hasPrefix(location.lastPathComponent) {
-            try manager.removeItem(at: file)
+            do { try manager.removeItem(at: file) }
+            catch CocoaError.fileNoSuchFile {}
         }
         saveError = nil; outgoingError = nil; cacheErrors = [:]
         for server in outgoingRevisions.keys { outgoingRevisions[server, default: 0] += 1 }

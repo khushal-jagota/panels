@@ -82,6 +82,9 @@ struct URLSessionLiveTransport: LiveSocketTransport {
             } catch {
                 // A close frame ends `receive`; the code is on the task.
                 let code = task.closeCode.rawValue
+                // Only the home itself can remove this iPhone. A close from where a redirect led is a drop.
+                if code == DeviceRemoval.liveCloseCode, let home = task.originalRequest?.url,
+                   !DeviceRemoval.answered(by: home, response: task.response?.url) { throw error }
                 if code >= 4000 { throw LiveSocketError.closed(code: code) }
                 throw error
             }

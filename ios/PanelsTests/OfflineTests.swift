@@ -225,6 +225,13 @@ import XCTest
         XCTAssertFalse(DeviceRemoval.concernsSavedHome(home.baseURL, saved: nil))
         DeviceRemoval.startAgain()
         XCTAssertNoThrow(try home.request(home.url("/api/devices")))
+
+        // The live socket's removal close counts only when its handshake was answered by the home.
+        let saved = URL(string: "https://fern-home.example.ts.net")!
+        XCTAssertTrue(DeviceRemoval.answered(by: saved, response: URL(string: "wss://fern-home.example.ts.net/api/live")))
+        XCTAssertFalse(DeviceRemoval.answered(by: saved, response: URL(string: "wss://elsewhere.example.ts.net/api/live")))
+        XCTAssertFalse(DeviceRemoval.answered(by: saved, response: URL(string: "wss://fern-home.example.ts.net:8443/api/live")))
+        XCTAssertFalse(DeviceRemoval.answered(by: saved, response: nil))
     }
 
     /// One phone keeps one id. Only the app creates it, from the id it kept before or anew;

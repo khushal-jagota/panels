@@ -24,9 +24,11 @@ import WebKit
 
     private static var plan: DeviceErasePlan { DeviceErasePlan(marker: DeviceErasePlan.defaultMarker, steps: [
         .init(name: "address and id") {
+            // Every forget runs, so a refused one never keeps the others; the first failure fails the step.
             SettingsServerAddress.forget()
-            try SharedServerAddress.forget()
-            try NativeClientIdentity.forget()
+            let address = Result { try SharedServerAddress.forget() }
+            let id = Result { try NativeClientIdentity.forget() }
+            try address.get(); try id.get()
         },
         .init(name: "saved copy and outbox") {
             // A cached read already queued lands before the erase, not after it.
