@@ -9,7 +9,7 @@ import { expect, it, vi } from "vitest";
 
 import { BackendSignInSheet, type SheetPorts, type SheetState } from "../src/lib/conversation/backendSignInSheet";
 import { installAgent } from "../src/lib/conversation/agentInstall";
-import { ConversationWireError, type BackendSignIn } from "../src/lib/conversation/wire";
+import { installBackend, ConversationWireError, type BackendSignIn } from "../src/lib/conversation/wire";
 
 function signIn(machineId: string, overrides: Partial<BackendSignIn> = {}): BackendSignIn {
   return {
@@ -338,7 +338,7 @@ it("an install outlives every lost answer, is one install however often it is as
       asked.push(`${init?.method} ${new URL(String(input), "http://home.test").pathname.split("/").slice(4).join("/")} ${String(init?.body)}`);
       return answers.length > 0 ? answers.shift()!() : dead();
     });
-    const outcome = await installAgent("claude", "vps", "i1", async () => { clock += turn; }, () => false)
+    const outcome = await installAgent(() => installBackend("claude", "vps", "i1"), () => false, async () => { clock += turn; })
       .then(() => "installed", (problem: Error) => problem.message);
     vi.unstubAllGlobals();
     return { asked, outcome };

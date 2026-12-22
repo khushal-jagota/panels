@@ -12,6 +12,11 @@ import type { ConversationPhase, Message, ReservedTurn, SenderAdmission } from '
 import { Deferred } from '../../core/deferred.ts';
 import type { AnswerFate } from '../contracts.ts';
 
+/** A message to this conversation goes to a program that is already there. */
+export function has_agent_program(state: ConversationState): boolean {
+  return state.child !== null && !state.child_is_quarantined;
+}
+
 export class FifoLock {
   #locked = false;
   readonly #waiters: (() => void)[] = [];

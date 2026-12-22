@@ -1,5 +1,5 @@
 import { read_cancellations } from '../conversation/cancellations.ts';
-import { CHIEF, OWNER } from '../core/contracts.ts';
+import { CHIEF, OWNER, PlannerError } from '../core/contracts.ts';
 /** Ordered ownership risks that HTTP lists cannot pause at internal receipt barriers. */
 import { spawn } from 'node:child_process';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
@@ -739,76 +739,154 @@ test('a backend that cannot steer holds a steer and refuses its promotion until 
   }
 });
 
-// A deferred replacement must preserve its incumbent before either destructive control.
-// The same existing scripted child proves eventual queue drain after admission opens.
-test('unadmitted send_now and promotion preserve the running turn then drain once', async () => {
+/** The approval of the User, as the opener of a step brings it. */
+const user_decision = {
+  decision: 'approve' as const,
+  field_label: 'Plan',
+  proposal_id: 1,
+  decided_by: OWNER,
+  decided_by_label: 'User',
+  note: null,
+  attachment_count: 0,
+  worker_text: 'Go on.',
+};
+/**
+ * Held messages in six conversations, more than can ask in one retry. The last one brings a
+ * decision of the User. It asks once after each absence and gets no place, then the line opens.
+ */
+async function first_start_after(absences: number): Promise<string[]> {
+  let now = 0;
+  let away = true;
+  const f = setup({
+    core: {
+      monotonic_now: () => now,
+      execution_refusal: () => (away ? new PlannerError('retry_later', 'away') : null),
+    },
+  });
+  const starts = f.core.start_admission;
+  starts.configure_destinations(() => !away);
+  vi.spyOn(starts, 'poll_delay').mockReturnValue(0.005);
+  const request = (identity: string) => ({
+    identity,
+    work_class: 'worker' as const,
+    destination: HOME_MACHINE_ID,
+  });
+  const ids = ['worker 1', 'worker 2', 'worker 3', 'worker 4', 'worker 5', 'decision'];
+  const states = () => ids.map((id) => f.core.conversations.get(id)!);
+  try {
+    for (const id of ids) {
+      await f.core.start_conversation(
+        new ConversationStartRequest({
+          conversation_id: id,
+          model: 'model',
+          workspace_folder: '/w',
+        }),
+      );
+      starts.register_queued(request(`step ${id}`));
+      await f.core.send(id, text_message_content('Go on.'), {
+        sender_label: 'loop',
+        sender_message_id: `step ${id}`,
+        ...(id === 'decision' ? { step_decisions: [user_decision] } : {}),
+      });
+    }
+    for (let absence = 1; absence <= absences; absence++) {
+      now += 8 * 60 * 60;
+      away = false;
+      // A new decision takes the only start of this second, so each held message is refused.
+      const other = request(`other ${absence}`);
+      expect(starts.try_start(other, { waited_for_machine: false })).toBe(true);
+      starts.finish(`other ${absence}`);
+      await Promise.all(states().map((state) => f.core.drain_held_prompts(state)));
+      expect(f.children).toHaveLength(0);
+      if (absence < absences) away = true;
+    }
+    // Workers ask in the next seconds, and the pause after the other start is over.
+    now += 4;
+    const sent = () =>
+      states()
+        .filter((state) => state.held_prompts.length === 0)
+        .map((state) => state.record.conversation_id);
+    await vi.waitFor(() => expect(sent()).not.toEqual([]), 5_000);
+    const first = sent();
+    await vi.waitFor(
+      () => expect(f.core.conversations.get(first[0]!)!.phase).toBe('running'),
+      10_000,
+    );
+    return first;
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  }
+}
+
+// Risk: on 22 December two turns that a Send now ended before their first activity kept their
+// start places, and messages to idle agents waited in the line of new agents.
+test('only the start of a program holds a place, and an unread turn that ends gives it back', async () => {
   let now = 0;
   const f = setup({ core: { monotonic_now: () => now } });
+  const starts = f.core.start_admission;
+  const ask = async (id: string) =>
+    starts.try_start(await f.core.automatic_start_request(id, 'core'));
+  const places = () => starts.snapshots().filter((entry) => entry.permit_identity !== null).length;
+  const from_the_user = (id: string, mode: 'queue' | 'send_now') =>
+    f.core.send('core', text_message_content(id), {
+      sender_label: 'owner',
+      sender: OWNER,
+      sender_message_id: id,
+      mode,
+    });
   try {
     await f.start();
-    await f.send();
+    expect(await ask('sender')).toBe(true);
+    expect(await f.send()).toBeInstanceOf(PromptDeliveryStarted);
+    expect(places()).toBe(1);
+    expect(await from_the_user('now', 'send_now')).toBeInstanceOf(PromptDeliveryStarted);
+    expect(places()).toBe(0);
+    // The line is closed for the rest of this test.
+    now = 1;
+    expect(await ask('other start')).toBe(true);
     const child = await f.child;
-    const running = f.core.runtime_turn('core');
-    expect(
-      f.core.start_admission.try_start(await f.core.automatic_start_request('other-start', 'core')),
-    ).toBe(true);
-    expect(
-      f.core.start_admission.try_start(await f.core.automatic_start_request('later', 'core')),
-    ).toBe(false);
-    expect(
-      await f.core.send('core', text_message_content('later'), {
-        sender_label: 'loop',
-        sender_message_id: 'later',
-        mode: 'send_now',
-      }),
-    ).toBeInstanceOf(PromptDeliveryQueued);
-    const held = (await f.core.held_prompts('core'))[0];
-    expect(
-      await f.core.promote_held_prompt('core', held.held_prompt_id, 'send_now'),
-    ).toBeInstanceOf(PromptDeliveryQueued);
-    expect(f.core.runtime_turn('core')).toBe(running);
-    expect(f.core.conversations.get('core')!.phase).toBe('running');
-    expect(
-      (await child.inspect()).calls.filter((call) => call.command === 'cancel_running_turn'),
-    ).toEqual([]);
-    await f.core.drain_held_prompts(f.core.conversations.get('core')!);
-    expect(
-      f.core.start_admission.snapshots().find((entry) => entry.request.identity === 'later')?.state,
-    ).toBe('queued');
     await child.finish();
     await f.core.wait_until_quiescent();
-    expect(f.core.conversations.get('core')!.phase).toBe('idle');
+    expect(await ask('to a running program')).toBe(false);
+    expect(await f.send('two', 'to a running program')).toBeInstanceOf(PromptDeliveryStarted);
+    await child.finish();
+    await f.core.wait_until_quiescent();
+    // The program stops after the sender saw it run. The automatic message must wait after all,
+    // also when a restart lost its entry. What the User writes takes it along.
+    const state = f.core.conversations.get('core')!;
+    await child.emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }));
+    await child.flush_events();
+    starts.register_queued(await f.core.automatic_start_request('later', 'core'));
+    await state.lock.run(() => f.core.discard_child(state, state.child!));
+    await vi.waitFor(() => expect([state.child, state.dispatch_blocked]).toEqual([null, false]));
+    expect(await f.send('three', 'later')).toBeInstanceOf(PromptDeliveryQueued);
+    starts.finish('later');
+    await f.core.drain_held_prompts(state);
+    const held = (await f.core.held_prompts('core'))[0];
     // With no running turn, a steer promotion is refused at once. The message keeps its place.
     expect(await f.core.promote_held_prompt('core', held.held_prompt_id, 'steer')).toEqual(
       new PromptDeliveryQueued({ queue_position: 1 }),
     );
-    expect(
-      (await f.core.held_prompts('core')).map((entry) => [
-        entry.held_prompt_id,
-        entry.queue_reason,
-      ]),
-    ).toEqual([[held.held_prompt_id, 'steer_refused']]);
-    expect(f.core.start_admission.has_requests(['later'])).toBe(true);
-    expect(
-      await f.core.send('core', text_message_content('manual work'), {
-        sender_label: 'owner',
-        sender_message_id: 'manual',
-        mode: 'send_now',
-      }),
-    ).toBeInstanceOf(PromptDeliveryStarted);
-    // Entering a manual turn immediately removes the deferred head's eligibility.
-    expect(
-      f.core.start_admission.snapshots().find((entry) => entry.request.identity === 'later')?.state,
-    ).toBe('queued');
-    now = 1;
-    f.core.start_admission.finish('other-start');
-    await child.finish();
-    await f.core.wait_until_quiescent();
-    expect((await child.inspect()).delivered_text.at(-1)).toBe('later');
-    expect(
-      (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
-    ).toHaveLength(3);
+    expect((await f.core.held_prompts('core')).map((entry) => entry.queue_reason)).toEqual([
+      'steer_refused',
+    ]);
+    // A decision of the User that waited for the machine goes through the line, so it waits too.
+    starts.configure_destinations(() => false);
+    starts.register_queued(await f.core.automatic_start_request('decision', 'core'));
+    await f.core.send('core', text_message_content('Go on.'), {
+      sender_label: 'loop',
+      sender_message_id: 'decision',
+      step_decisions: [user_decision],
+    });
+    starts.configure_destinations(() => true);
+    await f.core.drain_held_prompts(state);
+    expect(await f.core.held_prompts('core')).toHaveLength(2);
+    await from_the_user('his message', 'queue');
+    await vi.waitFor(() => expect(state.phase).toBe('running'));
     expect(await f.core.held_prompts('core')).toEqual([]);
+    expect(f.children).toHaveLength(2);
+    // The program that his message started counts for both messages that it took along.
+    expect(places()).toBe(2);
     expect(
       f.store
         .read_events_after('core', 0)
@@ -836,7 +914,10 @@ test('unadmitted send_now and promotion preserve the running turn then drain onc
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
-});
+  // The retry of held messages keeps the order of the line. If not, older Workers go first after
+  // one absence, and after two absences nothing starts at all.
+  for (const absences of [1, 2]) expect(await first_start_after(absences)).toEqual(['decision']);
+}, 40_000);
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during
 // the finish callback; an HTTP restart response cannot expose this interleaving.

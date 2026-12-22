@@ -448,6 +448,8 @@ export interface ConversationSystem {
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
+  /** The agent's program is there, also between turns. A message to it starts nothing. */
+  agent_program_runs(conversation_id: string): Promise<boolean>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
   /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
   settle_permission_asks_for_dangerous_mode?(): Promise<void>;
