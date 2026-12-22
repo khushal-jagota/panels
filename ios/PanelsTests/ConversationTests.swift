@@ -423,7 +423,7 @@ import UniformTypeIdentifiers
 
     // The gaps follow the server's turn, as on the web: a message from another agent, a refused
     // one that names no sender, and a line outside every turn stay with the turn's rows. The
-    // agent's text still arriving stands 32 under a message and 16 under a row.
+    // agent's text still arriving stands 32 under a message, 16 under a row and 8 under the turn's line.
     func testThreadGapsFollowTheServersTurn() throws {
         func text(_ words: String) -> String { #"[{"piece":"text","text":"\#(words)"}]"# }
         func row(_ key: String, _ sequence: Int, _ turn: String?, _ value: String) -> String {
@@ -453,6 +453,9 @@ import UniformTypeIdentifiers
         XCTAssertEqual(underMessage.gapAbove[live.id], 32)
         let underRow = ConversationThreadLayout(rows: model.rows.filter { $0.id != "e7" } + [live], lens: .full, openedTurns: [1: "turn:e1"])
         XCTAssertEqual(underRow.gapAbove[live.id], 16)
+        // Under the turn's line it stands where the finished answer stands, so the end moves nothing.
+        let underHead = ConversationThreadLayout(rows: Array(model.rows.prefix(2)) + [live], lens: .full, openedTurns: [1: "turn:e1"])
+        XCTAssertEqual(underHead.gapAbove[live.id], 8)
     }
 
     func testProjectionUnwrapsInlineBodyAndKeepsDeferredReference() throws {

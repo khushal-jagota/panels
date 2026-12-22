@@ -63,7 +63,8 @@ final class ConversationThreadLayout: RandomAccessCollection {
             let turn = Self.turn(of: row, openedTurns: openedTurns, previous: previousTurn)
             let gap: CGFloat
             if previous == nil { gap = 0 }
-            // The agent's text still arriving stands as the web's live output does.
+            // The agent's text still arriving stands where the finished answer stands, so nothing moves when it ends.
+            else if previous == .head, beat == .live { gap = 8 }
             else if beat == .live { gap = previous == .own || previous == .prose ? 32 : 16 }
             // Prose straight after prose in one turn is set off by a short break, which the row draws.
             else if previous == .prose, beat == .prose, turn == previousTurn { gap = 16 }
