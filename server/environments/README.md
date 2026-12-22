@@ -1,6 +1,6 @@
 # Environment runtime
 
-This folder builds, installs, updates and backs up a home, and collects machine metrics and status. See [Environments](../../docs/environments.md) and [Deployment](../../docs/deployment.md). `updates/` holds update state and the installer, `release/` builds releases and `backup/` takes and restores snapshots. The `panels environment` commands start at `commands.ts`.
+This folder builds, installs, updates and backs up a home, and collects machine metrics and status. See [Environments](../../docs/environments.md) and [Deployment](../../docs/deployment.md). `updates/` holds update state and the installer, `release/` builds releases and `backup/` takes and restores snapshots. A release download has a time limit of 60 seconds for each network read, not for the whole download. The `panels environment` commands start at `commands.ts`.
 
 ## Add a schema step
 
