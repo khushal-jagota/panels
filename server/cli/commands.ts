@@ -130,23 +130,36 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
 
   group('connection', 'Read why live streams and client connections closed.', 'data');
-  command('connection records', 'List live stream closes and client events by time and device.', [
-    option('since', '--since <TIME>', text, {
-      description:
-        'Start of the window: an ISO time with an offset, or an age such as 30m, 24h, 7d. Default: 24h.',
-    }),
-    option('until', '--until <TIME>', text, {
-      description: 'End of the window, in the same forms. Default: now.',
-    }),
-    option('device_id', '--device-id <TEXT>', text, {
-      description: 'Only this device, from the X-Panels-Client identity.',
-    }),
-    option('limit', '--limit <INTEGER>', integer(1, 500), {
-      default: 100,
-      description: 'Newest rows kept for each kind, shown oldest first.',
-    }),
-    json_output(),
-  ]);
+  command(
+    'connection records',
+    'List connection records or reported failures by time and device.',
+    [
+      option('failures', '--failures', boolean, {
+        description: 'Show machine and desktop failures with current contact and support.',
+      }),
+      option('machine', '--machine <NAME>', text, {
+        description: 'Narrow --failures to this machine name.',
+      }),
+      option('desktop', '--desktop <NAME>', text, {
+        description: 'Narrow --failures to this desktop name.',
+      }),
+      option('since', '--since <TIME>', text, {
+        description:
+          'Start of the window: an ISO time with an offset, or an age such as 30m, 24h, 7d. Default: 24h.',
+      }),
+      option('until', '--until <TIME>', text, {
+        description: 'End of the window, in the same forms. Default: now.',
+      }),
+      option('device_id', '--device-id <TEXT>', text, {
+        description: 'Only this device, from the X-Panels-Client identity.',
+      }),
+      option('limit', '--limit <INTEGER>', integer(1, 500), {
+        default: 100,
+        description: 'Newest rows kept for each kind, shown oldest first.',
+      }),
+      json_output(),
+    ],
+  );
 
   group('conversation', 'Find messages in past conversations.', 'everyone');
   command(
@@ -499,8 +512,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('manager delete', 'Delete one empty Manager permanently.', [
+  const tickets_to = (which: string) =>
+    option('tickets_to', '--tickets-to <HOLDER>', text, {
+      description: `Who takes its ${which}: chief for The Boss, or a Manager id. Their Workers keep going.`,
+    });
+  command(
+    'manager archive',
+    'Stop a Manager and keep its record. User and The Boss only. Restore brings it back.',
+    [MANAGER_ID(), tickets_to('open Tickets'), json_output()],
+  );
+  command('manager delete', 'Delete one Manager permanently. User and The Boss only.', [
     MANAGER_ID(),
+    tickets_to('Tickets, open and done'),
+    option('delete_tickets', '--delete-tickets', boolean, {
+      default: false,
+      description:
+        'Delete its Tickets too. This stops their Workers and removes files and unpushed work.',
+    }),
     option('yes', '--yes', boolean, {
       default: false,
       description: 'Confirm the permanent deletion.',
@@ -519,6 +547,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('all', '--all', boolean, {
         default: false,
         description: 'Show active and settled Managers.',
+      }),
+      option('archived', '--archived', boolean, {
+        default: false,
+        description: 'Show archived Managers only.',
       }),
       option('project', '--project <TEXT>', text, { description: 'Only this project name.' }),
       option('project_id', '--project-id <TEXT>', text, { description: 'Only this project id.' }),
@@ -547,6 +579,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Start a fresh session for a Manager. It keeps its files and notes but loses its chat context.',
     [MANAGER_ID(), json_output()],
   );
+  command('manager restore', 'Return an archived Manager to active. User and The Boss only.', [
+    MANAGER_ID(),
+    json_output(),
+  ]);
   command('manager set', 'Change one Manager field. The goal field is its purpose.', [
     MANAGER_ID(),
     argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),

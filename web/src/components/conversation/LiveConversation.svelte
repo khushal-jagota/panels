@@ -101,6 +101,7 @@
     sendMessage,
     onNewConversation,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     selectedPastConversationId = $bindable(null),
@@ -151,6 +152,8 @@
     onNewConversation?: () => Promise<void | boolean>;
     /** One display boundary for historical transcripts. The pane removes every action. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, handed straight to the pane. The caller says
      *  which ones are past, because only it knows which conversation is the current one. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -298,8 +301,7 @@
   const ledger = $derived<SentMessageLedger>(sendOwner
     ? sentMessageLedger(sentMessageLedgerKey(sendOwner), sendOwner) : sentMessageLedger(persistenceKey));
   // Resend on a message the conversation turned away: the same words and kept files, read
-  // back from the conversation, as a new message. Queued behind a running turn, started
-  // otherwise, as the composer would send it.
+  // back from the conversation, as a new message with the choice it was first sent with.
   setContext<MachineWaitingReason>(MACHINE_WAITING_REASON, () => view?.machine_waiting_reason ?? null);
   setContext<ResendRecordedMessage>(RESEND_RECORDED_MESSAGE, {
     available: () => !readOnly,
@@ -315,7 +317,7 @@
       if (!edited) errorNote = "Finish the current draft before editing this message.";
       return edited ?? false;
     },
-    resend: async (recordedIn, content, refusedSequence) => {
+    resend: async (recordedIn, content, mode, refusedSequence) => {
       if (readOnly || recordedIn !== openedId) return false;
       let pieces: SentMessagePiece[];
       try {
@@ -325,7 +327,7 @@
         return false;
       }
       if (readOnly || recordedIn !== openedId) return false;
-      return (await send(pieces, running ? "queue" : "steer", composerSelection, undefined, undefined, refusedSequence)) !== "refused";
+      return (await send(pieces, mode, composerSelection, undefined, undefined, refusedSequence)) !== "refused";
     }
   });
   function editUnsentMessage(content: readonly SentMessagePiece[], reattachFile: boolean): boolean {
@@ -1064,6 +1066,7 @@
   errorNote={errorNote ?? pickerReadError}
   {connectionTrouble}
   {readOnly}
+  {readOnlyNotice}
   {historyOwner}
   {pastConversations}
   pastConversationsLabel={`${label} conversation`}

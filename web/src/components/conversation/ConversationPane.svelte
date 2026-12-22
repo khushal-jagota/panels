@@ -100,6 +100,7 @@
     sendAvailable = true,
     showRunPicker = true,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     pastConversationsLabel = "Conversation",
@@ -205,6 +206,8 @@
     /** A historical transcript is visible through this single boundary. No mutation
      *  control is rendered inside it. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, for the options menu to offer beside its own
      *  actions. Empty for an owner that keeps one, and then no picker is drawn. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -292,7 +295,7 @@
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
     ? { lastBoundaryFailed: reader.status.rest.last_boundary_failed, latestKind: reader.status.rest.latest_happened?.kind ?? null }
     : { lastBoundaryFailed: lastTurnFailedFrom(rows), latestKind: rows.at(-1)?.kind ?? null }));
-  // The newest thing that happened is the turn being stopped: "Interrupted" until the next turn.
+  // The newest thing that happened is the turn being stopped: "Stopped" until the next turn.
   let headInterrupted = $derived(outgoingMessages.length > 0 ? false : interruptedFrom(reader?.status
     ? reader.status.rest.latest_happened as { kind: string; ending?: string } | null
     : rows.findLast(row => row.kind === "turn_ended" || row.kind === "turn_stopped" || row.kind === "prompt") as { kind: string; ending?: string } | undefined));
@@ -755,7 +758,7 @@
   {/snippet}
   {#if readOnly}
     <div class="conversation-read-only" data-conversation-read-only-notice>
-      Past conversation · read only
+      {#if readOnlyNotice}{@render readOnlyNotice()}{:else}Past conversation · read only{/if}
     </div>
   {:else}
     <ConversationComposer

@@ -26,8 +26,9 @@ export const maki_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'maki auth login',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      homebrew_packages: ['maki'],
+      native_path_marker: '/.local/bin/maki',
+      native_update_command: ['maki', 'update', '--yes'],
       manual_only_detail: 'Update Maki on the machine that runs it.',
     },
     // Maki refuses to sign in without a terminal. Its OpenAI menu offers a device code.

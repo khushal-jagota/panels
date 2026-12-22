@@ -123,10 +123,10 @@
     finally { busy = false; }
   }
   async function resendRefused(): Promise<void> {
-    if (!offersResend || !row || busy || resent) return;
+    if (!offersResend || row?.kind !== 'prompt_refused' || busy || resent) return;
     busy = true;
     resendFailed = false;
-    try { resent = await resendRecorded!.resend(conversationId, row.content, row.sequence); resendFailed = !resent; }
+    try { resent = await resendRecorded!.resend(conversationId, row.content, row.requestedMode ?? 'steer', row.sequence); resendFailed = !resent; }
     catch { resendFailed = true; }
     finally { busy = false; }
   }

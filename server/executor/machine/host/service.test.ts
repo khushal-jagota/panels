@@ -317,6 +317,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     expect(JSON.parse(client_identity!)).toEqual({
       kind: 'machine',
       device_id: configuration.executor_id,
+      failure_records_version: 1,
       version: context.identity.application_revision,
       protocol_version: context.identity.protocol_version,
       outbox_format: context.identity.spool_format_version,

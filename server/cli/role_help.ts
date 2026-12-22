@@ -45,7 +45,7 @@ const MANAGER_CARD: Card = [
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
   ['Talk', ['send-message', 'message status']],
 ];
-/** The Chief also creates, asks, and deletes Managers. */
+/** The Chief also creates, asks, archives, and deletes Managers. */
 const CHIEF_CARD: Card = [
   READS,
   ['Diagnostics', ['conversation cancellations']],
@@ -61,6 +61,9 @@ const CHIEF_CARD: Card = [
       'manager request-recap',
       'manager reset',
       'chief reset',
+      'manager settle',
+      'manager archive',
+      'manager restore',
       'manager delete',
     ],
   ],

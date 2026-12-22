@@ -1,3 +1,5 @@
+import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
+import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
 import { SimulatorClones } from '../simulators/clones.ts';
 import { mac_simctl } from '../simulators/simctl.ts';
@@ -71,9 +73,12 @@ function startup_cleanup_failed(error: unknown): void {
 }
 export class MachineHostService {
   readonly configuration: MachineHostOptions;
+  private startup_failed = false;
+  private readonly reports: MachineFailures;
   readonly bindings: MachineHostBindings;
   readonly outbox: OutboxStore;
   readonly journal: AsyncCommandJournal;
+  readonly backend_launch_guard = new BackendLaunchGuard();
   readonly child_processes = new ChildProcesses();
   readonly one_shot_children = new OneShotChildren(this.child_processes);
   // Mac supervision still needs launchctl after both ordinary process owners seal.
@@ -157,6 +162,9 @@ export class MachineHostService {
         identity,
         http_options,
       );
+    this.reports = new MachineFailures(configuration.paths.root, (body) =>
+      this.client.report_failures(body, this.controller.signal),
+    );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.live = new MachineLiveSender(this.client);
@@ -219,9 +227,12 @@ export class MachineHostService {
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
       native: {
+        backend_launch_guard: this.backend_launch_guard,
+        on_backend_launch: (backend: string) => this.catalog.launched(backend),
+        report_failure: this.reports.report,
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
-        factory: (start) => adapters.factory(start),
+        factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
         files: this.files,
         skills: this.skills,
@@ -231,6 +242,7 @@ export class MachineHostService {
     });
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
+      report_failure: this.reports.report,
       on_disconnect: () => this.lease.reconnect(),
       warm_repository: async (url, signal) => {
         if (warming || local_server_address(this.client.server_url) === null) return;
@@ -276,6 +288,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
       one_shot_children: this.one_shot_children,
       worker_supervision: this.worker_supervision,
+      backend_launch_guard: this.backend_launch_guard,
       client: this.client,
       files: this.files,
       update_files: this.update_files,
@@ -456,6 +469,7 @@ export class MachineHostService {
   start(): Promise<void> {
     if (this.options) return Promise.reject(new ServerLifecycleError('Mac host is shutting down.'));
     this.starting ??= (async () => {
+      void this.reports.start();
       await this.client.ensure_credential(credential_path(this.configuration.paths.root));
       this.controller.signal.throwIfAborted();
       try {
@@ -510,8 +524,10 @@ export class MachineHostService {
       });
     })();
     void this.starting.catch((error) => {
-      if (!this.controller.signal.aborted)
+      if (!this.controller.signal.aborted) {
+        this.startup_failed = true;
         this.failed(error instanceof Error ? error : new Error(String(error)));
+      }
     });
     return this.starting;
   }
@@ -552,6 +568,7 @@ export class MachineHostService {
     if (!this.cleanup) {
       this.cleanup = Promise.resolve().then(() => this.drain());
       void this.cleanup.then(this.resolve_actual, this.reject_actual);
+      this.reports.stop(this.exit_code, this.startup_failed);
       this.runner.seal();
       this.child_processes.seal();
       this.one_shot_children.seal();

@@ -9,6 +9,7 @@ export interface ClientIdentity {
   bridge_version?: number;
   protocol_version?: number;
   outbox_format?: number;
+  failure_records_version?: number;
 }
 export interface ClientCompatibility {
   ios: { minimum_build: number };

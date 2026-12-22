@@ -41,6 +41,7 @@ export interface MachineCommandWork {
   prune(reference: ChildReference): void;
 }
 export interface MachineCommandDependencies {
+  readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;
   readonly incarnation: string;
   readonly native_children: MachineNativeChildrenContract;
   readonly journal: AsyncCommandJournal;

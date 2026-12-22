@@ -71,10 +71,16 @@ test('a backlog pauses a review notice, and a queued one is dropped until resume
 test('a queued review that returns to the same holder names the latest mover', () => {
   const db = fixture();
   const chief = { kind: 'chief', id: 'chief' } as const;
-  const ticket = propose(db, create(db), 'Review this.');
+  const question = 'Does the change cover the Brief?';
+  const ticket = propose(
+    db,
+    create(db, { stage_review_questions: { needs_what_changes: [question] } }),
+    'Review this.',
+  );
   edit(db, ticket, { ceiling_holder: chief }, OWNER, now);
   const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
   expect(stale.message).toContain('The User moved the review of Test ticket to you.');
+  expect(stale.message).toContain('  Review questions\n  1. ' + question);
 
   edit(db, ticket, { ceiling_holder: OWNER }, OWNER, now);
   edit(db, ticket, { ceiling_holder: chief }, chief, now);
@@ -88,6 +94,7 @@ test('a queued review that returns to the same holder names the latest mover', (
     `The User took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
   );
   expect(current.message).not.toContain('The User moved the review');
+  expect(current.message.split(question)).toHaveLength(2);
 
   // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
   edit(db, ticket, { ceiling_holder: OWNER }, chief, now);

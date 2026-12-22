@@ -48,7 +48,9 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
   const detail = ticket_json(ticket),
     workflow = detail.workflow as { guidance?: string; stages: Record<string, unknown>[] };
   delete workflow.guidance;
-  workflow.stages = workflow.stages.map(({ instructions: _instructions, ...s }) => s);
+  workflow.stages = workflow.stages.map(
+    ({ instructions: _instructions, review_questions: _questions, ...s }) => s,
+  );
   const summary = blocker_summary(sql, ticket_id);
   return {
     ...detail,
