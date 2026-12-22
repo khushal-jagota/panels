@@ -5,6 +5,7 @@ import { machineLogin } from "../src/lib/conversation/backendSignIn";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
 import { queries } from "../src/lib/queryCatalogue";
 import { queryClient } from "../src/lib/queryClient";
+import { refreshScreen, stopScreenRefresh } from "../src/lib/resourceVersions/refresh";
 import type { TicketDetail } from "../src/lib/types";
 import BriefConfiguration from "./fixtures/BriefConfigurationWithQueryClient.svelte";
 import { DRIVERS } from "./support/drivers";
@@ -26,8 +27,9 @@ function deferred<T>() {
 const refused = () => json({ detail: "private path /srv/x" }, 500);
 const workspace = (id: string) => json({ key: `/api/tickets/${id}/conversation/start-values`, epoch: "e", revision: "1",
   body: { workspace_folder: `/work/${id}`, workspace_path_policy: "synthetic" } });
-const models = (id: string, value = card()) => json({ key: `/api/conversation/backends?ticket_id=${id}`, epoch: "e", revision: "1", body: { backends: [value] } });
+const models = (id: string, value = card()) => json({ key: `/api/conversation/backends?ticket_id=${id}`, epoch: "e", revision: String(revision), body: { backends: [value] } });
 
+let revision = 1;
 let calls: string[];
 let answerWorkspace: (id: string) => Response | Promise<Response>;
 let answerModels: (id: string) => Response | Promise<Response>;
@@ -35,6 +37,7 @@ let app: ReturnType<typeof mount> | undefined;
 let shown: { detail: TicketDetail };
 beforeEach(() => {
   calls = [];
+  revision = 1;
   answerWorkspace = workspace;
   answerModels = (id) => models(id);
   Object.assign(HTMLElement.prototype, { showPopover() {}, hidePopover() {},
@@ -42,6 +45,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: string | Request, init?: RequestInit) => {
     const url = decodeURIComponent(typeof input === "string" ? input : input.url);
     if (init?.method === "PUT") calls.push("save");
+    const asked = /resource-versions\?keys=(.*)$/.exec(url);
+    if (asked) {
+      calls.push("revisions");
+      return json({ epoch: "e", resources: (JSON.parse(asked[1]!) as string[]).map((key) => ({ key, revision: key.includes("backends") ? String(revision) : "1" })) });
+    }
     const start = /tickets\/(t_\w+)\/conversation\/start-values/.exec(url);
     if (start) { calls.push(`workspace ${start[1]}`); return answerWorkspace(start[1]!); }
     if (url.includes("/conversation/backends")) {
@@ -57,6 +65,7 @@ afterEach(async () => {
   expect(calls).not.toContain("save");
   if (app) await unmount(app);
   app = undefined;
+  stopScreenRefresh();
   queryClient.clear();
   vi.unstubAllGlobals();
 });
@@ -154,9 +163,15 @@ it("shows the names and then their levels in an open picker, with one warning af
   find("[data-conversation-picker-trigger]")!.click();
   await settles(() => expect(choices()).toEqual(["saved", "other"]));
   expect([face(), foot()]).toEqual(["Saved high", ""]);
-  const key = queries.ticketBackends("t_1", undefined, undefined, { workspace_folder: "/work/t_1", workspace_path_policy: "synthetic" } as never).queryKey;
-  const arrives = (value: BackendSnapshot) => queryClient.setQueryData(key, { body: [value], epoch: "e", revision: "2", decodedBytes: 0 } as never);
-  arrives(card({ model_read: "levels_missing", reasoning_effort_options: ["high"], available_models: withLevels }));
+  // The home saved a new card: its change signal makes the screen compare revisions and read again.
+  const arrives = async (value: BackendSnapshot) => {
+    revision += 1;
+    answerModels = (id) => models(id, value);
+    calls = [];
+    void refreshScreen();
+    await settles(() => expect(calls).toEqual(["revisions", "models t_1"]));
+  };
+  await arrives(card({ model_read: "levels_missing", reasoning_effort_options: ["high"], available_models: withLevels }));
   await settles(() => expect(foot()).toBe("Opencode could not read every model."));
   expect(find("[data-conversation-picker-reasoning]")).not.toBeNull();
   expect(face()).toBe("Saved high");
@@ -171,7 +186,7 @@ it("shows the names and then their levels in an open picker, with one warning af
   expect(login({ model_read: "levels_missing", identity: identity("unknown") })).toBe("unknown");
   expect(login({ model_read: "levels_missing", identity: identity("unauthenticated") })).toBe("out");
   // An older machine can say less without this field, and that is no warning.
-  arrives(card());
+  await arrives(card());
   await settles(() => expect(foot()).toBe(""));
 });
 

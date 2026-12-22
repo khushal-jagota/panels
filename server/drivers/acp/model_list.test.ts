@@ -187,6 +187,8 @@ async function facts_stay_with_their_agent_and_login() {
     expect(models_of_account(others, 'm', { ...finished, ...account('a'), model_read })).toBe(
       finished.available_models,
     );
+  const clean = { ...finished, ...account('a'), model_read: undefined };
+  expect(models_of_account(others, 'm', clean).map((m) => m.model_id)).toEqual(['now', 'a', 'bad']);
 
   // An empty read falls back to that list, and a sign-out does not.
   const empty = { ...before, available_models: [], models_complete: false, model_read: undefined };

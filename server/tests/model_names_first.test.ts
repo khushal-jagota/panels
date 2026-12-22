@@ -273,7 +273,8 @@ async function newer_read_stops_the_older() {
   await vi.waitFor(() => expect(home.log().filter((line) => line === 'stopped')).toHaveLength(2));
   expect(home.levels()).toEqual({ new: both, slow: null });
 
-  // The home goes away after the names. Nobody collects the rest, and the agent still ends.
+  // The home goes away after the names. The agent ends when its models answer, with nobody to collect
+  // them. This does not prove the time limit of a model that never answers.
   await home.relay.snapshot(home.key, { refresh: true });
   await home.relay.stop({ deadline: performance.now() / 1000 + 5 });
   home.plan({ models: ['new', 'slow'] });
@@ -369,6 +370,94 @@ async function one_follow_up() {
   }
 }
 
+// Risk: a read of another account that names no model shows the models of the account before it, and
+// passes them on to the other machines of the new account.
+async function accounts_never_share_a_list() {
+  const home = await home_with('opencode', 'opencode', { models: ['now'] });
+  await home.relay.snapshot(home.key, { refresh: true });
+  const { backend_key: _, ...draft } = JSON.parse(home.saved());
+  const login = (status: string, account_label: string | null) => ({
+    status,
+    account_label,
+    detail: null,
+    login_command: null,
+  });
+  const a = login('authenticated', 'a@example.test');
+  const nothing = {
+    available_models: [],
+    reasoning_effort_options: [],
+    default_model_id: null,
+    default_reasoning_effort: null,
+    models_complete: false,
+    diagnoses: ['No models.'],
+  };
+  const lists = [
+    {},
+    ...['pending', 'levels_missing', 'model_refused'].map((model_read) => ({
+      model_read,
+      models_complete: false,
+    })),
+  ];
+  for (const list of lists)
+    for (const [before, after, kept] of [
+      [a, login('authenticated', 'b@example.test'), false],
+      // A sign-in that succeeded names an account, and the list before it named none.
+      [null, a, false],
+      [login('unknown', null), login('authenticated', null), false],
+      [a, login('unauthenticated', null), false],
+      [a, a, true],
+      // Nothing names another account here, and such a card feeds no other machine.
+      [a, login('unknown', null), true],
+      [null, null, true],
+    ] as const) {
+      const cards = [
+        { ...draft, ...list, identity: before },
+        { ...draft, ...nothing, identity: after },
+      ];
+      const about = JSON.stringify([list, before, after]);
+      const expected = kept
+        ? { available_models: [{ model_id: 'now' }], default_model_id: 'now' }
+        : nothing;
+
+      const machine_cards = [...cards];
+      const service = new BackendSnapshotService({
+        environment: home.probes,
+        machine_catalog: true,
+        sources: [
+          {
+            instance_id: home.key,
+            executable_name: 'opencode',
+            status: { version_detects_upgrade: false, probe: async () => machine_cards.shift()! },
+          },
+        ],
+      });
+      await service.snapshot(home.key, { refresh: true });
+      const card = await service.snapshot(home.key, { refresh: true });
+      expect(card, about).toMatchObject({
+        ...expected,
+        identity: after,
+        diagnoses: ['No models.'],
+      });
+      expect(service.retained(home.key), about).toEqual(card);
+
+      // The home applies the same rule to its saved card.
+      const home_cards = [
+        cards[0],
+        ...('model_read' in list && list.model_read === 'pending' ? [cards[0]] : []),
+        cards[1],
+      ];
+      home.answer_with(async () => ({
+        command_id: 'list',
+        model_list: { ...home_cards.shift(), backend_key: home.key },
+      }));
+      await home.relay.snapshot(home.key, { refresh: true });
+      await vi.waitFor(() => expect(home_cards).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await home.relay.snapshot(home.key, { refresh: true });
+      expect(JSON.parse(home.saved()), about).toMatchObject({ ...expected, identity: after });
+    }
+}
+
 // Risk: OpenCode signs in to OpenAI. Models of another provider must not confirm that login when
 // the agent refuses the OpenAI ones, and a slow level must not undo a login that works.
 async function sign_in_needs_the_real_models() {
@@ -420,6 +509,7 @@ test('the names come first, and one agent and one more read bring the levels', a
     a_waiting_refresh_asks_again,
     a_cancelled_check_stops_its_agent_first,
     one_follow_up,
+    accounts_never_share_a_list,
     sign_in_needs_the_real_models,
     factory_droid_asks_no_levels,
   ]) {

@@ -11,6 +11,7 @@ export function with_previous_catalog(
     snapshot.available_models.length ||
     !snapshot.installed ||
     snapshot.identity?.status === 'unauthenticated' ||
+    signs_in_to_another_account(snapshot, previous) ||
     snapshot.version !== previous.version ||
     snapshot.executable_path !== previous.executable_path
   )
@@ -29,6 +30,17 @@ export function with_previous_catalog(
       : {}),
     ...(facts ? { [model_read_facts]: finished_facts(facts) } : {}),
   };
+}
+
+/**
+ * An older card without a named account can hold a list from any account. A card that names none now
+ * keeps its list, because only a named account shares its models with other machines.
+ */
+function signs_in_to_another_account(now: BackendSnapshot, before: BackendSnapshot): boolean {
+  if (now.identity?.status !== 'authenticated') return false;
+  if (before.identity?.status !== 'authenticated') return true;
+  const { account_label } = now.identity;
+  return account_label !== null && account_label !== before.identity.account_label;
 }
 
 function finished_facts({ unread, hidden, refusal }: ModelReadFacts): ModelReadFacts {
