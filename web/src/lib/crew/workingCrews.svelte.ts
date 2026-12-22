@@ -8,7 +8,6 @@ import { EXTERNAL_LOCALE, machineActivityKnown } from "../ticketMachines";
 export function workingCrews(source: () => readonly ViewWorkingTicket[] | null): { of: (parentId: string) => string[] | null } {
   const machines = $derived([...new Set((source() ?? []).filter((ticket) => ticket.locale === EXTERNAL_LOCALE).map((ticket) => ticket.machine_id))]);
   // Each answer carries its machine's ID, because the answers follow a new list of machines one step later.
-  // They stand in one object, because the library throws when a result array gets shorter by two or more.
   const health = createQueries(() => {
     const ids = machines;
     return {
