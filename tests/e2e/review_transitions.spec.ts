@@ -55,6 +55,9 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 390, height: 844 });
+  // The phone's layout draws the card again, and a Skip covers only the messages that the card has shown.
+  await page.locator('[data-review-phone-line]').waitFor();
+  await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
   await settleAnimations(page);
   await page.evaluate(() => {
     const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: string | null }>; __stop: boolean };
