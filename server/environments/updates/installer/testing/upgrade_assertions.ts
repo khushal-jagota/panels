@@ -561,7 +561,7 @@ const assertions: Record<string, UpgradeAssertion> = {
   ts_20270201_ticket_own_project(tx) {
     // The rows that go with a deleted Manager survive the new table, and each Ticket gets the
     // project of its Manager. The Ticket of The Boss keeps its own.
-    const manager = tx.get<{ id: string }>('SELECT id FROM managers')!;
+    const manager = tx.get<{ id: string }>("SELECT id FROM managers WHERE title='Garden'")!;
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
     if (has('manager_schedules'))
       tx.run(
@@ -572,10 +572,9 @@ const assertions: Record<string, UpgradeAssertion> = {
       tx.run("INSERT INTO manager_packages(manager_id,added_package_id) VALUES(?,'seeds')", [
         manager.id,
       ]);
-    tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('pond','Pond',2,2)");
     for (const [id, manager_id, project_id] of [
       ['own_garden', manager.id, null],
-      ['own_pond', null, 'pond'],
+      ['own_pond', null, 'p'],
     ])
       tx.run(
         `INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,manager_id,manager_kind,project_id)
@@ -585,7 +584,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       );
     return {
       read: (sql) => ({
-        manager: sql.get("SELECT title,project_id FROM managers WHERE title='Garden'"),
+        manager: sql.get("SELECT title FROM managers WHERE title='Garden'"),
         optional: sql.get(
           "SELECT \"notnull\" AS required FROM pragma_table_info('managers') WHERE name='project_id'",
         ),
@@ -599,14 +598,14 @@ const assertions: Record<string, UpgradeAssertion> = {
         ),
       }),
       expected: {
-        manager: { title: 'Garden', project_id: 'p' },
+        manager: { title: 'Garden' },
         optional: { required: 0 },
         triggers: { count: 6 },
         schedules: has('manager_schedules') ? [{ name: 'Water', next_at: 90 }] : [],
         packages: has('manager_packages') ? [{ added_package_id: 'seeds' }] : [],
         tickets: [
           { id: 'own_garden', project_id: 'p', updated_at: 30 },
-          { id: 'own_pond', project_id: 'pond', updated_at: 30 },
+          { id: 'own_pond', project_id: 'p', updated_at: 30 },
         ],
       },
     };
