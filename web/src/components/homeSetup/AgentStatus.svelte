@@ -14,9 +14,6 @@
   const drivers = createQuery(() => queries.drivers());
   const agents = $derived(homeAgents.agents(drivers.data?.drivers ?? []));
   const agent = $derived(onTheirWay(agents, homeAgents.started)[0] ?? agents.find(item => item.key === homeAgents.news));
-  $effect(() => {
-    for (const item of agents) if (item.state === "ready" && homeAgents.started.includes(item.key)) homeAgents.arrived(item.key);
-  });
   const FADE = matchMedia("(prefers-reduced-motion: reduce)").matches ? { duration: 0 } : timingProgress("state");
   function signIn(backendKey: string): void {
     window.dispatchEvent(new CustomEvent<SignInRequest>(SIGN_IN_REQUEST_EVENT, { detail: { backendKey, machineId: null } }));

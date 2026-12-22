@@ -1,6 +1,7 @@
 import { ConversationWireError, queuedBackendUpdate, readBackends, type BackendSnapshot } from "../conversation/wire";
 import type { DriverPresentation } from "../drivers/contracts";
 import { errorMessage } from "../ui";
+import { agent_is_ready } from "../../../../server/home_setup/ready_agent";
 import { agentRow, type AgentRow } from "./agentRow";
 
 const POLL_MS = 5_000;
@@ -17,6 +18,8 @@ export class AgentWatch {
   started = $state.raw<readonly string[]>([]);
   /** An agent that became ready a moment ago. */
   news = $state<string | null>(null);
+  /** The setup is open. After it, only an install that runs is worth a question. */
+  inSetup = false;
   private reads = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -36,7 +39,10 @@ export class AgentWatch {
     try {
       const found = await readBackends(ask, this.machineId ?? undefined);
       if (mine !== this.reads) return;
-      this.cards = found;
+      // Only a read that asks says why an install failed.
+      const failures = new Map(this.cards?.map(card => [card.backend_key, card.install_failure]));
+      this.cards = found.map(card => card.installed || card.install_failure !== undefined ? card : { ...card, install_failure: failures.get(card.backend_key) });
+      for (const card of found) if (this.started.includes(card.backend_key) && agent_is_ready(card)) this.arrived(card.backend_key);
       this.problem = null;
     } catch (cause) {
       if (mine === this.reads) this.problem = errorMessage(cause);
@@ -48,7 +54,7 @@ export class AgentWatch {
     this.follow();
   }
   leave(key: string): void { this.started = this.started.filter(item => item !== key); }
-  arrived(key: string): void {
+  private arrived(key: string): void {
     this.leave(key);
     this.news = key;
     setTimeout(() => { if (this.news === key) this.news = null; }, NEWS_MS);
@@ -60,14 +66,16 @@ export class AgentWatch {
   private follow(): void {
     clearTimeout(this.timer);
     const installs = (this.cards ?? []).filter(card => card.pending_update?.outcome === "queued");
-    if (installs.length === 0 && this.started.length === 0) return;
+    if (installs.length === 0 && !(this.inSetup && this.started.length > 0)) return;
     this.timer = setTimeout(async () => {
       const mine = this.reads;
       const ended = await Promise.all(installs.map(card => queuedBackendUpdate(card.backend_key, this.machineId ?? undefined, card.pending_update!.update_id!)
         // 409: the machine restarted and does not know this install any more.
         .then(answer => answer.outcome !== "queued", cause => cause instanceof ConversationWireError && cause.status === 409)));
       if (mine !== this.reads) return;
-      if (installs.length === 0 || ended.includes(true)) await this.read(true);
+      // The sign-in sheet makes the machine look, and the home then knows it.
+      if (installs.length === 0) await this.read(false);
+      else if (ended.includes(true)) await this.read(true);
       else this.follow();
     }, POLL_MS);
   }

@@ -12,4 +12,7 @@ export interface FirstTask {
   readonly text: string | null;
   /** 'code': the Coding package is here, and no project has code. */
   readonly waits_for: 'agent' | 'code' | null;
+  /** The agent of The Boss. Only the person changes it. */
+  readonly agent: string;
+  readonly any_agent_is_ready: boolean;
 }

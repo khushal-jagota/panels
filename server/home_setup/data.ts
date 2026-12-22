@@ -1,6 +1,6 @@
 /** Only a new home has this file. It goes with the first conversation, so an update never opens it. */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { HomeSetup, HomeSetupStep } from './contracts.ts';
 
@@ -18,14 +18,18 @@ export interface HeldTask {
   readonly message_id: string;
 }
 function write_note(db_path: string, note: SetupNote): void {
-  writeFileSync(note_path(db_path), JSON.stringify(note) + '\n', { mode: 0o600 });
+  const path = note_path(db_path);
+  writeFileSync(path + '.new', JSON.stringify(note) + '\n', { mode: 0o600 });
+  renameSync(path + '.new', path);
 }
 export function read_note(db_path: string): SetupNote | null {
   try {
     return JSON.parse(readFileSync(note_path(db_path), 'utf8')) as SetupNote;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
+    // A home must open, with or without its setup.
+    console.error('the note of the setup cannot be read', error);
+    return null;
   }
 }
 export function begin_home_setup(db_path: string): void {
@@ -49,16 +53,16 @@ export function save_types_with_chosen_agent(db_path: string, types: readonly st
 export function finish_home_setup(db_path: string, first_task: string | null): void {
   const note = read_note(db_path);
   if (!note?.unfinished_step) return;
-  write_note(db_path, { ...note, unfinished_step: null });
-  if (first_task !== null) hold_first_task(db_path, first_task);
+  write_note(db_path, {
+    ...note,
+    unfinished_step: null,
+    ...(first_task === null ? {} : { first_task: held(first_task) }),
+  });
 }
+const held = (text: string): HeldTask => ({ text, message_id: 'first_task_' + randomUUID() });
 export function hold_first_task(db_path: string, text: string): void {
   const note = read_note(db_path);
-  if (note)
-    write_note(db_path, {
-      ...note,
-      first_task: { text, message_id: 'first_task_' + randomUUID() },
-    });
+  if (note) write_note(db_path, { ...note, first_task: held(text) });
 }
 export function remove_home_setup(db_path: string): void {
   rmSync(note_path(db_path), { force: true });

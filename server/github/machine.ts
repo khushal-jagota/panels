@@ -226,6 +226,15 @@ export class GitHubMachine {
     return this.gh().startsWith(copies + '/') ? join(copies, 'current/bin/gh') : this.gh();
   }
   private async git_is_installed(): Promise<boolean> {
+    // Without Apple's tools, this Git can open Apple's window itself. The person may have closed it.
+    if (this.options.executable_path('git') === '/usr/bin/git' && process.platform === 'darwin') {
+      const tools = await this.commands.run(
+        ['/usr/bin/xcode-select', '-p'],
+        { timeout_seconds: GITHUB_ANSWER_SECONDS },
+        this.environment(),
+      );
+      if (tools.exit_code !== 0) return false;
+    }
     const answer = await this.git(['--version']).catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;

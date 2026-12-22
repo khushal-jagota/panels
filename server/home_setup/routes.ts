@@ -26,13 +26,27 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return read_home_setup(db_path);
     },
   );
-  app.put<{ Body: { backend_key: string; model: string } }>(
+  app.put<{ Body: { backend_key: string; model: string; after_setup?: boolean } }>(
     '/home-setup/agent',
-    { schema: { body: body({ backend_key: { type: 'string' }, model: { type: 'string' } }) } },
+    {
+      schema: {
+        body: {
+          ...body({
+            backend_key: { type: 'string' },
+            model: { type: 'string' },
+            after_setup: { type: 'boolean' },
+          }),
+          required: ['backend_key', 'model'],
+        },
+      },
+    },
     (request) => {
-      // A page that stayed open on another device must not undo a later choice.
-      if (read_home_setup(db_path).unfinished_step !== null)
-        choose_agent(services, request.body.backend_key, request.body.model);
+      const { backend_key, model, after_setup } = request.body;
+      // A setup page that stayed open on another device must not undo a later choice. The page of
+      // The Boss changes the agent on purpose, until his first conversation.
+      if (after_setup ? first_task.read() : read_home_setup(db_path).unfinished_step)
+        choose_agent(services, backend_key, model);
+      first_task.begin();
       return read_home_setup(db_path);
     },
   );

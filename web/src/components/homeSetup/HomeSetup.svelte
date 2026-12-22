@@ -5,6 +5,7 @@
   import type { HomeSetup, HomeSetupStep } from "../../../../server/home_setup/contracts";
   import { desktopBridge } from "../../desktop/bridge";
   import { bossLooksDifferent, clearDraft } from "../../lib/avatars/avatars.svelte";
+  import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
@@ -36,7 +37,8 @@
   // The drawn Boss sits there until his look is another one.
   const avatars = createQuery(() => queries.avatars());
   const picked = $derived(bossLooksDifferent(avatars.data));
-  onDestroy(() => clearDraft(BOSS));
+  homeAgents.inSetup = true;
+  onDestroy(() => { homeAgents.inSetup = false; clearDraft(BOSS); });
 
   /** What the person picked for The Boss, also when they go back. */
   let agentPick = $state<string | null>(null);

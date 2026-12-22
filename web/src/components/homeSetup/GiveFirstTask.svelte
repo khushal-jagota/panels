@@ -2,7 +2,6 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount } from "svelte";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
-  import { onTheirWay } from "../../lib/homeSetup/startedAgent";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
@@ -12,9 +11,9 @@
   let { hasPackage, onback, ondone }: { hasPackage: boolean; onback: () => void; ondone: (task: string) => Promise<void> } = $props();
   const drivers = createQuery(() => queries.drivers());
   onMount(() => { if (homeAgents.cards === null) void homeAgents.read(false); });
-  const agents = $derived(homeAgents.agents(drivers.data?.drivers ?? []));
-  const waiting = $derived(agents.some(agent => agent.state === "ready") ? null : onTheirWay(agents, homeAgents.started)[0]);
-  const lead = $derived(waiting ? waiting.state === "install_failed" ? "It starts when an agent is ready." : `It starts when ${waiting.label} is ready.`
+  const boss = createQuery(() => queries.chiefSettings());
+  const agent = $derived(homeAgents.agents(drivers.data?.drivers ?? []).find(item => item.key === boss.data?.launch_defaults.employee_backend));
+  const lead = $derived(agent && agent.state !== "ready" ? `It starts when ${agent.label} is ready.`
     : hasPackage ? "The Boss gives it to the right Manager." : "The Boss works on it, and answers you in the app.");
   const example = $derived(hasPackage ? "Customers cannot change their address at checkout" : "Find the best week for our summer fair");
 

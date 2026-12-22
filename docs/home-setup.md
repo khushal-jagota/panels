@@ -18,7 +18,7 @@ Hello, agents, model, look, GitHub and first task. Each Continue saves its choic
 - **GitHub** shows only when the home has the Coding package. A Mac without Git can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac, and the page looks for Git until it is there.
 - **First task** can be empty.
 
-An agent that installs or waits for its sign-in is enough to go on. A line next to Back shows it, also when its install failed. In the app, a failed install shows as a problem card in the sidebar. The page keeps this in memory, so a new load of the page forgets it (`web/src/lib/homeSetup/agentWatch.svelte.ts`).
+An agent that installs or waits for its sign-in is enough to go on. A line next to Back shows it, also when its install failed. In the app, a failed install shows as a problem card in the sidebar (`web/src/lib/homeSetup/agentWatch.svelte.ts`).
 
 After the agents of a server, the page calls `offerThisMac()` of the Mac app, which can ask "Should agents work on this Mac too?" (`desktop/src/bridge.ts`). The app then opens the home at one of two addresses:
 
@@ -37,14 +37,19 @@ A driver names its account in `account_name`. An agent that Regular Staff cannot
 
 ## The first task
 
-The home keeps the task in the file and sends it to The Boss as a message of the person (`server/home_setup/first_task.ts`). It waits while no agent is ready, or while the Coding package has no project with code. Each change of the home makes it look again. If the chosen agent is not ready but another one is, that one becomes the agent of The Boss.
+The home keeps the task in the file and sends it to The Boss as a message of the person (`server/home_setup/first_task.ts`). It waits while the agent of The Boss is not ready, or while the Coding package has no project with code. Each change of the home makes it look again. The home never changes the agent that the person chose.
 
-The task is sent once. It has its message ID before the send, and the message record holds each message before an agent gets it. A home that stops between the send and the end of the file finds the ID in the record, and does not send again. Only a refused message goes again, with a new ID.
+The wait holds only while The Boss has no conversation. If the person writes to him first, the task goes out right after that message.
 
-Until The Boss has a conversation, his page says what the task waits for, with Connect GitHub or Sign in. Without a task, he asks for one.
+The task is sent once. It has its message ID before the send, and the message record holds each message before an agent gets it. A home that stops between the send and the end of the file finds the ID in the record, and does not send again. A start that failed goes again with a new ID. A Stop ends the task.
+
+Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" and "Connect GitHub" open those steps again over the app. Without a task, he asks for one.
 
 ## Known limits
 
 - In a browser, the empty app can show for a moment before the setup.
 - A signed-out Muse Code can list saved models, and then it looks ready.
 - A home that moves to another machine in the middle of its setup loses the file, so its setup ends.
+- A held first task is lost when the home moves to another machine or comes from a backup.
+- After a new load of the page, the app forgets which install it watched. The line next to Back and the card in the sidebar then go away.
+- After a person closes Apple's window for Git, the page still says "Installing Git" until a new load.

@@ -2,25 +2,18 @@
   /** What The Boss says after the setup, before an agent can speak. */
   import { createQuery } from "@tanstack/svelte-query";
   import type { FirstTask } from "../../../../server/home_setup/contracts";
-  import { SIGN_IN_REQUEST_EVENT, type SignInRequest } from "../../lib/conversation/signInRequest";
+  import { backendLabel } from "../../lib/drivers/presentation";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
-  import { codeLater } from "../../lib/homeSetup/codeLater.svelte";
-  import { onTheirWay } from "../../lib/homeSetup/startedAgent";
+  import { bossFirstWords } from "../../lib/homeSetup/bossFirstWords";
+  import { officeLater } from "../../lib/homeSetup/officeLater.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import MessagePieces from "../conversation/MessagePieces.svelte";
 
   let { task }: { task: FirstTask } = $props();
   const drivers = createQuery(() => queries.drivers());
-  const agent = $derived(onTheirWay(homeAgents.agents(drivers.data?.drivers ?? []), homeAgents.started)[0]);
-  const words = $derived(task.waits_for === "agent" && task.text !== null
-    ? agent?.state === "install_failed" ? `${agent.label} did not install. I start this when an agent is ready.`
-      : agent ? `I start it when ${agent.label} is ready.` : "I start this when an agent is ready."
-    : task.waits_for === "code" ? task.text !== null ? "Coding needs your code for this." : "I am ready. Coding has no code yet."
-      : task.text === null ? "I am ready. What do you want done?" : null);
-  function signIn(): void {
-    window.dispatchEvent(new CustomEvent<SignInRequest>(SIGN_IN_REQUEST_EVENT, { detail: { backendKey: agent!.key, machineId: null } }));
-  }
+  const didNotInstall = $derived(!!homeAgents.cards?.find(card => card.backend_key === task.agent && !card.installed && card.install_failure));
+  const words = $derived(bossFirstWords(task, backendLabel(task.agent, drivers.data?.drivers), didNotInstall));
 </script>
 
 <div class="first-words" data-boss-first-words>
@@ -28,8 +21,8 @@
   {#if words}
     <article class="chat-a">
       <p>{words}</p>
-      {#if task.waits_for === "code"}<Button onclick={() => { codeLater.open = true; }}>Connect GitHub</Button>
-      {:else if task.waits_for === "agent" && agent?.state === "sign_in"}<Button onclick={signIn}>Sign in</Button>{/if}
+      {#if task.waits_for === "code"}<Button onclick={() => { officeLater.step = "code"; }}>Connect GitHub</Button>
+      {:else if task.waits_for === "agent"}<Button onclick={() => { officeLater.step = "agent"; }}>Choose your agents</Button>{/if}
     </article>
   {/if}
 </div>
