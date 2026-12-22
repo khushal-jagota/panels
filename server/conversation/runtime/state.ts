@@ -88,12 +88,10 @@ export class ConversationState {
   reserved_turn: ReservedTurn | null = null;
   running_turn: RunningTurn | null = null;
   last_ended_turn_token: TurnToken | null = null;
-  /** In memory only: a turn whose steer was refused for lack of a running turn, and the timer that ends it. */
   no_turn_fallback: {
     readonly turn: TurnToken;
     readonly timer: ReturnType<typeof setTimeout>;
   } | null = null;
-  /** The turn that the no-turn timer ended. Its late closing events are still taken in. */
   late_events_turn: TurnToken | null = null;
   last_ended_turn_was_automatic_compaction = false;
   child: BackendChild | null = null;
@@ -132,15 +130,16 @@ export class ConversationState {
     return this.moving || this.child_is_quarantined || this.stop_hold !== null;
   }
   recovered_failed_child = false;
-  /** The session-load refusal already recorded and logged since a child last started. */
   last_session_load_refusal_detail: string | null = null;
   delivery_uncertain = false;
   has_delivered_prompt = false;
   being_killed = false;
+  /** Home takes this conversation back, because no agent took its first message. */
+  start_taken_back = false;
   /** From the stop for a move until the move ends. */
   moving = false;
-  /** A conversation whose start is taken back gives its moved messages to the next one. */
-  keeps_moved_messages = false;
+  /** The stop for a move waits for the steers that the agent did not read. */
+  stop_waits_for_steers = false;
   restart_retired = false;
   /** In memory only: a save gave up, so this conversation refuses new work until a restart. */
   save_failure: unknown = null;

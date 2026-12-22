@@ -1,6 +1,10 @@
 import { is_record as object } from '../core/records.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { supervisor_of_agent_key } from '../managers/supervisors.ts';
+import {
+  ORDINARY_MANAGERS,
+  supervisor_of_agent_key,
+  ticket_manager_fields,
+} from '../managers/supervisors.ts';
 import { destination } from './contracts.ts';
 import type { AttentionEvent, Destination, Evidence, GateInterval } from './contracts.ts';
 const key = (kind: string, id: string): string => JSON.stringify([kind, id]);
@@ -18,7 +22,7 @@ function destinations(sql: ReadSql): Map<string, Destination> {
   for (const row of sql.all<{ id: string; name: string }>('SELECT id,name FROM projects'))
     add(destination('project', row.id, row.name, null, { project_id: row.id }));
   for (const row of sql.all<{ id: string; title: string; project_id: string | null }>(
-    'SELECT id,title,project_id FROM managers',
+    `SELECT id,title,project_id FROM ${ORDINARY_MANAGERS}`,
   ))
     add(
       destination('manager', row.id, row.title, `/#/workspace/manager/${row.id}`, {
@@ -31,12 +35,12 @@ function destinations(sql: ReadSql): Map<string, Destination> {
     id: string;
     title: string;
     project_id: string | null;
-    manager_id: string | null;
+    manager_id: string;
   }>('SELECT id,title,project_id,manager_id FROM tickets'))
     add(
       destination('ticket', row.id, row.title, `/#/workspace/${row.id}`, {
         project_id: row.project_id,
-        manager_id: row.manager_id,
+        manager_id: ticket_manager_fields(row.manager_id).manager_id,
         attribution_basis: 'current_membership',
       }),
     );

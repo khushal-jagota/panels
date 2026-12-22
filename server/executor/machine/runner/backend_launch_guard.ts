@@ -45,7 +45,6 @@ export class BackendLaunchGuard {
     };
   }
 
-  /** Count one Worker from admission to final child closure, even during startup. */
   async begin_launch(backend: string, cancelled: AbortSignal): Promise<LaunchLease> {
     for (;;) {
       cancelled.throwIfAborted();

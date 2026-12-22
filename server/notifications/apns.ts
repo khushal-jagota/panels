@@ -20,19 +20,23 @@ import {
   APNS_PAYLOAD_MAX_BYTES,
   APNS_TIMEOUT_SECONDS,
 } from './config.ts';
+import { is_failed_reply_tag } from './logic/failed_reply.ts';
 export function notification_payload(intent: NotificationIntent, origin: string): Buffer {
+  const failed_reply = is_failed_reply_tag(intent.tag);
+  const reply = failed_reply ? null : intent.reply;
   return Buffer.from(
     JSON.stringify({
       aps: {
         alert: { title: intent.title, body: intent.body },
         sound: 'default',
         'thread-id': intent.tag,
-        ...(intent.reply === null ? {} : { category: MESSAGE_REPLY_CATEGORY }),
+        ...(reply === null ? {} : { category: MESSAGE_REPLY_CATEGORY }),
       },
       server_url: origin,
       // iPhone build 21 understands only the older Manager route spelling.
       route: intent.route.replace(/^\/#\/workspace\/manager\//, '/#/workspace/item/'),
-      ...(intent.reply === null ? {} : { reply: intent.reply }),
+      ...(reply === null ? {} : { reply }),
+      ...(failed_reply ? { failed_reply_conversation: intent.reply?.conversation_id } : {}),
     }),
   );
 }
@@ -95,7 +99,10 @@ export class TokenAPNsAdapter implements APNsAdapter {
         push_type: 'alert',
         priority: '10',
         expiration: delivery.created_at + APNS_DELIVERY_TTL_SECONDS,
-        collapse_id: createHash('sha256').update(intent.tag).digest('hex'),
+        // iOS uses this as the identifier of the notification.
+        collapse_id: is_failed_reply_tag(intent.tag)
+          ? intent.tag
+          : createHash('sha256').update(intent.tag).digest('hex'),
       },
       payload,
       options.now,

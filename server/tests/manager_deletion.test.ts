@@ -109,6 +109,7 @@ const ids = (db: Database, table: 'tickets' | 'managers' | 'ticket_workspace_del
         `SELECT ${table === 'ticket_workspace_deletions' ? 'ticket_id' : 'id'} AS id FROM ${table}`,
       )
       .map((row) => row.id)
+      .filter((id) => id !== 'chief')
       .sort(),
   );
 
@@ -277,7 +278,7 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
   const remain = [late, moves_in.id, planned, leaves, outside, reviewed.id, other_block].sort();
   expect(ids(db, 'tickets')).toEqual(remain);
   expect(db.read((sql) => sql.all('SELECT * FROM manager_schedules'))).toEqual([]);
-  for (const id of [late, moves_in.id, planned]) expect(read(db, id).manager_kind).toBe('chief');
+  for (const id of [late, moves_in.id, planned]) expect(read(db, id).manager_id).toBe('chief');
   expect(read(db, leaves).manager_id).toBe(orchard);
   // Its review went to its own supervisor, and it still loads.
   expect(db.read((sql) => load_ticket_for_write(sql, reviewed.id))).toMatchObject({

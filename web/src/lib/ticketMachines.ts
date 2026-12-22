@@ -44,8 +44,9 @@ export type MachineStatus = {
 export type ExecutorHealth = MachineStatus & {
   mode: "local" | "remote";
 };
-export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Machine[]): string {
-  const stored = machineId ? machines?.find(machine => machine.machine_id === machineId)?.name : undefined;
+/** `savedName` comes with the Ticket. A removed machine is on no list any more. */
+export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Machine[], savedName?: string | null): string {
+  const stored = (machineId ? machines?.find(machine => machine.machine_id === machineId)?.name : undefined) ?? savedName;
   return stored || (locale === EXTERNAL_LOCALE ? "Remote machine" : locale === "vps" ? "Home" : "Machine");
 }
 export function unknownActivityText(name?: string): string {

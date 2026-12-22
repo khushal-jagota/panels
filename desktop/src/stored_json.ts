@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function readJson<T>(name: string): T | null {
@@ -16,6 +16,10 @@ export function writeJson(name: string, value: unknown): void {
   const path = join(folder, name);
   writeFileSync(`${path}.next`, JSON.stringify(value, null, 2));
   renameSync(`${path}.next`, path);
+}
+
+export function jsonNames(): string[] {
+  return readdirSync(app.getPath('userData')).filter((name) => name.endsWith('.json'));
 }
 
 export function removeJson(name: string): void {

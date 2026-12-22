@@ -8,7 +8,7 @@
   import type { ComposerAttachment } from "./composer/attachments";
   import { byteSizeText } from "../../lib/byteSize";
   import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
-  import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft } from "../../lib/conversation/attachmentUploads/uploads";
+  import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft, removeDraftUploads } from "../../lib/conversation/attachmentUploads/uploads";
   import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
   import type { PendingConversationFile } from "../../lib/conversation/pendingFiles";
   import { releasePendingImages, type PendingConversationImage } from "../../lib/conversation/pendingImages";
@@ -134,7 +134,7 @@
       files = files.filter((file) => file.id !== attachment.value.id);
     } else {
       attachmentTransfersFor(registryKey, attachmentUploadAdapter).remove(attachment.value);
-      publishAttachmentDraft(registryKey, uploads.filter((entry) => entry !== attachment.value));
+      removeDraftUploads([attachment.value]);
     }
   }
   let sendRound = $derived.by(() => {

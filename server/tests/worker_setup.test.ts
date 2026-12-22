@@ -78,7 +78,6 @@ function navigated_fixture(): Database {
   });
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'view-epoch',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
   });
   producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
   producer.bind_runtime(() => null);
@@ -314,7 +313,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
       { kind: 'manager' as const, id: manager_id },
     ]) {
       const conversation_id = `conv_move_${owner.kind}`;
-      const key = owner.kind === 'chief' ? 'chief_of_staff' : `manager_${owner.id}`;
+      const key = owner.kind === 'chief' ? 'manager_chief' : `manager_${owner.id}`;
       database.write((tx) => {
         tx.run(
           "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,workspace_path_policy,access,created_at) VALUES(?,'codex','model','/','executor_default','full',?)",

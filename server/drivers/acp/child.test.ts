@@ -1,4 +1,3 @@
-/** The shared ACP child against a scripted ACP peer: each flavor hook and each base rule at its point. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { is_sign_in_error } from './sign_in_error.ts';
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
@@ -82,11 +81,6 @@ const NEW_SESSION = {
   sessionId: SESSION,
   configOptions: [MODEL_OPTION('family', ['family'])],
 };
-/**
- * A scripted ACP peer over in-memory streams. `answer` replies to each request; null holds the
- * reply until the test sends it with `reply`. `hold_prompt_write` keeps each prompt's write in
- * the stream until it settles.
- */
 function scripted(
   flavor_hooks: Partial<AcpFlavor>,
   answer: (method: string, params: unknown) => Answer,
@@ -179,7 +173,6 @@ function scripted(
     tokens,
     ended: ended.promise,
     requests,
-    /** Answer the newest request of that method. */
     reply(method: string, outcome: NonNullable<Answer>) {
       const request = requests(method).at(-1);
       if (!request || !('id' in request)) throw new Error(`no ${method} request`);
@@ -192,7 +185,6 @@ function scripted(
         params: { sessionId, update },
       });
     },
-    /** The agent asks permission to run the tool call `tool_call_id`. Its ask id is `<id>:<n>`. */
     ask(
       tool_call_id: string,
       paths: string[] = [tool_call_id],
@@ -228,11 +220,9 @@ function scripted(
         params: { sessionId, mode: 'form', message: 'A question', requestedSchema },
       });
     },
-    /** The agent's process ends: its output closes. */
     end() {
       input.close();
     },
-    /** Reading the agent's output fails, while the agent itself may still run. */
     break_output() {
       input.error(new Error('the output read failed'));
     },
@@ -251,7 +241,6 @@ function scripted(
     },
   };
 }
-/** The replies an ordinary session gives. The prompt reply waits for the test. */
 const ordinary = (method: string): Answer =>
   method === 'session/prompt'
     ? null
@@ -510,9 +499,8 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   await mid_session.child.stop();
 });
 
-// Hook watch_prompt_outcome. Risk: an agent that reports its API error as text plus end_turn
-// shows the turn as completed. The watch must be taken before the prompt reaches the agent, or a
-// fast failure is already in its baseline.
+// The outcome watch must be taken before the prompt reaches the agent, or a fast failure is
+// already in its baseline.
 test('an end_turn the outcome watch reads as failed ends the turn failed and reusable', async () => {
   const order: string[] = [];
   let peer!: ReturnType<typeof scripted>;
@@ -550,7 +538,6 @@ test('a silent agent fails its turn and its child; an allowed tool call holds th
   await vi.advanceTimersByTimeAsync(5000);
   expect(turn_ended(peer)).toBe(false);
   expect(await peer.child.answer_permission_ask('notes:1', 'allow')).toBe('applied');
-  // The agent now runs the allowed tool and never reports it finished.
   await vi.advanceTimersByTimeAsync(OPEN_TOOL_CALL_SILENCE_LIMITS * 1000);
   expect(turn_ended(peer)).toBe(false);
   await vi.advanceTimersByTimeAsync(1000);
@@ -596,7 +583,6 @@ test('a tool call is open only while the agent runs it', async () => {
   expect(peer.events.findLast((event) => event instanceof PermissionAskRaised)?.ask).toMatchObject({
     detail: expect.stringContaining('did not specify a target'),
     options: [{ option_id: 'deny' }],
-    // Hidden from people. The home lets only Dangerous mode choose one.
     withheld_options: [
       { option_id: 'plan_bypass', option_kind: 'allow_plan_bypass' },
       { option_id: 'allow', option_kind: 'allow_once' },
@@ -604,7 +590,6 @@ test('a tool call is open only while the agent runs it', async () => {
   });
   expect(await peer.child.answer_permission_ask('denied:2', 'invented')).toBe('refused');
   expect(await peer.child.answer_permission_ask('denied:2', 'deny')).toBe('applied');
-  // Nothing is open, so one limit of silence ends the turn.
   await vi.advanceTimersByTimeAsync(1000);
   const ended = await peer.ended;
   expect(ended.ending).toBe('failed');
@@ -861,7 +846,6 @@ test('an open schedule call keeps a timer, each quiet fire is its own turn, and 
   expect(start_agent_turn.mock.calls[0]?.[2]).toEqual({ native_timer: false });
   await new Promise((resolve) => setTimeout(resolve, quiet * 3));
   expect(endings()).toEqual([]);
-  // The open schedule call does not hold a quiet turn.
   peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...subagent });
   await vi.waitFor(() => expect(endings()).toEqual(['completed/reusable']));
 
@@ -882,8 +866,7 @@ test('an open schedule call keeps a timer, each quiet fire is its own turn, and 
   ).toEqual([expect.stringContaining('FIRED 1'), expect.stringContaining('FIRED 2')]);
   expect(timers()).toEqual([true, true, true]);
 
-  // The schedule ends outside any turn. That frees the slot and starts no turn.
-  // agy can send that end twice.
+  // agy can send that schedule end twice.
   peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
   peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
   await vi.waitFor(() => expect(timers()).toEqual([true, true, true, false]));
@@ -934,7 +917,7 @@ test('refused idle admission cancels a permission without inventing a turn', asy
   await peer.child.stop();
 });
 
-// Risk: ACP has no idle prompt response. A broken stream must still end an admitted turn once.
+// ACP has no idle prompt response, so a broken stream must still end an admitted turn once.
 test('an unsolicited turn fails when the ACP stream ends', async () => {
   const peer = scripted({}, ordinary, {
     start_agent_turn: async () => ({ conversation_id: 'scripted', turn_number: 2 }),
@@ -955,7 +938,6 @@ test('an unsolicited turn fails when the ACP stream ends', async () => {
 });
 
 // Risk: shutdown can interrupt the core's receipt wait before it admits an unsolicited turn.
-// Reuse the peer to prove stop cancels that wait instead of leaving the ACP reader parked.
 test('shutdown cancels pending unsolicited admission', async () => {
   let admission_signal: AbortSignal | undefined;
   const start_agent_turn = vi.fn((_reason: string, signal?: AbortSignal) => {

@@ -29,8 +29,6 @@ test('inventories every metadata root without borrowing nested package licenses'
       'server/package.json': '{"name":"workspace","license":"MIT"}',
       'web/package.json': '{"name":"web"}',
       'web/LICENSE': 'web license',
-      'agent_backends/package.json': '{"name":"agents"}',
-      'agent_backends/LICENCE': 'agent license',
       [outer + '/package.json']:
         '{"name":"outer","version":"1.2.3","license":" SEE LICENSE IN custom-terms "}',
       [outer + '/docs/LICENCE.md']: 'outer license',
@@ -50,14 +48,10 @@ test('inventories every metadata root without borrowing nested package licenses'
     }))
       await put(name, text);
     await symlink('docs/terms.txt', join(root, outer, 'custom-terms'));
-    await mkdir(join(root, 'agent_backends/node_modules'));
-    await symlink(
-      '../../server/node_modules/outer',
-      join(root, 'agent_backends/node_modules/outer'),
-    );
+    await mkdir(join(root, 'web/node_modules'));
+    await symlink('../../server/node_modules/outer', join(root, 'web/node_modules/outer'));
     const inventory = await inventory_package_licenses(root);
     expect(inventory.packages.map(({ root, kind, version }) => [root, kind, version])).toEqual([
-      ['agent_backends', 'workspace', null],
       ['server', 'workspace', null],
       ['server/node_modules/notice-only', 'installed', '4'],
       [outer, 'installed', '1.2.3'],
@@ -83,10 +77,10 @@ test('inventories every metadata root without borrowing nested package licenses'
       link: { target: 'docs/terms.txt', resolved_path: outer + '/docs/terms.txt' },
     });
     expect(record.declared_file).toEqual({ path: 'custom-terms', finding: 'retained' });
-    expect(record.installed_slots).toEqual(['agent_backends/node_modules/outer', outer]);
+    expect(record.installed_slots).toEqual([outer, 'web/node_modules/outer']);
     expect(record.aliases).toEqual([
       {
-        path: 'agent_backends/node_modules/outer',
+        path: 'web/node_modules/outer',
         target: '../../server/node_modules/outer',
         resolved_path: outer,
       },

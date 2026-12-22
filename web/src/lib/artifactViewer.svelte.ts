@@ -1,16 +1,3 @@
-/** The artifact viewer as a small browser.
- *
- * A page inside the viewer can move: a screenshot link loads the bare image, another
- * artifact replaces the first. The viewer gives the ways back that a browser gives: Back
- * and Forward over the frame's own history, the page it is on, a way to open that page
- * outside, and keys that reach Panels after a click inside the page.
- *
- * Artifacts are served from the Panels address, so the viewer can read and listen inside
- * the frame. A page of another site is closed to it, and there it keeps out of the way.
- *
- * The rules are plain functions, so every case is testable without a browser. The one
- * piece that touches a frame is `watchArtifactFrame`.
- */
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
 import { pageSwipeWheel } from "./pageSwipe/pageSwipe";
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
@@ -33,7 +20,6 @@ import { watchPagesAhead } from "./pagesAhead";
 /** How long an opening waits for its file before the viewer comes without it. Of an HTML
  *  page it waits only for the frame, so that the page is asked for before the fade starts. */
 export const VIEWER_OPEN_WAIT_MS = 240;
-/** How long Back, Forward, Refresh or a link keep the old file while the next one loads. */
 export const VIEWER_SWITCH_WAIT_MS = 1000;
 
 /** While this mark is on the root, layout changes jump to their end: the sidebar's slide,
@@ -63,7 +49,6 @@ function holdLayoutJumpBriefly(): void {
   requestAnimationFrame(() => requestAnimationFrame(release));
 }
 
-/** Whether layout changes are to jump rather than move just now. */
 export function layoutChangesJump(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute(LAYOUT_JUMP);
 }
@@ -73,8 +58,6 @@ function wide(): boolean {
     && !window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches;
 }
 
-/** Whether the viewer fades here: wider than a phone, without reduced motion, in a browser
- *  that can fade the whole screen. Elsewhere the viewer moves as it did before the fade. */
 export function viewerFades(): boolean {
   return wide() && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     && typeof (document as DocumentWithTransitions).startViewTransition === "function";
@@ -126,7 +109,6 @@ type ViewerFade = {
 };
 let runningFade: ViewerFade | null = null;
 
-/** How visible the file is now, part way through a fade. */
 function fileOpacityNow(fade: ViewerFade): number {
   if (!fade.animation) return fade.from;
   const timing = fade.animation.effect?.getComputedTiming();
@@ -159,7 +141,6 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const transition = page.startViewTransition(() => flushSync(update));
   void transition.ready.then(() => {
     if (runningFade !== fade) return;
-    // The file comes in on the move timing and goes on the state timing.
     const { milliseconds: duration, easing } = cssTiming(direction === "in" ? "move" : "state");
     fade.animation = root.animate([{ opacity: fade.from }, { opacity: fade.to }], {
       duration, easing, fill: "both",
@@ -177,7 +158,6 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   });
 }
 
-/** The pieces of a link pressed inside the artifact that the decision needs. */
 export type FrameLink = { url: URL; target: string; isDownload: boolean };
 
 /** What the viewer does with a press on a link inside the artifact, or null to leave it to
@@ -241,15 +221,12 @@ export function viewerKeyAction(
   return null;
 }
 
-/** Whether a key pressed here belongs to a text field. */
 export function isEditableTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;
   if (!element || typeof element.closest !== "function") return false;
   return element.isContentEditable || element.closest("input, textarea, select") !== null;
 }
 
-/** The page the frame is on, for the bar, or null while it is the artifact that was opened.
- *  A Panels file shows its name. A page the viewer cannot read shows nothing. */
 export function framePageLabel(opened: URL, current: URL | null): string | null {
   if (!current || current.pathname === opened.pathname && current.host === opened.host) return null;
   if (current.protocol !== opened.protocol || current.host !== opened.host) return current.host || current.href;
@@ -272,8 +249,6 @@ export type FrameState = {
 
 export const EMPTY_FRAME_STATE: FrameState = { url: null, canGoBack: false, canGoForward: false, outside: false, lastKnownUrl: null };
 
-/** What the frame reports after a move: its page and history, or nothing for a page of
- *  another site, which the browser closes to the viewer. */
 export type FrameReading =
   | { readable: true; url: URL | null; canGoBack: boolean; canGoForward: boolean }
   | { readable: false };
@@ -317,8 +292,10 @@ function readFrame(frame: HTMLIFrameElement): FrameReading {
   };
 }
 
-/** One step back in the frame. A page of another site keeps its history to itself, so the
- *  step goes through the window's history, where the frame's last move is the newest entry. */
+/**
+ * A page of another site keeps its history to itself, so the step goes through the window's
+ * history.
+ */
 export function frameBack(frame: HTMLIFrameElement, state: FrameState): void {
   if (state.outside) window.history.back();
   else void navigationOf(frame)?.back();
@@ -328,8 +305,6 @@ export function frameForward(frame: HTMLIFrameElement): void {
   void navigationOf(frame)?.forward();
 }
 
-/** Follow one artifact frame: report its history after every move, and take the presses and
- *  keys inside it that are the viewer's. Returns the way to stop. */
 export function watchArtifactFrame(
   frame: HTMLIFrameElement,
   handlers: {
@@ -382,7 +357,7 @@ export function watchArtifactFrame(
     let inside: Window | null = null;
     try {
       inside = frame.contentWindow;
-      // A page of another site throws here, and the viewer leaves it alone.
+      // A page of another site throws here.
       void inside?.document;
     } catch {
       return;
@@ -395,7 +370,6 @@ export function watchArtifactFrame(
     inside.addEventListener("keydown", keydown);
     if (handlers.desktop) inside.addEventListener("wheel", pageSwipeWheel, { passive: true });
     navigation?.addEventListener("currententrychange", report);
-    // The link pop-up for links inside the artifact, placed over the frame's content.
     const stopHover = linkHoverAvailable() ? watchLinkHover(inside, "every", () => {
       const box = frame.getBoundingClientRect();
       return { left: box.left + frame.clientLeft, top: box.top + frame.clientTop };

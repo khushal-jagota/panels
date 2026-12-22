@@ -1,4 +1,3 @@
-/** User systemd units for one new home, with loaded-fragment checks before cleanup. */
 import { lstat, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolved_path } from '../environments/paths.ts';
@@ -61,7 +60,6 @@ async function require_absent(path: string): Promise<void> {
   }
   throw new Error(`The service file already exists: ${path}`);
 }
-/** `machine: false` plans the home without machine code, for a machine that already runs it. */
 export async function create_linux_home_service(
   request: HomeInstallRequest,
   host: HomeInstallHost,

@@ -24,7 +24,7 @@ import { same_principal, type ReviewHandoff } from '../tickets/logic/review_tran
 import { apply } from '../tickets/core/apply.ts';
 import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
-import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
+import { supervisor_with_id } from '../managers/supervisors.ts';
 import { MEMORY_NOTICE_MESSAGE_PREFIX } from '../runtime/worker_memory.ts';
 
 /** What did not arrive waits this long first, then twice as long each time, up to the limit. */
@@ -60,9 +60,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     title: string;
     parked_field: string | null;
     ceiling_holder: string;
-    manager_kind: string;
-    manager_id: string | null;
-    manager_exists: number;
+    manager_id: string;
     holder_manager_exists: number;
     attempt_id: number | null;
     attempt_state: string | null;
@@ -76,8 +74,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     last_closed_attempt_id: number | null;
   }>(
     "SELECT t.title,json_extract(t.pending_proposal,'$.field') AS parked_field," +
-      't.ceiling_holder,t.manager_kind,t.manager_id,' +
-      'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
+      't.ceiling_holder,t.manager_id,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
       'a.attempt_id,a.state AS attempt_state,a.error_reason,a.rerun_by_worker,a.opener_message_id,a.compacted_through_sequence,' +
       "(SELECT json_extract(e.payload,'$.failure_detail') FROM conversation_events e " +
@@ -93,18 +90,12 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
   );
   if (row === undefined) return null;
   const holder = JSON.parse(row.ceiling_holder) as Principal;
-  const supervisor: Principal | null =
-    row.manager_kind === 'chief'
-      ? { kind: 'chief', id: 'chief' }
-      : row.manager_id !== null && row.manager_exists
-        ? { kind: 'manager', id: row.manager_id }
-        : null;
   return {
     ticket_id,
     title: row.title,
     parked_field: row.parked_field,
     holder,
-    supervisor,
+    supervisor: supervisor_with_id(row.manager_id),
     holder_can_receive:
       holder.kind === 'chief' || (holder.kind === 'manager' && !!row.holder_manager_exists),
     open_attempt:
@@ -185,7 +176,6 @@ export function reconcile_ticket_needs(
   const facts = ticket_need_facts(tx, ticket_id);
   const derived = facts === null ? [] : derive_ticket_needs(facts);
   const keys = new Set(derived.map((need) => need.need_key));
-  // When the Ticket is deleted, stop its completion and former-holder notices too.
   const kinds = facts === null ? [...DERIVED_KINDS, 'completion_notice'] : DERIVED_KINDS;
   const placeholders = kinds.map(() => '?').join(',');
   const rows = tx.all<Pick<NeedRow, 'need_key' | 'kind' | 'state'>>(
@@ -255,9 +245,7 @@ export function reconcile_ticket_needs(
           if (questions.length) summary += '\n' + review_questions_text(questions);
         }
         insert(tx, { ...need, ticket_id, summary }, now);
-      }
-      // The occasion came back while its notice was still in delivery: it is wanted again.
-      else if (state === 'stopping')
+      } else if (state === 'stopping')
         tx.run("UPDATE needs SET state='in_flight',updated_at=? WHERE need_key=?", [
           now,
           need.need_key,
@@ -343,7 +331,6 @@ function latest_turn_number(sql: ReadSql, ticket_id: string): number | null {
   return turn === undefined ? null : Number(turn.turn_number);
 }
 
-/** Running turns that a change asked to stop, with the conversation each runs in. */
 export function stopping_turns(sql: ReadSql): {
   need_key: string;
   ticket_id: string;
@@ -355,7 +342,6 @@ export function stopping_turns(sql: ReadSql): {
   );
 }
 
-/** The turn has stopped, or was not running: the stop is done. */
 export function turn_stopped(tx: TransactionSql, need_key: string): void {
   tx.run("DELETE FROM needs WHERE need_key=? AND state='stopping'", [need_key]);
 }
@@ -416,7 +402,6 @@ export function write_first_message(
   );
 }
 
-/** A measure source failed. Its responsible Manager or the Chief hears of each episode once. */
 export function write_source_failure_notice(
   tx: TransactionSql,
   notice: {
@@ -446,7 +431,6 @@ export function write_source_failure_notice(
   );
 }
 
-/** A source notice is current while its episode is open under the same responsibility. */
 function source_notice_is_current(sql: ReadSql, row: NeedRow): boolean {
   const source = sql.get<{ responsibility_revision: number }>(
     'SELECT responsibility_revision FROM measure_sources WHERE id=?',
@@ -487,7 +471,6 @@ export function write_delivery_failure_notice(
   );
 }
 
-/** How a notice names a principal. */
 function principal_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'User';
   if (principal.kind === 'chief') return 'The Boss';
@@ -608,7 +591,6 @@ export function write_completion_notice(
   );
 }
 
-/** A recipient Ticket that a Panels message must not reach now. */
 const TICKET_PAUSED =
   "EXISTS (SELECT 1 FROM tickets r WHERE r.id=n.recipient_id AND (r.is_backlogged=1 OR EXISTS (SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=r.id AND blocker.stage!='done')))";
 
@@ -638,7 +620,6 @@ export function drop_notices_to_manager(tx: TransactionSql, manager_id: string):
   ]);
 }
 
-/** A Done Ticket's Worker no longer hears of its undelivered messages. */
 function drop_notices_to_done_tickets(tx: TransactionSql): void {
   tx.run(
     "DELETE FROM needs WHERE kind='delivery_failure_notice' AND state='open' AND recipient_kind='ticket' " +
@@ -664,7 +645,6 @@ function wake_expired(sql: ReadSql, row: NeedRow, now: number) {
   );
 }
 
-/** The recipients with open notices, oldest first. */
 export function notice_recipients(
   sql: ReadSql,
   options: { now: number; automatic_tickets_created_after?: number },
@@ -678,7 +658,6 @@ export function notice_recipients(
   );
 }
 
-/** One message for one recipient, carrying every notice it holds. */
 export interface NoticeSubmission {
   readonly submission_id: string;
   readonly recipient: NoticeRecipient;
@@ -806,16 +785,14 @@ export function waiting_recipients(
       '(SELECT json_array(t.machine_id,t.employee_backend,t.employee_launch_model,t.employee_launch_reasoning_effort,t.conversation_id) ' +
       "FROM tickets t WHERE n.recipient_kind='ticket' AND t.id=n.recipient_id)," +
       '(SELECT json_array(m.manager_backend,m.manager_model,m.manager_reasoning_effort) ' +
-      "FROM managers m WHERE n.recipient_kind='manager' AND m.id=n.recipient_id)," +
-      '(SELECT json_array(c.employee_backend,c.employee_launch_model,c.employee_launch_reasoning_effort) ' +
-      "FROM chief_settings c WHERE n.recipient_kind='chief')," +
+      "FROM managers m WHERE n.recipient_kind IN ('chief','manager') AND m.id=n.recipient_id)," +
       '(SELECT json_array(a.machine_id,a.conversation_id) FROM agents a ' +
-      "WHERE a.agent_key=CASE n.recipient_kind WHEN 'manager' THEN 'manager_'||n.recipient_id WHEN 'chief' THEN ? END)," +
+      "WHERE n.recipient_kind IN ('chief','manager') AND a.agent_key='manager_'||n.recipient_id)," +
       '(SELECT COUNT(*) FROM messages r ' +
       "WHERE r.recipient_kind=n.recipient_kind AND r.recipient_id=n.recipient_id AND r.state='delivered')," +
       "(SELECT json_group_array(e.backend_key||' '||e.model_id) FROM backend_model_enablement e WHERE e.enabled=0)" +
       ") AS depends_on FROM needs n WHERE n.state='open' AND n.not_before>?",
-    [CHIEF_AGENT_KEY, now],
+    [now],
   );
 }
 
@@ -851,7 +828,6 @@ export function settle_submission(
     return_submission(tx, sender_message_id, now, { wait: 'longer' });
 }
 
-/** A step opener in flight under this submission: its attempt hears the ledger's outcome. */
 function settle_step_opener(
   tx: TransactionSql,
   submission_id: string,
@@ -873,7 +849,6 @@ function settle_step_opener(
     );
 }
 
-/** Delivery recognises a notice by its submission id. */
 export function is_notice_submission(sender_message_id: string | null): boolean {
   return sender_message_id !== null && sender_message_id.startsWith(NOTICE_SUBMISSION_PREFIX);
 }
@@ -963,7 +938,6 @@ export function pre_dispatch_validate(
     if (need.kind === 'step_opener' && ticket_is_paused(tx, need.ticket_id)) return 'ticket_paused';
     return null;
   }
-  // The need has gone with its attempt.
   if (sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX)) return 'need_ended';
   const opener = tx.get(
     'SELECT 1 FROM ticket_step_attempts WHERE opener_message_id=? AND ' +
@@ -974,9 +948,8 @@ export function pre_dispatch_validate(
 }
 
 /**
- * Tickets whose memory notice is open and can go now: the step's turn runs, so the notice steers
- * into it, and the Ticket is not backlogged. A waiting attempt's notice goes in its next turn,
- * so the notice never wakes an idle Worker on its own.
+ * A waiting attempt's memory notice goes in its next turn, so the notice never wakes an idle
+ * Worker on its own.
  */
 export function open_memory_notice_tickets(sql: ReadSql): string[] {
   return sql

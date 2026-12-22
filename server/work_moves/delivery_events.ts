@@ -57,7 +57,8 @@ export function observe_move_delivery(
       error,
       ...(item.note === undefined ? {} : { note: item.note }),
     };
-    set_phase(operation, index, error === null ? 'complete' : 'failed', now_ms);
+    if (error === null) set_phase(operation, index, 'complete', now_ms);
+    else set_phase(operation, index, 'failed', now_ms, 'delivery_failed');
     if (operation.items.every((item) => item.result !== null)) operation.finished_at_ms = now_ms;
     write_operation(tx, operation);
   }

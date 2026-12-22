@@ -1,15 +1,16 @@
+import { supervisor_of_agent_key } from '../managers/supervisors.ts';
 import {
+  holds_moved_messages,
   moved_messages,
   place_moved_messages,
-  take_waiting_messages,
   type MovedMessage,
 } from '../message_delivery/data/moved_messages.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import {
   conversation_has_open_messages,
   end_messages_without_conversation,
+  mark_conversation_removed,
 } from '../message_delivery/data/messages.ts';
-import { CHIEF_AGENT_KEY, supervisor_of_agent_key } from '../managers/supervisors.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -61,7 +62,7 @@ import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
 import { new_stage_request } from './logic/worker_step_prompt.ts';
-import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
+import { read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { replace_manager_model } from '../managers/data.ts';
 import { manager_reuse_pick } from '../managers/launch_settings.ts';
@@ -194,13 +195,7 @@ export function replace_saved_model(
       'SELECT agent_key FROM agents WHERE conversation_id=?',
       [conversation_id],
     );
-    if (agent?.agent_key === CHIEF_AGENT_KEY)
-      tx.run(
-        'UPDATE chief_settings SET employee_launch_model=?,employee_launch_reasoning_effort=? ' +
-          'WHERE employee_id=? AND employee_launch_model=?',
-        [selection.model, selection.reasoning_effort, CHIEF_SETTINGS_KEY, previous_model],
-      );
-    else if (agent) replace_manager_model(tx, agent.agent_key, previous_model, selection, now);
+    if (agent) replace_manager_model(tx, agent.agent_key, previous_model, selection, now);
   });
 }
 function context(database: Database, overrides: Partial<WorkspaceContext> = {}): WorkspaceContext {
@@ -353,6 +348,9 @@ export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
 }
+export function conversation_message_files(database: Database): ConversationMessageFiles {
+  return new ConversationMessageFiles(context(database).db_path);
+}
 /** Their files go first, so the new conversation never holds a message without its files. */
 async function bring_moved_messages(
   database: Database,
@@ -362,11 +360,7 @@ async function bring_moved_messages(
   const messages = database.read((sql) => moved_messages(sql, recipient));
   for (const { moved_from, stored_file_ids } of messages)
     if (stored_file_ids.length > 0)
-      await new ConversationMessageFiles(context(database).db_path).copy(
-        moved_from,
-        conversation_id,
-        stored_file_ids,
-      );
+      await conversation_message_files(database).copy(moved_from, conversation_id, stored_file_ids);
   return messages;
 }
 function start_request(
@@ -452,6 +446,7 @@ interface MessageOptions {
   recipient?: Principal | null;
   recording_receipt?: NativeMessageOperation | null;
   step_decisions?: readonly StepDecision[];
+  quoted_messages?: SendOptions['quoted_messages'];
 }
 export interface TicketMessageOptions extends MessageOptions {
   record_refusal?: boolean;
@@ -475,6 +470,7 @@ function send_options(
     recipient: options.recipient,
     recording_receipt: options.recording_receipt,
     ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
+    ...(options.quoted_messages?.length ? { quoted_messages: options.quoted_messages } : {}),
     ...(options.recording_receipt?.in_admission !== undefined
       ? { record_refusal: true }
       : record_refusal === undefined
@@ -500,8 +496,24 @@ async function send_existing_ticket(
     remember_ticket_choice(database, sending_into, options.pick, options.now);
   return { conversation_id: sending_into, fate };
 }
-/** The first message of a conversation that this send made. Without it, the conversation goes. */
+/** Conversations whose first message is on its way, so home can still remove them. */
+const first_messages_open = new Set<string>();
+export function first_message_is_open(conversation_id: string | null): boolean {
+  return conversation_id !== null && first_messages_open.has(conversation_id);
+}
 async function send_first_message(
+  ...values: Parameters<typeof deliver_first_message>
+): Promise<DeliveredMessage> {
+  const making = values[2];
+  first_messages_open.add(making);
+  try {
+    return await deliver_first_message(...values);
+  } finally {
+    first_messages_open.delete(making);
+  }
+}
+/** The first message of a conversation that this send made. Without it, the conversation goes. */
+async function deliver_first_message(
   system: ConversationSystem,
   database: Database,
   making: string,
@@ -514,6 +526,8 @@ async function send_first_message(
     let_go: () => Promise<void>;
   },
 ): Promise<DeliveredMessage> {
+  // Moved messages wait in this conversation, where a person sees them.
+  const holds_moved = () => database.read((sql) => holds_moved_messages(sql, making));
   let fate: PromptDeliveryFate;
   try {
     fate = await observe_conversation_operation(
@@ -533,13 +547,14 @@ async function send_first_message(
     const accepted =
       is_shutdown_business_cancellation(error) &&
       database.read((sql) => conversation_has_open_messages(sql, making));
-    if (!accepted && !made.keeps_after_error(error)) await made.let_go();
+    if (!accepted && !holds_moved() && !made.keeps_after_error(error)) await made.let_go();
     throw error;
   }
   // A Stop ends this message only. The next one can already wait in the conversation.
   if (
     !(fate instanceof PromptDeliveryRefused) ||
     fate.refusal_reason === 'stopped_before_delivery' ||
+    holds_moved() ||
     made.keeps_after_refusal(fate)
   )
     return { conversation_id: making, fate };
@@ -558,7 +573,7 @@ async function let_go_ticket(
     subsystem: 'conversation_runtime',
   });
   database.write((tx) => {
-    take_waiting_messages(tx, conversation_id, { kind: 'ticket', id }, { only_moved: true });
+    mark_conversation_removed(tx, conversation_id);
     apply(tx, 'conversation_start_removed', id, { conversation_id, now });
   });
 }
@@ -710,10 +725,9 @@ function unlink_agent(
   revoke_launch_tokens(database, conversation_id);
   database.write((tx) => {
     const recipient = supervisor_of_agent_key(agent_key);
+    if (retirement_generation === undefined) mark_conversation_removed(tx, conversation_id);
     if (recipient !== null && retirement_generation !== undefined)
       finish_recipient_lifecycle(tx, recipient, retirement_generation);
-    else if (recipient !== null)
-      take_waiting_messages(tx, conversation_id, recipient, { only_moved: true });
     return tx.run(
       'UPDATE agents SET conversation_id=NULL WHERE agent_key=? AND conversation_id=?',
       [agent_key, conversation_id],

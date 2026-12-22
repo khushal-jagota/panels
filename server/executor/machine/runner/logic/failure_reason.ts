@@ -1,4 +1,5 @@
 import {
+  AgentNotInstalled,
   BackendPromptRejected,
   BackendInitializationTimeout,
   SessionLoadFailed,
@@ -12,6 +13,7 @@ export function failure_reason(error: unknown): string {
   const safe = read_safe_backend_failure(text);
   if (safe !== null) return safe.sentence;
   if (error instanceof BackendInitializationTimeout) return 'Backend initialization timed out';
+  if (error instanceof AgentNotInstalled) return 'Agent not installed on this machine';
   if (error instanceof SessionContinuityFailed) return 'Session continuity check failed';
   if (error instanceof SessionLoadFailed) return 'Session load failed. Cause unknown';
   if (error instanceof BackendPromptRejected) return 'Backend rejected the prompt';

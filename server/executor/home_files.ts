@@ -107,7 +107,6 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-/** Stateless physical staging, supplied to the inbox before the transfer owner is built. */
 export class FileStaging {
   readonly db_path: string;
   readonly machine_id: string;
@@ -123,10 +122,7 @@ export class FileStaging {
     this.tickets = served_files_root(root, 'ticket');
     this.managers = served_files_root(root, 'manager');
   }
-  /**
-   * The served path of one file. A Ticket's path starts at its folder, outside the private
-   * worktree. A Manager's path starts inside its `artifacts/` folder.
-   */
+  /** A Ticket's served path starts at its folder, outside the private worktree. */
   async file_target(manifest: WireValue<'FileManifest'>): Promise<string> {
     safe_component(manifest.owner_id);
     if (
@@ -273,7 +269,6 @@ export class HomeFiles {
     }
     return this.observe(reply.promise, signal);
   }
-  /** File sync sends a Ticket's `artifacts/` and `logs/` folders and a Manager's `artifacts/` folder. */
   private async synced_file_target(manifest: WireValue<'FileManifest'>): Promise<string> {
     // A moving home is stored by digest, so the name in the home never makes a path here.
     if (manifest.scope === 'home')
@@ -331,7 +326,6 @@ export class HomeFiles {
       },
     });
   }
-  /** File sync: the machine no longer has this artifact, so the served copy goes too. */
   async remove_ticket_file(
     manifest: WireValue<'FileManifest'>,
     authorize: () => void,
@@ -584,8 +578,7 @@ export class HomeFiles {
         this.remember_cleanup(error);
         errors.push(error);
       }
-      // Destroy the owned source before iterator return, which can queue behind next().
-      // Release the local file before joining the source's actual cancellation.
+      // Destroy the owned source before iterator return, which can queue behind a pending next().
       let returned: Promise<IteratorResult<Uint8Array>> | undefined;
       if (!ended && iterator) {
         try {

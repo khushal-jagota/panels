@@ -1,5 +1,5 @@
+import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
 import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
-import { manager_agent_key } from './supervisors.ts';
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
@@ -46,6 +46,7 @@ interface ManagerRow {
   goal: string;
   recap: string;
   recap_updated_at: number | null;
+  recap_requested_at: number | null;
   project_id: string | null;
   project_name: string | null;
   manager_backend: string;
@@ -59,19 +60,31 @@ interface ManagerRow {
   page: string | null;
   page_revision: number;
 }
+/** The one refusal of what ends a supervisor. The database refuses the same. */
+function refuse_the_boss(id: string): void {
+  if (id === CHIEF_ID)
+    throw new PlannerError('validation', 'The Boss can never be settled, archived or deleted');
+}
+/** An ordinary Manager. */
 export function read_manager(sql: ReadSql, id: string): ManagerRead {
+  if (id === CHIEF_ID) throw new PlannerError('not_found', 'manager not found', { id });
+  return { item: read_supervisor(sql, id) };
+}
+/** The Boss or a Manager. */
+export function read_supervisor(sql: ReadSql, id: string): Manager {
   const row = sql.get<ManagerRow>(
     'SELECT managers.*, projects.name AS project_name FROM managers ' +
       'LEFT JOIN projects ON projects.id=managers.project_id WHERE managers.id=?',
     [id],
   );
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
-  const item: Manager = {
+  return {
     id: row.id,
     title: row.title,
     goal: row.goal,
     recap: row.recap,
     recap_updated_at: row.recap_updated_at,
+    recap_requested_at: row.recap_requested_at,
     project_id: row.project_id,
     project_name: row.project_name,
     settled: Boolean(row.settled),
@@ -88,7 +101,6 @@ export function read_manager(sql: ReadSql, id: string): ManagerRead {
     },
     manager_agent_key: manager_agent_key(id),
   };
-  return { item };
 }
 export function update_manager_launch_configuration(
   tx: TransactionSql,
@@ -202,16 +214,25 @@ export function create_manager(
   );
   return read_manager(tx, id).item;
 }
+interface SupervisorEdit {
+  edits: Record<string, string | null>;
+  now: number;
+  recap_requested?: boolean;
+  avatar?: Avatar | null;
+  colour?: AvatarColour | null;
+}
 export function update_manager(
   tx: TransactionSql,
   id: string,
-  options: {
-    edits: Record<string, string | null>;
-    clock: Clock;
-    recap_requested?: boolean;
-    avatar?: Avatar | null;
-    colour?: AvatarColour | null;
-  },
+  { clock, ...options }: Omit<SupervisorEdit, 'now'> & { clock: Clock },
+): Manager {
+  read_manager(tx, id);
+  return update_supervisor(tx, id, { ...options, now: clock.nowUnix() });
+}
+export function update_supervisor(
+  tx: TransactionSql,
+  id: string,
+  options: SupervisorEdit,
 ): Manager {
   const allowed = ['title', 'goal', 'recap', 'project_id'];
   const invalid = Object.keys(options.edits)
@@ -221,13 +242,13 @@ export function update_manager(
     throw new PlannerError('validation', 'field is not an editable item field', {
       field: invalid[0],
     });
-  const { project_id: from, title } = read_manager(tx, id).item;
+  const { project_id: from, title } = read_supervisor(tx, id);
   if (options.edits.title != null && options.edits.title !== title)
     validate_manager_title(options.edits.title);
   const to = 'project_id' in options.edits ? options.edits.project_id! : from;
   if (to !== null) readProject(tx, to);
   const fields = Object.keys(options.edits);
-  const now = options.clock.nowUnix();
+  const { now } = options;
   const values: (string | number | null)[] = fields.map((field) => options.edits[field]!);
   if ('recap' in options.edits) {
     validate_recap(options.edits.recap ?? '');
@@ -253,7 +274,7 @@ export function update_manager(
     );
     if (to !== null && to !== from) apply(tx, 'manager_project_changed', id, { from, to, now });
   }
-  return read_manager(tx, id).item;
+  return read_supervisor(tx, id);
 }
 export function open_ticket_ids(sql: ReadSql, manager_id: string): string[] {
   return sql
@@ -270,6 +291,7 @@ export function manager_ticket_ids(sql: ReadSql, manager_id: string): string[] {
 }
 /** One read holds every number that the question shows, and the code that agrees to them. */
 export function preview_manager_deletion(sql: ReadSql, id: string): ManagerDeletionPreview {
+  refuse_the_boss(id);
   const { title } = read_manager(sql, id).item;
   const tickets = sql.all<{ id: string; done: number }>(
     "SELECT id,stage='done' AS done FROM tickets WHERE manager_id=? ORDER BY id",
@@ -325,6 +347,7 @@ export function require_manager_can_archive(
   principal: Principal,
   to: TicketHolder | null,
 ): Manager {
+  refuse_the_boss(id);
   const item = read_manager(sql, id).item;
   requireAbove(sql, principal, { kind: 'manager', id });
   if (item.archived_at !== null)
@@ -347,6 +370,7 @@ export function require_manager_can_delete(
   id: string,
   tickets: ManagerTicketFate | null = null,
 ): Manager {
+  refuse_the_boss(id);
   const item = read_manager(sql, id).item;
   if (tickets?.kind === 'move') require_ticket_destination(sql, id, tickets.to);
   if (tickets?.kind === 'move') require_tickets_can_move(sql, manager_ticket_ids(sql, id));
@@ -459,7 +483,6 @@ export function delete_manager_rows(
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
   drop_notices_to_manager(tx, id);
   forget_notification_subject(tx, 'manager', id);
-  forget_notification_subject(tx, 'agent', item.manager_agent_key);
   return { manager_id: id, title: item.title };
 }
 export function set_manager_settled(
@@ -467,7 +490,7 @@ export function set_manager_settled(
   id: string,
   options: { settled: boolean; principal: Principal; clock: Clock },
 ): Manager {
-  if (id === 'chief') throw new PlannerError('validation', 'The Boss can never be settled');
+  refuse_the_boss(id);
   const manager = read_manager(tx, id).item;
   requireAbove(tx, options.principal, { kind: 'manager', id });
   if (manager.archived_at !== null)

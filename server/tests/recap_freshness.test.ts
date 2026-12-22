@@ -66,7 +66,7 @@ test('recap age survives unrelated edits and same-second stage decisions until i
     db.read(
       (sql) =>
         sql.get<{ revision: number }>(
-          "SELECT revision FROM resource_source_versions WHERE source_kind='chief-settings' AND source_id='chief_of_staff'",
+          "SELECT revision FROM resource_source_versions WHERE source_kind='workspace-manager' AND source_id='chief'",
         )!.revision,
     );
   const previousRevision = chiefRevision();
@@ -146,11 +146,8 @@ test('an accepted ask is recorded until the next recap, and a clear by hand is n
   const chief_revision = () =>
     db.read(
       (sql) =>
-        new ChiefResources().capture(
-          sql,
-          {} as FastifyRequest,
-          '/api/workers/chief-of-staff/settings',
-        )!.revision,
+        new ChiefResources().capture(sql, {} as FastifyRequest, '/api/managers/chief/settings')!
+          .revision,
     );
   expect(asked()).toEqual([null, null, null]);
   const before = chief_revision();
@@ -174,6 +171,14 @@ test('an accepted ask is recorded until the next recap, and a clear by hand is n
     );
   expect(asked()).toEqual([now, now, now]);
   expect(chief_revision()).not.toBe(before);
+  // A move of The Boss writes no setting, and an open settings page still has to show the machine.
+  const at_home = chief_revision();
+  db.write((tx) =>
+    tx.run(
+      "INSERT INTO agents(agent_key,machine_id) SELECT 'manager_chief',machine_id FROM machines WHERE is_home=0 LIMIT 1",
+    ),
+  );
+  expect(chief_revision()).not.toBe(at_home);
   edit(db, ticket, { recap: 'Written.' });
   db.write((tx) => update_manager(tx, own, { edits: { recap: 'Written.' }, clock }));
   expect(update_chief_recap(db, { recap: 'Written.' }, now).recap_updated_at).toBe(now);

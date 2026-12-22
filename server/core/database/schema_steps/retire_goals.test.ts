@@ -64,6 +64,9 @@ function seed(path: string): void {
     1,
   );
   manager.run('si_conversation', 'Conversation', now, now, null, 0);
+  db.prepare(
+    "INSERT INTO chief_settings(employee_id,label,employee_backend,employee_launch_model) VALUES('chief_of_staff','The Boss','codex','m')",
+  ).run();
   db.prepare('INSERT OR REPLACE INTO chief_page (singleton,page,page_revision) VALUES (1,?,7)').run(
     page('Chief', [{ type: 'text', id: 'c1', text: 'Chief page' }]),
   );
@@ -232,7 +235,7 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   assert.deepEqual(ui.headline, { block_id: 'ul' });
   assert.deepEqual(JSON.parse(holder('m_backend').page).headline, { block_id: 'bl' });
   assert.deepEqual(JSON.parse(holder('m_conversation').page).headline, { block_id: 'cl' });
-  const chief = db.prepare('SELECT page,page_revision FROM chief_page').get() as {
+  const chief = db.prepare("SELECT page,page_revision FROM managers WHERE id='chief'").get() as {
     page: string;
     page_revision: number;
   };

@@ -14,6 +14,7 @@ import { is_memory_notice_sender_message_id } from '../../runtime/worker_memory.
 /** A local prompt crosses the provider boundary once, then settles only its record. */
 import {
   BackendPromptRejected,
+  AgentNotInstalled,
   BackendSpawnFailed,
   DeliveryCancelled,
   MachineProcessReplaced,
@@ -82,7 +83,6 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-/** The Dangerous mode setting that each child started with. */
 export const child_dangerous_mode = new WeakMap<BackendChild, boolean>();
 function result(values: Partial<DeliveryAttempt> = {}): DeliveryAttempt {
   return {
@@ -126,19 +126,35 @@ async function ensure_child(
   state: ConversationState,
   reservation: ReservedTurn,
   message: Message,
+  require_session_load: boolean,
 ): Promise<BackendChild> {
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
       'The backend stopped after an earlier failure and was not replaced yet.',
     );
   if (state.child !== null) {
+    const child = state.child;
+    // An adopted child can still be checking its saved session on the machine.
+    if (
+      require_session_load &&
+      state.child_selection?.child !== child &&
+      child.observe_session_load
+    ) {
+      try {
+        await host.native_operation(() => child.observe_session_load!());
+        owned(host, state, reservation);
+      } catch (error) {
+        drop_child(host, state, child);
+        throw error;
+      }
+    }
     if (
       state.interrupted_session &&
       (!state.interrupted_session.process_identity ||
-        state.child.process_session_identity !== state.interrupted_session.process_identity)
+        child.process_session_identity !== state.interrupted_session.process_identity)
     )
       throw new SessionLoadFailed('The previous backend process is still present.');
-    return state.child;
+    return child;
   }
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
@@ -174,12 +190,6 @@ async function ensure_child(
       retained.reference,
     ),
   );
-  // A machine normally accepts a prompt command before the start result arrives.
-  const require_session_load =
-    !resolved.model ||
-    state.interrupted_session !== null ||
-    (state.record.vendor_session_cursor !== null &&
-      instance.capabilities.sessions.requiresVerifiedResume);
   state.preparing_child = child;
   try {
     await host.native_operation(() =>
@@ -365,6 +375,13 @@ export async function deliver_prompt(
   // running child takes the change.
   const entry = host.options.backend_registry.get(state.record.backend_key);
   const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
+  // Wait for the same session checks on a new start and after a home restart.
+  const require_session_load =
+    !requested ||
+    state.interrupted_session !== null ||
+    (state.record.vendor_session_cursor !== null &&
+      planner?.capabilities.sessions.requiresVerifiedResume === true);
+  const prepare_child = () => ensure_child(host, state, reservation, first, require_session_load);
   // A normal refusal settles the queue rows. Preserve them on an unverified reload.
   const hold_on_load_failure = (error: unknown) =>
     queued &&
@@ -373,7 +390,7 @@ export async function deliver_prompt(
       planner?.capabilities.sessions.requiresVerifiedResume);
   let child: BackendChild;
   try {
-    child = await ensure_child(host, state, reservation, first);
+    child = await prepare_child();
   } catch (error) {
     if (state.interrupted_session || hold_on_load_failure(error)) throw error;
     if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
@@ -535,9 +552,7 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    // A child that fixed Dangerous mode at its start restarts before this message when the
-    // switch changed since, or when it was adopted with no record of its setting. These
-    // backends take no steer, so this message opens a new turn and no turn is cut short.
+    // These backends take no steer, so restarting the child for this message cuts no turn short.
     if (
       had_child &&
       planner?.capabilities.sessions.fixesDangerousModeAtStart &&
@@ -603,7 +618,7 @@ export async function deliver_prompt(
           state.record.conversation_id,
           batch,
         ),
-        () => ensure_child(host, state, reservation, first),
+        prepare_child,
       );
       replacement = child;
       owned(host, state, reservation);
@@ -643,7 +658,6 @@ export async function deliver_prompt(
         return unwritten_refusal(next);
       }
       if (next instanceof NeedsRebind)
-        // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
           state,
           R.write_to_backend_failed,
@@ -660,7 +674,6 @@ export async function deliver_prompt(
         replacement !== null &&
         !same_turn(state.reserved_turn?.token ?? null, reservation.token)
       ) {
-        // The replacement belongs only to this exact admitted delivery.
         drop_child(host, state, replacement);
       }
     }
@@ -713,6 +726,11 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
       ...backend_refusal(state, R.backend_did_not_start, error, true),
       continuity_failed: true,
       saved_session_missing: error instanceof SavedSessionMissing,
+    };
+  if (error instanceof AgentNotInstalled)
+    return {
+      ...backend_refusal(state, R.backend_did_not_start, error, true),
+      refusal_code: error.refusal_code,
     };
   if (error instanceof BackendSpawnFailed)
     return backend_refusal(state, R.backend_did_not_start, error, true);
@@ -913,7 +931,6 @@ export async function reserve_turn(
   return reserved;
 }
 
-/** True when a save of this conversation gave up, or the database is unusable. */
 export function save_gave_up(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -1021,7 +1038,6 @@ async function deliver_and_record(
       error instanceof PromptWriteFailed ||
       (reservation.prompt_write_attempted && !is_shutdown_business_cancellation(error))
     ) {
-      // The uncertain row keeps a capped copy of the backend's text, and the log keeps it whole.
       if (error instanceof BackendAdapterError)
         log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
       if (queued && !reservation.prompt_write_attempted)
@@ -1192,6 +1208,7 @@ async function deliver_and_record(
                 delivery.refusal_reason!,
                 delivery.refusal_detail,
                 delivery.saved_session_missing,
+                delivery.refusal_code,
               ),
               {
                 lifecycle: index === 0 ? lifecycle : [],

@@ -91,6 +91,9 @@ jobs:
           umask 077
           private="$RUNNER_TEMP/panels-publication"
           mkdir -p "$private"/{home/.codex,home/.claude,config,cache,data/files,logs,backups,workspace,scratch,runtime,tmp}
+          # The build starts and stops real agents. That needs a delegated cgroup, because the runner
+          # service cgroup is not writable.
+          systemd-run --user --scope --quiet -p Delegate=yes -- \
           env -i PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
             GITHUB_SHA="$GITHUB_SHA" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
@@ -306,14 +309,13 @@ jobs:
           printf '{}\n' > "$PLAN_CONFIG_PATH"
           git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$PUBLICATION_ROOT/inputs"
           NODE_ENV=production "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix server ci
-          NODE_ENV=production "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix agent_backends install
           "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix web ci
           "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix web run build
           scripts/dev npm --prefix server ci
           node server/environments/release/mac_home_main.ts \
             --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" --output "$PUBLICATION_ROOT/home-release" \
             --node-modules "$PUBLICATION_ROOT/inputs/server/node_modules" \
-            --agent-backends "$PUBLICATION_ROOT/inputs/agent_backends" --web-dist "$PUBLICATION_ROOT/inputs/web/dist" \
+            --web-dist "$PUBLICATION_ROOT/inputs/web/dist" \
             --public-cli-entrypoint server/cli/main.ts
           MAC_HOME
       - name: Upload the checked Darwin home archive

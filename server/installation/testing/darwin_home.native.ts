@@ -1,5 +1,4 @@
 import { supervised_installer } from '../../environments/updates/installation_command.ts';
-/** Native-only fixture payloads use real sealed archives and the retained installer. */
 import assert from 'node:assert/strict';
 import { chmod, lstat, readFile, rename, writeFile } from 'node:fs/promises';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
@@ -175,7 +174,6 @@ export async function build_native_mini_homes(base: string, execution: ReleaseEx
         requested_sha: sha,
         output_directory: output,
         production_node_modules: join(inputs, 'server/node_modules'),
-        agent_backends_root: join(inputs, 'agent_backends'),
         web_dist: join(inputs, 'web/dist'),
       },
       { public_cli_entrypoint: 'server/native_probe_cli.mjs' },

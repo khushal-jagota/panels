@@ -1,3 +1,5 @@
+import { read_supervisor, update_supervisor } from '../managers/data.ts';
+import { CHIEF_ID } from '../managers/supervisors.ts';
 import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
@@ -52,7 +54,6 @@ import type {
   WorkerManagementSummary,
   WorkerManagementDetail,
 } from './contracts.ts';
-export const CHIEF_SETTINGS_KEY = 'chief_of_staff';
 export const CHIEF_SKILL_NAME = 'panels-chief-of-staff';
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
@@ -130,31 +131,16 @@ export function read_worker_roster(sql: ReadSql) {
   };
 }
 export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
-  const row = sql.get<
-    LaunchConfiguration & {
-      label: string;
-      recap: string;
-      recap_updated_at: number | null;
-      recap_requested_at: number | null;
-    }
-  >(
-    'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap, recap_updated_at, recap_requested_at FROM chief_settings WHERE employee_id = ?',
-    [CHIEF_SETTINGS_KEY],
-  );
-  if (!row) fail('settings for The Boss are invalid');
+  const row = read_supervisor(sql, CHIEF_ID);
   return {
-    employee_id: CHIEF_SETTINGS_KEY,
-    label: row!.label,
-    recap: row!.recap,
-    recap_updated_at: row!.recap_updated_at,
-    recap_requested_at: row!.recap_requested_at,
+    employee_id: CHIEF_ID,
+    label: row.title,
+    recap: row.recap,
+    recap_updated_at: row.recap_updated_at,
+    recap_requested_at: row.recap_requested_at,
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
     skill: read_skill(sql, CHIEF_SKILL_NAME),
-    launch_defaults: {
-      employee_backend: row!.employee_backend,
-      employee_launch_model: row!.employee_launch_model,
-      employee_launch_reasoning_effort: row!.employee_launch_reasoning_effort,
-    },
+    launch_defaults: { ...row.manager_launch_configuration },
   };
 }
 export function update_chief_recap(
@@ -178,16 +164,7 @@ export function update_chief_recap_in_transaction(
   )
     fail('The Boss recap requires exactly one string recap');
   const recap = (payload as { recap: string }).recap;
-  validate_recap(recap);
-  tx.run(
-    'UPDATE chief_settings SET recap = ?, recap_updated_at = ?, recap_requested_at = ? WHERE employee_id = ?',
-    [
-      recap,
-      recap.trim() ? options.now : null,
-      options.recap_requested ? options.now : null,
-      CHIEF_SETTINGS_KEY,
-    ],
-  );
+  update_supervisor(tx, CHIEF_ID, { ...options, edits: { recap } });
   return read_chief_settings(tx);
 }
 export function update_chief_launch_defaults(
@@ -207,12 +184,12 @@ export function write_chief_launch_defaults(
   defaults: ManagedWorkerLaunchDefaults,
 ): void {
   tx.run(
-    'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
+    'UPDATE managers SET manager_backend=?,manager_model=?,manager_reasoning_effort=? WHERE id=?',
     [
       defaults.employee_backend,
       defaults.employee_launch_model,
       defaults.employee_launch_reasoning_effort,
-      CHIEF_SETTINGS_KEY,
+      CHIEF_ID,
     ],
   );
 }

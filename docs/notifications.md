@@ -6,7 +6,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 - **Subjects.** Tickets, the Chief, Managers, and Regular Staff itself (for the stall alarm). Preferences are per subject class: all Managers share one switch per kind,  A Chief preference never changes the matching Ticket preference.
 - **Attention flags.** Each subject can have an unread message, an open question, or a failure. Tickets also track Paired stages and approvals. An available Paired stage keeps its alert unless the Chief or a Manager holds its proposal for review. That handoff also stops queued Paired alerts. Only proposals that await the owner's decision trigger approval alerts.
-- **Edges.** A flag flipping from false to true is an edge. Apart from the Regular Staff alarms below, an edge is the only thing that can notify.
+- **Edges.** A flag flipping from false to true is an edge. Apart from the Regular Staff alarms below and a [refused iPhone reply](#native-ios-push), an edge is the only thing that can notify.
 - **The policy.** One decision door that turns an edge into a push or drops it, according to the owner's preferences.
 - **Devices.** Browsers use Web Push. The service worker checks links against the same destinations that the sender uses. Backup failures, update failures and stalls without a single Ticket keep their warning text and open Regular Staff home. The iPhone app uses APNs. The [desktop app](#desktop-app) uses a live stream.
 - **Regular Staff alarms.** Regular Staff itself is a subject with two switches, Stalled work and Backup failed. The stall watchdog unit sends the first when work stops moving or the server's stall checker stops. A backup sends the second when its copy of the database fails SQLite's integrity check, in the nightly backup or the update snapshot. Both run outside the server, so they have no edge and do not pass the policy, but each reads its switch. Each also messages the Chief, when the server is up. See [Executor](executor.md) for the watchdog and [Backups](backups.md).
@@ -51,8 +51,8 @@ Regular Staff can be installed from the browser. Pushes need HTTPS outside local
 
 ## Decisions that shape it
 
-- Only edges notify, apart from the Regular Staff alarms. A flag that stays true does not keep pushing, and a correction never pushes.
-- Every push passes the one policy door. Sources never call delivery. Delivery checks the retained attention flags.
+- Only edges notify, apart from the Regular Staff alarms and a refused iPhone reply. A flag that stays true does not keep pushing, and a correction never pushes.
+- Every push of an edge passes the one policy door. Sources never call delivery. Delivery checks the retained attention flags.
 - Push providers and the lock screen receive the bounded message preview. The full transcript, prompt, attachment contents, and text of asks stay in Regular Staff. System notification preview controls determine what the locked device displays.
 - Preferences are by class, not by item, so a new Manager needs no setup.
 
@@ -75,6 +75,13 @@ The desktop app holds one live stream, `GET /api/notifications/desktop`, while i
 The native app uses Apple Push Notification service (APNs). Press and hold a message notification to reply after device authentication. The app saves that reply in its ordinary outbox, addressed to the original conversation. The outbox sends it again with the same identity until the server answers. The action can launch the app in the background without an extension. The system permits one bounded delivery attempt, and pending work resumes when the app next opens. The browser keeps its
 existing Web Push path. Each path records delivery separately for the same attention
 edge and notification preference. Native retries stop after five minutes or five attempts.
+When home accepted such a reply and the agent refuses it later, home sends one push to the iPhone that sent it. The
+app adds `notification_name`, the name on the alert that the owner answered, and home keeps it with the message. The
+push says “Reply not delivered” with that name. It holds no reply text and no reason. Its identifier is the one that
+the app gives its own alert, `reply-failed-<message>`. `GET /api/conversation/owner-sends/<message>` then says `refusal_has_push`,
+and the app shows no alert of its own. The message row holds the state of the push, because this is no attention
+flag. The delivery pass sends it and tries again each time it runs, for five minutes. A resend stops it. There is no
+switch for it, and a message withdrawn without a reason sends nothing.
 Native push for other homes is deferred. The stock app does not require the owner to provision Apple credentials.
 
 For a [reply from a notification](../ios/NOTIFICATIONS.md), the iPhone checks the final result after acceptance for up to a day. A refusal shows a local alert unless the conversation is visible. A tap opens the original conversation. Waiting and unconfirmed replies stay quiet. If the app is suspended, the check resumes when it opens.
@@ -117,9 +124,10 @@ The server also records which app installation registered a token or a browser p
 subscription, from its client identity header. Remove on the Devices list deletes that
 app's tokens and subscriptions, with their queued pushes and Live Activities, so its
 notifications stop at once. A Mac app's open notification stream ends before its next
-notification or keep-alive. A token from before this record names no app until the
-phone registers again, which it does each time it opens. Remove on an iPhone therefore
-also deletes the tokens that name no app.
+notification or keep-alive. A token or subscription from before this record names no app
+until that iPhone or browser registers again, which it does each time it opens. Remove on
+an iPhone therefore also deletes the tokens that name no app, and Remove on a browser the
+subscriptions that name none.
 
 When an iPhone changes to another home, it asks the old home to revoke its token. If the
 old home is off, the iPhone says so once and asks again each time the app opens. Until the

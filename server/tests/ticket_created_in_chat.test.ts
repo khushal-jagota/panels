@@ -25,7 +25,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
   );
   f.database.write((tx) =>
     tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-      'chief_of_staff',
+      'manager_chief',
       conversation_id,
     ]),
   );

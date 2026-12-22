@@ -1,4 +1,3 @@
-/** Copy defined values from an explicit environment source. */
 export function copy_environment(
   source: Readonly<Record<string, string | undefined>>,
 ): Record<string, string> {
@@ -7,7 +6,6 @@ export function copy_environment(
   );
 }
 
-/** Socket routing and child authority are explicit inputs of the Mac CLI. */
 export function executor_client_settings(env: Readonly<NodeJS.ProcessEnv> = process.env) {
   return {
     root: env.PLAN_EXECUTOR_ROOT,

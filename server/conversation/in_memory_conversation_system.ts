@@ -468,6 +468,9 @@ export class InMemoryConversationSystem implements ConversationSystem {
     for (const held of state?.held_prompts.splice(0) ?? [])
       this._observe_message(state!, 'prompt_discarded', held);
   }
+  leave_removed_machine(conversation_id: string): Promise<void> {
+    return this.kill(conversation_id);
+  }
   /** This system has no programs, so only a running turn shows one. */
   agent_program_runs(conversation_id: string): Promise<boolean> {
     return this.is_running(conversation_id);

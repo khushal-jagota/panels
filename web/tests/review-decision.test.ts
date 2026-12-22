@@ -361,10 +361,9 @@ it("hides an accepted decision or read mark until the queue shows it", async () 
     { ...part, kind: "conversation", id: "c", manager_id: null, message, ask: null, skip_mark: mark },
   ] } as unknown as Parameters<typeof heldByQueue>[0];
   const cards = () => projectWebReviewQueue(queue, {
-    decidedProposals: get(app.decisions.accepted).has(identity) ? { p: true } : {},
-    answeredAsks: {},
-    readMessages: Object.fromEntries(Object.values(app.readMarks.unseen("home")).map(({ conversationId, through }) => [conversationId, through])),
-    pendingSkips: {},
+    decisions: get(app.decisions.accepted),
+    reads: app.readMarks.unseen("home"),
+    skips: {},
   }).cards.map(card => card.item.review_item_type);
   expect(cards()).toEqual(["ticket", "message"]);
 

@@ -10,11 +10,11 @@
   import { queries } from '../lib/queryCatalogue';
   import { queryClient } from '../lib/queryClient';
   import { reviewMessages } from '../lib/review/prepare';
-  import { messageContentOf } from '../lib/conversation/wire';
+  import { messageContentOf, type OwnerMessage } from '../lib/conversation/wire';
   import ReviewReplyInput from './ReviewReplyInput.svelte';
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
+  import { reviewMessageHref, draftStorageKey, attemptStorageKey } from '../lib/review/messages';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import MarkdownBlock from './MarkdownBlock.svelte';
   import ClampedText from './ClampedText.svelte';
@@ -49,7 +49,7 @@
   });
   let cardLoaded = $state(false);
   let loaded = $derived(replyOnly ? shownThrough !== undefined : cardLoaded);
-  let events = $state.raw<OwnerMessage[]>([]);
+  let messages = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
   const pending = $derived(!loaded && !error);
   // A Mark read that Panels was out of reach for does not hide a later problem once that drop is over.
@@ -62,7 +62,7 @@
   let busy = $derived(composer.submitting);
   let intakeBusy = $derived(composer.intakeBusy);
   let ownerReadThrough = $state<number | null>(null);
-  let through = $derived(replyOnly ? shownThrough ?? 0 : events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
+  let through = $derived(replyOnly ? shownThrough ?? 0 : messages.at(-1)?.sequence ?? ownerReadThrough ?? 0);
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
   let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : item.recap);
   $effect(() => {
@@ -74,7 +74,7 @@
     const acceptedThrough = composer.accepted?.through;
     // A replacement card can share the receipt while showing a newer unread message.
     const accepted = acceptedThrough !== undefined && acceptedThrough >= through;
-    const settled = accepted ? acceptedThrough : events.length === 0 ? ownerReadThrough : null;
+    const settled = accepted ? acceptedThrough : messages.length === 0 ? ownerReadThrough : null;
     if (settled === null || !composer.ready || busy || intakeBusy || voiceActive || composer.hasDraft || composer.hasUnsettled) return;
     resolve(settled);
   });
@@ -82,11 +82,11 @@
   async function load(): Promise<void> {
     error = null;
     try {
-      const { messages, after } = await queryClient.fetchQuery(reviewMessages(item));
+      const unread = await queryClient.fetchQuery(reviewMessages(item));
       if (destroyed) return;
-      events = messages;
+      messages = unread.messages;
       cardLoaded = true;
-      ownerReadThrough = after;
+      ownerReadThrough = unread.owner_read_through_sequence;
       onShown?.(through);
     } catch (problem) { if (!destroyed) error = problem; }
   }
@@ -134,11 +134,11 @@
     {#if loaded}
       <div class="review-message-card" class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}<div class="review-message-run">
-          {#each events as event (event.sequence)}<div class="review-message-said" data-review-message-sequence={event.sequence}><MessagePieces content={messageContentOf(event.payload)} {conversationId}/></div>{/each}
+          {#each messages as message (message.sequence)}<div class="review-message-said" data-review-message-sequence={message.sequence}><MessagePieces content={messageContentOf(message)} {conversationId}/></div>{/each}
         </div>{/if}
         <ReviewSentLine {composer} />
-        <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
-          bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
+        <ReviewReplyInput bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
+          bind:text={composer.text}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready || !through}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>

@@ -9,6 +9,7 @@ import {
   mkdtemp,
   open,
   readdir,
+  readFile,
   readlink,
   rm,
   statfs,
@@ -57,7 +58,17 @@ interface HomeDeparturesOptions {
   readonly transfer: Pick<MachineFileTransport, 'upload_ticket_file' | 'list_missing_home_files'>;
   /** Holds the list while it goes to the server. */
   readonly list_folder: string;
+  /** Remembers the last list of each home that went away whole. */
+  readonly departed_folder: string;
   readonly warn: (message: string) => void;
+}
+function home_list_text(entries: readonly HomeEntry[]) {
+  const text = Buffer.from(entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''));
+  return {
+    text,
+    sha256: createHash('sha256').update(text).digest('hex'),
+    byte_count: text.length,
+  };
 }
 export class HomeDepartures {
   private readonly options: HomeDeparturesOptions;
@@ -100,6 +111,16 @@ export class HomeDepartures {
       return { proof: null, error: error instanceof Error ? error.message : String(error) };
     }
   }
+  private departed_path(owner_id: string): string {
+    return join(this.options.departed_folder, owner_id);
+  }
+  /** True while the folder is exactly the home that went to another machine. */
+  async has_departed(owner_id: string, folder: string, signal: AbortSignal): Promise<boolean> {
+    const departed = await readFile(this.departed_path(owner_id), 'utf8').catch(() => null);
+    if (departed === null) return false;
+    const { entries } = await this.read(owner_id, folder, false, signal);
+    return home_list_text(entries).sha256 === departed;
+  }
   async stop(): Promise<void> {
     for (const { stop } of this.jobs.values()) stop.abort();
   }
@@ -116,7 +137,11 @@ export class HomeDepartures {
     if (step === 'place') return { place: await describe_place(folder) };
     if (step === 'list') return this.list(owner_id, folder, after_stop, signal);
     await this.send(owner_id, folder, after_stop, signal);
-    if (after_stop) this.digests.delete(owner_id);
+    if (after_stop) {
+      this.digests.delete(owner_id);
+      await mkdir(this.options.departed_folder, { recursive: true });
+      await writeFile(this.departed_path(owner_id), this.lists.get(owner_id)!.sha256);
+    }
     return {};
   }
   private async list(
@@ -131,6 +156,23 @@ export class HomeDepartures {
     });
     if (root === null) return { folder };
     if (!root.isDirectory()) throw new Error(`The home "${folder}" is not an ordinary folder.`);
+    const { entries, special } = await this.read(owner_id, folder, after_stop, signal);
+    const list = await this.send_list(owner_id, entries, signal);
+    this.lists.set(owner_id, list);
+    return {
+      list,
+      folder,
+      ...(special.length
+        ? { special_files: special.slice(0, SHOWN_NAMES), special_files_count: special.length }
+        : {}),
+    };
+  }
+  private async read(
+    owner_id: string,
+    folder: string,
+    after_stop: boolean,
+    signal: AbortSignal,
+  ): Promise<{ entries: HomeEntry[]; special: string[] }> {
     const known = this.digests.get(owner_id) ?? new Map<string, Digest>();
     const digests = new Map<string, Digest>();
     const entries: HomeEntry[] = [];
@@ -196,15 +238,7 @@ export class HomeDepartures {
       throw new Error(
         `Something still writes to these files of the home: ${name_list(changing)}. Move again.`,
       );
-    const list = await this.send_list(owner_id, entries, signal);
-    this.lists.set(owner_id, list);
-    return {
-      list,
-      folder,
-      ...(special.length
-        ? { special_files: special.slice(0, SHOWN_NAMES), special_files_count: special.length }
-        : {}),
-    };
+    return { entries, special };
   }
   /** Null when the file changes under each try, so its bytes can be a mixture. */
   private async digest(path: string, known: Digest | undefined): Promise<Digest | null> {
@@ -224,11 +258,7 @@ export class HomeDepartures {
     entries: readonly HomeEntry[],
     signal: AbortSignal,
   ): Promise<HomeList> {
-    const text = Buffer.from(entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''));
-    const list = {
-      sha256: createHash('sha256').update(text).digest('hex'),
-      byte_count: text.length,
-    };
+    const { text, ...list } = home_list_text(entries);
     await mkdir(this.options.list_folder, { recursive: true });
     const path = join(this.options.list_folder, `home-list-${randomUUID()}`);
     try {

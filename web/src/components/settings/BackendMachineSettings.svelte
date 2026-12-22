@@ -40,7 +40,6 @@
   const machine = $derived(machines.data?.machines.find(item => item.machine_id === machineId));
   const machineName = $derived(machine?.name ?? "this machine");
   let snapshots = $state<BackendSnapshot[]>([]);
-  /** Keep registry order. Additional cards belong only to the selected machine. */
   const backends = $derived.by(() => {
     const registered = drivers.data?.drivers ?? [];
     const rows = new Map(registered.map(driver => [driver.driver_kind, {
@@ -59,7 +58,6 @@
   let updating = $state<Partial<Record<ConversationBackendKey, boolean>>>({});
   let results = $state<Partial<Record<ConversationBackendKey, BackendUpdateResult>>>({});
   const anyUpdating = $derived(Object.values(updating).some(Boolean));
-  /** Every other machine's cards, for the line that says who each backend is signed in as there. */
   let otherSnapshots = $state<Record<string, BackendSnapshot[]>>({});
   let sheet: BackendSignInSheet;
 
@@ -70,7 +68,6 @@
       delete otherSnapshots[id];
     }
   }
-  /** The machines in their list order, each with its cards. */
   const machineCards = $derived((machines.data?.machines ?? []).map(machine => ({
     machine,
     cards: machine.machine_id === machineId ? snapshots : otherSnapshots[machine.machine_id] ?? []
@@ -84,7 +81,6 @@
    * scopes only this page's versions and updates. */
   const sheetPorts: SheetPorts = createSheetPorts(id => id === machineId ? refresh() : readOtherMachine(id));
 
-  /** The machines a sheet can act on for this backend: those that run it and can do the action. */
   function sheetChoices(key: ConversationBackendKey, action: SheetAction): SheetChoice[] {
     return machineCards.flatMap(({ machine, cards }) => {
       const snapshot = cards.find(card => card.backend_key === key);
@@ -108,7 +104,6 @@
     })));
   }
   const MENU_LABELS = { switch: "Sign in with another account", sign_out: "Sign out", sign_in_again: "Sign in again", sign_in_elsewhere: "Sign in on another machine" } as const;
-  /** The row's sign-in actions: Sign in where it is needed, and a quiet menu for the rest. */
   function rowActions(backend: { key: ConversationBackendKey; label: string }): { signIn: Set<string>; nowhere: boolean; menu: PageMenuEntry[] } {
     const actions = rowSignInActions(sheetChoices(backend.key, "sign_in"), signsOut(backend.key));
     const nowhere = actions.signIn.size > 0 && actions.signIn === actions.missing;
@@ -123,7 +118,6 @@
       }))
     };
   }
-  /** When some row has a "…" menu, rows without one keep its place, so the Sign in buttons line up. */
   const anyRowMenu = $derived(backends.some(backend => rowActions(backend).menu.length > 0));
 
   /** A plain read does not ask the machine why an install failed. Until one does, the row keeps

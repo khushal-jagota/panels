@@ -390,7 +390,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
 
   const chiefConversation = 'dock-chief-artifact-proof';
   await api.post(server, `/api/test/signals/${chiefConversation}/start`, {});
-  await bindConversation(server, 'agent', 'chief_of_staff', chiefConversation);
+  await bindConversation(server, 'agent', 'manager_chief', chiefConversation);
   await connectedMessage(
     server,
     chiefConversation,

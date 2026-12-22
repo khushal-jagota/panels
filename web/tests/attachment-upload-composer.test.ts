@@ -102,13 +102,14 @@ describe("video attachment send intent", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("a page that closes stops its draft's transfer, not a sent message's", async () => {
+  it("leaving the page keeps the draft and sent transfers running", async () => {
     tabStorage();
     const sentFile = deferred<AttachmentUploadStatus>();
+    const draftFile = deferred<AttachmentUploadStatus>();
     const signals = new Map<string, AbortSignal>();
     const adapter: AttachmentUploadAdapter = {
       reserve: vi.fn(async (_destination, selected) => status(selected.name)),
-      transfer: vi.fn(async (id, _file, signal) => { signals.set(id, signal); return id === "sent.mp4" ? sentFile.promise : new Promise<never>(() => undefined); }),
+      transfer: vi.fn(async (id, _file, signal) => { signals.set(id, signal); return id === "sent.mp4" ? sentFile.promise : draftFile.promise; }),
       status: vi.fn(async () => status()), copy: vi.fn(), cancel: vi.fn(async () => undefined)
     };
     const {ledger, ids} = ledgerSending("handover");
@@ -119,7 +120,10 @@ describe("video attachment send intent", () => {
     await vi.waitFor(() => expect(signals.size).toBe(2));
     await ledger.add(entry(sentAttachment));
     page.dispose();
-    expect(signals.get("draft.mp4")?.aborted).toBe(true);
+    expect(signals.get("draft.mp4")?.aborted).toBe(false);
+    draftFile.resolve(status("draft.mp4"));
+    await vi.waitFor(() => expect(draftAttachment.phase).toBe("ready"));
+    expect(ids()).toEqual([]);
     expect(signals.get("sent.mp4")?.aborted).toBe(false);
     sentFile.resolve(status("sent.mp4"));
     await vi.waitFor(() => expect(ids()).toEqual(["first"]));
@@ -158,7 +162,7 @@ describe("video attachment send intent", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string) => {
       asked.push(input);
       if (asked.length < 3) throw new Error("offline");
-      return Response.json({outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
+      return Response.json({outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false}});
     }));
     vi.useFakeTimers();
     try {
@@ -236,6 +240,9 @@ it("keeps a pending streamed file across composer remounts and clears its ready 
   const ready = { ...pending, id: 0, uploadId: "older-ready", phase: "ready" as const, file: undefined };
   openAttachmentDraft("artifact-draft", [ready, pending]);
   const completing = firstOwner.start(pending);
+  const { resumeDraftUploads } = await import("../src/lib/conversation/attachmentUploads/messageDraft");
+  // Edit in Review can return a transfer before its PUT finishes.
+  resumeDraftUploads("artifact-draft", [pending]);
   const secondOwner = attachmentTransfersFor("artifact-draft", adapter);
   expect(secondOwner).toBe(firstOwner);
   const reopened = openAttachmentDraft("artifact-draft", [{ ...ready }]);
@@ -251,6 +258,28 @@ it("keeps a pending streamed file across composer remounts and clears its ready 
   expect(liveAttachmentDrafts.get("artifact-draft")).toEqual([]);
   expect(openAttachmentDraft("artifact-draft", [{ ...ready }])).toEqual([]);
   expect([...store.values()].join("")).not.toContain("shared-file");
+
+  // A saved question can lack the file from Edit or hold the only copy after a Ticket switch.
+  tabStorage();
+  const { importMessageFiles } = await import("../src/lib/conversation/attachmentUploads/messageDraft");
+  const { rememberDraftUploads, recallDraftUploads } = await import("../src/lib/conversation/attachmentUploads/localSends");
+  const key = "owner:ticket:t_video";
+  const old = key + ":follow-up:question";
+  const saved = (name: string) => ({...ready, fileKey: name, uploadId: name, fileName: name});
+  rememberDraftUploads(key, [saved("edit"), saved("expired")]);
+  rememberDraftUploads(old, [saved("draft"), saved("sent")]);
+  rememberDraftUploads("review-draft:c", [saved("draft"), saved("review")]);
+  await importMessageFiles(key, destination, "c");
+  const check = new AttachmentTransfers({...adapter, status: async id => ({
+    ...status(id), state: id === "sent" ? "linked" : id === "expired" ? "cancelled" : "ready"
+  })}, () => {});
+  await Promise.all(openAttachmentDraft(key).map(file => check.validate(file)));
+  expect(recallDraftUploads(key).map(file => file.uploadId)).toEqual(["edit", "expired", "draft", "review"]);
+  expect(openAttachmentDraft(key).find(file => file.uploadId === "expired")).toMatchObject({
+    phase: "failed", error: "This file is no longer ready. Select it again."
+  });
+  expect(recallDraftUploads(old)).toEqual([]);
+  expect(recallDraftUploads("review-draft:c")).toEqual([]);
 });
 
 // Upload progress reaches 100% before the PUT returns its terminal status. The component
@@ -372,7 +401,7 @@ it("holds the line behind a restored send until home answers for it, then advanc
   const {ledger, ids} = ledgerSending("late-receipt");
   await ledger.load(); await ledger.pump();
   expect(ids()).toEqual([]);
-  await ledger.apply({kind: "owner_send", messageId: "arrived", outcome: {message_id: "arrived", conversation_id: "c", outcome: "delivered", refusal_reason: null, reason: null}});
+  await ledger.apply({kind: "owner_send", messageId: "arrived", outcome: {message_id: "arrived", conversation_id: "c", outcome: "delivered", refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false}});
   await ledger.pump();
   expect(ids()).toEqual([]);
   // Home has no record of the other: it never arrived, steps out with its own actions, and the line goes on.

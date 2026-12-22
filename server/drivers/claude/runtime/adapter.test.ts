@@ -1322,6 +1322,7 @@ it.each(['owned-first', 'background-first'] as const)(
     };
     const child = {
       reference,
+      capability: 'native-refused-capability',
       native: native.child,
       active_turn: null,
       pending_agent_turn: null,

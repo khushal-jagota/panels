@@ -3,7 +3,7 @@
  * agreement. A command stage is one shell command that Panels runs on the Ticket's machine: its
  * output is the stage's proposal.
  */
-export type StageOwnershipMode = 'worker' | 'user' | 'paired' | 'command';
+export type StageOwnershipMode = 'worker' | 'user' | 'command';
 /** What a command stage runs. It cannot change after the Ticket reaches the stage. */
 export interface CommandStageDeclaration {
   /** Shell command text. Keep it short: the logic lives in a repository script or a ready command. */

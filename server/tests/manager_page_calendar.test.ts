@@ -16,12 +16,12 @@ test('plain page refresh uses the real calendar across DST and retains fixed tes
   process.env.TZ = 'Europe/Berlin';
   try {
     const now = new Date('2026-03-29T00:30:00+01:00');
-    const real = page_readings_snapshot(plainPage, null, now, undefined, {}).read();
+    const real = page_readings_snapshot(plainPage, 'chief', now, undefined, {}).read();
     expect(real.status_date).toBe('2026-03-29');
     expect(real.next_refresh_at).toBe(Date.parse('2026-03-30T00:00:00+02:00') / 1000);
     const fixed = page_readings_snapshot(
       plainPage,
-      null,
+      'chief',
       now,
       '2026-03-29T00:30:00+01:00',
       {},
@@ -52,7 +52,7 @@ test('a page keeps its charts answer only while the revision holds', () => {
   };
   const server = {},
     now = new Date('2026-11-04T12:00:00Z'),
-    read = (owner: object) => page_readings_snapshot(chartPage, null, now, undefined, owner);
+    read = (owner: object) => page_readings_snapshot(chartPage, 'chief', now, undefined, owner);
   expect(read(server).read()).toEqual({ computed: 1 });
   expect(read(server).read()).toEqual({ computed: 1 });
   data++;

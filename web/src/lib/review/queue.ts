@@ -25,11 +25,10 @@ export interface WebReviewCard {
   skipTarget: { kind: 'ticket' | 'conversation'; id: string; marks: ReviewSkipMarks };
 }
 
-export interface LocalReviewMasks {
-  decidedProposals: Readonly<Record<string, boolean>>;
-  readMessages: Readonly<Record<string, number>>;
-  answeredAsks: Readonly<Record<string, boolean>>;
-  pendingSkips: Readonly<Record<string, ReviewSkipEntry>>;
+export interface ReviewOutbox {
+  decisions: ReadonlySet<string>;
+  reads: Readonly<Record<string, { through: number }>>;
+  skips: Readonly<Record<string, ReviewSkipEntry>>;
 }
 
 // Two asks in one conversation can share a timestamp, so an answer hides only its own request.
@@ -117,9 +116,9 @@ function toAskItem(ask: ReviewQueueAsk): ReviewAskItem {
  */
 export function messageAnsweredLocally(
   message: Pick<ReviewMessageItem, 'conversation_id' | 'latest_sequence'>,
-  readMessages: Readonly<Record<string, number>>,
+  reads: ReviewOutbox['reads'],
 ): boolean {
-  const through = readMessages[message.conversation_id];
+  const through = reads[message.conversation_id]?.through;
   return (
     through !== undefined &&
     message.latest_sequence !== null &&
@@ -147,14 +146,13 @@ function pendingCovers(pending: ReviewSkipEntry | undefined, marks: ReviewSkipMa
 
 /** What the server's queue still holds, so that the outbox can forget the rest. */
 export function heldByQueue({ entries }: Extract<ReviewQueueResponse, { available: true }>) {
-  const proposals = new Set<string>(), asks = new Set<string>(), conversations = new Set<string>();
+  const proposals = new Set<string>(), conversations = new Set<string>();
   for (const entry of entries) {
     const messages = entry.kind === 'ticket' ? entry.messages : entry.message ? [entry.message] : [];
     if (entry.kind === 'ticket' && entry.proposal) proposals.add(decisionIdentity(entry.id, entry.proposal.proposal_id));
     for (const { conversation_id } of messages) conversations.add(conversation_id);
-    if (entry.ask) asks.add(askKey(entry.ask));
   }
-  return { proposals, asks, conversations };
+  return { proposals, conversations };
 }
 
 export function skipShownByQueue(
@@ -169,16 +167,16 @@ export function skipShownByQueue(
   return parts.every((part) => !part || part.skipped || !pendingCovers(skip, part.skip_mark));
 }
 
-function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMasks): WebReviewCard[] {
+function visibleCards(entries: readonly ReviewQueueEntry[], outbox: ReviewOutbox): WebReviewCard[] {
   const cards: WebReviewCard[] = [];
   for (const { kind, part: entry } of orderedReviewCards(entries)) {
     if (kind === 'ticket') {
-      const pending = masks.pendingSkips[skipTargetKey('ticket', entry.id)];
+      const pending = outbox.skips[skipTargetKey('ticket', entry.id)];
       // A decision can remove the only new part before the next queue read, so keep the server's
       // per-part skip flags.
-      const proposal = entry.proposal && !masks.decidedProposals[entry.proposal.identity] ? entry.proposal : null;
-      const messages = entry.messages.filter((message) => !messageAnsweredLocally(message, masks.readMessages));
-      const ask = entry.ask && !masks.answeredAsks[askKey(entry.ask)] ? entry.ask : null;
+      const proposal = entry.proposal && !outbox.decisions.has(decisionIdentity(entry.id, entry.proposal.proposal_id)) ? entry.proposal : null;
+      const messages = entry.messages.filter((message) => !messageAnsweredLocally(message, outbox.reads));
+      const { ask } = entry;
       if (!proposal && !messages.length && !ask) continue;
       const item: NavigationReviewTicketItem = {
         review_item_type: 'ticket',
@@ -199,11 +197,10 @@ function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMa
         skipTarget: { kind: 'ticket', id: entry.id, marks: entry.skip_mark },
       });
     } else {
-      if (kind === 'message' && messageAnsweredLocally(entry, masks.readMessages)) continue;
-      if (kind === 'ask' && masks.answeredAsks[askKey(entry)]) continue;
+      if (kind === 'message' && messageAnsweredLocally(entry, outbox.reads)) continue;
       const item = kind === 'message' ? toMessageItem(entry) : toAskItem(entry);
       const id = entry.conversation_id;
-      const pending = masks.pendingSkips[skipTargetKey('conversation', id)];
+      const pending = outbox.skips[skipTargetKey('conversation', id)];
       cards.push({
         key: itemKey(item),
         item,
@@ -225,7 +222,7 @@ export interface WebReviewProjection {
 
 export function projectWebReviewQueue(
   response: ReviewQueueResponse | undefined,
-  masks: LocalReviewMasks,
+  outbox: ReviewOutbox,
 ): WebReviewProjection {
   if (!response || !response.available) {
     return {
@@ -235,7 +232,7 @@ export function projectWebReviewQueue(
       installationId: null,
     };
   }
-  const cards = visibleCards(response.entries, masks);
+  const cards = visibleCards(response.entries, outbox);
   const skippedCount = cards.filter((card) => card.skipped).length;
   return {
     available: true,

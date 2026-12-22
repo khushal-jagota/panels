@@ -1,6 +1,7 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
+import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { OUTPUT_LINE_LIMIT_REASON } from '../conversation/backends/safe_failures.ts';
 import {
@@ -13,6 +14,11 @@ import {
   recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { notification_payload } from '../notifications/apns.ts';
+import { register_device } from '../notifications/apns_data.ts';
+import type { PendingAPNsDelivery } from '../notifications/contracts.ts';
+import { initialize_notifications } from '../notifications/data.ts';
+import { NotificationLoop } from '../notifications/runtime.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
 import { read_conversation_state } from '../conversation/reads.ts';
@@ -44,6 +50,7 @@ import {
 import { confirm_remote_child_termination } from '../conversation/runtime/remote.ts';
 import { fixture } from './ticket_fixture.ts';
 import {
+  AgentNotInstalled,
   BackendSteerAccepted,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
@@ -541,7 +548,7 @@ test.each(['conversation', 'generation'] as const)(
     await f.start();
     f.database.write((tx) =>
       tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-        'chief_of_staff',
+        'manager_chief',
         'core',
       ]),
     );
@@ -558,7 +565,7 @@ test.each(['conversation', 'generation'] as const)(
               if (replacement === 'conversation')
                 tx.run('UPDATE agents SET conversation_id=? WHERE agent_key=?', [
                   'replacement',
-                  'chief_of_staff',
+                  'manager_chief',
                 ]);
               else tx.run("INSERT INTO recipient_lifecycles VALUES('chief','chief',1,0)");
             });
@@ -738,14 +745,14 @@ test('recap clearing and recipient custody commit or roll back together', async 
   const f = setup();
   await f.start();
   f.database.write((tx) =>
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', ['chief_of_staff', 'core']),
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', ['manager_chief', 'core']),
   );
   update_chief_recap(f.database, { recap: 'Keep this recap' }, 1);
   const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
   const target = { kind: 'chief' as const, id: 'chief' };
   f.database.write((tx) =>
     tx.run(
-      "CREATE TRIGGER reject_recap AFTER UPDATE OF recap ON chief_settings WHEN NEW.recap='' BEGIN SELECT RAISE(ABORT,'commit failed'); END",
+      "CREATE TRIGGER reject_recap AFTER UPDATE OF recap ON managers WHEN NEW.recap='' BEGIN SELECT RAISE(ABORT,'commit failed'); END",
     ),
   );
   try {
@@ -809,7 +816,7 @@ test('shutdown retains the admitted delivery and its original conversation link'
   await child.wait_for_barrier('shutdown-receipt');
   await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   expect((await delivery).name).toBe('AbortError');
-  expect(read_agent_conversation(f.database, 'chief_of_staff')).toBe('new-chief');
+  expect(read_agent_conversation(f.database, 'manager_chief')).toBe('new-chief');
   await f.core.settled();
 });
 
@@ -928,6 +935,8 @@ function owner_sender(
     id: string,
     options: {
       owner_read_through_sequence?: number;
+      reconciles_sequence?: number;
+      device_id?: string;
       after_admission?: () => void;
     } = {},
   ) =>
@@ -947,7 +956,8 @@ function owner_sender(
         mode: 'queue',
         sender_message_id: id,
         sent_at_unix_milliseconds: null,
-        reconciles_sequence: null,
+        reconciles_sequence: options.reconciles_sequence ?? null,
+        ...(options.device_id && { notification_name: 'The Boss' }),
         provided_fields: new Set(),
       },
       async (body, recording_receipt) => {
@@ -981,6 +991,7 @@ function owner_sender(
           ...delivery_fate_json(delivered.fate),
         };
       },
+      options.device_id ? { kind: 'ios', device_id: options.device_id, version: '1' } : null,
     );
 }
 
@@ -1033,7 +1044,7 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
     expect(outcome('second')).toMatchObject({ outcome: 'pending' });
     // A replaced recipient refuses the held message when its turn comes.
     f.database.write((tx) =>
-      tx.run("UPDATE agents SET conversation_id='replacement' WHERE agent_key='chief_of_staff'"),
+      tx.run("UPDATE agents SET conversation_id='replacement' WHERE agent_key='manager_chief'"),
     );
     await child.release('native');
     await vi.waitFor(() =>
@@ -1042,7 +1053,9 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
         conversation_id: 'new-chief',
         outcome: 'delivered',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       }),
     );
     await vi.waitFor(() =>
@@ -1064,6 +1077,44 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
     expect((await child.inspect()).delivered_text).toHaveLength(1);
   } finally {
     await child.release('native');
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+// Risk: home removes the conversation of a first message that no agent took. A second quick message
+// waits there, and it was dropped without a word. Gap: no test had a second message in it.
+test('two quick first messages without an agent are both refused with the reason', async () => {
+  const { Deferred } = await import('../core/deferred.ts');
+  const f = setup();
+  configure_conversation_start(f.database, {
+    db_path: f.database_path,
+    workspace_root: f.database_path,
+  });
+  const reason = 'Codex is not installed on this machine. Install it in Settings, Backends.';
+  const starting = new Deferred<void>();
+  vi.spyOn(ScriptedChild.prototype, 'start').mockImplementation(async () => {
+    await starting.promise;
+    throw new AgentNotInstalled(reason, 'no_agent_installed');
+  });
+  const target = { kind: 'chief' as const, id: 'chief' };
+  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const owner_send = owner_sender(f, clock, target);
+  try {
+    for (const id of ['first', 'second'])
+      expect(await owner_send(id)).toMatchObject({ fate: 'accepted' });
+    starting.resolve();
+    for (const id of ['first', 'second'])
+      await vi.waitFor(() =>
+        expect(owner_send_outcome(f.database, target, id)).toMatchObject({
+          outcome: 'refused',
+          refusal_reason: 'backend_did_not_start',
+          refusal_code: 'no_agent_installed',
+          reason,
+          conversation_removed: true,
+        }),
+      );
+  } finally {
+    starting.resolve();
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
@@ -1183,6 +1234,8 @@ test('a message taken from the queue stays listed until it settles', async () =>
 // Risk: an owner reply answered at acceptance no longer marks what the owner read when its row
 // lands, or marks it on a refusal that comes later. Gap: the earlier owner test names no read
 // boundary. Reuse the scripted core with a Chief conversation that already has rows.
+// Risk: a closed iPhone hears nothing of a late refusal, or another device hears of it. The end of
+// this case sends the push of a reply that came from a notification.
 test('owner read-through applies when an accepted reply lands or is refused later', async () => {
   const f = setup();
   await f.start();
@@ -1191,14 +1244,24 @@ test('owner read-through applies when an accepted reply lands or is refused late
     workspace_root: f.database_path,
   });
   f.database.write((tx) =>
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','core')"),
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','core')"),
   );
   const target = { kind: 'chief' as const, id: 'chief' };
-  const owner_send = owner_sender(
-    f,
-    buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
-    target,
-  );
+  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const owner_send = owner_sender(f, clock, target);
+  f.database.write((tx) => {
+    for (const [device_token, client_device_id] of [
+      ['aa', 'sender-phone'],
+      ['bb', 'other-phone'],
+    ] as const)
+      register_device(tx, {
+        device_token,
+        client_device_id,
+        bundle_id: 'invalid.panels',
+        environment: 'development',
+        now: 1,
+      });
+  });
   const read_through = () => f.store.read_conversation('core')!.owner_read_through_sequence;
   const latest = () => f.store.read_conversation('core')!.latest_sequence;
   const settled = (id: string, outcome: string) =>
@@ -1223,16 +1286,66 @@ test('owner read-through applies when an accepted reply lands or is refused late
     expect(later).toBeGreaterThan(boundary);
     expect(
       await owner_send('refused-reply', {
+        device_id: 'sender-phone',
         after_admission: () =>
           f.database.write((tx) =>
             tx.run(
-              "UPDATE agents SET conversation_id='replacement' WHERE agent_key='chief_of_staff'",
+              "UPDATE agents SET conversation_id='replacement' WHERE agent_key='manager_chief'",
             ),
           ),
       }),
     ).toMatchObject({ fate: 'accepted' });
     await settled('refused-reply', 'refused');
     expect(read_through()).toBe(later);
+    const has_push = () =>
+      owner_send_outcome(f.database, target, 'refused-reply')!.refusal_has_push;
+    expect(has_push()).toBe(true);
+    f.database.write((tx) => initialize_notifications(tx, 1));
+    const sent: PendingAPNsDelivery[] = [];
+    const loop = new NotificationLoop({
+      database: f.database,
+      clock,
+      canonical_origin: 'https://x.invalid',
+      adapter: { send: async () => ({ delivered: true }) },
+      apns_adapter: {
+        send: async (push) => {
+          sent.push(push);
+          return { delivered: false, retryable: true };
+        },
+        send_live_activity: async () => ({ delivered: false }),
+        close: () => {},
+      },
+    });
+    await loop.poll_once();
+    const refusals = sent.filter((push) => push.intent.title === 'Reply not delivered');
+    expect(refusals.map((push) => push.device.device_token)).toEqual(['aa']);
+    expect(
+      JSON.parse(notification_payload(refusals[0]!.intent, 'https://x.invalid').toString()),
+    ).toEqual({
+      aps: {
+        alert: { title: 'Reply not delivered', body: 'The Boss' },
+        sound: 'default',
+        'thread-id': 'reply-failed-refused-reply',
+      },
+      server_url: 'https://x.invalid',
+      route: '/#/agents/chief-of-staff',
+      failed_reply_conversation: 'core',
+    });
+    // Apple did not take it, so the next pass tries again, until a resend names the refused row.
+    sent.length = 0;
+    await loop.poll_once();
+    expect(sent.some((push) => push.intent.tag === 'reply-failed-refused-reply')).toBe(true);
+    const refused_row = f.store
+      .read_events_after('core', 0)
+      .find((row) => row.kind === 'prompt_delivery_refused')!;
+    f.database.write((tx) =>
+      tx.run("UPDATE agents SET conversation_id='core' WHERE agent_key='manager_chief'"),
+    );
+    await owner_send('resent', { reconciles_sequence: refused_row.sequence });
+    sent.length = 0;
+    await loop.poll_once();
+    expect(sent.filter((push) => push.intent.title === 'Reply not delivered')).toEqual([]);
+    expect(has_push()).toBeUndefined();
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
@@ -1361,7 +1474,7 @@ test('an external sender reaches a busy and an idle Chief as an ordinary message
     workspace_root: f.database_path,
   });
   f.database.write((tx) =>
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','core')"),
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','core')"),
   );
   const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
   const external = {

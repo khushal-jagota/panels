@@ -29,7 +29,6 @@ import { transcript_paths } from './transcript.ts';
 
 const CONVERSATION_ID = 'replay';
 const WAIT_MS = 15_000;
-/** The stored row kind each fact class writes. */
 const FACT_ROW_KINDS: Readonly<Record<string, string>> = {
   AgentMessageCompleted: 'agent_message',
   CommandReplyReported: 'command_reply',
@@ -70,7 +69,6 @@ test(
     const store = new ConversationStore(database);
     const reported: BackendEventValue[] = [];
     const codex = driver_factory('codex', prepared.executable, prepared.folders, owned);
-    // The core's own sink, with each report also kept here.
     const machine = new ScriptedMachine();
     const factory = machine.factory((values) =>
       codex({
@@ -117,7 +115,6 @@ test(
           (event): event is B.PermissionAskRaised => event instanceof B.PermissionAskRaised,
         ),
       );
-      // The core keeps the ask under its own id once it takes it from its event queue.
       const [ask_id] = await until('pending ask', async () => {
         const pending = [...(await core.pending_permission_ask_ids(CONVERSATION_ID))];
         return pending.length ? pending : undefined;
@@ -142,7 +139,6 @@ test(
 
     const reported_classes = reported.map((event) => event.constructor.name);
     const rows = store.read_events_after(CONVERSATION_ID, 0).map((row) => row.kind as string);
-    // Each delta class this replay carries reached the live tail as a frame.
     const deltas = LIVE_DELTA_CLASSES.filter((name) => reported_classes.includes(name));
     expect(deltas).toEqual(expect.arrayContaining(['AgentMessageDelta', 'ModelThinkingHappened']));
     for (const name of deltas)
@@ -153,10 +149,8 @@ test(
           ToolCallProgress: 'ToolCallProgressFrame',
         }[name],
       );
-    // No row besides the facts and the core's own record of the prompt and the answer.
     const fact_kinds = new Set(Object.values(FACT_ROW_KINDS));
     expect(rows.filter((kind) => !fact_kinds.has(kind))).toEqual(['prompt', 'permission_answered']);
-    // Each fact the driver reported is one row of its kind.
     for (const [name, kind] of Object.entries(FACT_ROW_KINDS))
       expect(
         rows.filter((row) => row === kind).length,

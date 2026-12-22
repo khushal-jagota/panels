@@ -60,7 +60,6 @@
       || labelize(detail);
   });
   let skillOpen = $state(false);
-  // Each Worker type's page opens with its generated skill hidden.
   $effect.pre(() => { void detail; skillOpen = false; });
   // The text stays while its row closes.
   let skillShown = $state(false);

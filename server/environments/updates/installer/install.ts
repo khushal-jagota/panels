@@ -234,7 +234,6 @@ async function install_locked(
     return 1;
   }
 
-  // The serving home staged and fully checked this copy before the stop (service.ts).
   const staged_copy =
     typeof attempt.staged_snapshot === 'string' ? attempt.staged_snapshot : undefined;
   try {
@@ -312,9 +311,8 @@ async function install_locked(
   return 0;
 }
 /**
- * The stopped check covered the source. Check the published image independently. The home
- * serves again, so nothing here can undo the update. The check's child records its result.
- * Restore checks every image again before use.
+ * The home already serves again, so this late snapshot check cannot undo the update; its child
+ * records the result.
  */
 async function verify_caught_up_snapshot(
   effects: InstallerEffects,

@@ -38,6 +38,7 @@ import {
   settle_submission,
   write_delivery_failure_notice,
 } from '../../needs/data.ts';
+import { push_refused_reply } from '../../notifications/refused_replies.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import { MAX_PENDING_AGENT_MESSAGES, MAX_PENDING_AGENT_MESSAGE_BYTES } from '../configuration.ts';
 import { RecipientDeliveryStale, type MessageAttempt } from '../contracts.ts';
@@ -649,6 +650,8 @@ export function settle_message(
   const outcome: Record<string, unknown> = delivery_fate_json(outcome_fate(payload));
   if (payload.kind === 'prompt_delivery_refused' && payload.refusal_detail !== null)
     outcome.reason = payload.refusal_detail;
+  if (payload.kind === 'prompt_delivery_refused' && payload.refusal_code !== undefined)
+    outcome.refusal_code = payload.refusal_code;
   if (payload.kind === 'prompt_delivery_refused' && payload.saved_session_missing)
     outcome.saved_session_missing = true;
   // The agent took it and possibly dropped it unread. The needs already heard the delivery.
@@ -674,6 +677,24 @@ export function settle_message_without_row(
     write_outcome(tx, row.message_order, state, outcome, false);
     tell_of_outcome(tx, row, row.message_id, state, outcome);
   });
+}
+/** In the write that takes away the conversation of a first message that no agent took. */
+export function mark_conversation_removed(tx: TransactionSql, conversation_id: string): void {
+  tx.run(
+    `UPDATE messages SET outcome=json_set(outcome,'$.conversation_removed',json('true'))
+      WHERE conversation_id=? AND outcome IS NOT NULL`,
+    [conversation_id],
+  );
+}
+/** One marked message answers for each message there, also for one that settled later. */
+export function conversation_was_removed(sql: ReadSql, conversation_id: string | null): boolean {
+  return (
+    conversation_id !== null &&
+    sql.get(
+      "SELECT 1 FROM messages WHERE conversation_id=? AND json_extract(outcome,'$.conversation_removed') LIMIT 1",
+      [conversation_id],
+    ) !== undefined
+  );
 }
 /**
  * A reset, a restart or the end of a Ticket drops the messages that wait for a next conversation,
@@ -734,8 +755,11 @@ function tell_of_outcome(
     before !== undefined &&
     !FINAL.includes(before.state) &&
     (state === 'refused' || state === 'discarded')
-  )
+  ) {
     tell_the_sender_it_failed(tx, before, state, reason, now);
+    // A message that the User withdrew has no reason.
+    if (state === 'refused' || reason !== null) push_refused_reply(tx, before.message_order);
+  }
 }
 /** The User sees each outcome on screen, and Panels' own messages carry no sender. */
 function tell_the_sender_it_failed(

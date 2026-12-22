@@ -1,4 +1,4 @@
-import { manager_agent_key } from './supervisors.ts';
+import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import type { FastifyRequest } from 'fastify';
@@ -32,12 +32,11 @@ export class ManagerDocumentResources implements ResourceProvider {
       admitCommand(sql, requestContext(request, sql).principal, 'GET', key, { item_id }, {});
       return item_id;
     };
-    if (key === '/api/chief/page') {
-      const row = sql.get<{ page_revision: number }>(
-        'SELECT page_revision FROM chief_page WHERE singleton=1',
-      );
-      if (!row) throw new Error('The Boss page singleton is missing');
-      return { revision: String(row.page_revision), read: () => read_page(sql, null) };
+    if (key === '/api/managers/chief/page' || key === '/api/chief/page') {
+      return {
+        revision: String(read_page(sql, CHIEF_ID).page_revision),
+        read: () => read_page(sql, CHIEF_ID),
+      };
     }
     const readings = /^\/api\/(?:chief|managers\/([^/?]+))\/page\/readings(?:\?(.*))?$/.exec(key),
       query = new URLSearchParams(readings?.[2] ?? '');
@@ -47,7 +46,7 @@ export class ManagerDocumentResources implements ResourceProvider {
     )
       return page_readings_snapshot(
         sql,
-        readings[1] === undefined ? null : manager(readings[1]),
+        readings[1] === undefined || readings[1] === CHIEF_ID ? CHIEF_ID : manager(readings[1]),
         calendar_now(clock),
         clock instanceof TestClock ? clock.isoformat() : undefined,
         request.server.server,

@@ -2,6 +2,7 @@
 
 export const PACKAGE_MAX_BYTES = 256 * 1024;
 export const PACKAGE_MAX_TICKET_TYPES = 20;
+export const PACKAGE_MAX_PARTS = 20;
 export const NAME_MAX_LENGTH = 64;
 export const TEXT_LIMITS = {
   title: 40,
@@ -12,6 +13,7 @@ export const TEXT_LIMITS = {
   ticket_type_line: 100,
   instruction_title: 40,
   stage_label: 40,
+  proposal_line: 120,
 } as const;
 const MAX_DEPTH = 32;
 

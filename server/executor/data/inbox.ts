@@ -19,7 +19,7 @@ import {
 } from '../../message_delivery/data/agent_receipts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { is_record as is_json_object } from '../../core/records.ts';
-import { manager_agent_key } from '../../managers/supervisors.ts';
+import { manager_agent_key, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 
 /** Between a reset and the next conversation no machine runs the Manager, so its file waits. */
@@ -29,7 +29,7 @@ export function require_manager_files_machine(
   machine_id: string,
 ): void {
   const current = sql.get<{ conversation_id: string | null }>(
-    'SELECT a.conversation_id FROM managers m JOIN agents a ON a.agent_key=? WHERE m.id=?',
+    `SELECT a.conversation_id FROM ${ORDINARY_MANAGERS} m JOIN agents a ON a.agent_key=? WHERE m.id=?`,
     [manager_agent_key(manager_id), manager_id],
   )?.conversation_id;
   if (current === null)
