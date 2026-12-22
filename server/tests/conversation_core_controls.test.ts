@@ -816,11 +816,34 @@ test('only the start of a program holds a place, and an unread turn that ends gi
     expect((await f.core.held_prompts('core')).map((entry) => entry.queue_reason)).toEqual([
       'steer_refused',
     ]);
+    // A decision of the User that waited for the machine goes through the line, so it waits too.
+    starts.configure_destinations(() => false);
+    starts.register_queued(await f.core.automatic_start_request('decision', 'core'));
+    await f.core.send('core', text_message_content('Go on.'), {
+      sender_label: 'loop',
+      sender_message_id: 'decision',
+      step_decisions: [
+        {
+          decision: 'approve',
+          field_label: 'Plan',
+          proposal_id: 1,
+          decided_by: OWNER,
+          decided_by_label: 'User',
+          note: null,
+          attachment_count: 0,
+          worker_text: 'Go on.',
+        },
+      ],
+    });
+    starts.configure_destinations(() => true);
+    await f.core.drain_held_prompts(state);
+    expect(await f.core.held_prompts('core')).toHaveLength(2);
     await from_the_user('his message', 'queue');
     await vi.waitFor(() => expect(state.phase).toBe('running'));
     expect(await f.core.held_prompts('core')).toEqual([]);
     expect(f.children).toHaveLength(2);
-    expect(places()).toBe(1);
+    // The program that his message started counts, so automatic starts wait for it.
+    expect(places()).toBe(3);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }

@@ -1257,7 +1257,7 @@ test('after an absence, starts with a turn go first, then his decisions, then au
         for (const id of ids)
           if (read(database, id).step_attempt?.state === 'queued')
             attempts.push(start(id).catch(() => {}));
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await new Promise((resolve) => setTimeout(resolve, 50));
       }
     };
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1265,7 +1265,11 @@ test('after an absence, starts with a turn go first, then his decisions, then au
       // The open poll still takes the first command. Then the Mac fetches nothing more.
       mac.stop_fetching();
       const placed = ['placed 1', 'placed 2', 'placed 3'].map((name) => ticket(name));
-      await passes(5, placed);
+      await vi.waitFor(async () => {
+        await passes(1, placed);
+        expect(waiting() + mac.started_programs.length).toBe(3);
+      }, 20_000);
+      const fetched = mac.started_programs.length;
       expect(waiting()).toBeGreaterThanOrEqual(2);
       mac.pass_line_time(20 * 60);
       mac.f.core.start_admission.poll_delay(1);
@@ -1281,25 +1285,27 @@ test('after an absence, starts with a turn go first, then his decisions, then au
       // The return gives the free places to others before the Mac fetches a command.
       await mac.lease();
       await passes(3, [...automatic, ...decided]);
-      await mac.come_back();
-      await vi.waitFor(async () => {
-        await passes(1, [...automatic, ...decided]);
-        expect(waiting()).toBe(0);
-        expect(mac.started_programs.length).toBeGreaterThanOrEqual(6);
-      }, 20_000);
-      const order = mac.started_programs.map((id) =>
-        names.get(
-          database.read((sql) =>
+      // Also his decisions, because they waited for the Mac.
+      expect(waiting()).toBeLessThanOrEqual(3);
+      /** The programs that the Mac started after its return. */
+      const order = () =>
+        mac.started_programs.slice(home_restarts ? 0 : fetched).map((id) => {
+          const row = database.read((sql) =>
             sql.get<{ ticket_id: string }>(
               'SELECT ticket_id FROM ticket_conversations WHERE conversation_id=?',
               [id],
             ),
-          )!.ticket_id,
-        )!,
-      );
-      expect(order.slice(-6)).toEqual([
-        'placed 2',
-        'placed 3',
+          );
+          return names.get(row!.ticket_id);
+        });
+      await mac.come_back();
+      await vi.waitFor(async () => {
+        await passes(1, [...automatic, ...decided]);
+        expect(waiting()).toBe(0);
+        expect(order()).toHaveLength(7 - fetched);
+      }, 20_000);
+      expect(order()).toEqual([
+        ...['placed 1', 'placed 2', 'placed 3'].slice(fetched),
         'decided 1',
         'decided 2',
         'automatic 1',
@@ -1309,7 +1315,9 @@ test('after an absence, starts with a turn go first, then his decisions, then au
       const next = ticket('automatic 3');
       const now = ticket('decided now', mac.now_ms());
       await passes(1, [next, now]);
-      await vi.waitFor(() => expect(mac.started_programs.length).toBeGreaterThanOrEqual(8));
+      await vi.waitFor(() =>
+        expect(order().slice(-2).sort()).toEqual(['automatic 3', 'decided now']),
+      );
     } finally {
       logged.mockRestore();
       await close_restart_fixture!();

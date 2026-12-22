@@ -66,6 +66,22 @@ test('the line keeps its order, its priorities and the last slot while a waiting
   }
   expect(a.try_start(r('new in a slow pass'))).toBe(false);
   expect(a.try_start(r('next old'))).toBe(true);
+  // Askers with fast passes do not overtake one with slow passes.
+  for (const holder of ['holder 1', 'holder 2']) {
+    tick();
+    expect(a.try_start(r(holder))).toBe(true);
+  }
+  expect(a.try_start(r('slow'))).toBe(false);
+  tick(60);
+  expect(a.try_start(r('slow'))).toBe(false);
+  for (let second = 0; second < 5; second++) {
+    tick(10);
+    expect(a.try_start(r('fast'))).toBe(false);
+  }
+  a.finish('holder 1');
+  expect(a.try_start(r('fast'))).toBe(false);
+  tick(10);
+  expect(a.try_start(r('slow'))).toBe(true);
 
   // Each machine keeps its last slot for a supervisor.
   const { admission: b, request: q, tick: later } = setup(2);
@@ -77,7 +93,11 @@ test('the line keeps its order, its priorities and the last slot while a waiting
   // A decision of the User starts at once, also when all slots are taken, and automatic starts
   // wait for it. One that waited for its machine goes first in the line.
   expect(b.try_start(q('decision', 'away'), { waited_for_machine: false })).toBe(true);
-  for (const done of ['worker', 'manager']) b.finish(done);
+  // Also with a decision above their share, Workers leave the last slot to a supervisor.
+  b.finish('manager');
+  later();
+  expect(b.try_start(q('chief', 'away', 'supervisor'))).toBe(true);
+  for (const done of ['worker', 'chief']) b.finish(done);
   later();
   expect(b.try_start(q('second worker', 'away'))).toBe(false);
   expect(b.try_start(q('waited', 'away'), { waited_for_machine: true })).toBe(false);

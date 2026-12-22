@@ -34,6 +34,7 @@ interface Reservation {
   eligible_order: number | null;
   asked: number;
   asked_at: number;
+  asks_each: number;
   held_since: number;
   long_hold_logged: boolean;
 }
@@ -54,6 +55,7 @@ function reservation(request: StartRequest): Reservation {
     eligible_order: null,
     asked: 0,
     asked_at: -Infinity,
+    asks_each: 0,
     held_since: 0,
     long_hold_logged: false,
   };
@@ -183,12 +185,16 @@ export class AutomaticStartAdmission {
         `machine=${entry.request.destination} conversation=${turn})`,
     );
   }
-  /** It asked since the last pass of this asker, or lately. One that cannot go stops nobody. */
+  /**
+   * It asked since the last pass of this asker, or lately for its own pace, because passes can be
+   * slow. One that cannot go stops asking, and then holds up nobody.
+   */
   #still_waits(entry: Reservation, last_ask: number): boolean {
     return (
       !entry.active &&
       entry.eligible_order !== null &&
-      (entry.asked > last_ask || this.#clock() - entry.asked_at < STILL_ASKS_SECONDS)
+      (entry.asked > last_ask ||
+        this.#clock() - entry.asked_at < Math.max(STILL_ASKS_SECONDS, 2 * entry.asks_each))
     );
   }
   /** The User's decisions go first, then supervisors, then Workers, and the oldest of each. */
@@ -197,15 +203,15 @@ export class AutomaticStartAdmission {
     const active = new Map(
       members.filter((entry) => entry.active).map((entry) => [entry.permit, entry]),
     );
-    if (
-      active.size >= this.limit ||
-      this.#clock() < (this.#next_start.get(destination) ?? -Infinity)
-    )
-      return false;
-    // Each machine keeps its last start slot for a supervisor.
-    const workers_full =
-      [...active.values()].filter((entry) => entry.request.work_class === 'worker').length >=
-      this.limit - 1;
+    if (this.#clock() < (this.#next_start.get(destination) ?? -Infinity)) return false;
+    // Each machine keeps its last start slot for a supervisor. Decisions of the User can bring the
+    // Workers above their share, and do not take that slot either.
+    const worker_slots = this.limit - 1;
+    const workers = [...active.values()].filter(
+      (entry) => entry.request.work_class === 'worker',
+    ).length;
+    const workers_full = workers >= worker_slots;
+    if (Math.min(workers, worker_slots) + (active.size - workers) >= this.limit) return false;
     if (workers_full && entries.every((entry) => entry.request.work_class === 'worker'))
       return false;
     const first = Math.min(...entries.map(rank));
@@ -234,12 +240,20 @@ export class AutomaticStartAdmission {
   }
   register_queued(request: StartRequest, decision?: UserDecisionStart): void {
     if (!this.#requests.has(request.identity)) this.#put(reservation(request));
-    this.user_decided(request.identity, decision);
+    this.#set_decision(request.identity, decision);
     this.queue(request.identity);
     this.#requests.get(request.identity)!.managed = false;
   }
-  user_decided(identity: string | null, decision: UserDecisionStart | undefined): void {
+  /** The caller judges its latest decision, which can be newer than the wait of this entry. */
+  #set_decision(identity: string, decision: UserDecisionStart | undefined): void {
     if (decision === undefined) return;
+    for (const entry of this.#entries([identity])) {
+      entry.from_user = true;
+      entry.waited_for_machine = decision.waited_for_machine;
+    }
+  }
+  /** A held message brings this decision. It also waited if its machine was away in the line. */
+  user_decided(identity: string | null, decision: UserDecisionStart): void {
     for (const entry of this.#entries([identity])) {
       entry.from_user = true;
       entry.waited_for_machine ||= decision.waited_for_machine;
@@ -259,7 +273,7 @@ export class AutomaticStartAdmission {
       this.#remove(request.identity);
       entry = this.#put(reservation(request));
     }
-    this.user_decided(request.identity, decision);
+    this.#set_decision(request.identity, decision);
     return (
       entry.phase !== 'queued' && entry.phase !== 'failed' && this.#admit_group([request.identity])
     );
@@ -276,6 +290,7 @@ export class AutomaticStartAdmission {
     const last_ask = Math.max(...entries.map((entry) => entry.asked));
     const ask = ++this.#ask_sequence;
     for (const entry of entries) {
+      if (entry.asked) entry.asks_each = this.#clock() - entry.asked_at;
       entry.asked = ask;
       entry.asked_at = this.#clock();
       if (!entry.active) this.#mark_eligible(entry);
@@ -290,15 +305,17 @@ export class AutomaticStartAdmission {
       this.#next_start.set(destination, this.#clock() + AUTOMATIC_START_INTERVAL_SECONDS);
     }
     for (const entry of entries) {
-      if (!entry.active) {
-        entry.held_since = this.#clock();
-        entry.long_hold_logged = false;
-      }
-      entry.active = true;
-      entry.permit = permit ?? null;
+      this.#take_place(entry, permit ?? null);
       if (entry.phase !== 'attempted') entry.phase = 'preparing';
     }
     return true;
+  }
+  #take_place(entry: Reservation, permit: string | null): void {
+    if (entry.active) return;
+    entry.active = true;
+    entry.permit = permit;
+    entry.held_since = this.#clock();
+    entry.long_hold_logged = false;
   }
   /** Let these messages go without a place. One that has to wait after all asks again. */
   pass_without_place(identities: Iterable<string | null>): void {
@@ -315,9 +332,7 @@ export class AutomaticStartAdmission {
     const entries = this.#for_turn(turn).filter((entry) => entry.needs_no_place);
     for (const entry of entries) {
       entry.needs_no_place = false;
-      entry.active = true;
-      entry.permit = entries[0]!.request.identity;
-      entry.held_since = this.#clock();
+      this.#take_place(entry, entries[0]!.request.identity);
     }
   }
   handoff(identity: string | null): void {
@@ -432,10 +447,17 @@ export class AutomaticStartAdmission {
   observe(turn: TurnToken): void {
     for (const entry of this.#for_turn(turn)) this.#remove(entry.request.identity);
   }
+  /**
+   * A command in the mailbox had its place before it went there. It never waits again: commands
+   * go out in order, so one that waits would hold up every start behind it.
+   */
   allow_dispatch(turn: TurnToken): boolean {
     const entries = this.#for_turn(turn);
-    if (!this.#admit_group(entries.map((entry) => entry.request.identity))) return false;
-    for (const entry of entries) entry.in_mailbox = false;
+    if (!entries.every((entry) => this.#reachable(entry.request.destination))) return false;
+    for (const entry of entries) {
+      entry.in_mailbox = false;
+      if (!entry.needs_no_place) this.#take_place(entry, entries[0]!.request.identity);
+    }
     return true;
   }
   snapshots(): readonly StartSnapshot[] {
@@ -497,16 +519,19 @@ export class AutomaticStartAdmission {
       ),
     );
   }
-  /** A start had its place before the home restarted, and keeps it while its turn is open. */
+  /**
+   * A start had its place before the home restarted, and keeps it while its turn is open. When the
+   * program already runs, the row belongs to a message that needs no place.
+   */
   restore_bindings(sql: ReadSql, turn: TurnToken): void {
     const requests = sql.all<StartRequest>(
       'SELECT identity,work_class,destination FROM automatic_start_bindings WHERE conversation_id=? AND turn_number=?',
       [turn.conversation_id, turn.turn_number],
     );
-    const in_mailbox =
-      sql.get("SELECT 1 FROM executor_commands WHERE conversation_id=? AND state='waiting'", [
-        turn.conversation_id,
-      ]) !== undefined;
+    const start = sql.get<{ state: string }>(
+      "SELECT state FROM executor_commands WHERE conversation_id=? AND state IN ('waiting','delivered') AND operation='start'",
+      [turn.conversation_id],
+    );
     for (const request of requests)
       if (!this.#requests.has(request.identity))
         this.#put({
@@ -514,10 +539,11 @@ export class AutomaticStartAdmission {
           turn,
           phase: 'attempted',
           managed: true,
-          active: true,
-          permit: requests[0]!.identity,
+          needs_no_place: start === undefined,
+          active: start !== undefined,
+          permit: start === undefined ? null : requests[0]!.identity,
           held_since: this.#clock(),
-          in_mailbox,
+          in_mailbox: start?.state === 'waiting',
         });
   }
   accept(database: AdmissionDatabase, turn: TurnToken): void {

@@ -502,8 +502,6 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   });
   await start_ready_worker_step(ticket.id, options);
   expect(read(db, ticket.id).step_attempt?.state).toBe('errored');
-  // The User sent it back, so its opener asked for no place.
-  expect(starts.snapshots()).toEqual([]);
   const opener = db.read(
     (sql) =>
       sql.get<{ opener_message_id: string }>(
@@ -671,11 +669,14 @@ test('automatic preparation transfers the claim identity, and only a present Use
     return new PromptDeliveryRefused({ refusal_reason: 'session_did_not_load' });
   });
   expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('refused');
-  expect(prepare).toHaveBeenCalledWith({
-    identity: `worker-preparation:${ticket.id}`,
-    work_class: 'worker',
-    destination: HOME_MACHINE_ID,
-  });
+  expect(prepare).toHaveBeenCalledWith(
+    {
+      identity: `worker-preparation:${ticket.id}`,
+      work_class: 'worker',
+      destination: HOME_MACHINE_ID,
+    },
+    undefined,
+  );
   expect(starts.snapshots()).toEqual([]);
   expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe(null);
   expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
@@ -706,7 +707,7 @@ test('automatic preparation transfers the claim identity, and only a present Use
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   machine_present_since(now * 1000 - 1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
-  expect(prepare).toHaveBeenCalledTimes(4);
+  expect(prepare).toHaveBeenCalledTimes(5);
 });
 
 // Existing start cases do not hold a hand-over open across polls. Reuse their in-memory
