@@ -152,8 +152,10 @@ struct ReviewSkipRefusal: Error, Equatable {
             store.open(name)
             return store
         }
-        let client = app.client
-        let store = local(name, server: server, send: { try await client.sendReviewSkips($0) })
+        let store = local(name, server: server) { [weak app] list in
+            guard let app, LocalStore.server(app.baseURL) == server else { throw CancellationError() }
+            try await app.client.sendReviewSkips(list)
+        }
         app.reviewSkipStores[server] = store
         return store
     }
