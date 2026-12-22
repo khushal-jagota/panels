@@ -539,8 +539,8 @@ export function _apply_decision(
           { blocking_ticket_id: t.id, blocked_ticket_id: b.blocked_ticket_id },
         );
   const stored = _ticket_row(tx, t.id);
-  const review_moved =
-    d.stage === t.stage && !equal(d.stage_reviewers[t.stage], t.stage_reviewers[t.stage]);
+  const review_ended =
+    d.stage !== t.stage || !equal(d.stage_reviewers[t.stage], t.stage_reviewers[t.stage]);
   tx.run(
     'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,done_at=CASE WHEN stage<>? THEN ? ELSE done_at END,stage=?,stage_reviewers=?,workflow_json=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
     [
@@ -553,8 +553,8 @@ export function _apply_decision(
       d.stage === 'done' ? now : null,
       d.stage,
       JSON.stringify(d.stage_reviewers),
-      // A send-back by the User also takes the review.
-      review_moved ? workflow_after_move(t) : stored.workflow_json,
+      // An approval ends the review. A send-back by the User also takes it.
+      review_ended ? workflow_after_review(t) : stored.workflow_json,
       d.ceiling,
       principal_to_json(d.ceiling_holder),
       now,
@@ -793,8 +793,8 @@ export function set_ticket_backlog(
     ]);
   return load_ticket_for_write(tx, id);
 }
-/** A note belongs to one Reviewer's review, so each move of the current review replaces it. */
-function workflow_after_move(t: Ticket, note = ''): string {
+/** A note belongs to one Reviewer's review, so a move or the end of the review replaces it. */
+function workflow_after_review(t: Ticket, note = ''): string {
   return workflow_to_json(with_review_note(t.workflow, t.stage, note));
 }
 function write_ticket_edit(
@@ -827,7 +827,7 @@ function write_ticket_edit(
       'validation',
       'A review note goes with a move of a waiting review to The Boss or a Manager.',
     );
-  if (review_moved) changes.workflow_json = workflow_after_move(t, edit.review_note);
+  if (review_moved) changes.workflow_json = workflow_after_review(t, edit.review_note);
   if (!equal(plan.stage_reviewers, t.stage_reviewers)) {
     changes.stage_reviewers = JSON.stringify(plan.stage_reviewers);
     changes.ceiling = plan.ceiling;

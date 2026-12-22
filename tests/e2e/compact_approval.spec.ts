@@ -14,6 +14,7 @@ import {
   decide,
   expect,
   openPage,
+  openReviewPass,
   test,
   type JsonObject,
   type ServerHandle,
@@ -56,34 +57,52 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
     next_holder: owner,
   });
   await propose(server, ticketId, BODY);
-  // host == "ticket": the Ticket screen inside its Manager's workspace.
-  const path = `#/workspace/item/${item.id}/${ticketId}`;
-  const page = await openPage(await newContext(), server, path, '[data-approval-block]');
-  page.setDefaultTimeout(WAIT_MS);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(String(error)));
-  const card = page.locator('[data-approval-block]');
-  const panel = page.locator('[data-ceiling-picker-panel]:visible');
-  await page.setViewportSize({ width: 1440, height: 1100 });
   const original = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  // The Reviewer popover moves the review with a note, and leaves the proposal parked. Its
-  // Ctrl+Enter must save the move, never approve the proposal behind it.
-  await card.locator('[data-reviewer-heading]').click();
-  await expect(panel.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
-  const note = panel.locator('[data-review-move-note]');
+  const errors: string[] = [];
+  const context = await newContext();
+  // In Review, the Reviewer popover moves the review with a note and leaves the proposal parked.
+  // Ctrl+Enter approves on this page, so the popover must hold the focus until the move is saved:
+  // from its first focus, while a refused save is slow, and after the refusal.
+  const review = await openReviewPass(context, server, '[data-review-card] [data-accept]');
+  review.setDefaultTimeout(WAIT_MS);
+  review.on('pageerror', (error) => errors.push(String(error)));
+  const mover = review.locator('[data-ceiling-picker-panel]:visible');
+  await review.locator('[data-review-card] [data-reviewer-heading]').click();
+  await expect(mover.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
+  let refuse = (): void => {};
+  const refused = new Promise<void>((resolve) => { refuse = resolve; });
+  const moves: string[] = [];
+  await review.route(`**/api/tickets/${ticketId}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    moves.push('refused');
+    await refused;
+    return route.fulfill({ status: 422, json: { detail: 'The move was refused.' } });
+  });
+  await review.keyboard.press('ControlOrMeta+Enter');
+  await expect.poll(() => moves.length).toBe(1);
+  await review.keyboard.press('ControlOrMeta+Enter');
+  await expect(mover.locator('[data-review-move-save]')).toHaveAttribute('aria-disabled', 'true');
+  refuse();
+  await expect(mover.getByText('The move was refused.')).toBeVisible();
+  expect(moves).toHaveLength(1);
+  await review.keyboard.press('ControlOrMeta+Enter');
+  await expect.poll(() => moves.length).toBe(2);
+  await expect(mover.getByText('The move was refused.')).toBeVisible();
+  await review.keyboard.press('s');
+  const parked = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
+  expect([parked.stage, parked.pending_proposal.proposal_id, parked.ceiling_holder]).toEqual(
+    [original.stage, original.pending_proposal.proposal_id, owner],
+  );
+  await review.unroute(`**/api/tickets/${ticketId}`);
+  const note = mover.locator('[data-review-move-note]');
   await note.fill('Does the card keep the proposal text?');
-  await page.route(`**/api/tickets/${ticketId}`, (route) => route.request().method() === 'PATCH'
-    ? route.fulfill({ status: 422, json: { detail: 'The move was refused.' } })
-    : route.fallback(), { times: 1 });
-  await panel.locator('[data-review-move-save]').click();
-  await expect(panel.getByText('The move was refused.')).toBeVisible();
-  await expect(note).toHaveValue('Does the card keep the proposal text?');
-  const reroutePromise = page.waitForResponse(
+  const reroutePromise = review.waitForResponse(
     (response) => response.request().method() === 'PATCH' && response.url().endsWith(`/tickets/${ticketId}`),
   );
   await note.press('ControlOrMeta+Enter');
   const reroute = await reroutePromise;
   await expectResponse(reroute.ok(), true, reroute);
+  await review.close();
   const rerouted = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
   expect(rerouted.ceiling_holder).toEqual(manager);
   expect(rerouted.review_note).toBe('Does the card keep the proposal text?');
@@ -91,6 +110,14 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   expect(rerouted.ceiling).toEqual(original.ceiling);
   expect(rerouted.pending_proposal.body).toBe(BODY);
   expect(rerouted.field_values.what_changes).toBeFalsy();
+  // host == "ticket": the Ticket screen inside its Manager's workspace.
+  const path = `#/workspace/item/${item.id}/${ticketId}`;
+  const page = await openPage(context, server, path, '[data-approval-block]');
+  page.setDefaultTimeout(WAIT_MS);
+  page.on('pageerror', (error) => errors.push(String(error)));
+  const card = page.locator('[data-approval-block]');
+  const panel = page.locator('[data-ceiling-picker-panel]:visible');
+  await page.setViewportSize({ width: 1440, height: 1100 });
   // Put the same ask back in the owner's Review queue through the canonical writer.
   await api.patch(server, `/api/tickets/${ticketId}`, { ceiling_holder: owner });
   await page.reload();

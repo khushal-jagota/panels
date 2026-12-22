@@ -561,6 +561,11 @@
   --segment-radius: var(--button-radius);
   --segment-selected-fill: var(--surface-input);
   --segment-hover-fill: var(--state-step);
+  /* On a popover, whose own plane is close to a control's fill: the chosen side of a sliding
+   * two-way choice, and a button. */
+  --popover-choice-fill: var(--surface-selected);
+  --popover-choice-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  --popover-button-fill: var(--surface-selected);
   /* Inline code in text: Small mono on a 7% lift, 4px radius, 1px 2px padding. */
   --code-pad-y: 1px;
   --code-pad-x: 2px;
@@ -993,9 +998,9 @@
   --cv-shimmer: 2s;
 }
 
-/* The pane, Review replies, a key request in Review and every composer share the same
+/* The pane, Review replies, a key request and a proposal header in Review and every composer share the same
    conversation controls and surfaces, so they look the same on whatever page they stand. */
-.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer] {
+.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-proposal-header], [data-composer] {
   --cv-accent: #bccbf0;
   --cv-accent-wash: rgb(188 203 240 / 12%);
   --cv-accent-line: rgb(188 203 240 / 45%);
@@ -1058,6 +1063,8 @@
   --surface-code: rgb(40 32 20 / 5%);
   --surface-raised: #fefaf5;
   --surface-hover: #ecdecd;
+  --popover-choice-fill: var(--surface-raised);
+  --popover-button-fill: var(--surface-hover);
   --surface-input-hover: #e4d5c2;
   --surface-selected: #e3d4c1;
   --border-raised: rgb(40 32 20 / 10%);
@@ -1252,7 +1259,7 @@
   --light-theme-colour-6-deep: color-mix(in oklab, var(--colour-6-fill) var(--light-step-deep), var(--light-step-paper));
   --light-theme-colour-9-deep: color-mix(in oklab, var(--colour-9-fill) var(--light-step-deep), var(--light-step-paper));
 }
-:root[data-theme="light"] :is(.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer]) {
+:root[data-theme="light"] :is(.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-proposal-header], [data-composer]) {
   --cv-accent: #385598;
   --cv-accent-wash: rgb(56 85 152 / 10%);
   --cv-accent-line: rgb(56 85 152 / 40%);

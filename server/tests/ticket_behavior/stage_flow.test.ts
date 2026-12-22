@@ -269,6 +269,11 @@ test('a holder move hands the parked proposal to the new holder', async () => {
   expect(world.take()).toMatchObject([
     { to: `manager:${manager}`, kind: 'notice', text: expect.stringContaining(question) },
   ]);
+  // The User and the Reviewer read the note. The Worker's own credential does not get it.
+  expect((await world.manager(manager).show(ticket)).body).toMatchObject({ review_note: note });
+  const own = await world.worker(ticket).show(ticket);
+  expect(own).toMatchObject({ status: 200, body: { id: ticket, review_note: null } });
+  expect(JSON.stringify(own.body)).not.toContain(note);
   // The owner takes the review. The Manager hears who decides it now.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
