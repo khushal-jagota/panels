@@ -400,7 +400,6 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
-  /** Nothing reached the agent since an equal refusal of the same words from Panels. */
   /** The last answer to a prompt here, when it was a refusal. */
   last_refusal(conversation_id: string): PromptDeliveryRefusedEventPayload | null {
     const last = this.database.read((sql) =>
@@ -413,6 +412,7 @@ export class ConversationStorePrimitives {
     const payload = last && stored_event(last).payload;
     return payload instanceof PromptDeliveryRefusedEventPayload ? payload : null;
   }
+  /** Nothing reached the agent since an equal refusal of the same words from Panels. */
   repeats_last_refusal(
     conversation_id: string,
     refusal: PromptDeliveryRefusedEventPayload,

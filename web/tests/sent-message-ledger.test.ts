@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  belongsInQueueTray, failedWithoutConversation, homeHasTheSend, reduceSentMessages, sentMessageNote,
+  belongsInQueueTray, hasNoConversation, homeHasTheSend, reduceSentMessages, sentMessageNote,
   type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
@@ -76,7 +76,9 @@ it('a message whose row says refused stays only when home says that its conversa
   expect(without).toEqual([['first', null, fate], ['second', null, fate]]);
   // The next chat of the recipient keeps them, and its own rows do not take them away.
   const next = reduceSentMessages(answered(true), { kind: 'rows', conversationId: 'next', drawn: new Set(['third']), transcript: true });
-  expect(next.messages.every(failedWithoutConversation)).toBe(true);
+  expect(next.messages.every(hasNoConversation)).toBe(true);
+  // One that goes out again from there stays on screen too.
+  expect(hasNoConversation(message({ kind: 'sending' }, { conversationId: null }))).toBe(true);
   // Home did not decide yet. The conversation stays and the row answers, or home holds the message again.
   expect(rows(answered(null)).messages.map(entry => entry.messageId)).toEqual(['first', 'second']);
   expect(answered(false).messages).toEqual([]);

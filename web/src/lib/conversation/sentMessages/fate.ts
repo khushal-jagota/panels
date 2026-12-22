@@ -130,11 +130,12 @@ export function isKnownFromItsRowOnly(message: SentMessage): boolean {
   return message.fate.kind === "refused" && message.fate.rowOnly === true;
 }
 
-/** The person's own message that failed and that no conversation holds. It belongs to the
- *  recipient, so each of the recipient's chats shows it until it goes again or is removed. */
-export function failedWithoutConversation(message: SentMessage): boolean {
+/** The person's own message that no conversation holds: it failed, or it goes out again. It
+ *  belongs to the recipient, so each of the recipient's chats shows it until a conversation takes
+ *  it or the person removes it. */
+export function hasNoConversation(message: SentMessage): boolean {
   return !message.fromServer && message.conversationId === null
-    && (message.fate.kind === "refused" || message.fate.kind === "no_answer");
+    && ["sending", "checking", "no_answer", "refused"].includes(message.fate.kind);
 }
 
 const STEP: Record<SentMessageFate["kind"], number> = {

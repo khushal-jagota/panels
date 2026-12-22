@@ -54,7 +54,7 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { failedWithoutConversation, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { hasNoConversation, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
   import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
@@ -458,9 +458,9 @@
     if (message.fromServer && message.shownInLenses && !message.shownInLenses.includes(lens)) return false;
     if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
-    // Its row is on screen, so its copy waits here only for what home says.
-    if (admittedMessageIds.has(message.messageId) && (isKnownFromItsRowOnly(message) || failedWithoutConversation(message))) return false;
-    if (!readOnly && failedWithoutConversation(message)) return true;
+    // Its row is on screen, so its copy waits here only for an answer from home.
+    if (admittedMessageIds.has(message.messageId) && (isKnownFromItsRowOnly(message) || hasNoConversation(message))) return false;
+    if (!readOnly && hasNoConversation(message)) return true;
     if (openedId !== null) return message.conversationId === openedId;
     return !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
   }));
