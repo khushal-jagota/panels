@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { USER_ANSWER, USER_PERMISSION } from "../../../../server/tickets/logic/status_presentation";
   import LinkedText from "../LinkedText.svelte";
   import type { Snippet } from "svelte";
   import AskShell from "./AskShell.svelte";
@@ -47,7 +48,7 @@
   let detail = $derived(readableConversationDetail(ask.detail));
   let detailPieces = $derived(detail === null ? [] : detail.split(/([ \n]+)/).filter(piece => piece !== ""));
   let tiles = $derived(rows);
-  let eyebrow = $derived(shape === "question" ? "Needs User answer" : "Needs User permission");
+  let eyebrow = $derived(shape === "question" ? USER_ANSWER : USER_PERMISSION);
   let rawOpen = $state(false);
 
   function pick(optionId: string): void {

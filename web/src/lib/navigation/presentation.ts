@@ -89,7 +89,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
       ticket_status:row.ticket_status,is_backlogged:row.is_backlogged,blocked:row.blocked,
       activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,decided(row)),worker_setup:workerSetup,
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
-      ...decided(row),
+      ...decided(row),stage_display:row.stage_display,
       gating_field:row.gating_field,recap:row.recap,recap_updated_at:row.recap_updated_at,recap_preview:row.recap_preview,
       manager:parent === null ? {kind:'chief',id:'chief'} : {kind:'manager',id:parent},
       manager_id:parent,manager_title:parent === null ? null : managersById.get(parent)?.title ?? null}];

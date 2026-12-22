@@ -181,6 +181,7 @@ export function reconcile_attention(sql: TransactionSql): void {
         subject_kind: 'ticket',
         subject_id: row.id,
         notification_type,
+        conversation,
         active,
         occurred_at:
           ['awaiting_reply', 'awaiting_answer', 'errored'].includes(notification_type) &&
@@ -210,6 +211,7 @@ export function reconcile_attention(sql: TransactionSql): void {
         subject_kind: 'manager',
         subject_id: row.manager_id,
         notification_type,
+        conversation,
         active,
         occurred_at: newest_event_at.get(row.conversation_id ?? '') ?? 0,
       });
@@ -253,6 +255,7 @@ export function queue_deliveries(
         ? {}
         : (JSON.parse(edge.context_json) as {
             subject_label?: string;
+            permission?: boolean;
             stage_label?: string;
             message?: NotificationMessage;
           });
@@ -260,6 +263,7 @@ export function queue_deliveries(
       key: edge,
       subject,
       subject_label: context.subject_label ?? label,
+      permission: context.permission,
       stage_label: context.stage_label ?? null,
       message: context.message ?? null,
       occurred_at: edge.occurred_at,

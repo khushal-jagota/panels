@@ -1,3 +1,4 @@
+import { ticket_manager_fields } from '../managers/supervisors.ts';
 import { createHash } from 'node:crypto';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { requireAbove } from '../core/authority/service.ts';
@@ -77,7 +78,7 @@ export function preview_deletion(target: Target): Promise<TicketDeletionPreview>
     );
     return {
       title: ticket.title,
-      manager_id: ticket.manager_id,
+      manager_id: ticket_manager_fields(ticket.manager_id).manager_id,
       blocks,
       confirmation,
       stop_required:

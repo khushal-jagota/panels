@@ -4,7 +4,11 @@
  * message label also has to say who wrote and where to reply.
  */
 import { expect, test } from 'vitest';
-import { create, fixture, fixture_path } from './ticket_fixture.ts';
+import { create, fixture, fixture_path, read } from './ticket_fixture.ts';
+import { ENTRIES } from '../membership/collections.ts';
+import { preview_deletion } from '../tickets/deletion.ts';
+import { ticket_json } from '../tickets/views.ts';
+import { OWNER } from '../core/contracts.ts';
 import { load_evidence } from '../attention/data.ts';
 import { read_unresolved_turns } from '../conversation/deploy_interruptions/capture.ts';
 import {
@@ -19,7 +23,7 @@ import { create_manager, read_manager } from '../managers/data.ts';
 import { read_manager_order } from '../managers/order.ts';
 import { list_manager_summaries, list_managers } from '../managers/views.ts';
 import { parse_manager } from '../tickets/logic/principals.ts';
-import { unfinished_work } from '../work_moves/data.ts';
+import { read_work, unfinished_work } from '../work_moves/data.ts';
 import { supervisor_agent_key } from '../managers/supervisors.ts';
 import { activity_roles } from '../measure_sources/activity_sql.ts';
 import { read_work_activity } from '../measure_sources/work_activity.ts';
@@ -28,7 +32,7 @@ import { waiting_recipients } from '../needs/data.ts';
 import { admitCommand, admitMessage, principal as parse_target } from '../core/authority/intake.ts';
 import type { Principal } from '../core/contracts.ts';
 
-test('The Boss and a Manager are found from their own chats, and each sender has a clear label', () => {
+test('The Boss and a Manager are found from their own chats, and each sender has a clear label', async () => {
   const db = fixture();
   db.write((tx) => {
     tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('project','Project',0,0)");
@@ -121,6 +125,28 @@ test('The Boss and a Manager are found from their own chats, and each sender has
       ask(own, 'PATCH', '/tickets/:ticket_id', { ticket_id: under_chief.id }, { title: 'Mine' }),
     ).toThrow('does not stand above');
   });
+
+  // The web and the iPhone app would open a Manager "chief", which does not exist.
+  const outside = { manager_kind: 'chief', manager_id: null };
+  const asked = { database: db, conversations: undefined, principal: OWNER, id: under_chief.id };
+  expect((await preview_deletion(asked)).manager_id).toBeNull();
+  expect(ticket_json(read(db, under_chief.id))).toMatchObject({ manager_id: null });
+  db.read((sql) => {
+    const moved = read_work(sql, { kind: 'ticket', id: under_chief.id });
+    expect(moved.record).toMatchObject(outside);
+  });
+  for (const change of ['add', 'remove'] as const)
+    expect(() =>
+      db.write((tx) =>
+        ENTRIES.manager_tickets[change]({
+          tx,
+          container_id: 'chief',
+          member_id: under_manager.id,
+          principal: OWNER,
+          now: 5,
+        }),
+      ),
+    ).toThrow('manager not found');
 
   const chats = [
     { owner: { kind: 'chief', id: 'chief' }, chat: 'boss-chat', name: 'The Boss' },
