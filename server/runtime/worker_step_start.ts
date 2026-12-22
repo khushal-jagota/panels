@@ -39,6 +39,7 @@ import type { AttachmentUploadService } from '../conversation/attachment_uploads
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import * as tickets_data from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
+import { has_note } from '../tickets/data/decision_messages.ts';
 import { stage_ownership_mode } from '../tickets/logic/rules/stages.ts';
 import * as conversation_start from './conversation_start.ts';
 import * as worker_memory from './worker_memory.ts';
@@ -138,8 +139,8 @@ function opener_outcome(fate: PromptDeliveryFate): step_attempts.StepOpenerOutco
   if (fate instanceof PromptDeliverySuppressed)
     return { kind: 'discarded', reason: fate.reason ?? null };
   if (fate instanceof PromptDeliveryUncertain) return { kind: 'uncertain' };
-  if (fate instanceof PromptDeliveryStarted || fate instanceof PromptDeliveryInjected)
-    return { kind: 'delivered' };
+  if (fate instanceof PromptDeliveryStarted) return { kind: 'delivered' };
+  if (fate instanceof PromptDeliveryInjected) return { kind: 'joined' };
   return { kind: 'accepted' };
 }
 /** The last failure logged for each Ticket. The same one is not logged again until a start. */
@@ -236,9 +237,8 @@ async function _admitted_start_ready_worker_step(
         stage_ownership_mode(claimed.stage, { worker_type_definition: claimed.workflow }) ===
         'user';
       const sender_message_id = started.opener_message_id;
-      const joins_running_turn =
-        conversation_is_running &&
-        database.read((sql) => step_attempts.opener_carries_send_back(sql, claimed));
+      const note = database.read((sql) => step_attempts.decisions_to_bring(sql, claimed)).at(-1);
+      const joins_running_turn = conversation_is_running && note !== undefined;
       const request = {
         identity: sender_message_id,
         work_class: 'worker' as const,
@@ -297,7 +297,9 @@ async function _admitted_start_ready_worker_step(
               return compose_worker_step_prompt(current_ticket, {
                 worker_type_definition: claimed.workflow,
                 resume_reason: step_attempts.resume_reason(sql, attempt_id),
-                read_send_back: step_attempts.current_send_back(sql, current_ticket) !== null,
+                last_decision_has_note: has_note(
+                  step_attempts.current_decision(sql, current_ticket),
+                ),
                 previous_command_run:
                   before?.ownership_mode === 'command'
                     ? latest_ended_stage_run(sql, ticket_id, before.id)
@@ -305,7 +307,15 @@ async function _admitted_start_ready_worker_step(
               });
             });
             const text = text_message_content(
-              [...feedback.map((row) => row.model_text), prompt.model_text].join('\n\n'),
+              [
+                ...feedback.map((row) => row.model_text),
+                ...(joins_running_turn
+                  ? [
+                      `This note came during your turn. Name it when you file: --read-note ${note.proposal_id}.`,
+                    ]
+                  : []),
+                prompt.model_text,
+              ].join('\n\n'),
             );
             // Pictures and files that came with a decision go after the words, in the order sent.
             const attachments: MessagePiece[] = [];
@@ -336,7 +346,7 @@ async function _admitted_start_ready_worker_step(
             conversation_id: claimed.conversation_id,
             created_conversation_id: conversation_start.new_conversation_id(),
             sender_label: WORKER_STEP_SENDER_LABEL,
-            // Only a send back changes the work of the turn that runs. Any other opener waits.
+            // A decision with a note changes the work of the turn that runs. Any other opener waits.
             mode: joins_running_turn ? 'steer' : 'queue',
             sender_message_id,
             step_decisions: recorded_decisions,

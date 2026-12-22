@@ -29,6 +29,7 @@ import { ticket_json, ticket_creation_json, ticket_detail, copy_text } from './v
 import type { Json } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
+import { read_note_of } from './logic/admission.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
@@ -456,11 +457,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         id = request.params.ticket_id;
       const body = body_str(request.body, 'body'),
         expected_stage = request.body.expected_stage ?? null,
+        read_note = read_note_of(request.body),
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
       const propose = (tx: TransactionSql) =>
-        apply(tx, 'propose', id, { body, principal, now, expected_stage });
+        apply(tx, 'propose', id, { body, principal, now, expected_stage, read_note });
       const answer = ({ ticket, filed_stage }: ReturnType<typeof propose>) => ({
         ...ticket_json(ticket, now),
         filed_stage,

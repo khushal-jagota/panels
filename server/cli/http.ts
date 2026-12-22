@@ -94,6 +94,12 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
       }),
       { refusal: error },
     );
+  // A decision note in a refusal keeps its own lines.
+  if (String(error.message).includes('\n'))
+    throw new CliFailure(
+      { exit_code: 1, stdout: '', stderr: `error: ${error.message}\n` },
+      { refusal: error },
+    );
   const no_route =
     error.code === 'gateway_offline'
       ? 'No panels call can work until the gateway is available.'

@@ -9,6 +9,8 @@
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
  * The opener's own turn, the live turn that takes it as a steer, and any later turn follow it.
  *
+ * A completed turn proves that the agent read the opener that it took as a steer.
+ *
  * A compaction of the working context during the attempt's turn is `conversation_compacted`.
  *
  * A turn that failed because its tool dropped the model leaves the attempt waiting when the same
@@ -26,7 +28,7 @@ import type { TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleFact, LifecycleTransition } from '../conversation/record/lifecycle.ts';
 import { model_notice_is_held } from '../conversation/record/data/model_notice.ts';
 import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
-import { is_paired_stage } from './data/step_attempts.ts';
+import { has_unread_notes, is_paired_stage } from './data/step_attempts.ts';
 import { apply } from './core/apply.ts';
 import { record_resume_attempt } from '../conversation/deploy_interruptions/resume_attempt.ts';
 
@@ -50,6 +52,21 @@ function opener_reached(
       `SELECT 1 FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND kind='prompt' AND json_extract(payload,'$.sender_message_id')=?`,
       [conversation_id, attempt.opener_message_id],
     ) !== undefined
+  );
+}
+
+/** An interrupt that returns the opener unread writes a later outcome, so only the last counts. */
+function opener_was_taken(
+  tx: TransactionSql,
+  conversation_id: string,
+  attempt: OpenAttempt,
+): boolean {
+  return (
+    attempt.opener_message_id !== null &&
+    tx.get<{ kind: string }>(
+      `SELECT kind FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND json_extract(payload,'$.sender_message_id')=? ORDER BY sequence DESC LIMIT 1`,
+      [conversation_id, attempt.opener_message_id],
+    )?.kind === 'prompt'
   );
 }
 
@@ -136,6 +153,11 @@ export function report_ticket_turns(
       return;
     }
     case 'completed':
+      if (
+        has_unread_notes(tx, attempt_id) &&
+        opener_was_taken(tx, transition.conversation_id, attempt)
+      )
+        apply(tx, 'notes_read', attempt_id, now);
       if (follows) apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       return;
     case 'failed':

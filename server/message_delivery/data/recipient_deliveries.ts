@@ -4,11 +4,7 @@ import {
   recipient_lifecycle,
   require_recipient_available,
 } from './lifecycles.ts';
-import {
-  doubt_step_opener,
-  settle_submission,
-  write_delivery_failure_notice,
-} from '../../needs/data.ts';
+import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
@@ -301,7 +297,7 @@ export function finish_recipient_delivery(
       settled(
         tx,
         attempt.submission_id,
-        state,
+        outcome.fate === 'injected' ? 'joined' : state,
         outcome_reason(outcome as Record<string, unknown>),
         true,
       );
@@ -422,6 +418,7 @@ export function settle_recipient_event(
     'SELECT state FROM recipient_deliveries WHERE submission_id=? AND conversation_id=?',
     [submission_id, conversation_id],
   );
+  // An interrupt left a taken steer without proof of reading.
   const doubted = state === 'uncertain' && before?.state === 'delivered';
   tx.run(
     'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=?,attempt_id=COALESCE(?,attempt_id) WHERE submission_id=? AND conversation_id=?',
@@ -435,12 +432,11 @@ export function settle_recipient_event(
     ],
   );
   // The needs already heard the delivery.
-  if (doubted)
-    return doubt_step_opener(tx, payload.sender_message_id, Math.floor(Date.now() / 1000));
+  if (doubted) return;
   settled(
     tx,
     submission_id,
-    state,
+    outcome.fate === 'injected' ? 'joined' : state,
     outcome_reason(outcome as Record<string, unknown>),
     before !== undefined && !SETTLED_STATES.includes(before.state),
   );

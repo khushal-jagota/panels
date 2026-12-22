@@ -1822,7 +1822,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     await send(text, 'steer', opener_message_id);
     return opener_message_id;
   };
-  /** The next step carries each note that is not marked received and not delivered. */
+  /** The next step carries each note that is not marked received. */
   const note_received = () =>
     f.database.read((sql) =>
       sql.get<{ received: number | null }>(
@@ -1896,7 +1896,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       'what_changes',
     );
     const returned = await steer_opener('returned, with note two');
-    expect(note_received()).toBe(true);
+    expect(note_received()).toBe(false);
     const sending = send('urgent', 'send_now');
     await vi.waitFor(() => expect(f.cancels).toHaveLength(2));
     await answer_cancel({ unread_steers: [steers.get('returned, with note two')] });
@@ -1912,6 +1912,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     );
     await start_next(4);
     expect(prompt_texts()[2]).toContain('note two');
+    expect(note_received()).toBe(true);
     expect(rows().filter((row) => row.endsWith('note two'))).toEqual([
       'prompt:returned, with note two',
     ]);
@@ -1925,7 +1926,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       f.database
         .read((sql) => decision_notes(sql, ticket.step_attempt!.attempt_id))
         .map((note) => note.text),
-    ).toEqual(['User approved the Implementation proposal.']);
+    ).toEqual([expect.stringMatching(/^User approved the Implementation proposal #\d+\.$/)]);
 
     // No list. A message after the end of a tool call proves that the agent read the steer. Words
     // before that end and a call after it do not.
@@ -1954,7 +1955,6 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     void send('go on', 'queue');
     await start_next(5);
     await steer_opener('cut off, with note three');
-    expect(note_received()).toBe(true);
     await f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
     const resumed = read(f.database, ticket.id).step_attempt!;
     expect(resumed.attempt_id).not.toBe(ticket.step_attempt!.attempt_id);

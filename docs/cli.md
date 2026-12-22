@@ -61,7 +61,7 @@ Each result names the conversation and event sequence. For example, read sequenc
 
 `ticket edit` passes its JSON unchanged. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
 
-`panels ticket show --send-back` reads the current reason, actor, proposal, and delivery status even after a conversation change. The proposal gate requires a prompt receipt. If an old decision has no delivery evidence, the supervisor can restart the Worker to recover it.
+`panels ticket show` always has a line for the last decision, and it says if there was a note. `panels ticket show --decision` gives the full note, who decided, the number of files and whether the message arrived, also after a conversation change. `panels ticket propose --read-note NUMBER` names a note that came during the turn. See [how a step is sent](worker-steps.md#how-a-step-is-sent).
 
 **Creation validates the whole Ticket before one write.** `ticket create` sends one object to the same route as the browser. `ticket schema create` and `ticket schema edit` print the keys those objects accept, from the list the server validates with. A new Ticket starts from a preset or custom stages. `machine_id` chooses its destination from `machine list`, and omission selects the home. A machine rename never moves work. The owner can use `machine move-work MACHINE_ID` with `--ticket ID`, `--manager ID` or `--chief` for an explicit move. After a server move, `--everything` moves unfinished Tickets, active Managers and the Chief to the server's new machine. Blockers go in the object or later through `ticket block`.
 
