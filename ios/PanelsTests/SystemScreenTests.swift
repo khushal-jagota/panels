@@ -68,6 +68,10 @@ final class SystemScreenTests: XCTestCase {
         let periods = try UsageSummary(read.decode(Data(json.utf8)), days: 1).periods
         XCTAssertEqual(periods.count, 24)
         XCTAssertNotEqual(periods[1].start, periods[2].start)
+        XCTAssertEqual(periods[0].label, "Oct 25, 00:37")
+        XCTAssertTrue(periods[1].label.hasPrefix("Oct 25, 01:37 "))
+        XCTAssertTrue(periods[2].label.hasPrefix("Oct 25, 01:37 "))
+        XCTAssertNotEqual(periods[1].label, periods[2].label)
         XCTAssertEqual(periods[1].totalTokens, 0)
         XCTAssertEqual(periods[2].totalTokens, 45)
         XCTAssertEqual(periods[2].costUsd, 1.5)
