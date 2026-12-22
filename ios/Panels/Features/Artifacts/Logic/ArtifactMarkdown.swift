@@ -200,7 +200,7 @@ struct ArtifactChart: Equatable, Sendable {
 /// All other managed links remain ordinary text until the reader follows them.
 enum ArtifactInlineMedia {
     static func isPhoto(_ target: ArtifactTarget) -> Bool {
-        target.kind == .image
+        target.kind == .image || target.kind == .systemImage
     }
 
     static func isVideo(_ target: ArtifactTarget) -> Bool {
