@@ -12,7 +12,6 @@
   import ResourceState from "../components/ResourceState.svelte";
   import ReviewTicketCard from "../components/ReviewTicketCard.svelte";
   import ReviewProposalCard from "../components/ReviewProposalCard.svelte";
-  import ApproveWord from "../components/ApproveWord.svelte";
   import ReviewMessageCard from "../components/ReviewMessageCard.svelte";
   import ReviewAskCard from "../components/ReviewAskCard.svelte";
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
@@ -605,7 +604,7 @@
 </script>
 
 {#snippet keyHints(hints: [ShortcutId, string][])}
-  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&nbsp;·&nbsp; {/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{#if words === "approve"}<span class="approve-hint"><ApproveWord ends={approvalEnds} /></span>{:else}{words}{/if} {/each}</div>
+  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&nbsp;·&nbsp; {/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{words} {/each}</div>
 {/snippet}
 
 {#snippet messageKeys()}{@render keyHints([["approve", "send"], ["skip", "skip"], ["openTicket", "open"]])}{/snippet}
@@ -613,7 +612,7 @@
 {#snippet askKeys()}{@render keyHints([["skip", "skip"], ["openTicket", "open"]])}{/snippet}
 
 {#snippet proposalKeys(field: string)}
-  {@render keyHints([["approve", "approve"], ...(field === "brief" ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open ticket"]])}
+  {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(field === "brief" ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open ticket"]])}
 {/snippet}
 
 {#snippet proposalCard(proposal: import("../lib/types").NavigationReviewProposalItem, composerOnly: boolean)}
@@ -724,7 +723,6 @@
 
 <style>
   .review-root { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
-  .approve-hint { text-transform:lowercase; }
   .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
   /* Behind the page (just over the panel's own fill), and cut by the panel's edges. A phone has
      no room for it. */
