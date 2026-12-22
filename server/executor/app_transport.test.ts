@@ -474,7 +474,7 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     // Risk: an old process writes over a Ticket that moved. An earlier assignment is no authority.
     expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     database.write((tx) => {
-      tx.run("INSERT INTO executor_child_assignments VALUES (?,'old','old','ticket',?,1,2)", [
+      tx.run("INSERT INTO executor_child_assignments VALUES (?,'old','old','ticket',?,1,2,NULL)", [
         identity.executor_incarnation,
         own.id,
       ]);
@@ -630,6 +630,19 @@ test('machine code on the home account reaches executor routes, and only those, 
       'machine',
       [expect.objectContaining({ kind: 'command_failed', count: 1 })],
     );
+    // A command run's key read crosses this same route. Its client and route agree on the path,
+    // the body and the refusal; the home's checks have their case in the Ticket behavior suite.
+    await expect(
+      client.command_run_credential({
+        attempt_id: 'a_never_sent',
+        ticket_id: 't_never_sent',
+        name: 'reviewer_api',
+        field: null,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: 'This machine did not receive that command run.',
+    });
     // Reuse this authenticated local-link host to prove the Chief's route, the machine's
     // mailbox request, native registration and byte relay together.
     const preview_started = performance.now();
@@ -643,7 +656,7 @@ test('machine code on the home account reaches executor routes, and only those, 
       conversation_id: 'preview-conversation',
     };
     database.write((tx) =>
-      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL)', [
+      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL,NULL)', [
         identity.executor_incarnation,
         child_reference.child_id,
         child_reference.conversation_id,

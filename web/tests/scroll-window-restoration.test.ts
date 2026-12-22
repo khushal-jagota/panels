@@ -18,7 +18,6 @@ describe('one restoration phase per physical scroller',()=>{
   });
 });
 
-/** Action/event admission is synthetic; actual DOM/layout is proved in the App. */
 function actionFixture(coordinated=true) {
   const frames=new Map<number,FrameRequestCallback>();let nextFrame=0;
   vi.stubGlobal('requestAnimationFrame',(cb:FrameRequestCallback)=>{frames.set(++nextFrame,cb);return nextFrame});
@@ -62,7 +61,6 @@ describe('pending page retains admitted user movement',()=>{
         if(initial){f.surface.scrollHeight=200;f.surface.scrollTop=initial;f.rows([{id:'a',top:110},{id:'b',top:140}])}
         f.press();f.surface.scrollHeight=1000;
         f.surface.scrollTop=initial+delta;
-        // No scroll event runs before the real publication boundary.
         f.coordinator.captureBeforePublication();
         f.rows([{id:'a',top:initial+110},{id:'c',top:initial+140}]);
         f.action.update(f.options(2,f.page('next','after',['a','c'])));
@@ -77,11 +75,9 @@ describe('pending page retains admitted user movement',()=>{
     const f=actionFixture();try {
       f.surface.scrollHeight=200;f.surface.scrollTop=100;
       f.rows([{id:'a',top:110},{id:'b',top:140}]);f.press();
-      // Motion shrinks the range before its queued native scroll event.
       f.surface.scrollHeight=150;f.surface.scrollTop=50;
       f.surface.dispatchEvent(new Event('scroll'));
       f.surface.scrollTop=40;f.coordinator.captureBeforePublication();
-      // Publication contracts the range again during the suspended phase.
       f.surface.scrollHeight=100;f.surface.scrollTop=0;
       f.surface.dispatchEvent(new Event('scroll'));
       f.rows([{id:'a',top:210},{id:'c',top:240}]);
@@ -95,7 +91,6 @@ describe('pending page retains admitted user movement',()=>{
       f.rows([{id:'a',top:110},{id:'b',top:140}]);f.press();
       f.coordinator.captureBeforePublication();f.surface.scrollHeight=100;f.surface.scrollTop=0;
       f.rows([{id:'a',top:10},{id:'b',top:40}]);
-      // Another publication leaves this action's request and intent pending.
       f.action.update(f.options(2));f.coordinator.flush();
       f.surface.scrollHeight=1000;f.surface.scrollTop=20;
       f.surface.dispatchEvent(new Event('scroll'));
@@ -110,7 +105,6 @@ describe('pending page retains admitted user movement',()=>{
       const release=f.coordinator.holdNativeAnchoring(f.surface as unknown as HTMLElement);
       f.press();expect(f.surface.style.value).toBe('none');
       release();release();expect(f.surface.style.value).toBe('none');
-      // Disappearance retires the action holder, including its previous priority.
       f.rows([]);f.coordinator.flush();
       expect(f.surface.style.value).toBe('auto');expect(f.surface.style.priority).toBe('important');
       f.surface.style.removeProperty();f.rows([{id:'a',top:10}]);f.press();

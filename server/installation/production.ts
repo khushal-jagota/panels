@@ -1,4 +1,3 @@
-/** Native effects share the install invocation's canonical child owner. */
 import { homedir } from 'node:os';
 import { realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -108,7 +107,6 @@ export async function production_home_dependencies(
         : create_linux_home_service(request, host),
   };
 }
-/** The move mode shares the first install's host, extraction, admission and health. */
 export async function production_move_dependencies(
   execution: ReleaseExecution,
   environment: Readonly<NodeJS.ProcessEnv> = process.env,

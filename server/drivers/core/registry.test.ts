@@ -1,4 +1,3 @@
-/** The registry build rules copied from T3 buildEntry, and the slug grammar they rest on. */
 import { describe, expect, it } from 'vitest';
 import { PlannerError } from '../../core/contracts.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
@@ -272,7 +271,6 @@ describe('registry build', () => {
     expect(events).toEqual(['dispose antigravity', 'dispose codex', 'dispose claude']);
   });
 
-  // Gap: Codex's cleanup waits on Claude's catalog retry, so a serial dispose would hang.
   it('disposes every instance at once, so one dispose can wait on another', async () => {
     const claude_disposed = Promise.withResolvers<void>();
     const with_dispose = (kind: string, dispose: () => Promise<void>): AnyAgentDriver => {

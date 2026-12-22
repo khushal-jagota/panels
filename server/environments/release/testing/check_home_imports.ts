@@ -1,4 +1,3 @@
-/** Build-time check of the unpacked home, using the checkout's compiler to read executable imports. */
 import { readFileSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
@@ -14,7 +13,6 @@ export async function check_home_imports(root: string): Promise<void> {
   home_executable_imports(root);
 }
 
-/** Every file the home entrypoints reach through relative executable imports, relative to root. */
 export function home_executable_imports(root: string): Set<string> {
   return executable_imports(root, [
     'server/main.ts',

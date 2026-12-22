@@ -1,4 +1,4 @@
-/** The database owns server authority. A copy preserves this identity and its move floor. */
+/** The database owns server authority, and a copy preserves this identity and its move floor. */
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { createReadAccess } from '../core/database/index.ts';
@@ -35,7 +35,6 @@ export function read_persisted_server_location(path: string): ServerLocation | n
     reader.close();
   }
 }
-/** The caller supplies its retained HTTPS transport. No credentials enter the address check. */
 export async function set_server_address(
   database: Database,
   value: string,

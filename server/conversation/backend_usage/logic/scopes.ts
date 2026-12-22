@@ -1,13 +1,6 @@
-/** A card shows a model-scoped allowance on the catalog models the provider's scope names. */
 import type { BackendSnapshot } from '../../snapshot/contracts.ts';
 import type { BackendUsageWindow } from '../contracts.ts';
 type Models = BackendSnapshot['available_models'];
-/**
- * The catalog models each window covers, in window order. A window covers the models its scope
- * names exactly, else every model of that family that no other window names exactly: a `Fable`
- * window covers Fable 5, 5.1 and 5.2, and a `Gemini` window leaves Gemini 4 Argon to its own.
- * An account-wide window covers none.
- */
 export function usage_window_model_ids(
   windows: readonly BackendUsageWindow[],
   models: Models,

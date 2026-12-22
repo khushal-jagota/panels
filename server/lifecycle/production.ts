@@ -1,4 +1,3 @@
-/** Final production switches, with one fresh composition closure for EVERY invocation. */
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
@@ -106,7 +105,6 @@ export async function start_production_server(
   });
 }
 
-/** The production core and its executor recovery callbacks share one invocation. */
 export function create_production_conversation_core(
   context: ConversationCompositionContext,
   current: ReturnType<typeof compose_production_backends>,
@@ -155,7 +153,6 @@ export function create_production_conversation_core(
   return system;
 }
 
-/** Shared by the real core constructor and scriptable invocation hosts. */
 export function executor_remote_recovery(
   database: Database,
   system: () => SqliteProcessConversationSystem,

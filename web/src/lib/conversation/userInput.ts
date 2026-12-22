@@ -73,7 +73,6 @@ export function completeUserInputAnswers(
   return answers;
 }
 
-/** The option a number key picks in a question (1–9), or null. */
 export function userInputOptionForKey(
   question: Pick<UserInputQuestion, "options"> | undefined,
   key: string
@@ -82,10 +81,6 @@ export function userInputOptionForKey(
   return question.options[Number(key) - 1]?.label ?? null;
 }
 
-/** The person's own answer, written in the composer while a question waits. The composer is
- *  the one place to type: its words are the "something else" answer to the question on
- *  screen. On a single-answer question they replace a chosen option; on a multi-answer one
- *  they join the chosen ones. Clearing the words takes the own answer back. */
 export function withOwnAnswer(
   draft: UserInputDraft,
   question: UserInputQuestion,
@@ -136,7 +131,6 @@ export function clearUserInputDraft(conversationId: string, requestId: string): 
   writeComposerDraft(userInputStorageKey(conversationId, requestId), "");
 }
 
-/** A fresh question inherits the current composer draft. A reload restores its exact pager. */
 export function initialUserInputDraft(
   request: { requestId: string; questions: readonly UserInputQuestion[] },
   saved: SavedUserInputDraft | null,
@@ -151,7 +145,6 @@ export function initialUserInputDraft(
     attachmentsByQuestion: first && first.allow_other && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
 }
 
-/** Either view can submit a draft that began in the other one. */
 export function finishUserInputDraft(
   conversationId: string,
   request: { requestId: string; questions: readonly UserInputQuestion[] },
@@ -168,12 +161,10 @@ export function finishUserInputDraft(
   clearUserInputDraft(conversationId, request.requestId);
 }
 
-/** The uploads an answer carried. They went out, so no draft gets them back. */
 export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
   return new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? [])
     .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
 }
 
-/** Pending file metadata uses the existing upload draft store, under its exact answer. */
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;

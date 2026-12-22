@@ -1,4 +1,3 @@
-/** Per-server composition. External release and executor operations remain explicit. */
 import { dirname, join } from 'node:path';
 import { list_machines } from '../machines/data.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
@@ -38,7 +37,6 @@ import type { ServerPackageSource } from '../server_move/packages/cache.ts';
 export interface EnvironmentOperations {
   app_root: string;
   service_unit: string | null;
-  /** Called only for an installed release that runs in its own service unit. */
   provider(): UpdateProvider | null;
   ensure_home_machine?(root: string, unit: string, revision: string): Promise<void>;
   staging: ReleaseStaging;
@@ -46,10 +44,8 @@ export interface EnvironmentOperations {
   create_machine(context: MachineUpdateCompositionContext): MachineUpdateComposition;
   collector: CollectorFactory | null;
   collect_status(config: Config, options: StatusOptions): Promise<VpsStatusSnapshot>;
-  /** The release host for another platform's server package, when one is configured. */
   server_packages?(): ServerPackageSource | null;
 }
-/** The concrete composition exposes its existing Mac service for executor routes. */
 export interface ComposedEnvironmentRuntime extends EnvironmentRuntime {
   readonly machine_updates: MachineUpdateServiceContract;
 }
@@ -120,6 +116,7 @@ export async function createEnvironmentRuntime(
             const presence = read_presence(sql, machine.machine_id);
             return {
               machine_id: machine.machine_id,
+              is_home: machine.is_home,
               name: machine.name,
               platform: executor_platform(sql, machine.machine_id),
               present: judge_presence(presence, now_ms()).presence === 'present',
@@ -170,7 +167,6 @@ export async function createEnvironmentRuntime(
   let actual_stop: Promise<void> | undefined;
   return {
     machine_updates: machine_updates.service,
-    /** Reopen writes that an update marker holds after its attempt ended without its installer. */
     async recover_update_pause() {
       if (!write_admission.writes_closed || write_admission.reason !== 'update') return;
       const generation = write_admission.generation;

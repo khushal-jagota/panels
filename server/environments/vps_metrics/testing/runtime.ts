@@ -1,4 +1,3 @@
-/** Explicit connected proofs use the actual pool and sampler, without another HTTP host. */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fork } from 'node:child_process';
@@ -79,7 +78,6 @@ async function reader_replacement_probe(spec: Probe, config: MetricsConfig) {
   const began = performance.now();
   try {
     await pool.start();
-    // Both healthy, idle processes are still owned through their live ChildProcess handles.
     const old_closed = children.map(
       (child) => new Promise<void>((resolve) => child.once('close', () => resolve())),
     );
@@ -87,7 +85,6 @@ async function reader_replacement_probe(spec: Probe, config: MetricsConfig) {
     await Promise.all(old_closed);
     while (!failed_boot) await delay(1);
     await failed_boot;
-    // Let replacement failure publish its cooldown before the new admission.
     await delay(0);
     recovery_config.read_seconds = 0.005;
     const short = await pool.read({ kind: 'latest', now: 100 }).then(
@@ -116,7 +113,6 @@ async function reader_replacement_probe(spec: Probe, config: MetricsConfig) {
 }
 export async function metrics_runtime_probe(input: string): Promise<string> {
   const spec = decode<Probe>(input);
-  // Configuration is control data, not serialized sample numbers.
   const config = metrics_config((JSON.parse(input) as Probe).config ?? {});
   const factory =
     spec.mode === 'plain' || spec.mode === 'blocked_read'
@@ -196,7 +192,6 @@ export async function metrics_runtime_probe(input: string): Promise<string> {
   }
   if (spec.mode === 'startup_failure') throw new Error('startup unexpectedly passed');
   if (spec.mode === 'blocked_read') {
-    // The Python fixture replaces samples with a recursive view after READY.
     emit({ type: 'ready', pid: process.pid });
     while (!existsSync(spec.root + '/query-ready')) await delay(5);
     const read = runtime.latest().then(
@@ -210,9 +205,7 @@ export async function metrics_runtime_probe(input: string): Promise<string> {
     await delay(30);
     emit({ type: 'blocking', at: Date.now() / 1000 });
     const until = performance.now() + 1200;
-    while (performance.now() < until) {
-      /* synthetic reproduction of measured rebuild stalls */
-    }
+    while (performance.now() < until) {}
     const results = await Promise.all([read, queued]);
     await runtime.stop({ deadline: performance.now() / 1000 + 1 });
     await runtime.settled();
@@ -251,8 +244,6 @@ export async function metrics_runtime_probe(input: string): Promise<string> {
       owner: runtime.owns_collection,
       stop_ms: performance.now() - began,
     };
-    // One launcher write still exercises two coalesced records (PR811). The held
-    // collector never receives its gate. Actual settlement therefore needs exit.
     if (spec.mode === 'short_hung') {
       await runtime.settled();
       return (
@@ -278,7 +269,6 @@ export async function metrics_runtime_probe(input: string): Promise<string> {
   }
   const starts = (): { include_slow: boolean }[] => {
     const text = readFileSync(spec.root + '/collection.jsonl', 'utf8');
-    // The worker can append concurrently. Never parse an incomplete final record.
     return text
       .slice(0, text.lastIndexOf('\n') + 1)
       .split('\n')
@@ -291,7 +281,6 @@ export async function metrics_runtime_probe(input: string): Promise<string> {
     observation_ms = 0,
     latest: LatestResponse;
   try {
-    // Activity uses the same real clock as the worker for this fixture only.
     await runtime.renew_activity();
     blocked_start_count = starts().length;
     const began = performance.now(),
@@ -304,7 +293,8 @@ export async function metrics_runtime_probe(input: string): Promise<string> {
       if (performance.now() >= deadline)
         throw new Error(`sampler made insufficient progress: ${JSON.stringify(added)}`);
       if (added.length >= 3 && added.some((event) => !event.include_slow)) break;
-      // APP never yields its event loop. The independent worker must create these records.
+      // APP never yields its event loop here, so the independent worker must create these
+      // records.
       Atomics.wait(waiter, 0, 0, 2);
     }
     observation_ms = performance.now() - began;

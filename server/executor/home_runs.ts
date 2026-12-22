@@ -32,14 +32,14 @@ import { WAITS } from '../stalls/registry.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
-import { read_ticket } from '../tickets/data/index.ts';
-import { readProject } from '../projects/data/index.ts';
+import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
 import { native_message_content } from './backend_events.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import type { WireValue } from './contracts.ts';
 import { ExecutorStore } from './data/runs.ts';
 import type { ChildOwner } from './data/runs.ts';
+import { agents_to_stop_again, is_revoked } from './data/agent_revocation.ts';
 import { steer_never_arrived } from './data/mailbox.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import {
@@ -95,6 +95,7 @@ export class MachineRuns {
   readonly presence: MachinePresenceService;
   readonly mailbox: SqliteCommandMailbox;
   conversations: MachineRunConversations | null = null;
+  revoked_agent_gone: (() => void) | null = null;
   readonly children = new Map<string, MachineRemoteChild>();
   private readonly database: Database;
   private readonly drains = new Map<string, Drain>();
@@ -206,20 +207,7 @@ export class MachineRuns {
     const owner = this.require_current_owner(start);
     // Only a Ticket has a workspace repository.
     if (owner.kind !== 'ticket') return null;
-    return this.database.read((sql) => {
-      const ticket = read_ticket(sql, owner.id);
-      if (ticket.project_id === null) return { repository_url: null, default_branch: null };
-      const project = readProject(sql, ticket.project_id);
-      return {
-        repository_url: project.repository_url,
-        default_branch: project.default_branch,
-        starting_branch: ticket.starting_branch,
-        ...sql.get<{ published_branch: string | null; published_revision: string | null }>(
-          'SELECT published_branch,published_revision FROM tickets WHERE id=?',
-          [ticket.id],
-        ),
-      };
-    });
+    return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
   };
   private assign_child(owner: ChildOwner, conversation_id: string): ChildReference {
     this.admit();
@@ -271,6 +259,12 @@ export class MachineRuns {
     if (actor === 'manager') {
       if (principal?.kind !== 'manager' || identity.get('PLAN_MANAGER_ID') !== principal.id)
         throw new BackendSpawnFailed("Machine runs require the Manager's current conversation");
+      if (
+        this.database.read((sql) =>
+          sql.get('SELECT 1 FROM managers WHERE id=? AND archived_at IS NOT NULL', [principal.id]),
+        )
+      )
+        throw new BackendSpawnFailed('Machine runs require a Manager that is not archived');
       return { kind: 'manager', id: principal.id };
     }
     if (actor === undefined && principal === null)
@@ -488,9 +482,35 @@ export class MachineRuns {
         outcome.disposition === 'succeeded' &&
         !this.store.has_closed_child_assignment(command.child)
       )
-        this.store.close_child(command.child, now_ms());
+        this.close_child(command.child);
       return outcome;
     });
+  }
+  private close_child(child: ChildReference): void {
+    this.store.close_child(child, now_ms());
+    if (this.database.read((sql) => is_revoked(sql, child))) this.revoked_agent_gone?.();
+  }
+  /**
+   * The machine is present. Stop each agent again that a delete or an archive left behind, when
+   * its last stop failed or never got to the machine. The proof arrives as a stop receipt.
+   */
+  stop_revoked_agents(): void {
+    void this.own(async () => {
+      const current = this.presence.current_identity();
+      if (current === null) return;
+      for (const child of this.database.read((sql) =>
+        agents_to_stop_again(sql, current.executor_incarnation, now_ms()),
+      )) {
+        this.continue_work();
+        await this.put({
+          command_id: randomUUID(),
+          child,
+          operation: 'stop',
+          turn: null,
+          arguments: { kind: 'stop' },
+        });
+      }
+    }, true);
   }
   private async closed_without_stop(child: ChildReference): Promise<void> {
     this.continue_work();
@@ -500,7 +520,7 @@ export class MachineRuns {
     const drain = this.start_drain(child, current.executor_incarnation);
     await drain.drained;
     this.continue_work();
-    if (drain.reached) this.store.close_child(child, now_ms());
+    if (drain.reached) this.close_child(child);
   }
   save_answer(command: WireValue<'ChildCommand'>): Promise<boolean> {
     return this.own(async () => {
@@ -569,7 +589,8 @@ export class MachineRuns {
           typeof outcome.result.reason === 'string' &&
           MAILBOX_SETTLEMENTS.has(outcome.result.reason)
         )) ||
-        child.operation === 'steer')
+        child.operation === 'steer' ||
+        child.operation === 'cancel_running_turn')
     ) {
       // Completion can require a prompt or steer receipt that this publisher releases.
       // Retain the work through shutdown, but never join it inside publication.
@@ -651,7 +672,7 @@ export class MachineRuns {
     }
   }
   authority(child: ChildReference): Principal {
-    const binding = this.store.child_assignment(child);
+    const binding = this.store.acting_owner(child);
     if (binding === null)
       throw new PlannerError('agent_forbidden', 'child has no VPS assignment', {});
     return { kind: binding[0] as Principal['kind'], id: binding[1] };
@@ -673,12 +694,13 @@ export class MachineRuns {
         !same_reference(command.child, outcome.child)
       )
         throw new ExecutorValidationError('child_stopped conflicts with its command');
-      if (
-        this.store.child_assignment(outcome.child) === null &&
-        !this.store.has_closed_child_assignment(outcome.child)
-      )
-        this.authority(outcome.child);
-    } else this.authority(outcome.child);
+    }
+    // A revoked child does nothing more in Panels, but the proof of its stop still counts.
+    if (
+      this.store.child_assignment(outcome.child) === null &&
+      !(row !== null && this.store.has_closed_child_assignment(outcome.child))
+    )
+      this.authority(outcome.child);
     if (outcome.disposition !== 'succeeded')
       throw new ExecutorValidationError('child_stopped requires successful exact-child stop');
   }
@@ -699,8 +721,7 @@ export class MachineRuns {
       const awaited = this.mailbox.has_waiter(outcome.command_id);
       await this.mailbox.finish_by_proof(outcome.command_id, outcome);
       this.continue_work();
-      if (!this.store.has_closed_child_assignment(outcome.child))
-        this.store.close_child(outcome.child, now_ms());
+      if (!this.store.has_closed_child_assignment(outcome.child)) this.close_child(outcome.child);
       if (!awaited)
         void this.own(() => conversations.confirm_remote_child_termination(outcome.child), true);
     });
@@ -810,7 +831,7 @@ export class MachineRuns {
         wait.close();
       }
       await this.retry('close', reference, async () => {
-        this.store.close_child(reference, now_ms());
+        this.close_child(reference);
       });
     } finally {
       drain.resolve();

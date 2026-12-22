@@ -13,8 +13,6 @@ import { ProcessWaitRegistry } from '../stalls/registry.ts';
 import { bootstrap_application } from './bootstrap.ts';
 
 test('a fresh install holds only the Home machine and raises no stall for an absent Mac', () => {
-  // The stall checker still groups unplaced waits under the original Mac id. On a fresh
-  // install that machine does not exist, and nothing may report it as stalled.
   const root = mkdtempSync(join(tmpdir(), 'panels-bootstrap-'));
   try {
     const path = join(root, 'planning.db');

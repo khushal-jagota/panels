@@ -1,5 +1,4 @@
 import { counter } from '../logic/counters.ts';
-/** Ordered receipt custody and bounded file publication through the invocation write door. */
 import { basename, dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -21,7 +20,9 @@ import {
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
 } from '../home_presence_store.ts';
-import { open_child_assignment, current_agent_owner } from './child_custody.ts';
+import { now_ms } from '../clock.ts';
+import { is_revoked } from './agent_revocation.ts';
+import { acting_child_owner, current_agent_owner } from './child_custody.ts';
 import {
   read_agent_message,
   replay_agent_message,
@@ -32,11 +33,7 @@ import { artifact_changed, PublicationGroup } from './publication.ts';
 import { manager_agent_key } from '../../managers/data.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 
-/**
- * File sync: a Manager's artifacts come only from the machine that runs the Manager's current
- * conversation. Between a reset and the next conversation there is none, so the file waits.
- * A Ticket's owner check stays with the Ticket's machine.
- */
+/** Between a reset and the next conversation no machine runs the Manager, so its file waits. */
 export function require_manager_files_machine(
   sql: ReadSql,
   manager_id: string,
@@ -140,6 +137,11 @@ export class InboxStore {
     );
   }
   require_envelope(envelope: WireValue<'QueuedEnvelope'>, identity: ExecutorIdentity): void {
+    // A command run is no child. Its result's writer checks that the run went to this machine.
+    if (envelope.kind === 'command_run_ended') {
+      this.require_sender(identity);
+      return;
+    }
     const child = decode_value(InboxStore.payload_child(envelope.payload), 'ChildReference');
     this.database.read((sql) => {
       require_current_incarnation_in_transaction(
@@ -296,6 +298,22 @@ export class InboxStore {
     }
     if (read_agent_message(sql, envelope.submission_id) !== null) {
       const child = decode_value(reference, 'ChildReference');
+      // Its first receipt was lost, and a delete took its rights since. An error is sent again and
+      // again, and the proof of its stop waits behind it. A refusal lets the queue go on.
+      if (is_revoked(sql, child))
+        return {
+          sender_id: envelope.sender_id,
+          submission_id: envelope.submission_id,
+          disposition: 'refused',
+          result: {
+            error: {
+              code: 'agent_forbidden',
+              message: 'child has no VPS assignment',
+              detail: {},
+            },
+          },
+          accepted_at_vps_ms: now_ms(),
+        };
       const source = current_agent_owner(sql, child) as Principal;
       return replay_agent_message(sql, envelope, this.machine_id, source)!.receipt;
     }
@@ -340,7 +358,7 @@ export class InboxStore {
     const ask = envelope.payload.ask;
     const child = is_json_object(direct) ? direct : is_json_object(ask) ? ask.child : null;
     const reference = decode_value(child, 'ChildReference');
-    const assignment = open_child_assignment(sql, reference);
+    const assignment = acting_child_owner(sql, reference);
     if (assignment === null && ['backend_event', 'cli_write'].includes(envelope.kind))
       throw new PlannerError('agent_forbidden', 'child has no VPS assignment', {});
     for (const manifest of envelope.file_dependencies)
@@ -499,8 +517,8 @@ export class InboxStore {
 }
 
 /**
- * A dispatch reservation from before recipient journals holds no message. Its recipient's
- * conversation event, named by the submission ID, settles it. Without one it stays uncertain.
+ * A dispatch reservation from before recipient journals holds no message; its recipient's
+ * conversation event settles it.
  */
 function reconciled_dispatch(
   sql: ReadSql,

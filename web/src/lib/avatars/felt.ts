@@ -1,10 +1,3 @@
-/**
- * Felt 2: paints one avatar into a canvas. The artwork, accents and eye geometry are the approved
- * design's (Ticket "Implement Felt 2 Manager avatars"). Each character is a 344 × 344 cutout
- * compiled from the artwork, stored as deflated R, G, B and coverage planes in ./felt/*.felt.
- * Its green and red keyed pixels take the Manager's colour and its accent. One unit square is 100 × 100.
- * Motion lives in ./motion.ts; this file only draws a pose.
- */
 import { AVATAR_COLOURS, AVATAR_CHARACTERS, AVATAR_EYES, type Avatar, type AvatarCharacter } from "../../../../server/managers/logic/avatar";
 
 const { PI, sin, cos, min, max } = Math;
@@ -12,15 +5,11 @@ const TAU = 2 * PI;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, l = 0, h = 1) => max(l, min(h, v));
 
-/** Where a painted avatar sits. It decides the detail and the cutout size. */
 export type AvatarRole = "mini" | "peek" | "head" | "settled" | "still" | "hero" | "choice" | "eyes";
-/** A pose: pointer offset (x, y), gaze (gx, gy), press (hit), lids (blink), spiral turn, entrance progress. */
 export interface AvatarPose { x: number; y: number; gx: number; gy: number; progress: number; hit: number; blink: number; spin: number; }
 export const restingPose = (): AvatarPose => ({ x: 0, y: 0, gx: 0, gy: 0, progress: 1, hit: 0, blink: 0, spin: 0 });
-/** The painted form of an avatar: catalog indices and the colour index (0–12 are colour-1 to colour-13, 13 is gold, 14 is steel). */
 export interface FeltLook { character: number; eyes: number; colour: number; markStep?: "rest" | "lit"; }
 const GOLD = AVATAR_COLOURS.indexOf("colour-gold");
-/** The colour index of a colour family, such as "colour-3" or "colour-gold". */
 export function colourIndex(family: string | null | undefined): number {
   return Math.max(0, AVATAR_COLOURS.findIndex(key => key === family));
 }
@@ -28,7 +17,6 @@ export function feltLook(avatar: Avatar, colour: string | null | undefined): Fel
   return { character: AVATAR_CHARACTERS.indexOf(avatar.character), eyes: AVATAR_EYES.indexOf(avatar.eyes), colour: colourIndex(colour) };
 }
 
-// The artwork numbers its cutouts; the catalog order maps to them.
 const KINDS = [21, 22, 20, 19, 23, 18, 6, 7, 9, 10, 11, 12, 13, 14, 16, 5, 2, 4];
 const ORBIT = 14;
 const EDGE = 344, AREA = EDGE * EDGE;
@@ -55,12 +43,10 @@ function load(name: string, done: (data: Uint8Array) => void): Promise<void> {
   }
   return pending;
 }
-/** Whether a character's artwork is in memory, so it paints at once. */
 export function feltReady(character: number): boolean {
   const kind = KINDS[character];
   return tiles.has(kind) && (kind !== ORBIT || moon !== null);
 }
-/** Loads a character's artwork once. Each file is fetched only when a screen first shows it. */
 export function loadFelt(character: AvatarCharacter | number): Promise<void> {
   const index = typeof character === "number" ? character : AVATAR_CHARACTERS.indexOf(character);
   const name = AVATAR_CHARACTERS[index], kind = KINDS[index];
@@ -69,7 +55,6 @@ export function loadFelt(character: AvatarCharacter | number): Promise<void> {
   return Promise.all([own, load("moon", (data) => { moon = tissue(data); })]).then(() => undefined);
 }
 
-// Each colour's semantic steps, sampled once from the tokens as RGB.
 const STEPS = ["deep", "rest", "lit", "fill", "light"] as const;
 const ACCENTS = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, GOLD];
 let shades: Uint8ClampedArray | null = null;
@@ -87,7 +72,6 @@ function sampleTokens(): void {
 }
 const tint = (index: number, step: number) => shades!.subarray(4 * (index + AVATAR_COLOURS.length * step), 4 * (index + AVATAR_COLOURS.length * step) + 3);
 
-// One shared workspace for unpacking, made on first use so the module loads without a DOM.
 let work: { scratch: HTMLCanvasElement; brush: CanvasRenderingContext2D; image: ImageData } | null = null;
 function workspace() {
   if (!work) { const scratch = slab(EDGE), brush = scratch.getContext("2d")!; work = { scratch, brush, image: brush.createImageData(EDGE, EDGE) }; }
@@ -99,7 +83,6 @@ function tissue(d: Uint8Array): HTMLCanvasElement {
   for (let i = 0, j = 0; i < AREA; i++, j += 4) { raw[j] = d[i]; raw[j + 1] = d[i + AREA]; raw[j + 2] = d[i + AREA * 2]; raw[j + 3] = d[i + AREA * 3]; }
   const c = slab(EDGE); c.getContext("2d")!.putImageData(image, 0, 0); return c;
 }
-// The rail mark takes rest or lit in the felt shadows, with the same highlights as the portrait.
 function dye(col: number, mini: boolean, markStep: FeltLook["markStep"], key: number): Uint8ClampedArray {
   const cached = dyes.get(key); if (cached) return cached;
   const [R, G, B] = Array.from(tint(col, 3), (v, i) => mix(v, tint(col, 4)[i], col === GOLD ? .40 : .12));
@@ -117,7 +100,6 @@ function dye(col: number, mini: boolean, markStep: FeltLook["markStep"], key: nu
   }
   dyes.set(key, d); return d;
 }
-/** The dyed cutout of one character in one colour, cached: 40 small ones and 3 full ones. */
 function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTMLCanvasElement {
   const { colour: col, markStep } = look;
   const dyeKey = col * 4 + (markStep === "lit" ? 3 : markStep === "rest" ? 2 : mini ? 1 : 0);
@@ -145,13 +127,9 @@ function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTML
   return upper;
 }
 
-/** The pixel size of a canvas for a displayed size: the full cutout above 80 px, else 2–3× the device. */
 export function canvasPixels(px: number): number {
-  // A page rendered on the server has no device yet; it paints after it mounts.
   return px > 80 ? EDGE : Math.ceil(px * min(3, max(2, globalThis.devicePixelRatio ?? 2)));
 }
-// Only active sidebar cards use mini. Measure the cutout at rest once per character
-// and resolution. Keep that offset through every tilt, glance and color change.
 const railOffsets = new Map<string, number>();
 function railOffset(ctx: CanvasRenderingContext2D, px: number, look: FeltLook) {
   const size = ctx.canvas.width, key = `${look.character}:${size}`;
@@ -173,7 +151,6 @@ function railOffset(ctx: CanvasRenderingContext2D, px: number, look: FeltLook) {
   return offset;
 }
 
-/** Paints a look in a pose. Returns false while the artwork is still loading. */
 export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose = restingPose()): boolean {
   if (!feltReady(look.character)) return false;
   sampleTokens();
@@ -234,7 +211,6 @@ function felt(p: Pen, px: number, role: AvatarRole, look: FeltLook, a: AvatarPos
     p.rotate((x * (kind === 13 ? .21 : kind === 16 ? .235 : studio ? .074 : .093) + hit * (object ? -.084 : .035)) * (tiny ? .34 : 1));
     p.scale(base, base);
   }
-  // The moon follows a shallow orbit while the gaze follows the pointer.
   const angle = gx * .59 + hit * .72, orbX = 40.5 * cos(angle) - 16 * sin(angle), orbY = -32 + 24 * sin(angle);
   const satellite = () => { p.save(); p.translate(orbX - 31.3, orbY + 32.5); p.drawImage(orbit!, -50, -50, 100, 100); p.restore(); };
   if (orbit && angle < -.22) satellite();
@@ -256,12 +232,10 @@ function felt(p: Pen, px: number, role: AvatarRole, look: FeltLook, a: AvatarPos
   drawEyes(p, role, kind, look.eyes, a, tiny, col, space / 5.12, opened);
 }
 
-// Half width, half height.
 const EYE_SIZES = [
   [8.36, 4.05], [6.91, 6.85], [8.95, 5.84], [7.82, 5.4], [3.47, 5.62],
   [7.62, 5.59], [8.57, 5.2], [7.67, 4.41], [6.88, 6.45], [7.24, 7.24], [7.48, 6.51], [7.57, 6.58],
 ];
-// Dark lines on a solid iris. A wider track is easier to distinguish at small sizes.
 let trance: Path2D[] | null = null;
 function spiralTracks(): Path2D[] {
   trance ??= [1.05, 1.5, 2.28].map((turns) => {
@@ -314,7 +288,6 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
   for (const s of [-1, 1]) {
     p.save();
     const fringe = kind === 8 && s === 1;
-    // Widen each opening along its own seam. The hair, center guard and rolled brim stay in front.
     if (!object) {
       const outline = kind === 3 ? "M3.3 -6.68L25.26 -6.34V5.52L3.3 7.11Z" :
         fringe ? "M2.19 -7.52L10.19 -7.51L20.45 -1.11Q17.85 7.42 2.19 7.81Z" :
@@ -337,13 +310,11 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
       p.clip(lid);
       dot(p, clamp(-3.2 + gx * 8.15, -6.27, 6.27), -1.4 + gy * 1.65, 3.14, 3.51, ink);
     } else if (eyes === 1) {
-      // Wide and startled. Let the whites carry the expression.
       dot(p, 0, 0, w, h, CREAM);
       p.clip();
       const r = tiny ? 2.79 : 2.28;
       dot(p, gx * 3.91, -.33 + gy * 2.7, r, r, ink);
     } else if (eyes === 3) {
-      // Raised inner corners with a drooping outer edge.
       p.scale(s, 1);
       const lid = path(p, "M-7.03 -5.27Q-.56 -1.68 7.79 -.69C7.19 6.97 -7.87 8.32 -7.03 -5.27Z", CREAM);
       p.clip(lid);
@@ -357,7 +328,6 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
     } else if (eyes === 4) {
       rect(p, -w + gx * 2.85, -h + gy * .68, w * 2, h * 2, w, CREAM);
     } else if (eyes === 5) {
-      // Skeptic. One raised lid and a low, level second eye.
       if (s < 0) {
         p.translate(0, -.8 + gy * .6); p.rotate(gx * .07);
         dot(p, 0, 0, 5.59, 5.59, CREAM); p.clip();
@@ -393,7 +363,6 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
       dot(p, 0, 0, pen * .82, pen * .82, ink);
       line(p, ink, pen, spiralTracks()[tier]);
     } else if (eyes === 10) {
-      // Standalone crosses keep their original stroke and movement.
       p.translate(.42 * gx, .3 * gy);
       p.rotate(s * .095);
       p.scale(1 - hit * .08, 1 + hit * .06);
@@ -404,7 +373,6 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
     } else if (eyes === 11) {
       p.translate(gx * .59, gy * .41 + .14);
       p.rotate(.12 * s + .04 * gx);
-      // Preserve the heart notch on small stamps.
       const size = (tiny ? .9 : .85) * (1 + hit * .072);
       p.scale(size, size);
       path(p, "M0 -3.15C2.63 -7.88 8.44 -5.95 7.24 -1.32C6.45 1.65 2.45 4.65 0 6.37C-2.45 4.65 -6.45 1.65 -7.24 -1.32C-8.44 -5.95 -2.63 -7.88 0 -3.15Z", CREAM);

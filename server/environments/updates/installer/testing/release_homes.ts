@@ -14,8 +14,6 @@ import { export_goal_files, remove_goal_files } from '../../retired_goal_files.t
 import { prepare_assertions } from './upgrade_assertions.ts';
 import { SEED_PATH } from '../../../release/migrations.ts';
 
-// An installed home can lag behind main. Read each starting schema from main's first-parent
-// history. For legacy folders, replay the steps up to the Manager preparation release below.
 export function release_seeds(): ApplicationSchemaSeed[] {
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
@@ -44,8 +42,6 @@ export function release_seeds(): ApplicationSchemaSeed[] {
 export const manager_preparation = 'ts_20261217_manager_terms';
 const manager_report = 'artifacts/report.txt';
 
-// A home with old folders must install the preparation release before the Manager ID change.
-// Check the intermediate schema against its release seed before the candidate takes over.
 export function prepare_legacy_home(
   path: string,
   revision: string,

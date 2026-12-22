@@ -1,4 +1,3 @@
-/** Publish the checked bytes as permanent assets, without replacing the desktop's latest release. */
 import { openAsBlob } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -123,7 +122,6 @@ export async function publish_github_release(options: GitHubPublicationOptions):
       artifact_id: await checked_zip(name, part.artifact_id),
     };
   }
-  // The proof and all producer evidence remain available after Actions retention ends.
   for (const name of [
     'build.zip',
     'mac-home-build.zip',
@@ -149,7 +147,7 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     'publication.json',
     new Blob([JSON.stringify(permanent) + '\n'], { type: 'application/json' }),
   );
-  // Availability can expire while the checked assets upload to the draft.
+  // TestFlight availability can lapse while the checked assets upload to the draft.
   check_external_testflight(
     record(audit.ios_review).external_testflight,
     id(record(record(receipt.compatibility).ios).minimum_build),

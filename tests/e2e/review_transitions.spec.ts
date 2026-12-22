@@ -14,8 +14,6 @@ import {
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
-// In the wide layout the front card's line (Skip, Open ticket) stands on the Stage's top line;
-// on a phone it stays in the card.
 const FRONT_SKIP = `${FRONT} button, [data-stage-top-line] button`;
 
 async function waitingMessages(server: ServerHandle, count: number, managerTitle?: string): Promise<void> {
@@ -45,9 +43,6 @@ async function waitingMessages(server: ServerHandle, count: number, managerTitle
 }
 
 test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signalServer, newContext }) => {
-  // A prepared message card must keep its height and controls through the phone
-  // transition even when a fresh conversation read would take longer than the slide.
-  // Its top line must then still show the card's Manager in full beside the card's actions.
   test.setTimeout(120_000);
   const server = signalServer;
   await waitingMessages(server, 2, 'Harbour Planning');
@@ -59,7 +54,6 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 390, height: 844 });
-  // The phone layout takes its place once the moves the resize started have ended.
   await settleAnimations(page);
   await page.evaluate(() => {
     const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
@@ -83,7 +77,6 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   });
   await page.locator(FRONT_SKIP, { hasText: /^Skip$/ }).first().click();
   await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
-  // The last frame is the card's settled place once the leaving card is gone and the arrival has ended.
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   await settleAnimations(page);
   const frames = await page.evaluate(() => {
@@ -99,7 +92,6 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
     expect(frame.top, 'the card is shown only at the top it keeps').toBeCloseTo(settled.top, 0);
     expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
   }
-  // A 16-character Manager keeps its full name at 390 px, beside "Skipped 1", "Open" and "Skip".
   const place = page.locator(`${FRONT} [data-page-facts]`);
   await expect(page.locator(`${FRONT} [data-review-pass]`)).toHaveText('Skipped 1');
   await expect(place).toHaveText('Harbour Planning');
@@ -107,14 +99,12 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
 });
 
 test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load', async ({ signalServer, newContext }) => {
-  // The pending state must not hide a real failure: with every queue read refused, the page tells the truth.
   const server = signalServer;
   await waitingMessages(server, 1);
   const context = await newContext();
   const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.waitForTimeout(800);
-  // Review reads one server queue. Refuse every later read of it, direct or versioned.
   await context.route(/\/api\/review\/queue|\/api\/resource-body\?key=%2Fapi%2Freview%2Fqueue/, (route) => route.abort());
   await page.locator('[data-stage-top-line] button', { hasText: /^Skip$/ }).first().click();
   await expect(page.locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });

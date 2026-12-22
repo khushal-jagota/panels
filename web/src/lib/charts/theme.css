@@ -1,5 +1,3 @@
-/* The approved sheet's component treatment, scoped to the production adapter.
- * Tokens remain in assets/tokens.css; gallery layout is not part of this renderer. */
 .chart-host {
   display:block; min-width:0; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-small); font-weight:var(--weight-small); line-height:normal; text-align:left;
   container-name:chart-host; container-type:inline-size;
@@ -17,28 +15,20 @@
   h2 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); letter-spacing:0; line-height:20px; color:var(--tone-primary); }
   button { font-family:inherit; }
   button:focus-visible,[role=slider]:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
-  .metric-card { min-width:0; border:1px solid var(--chart-card-border); background:var(--chart-surface); border-radius:var(--radius-lg); padding:var(--space-5); }
+  .metric-card { min-width:0; border:1px solid var(--chart-card-border); background:var(--chart-surface); box-shadow:var(--page-card-lift); border-radius:var(--radius-lg); padding:var(--space-5); }
   .hero-card { padding:var(--space-5); }
   .metric-top { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; min-height:40px; }
   .metric-top h2 { flex:1 1 170px; }
-  /* One period switch everywhere: the shared segmented control (app.css, .segmented), at the
-     right of the title row. Where the title leaves no room, it wraps under the title. In the
-     phone layout it sits under the chart instead (.range-below). */
   .ranges { display:flex; }
-  /* A folded supporting chart's title row is its button: the switch heads its open body. */
   .support-ranges { justify-content:flex-end; min-height:0; margin-bottom:var(--space-4); }
-  /* On a phone the switch sits under the chart, across its full width, in reach of the thumb. */
   .range-below { margin-top:var(--space-4); }
   .range-below .ranges { width:100%; }
   .range-below .ranges button { flex:1; }
   .range-below + .caption { margin-top:var(--space-3); }
-  /* A snapshot's key: above the plot, a swatch per series and its name in the legend tone. */
   .metric-card .snapshot-legend, .support-disclosure .snapshot-legend { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); list-style:none; margin:var(--space-2) 0 var(--space-3); padding:0; color:var(--chart-legend); font-size:var(--type-small); }
   .metric-card .snapshot-legend li, .support-disclosure .snapshot-legend li { display:inline-flex; align-items:center; gap:var(--space-2); margin:0; padding:0; min-width:0; overflow-wrap:anywhere; }
   .metric-card .snapshot-legend-swatch, .support-disclosure .snapshot-legend-swatch { flex:none; inline-size:10px; block-size:10px; border-radius:var(--chart-swatch-radius); background:var(--series); }
   .snapshot-legend-swatch[data-dashed] { block-size:3px; inline-size:14px; border-radius:0; background:repeating-linear-gradient(to right, var(--series) 0 4px, transparent 4px 6px); }
-  /* A legend that toggles: each entry is a quiet button. An off line keeps its place, its
-     label steps down a tone, and its swatch empties to an outline. */
   .snapshot-legend[data-toggles] { gap:0 var(--space-1); margin:var(--space-3) 0 0; }
   .snapshot-legend[data-toggles] button { display:inline-flex; align-items:center; gap:var(--space-2); min-height:28px; padding:0 var(--space-2); margin-inline-start:calc(var(--space-2) * -1); margin-inline-end:var(--space-2); border:0; border-radius:var(--radius-sm); background:none; color:var(--chart-secondary); font:inherit; cursor:pointer; text-align:left; }
   .snapshot-legend[data-toggles] button:hover { background:var(--state-step); color:var(--tone-primary); }
@@ -47,8 +37,6 @@
   .snapshot-legend[data-toggles] button[aria-pressed=false] .snapshot-legend-swatch { background:none; box-shadow:inset 0 0 0 1.5px var(--series); }
   .snapshot-legend[data-toggles] button[aria-pressed=false] .snapshot-legend-swatch[data-dashed] { box-shadow:none; opacity:.4; background:repeating-linear-gradient(to right, var(--series) 0 4px, transparent 4px 6px); }
   .headline { margin:24px 0 28px; }
-  /* The reading stands on the page-title role (26/600): the one number a chart is about. */
-  /* The reading: 22/600, the one number a chart is about, a clear step under the page title. */
   .metric-value { height:28px; font-size:var(--page-reading); font-weight:var(--weight-title); letter-spacing:var(--tracking-page-title); font-variant-numeric:tabular-nums; line-height:28px; color:var(--tone-strong); }
   .missing-value { font-size:var(--type-page-title); }
   .comparison { font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; min-height:18px; margin-top:2px; font-variant-numeric:tabular-nums; }
@@ -63,24 +51,17 @@
   .compact .missing-value { font-size:var(--type-page-title); }
   .caption a { color:var(--accent-bright); text-decoration:underline; text-underline-offset:0.15em; }
   .compact .caption { font-size:var(--type-small); }
-  /* A chart the page already framed: the page owns the card, the chart owns its content. */
-  .integrated-card { border:0; background:transparent; border-radius:0; padding:0; }
+  .integrated-card { border:0; background:transparent; box-shadow:none; border-radius:0; padding:0; }
   .integrated-card.compact { padding:0; --text-3xl:var(--page-reading); }
-  /* The measure's name is small print over its reading. */
   .integrated-card .metric-top { min-height:18px; }
   .integrated-card .metric-top h2 { font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; letter-spacing:0; color:var(--tone-tertiary); }
   .integrated-card .headline { margin:var(--space-1) 0 var(--space-4); min-height:0; }
-  /* The page card already reserves the room a standalone completion card holds. */
   .integrated-card.completion-card { min-height:0; }
-  /* On a card the reading is staging's (the glyph, the word, the context line under them)
-     and the card hugs it: no reserved height above, between or under. */
   .integrated-card .completion-content { padding:0; }
   .integrated-card .completion-headline { margin:0; min-height:var(--space-6); }
   .integrated-card .completion-context { margin-top:var(--space-2); }
   .bar-plot { position:relative; }
-  /* A bar column's popup, in the line chart's popup style, as wide as what it holds. */
   .bar-tip { position:absolute; z-index:1; display:grid; gap:4px; width:max-content; max-width:min(220px, 100%); padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-raised); box-shadow:var(--shadow-floating); pointer-events:none; }
-  /* A plot with no readings keeps its size and says so in its middle. */
   .chart-plot-message { position:absolute; inset:0; display:grid; place-items:center; margin:0; color:var(--tone-tertiary); font-size:var(--type-row); pointer-events:none; }
   .chart-empty-value { color:var(--chart-muted); text-align:center; padding:32px 0; }
   .partial-reading { color:var(--chart-muted); }
@@ -120,7 +101,6 @@
   .ring-chart [data-segment] { cursor:default; }
   @container chart-host (max-width:420px) {
     .metric-card:not(.compact),.hero-card { padding:var(--page-card-pad); border-radius:var(--page-card-radius); --text-3xl:var(--page-reading); }
-    /* The page's own card already holds this inset. Two would stack. */
     .integrated-card:not(.compact) { padding:0; border-radius:0; }
     .metric-card:not(.compact):not(.gauge-card) .metric-top h2 { flex-basis:100%; }
     .metric-card .ranges { width:100%; }
@@ -143,7 +123,6 @@
     .compact .missing-value { font-size:var(--type-page-title); }
   }
 
-  /* A yes-or-no summary uses the same title, reading, and status rhythm as a folded chart. */
   .completion-summary { min-height:0; }
   .completion-summary .completion-content { padding:0; }
   .completion-summary .completion-headline { margin:var(--space-1) 0; min-height:30px; }

@@ -7,7 +7,6 @@ import type { AttachmentTransfers } from "../attachmentUploads/uploads";
 import type { SentMessage } from "./fate";
 import { recordedContent } from "./parts";
 
-/** A withdrawal is recoverable even after its queue row and its HTTP answer both disappear. */
 export type HeldEdit = {
   operationId: string;
   heldPromptId: string;

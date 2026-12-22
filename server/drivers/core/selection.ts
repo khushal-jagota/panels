@@ -2,7 +2,6 @@
  * (packages/provider-core/src/server/selectionTransition.ts), without create_with_handoff.
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: server/conversation/usage/T3-LICENSE.
  */
-/** How a running child takes a new model or reasoning effort. */
 import type { BackendCapabilities } from './capabilities.ts';
 
 export interface BackendSelection {
@@ -23,7 +22,6 @@ export type SelectionTransitionPlan =
 function clears_effort(input: SelectionTransitionInput): boolean {
   return input.target.reasoning_effort === null && input.current.reasoning_effort !== null;
 }
-/** Every turn names its own selection, so any other change applies to the next turn. */
 export function turn_scoped_selection_transition(
   input: SelectionTransitionInput,
 ): SelectionTransitionPlan {

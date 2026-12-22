@@ -1,4 +1,3 @@
-/** Resolve answer attachments only where the native backend can read the managed files. */
 import { UserInputAnswer } from './events.ts';
 import type { ConversationMessageFiles } from './message_files.ts';
 import { UserInputAnswerWriteFailed } from './backends/contracts.ts';

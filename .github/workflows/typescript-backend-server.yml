@@ -14,10 +14,7 @@ jobs:
   server:
     runs-on: ubuntu-24.04
     strategy:
-      # Pull requests, pushes and manual acceptance run only Node 22. The scheduled
-      # run (against staging) keeps both versions.
-      # The matrix itself shrinks, so no skipped entries
-      # are left pending.
+      # A skipped matrix entry is left pending, so the matrix shrinks instead of skipping entries.
       matrix:
         node: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch') && '["22"]' || '["22", "24"]') }}
     steps:

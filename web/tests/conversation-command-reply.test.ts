@@ -3,8 +3,6 @@ import { render } from "svelte/server";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
 
-// The projected body is the only place a command's reply exists. SSR proves the body
-// reaches the transcript as its own line, with every line of the reply kept.
 describe("command reply", () => {
   it("draws the backend's reply as a Command row that holds its whole text", () => {
     const row = rowForBody(
@@ -32,8 +30,6 @@ describe("command reply", () => {
   });
 });
 
-// A system notice is stored separately from backend command output. Prove that its
-// notice_text reaches its own transcript row without conversion into an agent message.
 it("draws a system notice as a Model row of its own identity", () => {
   const row = rowForBody(
     { key: "e3", source_sequence: 3, created_at: 3 },
@@ -63,8 +59,6 @@ it("draws a system notice as a Model row of its own identity", () => {
   expect(html).toContain("Automatic compaction did not finish.\nRun /compact before the next step.");
 });
 
-// A task is one row for its whole life: the ring while it runs, its icon once it ends. An end
-// whose start the thread does not hold still says the task.
 it("draws a background task as one row that runs, then completes", () => {
   const rows = [
     rowForBody(
@@ -105,7 +99,6 @@ it("draws a background task as one row that runs, then completes", () => {
   expect(html).toContain('data-conversation-task-status="completed"');
   expect(html.match(/>Background task<\/span>/g)).toHaveLength(2);
   expect(html).not.toContain("Background task started");
-  // A task the conversation no longer runs, with no ending recorded, stops turning.
   const gone = render(ConversationTranscript, {
     props: {
       rows: [],
@@ -120,8 +113,6 @@ it("draws a background task as one row that runs, then completes", () => {
   expect(gone).not.toContain("data-conversation-live-mark");
 });
 
-// File-only answers have no answer text. Prove projection and rendering retain the actual
-// stored file reference, rather than showing a blank completed answer.
 describe("structured answer attachment", () => {
   it("draws a file-only answer as the existing file card with the conversation file address", () => {
     const row = rowForBody(

@@ -29,7 +29,8 @@ try {
 } catch (error) {
   failure = error;
 } finally {
-  // Admission uses its existing bounded120s probe. Do not poison rollback's owner before it settles.
+  // Admission uses its existing bounded 120s probe; do not poison rollback's owner before it
+  // settles.
   child_processes.seal();
   if (failure !== undefined) {
     try {

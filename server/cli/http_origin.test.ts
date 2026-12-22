@@ -7,8 +7,6 @@ import { CliFailure } from './errors.ts';
 import { create_commands } from './commands.ts';
 import { parse } from './parser.ts';
 
-// No fixture host can prove refusal before transport receives a bearer secret.
-// Mock the existing Node transport boundary and retain the real URL construction.
 vi.mock('node:http', async (original) => ({
   ...(await original<typeof import('node:http')>()),
   request: vi.fn(() => {

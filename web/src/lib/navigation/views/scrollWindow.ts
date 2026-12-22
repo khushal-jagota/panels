@@ -5,9 +5,7 @@ import {isDesktopWindow} from '../../stage/frame.svelte';
 const SCROLL_INPUT_IDLE_MS=200;
 
 export type ScrollWindowOptions={window:ViewWindow|undefined;selector:string;key:(node:HTMLElement)=>string;move:(anchor:string,direction:'before'|'after')=>void;activate?:()=>void;
-  /** Opt in only where an explicit controller owns the publication/measure phase. */
   pageRestoration?:{coordinator:ScrollWindowCoordinator;publicationId:number|null;members:readonly string[]}};
-/** Replace overlapping windows while retaining a real surviving row's screen position. */
 export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOptions) {
   let options=initial;
   let scroll:HTMLElement|null=root;
@@ -67,7 +65,6 @@ export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOpti
     const rows=nodes();
     const middle=rows[Math.floor(rows.length/2)];
     if(!middle)return;
-    // The overlap retains the visible half. Fetch before its last rows leave the viewport.
     const middleTop=middle.getBoundingClientRect().top;
     const reached=direction==='after'?middleTop<=viewportTop()+1:middleTop>=viewportBottom();
     if(reached&&rows.some(isVisible))turn(direction,cursor);
@@ -83,8 +80,7 @@ export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOpti
     if(row)releaseAnchoring=options.pageRestoration?.coordinator.holdNativeAnchoring(surface);
     options.activate?.();options.move(cursor,direction);return true;
   }
-  // A short page cannot produce native scroll events. Only explicit user intent
-  // crosses its boundary; mounting or mutation never walks through archive pages.
+  // A short page cannot produce native scroll events.
   function boundary(direction:'before'|'after'):boolean {
     const view=options.window;if(disposed||pageIntent||!view)return false;
     const bounds=root.getBoundingClientRect(),top=viewportTop();
@@ -132,8 +128,8 @@ export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOpti
     const view=options.window;
     if(!options.pageRestoration&&view&&matchesPage(view))return;
     const travel=captureMovement();
-    // A native scroll can also come from layout anchoring. Only reader input can
-    // start a page request. Keep the gesture through its momentum and expire idle input.
+    // A native scroll can also come from layout anchoring, so only reader input can start a page
+    // request.
     if(travel&&hasScrollInput()) {
       lastScrollInput=performance.now();
       demand(travel);

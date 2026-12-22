@@ -1,4 +1,3 @@
-/** The provider boundary is the OpenAI-compatible audio transcription operation. */
 export interface VoiceTranscriptionConfiguration {
   readonly base_url: string;
   readonly model: string;

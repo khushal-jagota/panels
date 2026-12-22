@@ -79,8 +79,8 @@ const no_handlers = {
   },
 };
 
-// client.ts imports SDK internals that the package does not export, so the manifest pins
-// the exact installed version rather than a range. Type checking covers the internal names.
+// client.ts imports SDK internals that the package does not export, so the SDK version is pinned
+// exactly.
 test('official ACP SDK pin and imports preserve the parent environment', () => {
   const metadata = JSON.parse(
     readFileSync(
@@ -329,8 +329,8 @@ test('closing a wire releases admission while its sink stays slow', async () => 
   gate.resolve();
 });
 
-// Risk: a wire failure reads as "nothing was written" for a request already in the agent's input,
-// so the caller sends it again on a fresh child.
+// Risk: A wire failure must not read as 'nothing was written' for a request already in the
+// agent's input, or the caller sends it twice.
 test('a wire failure tells a request whose write began from one still waiting to be written', async () => {
   const peer = wire(no_handlers);
   const held = deferred<void>();

@@ -177,6 +177,7 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
   // Without Tailscale, the address of the server is the Host. A raw upgrade skips the request
   // hooks, so the HTTP write test does not cover it.
   config.trusted_ingress_provider = null;
+  expect(await refusal({ Host: 'other.example.test' })).toBe(403);
   for (const origin of ['https://other.example.test', 'null'])
     expect(await refusal({ Origin: origin })).toBe(403);
   for (const origin of [address.replace('ws:', 'http:'), 'panels://app', undefined]) {
@@ -379,10 +380,9 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   expect(repeat).toMatchObject({ windows: [], upserts: [] });
   expect(repeat.window_order).toHaveLength(1);
 
-  // The sidebar asks for every active Ticket. The row budget of the pages does not cut the list.
   const blocker = create(database, { title: 'Blocker' });
   const free = create(database, { title: 'Free' });
-  // Copies of one stored row stand in for 520 more Tickets, past the 512 records of a page read.
+  // 520 more Tickets go past the 512 records of a page read.
   database.write((tx) => {
     for (const table of ['records', 'view_index', 'view_memberships']) {
       const columns = tx
@@ -428,12 +428,10 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   expect(whole.windows[0]).toMatchObject({ total: 522, next: null, previous: null });
   expect(whole.windows[0].members).toHaveLength(522);
   expect(whole.upserts.filter((row) => row.kind === 'ticket')).toHaveLength(522);
-  // A click on a listed Ticket sends no row again, and leaves the list as it is.
   ask({ kind: 'ticket', id: free.id });
   expect(await rows()).toMatchObject({ upserts: [], windows: [] });
   ask(null);
   await rows();
-  // A Ticket that becomes Blocked leaves its card in that update, and a freed one comes back.
   const listed = (sent: Rows) => sent.windows[0].members.some((row) => row.id === free.id);
   database.write((tx) => apply(tx, 'block', blocker.id, free.id, now));
   changes.emit();

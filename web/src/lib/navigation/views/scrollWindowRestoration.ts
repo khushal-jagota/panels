@@ -1,12 +1,9 @@
-/** Each paged rail list owns its page intent. */
 export interface ScrollWindowRestoration {
   surface: HTMLElement;
-  /** Check the rendered page and retire an intent whose anchor disappeared. */
   eligible(): boolean;
   restore(): void;
   /** Capture movement before layout changes, then suspend until synchronization. */
   captureBeforePublication?(): void;
-  /** A scripted scroll must not look like user travel to another window. */
   synchronize(): void;
   dispose(): void;
 }
@@ -14,9 +11,7 @@ export interface ScrollWindowRestoration {
 export interface ScrollWindowCoordinator {
   register(entry: ScrollWindowRestoration): () => void;
   captureBeforePublication(): void;
-  /** Temporarily exclude native layout anchoring while explicit intents own this surface. */
   holdNativeAnchoring(surface: HTMLElement): () => void;
-  /** Restore each list whose page has arrived. */
   flush(): void;
   dispose(): void;
 }

@@ -1,4 +1,3 @@
-/** The existing fictional workspace, built by current TS domain writers. */
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';

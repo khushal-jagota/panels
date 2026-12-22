@@ -99,7 +99,7 @@ The native side does two small jobs over the bridge. It reads the macOS setting 
 
 ## Links and the artifact viewer
 
-On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath.
+On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath. An HTML page shows from its first words or picture on, and the rest fills in below. The viewer fades in while the page loads.
 
 The conversation, reply or proposal controls stay below the viewer. Hide the sidebar to fill the window below the toolbar. Show it again to return to the same page and draft. The desktop app keeps previews at the connected server's address, separate from the desktop bridge. The viewer uses that server's page to follow the preview's history and keys.
 
@@ -107,7 +107,11 @@ The desktop app opens links to the connected server's main page in the app and u
 
 On web and desktop, Markdown links in prose work like links in chat. File links open in the viewer. Titles, controls and short previews show the link label. Editors keep the original Markdown.
 
-A link pop-up names what the link opens. It says where the link opens when it leaves Regular Staff. It is for links that someone wrote: links in Markdown, such as messages, Ticket and Manager fields and Markdown files, and every link inside an artifact. Regular Staff's own controls that are built as links, such as Open Chief or the Settings menu, get no pop-up. A new control gets one only when it opts in with `data-link-hover-on`. The sidebar's place icons show their name and key in the [shortcut tooltip](design.md#keys) instead. A Regular Staff file shows its own title, its kind and its Ticket or Manager. A Regular Staff screen shows its name. An outside page shows its site and full address, but not its title, because a title needs a fetch of an address nobody chose to visit. An app link shows its scheme. The next link along shows at once, and a click, a key, a scroll or a move away hides it. The web app has the same pop-up. Touch alone does not open it. A chat's "Ticket created" line shows the Ticket's workspace card. `web/src/lib/linkHover.svelte.ts` holds the words.
+A link preview says what comes next. It is for links that someone wrote: links in Markdown, such as messages, Ticket and Manager fields and Markdown files, and every link inside an artifact. Regular Staff's own controls that are built as links, such as Open Chief or the Settings menu, get none. A new control gets one only when it opts in with `data-link-hover-on`. The sidebar's place icons show their name and key in the [shortcut tooltip](design.md#keys) instead.
+
+A link to a Ticket, a Manager or The Boss shows the sidebar's own preview, with the same facts and buttons. Every other link shows a row of one size: a small object, a name, and what it is. An HTML page or a Markdown file shows its own title, and any other file its file name. An image or a video shows its picture, and a video plays without sound. A sound has a play button. A screen shows its name. An outside page shows its site and its path, but not its title, because a title needs a fetch of an address nobody chose to visit. An arrow means that a press leaves Regular Staff. The preview shows no text from inside the target, and it never loads an HTML page. A file or a Ticket that does not exist says so.
+
+It opens after a short rest on the link, and the next link follows faster. A press, a key, a scroll or a move away closes it. The pointer can enter only the previews with buttons: a sound, a Ticket, a Manager and The Boss. A press there, outside the buttons, opens the link. The web app has the same previews. Touch alone does not open them. A chat's "Ticket created" line shows the Ticket's workspace card. `web/src/lib/linkPreview/` holds the words and the reads, and `web/src/lib/linkHover.svelte.ts` follows the pointer.
 
 ## App updates
 

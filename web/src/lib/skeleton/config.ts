@@ -1,6 +1,5 @@
 import type { SkeletonShape } from "./contracts";
 
-// Geometry comes from the approved shapes, never from the arriving content count.
 export const rowWidths = ["68%", "54%", "77%", "61%", "44%", "72%"];
 export const rowHeight = 38;
 export const documentBlockHeight = 112;
@@ -20,5 +19,4 @@ export const reservation: Record<SkeletonShape, number> = {
   inline: 24
 };
 
-// Status speaks halfway through the visual grace period.
 export const announcementDelayRatio = 0.5;

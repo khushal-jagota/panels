@@ -1,9 +1,8 @@
 import type { SelectionTransitionInput, SelectionTransitionPlan } from '../core/selection.ts';
 
 /**
- * Codex pins a thread's reasoning effort when the thread starts or resumes. A turn that names
- * another effort runs on the pinned one, so an effort change needs a fresh child, which resumes
- * the thread on the new effort. A model change applies to the next turn.
+ * Codex pins a thread's reasoning effort at start or resume, so an effort change needs a fresh
+ * child that resumes the thread.
  */
 export function codex_selection_transition(
   input: SelectionTransitionInput,

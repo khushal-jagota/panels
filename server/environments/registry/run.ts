@@ -1,4 +1,3 @@
-/** Prepared source-runtime launch. The caller owns output and the final process replacement. */
 import net from 'node:net';
 import { access } from 'node:fs/promises';
 import { constants } from 'node:fs';

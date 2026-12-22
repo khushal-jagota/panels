@@ -1,4 +1,3 @@
-/** An app with a visible generation marker and a live WebSocket echo for the soak. */
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';

@@ -128,7 +128,6 @@ export function parseView(input: unknown): ViewRequest {
       window.owner !== null
     )
       fail('global window has no parent');
-    // This list is always whole, so it has no page to name and spends no row budget.
     if (window.section === 'active_tickets' && (window.anchor !== null || window.limit !== 0))
       fail('active Tickets have no pages');
     if (

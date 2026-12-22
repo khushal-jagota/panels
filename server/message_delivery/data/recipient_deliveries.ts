@@ -1,10 +1,14 @@
 import { is_task_notice } from '../../conversation/logic/held_line.ts';
 import {
-  recipient_is_available,
+  recipient_keeps_notices,
   recipient_lifecycle,
   require_recipient_available,
 } from './lifecycles.ts';
-import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
+import {
+  doubt_step_opener,
+  settle_submission,
+  write_delivery_failure_notice,
+} from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
@@ -20,6 +24,7 @@ import type {
   TransactionSql,
 } from '../../core/database/contracts.ts';
 import type { Message } from '../../conversation/runtime/contracts.ts';
+import type { TurnToken } from '../../conversation/backends/contracts.ts';
 import { with_stored_selection_change } from '../../conversation/record/data/run_choice.ts';
 import {
   message_content_json_entries,
@@ -88,13 +93,13 @@ export function admit_recipient_delivery(
   queue_reason?: PromptQueueReason,
 ): RecipientAttempt {
   const result = database.write((tx) =>
-    admit_recipient_delivery_in_transaction(tx, conversation_id, message, queue_reason),
+    admit_recipient_delivery_in_transaction(tx, conversation_id, message, { queue_reason }),
   );
   message.recording_receipt?.admitted?.();
   return result;
 }
 
-/** A retiring or archived recipient still records the task ending but cannot accept a new prompt. */
+/** A deleted, retiring or archived recipient still records the task ending, but it gets no prompt. */
 export function hold_task_notice_delivery(
   tx: TransactionSql,
   conversation_id: string,
@@ -102,14 +107,17 @@ export function hold_task_notice_delivery(
   extend: boolean,
 ): boolean {
   const recipient = conversation_recipient(tx, conversation_id);
-  if (!recipient_is_available(tx, recipient as Principal)) return false;
+  if (!recipient_keeps_notices(tx, recipient as Principal)) return false;
   if (extend) {
     tx.run(
       "UPDATE recipient_deliveries SET payload=? WHERE submission_id=? AND state IN ('held','pending')",
       [recipient_payload(notice), conversation_id + ':' + notice.sender_message_id],
     );
   } else {
-    admit_recipient_delivery_in_transaction(tx, conversation_id, notice, undefined, recipient);
+    admit_recipient_delivery_in_transaction(tx, conversation_id, notice, {
+      recipient,
+      checked: true,
+    });
     hold_recipient_delivery(tx, conversation_id, notice.sender_message_id);
   }
   return true;
@@ -119,8 +127,16 @@ function admit_recipient_delivery_in_transaction(
   tx: TransactionSql,
   conversation_id: string,
   message: Message,
-  queue_reason?: PromptQueueReason,
-  recipient = message.recipient ?? conversation_recipient(tx, conversation_id),
+  {
+    queue_reason,
+    recipient = message.recipient ?? conversation_recipient(tx, conversation_id),
+    checked = false,
+  }: {
+    queue_reason?: PromptQueueReason;
+    recipient?: { kind: string; id: string };
+    /** The caller decided already that this recipient keeps the message. */
+    checked?: boolean;
+  },
 ): RecipientAttempt {
   const submission_id =
     message.sender_message_id === null
@@ -132,7 +148,7 @@ function admit_recipient_delivery_in_transaction(
     [submission_id],
   );
   if (previous) return { submission_id: previous.submission_id, attempt_id: previous.attempt_id };
-  if (recipient.kind !== 'conversation') require_recipient_available(tx, recipient as Principal);
+  if (!checked) require_recipient_available(tx, recipient as Principal);
   const lifecycle_generation = recipient_lifecycle(tx, recipient as Principal).generation;
   const target = JSON.stringify({
     lifecycle_generation,
@@ -153,6 +169,8 @@ function admit_recipient_delivery_in_transaction(
 }
 /**
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
+ * A message that the agent took from the queue stays 'held' until its dispatch starts, and a
+ * cold start comes before that. One still in the queue is in the given IDs.
  * Legacy messages that awaited workspace cleanup stay visible until startup settles them.
  * Read from the journal alone, so no conversation lock is taken.
  */
@@ -163,7 +181,7 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
+      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','held','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
       [conversation_id, conversation_id],
     )
     .flatMap(({ payload }) => {
@@ -404,16 +422,21 @@ export function settle_recipient_event(
     'SELECT state FROM recipient_deliveries WHERE submission_id=? AND conversation_id=?',
     [submission_id, conversation_id],
   );
+  const doubted = state === 'uncertain' && before?.state === 'delivered';
   tx.run(
-    'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=? WHERE submission_id=? AND conversation_id=?',
+    'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=?,attempt_id=COALESCE(?,attempt_id) WHERE submission_id=? AND conversation_id=?',
     [
       state,
       JSON.stringify(outcome),
       ['delivered', 'refused', 'discarded'].includes(state) ? Date.now() : null,
+      doubted ? randomUUID() : null,
       submission_id,
       conversation_id,
     ],
   );
+  // The needs already heard the delivery.
+  if (doubted)
+    return doubt_step_opener(tx, payload.sender_message_id, Math.floor(Date.now() / 1000));
   settled(
     tx,
     submission_id,
@@ -497,6 +520,69 @@ export function recipient_messages_for_command(
       )
       .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
   );
+}
+
+const STEERS =
+  'FROM executor_commands c JOIN recipient_delivery_commands d ON d.command_id=c.command_id ' +
+  'JOIN recipient_deliveries r ON r.submission_id=d.submission_id AND r.attempt_id=d.attempt_id ' +
+  "WHERE c.conversation_id=? AND c.turn_number=? AND c.operation='steer'";
+
+export function turn_has_steers(database: Database, turn: TurnToken): boolean {
+  return database.read(
+    (sql) =>
+      sql.get(`SELECT 1 ${STEERS} LIMIT 1`, [turn.conversation_id, turn.turn_number]) !== undefined,
+  );
+}
+
+export function delivered_steer(
+  database: Database,
+  turn: TurnToken,
+  command_id: string,
+): Message | null {
+  return database.read((sql) => {
+    const row = sql.get<{ payload: string }>(
+      `SELECT r.payload ${STEERS} AND c.command_id=? AND r.state IN ('delivered','uncertain')`,
+      [turn.conversation_id, turn.turn_number, command_id],
+    );
+    return row === undefined
+      ? null
+      : decode_recipient_message(sql, turn.conversation_id, row.payload);
+  });
+}
+
+/**
+ * An agent reads a steer after a tool call ends. Another call after that end proves nothing: one
+ * model answer can hold several calls. Only text after it does.
+ */
+export function steers_without_proof_of_reading(
+  database: Database,
+  turn: TurnToken,
+): readonly Message[] {
+  return database.read((sql) => {
+    const { conversation_id, turn_number } = turn;
+    return sql
+      .all<{ payload: string }>(
+        `SELECT r.payload ${STEERS} AND r.state='delivered' ORDER BY r.delivery_order`,
+        [conversation_id, turn_number],
+      )
+      .map((row) => decode_recipient_message(sql, conversation_id, row.payload))
+      .filter((message) => {
+        const taken = sql.get<{ sequence: number }>(
+          "SELECT MAX(sequence) AS sequence FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND conversation_id=? " +
+            "AND kind='prompt' AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')",
+          [message.sender_message_id, conversation_id],
+        )!;
+        const next_in_turn = (kind: string, after: number) => {
+          const event = sql.get<{ kind: string; sequence: number }>(
+            "SELECT kind,sequence FROM conversation_events WHERE conversation_id=? AND sequence>? AND kind IN (?,'turn_ended') ORDER BY sequence LIMIT 1",
+            [conversation_id, after, kind],
+          );
+          return event?.kind === kind ? event.sequence : null;
+        };
+        const call_ended = next_in_turn('tool_call_finished', taken.sequence);
+        return call_ended === null || next_in_turn('agent_message', call_ended) === null;
+      });
+  });
 }
 
 export function read_steer_file_preparation(sql: ReadSql, attempt: RecipientAttempt) {

@@ -17,8 +17,7 @@ export function compact(value: unknown): string {
   }
   return JSON.stringify(value);
 }
-/** The text of one sent row. A row never changes after its read, so its text is made once, and
- *  `compact` and `digest` reuse it inside a larger value. */
+/** `compact` reuses this text inside a larger value, so a row must not change after this call. */
 export function rowText(row: object): string {
   let text = rowTexts.get(row);
   if (text === undefined) rowTexts.set(row, (text = compact(row)));
@@ -28,7 +27,6 @@ export function digest(value: unknown): string {
   return createHash('sha256').update(compact(value)).digest('hex');
 }
 export const ORDERING_GENERATION = `intl-${process.versions.icu}-base-v1-review-v5`;
-/** Later sources use the same comparator for membership order, including id tie breaks. */
 export function compareTitles(
   locale: string,
   left: { title: string; id: string },

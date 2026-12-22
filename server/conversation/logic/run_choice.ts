@@ -1,27 +1,15 @@
-/**
- * The one owner of which backend, model and reasoning effort a conversation runs with.
- *
- * A choice is always whole. A sender's pick is completed once, here, at the edge where it
- * arrives. Past the edge a message carries a whole change or none, and nothing fills in parts.
- */
 import { PlannerError } from '../../core/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 
-/** A whole choice. A null effort is the model's own default. */
 export interface RunChoice {
   readonly backend_key: BackendInstanceId;
   readonly model: string;
   readonly reasoning_effort: string | null;
 }
-/** What a message asks its conversation to run with. A conversation's backend is fixed. */
 export interface SelectionChange {
   readonly model: string;
   readonly reasoning_effort: string | null;
 }
-/**
- * What a sender named, as a body or an older peer sends it. An absent key is undefined. A null
- * effort that is present names the model's default.
- */
 export interface NamedChoice {
   readonly backend_key?: BackendInstanceId | null;
   readonly model?: string | null;
@@ -36,17 +24,9 @@ function same_choice(a: RunChoice, b: RunChoice): boolean {
   );
 }
 
-/** Whether a sender named any part of a choice. */
 export function names_a_choice(named: NamedChoice): boolean {
   return named.backend_key != null || named.model != null || named.reasoning_effort !== undefined;
 }
-/**
- * The whole pick a sender made against what runs now, or null when it changes nothing.
- *
- * A missing model or effort keeps the base's on the same backend. Another backend has to name
- * its model, and its effort is the model's default unless named. A conversation that exists
- * keeps its backend.
- */
 export function whole_pick(
   named: NamedChoice,
   base: RunChoice,
@@ -77,15 +57,11 @@ export function whole_pick(
   return same_choice(pick, base) ? null : pick;
 }
 
-/** The change a message carries for a pick. */
 export function selection_change_of(pick: RunChoice | null): SelectionChange | null {
   return pick === null ? null : { model: pick.model, reasoning_effort: pick.reasoning_effort };
 }
 
-/**
- * The executor protocol's three change fields. Older machines speak them, so the wire keeps
- * them. This build always writes a whole change into them.
- */
+/** Older machines still send the three change fields, so the executor wire must keep them. */
 export interface WireSelectionFields {
   readonly model_change?: string | null;
   readonly reasoning_effort_change?: string | null;
@@ -102,7 +78,7 @@ export function wire_selection_fields(
         reasoning_effort_is_set: true,
       };
 }
-/** A change read from the wire. An older peer can send a part, which `whole_pick` completes. */
+/** An older peer can send a partial change, which whole_pick completes. */
 export function selection_change_from_wire(
   fields: WireSelectionFields,
   running: { readonly model: string | null; readonly reasoning_effort: string | null },

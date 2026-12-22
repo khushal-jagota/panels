@@ -1,4 +1,3 @@
-/** ACP owns framing, validation, correlation, and cancellation. This layer owns ordering. */
 import { Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { ndJsonStream, RequestError } from '@agentclientprotocol/sdk/unstable';
@@ -35,13 +34,8 @@ import {
 } from './configuration.ts';
 import { Deferred } from '../../core/deferred.ts';
 
-// 2.6.0's public ClientApp starts handlers without awaiting them, and replies bypass
-// its handlers. Use the official lower-level middleware and schemas from this exact
-// pin, with an admission gate before the SDK can read the next frame. No JSON-RPC
-// correlation or protocol parser is implemented here. Tests pin these internal APIs.
-// The package exports neither Connection nor its generated validators. Relative
-// node_modules imports above preserve their exact official types without a second
-// handwritten protocol interface. An SDK upgrade requires a new review of this file.
+// The SDK's public ClientApp in 2.6.0 starts handlers without awaiting them, and replies bypass
+// its handlers.
 const sdk_root = import.meta.resolve('@agentclientprotocol/sdk/unstable');
 const rpc = (await import(new URL('../../core/jsonrpc.js', sdk_root).href)) as typeof Rpc;
 const validators = (await import(
@@ -50,7 +44,6 @@ const validators = (await import(
 
 export interface AcpHandlers {
   session_update?(params: SessionNotification): Promise<void>;
-  /** Admission completes after the ask reaches the core. The answer stays parked. */
   request_permission?(
     params: RequestPermissionRequest,
     id: JsonRpcId,
@@ -70,9 +63,11 @@ export interface AcpRequest<T> {
 export interface AcpRequestOptions {
   timeout_ms?: number;
   signal?: AbortSignal;
-  /** Receipt of a correlated frame precedes SDK validation and response settlement. */
   on_reply?: () => void;
-  /** Complete caller-owned reply effects before the next inbound frame. Raw response stays independent. */
+  /**
+   * Complete caller-owned reply effects before the next inbound frame; the raw response stays
+   * independent.
+   */
   after_response?: () => Promise<void>;
 }
 interface WriteReceipt {
@@ -155,8 +150,6 @@ export class AcpClient {
                   candidate.request === 'id' in message,
               );
               if (receipt && 'id' in message && !receipt.effect.completed) {
-                // Observe only the official SDK-generated id. The SDK still owns
-                // correlation and response parsing. The write receipt remains later.
                 receipt.effect.id = message.id;
                 this.response_effects.set(message.id, receipt.effect);
               }
@@ -211,8 +204,6 @@ export class AcpClient {
           }
           return rpc.Handled.yes();
         } catch (error) {
-          // Schema failures still release admission. The SDK owns the error response
-          // for requests; malformed notifications are logged and dropped.
           this.log(error);
           if (message.kind === 'notification') return rpc.Handled.yes();
           throw error;
@@ -238,9 +229,7 @@ export class AcpClient {
   private log(error: unknown): void {
     try {
       this.handlers.log?.(error);
-    } catch {
-      /* Diagnostic failure must not block cleanup. */
-    }
+    } catch {}
   }
   private require_wire(): void {
     if (this.failure !== null) throw this.failure;
@@ -316,10 +305,8 @@ export class AcpClient {
           clearTimeout(timer);
           options.signal?.removeEventListener('abort', aborted);
         });
-      // A cancellation can precede the actual request write. Keep its write
-      // receipt independent: the SDK still sends that request and its cancellation.
-      // Do not put effects behind response itself: turn ending awaits that raw
-      // promise, while this separate barrier awaits the completed ending.
+      // Do not put effects behind the response promise itself, because turn ending awaits that
+      // raw promise.
       const finish_effect = () => options.after_response?.();
       void response
         .then(finish_effect, finish_effect)
@@ -368,13 +355,11 @@ export class AcpClient {
   }
 }
 
-/** What the launcher runs. The environment is complete apart from supervision and scratch. */
 export interface AcpSpawn {
   readonly argv: readonly string[];
   readonly environment: Readonly<Record<string, string>>;
 }
 export interface AcpLauncherOptions {
-  /** The agent's display name, used in this launcher's own error text. */
   readonly label: string;
   readonly custody_sink?: BackendEventSink;
 }
@@ -382,7 +367,6 @@ export interface AcpLauncherOptions {
 export class AcpLauncher {
   private readonly child_processes: OwnedChildProcesses;
   private readonly worker_supervision: WorkerSupervisionRuntime;
-  // Only this supervision contract requires an empty descendant cgroup for a successful stop.
   get stop_requires_empty_group(): boolean {
     return this.worker_supervision.primitives.requires_containment === true;
   }
@@ -436,7 +420,7 @@ export class AcpLauncher {
   ): Promise<AcpClient> {
     try {
       const environment = { ...launch.environment };
-      // Every launch writes its supervision record before spawn. Only a Worker or a Manager gets scratch.
+      // Every launch writes its supervision record before spawn.
       const ticket_id = worker_ticket_id(resolved_start);
       const supervisor = await WorkerSupervisor.create(
         environment,
@@ -580,9 +564,7 @@ export class AcpLauncher {
         if (this.sealed) return;
         try {
           handlers.log?.(error);
-        } catch {
-          /* Cleanup precedes diagnostics. */
-        }
+        } catch {}
       });
       return client;
     } catch (error) {
@@ -590,9 +572,7 @@ export class AcpLauncher {
         await this.registration.catch(() => {});
         if (this.owned?.child.pid === undefined) await this.supervisor?.cancel_unspawned();
         await this.stop_owned();
-      } catch {
-        // Cleanup reports its own failure. Startup preserves its original failure.
-      }
+      } catch {}
       const detail = error instanceof Error ? error.message : String(error);
       const tail = this.standard_error_tail()?.trim();
       throw new BackendSpawnFailed(tail ? `${detail}: ${tail}` : detail, { cause: error });
@@ -644,9 +624,7 @@ export class AcpLauncher {
     this.client?.close();
     try {
       await this.starting;
-    } catch {
-      /* Startup owns its own reported failure. */
-    }
+    } catch {}
     this.client?.close();
     await this.stop_owned(options);
   }
@@ -666,9 +644,7 @@ export class AcpLauncher {
       this.stderr_failure_reported = true;
       try {
         this.cleanup_log?.(this.stderr_reader_failure);
-      } catch {
-        /* A failed diagnostic cannot block process cleanup. */
-      }
+      } catch {}
     }
     try {
       const supervisor = this.supervisor;
@@ -690,9 +666,7 @@ export class AcpLauncher {
         this.cleanup_failure_reported = true;
         try {
           this.cleanup_log?.(failure);
-        } catch {
-          /* Diagnostics cannot change the cleanup result. */
-        }
+        } catch {}
       }
       throw failure;
     }

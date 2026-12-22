@@ -1,4 +1,3 @@
-/** Test-only JSON-lines boundary shared by the TS and Python child adapters. */
 import * as backend from '../backends/contracts.ts';
 import type { BackendEventValue, TurnToken } from '../backends/contracts.ts';
 import { ComposerCatalogEntry } from '../contracts.ts';
@@ -48,7 +47,6 @@ export interface ScriptedBehavior {
 
 type Fields<T extends new (...args: never[]) => unknown> = ConstructorParameters<T>[0];
 
-/** Keep the existing seam classes: core event dispatch relies on instanceof. */
 export function decode_scripted_event(event: ScriptedEvent): BackendEventValue {
   const values = event.values;
   switch (event.kind) {

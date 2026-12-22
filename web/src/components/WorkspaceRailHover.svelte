@@ -16,20 +16,23 @@
   import MachineIdentity from "./machines/MachineIdentity.svelte";
   import { machineName as resolveMachineName, unknownActivityText, machineActivityKnown, machinePresenceLabel, machineTicketActivityLabel, EXTERNAL_LOCALE } from "../lib/ticketMachines";
   import type { ConversationSignal } from "../lib/conversationSignal";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { RAIL_HOVER_RECAP_MAX_LINES } from "../lib/workspaceRailInteraction";
   import { previewWorkLabel, workspaceWorkerStage } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import HoverRecap from "./HoverRecap.svelte";
+  import { openPopover } from "../lib/motion/popover";
+  import { placeAtLine, roomAtLine, type Box } from "../lib/linkPreview/place";
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { headline = null, visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, pageTicketRow = false, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
-    headline?: HolderHeadline | null; visible: boolean; instant: boolean; target: HTMLElement | null; title: string; kicker: string;
+  let { headline = null, visible, instant, target = null, line = null, title, recap = "", recapUpdatedAt = null, worker = null, staff = null, rail = null, pageTicketRow = false, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
+    headline?: HolderHeadline | null; visible: boolean; instant: boolean; target?: HTMLElement | null; line?: Box | null; title: string;
     recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
-    rail: HTMLElement | null; pageTicketRow?: boolean; cards?: readonly WorkItemTicketFacts[];
+    staff?: string | null;
+    rail?: HTMLElement | null; pageTicketRow?: boolean; cards?: readonly WorkItemTicketFacts[];
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
     onKeepOpen?: () => void; onLeave?: () => void;
@@ -55,12 +58,14 @@
     conversationId: currentWorker?.conversation_id ?? conversationId,
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
-  // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
-  let workerSetup = $derived(preview.currentActivity && activity_holds_work(preview.currentActivity) ? null : currentWorker?.worker_setup ?? null);
+  // A Worker being prepared and a command that runs are Ticket facts, often without any conversation; the conversation's own work outranks them.
+  const holdsWork = $derived(Boolean(preview.currentActivity && activity_holds_work(preview.currentActivity)));
+  let workerSetup = $derived(holdsWork ? null : currentWorker?.worker_setup ?? null);
   const previewSignal = $derived(currentWorker?.conversation_signal ?? signal);
+  const runningCommand = $derived(!holdsWork && previewSignal?.running_command === true);
   const showWorkClock = $derived(preview.activity === "Working");
-  let activity = $derived(showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
-    : workerSetup ? "Setting up" : preview.activity);
+  let activity = $derived(!recapTarget ? null : showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
+    : runningCommand ? "Running command" : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));
@@ -79,8 +84,10 @@
   // The panel stands in the browser's top layer, so no box or fade around its row can cut it.
   // It stays there while hidden, so that it can fade in.
   $effect(() => {
-    visible;
-    if (element && !element.matches(":popover-open")) element.showPopover();
+    if (!element) return;
+    // Shown again, it stands in front of a dialog that opened after it.
+    if (visible && line && element.matches(":popover-open")) element.hidePopover();
+    if (!element.matches(":popover-open")) element.showPopover();
   });
   let recapElement = $state<HTMLDivElement | null>(null);
   let recapLines = $state(1);
@@ -88,7 +95,7 @@
   // Measure the fixed content, never the clamped recap. This keeps the budget
   // independent of the height that the budget itself produces.
   $effect(() => {
-    recapText; stage; title; preview.modelLabel; activity; headline; holdRecapHeight;
+    recapText; stage; title; preview.modelLabel; activity; headline; holdRecapHeight; line;
     if (!visible || !element) return;
     const panel = element;
     const recapBox = recapElement?.querySelector<HTMLElement>("[data-recap-box]") ?? null;
@@ -133,6 +140,24 @@
    * clamps it back over the rows, and a panel that took the pointer there would cover
    * the row the pointer is travelling to. Hovering the rail is the common act and wins. */
   let clearOfRail = $state(false);
+  const screen = () => ({ width: window.innerWidth, height: window.innerHeight });
+  $effect(() => {
+    const panel = element;
+    const at = line;
+    if (!at || !visible || !panel) return;
+    let opens = !untrack(() => instant);
+    const place = () => {
+      const { side, ...position } = placeAtLine(at, { width: panel.offsetWidth, height: panel.offsetHeight }, screen());
+      ({ left, top } = position);
+      clearOfRail = true;
+      if (opens) openPopover(panel, side);
+      opens = false;
+    };
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    void tick().then(place);
+    return () => observer.disconnect();
+  });
   $effect(() => {
     if (!target || !rail || !visible || !element) return;
     const currentTarget = target;
@@ -179,7 +204,7 @@
     return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   });
 </script>
-<div bind:this={element} use:skipPreviewTabStops popover="manual" class="rail-hover-panel" class:visible class:instant class:interactive={visible && clearOfRail} style:left={`${left}px`} style:top={`${top}px`} data-rail-hover-panel aria-hidden={!visible}
+<div bind:this={element} use:skipPreviewTabStops popover="manual" class="rail-hover-panel popover-panel" class:visible class:instant class:interactive={visible && clearOfRail} class:at-line={line !== null} style:max-height={line ? `min(74vh, ${roomAtLine(line, screen())}px)` : undefined} style:left={`${left}px`} style:top={`${top}px`} data-rail-hover-panel aria-hidden={!visible}
   onpointerenter={(event) => {
     if (visible && event.pointerType !== "touch" && window.matchMedia("(hover: hover) and (pointer: fine)").matches)
       pointerVisit = { target, recapIdentity };
@@ -210,7 +235,7 @@
   </div>
   <div class="title" data-avatar-gaze>
     {#if avatarOwner}{#key avatarOwner.kind === "chief" ? "chief" : avatarOwner.id}<FeltAvatar owner={avatarOwner} size={40} role="peek" />{/key}{/if}
-    <span class="title-text">{linkLabels(currentWorker?.title ?? title)}</span>
+    <span class="title-text">{linkLabels(currentWorker?.title ?? title)}{#if staff}<span class="staff" data-preview-staff>{staff}</span>{/if}</span>
     {#if !previewSignal?.message_for_owner}{@render activityMark()}{/if}
     {#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}
   </div>
@@ -232,12 +257,20 @@
   .rail-hover-panel { box-sizing:border-box; font-size:var(--type-sm); line-height:normal; position:fixed; inset:auto; margin:0; color:inherit; width:min(var(--rail-preview-width),calc(100vw - 24px)); max-height:74vh; overflow:hidden; padding:var(--rail-preview-pad); border:0; border-radius:var(--radius-lg); background:var(--rail-preview-surface); box-shadow:var(--rail-preview-shadow); pointer-events:none; opacity:0; transform:translateX(-4px); transition:opacity var(--motion-base) var(--motion-ease),transform var(--motion-base) var(--motion-ease); }
   .visible { opacity:1; transform:none; }
   .interactive { pointer-events:auto; }
+  /* On desktop it opens and goes like every popover (app.css): it fades out in its place. */
+  @media (hover:hover) and (pointer:fine) and (min-width:721px) {
+    .rail-hover-panel:not(.instant) { transition:opacity var(--motion-fast) var(--timing-ease),transform 0s var(--motion-fast); }
+    .rail-hover-panel.visible:not(.instant) { transition:opacity var(--timing-state-duration) var(--timing-ease),transform var(--timing-state-duration) var(--timing-ease); }
+  }
   .instant { transition:none; }
-  .kicker { display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
+  .rail-hover-panel.at-line { transform:none; }
+  .rail-hover-panel.at-line.visible { transition:none; -webkit-app-region:no-drag; }
+  .kicker { min-height:1lh; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
   .activity { display:inline-flex; align-items:center; gap:var(--space-2); margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
   .title-text { flex:1; min-width:0; }
+  .staff { display:block; margin-top:2px; font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; color:var(--tone-secondary); font-variant-numeric:tabular-nums; }
   /* The headline's status, in the rail's label voice and its status colour, on the title's baseline. */
   .title:has(.headline-tag) .title-text { align-self:baseline; }
   .headline-tag { flex:none; align-self:baseline; white-space:nowrap; padding:0; border:0; background:none; font-family:inherit; font-size:var(--rail-label-size); font-weight:var(--rail-label-weight); line-height:inherit; font-variant-numeric:tabular-nums; cursor:pointer; }
@@ -249,5 +282,8 @@
   .doing .current { color:var(--tone-primary); font-weight:var(--weight-title); }
   .doing[data-machine-stage-unknown] .current { color:var(--tone-secondary); font-weight:normal; }
   .doing .approval { color:var(--tone-secondary); margin-top:4px; }
-  @media (prefers-reduced-motion:reduce) { .rail-hover-panel { transition:none; transform:none; } }
+  @media (prefers-reduced-motion:reduce) {
+    .rail-hover-panel { transition:none; transform:none; }
+    @media (hover:hover) and (pointer:fine) and (min-width:721px) { .rail-hover-panel:not(.instant), .rail-hover-panel.visible:not(.instant) { transition:opacity var(--timing-state-duration) var(--timing-ease); } }
+  }
 </style>

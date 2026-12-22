@@ -1,4 +1,3 @@
-/** The JSON projection of `GET /api/updates`. The server's view contracts own its shape. */
 import type { UpdateStatusView } from "../../../../server/environments/updates/view_contracts";
 export type {
   MachineUpdateState, UpdateInterruption, UpdateState, UpdateAction, UpdateAttemptState,

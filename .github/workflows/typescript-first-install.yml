@@ -51,6 +51,18 @@ jobs:
           path: ${{ runner.temp }}/server-setup/evidence/
           retention-days: 14
 
+  server-setup-debian:
+    if: github.event_name == 'workflow_dispatch' && inputs.prove_server_setup
+    name: Install the home and git (debian-13)
+    permissions: {contents: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash desktop/scripts/prove_server_setup_debian.sh
+
   replay:
     if: github.event_name == 'workflow_dispatch' && (inputs.replay_from != '' || inputs.replay_to != '')
     permissions: {contents: read, actions: read}
@@ -142,7 +154,6 @@ jobs:
           set -euo pipefail
           umask 077
           build_started=$SECONDS
-          # Builds use private data and provider folders; installation later uses the real account.
           env -i PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
             HOME="$FIRST_INSTALL_ROOT/build-home" TMPDIR="$TMPDIR" \
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
@@ -197,8 +208,6 @@ jobs:
           fi
           BUILD
           printf 'seconds=%s\n' "$((SECONDS-build_started))" > "$FIRST_INSTALL_ROOT/evidence/build-time.txt"
-      # A run by hand keeps the built packages for a few days, so an operator can install a
-      # branch revision with --archive and --receipt. Only the packages and receipts.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'workflow_dispatch' && !inputs.use_release_packages
         with:
@@ -212,7 +221,6 @@ jobs:
           retention-days: 3
       - name: Run the full install command and join a second machine instance
         run: node server/installation/testing/first_install_proof.ts
-      # The release gate exercises the installed public predecessor on both systems.
       - name: Probe two synthetic versions on a standalone Mac rehearsal
         if: runner.os == 'macOS' && !inputs.use_release_packages
         env:
@@ -222,9 +230,6 @@ jobs:
           MAC_HOME_PRODUCTION_INPUTS: ${{ runner.temp }}/first-install-proof/inputs
         run: |
           mkdir -p "$NATIVE_EVIDENCE"
-          # Reuse this runner and its prepared production inputs for the existing
-          # sealed A-to-B update and failed-candidate rollback proof. Each phase
-          # records elapsed time. No extra browser, machine or native host is added.
           scripts/dev npm --prefix server run test -- installation/home.native.test.ts executor/command_input_reader.test.ts \
             --reporter=junit --outputFile "$NATIVE_EVIDENCE/update.xml"
       - name: Preserve only proof evidence and build receipts

@@ -1,3 +1,7 @@
+import {
+  remove_folders_of_deleted_managers,
+  settle_quarantined_manager_files,
+} from '../files/lifecycle.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
@@ -6,6 +10,7 @@ import { install_server_link } from '../server_link/http.ts';
 import { startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
 import { begin_startup_phase } from './startup_diagnostics.ts';
+import { start_home_labels } from '../tickets/core/home_labels.ts';
 import { start_facts_rebuild } from '../conversation/record/data/rebuild_facts.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
@@ -16,7 +21,8 @@ import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
 import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
-import { createDatabase } from './database/index.ts';
+import { checkpointDatabase, createDatabase } from './database/index.ts';
+import { DatabaseReaders } from '../database_readers/index.ts';
 import { require_application_schema } from './database/admission.ts';
 import { recover_interrupted_install } from '../environments/updates/interrupted_install.ts';
 import { notify_chief as notify_chief_of_integrity_faults } from '../tickets/integrity_notice.ts';
@@ -39,6 +45,8 @@ import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
+import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
+import { RecordedUsageResources } from '../conversation/usage/resource_versions.ts';
 import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
@@ -72,6 +80,7 @@ import type {
   ServerOptions,
 } from './start.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
+import { command_run_receiver } from '../runtime/command_step_start.ts';
 import { ServiceResources } from './service_resources.ts';
 import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
 import { LocalChildCustody } from '../conversation/child_custody.ts';
@@ -95,14 +104,16 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
-  readonly areas = createAreasRuntime(() =>
-    this.backend.value
+  readonly recorded_usage_windows = new RecordedUsageWindows();
+  readonly areas = createAreasRuntime(() => [
+    new RecordedUsageResources(this.recorded_usage_windows),
+    ...(this.backend.value
       ? [
           new BackendPickerResources(this.backend.value),
           new UsageAccountResources(this.backend.value),
         ]
-      : [],
-  );
+      : []),
+  ]);
   readonly conversationWrites = new ConversationHttpWriteScope();
   readonly recorded_usage = this.resources.service<RecordedUsageService>(
     'recorded usage',
@@ -141,6 +152,8 @@ export class ServerServices {
     (value) => value.settled(),
   );
   database: ReturnType<typeof createDatabase> | undefined;
+  readers: DatabaseReaders | undefined;
+  #readers_ready: Promise<void> | undefined;
   dispatcher: ReturnType<typeof acquireLock> = null;
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
@@ -150,6 +163,7 @@ export class ServerServices {
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
   private stop_facts_rebuild: (() => void) | undefined;
+  private stop_home_labels: (() => void) | undefined;
   private normal_work_timer: ReturnType<typeof setInterval> | undefined;
   private normal_work_release: Promise<void> | undefined;
   #ownership_current = true;
@@ -228,6 +242,18 @@ export class ServerServices {
       },
     });
     this.database = database;
+    if (config.read_threads_lists) {
+      this.readers = new DatabaseReaders(config.db_path, () =>
+        checkpointDatabase(database, 'PASSIVE'),
+      );
+      // They load while the rest starts, and `create_http` waits for them. So an update with a
+      // broken reader fails its start. A test server starts each one with its first read, because
+      // their code takes about a second to load.
+      if (!config.test_mode) {
+        this.#readers_ready = this.readers.start();
+        void this.#readers_ready.catch(() => {});
+      }
+    }
     initialize_server_location(database);
     const publication = new SignalPublicationCoordinator({
       database,
@@ -252,6 +278,8 @@ export class ServerServices {
       }) ?? null;
     this.executor.own(executor ?? undefined);
     database.read((sql) => executor?.load(sql));
+    // The Ticket core takes every machine's command results.
+    executor?.bind_command_run_receiver(command_run_receiver(() => clock.nowUnix()));
     const before_record: Omit<ConversationCompositionContext, 'record'> = {
       database,
       config,
@@ -390,6 +418,7 @@ export class ServerServices {
     const background = compose_background_services(ownedContext, {
       dispatcher_owned: this.dispatcher !== null,
       enable_worker_readiness: options.enableWorkerReadiness,
+      command_runs: this.executor.value ?? null,
       before_poll: environments
         ? () => {
             const environmentHold = environments.before_worker_readiness_poll();
@@ -438,6 +467,7 @@ export class ServerServices {
       },
       request_lifetime,
       database,
+      readers: this.readers,
       changes,
       previews: areas.previews,
       chatPreviews: new ChatPreviews(this.lifetime.one_shot_children),
@@ -463,11 +493,10 @@ export class ServerServices {
             backend_state: backendServices.backend_state,
             backend_ids: backendServices.backend_ids,
             machine_backends: backendServices.machine_backends,
-            allowance_refresh: {
-              backends: backendServices,
-              announce: () => changes.emit(),
-              run: async (operation) => await conversationWrites.run(operation),
-            },
+            recorded_windows: this.recorded_usage_windows,
+            announce: () => changes.emit(),
+            run: async (operation) => await conversationWrites.run(operation),
+            allowance_refresh: { backends: backendServices },
           }),
         },
         {
@@ -526,6 +555,7 @@ export class ServerServices {
     );
     const routes_ready = begin_startup_phase('HTTP routes');
     await app.ready();
+    await this.#readers_ready;
     routes_ready();
     this.assert_startup_open();
     return { app, background };
@@ -583,6 +613,7 @@ export class ServerServices {
 
   stop_normal_work_release(): Promise<void> | undefined {
     this.stop_facts_rebuild?.();
+    this.stop_home_labels?.();
     clearInterval(this.normal_work_timer);
     this.normal_work_timer = undefined;
     return this.normal_work_release;
@@ -628,6 +659,11 @@ export class ServerServices {
       if (normal_starting) return normal_starting;
       normal_starting = Promise.resolve().then(async () => {
         if (this.lifetime.isClosing()) return;
+        // Before a conversation can set up a new home folder for a Manager.
+        context.database.read((sql) => {
+          settle_quarantined_manager_files(sql, this.config.db_path);
+          remove_folders_of_deleted_managers(sql, this.config.db_path);
+        });
         const executor_ready = begin_startup_phase('executor');
         await this.executor.value?.start();
         executor_ready();
@@ -696,8 +732,10 @@ export class ServerServices {
     }, 250);
     this.normal_work_timer.unref();
     const address = await this.listen(app);
-    if (!this.lifetime.isClosing())
+    if (!this.lifetime.isClosing()) {
       this.stop_facts_rebuild = start_facts_rebuild(context.database, this.write_admission);
+      this.stop_home_labels = start_home_labels(context.database, this.write_admission);
+    }
     return address;
   }
 

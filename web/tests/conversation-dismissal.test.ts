@@ -8,11 +8,15 @@ it("dismisses for a primary press in a visible registered artifact and removes l
   vi.stubGlobal("window", windowEvents);
   vi.stubGlobal("document", { visibilityState: "visible" });
   vi.stubGlobal("getComputedStyle", () => ({ overflowX: "visible", overflowY: "visible" }));
+  const frames: (() => void)[] = [];
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => frames.push(run));
+  vi.stubGlobal("cancelAnimationFrame", () => {});
   const dismiss = vi.fn();
   const controller = createConversationDismissal(dismiss);
-  const contents = new EventTarget();
+  let contents = new EventTarget();
+  const inside = new EventTarget();
   const frame = Object.assign(new EventTarget(), {
-    contentDocument: contents, isConnected: true, closest: () => null,
+    contentDocument: contents, contentWindow: inside, isConnected: true, closest: () => null,
     checkVisibility: () => true,
     getBoundingClientRect: () => ({ left: 10, right: 400, top: 10, bottom: 400 }),
     parentElement: null
@@ -29,8 +33,15 @@ it("dismisses for a primary press in a visible registered artifact and removes l
   expect(dismiss).not.toHaveBeenCalled();
   press(true, 0);
   expect(dismiss).toHaveBeenCalledTimes(1);
+  // The frame moves on. The next page hears presses as it starts, long before its load.
+  inside.dispatchEvent(new Event("pagehide"));
+  frames.shift()!();
+  frame.contentDocument = contents = new EventTarget();
+  frames.shift()!();
+  press(true, 0);
+  expect(dismiss).toHaveBeenCalledTimes(2);
   unregister(); press(true, 0);
-  expect(dismiss).toHaveBeenCalledTimes(1);
+  expect(dismiss).toHaveBeenCalledTimes(2);
   surface.destroy();
 
   // On a phone, a press beside the pane keeps the message box open. The edge is 720 pixels (#656).

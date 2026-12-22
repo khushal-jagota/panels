@@ -1,4 +1,3 @@
-/** Durable knowledge, never a restored process or callback. */
 import type { TransactionSql } from '../../core/database/contracts.ts';
 
 export const LIFECYCLE_CONTRACT_VERSION = 1;

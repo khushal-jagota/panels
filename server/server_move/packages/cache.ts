@@ -1,7 +1,3 @@
-/**
- * The sealed server package for a target platform at the running revision. The cache in
- * `<data>/server-move/packages/<platform>-<revision>/` comes first; a release source fills it.
- */
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -24,14 +20,12 @@ import { SERVER_MOVE_MAX_MANIFEST_BYTES } from '../configuration.ts';
 
 export const SERVER_PACKAGE_RECEIPT = 'receipt.json';
 
-/** `receipt.json` next to the cached archive. */
 export interface ServerPackageReceipt {
   readonly manifest: AppManifest;
   readonly archive_sha256: string;
   readonly archive_size: number;
 }
 
-/** A trusted publication host for server packages. It writes the archive and names its receipt. */
 export interface ServerPackageSource {
   download(
     platform: ServerMovePlatform,
@@ -46,10 +40,6 @@ const TARGETS: Readonly<Record<ServerMovePlatform, { system: string; architectur
   darwin: { system: 'darwin', architecture: 'arm64' },
 };
 
-/**
- * The manifest names this revision and a home runtime for this platform. The archive's own
- * `manifest.json` carries its format; the publication's manifest is the parsed form without it.
- */
 function require_manifest(
   value: unknown,
   platform: ServerMovePlatform,
@@ -100,7 +90,6 @@ async function archive_manifest(archive: string): Promise<unknown> {
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(found));
 }
 
-/** The checks for a cached or a downloaded package: digest, size, and both manifests. */
 export async function validate_server_package(
   archive: string,
   receipt: ServerPackageReceipt,

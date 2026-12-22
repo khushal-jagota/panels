@@ -4,7 +4,12 @@ import { settle_recipient_event } from '../message_delivery/data/recipient_deliv
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
 import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
 import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts';
-import { PromptDiscardedEventPayload } from '../conversation/events.ts';
+import {
+  PromptDeliveryUncertainEventPayload,
+  PromptDiscardedEventPayload,
+  PromptEventPayload,
+} from '../conversation/events.ts';
+import { pre_dispatch_validate } from '../needs/data.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
  */
@@ -348,21 +353,22 @@ test.each([
   if (_name === 'backend_did_not_start') expect(read(db, ticket.id).conversation_id).not.toBeNull();
 });
 // The 30 Nov Vibestack case: an opener queued behind a running turn arrived after the Worker
-// had moved on. A busy conversation now gets no opener and keeps the claim at rest.
-test('an occupied conversation gets no step opener until its turn ends', async () => {
+// had moved on. Delivery now drops a held opener whose attempt ended, so a busy conversation
+// holds the opener instead of holding the step back.
+test('an occupied conversation holds the step opener until its turn ends', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
   await start_ready_worker_step(ticket.id, options);
   const taken = read(db, ticket.id);
   requeue_step(db, ticket.id, taken);
   expect(await system.is_running(taken.conversation_id!)).toBe(true);
-  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
-  expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
-  expect(await system.held_prompts(taken.conversation_id!)).toHaveLength(0);
-  system.complete_running_turn(taken.conversation_id!);
-  expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('started');
-  expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(2);
+  expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('queued');
   expect(read(db, ticket.id).step_attempt?.state).toBe('active');
+  expect(await system.held_prompts(taken.conversation_id!)).toHaveLength(1);
+  system.complete_running_turn(taken.conversation_id!);
+  await vi.waitFor(() =>
+    expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(2),
+  );
 });
 // Risk: a Ticket whose start fails, or whose session is lost, queued a new attempt every second.
 test('a step that cannot start waits longer each time, and one that can starts at once', async () => {
@@ -424,10 +430,7 @@ test('a step that cannot start waits longer each time, and one that can starts a
     const approved = accept(db, propose(db, read(db, failing.id), 'Done.', time), 'what_changes');
     expect(approved.stage).toBe('needs_implementation');
     vi.spyOn(system, 'is_running').mockResolvedValue(true);
-    // A turn that still runs is no failure: the step starts as soon as the turn ends.
-    expect(await starts(0)).toEqual([failing.id]);
-    expect(read(db, failing.id).step_attempt?.state).toBe('queued');
-    vi.mocked(system.is_running).mockResolvedValue(false);
+    // A turn that still runs is no failure and holds no step: the conversation holds the opener.
     expect(await starts(0)).toEqual([failing.id]);
     expect(read(db, failing.id).step_attempt?.state).toBe('active');
   } finally {
@@ -566,7 +569,8 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
   expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
     'Delivery of the send-back reason is unconfirmed',
   );
-  expect((await start_ready_worker_step(ticket.id, files)).started).toBe(false);
+  // The running turn holds the opener, which has no note to give.
+  expect((await start_ready_worker_step(ticket.id, files)).delivery_fate).toBe('queued');
   expect(system.backend_prompt_writes(id)).toHaveLength(1);
   await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   await start_ready_worker_step(ticket.id, files);
@@ -686,10 +690,10 @@ test('automatic preparation transfers the claim identity, refunds refusal, and e
   expect(prepare).toHaveBeenCalledTimes(2);
 });
 
-// Existing start cases do not hold asynchronous preparation open across polls.
-// Reuse their in-memory conversations and SQLite source to prove that unrelated
-// Tickets remain eligible without weakening per-Ticket task ownership.
-test('blocked preparations do not cap hand-overs and retain per-Ticket ownership', async () => {
+// Existing start cases do not hold a hand-over open across polls. Reuse their in-memory
+// conversations and SQLite source to prove that a blocked hand-over keeps its Ticket's task,
+// and that other Tickets stay eligible meanwhile.
+test('a blocked hand-over keeps its Ticket task, and other Tickets stay eligible', async () => {
   const { db, system, options } = setup();
   const tickets = Array.from({ length: 4 }, () => create(db));
   for (const ticket of tickets) {
@@ -706,14 +710,18 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
       tickets[3]!.id,
     ]);
   });
-  Object.assign(system, {
-    start_admission: new AutomaticStartAdmission({ limit: 2, clock: () => 0 }),
-  });
+  const start_admission = new AutomaticStartAdmission({ limit: 2, clock: () => 0 });
+  // The other machine is away, so its Ticket waits.
+  start_admission.configure_destinations((destination) => destination === HOME_MACHINE_ID);
+  Object.assign(system, { start_admission });
   vi.spyOn(readiness, 'is_ready_for_worker_step').mockReturnValue(true);
   const gate = new Deferred<void>();
-  const running = vi.spyOn(system, 'is_running').mockImplementation(async () => {
+  // `setup` already spies on `send`: block in front of its implementation.
+  const running = vi.mocked(system.send);
+  const send = running.getMockImplementation()!;
+  running.mockClear().mockImplementation(async (...args) => {
     await gate.promise;
-    return false;
+    return send(...args);
   });
   const loop = mover(db, system, options);
   try {
@@ -723,14 +731,14 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
       tickets[1]!.id,
       tickets[2]!.id,
     ]);
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(running).toHaveBeenCalledTimes(4);
-    expect(await loop.poll_once()).toEqual([]);
+    await vi.waitFor(() => expect(running).toHaveBeenCalledTimes(1));
+    // The first Ticket's hand-over is blocked. Its task stays its own, and the others, which
+    // start admission held back, are offered again.
+    expect(await loop.poll_once()).toEqual([tickets[3]!.id, tickets[1]!.id, tickets[2]!.id]);
+    expect(running).toHaveBeenCalledTimes(1);
     gate.resolve();
     await loop.drain();
-    running.mockRestore();
-    expect(await loop.poll_once()).toContain(tickets[3]!.id);
-    await loop.drain();
+    expect(read(db, tickets[0]!.id).step_attempt?.state).toBe('active');
   } finally {
     gate.resolve();
     await loop.stop({ deadline: performance.now() / 1000 + 1 });
@@ -867,6 +875,8 @@ test('loop stop aborts its observer immediately and retains raw start ownership 
 // The 30 Nov Vibestack case. An approval with the ceiling at Done travelled in an opener that
 // waited behind the Worker's turn. In that turn the Worker reached Done, and the conversation
 // then dropped the opener because the Ticket was finished. That drop is the end of the run.
+// Before that, an interrupt can return an opener or a notice that the agent took and never read.
+// Neither can fail its step or be dropped as already done.
 test('a dropped opener after Done leaves the claim at rest with no error or notice', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
@@ -878,6 +888,43 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       [opened.step_attempt!.attempt_id],
     ),
   )!.opener_message_id;
+  const conversation_id = opened.conversation_id!;
+  const attempt_id = opened.step_attempt!.attempt_id;
+  const message = (sender_message_id: string) => ({
+    content: [],
+    sender_label: 'loop',
+    sender_message_id,
+    sent_at_unix_milliseconds: null,
+    sender: null,
+    recipient: null,
+    recovery_references: [],
+    mode: 'steer' as const,
+  });
+  db.write((tx) => {
+    tx.run(
+      "INSERT OR IGNORE INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES(?,'codex','/','full',0)",
+      [conversation_id],
+    );
+    tx.run(
+      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','dispatching','taken')",
+      [`${conversation_id}:${opener}`, ticket.id, conversation_id],
+    );
+    settle_recipient_event(tx, conversation_id, new PromptEventPayload(message(opener)));
+    apply(tx, 'attempt_started', attempt_id, 1, now);
+    settle_recipient_event(
+      tx,
+      conversation_id,
+      new PromptDeliveryUncertainEventPayload({ ...message(opener), failure_detail: null }),
+    );
+    expect(pre_dispatch_validate(tx, opener, now)).toBeNull();
+    expect(pre_dispatch_validate(tx, 'notice_taken', now)).toBe('notice_needs_ended');
+    tx.run("INSERT INTO conversation_events VALUES(?,900,'prompt',?,0)", [
+      conversation_id,
+      JSON.stringify({ sender_message_id: 'notice_taken' }),
+    ]);
+    expect(pre_dispatch_validate(tx, 'notice_taken', now)).toBeNull();
+  });
+  expect(read(db, ticket.id).step_attempt).toMatchObject({ attempt_id, state: 'active' });
   advance(db, opened);
   expect(read(db, ticket.id).stage).toBe('done');
   db.write((tx) =>

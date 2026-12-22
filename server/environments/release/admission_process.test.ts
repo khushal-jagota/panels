@@ -1,4 +1,3 @@
-/** Actual private Node children only. No package/native/tool admission or host facts run. */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -62,7 +61,7 @@ test.skipIf(process.platform !== 'linux')(
         owner,
       );
       expect(await bounded(pending)).toEqual({ report, home: state, secret: null, proxy: null });
-      expect(unrelated.exitCode).toBeNull(); // A per-probe join cannot wait for the shared owner's cohort.
+      expect(unrelated.exitCode).toBeNull();
       const before = signal.mock.calls.length;
       pending = run_runtime_json_probe(
         [process.execPath, '-e', 'console.log("not JSON")'],
@@ -71,8 +70,7 @@ test.skipIf(process.platform !== 'linux')(
         owner,
       );
       await expect(bounded(pending)).rejects.toThrow('runtime probe returned no valid JSON');
-      expect(signal.mock.calls).toHaveLength(before); // Report rejection after close never signals a retired group.
-      // This unit owns no grandchildren. The hosted Python case independently pins/reaps those.
+      expect(signal.mock.calls).toHaveLength(before);
       pending = run_runtime_probe(
         [process.execPath, '-e', 'setInterval(()=>{},1000)'],
         state,
@@ -95,4 +93,4 @@ test.skipIf(process.platform !== 'linux')(
     }
   },
   45_000,
-); // Four independent 8s observations plus cleanup. No production deadline changes.
+);

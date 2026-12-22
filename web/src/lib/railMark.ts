@@ -1,27 +1,16 @@
 import { USER_REVIEW, MANAGER_REVIEW, USER_ANSWER } from "../../../server/tickets/logic/status_presentation";
 import type { WorkItemTicketFacts } from "./workItemPresentation";
 
-/** What a Ticket row draws in its mark column. */
-export type RailMarkKind = "review" | "message" | "answer" | "paired" | "errored" | "working" | "setting_up" | "agent_review";
+export type RailMarkKind = "review" | "message" | "answer" | "paired" | "errored" | "working" | "running_command" | "setting_up" | "agent_review";
 
-/** A row's mark, the name its hover tag and its label read, and its place in the card. */
 export type RailMark = { kind: RailMarkKind; name: string; place: RailMarkPlace };
 
-/**
- * The card's order. Rows that show the same mark stand together. The dot comes in two places:
- * an approval that has an unread message first, then every other dot. Idle rows come last.
- */
 export const RAIL_MARK_PLACES = ["review", "approval_message", "dot", "paired", "errored", "agent_review", "working", "idle"] as const;
 export type RailMarkPlace = (typeof RAIL_MARK_PLACES)[number];
 
-/**
- * One mark per row, most important first (owner): an unread message's dot; the Review icon
- * when it needs User review; the dot when it needs a User answer; Paired; Errored; the
- * grey Review icon when it waits on an agent and is not working; the working mark; else none.
- */
+/** Khushal chose this order: one mark per row, the most important first. */
 export function railMark(ticket: WorkItemTicketFacts): RailMark | null {
   const signal = ticket.conversation_signal;
-  // A finished Ticket shows no working mark.
   const live = ticket.stage !== "done";
   if (signal?.message_for_owner) return { kind: "message", name: "Unread message", place: ticket.awaiting_approval ? "approval_message" : "dot" };
   if (ticket.awaiting_approval) return { kind: "review", name: USER_REVIEW, place: "review" };
@@ -30,6 +19,7 @@ export function railMark(ticket: WorkItemTicketFacts): RailMark | null {
   if (ticket.group === "errored") return { kind: "errored", name: "Errored", place: "errored" };
   if (ticket.awaiting_agent_approval && !(live && signal?.working)) return { kind: "agent_review", name: MANAGER_REVIEW, place: "agent_review" };
   if (live && signal?.working) return { kind: "working", name: "Working", place: "working" };
+  if (live && signal?.running_command) return { kind: "running_command", name: "Running command", place: "working" };
   if (live && signal?.setting_up) return { kind: "setting_up", name: "Setting up", place: "working" };
   return null;
 }

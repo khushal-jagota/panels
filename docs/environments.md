@@ -60,11 +60,11 @@ The contracts and OS adapters live in `platform_runtime/`. Domain policy stays i
 
 ## How a server is configured
 
-Defaults live in `config.yaml`. Every value there can be overridden by the matching `PLAN_*` environment variable. Test-only switches are environment-only on purpose. Stream heartbeats, database lock waits, and shutdown grace periods use fixed values in code. The background poll interval remains adjustable. Startup does not create an empty logs folder. Status and cleanup can inspect existing logs. A server with dispatch enabled owns the readiness, measure-source schedule, and manager-wake loops behind one machine lock, so a second server on the same lock never becomes a second scheduler.
+Defaults live in `config.yaml`. An installed home keeps its own values in `data/config.yaml`, which updates leave alone. Every value there can be overridden by the matching `PLAN_*` environment variable. A change takes effect after a restart of the server. For example, `"read_threads_lists": false` moves the reads of `GET /api/tickets` [back to the main loop](product.md#where-it-runs). Test-only switches are environment-only on purpose. Stream heartbeats, database lock waits, and shutdown grace periods use fixed values in code. The background poll interval remains adjustable. Startup does not create an empty logs folder. Status and cleanup can inspect existing logs. A server with dispatch enabled owns the readiness, measure-source schedule, and manager-wake loops behind one machine lock, so a second server on the same lock never becomes a second scheduler.
 
 A server can record a default workspace path for new conversations. Machine code checks that path on the execution machine. How a conversation picks its folder is in [Conversations](conversations.md).
 
-Agent backends need their CLIs installed and logged in outside Regular Staff. On the VPS, the sealed release carries the Claude Code and Codex CLIs; Antigravity runs the host's own `agy`.
+Regular Staff can [install a missing agent](conversations.md#install-an-agent) in the machine account when the User signs in to it. On the VPS, the sealed release carries the Claude Code and Codex CLIs; Antigravity runs the host's own `agy`.
 
 Live and staging launches rebuild the process environment from a fixed allowlist instead of inheriting the caller's. Each backend driver's manifest contributes its own variables, home folder, and skills folder to that list. Live passes only named settings and provider keys from its service environment. Staging keeps the user's home, locale, terminal, and path, drops stray `PLAN_*` values, adds validated credentials from its own file, and sets the paths it owns. Credentials are never written into a manifest or printed.
 

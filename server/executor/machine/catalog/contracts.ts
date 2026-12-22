@@ -8,7 +8,6 @@ export interface MachineCatalogDependencies {
     request: import('../../wire.generated.ts').BackendRequest,
     signal: AbortSignal,
   ): Promise<import('../../wire.generated.ts').JsonObject>;
-  /** The backends this machine runs. Any other is answered with a card that says so. */
   readonly backend_ids: readonly string[];
   /** Cancel current provider probes without sealing later reads. */
   cancel_sources?(reason: unknown): Promise<void>;

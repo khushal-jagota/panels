@@ -1,4 +1,3 @@
-/** Where a Worker setup ends without a Ticket decision: its start settled, or its process is gone. */
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import {
   orphaned_home_worker_setups,
@@ -15,7 +14,6 @@ function close(tx: TransactionSql, setups: readonly OpenWorkerSetup[], now: numb
     });
 }
 
-/** The start command of this conversation settled, so its setup is over. */
 export function close_settled_worker_setups(
   tx: TransactionSql,
   conversation_id: string,
@@ -24,7 +22,6 @@ export function close_settled_worker_setups(
   close(tx, worker_setups_of_conversation(tx, conversation_id), now);
 }
 
-/** A Home setup ran inside the previous server process, which is gone. */
 export function close_orphaned_home_worker_setups(tx: TransactionSql, now: number): void {
   close(tx, orphaned_home_worker_setups(tx), now);
 }

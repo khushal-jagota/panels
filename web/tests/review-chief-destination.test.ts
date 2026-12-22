@@ -9,8 +9,6 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
 
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
 
-// Review read Chief's conversation once, when it opened. After Chief started a new
-// conversation, a send still named the old one, and home refused it until a reload.
 it('sends a Chief message to the conversation Chief is in at send time', async () => {
   tabStorage();
   let chiefConversation = 'conversation-1';
@@ -18,7 +16,6 @@ it('sends a Chief message to the conversation Chief is in at send time', async (
     draftKey: 'review-chief-destination-test', attachmentDraftId: 'review-chief-destination-test', owner: { kind: 'chief', id: 'chief' },
     destination: () => chiefConversation, attemptKey: 'review-chief-destination-attempts', attemptMetadataKey: 'review-chief-destination-meta'
   });
-  // Review opened while Chief was in its first conversation.
   composer.uploadDestination = { kind: 'chief', id: 'chief', expected_conversation_id: 'conversation-1' };
   composer.ready = true;
   chiefConversation = 'conversation-2';

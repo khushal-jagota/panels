@@ -12,13 +12,12 @@
   import type { ManagerDeletionPreview } from "../../../server/managers/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
-  import { MANAGER_RETIREMENT_LIMIT_MS } from "../lib/requestLimit/config";
   import { leaveDeletedManager, leaveDeletedTicket } from "../lib/settings/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
   import Button from "./Button.svelte";
 
-  type Facts = { title: string; archived: boolean; open: number; done: number; others: ManagerSummary[]; blocks: ManagerDeletionPreview["blocks"] };
+  type Facts = { title: string; archived: boolean; open: number; done: number; others: ManagerSummary[]; blocks: ManagerDeletionPreview["blocks"]; confirmation: string | null };
 
   const heading = $props.id();
   let dialog: HTMLDialogElement;
@@ -60,7 +59,6 @@
     if (pending === null || facts === null) void closeDialog(dialog, { away: POP_AWAY });
   }
 
-  /** The Manager and who can take its Tickets. False when the Manager no longer exists. */
   async function read(): Promise<boolean> {
     try {
       const [own, all, deletion] = await Promise.all([
@@ -70,11 +68,13 @@
         action === "delete" ? fetchJson<ManagerDeletionPreview>(
           `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http" }) : null
       ]);
-      const count = Object.values(own.ticket_needs).reduce((sum, value) => sum + value, 0);
-      const done = own.ticket_needs.done ?? 0;
+      const allTickets = Object.values(own.ticket_needs).reduce((sum, value) => sum + value, 0);
+      const ownDone = own.ticket_needs.done ?? 0;
+      // A delete shows only what its confirmation covers, all from one read.
+      const { title, open, done } = deletion ?? { title: own.title, open: allTickets - ownDone, done: ownDone };
       const others = all.managers.filter(item => item.id !== managerId && !item.settled);
       if (holder !== "chief" && !others.some(item => item.id === holder)) holder = "chief";
-      facts = { title: own.title, archived: own.archived_at != null, open: count - done, done, others, blocks: deletion?.blocks ?? [] };
+      facts = { title, archived: own.archived_at != null, open, done, others, blocks: deletion?.blocks ?? [], confirmation: deletion?.confirmation ?? null };
     } catch (error) {
       if (error instanceof PlannerFetchError && error.code === "not_found") return false;
       message = refusal(error);
@@ -94,14 +94,14 @@
   async function submit(): Promise<void> {
     if (!facts || pending !== null) return;
     const path = `/api/managers/${encodeURIComponent(managerId)}`;
-    const options = { transport: "http" as const, limitMs: MANAGER_RETIREMENT_LIMIT_MS };
+    const options = { transport: "http" as const };
     message = null;
     pending = action === "archive" ? "Stopping Manager…" : removesTickets ? "Stopping Workers and deleting…" : "Deleting Manager…";
     try {
       if (action === "archive") {
         await mutateJson(path + "/archive", { ...options, method: "POST", body: { tickets_to: holder } });
       } else {
-        const query = new URLSearchParams(removesTickets ? { delete_tickets: "true" } : { tickets_to: holder });
+        const query = new URLSearchParams(removesTickets ? { delete_tickets: "true", confirmation: facts.confirmation! } : { tickets_to: holder });
         const result = await mutateJson<{ deleted_ticket_ids: string[] }>(`${path}?${query}`, { ...options, method: "DELETE" });
         for (const id of result.deleted_ticket_ids) leaveDeletedTicket(id, null);
         leaveDeletedManager(managerId);
@@ -109,7 +109,7 @@
       void closeDialog(dialog, { away: POP_AWAY });
     } catch (error) {
       const refused = refusal(error);
-      // Some Tickets can be gone by now, and a lost answer can hide a finished archive or delete.
+      // The numbers can be old, and a lost answer can hide a finished archive or delete.
       const exists = await read();
       if (exists && !(action === "archive" && facts?.archived)) message = refused;
       else {

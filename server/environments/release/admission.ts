@@ -1,4 +1,3 @@
-/** Candidate package, worker, and tool admission belongs to the invocation child owner. */
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -129,7 +128,6 @@ async function verify_host(
     current(deadline);
   }
 }
-/** Each driver's admission commands for this system, drivers in manifest order. */
 export function native_tool_commands(
   root: string,
   contract: RuntimeContract,
@@ -195,11 +193,6 @@ export async function validate_node_probe_report(
     if (typeof value !== 'string' || !path_is_within(root, await resolved_path(value)))
       throw new AppValidationError("runtime probe packages differ from the candidate's own");
 }
-/**
- * Install-time admission. The release must match its own receipt and contract, and this host
- * must meet the requirements that the release declares. Candidate code does not run here: the
- * installer's health check after the swap, with rollback, proves that the release runs.
- */
 export function admit_runtime(
   root: string,
   manifest: AppManifest,
@@ -209,8 +202,8 @@ export function admit_runtime(
   return admit(root, manifest, child_processes, expected_target, false);
 }
 /**
- * Build-time proof for a release this same code built. It also runs the candidate's packages,
- * usage worker and driver tools, so it never runs against another version's release.
+ * This proof runs the candidate's packages, usage worker and driver tools, so never run it
+ * against another version's release.
  */
 export function prove_built_runtime(
   root: string,

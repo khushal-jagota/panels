@@ -3,7 +3,6 @@ import {
   currentStageMark,
   stageMarkerStatus,
 } from '../../tickets/logic/status_presentation.ts';
-/** Bounded closures over the shared navigation projection. */
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 import { redacted_failure_text } from '../../conversation/logic/backend_events.ts';
@@ -17,6 +16,7 @@ import type {
   ViewRequest,
   ViewWindow,
   ViewWindowRequest,
+  ViewWorkingTicket,
 } from '../../../web/src/lib/navigation/contracts.ts';
 import { coverage } from '../data/registry.ts';
 import { SCHEMA_VERSION } from '../contracts.ts';
@@ -25,7 +25,7 @@ import { NavigationUnavailable } from '../logic/errors.ts';
 import { windowKey } from '../logic/view.ts';
 import { VIEW_CONFIG } from './configuration.ts';
 import type { Fact, Key, WindowPosition, WorkingTask, WorkingAgents } from './contracts.ts';
-import { project, sectionKey, ticket_presentation } from './logic.ts';
+import { project, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 import { orderedRows } from './ordered.ts';
 import type { OrderedRows } from './ordered.ts';
@@ -97,32 +97,26 @@ function decode(binding: string, value: string): WindowPosition {
     throw new Error('invalid navigation anchor');
   }
 }
-/**
- * Every Ticket that a sidebar card shows, in one query with its conversation. The projection keeps
- * the membership per card: not Done, backlogged or Blocked, and not under a settled Manager.
- */
+interface StoredActiveTicket {
+  id: string;
+  ticket: string;
+  conversation_id: string | null;
+  conversation: string | null;
+}
+// CROSS JOIN fixes the order: from the listed Tickets to their records, not from every Ticket.
 function activeTickets(sql: ReadSql, locale: string) {
   const [first, last] = ['["rail_tickets",', '["rail_tickets"-'];
-  return sql.all<{
-    id: string;
-    ticket: string;
-    conversation_id: string | null;
-    conversation: string | null;
-  }>(
+  return sql.all<StoredActiveTicket>(
     `SELECT m.id, t.value AS ticket, c.id AS conversation_id, c.value AS conversation
     FROM navigation_view_memberships m
-    JOIN navigation_view_index i ON i.kind='ticket' AND i.id=m.id
-    JOIN navigation_records t ON t.kind='ticket' AND t.id=m.id
+    CROSS JOIN navigation_view_index i ON i.kind='ticket' AND i.id=m.id
+    CROSS JOIN navigation_records t ON t.kind='ticket' AND t.id=m.id
     LEFT JOIN navigation_records c ON c.kind='conversation' AND c.id=i.conversation_id
     WHERE m.section_key>=? AND m.section_key<? AND m.section_key LIKE '%,"all","all"]'
       AND m.profile='current' AND m.locale=? ORDER BY m.id`,
     [first, last, locale],
   );
 }
-/**
- * A Ticket goes out with what the server decides about it, from the conversation record that the
- * same read sends beside it.
- */
 function ticketRow(id: string, raw: Fact, conversation: Fact | null, settled: boolean): ViewRecord {
   const row = project({ kind: 'ticket', id, value: raw } as NavigationRecord);
   const presentation = ticket_presentation(raw, conversation?.attention?.current ?? null, settled);
@@ -139,7 +133,6 @@ function ticketRow(id: string, raw: Fact, conversation: Fact | null, settled: bo
   });
   return row;
 }
-/** The records that a page needs to show this one. */
 function dependencies([kind]: Key, raw: Fact, full: boolean): Key[] {
   if (kind === 'address')
     return [
@@ -162,11 +155,9 @@ interface ActiveRow {
   row: ViewRecord;
   conversationRow: ViewRecord | null;
 }
-/**
- * The active Tickets of the last read, by Ticket. Most writes change one Ticket, so the next read
- * makes only that row again. An entry counts only while its stored texts are the same.
- */
+// An entry holds only while its stored texts are the same.
 let lastActiveRows = new Map<string, ActiveRow>();
+const loggedBrokenTickets = new Set<string>();
 interface PendingWindow {
   window: ViewWindowRequest;
   key: string;
@@ -181,10 +172,9 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   const sourceCoverage = continuity(sql);
   const records = new Map<string, ViewRecord>();
   const keys = new Map<string, Key>();
-  // The whole active Ticket list is outside the budgets below, which bound the pages.
+  // The budgets below bound only the pages.
   const unbudgeted = new Set<string>();
   let used = 0;
-  // Tickets share parents, Projects and conversations. One read parses each record once.
   const facts = new Map<string, Fact | null>();
   function fact(key: Key): Fact | null {
     const encoded = identity(key);
@@ -255,40 +245,45 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
     keys.set(encoded, key);
     unbudgeted.add(encoded);
   }
+  function activeEntry(stored: StoredActiveTicket): ActiveRow {
+    const { id, ticket, conversation_id, conversation } = stored;
+    const last = lastActiveRows.get(id);
+    const raw = last?.ticket === ticket ? last.raw : (JSON.parse(ticket) as Fact);
+    const settled = parentSettled(raw);
+    if (last?.ticket === ticket && last.conversation === conversation && last.settled === settled)
+      return last;
+    const value = conversation === null ? null : (JSON.parse(conversation) as Fact);
+    const row = ticketRow(id, raw, value, settled);
+    const conversationRow =
+      value && project({ kind: 'conversation', id: conversation_id, value } as NavigationRecord);
+    rowText(row);
+    if (conversationRow) rowText(conversationRow);
+    return { ticket, conversation, settled, raw, row, conversationRow };
+  }
   if (value.windows.some((window) => window.section === 'active_tickets')) {
     const rows = activeTickets(sql, value.locale);
     const held = new Map<string, ActiveRow>();
-    for (const { id, ticket, conversation_id, conversation } of rows) {
-      let entry = lastActiveRows.get(id);
-      const raw = entry?.ticket === ticket ? entry.raw : (JSON.parse(ticket) as Fact);
-      const settled = parentSettled(raw);
-      if (
-        entry?.ticket !== ticket ||
-        entry.conversation !== conversation ||
-        entry.settled !== settled
-      ) {
-        const value = conversation === null ? null : (JSON.parse(conversation) as Fact);
-        entry = {
-          ticket,
-          conversation,
-          settled,
-          raw,
-          row: ticketRow(id, raw, value, settled),
-          conversationRow:
-            value &&
-            project({ kind: 'conversation', id: conversation_id, value } as NavigationRecord),
-        };
-        // The digest and every stream compare this text, so it is made here once.
-        for (const row of [entry.row, entry.conversationRow]) if (row) rowText(row);
-      }
-      held.set(id, entry);
+    for (const stored of rows) {
+      const { id, conversation_id } = stored;
       const key: Key = ['ticket', id];
-      activeRow(key, entry.row);
-      if (entry.conversationRow)
-        activeRow(['conversation', conversation_id!], entry.conversationRow);
-      for (const needed of dependencies(key, raw, true))
-        for (const [encoded, row] of closure(needed, false)) activeRow(keys.get(encoded)!, row);
-      active.push({ kind: 'ticket', id });
+      try {
+        const entry = activeEntry(stored);
+        const needed = dependencies(key, entry.raw, true)
+          .filter(([kind]) => kind !== 'conversation' || !entry.conversationRow)
+          .flatMap((next) => [...closure(next, false)]);
+        activeRow(key, entry.row);
+        if (entry.conversationRow)
+          activeRow(['conversation', conversation_id!], entry.conversationRow);
+        for (const [encoded, row] of needed) activeRow(keys.get(encoded)!, row);
+        held.set(id, entry);
+        active.push({ kind: 'ticket', id });
+        loggedBrokenTickets.delete(id);
+      } catch (error) {
+        // Every change reads the list again, so one broken Ticket must not fill the log.
+        if (!loggedBrokenTickets.has(id))
+          console.error(`navigation leaves out Ticket ${id}: ${(error as Error).message}`);
+        loggedBrokenTickets.add(id);
+      }
     }
     lastActiveRows = held;
   }
@@ -426,10 +421,11 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
     sortPairs(keys.get(left)!, keys.get(right)!),
   );
   const counts = globals as unknown as ViewCounts;
+  const working_tickets = workingTickets(sql);
   const budgeted = sorted.reduce(
     (total, [key, row]) =>
       unbudgeted.has(key) ? total : total + Buffer.byteLength(rowText(row)) + 1,
-    Buffer.byteLength(compact({ records: [], windows: pages, counts })),
+    Buffer.byteLength(compact({ records: [], windows: pages, counts, working_tickets })),
   );
   if (budgeted > VIEW_CONFIG.maximum_bytes)
     throw new NavigationUnavailable('navigation content and metadata exceed the view budget');
@@ -447,10 +443,24 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
         }
       : pages.shift()!,
   );
-  return [sourceCoverage, { records: sorted.map(([, row]) => row), windows, counts }];
+  return [
+    sourceCoverage,
+    { records: sorted.map(([, row]) => row), windows, counts, working_tickets },
+  ];
 }
 
-// A start event gives the task's age. There are no per-task progress events.
+// CROSS JOIN fixes the order: from the few conversations at work to their Tickets, not from every Ticket.
+function workingTickets(sql: ReadSql): ViewWorkingTicket[] {
+  return sql.all<ViewWorkingTicket>(
+    `SELECT i.id,i.parent_kind,i.parent_id,
+      json_extract(r.value,'$.machine_id') AS machine_id,json_extract(r.value,'$.locale') AS locale
+    FROM navigation_view_current_conversations c
+    CROSS JOIN navigation_view_index i ON i.conversation_id=c.conversation_id AND i.kind='ticket'
+    CROSS JOIN navigation_records r ON r.kind=i.kind AND r.id=i.id
+    WHERE c.working=1 AND NOT COALESCE(json_extract(r.value,'$.terminal'),0) ORDER BY i.id`,
+  );
+}
+
 function workingTasks(sql: ReadSql, conversation_id: string): WorkingTask[] {
   return sql
     .all<WorkingTask>(
@@ -473,7 +483,6 @@ export function workingAgents(sql: ReadSql): WorkingAgents {
     "SELECT value FROM navigation_view_globals WHERE name='running_conversations'",
   );
   if (!count) throw new NavigationUnavailable('working count is unavailable');
-  // One row per conversation, including when several owners point to it.
   const current = sql.all<{ conversation_id: string }>(
     'SELECT conversation_id FROM navigation_view_current_conversations WHERE working=1 ORDER BY conversation_id',
   );

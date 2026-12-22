@@ -1,6 +1,6 @@
 import { supervisor_agent_state, type TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
 import { EXTERNAL_LOCALE } from "../ticketMachines";
-import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
+import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewWorkingTicket, ViewContentReference, ViewSettledManagerRecord } from './contracts';
 import type { EffectiveNavigationView, KnownFact, ConversationKnowledge } from './knowledge';
 import type { AgentState } from '../types';
 import type { WorkspaceTicket, WorkspaceManager, WorkspaceSettledManager, WorkspaceChief } from '../workspaceRail';
@@ -21,9 +21,11 @@ function signal(knowledge: ConversationKnowledge | undefined): Partial<Conversat
   const working=value(knowledge?.working), message=value(knowledge?.message_for_owner);
   return {...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
 }
-/** A Ticket's conversation facts, with the server's word that its Worker is being set up. */
+/** A Ticket's conversation facts, with the server's word that its Worker is being set up or that
+ *  its stage's command runs. */
 function ticketSignal(knowledge: ConversationKnowledge | undefined, presentation: TicketPresentation): Partial<ConversationSignal> {
-  return presentation.agent_state === 'setting_up' ? {...signal(knowledge),setting_up:true} : signal(knowledge);
+  const state=presentation.agent_state;
+  return state === 'setting_up' || state === 'running_command' ? {...signal(knowledge),[state]:true} : signal(knowledge);
 }
 /** A Manager's state, from its conversation's activity as the server decides it. Unknown
  *  runtime never becomes an idle fact. */
@@ -168,7 +170,8 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     ticketsById:byTicket,managersById:new Map(managers.map(item=>[item.id,item])),
     ticketsByParent,ticketMastheadsById,addressesByConversation,
     unreadConversationIdsByWindow,
-    viewWindows:view.publication.view?.windows ?? [],globalCounts:view.publication.view?.counts ?? null};
+    viewWindows:view.publication.view?.windows ?? [],globalCounts:view.publication.view?.counts ?? null,
+    workingTickets:view.runtimeCurrent ? view.publication.view?.workingTickets ?? null : null};
 }
 
 function compareIdentity(a:string,b:string):number { return a<b ? -1 : a>b ? 1 : 0; }
@@ -244,6 +247,8 @@ export type NavigationPresentationIndexes = {
 export type NavigationPresentation = NavigationWorkspacePresentation & NavigationPresentationIndexes & {
   readonly viewWindows:readonly ViewWindow[];
   readonly globalCounts:ViewCounts | null;
+  /** Null while the page has no current word from the server. Unknown is not idle. */
+  readonly workingTickets:readonly ViewWorkingTicket[] | null;
 };
 
 /** Provider lifetime owns this cache; a knowledge-only change has a different key. */

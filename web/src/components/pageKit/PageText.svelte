@@ -27,7 +27,6 @@
   const draft = $derived(authorText?.draft(blockId, field));
 
   function start(): void {
-    // A failed or remounted edit retains its original revision and writer.
     if (draft && draft.value === null && authorText) {
       draft.save = authorText.begin(blockId);
       draft.apply = update;

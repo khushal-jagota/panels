@@ -72,6 +72,7 @@ import {
 } from './state.ts';
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
+import { settle_cancelled_steers } from './interrupted_steers.ts';
 import { child_dangerous_mode, write_replayed_prompt } from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
@@ -187,6 +188,8 @@ export async function reconcile_remote_command(
     !same_reference(command.child, outcome.child)
   )
     return;
+  if (command.operation === 'cancel_running_turn')
+    return settle_cancelled_steers(host, command, outcome);
   if (command.operation === 'steer') await reconcile_recipient_native_result(host, command);
   const failed_prompt =
     command.operation === 'write_prompt' &&
@@ -831,7 +834,10 @@ export async function confirm_remote_child_termination(
   reference: ChildReference,
 ): Promise<void> {
   const state = host.conversation_state(reference.conversation_id);
-  if (state !== null) await own_settlement(state, confirm_termination(host, state, reference));
+  if (state === null) return;
+  const ended = await own_settlement(state, confirm_termination(host, state, reference));
+  // Messages to a restored Manager wait for the end of its old process.
+  if (ended && state.held_prompts.length && !host.shutting_down) host.schedule_drain(state);
 }
 async function interrupt_rewritten(
   host: SqliteProcessConversationSystem,

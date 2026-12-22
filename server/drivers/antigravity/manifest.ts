@@ -11,6 +11,12 @@ export const antigravity_manifest: DriverManifest = {
     skills_directory: 'config/skills',
   },
   launcher_environment_names: ['PLAN_ANTIGRAVITY_EXECUTABLE'],
+  account_install: {
+    kind: 'script',
+    address: 'https://antigravity.google/cli/install.sh',
+    program: '.local/bin/agy',
+    needs: ['curl'],
+  },
   status_recipe: {
     executable_name: 'agy',
     missing_binary_diagnosis: '`agy` is not installed or not on PATH.',

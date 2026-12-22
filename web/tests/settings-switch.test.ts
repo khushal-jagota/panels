@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createOptimisticSwitch, toggleOptimistically } from "../src/lib/settings/optimisticSwitch";
 
-// A Settings switch moves before its save returns. These are the ways it can end up
-// showing a value that the server does not hold.
 describe("a switch that saves at once", () => {
   const failure = "Could not save. Panels did not change this notification.";
 

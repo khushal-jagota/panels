@@ -1,6 +1,6 @@
 import type { DriverManifest } from './manifest.ts';
 
-// Launcher settings can include provider keys. Only conversations opt into them.
+// Launcher settings can include provider keys, and only conversations opt into them.
 export function driver_environment(
   source: Readonly<NodeJS.ProcessEnv>,
   home?: DriverManifest['home'],
