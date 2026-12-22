@@ -58,8 +58,14 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
   };
 }
 
+/** An app that has no server yet says hello first. */
+export async function leaveHello(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+}
+
 /** First launch always requires the person's explicit choice. This Mac finds the server that already answers. */
 export async function connectThisMac(page: Page): Promise<void> {
+  await leaveHello(page);
   await page.getByRole('button', { name: /^This Mac/ }).click();
   await page.getByRole('button', { name: 'Connect to it', exact: true }).click();
 }
