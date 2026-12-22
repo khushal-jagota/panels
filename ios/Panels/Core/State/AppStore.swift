@@ -262,25 +262,25 @@ import SwiftUI
         homeChanges += 1
         let change = homeChanges
         if let move {
-            guard home == move.destination, move.original.address == baseURL,
-                  move.original == SettingsServerAddress.selection() else { return .dropped }
-            do {
-                let reply = try await HomeLocation.ask(home, session: HomeLocation.probeSession(session))
-                guard case .active(let proof) = reply, proof.id == move.announcement.server_id,
-                      proof.number > move.announcement.move_number else { return .kept(.unreachable) }
-                guard change == homeChanges, !Task.isCancelled,
-                      move.original == SettingsServerAddress.selection() else { return .dropped }
-                try SettingsServerAddress.select(SavedHome(address: home, location: proof), originalAddress: baseURL)
-                configure(baseURL: home)
-                return .changed
-            } catch { return .kept(.unreachable) }
+            guard home == move.destination else { return .dropped }
+            return await acceptMove(move, change: change)
         }
         // The same address again. A new start of its live updates would wait for the next foreground.
         if home.absoluteString == baseURL.absoluteString { return .changed }
         if LocalStore.origin(home) == LocalStore.origin(baseURL) { return .changed }
-        let answer = await HomeCheck.ask(home, session: session)
+        // A Connect link can open its question before the launch check finds a move.
+        // Ask the old address alongside the normal check. Only its own hint can carry the drafts.
+        async let answer = HomeCheck.ask(home, session: session)
+        if let saved = SettingsServerAddress.selection(), saved.address == baseURL, saved.location == nil,
+           saved.address.scheme == "https",
+           case .moved(let announcement, let destination)? = try? await HomeLocation.ask(saved.address, session: HomeLocation.probeSession(session)),
+           LocalStore.origin(destination) == LocalStore.origin(home) {
+            let question = MoveQuestion(original: saved, announcement: announcement, destination: destination)
+            return await acceptMove(question, change: change)
+        }
+        let checked = await answer
         guard change == homeChanges, !Task.isCancelled else { return .dropped }
-        switch answer {
+        switch checked {
         case .failed(let problem): return .kept(problem)
         case .ready(let newDeviceID, let proof):
             let previous = SettingsServerAddress.selection()
@@ -298,6 +298,22 @@ import SwiftUI
 #endif
             return .changed
         }
+    }
+
+    private func acceptMove(_ move: MoveQuestion, change: Int) async -> HomeChange {
+        guard change == homeChanges, !Task.isCancelled, move.original.address == baseURL,
+              move.original == SettingsServerAddress.selection() else { return .dropped }
+        let home = move.destination
+        do {
+            let reply = try await HomeLocation.ask(home, session: HomeLocation.probeSession(session))
+            guard case .active(let proof) = reply, proof.id == move.announcement.server_id,
+                  proof.number > move.announcement.move_number else { return .kept(.unreachable) }
+            guard change == homeChanges, !Task.isCancelled,
+                  move.original == SettingsServerAddress.selection() else { return .dropped }
+            try SettingsServerAddress.select(SavedHome(address: home, location: proof), originalAddress: baseURL)
+            configure(baseURL: home)
+            return .changed
+        } catch { return .kept(.unreachable) }
     }
 
     private func configure(baseURL: URL) {
