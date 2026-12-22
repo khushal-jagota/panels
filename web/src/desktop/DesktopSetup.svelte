@@ -97,7 +97,7 @@
   async function run(): Promise<void> {
     let view: ThisMacSetupView;
     try { view = await desktopBridge().setUpThisMac!(); }
-    catch (error) { view = { downloaded: 0, size: null, detail: null, address: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
+    catch (error) { view = { downloaded: 0, size: null, detail: null, address: null, kept_command_note: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
     follow(view);
     // After "done" the app opens the new home, so the light stays down until the page changes.
     if (view.phase === "done") return;
@@ -196,6 +196,7 @@
           <OfficeLine state={state(2)}>Installing{#if at === 2 && view.detail}<span class="now">{view.detail.replace(/\.$/, "")}</span>{/if}</OfficeLine>
         </div>
         {#if quiet}<p class="quiet" role="status">Still at work. This can take a few minutes.</p>{/if}
+        {#if view.kept_command_note}<p class="kept">{view.kept_command_note}</p>{/if}
       </OfficeStep>
     {:else if thisMac?.page === "found"}
       {@const view = thisMac.view}
@@ -262,6 +263,7 @@
 
 <style>
   .now { margin-left: var(--space-2); color: var(--tone-secondary); font-size: var(--type-small); font-variant-numeric: tabular-nums; }
+  .kept { margin: var(--space-4) 0 0; color: var(--tone-secondary); font-size: var(--type-small); line-height: 1.45; overflow-wrap: anywhere; }
   .quiet { margin: var(--space-2) 0 0 28px; color: var(--tone-secondary); font-size: var(--type-small); }
   .result { overflow-wrap: anywhere; margin: 0; color: var(--tone-primary); font-size: 16px; line-height: 24px; }
   label { display: block; color: var(--tone-secondary); font-size: var(--type-small); margin-bottom: 6px; }

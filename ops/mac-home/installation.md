@@ -39,12 +39,12 @@ Setup uses the host's time zone for attention and daily measures. To choose a di
 The command uses the official public releases. Anyone can download them without a GitHub login.
 It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
-It refuses an existing installation root, service name, or occupied port.
+It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
 It starts only the new server and machine code.
 It checks the exact release health and an accepted machine connection before it reports its address.
-It refuses an existing `~/.local/bin/panels`, then writes a small command there that runs the installed app.
+It writes a small command to `~/.local/bin/panels` that runs the installed app. If a command is already there, it stays, and the installer names this home's own command, `app/bin/panels` in the installation root.
 
 The Mac default root is `~/Library/Application Support/PanelsHome`. The service name is `com.panels.home`.
 Linux uses `~/.local/share/panels-home` and the user service `com.panels.home.service`.
@@ -149,7 +149,7 @@ A new home has no projects. The browser app shows projects but does not make the
 panels project create --name "My project" --repository-url https://github.com/OWNER/REPO.git
 ```
 
-The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
+The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `panels` command stays, use the path that it gave. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
 
 Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 

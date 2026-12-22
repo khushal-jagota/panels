@@ -84,6 +84,8 @@ export interface ThisMacSetupView {
   detail: string | null;
   problem: string | null;
   address: string | null;
+  /** The sentence that the person's own panels command stays, or null when there is none. */
+  kept_command_note: string | null;
   moved?: true;
 }
 
