@@ -261,6 +261,36 @@ final class ConversationOperationTests: XCTestCase {
     /// named fields with a key file from Files, and declines a third request. The stub keeps
     /// only each save's outline. Before the run, place AuthKey_TEST.p8 (a fake key) in the
     /// Simulator's On My iPhone folder.
+    /// Trial only: a drag down through the chat, past the keyboard's top edge, closes the keyboard.
+    @MainActor func testKeyboardDrag() async throws {
+        continueAfterFailure = true
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let app = XCUIApplication()
+        app.launchArguments = ["--conversation-smoke", "--conversation-stub", base]
+        app.launch()
+        defer { app.terminate() }
+        let line = app.buttons["conversation-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
+        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
+        let input = app.textViews["conversation-input"].firstMatch, keyboard = app.keyboards.firstMatch
+        let thread = app.collectionViews["conversation-thread"], bar = app.navigationBars.firstMatch
+        for (name, velocity, hold) in [("slow", XCUIGestureVelocity.slow, 0.0), ("slow, then a stop", .slow, 0.5), ("normal", .default, 0.0)] {
+            input.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            sleep(1)
+            // The list reaches up under the bar, so the finger starts in the middle of the part that shows.
+            let y = (bar.frame.maxY + thread.frame.maxY) / 2, top = keyboard.frame.minY, end = app.frame.height * 0.98
+            let screen = app.coordinate(withNormalizedOffset: .zero)
+            capture(app, "drag-\(name)-before")
+            screen.withOffset(CGVector(dx: 200, dy: y))
+                .press(forDuration: 0.05, thenDragTo: screen.withOffset(CGVector(dx: 200, dy: end)), withVelocity: velocity, thenHoldForDuration: hold)
+            let closed = keyboard.waitForNonExistence(timeout: 3)
+            print("KEYBOARD DRAG \(name): from \(Int(y)) to \(Int(end)), keyboard top \(Int(top)), closed=\(closed)")
+            capture(app, "drag-\(name)-after")
+            XCTAssertTrue(closed, "\(name): the drag did not close the keyboard")
+        }
+    }
+
     @MainActor func testCredentialRequestCardsSaveAndDecline() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
