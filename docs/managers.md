@@ -35,6 +35,21 @@ A Manager acts through the same routes as everyone else. It has no private API. 
 
 The Manager can edit its own page directly. A captured document revision protects an edit from replacing newer content. Its plain goal field states its purpose. Artifacts hold supporting files. Neither replaces a page document.
 
+## Packages
+
+A package is a ready Manager for one kind of work: its name, look, goal and instructions, its questions for a new person, and its [types of Ticket](worker-types.md). It is text only.
+
+- **Add** saves the types, creates the Manager and writes its instructions in its home. The new Manager speaks first, through the [mover](needs.md). Then it is an ordinary Manager and gets no updates. A person's own type keeps its name, and the new one gets another. The model is a suggestion. A package cannot hold a [command stage](worker-steps.md#command-stages).
+- **Make** starts when the User tells a Manager to turn itself into a package. `panels package guide` tells it how. Only the User can publish the draft.
+
+```
+ official packages (in the release) ──────────┐
+                                              ▼
+ author's Manager ─► draft ─► User publishes ─► list service ─► Settings and website
+```
+
+The list service at `packages.regularstaff.com` holds the packages of other people. An author needs no account. The official packages also ship in each release, so a home can add them when the service is away. Only that shipped list gives the official mark. The key that lets a home publish again is in the database. After the User removes a package from the list, its Manager cannot publish it again.
+
 ## Schedules
 
 A Manager or The Boss can schedule a note to itself or a new [Ticket](tickets.md). Each controls its own schedules through the API or [command line](cli.md). No review applies to the schedule. The User can see schedules for active Managers and The Boss in Settings.
@@ -132,6 +147,7 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 
 - `server/managers/`: the record, settlement, archive and deletion (`service.ts`), launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
 - `server/pages/`: page charts, readings, and headlines.
+- `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.
 - `server/worker_settings/`: Chief's own settings.
