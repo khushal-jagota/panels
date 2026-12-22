@@ -863,20 +863,6 @@ import XCTest
         }
     }
 
-    func testUnknownVersionAndUnacceptedBodyNeverSuppressRefresh() {
-        var state = ResourceVersionState()
-        let key = "/api/example"
-        let probe = ResourceVersions(epoch: "a", resources: [.init(key: key, revision: "2")])
-        XCTAssertFalse(state.isCurrent(key, probe: probe))
-        state.accept(ResourceBody(epoch: "a", key: key, revision: "1", body: "old"))
-        XCTAssertFalse(state.isCurrent(key, probe: probe), "The probe cannot certify an older body")
-        state.accept(ResourceBody(epoch: "a", key: key, revision: "2", body: "current"))
-        XCTAssertTrue(state.isCurrent(key, probe: probe))
-        XCTAssertFalse(state.isCurrent(key, probe: ResourceVersions(epoch: "a", resources: [.init(key: key, revision: nil)])))
-        XCTAssertFalse(state.isCurrent(key, probe: nil))
-        state.invalidate(key)
-        XCTAssertFalse(state.isCurrent(key, probe: probe))
-    }
 }
 
 private struct RefreshFixture {

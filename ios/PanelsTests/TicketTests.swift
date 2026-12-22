@@ -26,8 +26,6 @@ final class TicketTests: XCTestCase {
         let presentation = TicketPresentation(ticket: try ticket(), manifest: manifest)
         XCTAssertTrue(presentation.isComplete("brief"))
         XCTAssertFalse(presentation.isComplete("wireframe"))
-        XCTAssertEqual(ReviewWorkerManifest(workflow: manifest).reviewStages(from: presentation.ticket.stage).map(\.id), ["needs_wireframe", "done"])
-        XCTAssertEqual(presentation.ceilingLabel, "Draw it")
         XCTAssertEqual(presentation.currentField, "wireframe")
         XCTAssertEqual(presentation.currentStage?.label, "Draw it")
     }
@@ -130,7 +128,6 @@ final class TicketTests: XCTestCase {
             ceilingRange: ["needs_wireframe", "land", "done"], advance: ["needs_wireframe": "land", "land": "done"])
         let presentation = TicketPresentation(ticket: try ticket(), manifest: manifest)
         XCTAssertFalse(presentation.finalApproval)
-        XCTAssertEqual(ReviewWorkerManifest(workflow: manifest).reviewStages(from: presentation.ticket.stage).map(\.id), ["needs_wireframe", "land", "done"])
         XCTAssertEqual(manifest.stages.map(\.id), ["needs_wireframe", "land", "done"])
         let review = ReviewWorkerManifest(workflow: manifest)
         XCTAssertTrue(review.approvalBoundaries.contains { $0.id == "land" })

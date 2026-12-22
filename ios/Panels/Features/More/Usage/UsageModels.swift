@@ -185,16 +185,6 @@ struct UsageAccounts: Decodable, Sendable {
 }
 
 extension APIClient {
-    func usage(days: Int, now: Date = .now, timeZone: TimeZone = .current) async throws -> UsageSummary {
-        let read = await UsageResources.summary(days: days, now: now, timeZone: timeZone)
-        let parts = URLComponents(string: read.key)!
-        let (data, _) = try await responseData(parts.path, query: parts.queryItems ?? [])
-        return try UsageSummary(read.decode(data), days: days)
-    }
-    func usageAccounts() async throws -> UsageAccounts { try await get("/api/conversation/usage/accounts") }
-}
-
-extension APIClient {
     /// The one refresh, as on the web: every machine and account. A second caller joins the run
     /// under way. It answers as the run starts; the accounts read follows the run.
     func refreshUsageAccounts() async throws {

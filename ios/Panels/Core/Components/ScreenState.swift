@@ -1,15 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct ScreenPlaceholder: View {
-    let title: String
-    let symbol: String
-    var body: some View {
-        ContentUnavailableView(title, systemImage: symbol, description: Text("This screen is being prepared."))
-            .panelsScreen().navigationTitle(title)
-    }
-}
-
 /// A section-level read note. A read that could not reach the server passes no message.
 struct LoadErrorView: View {
     let message: String

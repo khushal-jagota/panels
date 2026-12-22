@@ -268,19 +268,6 @@ import UIKit
         editor.accept(old)
         XCTAssertEqual(editor.state?.writeRevision, 2)
     }
-    func testHeadlinesDecodeOneTagPerHolder() throws {
-        let wire = #"{"headlines":[{"holder_kind":"chief","holder_id":null,"block":{"type":"checklist","id":"chosen","items":[]},"deadline":"2026-11-04","status":"attention","completed":false,"page_revision":4},{"holder_kind":"manager","holder_id":"m","block":{"type":"chart","id":"words","kind":"line","placement":"primary"},"deadline":null,"status":"neutral","completed":false,"page_revision":2}],"status_date":"2026-11-04","next_refresh_at":1793836800}"#
-        let response = try APIClient.decoder().decode(HeadlinesResponse.self, from: Data(wire.utf8))
-        XCTAssertEqual(response.statusDate, "2026-11-04")
-        XCTAssertEqual(response.headlines.map(\.holder), [PageHolder.chief, .manager("m")])
-        XCTAssertEqual(response.headlines[0].block.id, "chosen")
-        XCTAssertEqual(response.headlines[0].block["items"], .array([]))
-        XCTAssertEqual(response.headlines[1].block["placement"].text, "primary")
-        XCTAssertEqual(response.headlines[1].pageRevision, 2)
-        XCTAssertEqual(PageHolder.manager("m").conversationOwner, .manager("m"))
-        XCTAssertEqual(PageHolder.chief.conversationOwner, .chief)
-    }
-
     func testHolderPageEditsUseHolderRevisionAndPreserveTheDocument() async throws {
         PageProtocol.state.reset(try page())
         let session = PageSession.holder(.manager("holder-test"), api: client())

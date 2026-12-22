@@ -17,9 +17,6 @@ struct TicketPresentation {
     }
     var finalApproval: Bool { ReviewWorkerManifest(workflow: manifest).isFinalApproval(at: ticket.stage) }
     var runsCommand: Bool { live?.stage == ticket.stage && live?.agentState == TicketRowMark.runningCommandState }
-    var ceilingLabel: String {
-        manifest.stages.first { $0.id == ticket.ceiling }?.label ?? ticket.ceiling
-    }
 }
 
 extension TicketDetail {

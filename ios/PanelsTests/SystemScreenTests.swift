@@ -234,8 +234,8 @@ final class SystemScreenTests: XCTestCase {
         let older = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.replacingOccurrences(of: #","resolved_display_name":"Family 4.7""#, with: "").utf8))
         XCTAssertEqual(older.backends.last?.choice("alias")?.name, "Alias", "Use the supplied display name without a resolved label")
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-26T00:30:00Z"))
-        let usage = try await client.usage(days: 7, now: now, timeZone: TimeZone(identifier: "Europe/London")!)
-        XCTAssertEqual(usage.days, 7)
+        let london = TimeZone(identifier: "Europe/London")!
+        let usage = UsageSummary(try await resources.read(UsageResources.summary(days: 7, now: now, timeZone: london)), days: 7)
         XCTAssertEqual(usage.periods.first?.label, "2026-10-20")
         XCTAssertEqual(usage.periods.last?.label, "2026-10-26")
         XCTAssertEqual(usage.periods.count, 7)
@@ -307,14 +307,14 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(limit(1, at: nil).percentLeft, 2)
     }
 
-    func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
+    @MainActor func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
         MachineContractStub.refreshed.removeAll()
         try await client.refreshUsageAccounts()
         XCTAssertEqual(MachineContractStub.refreshed, ["usage"], "One refresh for every machine, as on the web")
-        let value = try await client.usageAccounts()
+        let value = try await ResourceOwner(api: client).read(UsageResources.accounts)
         let now = try XCTUnwrap(UsagePresentation.date("2026-11-30T15:00:00Z"))
         XCTAssertEqual(value.accounts.map(\.backendKey), ["claude", "antigravity"])
         let claude = try XCTUnwrap(value.accounts.first), antigravity = try XCTUnwrap(value.accounts.last)

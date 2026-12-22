@@ -2,8 +2,6 @@ import Foundation
 
 /// Pages declare their read dependencies without teaching the resource core about pages.
 enum PageResources {
-    /// Every holder's headline and its status, for the Sidebar.
-    static let headlines = ResourceRegistration<HeadlinesResponse>(key: "/api/headlines", nextRefreshAt: { $0.nextRefreshAt })
     static func holder(_ holder: PageHolder) -> ResourceRegistration<HolderPage> {
         .init(key: holder.pagePath, versioned: holder.kind == .chief, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     }

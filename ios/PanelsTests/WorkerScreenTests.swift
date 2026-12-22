@@ -168,19 +168,6 @@ final class WorkerScreenTests: XCTestCase {
         try await api.setManagerSettled("manager", settled: true)
     }
 
-    func testHolderRefreshRetainsLoadedWindowAndScopesEveryPage() async throws {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [WorkerScreenMockProtocol.self]
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-        let api = APIClient(baseURL: URL(string: "https://panels.invalid")!, session: session)
-        for holder in [PageHolder.chief, .manager("holder")] {
-            let result = try await api.holderTickets(holder, filter: .done, through: 30)
-            XCTAssertEqual(result.tickets.map(\.id), ["first", "second"])
-            XCTAssertEqual(result.page.offset, 30)
-            XCTAssertNil(result.page.nextOffset)
-        }
-    }
 }
 
 /// An in-process transport only: any unexpected URL, verb, body or scope fails.
@@ -228,20 +215,6 @@ private final class WorkerScreenMockProtocol: URLProtocol, @unchecked Sendable {
                 }
                 guard valid, request.value(forHTTPHeaderField: "Content-Type") == "application/json" else { throw URLError(.badServerResponse) }
                 data = Data("{}".utf8)
-            } else if url.path == "/api/tickets" {
-                let query = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-                guard request.httpMethod == "GET", ["chief", "manager"].contains(query["manager_kind"] ?? ""),
-                      query["manager_kind"] != "manager" || query["manager_id"] == "holder", query["stage"] == "done", query["include_terminal"] == "true" else { throw URLError(.badServerResponse) }
-#if SWIFT_PACKAGE
-                let fixture = try XCTUnwrap(Bundle.module.url(forResource: "tickets", withExtension: "json", subdirectory: "Fixtures"))
-#else
-                let fixture = try XCTUnwrap(Bundle(for: WorkerScreenTests.self).url(forResource: "tickets", withExtension: "json"))
-#endif
-                let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])
-                var row = try XCTUnwrap((root["tickets"] as? [[String: Any]])?.first)
-                let offset = query["offset"] == "30" ? 30 : 0
-                row["id"] = offset == 0 ? "first" : "second"
-                data = try JSONSerialization.data(withJSONObject: ["tickets": [row], "page": ["match_count": 2, "return_count": 1, "offset": offset, "limit": 30, "complete": offset == 30, "next_offset": offset == 0 ? 30 : NSNull()]])
             } else { throw URLError(.badURL) }
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

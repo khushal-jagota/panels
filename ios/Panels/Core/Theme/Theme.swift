@@ -8,7 +8,6 @@ extension PanelsTheme {
     enum Focus {
         static let bubbleOwn = Color(dark: 0x2a55c9, light: 0x254fc3) // --cv-bubble-own
         static let bubbleOwnInk = Color(hex: 0xffffff) // --cv-bubble-own-ink
-        static let queuedInk = Color(dark: 0xc6d3f6, light: 0x254fc3) // --cv-queued-ink
         static let bubble = Color(dark: 0x242424, light: Paper.card) // --cv-bubble
         static let codeSurface = Color(dark: 0x1a1a1a, light: Paper.well) // --cv-code-surface
         static let radius: CGFloat = 18
@@ -96,7 +95,7 @@ extension PanelsTheme {
         static let innerRadius: CGFloat = 8
     }
     static let inlineArtifactMediaHeight: CGFloat = 320
-    enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let xxl: CGFloat = 32; static let hero: CGFloat = 48 }
+    enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let hero: CGFloat = 48 }
     enum Radius { static let sm: CGFloat = 4; static let md: CGFloat = 8; static let lg: CGFloat = 12 }
     enum TypeScale {
         static let caption = Font.caption2
@@ -108,30 +107,12 @@ extension PanelsTheme {
         // Web role weights; keep the native sizes and Dynamic Type curves.
         // TicketRoute / ManagerHeader: 600. Review title and empty state: 500.
         static let detailTitle = Font.title.weight(.semibold)
-        static let captureTitle = Font.title3.weight(.medium)
         static let itemTitle = Font.body.weight(.medium)
         static let primaryAction = Font.body.weight(.semibold)
         static let sectionLabel = Font.footnote.weight(.semibold)
-        static let reviewEyebrow = Font.caption2.weight(.semibold)
-        static let latestAction = Font.footnote.weight(.semibold)
-        static let artifactTitle = Font.subheadline
-        static let artifactLink = Font.subheadline.weight(.semibold)
-        static let configurationHeading = Font.title3.weight(.medium)
-        static let allowanceLabel = Font.body.weight(.medium)
-        static let allowanceValue = Font.body.weight(.semibold)
         // Markdown headings share one size; the level sets the weight: h2/h3 600, others 700.
         static func markdownHeadingWeight(_ level: Int) -> Font.Weight {
             level == 2 || level == 3 ? .semibold : .bold
-        }
-
-        enum SectionRole {
-            case navigation, configuration, monitor, usage, notification
-            var weight: Font.Weight {
-                switch self {
-                case .navigation, .monitor: .regular
-                case .configuration, .usage, .notification: .medium
-                }
-            }
         }
 
         enum NavigationTitleRole {
@@ -300,14 +281,6 @@ private struct PanelsNavigationTypography: UIViewControllerRepresentable {
 }
 
 extension View {
-    func panelsProjectLabel() -> some View {
-        panelsScaledFont(size: 13, weight: .medium)
-    }
-
-    func panelsSectionHeading(_ role: PanelsTheme.TypeScale.SectionRole) -> some View {
-        fontWeight(role.weight)
-    }
-
     func panelsNavigationTitle(_ title: String, role: PanelsTheme.TypeScale.NavigationTitleRole = .page) -> some View {
         navigationTitle(title).background(PanelsNavigationTypography(role: role, title: title))
     }
@@ -321,7 +294,6 @@ extension PanelsTheme {
         static let recessed = Color(dark: 0x0d0d0d, light: Paper.well)
         static let surface = Web.surface2
         static let raised = Color(dark: 0x252525, light: Paper.well)
-        static let mutedSurface = Color(dark: 0x212121, light: Paper.page)
         static let border = Color(dark: PanelsTheme.lift.opacity(0.055), light: PanelsTheme.cardEdge)
         static let grid = Color(dark: PanelsTheme.lift.opacity(0.047), light: PanelsTheme.lift.opacity(0.09)) // --chart-grid
         static let reference = Color(dark: 0x777777, light: 0x8a7e6f)
@@ -352,10 +324,8 @@ extension PanelsTheme {
         static let completionReading: CGFloat = 36
         static let plotHeight: CGFloat = 176
         static let cardRadius: CGFloat = 24
-        static let panelRadius: CGFloat = 28
         static let ringWidth: CGFloat = 12
         static let activeRingWidth: CGFloat = 16
-        static let ringSize: CGFloat = 200
         static let checkedHold = 0.72
         static let tickDelay = 0.05
         static func tone(_ name: String) -> Color {
@@ -395,10 +365,6 @@ extension PanelsTheme.Web {
     static let rowSize: CGFloat = 13.5
     static let smallSize: CGFloat = 12.5
     static let cardRadius: CGFloat = 12
-    static let cardPadding: CGFloat = 20
-    static func statusTone(_ status: String) -> Color {
-        switch status { case "bad": error; case "attention": attention; case "good": success; default: tertiary }
-    }
     enum Rail {
         static let inset: CGFloat = 8
         static let gap: CGFloat = 8
@@ -406,7 +372,6 @@ extension PanelsTheme.Web {
         static let textInset: CGFloat = 10
         static let titleSize: CGFloat = 18
         static let titleLine: CGFloat = 24
-        static let pressWash = PanelsTheme.lift.opacity(0.06)
     }
 }
 
