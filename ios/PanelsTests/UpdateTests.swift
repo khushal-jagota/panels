@@ -291,7 +291,14 @@ import XCTest
         XCTAssertNotNil(actions.cover(snapshot, connected: false, now: deadline))
         XCTAssertNotNil(actions.cover(snapshot, connected: true, now: deadline), "Reconnecting alone cannot settle a lost reply")
         XCTAssertTrue(actions.busy(snapshot))
-        actions.observe(snapshot, readStartedAt: deadline)
+        var reads = 0
+        await actions.refreshAtDeadline(wait: { requested in
+            XCTAssertEqual(requested, deadline)
+        }) {
+            reads += 1
+            actions.observe(snapshot, readStartedAt: deadline)
+        }
+        XCTAssertEqual(reads, 1)
         XCTAssertNil(actions.cover(snapshot, connected: true, now: deadline))
         XCTAssertFalse(actions.busy(snapshot))
         actions.reset()

@@ -119,13 +119,14 @@ enum ArtifactLink {
 
 /// Mirrors web/src/lib/fileTypes.ts. Ticket SVGs use the page viewer.
 enum FileOpening: Equatable, Sendable {
-    case html, markdown, image, text, pdf, video, audio, unsupportedMedia, file
+    case html, markdown, image, systemImage, text, pdf, video, audio, unsupportedMedia, file
 
     init(path: String) {
         switch (path as NSString).pathExtension.lowercased() {
         case "html", "htm", "svg": self = .html
         case "md", "markdown": self = .markdown
-        case "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "heic", "heif", "tif", "tiff": self = .image
+        case "png", "jpg", "jpeg", "webp", "avif", "bmp", "heic", "heif": self = .image
+        case "gif", "tif", "tiff": self = .systemImage
         case "pdf": self = .pdf
         case "mp4", "mov", "m4v": self = .video
         case "mp3", "wav", "m4a", "flac", "aac", "ogg", "oga", "opus": self = .audio
@@ -141,6 +142,7 @@ enum FileOpening: Equatable, Sendable {
     /// A message must never run a page. Its audio is download only.
     var inChat: Self {
         switch self {
+        case .systemImage: .image
         case .html: .text
         case .audio: .unsupportedMedia
         default: self
@@ -149,15 +151,27 @@ enum FileOpening: Equatable, Sendable {
 
     static func chat(_ name: String, image: Bool, video: Bool) -> Self {
         let opening = Self(path: name).inChat
-        guard opening == .file else { return opening }
-        return video ? .video : image ? .image : .file
+        if image { return .image }
+        if video && opening != .unsupportedMedia { return .video }
+        return opening
+    }
+
+    func savedChatFile(_ url: URL) -> Self {
+        switch self {
+        case .image, .video, .unsupportedMedia: self
+        default: Self(path: url.lastPathComponent).inChat
+        }
+    }
+
+    var offersQuickLook: Bool {
+        self == .file || self == .systemImage || self == .image || self == .markdown
     }
 
     var symbol: String {
         switch self {
         case .html: "chevron.left.forwardslash.chevron.right"
         case .markdown, .text: "doc.text"
-        case .image: "photo"
+        case .image, .systemImage: "photo"
         case .pdf: "doc.richtext"
         case .audio: "waveform"
         case .video, .unsupportedMedia, .file: "doc"

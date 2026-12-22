@@ -711,7 +711,7 @@ new window. Outside web pages open in Safari. Email, phone and app links open di
 A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
-PDF uses continuous PDFKit scrolling. AVKit plays supported media. Other files offer Share.
+PDF uses continuous PDFKit scrolling. AVKit plays supported media. Quick Look opens other supported documents, animated GIFs and multipage TIFFs. Other files offer Share.
 Ticket HTML and SVG open as pages. Chat shows their source and offers audio for download.
 Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
@@ -725,7 +725,7 @@ pictures and videos in Markdown, and the full-screen attachment viewer use it. A
 is there once its text is in. The small chat previews, Review message pictures and list
 thumbnails keep their own fixed forms.
 Sharing sends the downloaded file through the system share sheet. Temporary files
-are removed when their preview and share sheet release them. Files too large for the Markdown or original sandboxed HTML preview remain available to Quick Look or sharing. Copy link
+are removed when their preview and share sheet release them. Large Markdown files can open in Quick Look. Large HTML files offer Share. Copy link
 copies the web preview address. Artifact pushes and zooms are silent; Copy link
 uses success feedback and reload errors use error feedback. The shared shell
 retains ownership of global navigation feedback and deployment chrome. The route's

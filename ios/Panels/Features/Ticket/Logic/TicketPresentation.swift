@@ -25,13 +25,21 @@ enum TicketActionState {
     case unknown, open, done
 
     init(ticket: TicketDetail?, manifest: TicketWorkerType?, liveTerminal: Bool?) {
+        if liveTerminal == true { self = .done; return }
         guard let ticket, let terminal = (ticket.workflow ?? manifest)?.stages.first(where: { $0.id == ticket.stage })?.isTerminal
             ?? liveTerminal else { self = .unknown; return }
         self = terminal ? .done : .open
     }
 
     var showsChanges: Bool { self != .done }
-    var enabled: Bool { self != .unknown }
+    enum Row { case change, copyLink, maintenance }
+    func disabled(_ row: Row) -> Bool {
+        switch row {
+        case .copyLink: false
+        case .change: self != .open
+        case .maintenance: self == .unknown
+        }
+    }
 
     func reason(_ loss: ServerConnectionLoss?, server: String) -> String? {
         guard self == .unknown else { return nil }

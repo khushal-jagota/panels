@@ -739,11 +739,14 @@ import XCTest
     func testUnknownTicketShowsActionsUntilTheStageArrives() throws {
         let ticket = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
         let unknown = TicketActionState(ticket: nil, manifest: nil, liveTerminal: nil)
-        XCTAssertFalse(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: nil).enabled)
+        XCTAssertTrue(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: nil).disabled(.change))
         XCTAssertTrue(unknown.showsChanges)
-        XCTAssertFalse(unknown.enabled)
+        XCTAssertTrue(unknown.disabled(.change))
+        XCTAssertTrue(unknown.disabled(.maintenance))
+        XCTAssertFalse(unknown.disabled(.copyLink))
+        XCTAssertFalse(TicketActionState(ticket: nil, manifest: nil, liveTerminal: true).showsChanges)
         XCTAssertEqual(unknown.reason(.offline, server: "Home"), "You’re offline.")
-        XCTAssertTrue(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: false).enabled)
+        XCTAssertFalse(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: false).disabled(.change))
         XCTAssertFalse(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: true).showsChanges)
     }
 

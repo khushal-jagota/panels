@@ -184,6 +184,20 @@ extension APIClient {
     /// The server can send a download with no length, even for readable files.
     private static let textLimit = 256 * 1024
 
+    // Ignore only an incomplete final UTF-8 scalar at the byte limit.
+    private static func previewText(_ data: Data, cut: Bool) -> String {
+        var end = data.endIndex
+        if cut {
+            let tail = data.suffix(4)
+            if let start = tail.lastIndex(where: { $0 & 0xc0 != 0x80 }) {
+                let lead = data[start]
+                let length = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1
+                if end - start < length { end = start }
+            }
+        }
+        return String(decoding: data[..<end], as: UTF8.self)
+    }
+
     private func textPreview(_ request: URLRequest, name: String, arriving: @escaping DownloadArrival.Report) async throws -> (URL, URLResponse, Bool) {
         let (bytes, response, _) = try await self.bytes(for: request)
         var data = Data()
@@ -204,8 +218,9 @@ extension APIClient {
         return (file, response, cut)
     }
 
-    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
+    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?, media: Bool = false, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
         let url = try conversationFileURL(conversationID, storedFileID: storedFileID)
+        if media { return try await downloadChatOriginal(url, fileName: nil, arriving: arriving) }
         var name = fileName ?? ""
         // A Markdown link can have a caption instead of a filename. The URL only carries an ID.
         if FileOpening(path: name) == .file {
@@ -231,7 +246,7 @@ extension APIClient {
         do {
             let data = try Data(contentsOf: file)
             try Self.validate(response, data: data)
-            return ConversationMediaFile(url: file, text: String(decoding: data, as: UTF8.self), fullDownload: cut ? url : nil)
+            return ConversationMediaFile(url: file, text: Self.previewText(data, cut: cut), fullDownload: cut ? url : nil)
         } catch {
             try? FileManager.default.removeItem(at: file)
             throw error
@@ -247,7 +262,7 @@ extension APIClient {
                 let handle = try FileHandle(forReadingFrom: localURL)
                 defer { try? handle.close() }
                 let prefix = try handle.read(upToCount: textLimit) ?? Data()
-                text = String(decoding: prefix, as: UTF8.self)
+                text = previewText(prefix, cut: previewOnly || size > textLimit)
                 if previewOnly || size > textLimit { text! += "\n\n[Preview limited to 256 KB. Share exports the whole file.]" }
             } else if size <= 8 * 1_024 * 1_024 { text = try? String(contentsOf: localURL, encoding: .utf8) }
         }

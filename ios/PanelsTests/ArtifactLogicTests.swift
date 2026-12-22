@@ -112,6 +112,11 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
     func testArtifactLinksStayOnlyOnTheServerAndNameAppScreens() {
+        XCTAssertTrue(FileOpening(path: "notes.docx").offersQuickLook)
+        XCTAssertTrue(FileOpening(path: "scan.tiff").offersQuickLook)
+        XCTAssertEqual(FileOpening(path: "motion.gif"), .systemImage)
+        XCTAssertEqual(FileOpening.chat("Diff of main.swift", image: true, video: false), .image)
+        XCTAssertEqual(FileOpening(path: "Read me").savedChatFile(URL(fileURLWithPath: "saved.pdf")), .pdf)
         XCTAssertEqual(FileOpening(path: "chart.svg"), .html)
         XCTAssertEqual(FileOpening(path: "plan.html"), .html)
         XCTAssertEqual(FileOpening(path: "plan.html").inChat, .text)
@@ -328,9 +333,13 @@ final class ArtifactLogicTests: XCTestCase {
         let whole = try await client.artifactDocument(target)
         XCTAssertEqual(try Data(contentsOf: whole.localURL).count, limit + 1)
 
+        ArtifactFileProtocol.undeclaredSize = [:]
+        let prefix = String(repeating: "a", count: limit - 1)
+        ArtifactFileProtocol.bodies[url.path] = prefix + "😀"
+        defer { ArtifactFileProtocol.bodies[url.path] = nil }
         for name in ["notes.md", "sheet.csv", "source.yaml"] {
             let message = try await client.chatFilePreview(url, fileName: name)
-            XCTAssertEqual(message.text?.utf8.count, limit, name)
+            XCTAssertEqual(message.text, prefix, name)
             XCTAssertEqual(message.fullDownload, url, name)
         }
     }

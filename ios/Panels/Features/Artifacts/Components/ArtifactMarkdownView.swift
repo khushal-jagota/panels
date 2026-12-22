@@ -110,7 +110,7 @@ struct PanelsMarkdown: View {
         .fullScreenCover(item: $selectedFile) { file in
             let kind = media(for: file)?.kind
             ConversationMediaViewer(name: file.label, opening: .chat(file.label, image: kind == "image", video: kind == "video")) { arriving in
-                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label, arriving: arriving)
+                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label, media: kind == "image" || kind == "video", arriving: arriving)
             }
         }
     }

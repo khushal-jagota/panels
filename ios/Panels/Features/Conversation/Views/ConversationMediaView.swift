@@ -1,4 +1,5 @@
 import AVKit
+import QuickLook
 import ImageIO
 import SwiftUI
 import UIKit
@@ -133,6 +134,7 @@ struct ConversationMediaTile: View {
 private struct ConversationMediaItem {
     enum Kind { case image, video, file }
     let kind: Kind
+    var opening: FileOpening { folder?.kind ?? .chat(name, image: kind == .image, video: kind == .video) }
     let name: String
     let fileName: String?
     /// The box's known shape. A folder file has none, so its box takes the full height.
@@ -209,7 +211,7 @@ private struct ConversationMediaLoad: View {
                     }
                 }
             }
-            .buttonStyle(.plain).disabled(original == nil && (item.kind == .file || url == nil))
+            .buttonStyle(.plain).disabled(original == nil && item.opening != .unsupportedMedia && (item.kind == .file || url == nil))
             .accessibilityLabel(item.kind == .video ? "Play \(item.name)" : item.kind == .image ? "Open \(item.name) full screen" : "Open \(item.name)")
             .accessibilityIdentifier(item.kind == .video ? "conversation-video" : item.kind == .image ? "conversation-image" : "conversation-file")
             if item.kind == .file, let error = shownError {
@@ -227,8 +229,11 @@ private struct ConversationMediaLoad: View {
         }
         .task(id: "\(requestIdentity)|\(loaded ? 0 : store.connectionSession)") { await load() }
         .fullScreenCover(isPresented: $showing) {
-            ConversationMediaViewer(name: item.name, opening: item.folder?.kind ?? .chat(item.name, image: item.kind == .image, video: item.kind == .video)) { arriving in
+            ConversationMediaViewer(name: item.name, opening: item.opening) { arriving in
                 if let original { return original }
+                if item.kind != .file {
+                    return try await store.client.downloadChatOriginal(item.url(store.client), fileName: item.fileName, arriving: arriving)
+                }
                 return try await store.client.chatFilePreview(item.url(store.client), fileName: item.fileName, arriving: arriving)
             }
         }
@@ -244,7 +249,7 @@ private struct ConversationMediaLoad: View {
             original = nil; thumbnail = nil; error = nil; showing = false; loaded = false
             attemptedIdentity = identity
         }
-        guard original == nil else { return }
+        guard original == nil, item.opening != .unsupportedMedia else { return }
         error = nil
         let client = store.client
         do {
@@ -376,14 +381,16 @@ struct ConversationMediaViewer: View {
                 else if let document {
                     if let text = document.text {
                         VStack {
-                            if FileOpening(path: document.url.lastPathComponent) == .markdown { ArtifactMarkdownView(source: text, baseURL: store.baseURL) }
+                            if opening.savedChatFile(document.url) == .markdown { ArtifactMarkdownView(source: text, baseURL: store.baseURL) }
                             else { FileSourceView(text: text) }
                             if document.fullDownload != nil { Text("Preview limited to 256 KB. Share exports the whole file.").font(.footnote) }
                         }
-                    } else if opening == .pdf {
+                    } else if opening.savedChatFile(document.url) == .pdf {
                         ArtifactPDFView(url: document.url)
                     } else {
-                        ShareLink("Share file", item: document.url)
+                        if opening.savedChatFile(document.url).offersQuickLook, QLPreviewController.canPreview(document.url as NSURL) {
+                            ArtifactSystemPreview(url: document.url, owner: document)
+                        } else { ShareLink("Share file", item: document.url) }
                     }
                 }
                 else { Color.clear }
@@ -395,7 +402,7 @@ struct ConversationMediaViewer: View {
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if let document, document.text != nil || opening == .pdf {
+                    if let document, document.text != nil || opening.savedChatFile(document.url) == .pdf {
                         Button("Share", systemImage: "square.and.arrow.up") { Task { await share(document) } }
                             .disabled(preparingShare)
                     }

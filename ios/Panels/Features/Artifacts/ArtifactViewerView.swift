@@ -181,8 +181,8 @@ struct ArtifactViewerView: View {
     @ViewBuilder private func fallback(_ document: ArtifactDocument) -> some View {
         if target.kind == .pdf { ArtifactPDFView(url: document.localURL).id(renderVersion) }
         else if playable { ArtifactMediaView(url: document.localURL).id(renderVersion) }
-        else if (target.kind == .image || target.kind == .markdown),
-                QLPreviewController.canPreview(document.localURL as NSURL) { ArtifactSystemPreview(document: document).id(renderVersion) }
+        else if target.kind.offersQuickLook,
+                QLPreviewController.canPreview(document.localURL as NSURL) { ArtifactSystemPreview(url: document.localURL, owner: document).id(renderVersion) }
         else {
             ContentUnavailableView {
                 Label(document.localURL.lastPathComponent, systemImage: "doc")

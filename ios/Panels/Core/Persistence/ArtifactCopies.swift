@@ -44,7 +44,7 @@ actor ArtifactCopies {
     /// The kinds a copy keeps: Markdown, text, HTML, images and PDFs. Video, audio and
     /// other files open as before.
     nonisolated static func keeps(_ path: String) -> Bool {
-        [.markdown, .text, .html, .image, .pdf].contains(FileOpening(path: path))
+        [.markdown, .text, .html, .image, .systemImage, .pdf].contains(FileOpening(path: path))
     }
 
     /// A file an HTML page loads joins its copy, unless it is video or audio.

@@ -103,7 +103,9 @@ enum CredentialRequestEntry {
     }
     /// The settled record, in the button's word: Decline is "Declined".
     static func settledLine(_ body: ConversationBody) -> String {
-        return "\(body.provider ?? "API") API key · \(body.credential?.reference.name ?? body.name ?? "") · \(outcome(body, compact: true))"
+        let provider = body.state == "rejected" || body.state == "replaced" ? title(body) : body.provider
+        return [provider, body.credential?.reference.name ?? body.name, outcome(body, compact: true)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
     /// The delivery of the result to the agent, without the secret.
     static func deliveryNote(_ body: ConversationBody) -> (text: String, caution: Bool)? {
