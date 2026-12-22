@@ -9,6 +9,7 @@ import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
+import { take_waiting_messages } from '../message_delivery/data/moved_messages.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { supervisor_id, supervisor_with_id } from '../managers/supervisors.ts';
 import { read_work, unfinished_work, write_work_destination } from './data.ts';
@@ -142,6 +143,9 @@ export function leave_removed_machine(
           ]
         : []),
   ];
+  // Only what a person wrote and the lost machine never fetched. What it fetched stays uncertain.
+  if (work.conversation_id !== null)
+    take_waiting_messages(tx, work.conversation_id, target, { sent_by: 'owner' });
   if (owner.kind !== 'chief')
     revoke_agents(tx, { ...owner, conversation_id: work.conversation_id }, now);
   write_work_destination(

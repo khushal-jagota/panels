@@ -22,6 +22,10 @@ import { loadConfig } from '../core/config.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
 import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
+import type { Message } from '../conversation/runtime/contracts.ts';
+import { RecipientDeliveryStale } from '../message_delivery/contracts.ts';
+import { begin_message_attempt } from '../message_delivery/data/messages.ts';
 import { PromptDeliveryQueued } from '../conversation/contracts.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { text_message_content } from '../conversation/message_content.ts';
@@ -62,7 +66,12 @@ import { read_work, write_work_destination } from '../work_moves/data.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
 import { read_awaited_home, write_awaited_home } from '../work_moves/homes_data.ts';
 import { move_work } from '../work_moves/service.ts';
-import { read_active_operations, run_operation } from '../work_moves/operations.ts';
+import {
+  interrupt_operations,
+  read_active_operations,
+  resume_moves_with_messages,
+  run_operation,
+} from '../work_moves/operations.ts';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -207,7 +216,48 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
         ],
       );
   });
+  const lost_manager = { kind: 'manager', id: agents.lost } as const;
   database.write((tx) => {
+    tx.run(
+      "INSERT INTO executor_commands(command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) SELECT 'start',executor_incarnation,'start',command_json,'finished',1,machine_id FROM executor_commands WHERE command_id='delivered'",
+    );
+    // The machine took the prompt of "Two", and only the start of the agent for "Three".
+    for (const [text, sender, state, command] of [
+      ['One', OWNER, 'sending', 'waiting'],
+      ['Two', OWNER, 'sending', 'delivered'],
+      ['Three', OWNER, 'sending', 'start'],
+      ['Four', lost_manager, 'waiting', null],
+      ['Five', OWNER, 'waiting', null],
+    ] as const) {
+      save_message(tx, text, old, { kind: 'ticket', id: ticket.id }, sender, state);
+      if (command !== null)
+        tx.run(
+          'INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE message_id=?',
+          [command, text],
+        );
+    }
+    // A Stop of a person that nobody confirmed holds the queue. The stop of an earlier move does not.
+    tx.run("UPDATE agents SET conversation_id='conv_site' WHERE agent_key=?", [
+      `manager_${agents.lost}`,
+    ]);
+    save_message(tx, 'Six', 'conv_site', lost_manager, OWNER, 'waiting');
+    for (const [conversation_id, reason] of [
+      [old, 'work_moved'],
+      ['conv_site', 'explicit_interrupt'],
+    ] as const) {
+      tx.run(
+        "INSERT OR IGNORE INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,machine_id) VALUES(?,'codex','/x','full',1,?)",
+        [conversation_id, machine_id],
+      );
+      tx.run(
+        "INSERT INTO conversation_turn_cancellations(id,conversation_id,turn_number,child_id,operation,subsystem,reason,requested_at_ms) VALUES(?,?,1,'child','cancel','x',?,1)",
+        [conversation_id, conversation_id, reason],
+      );
+      tx.run(
+        "INSERT INTO conversation_lifecycle_facts VALUES(?,'request','stop',1,'cancel','unknown',?)",
+        [conversation_id, conversation_id],
+      );
+    }
     tx.run(
       "INSERT INTO manager_schedules(id,actor_kind,actor_id,name,timing,ticket,next_at) VALUES('s','chief','chief','Water','{}',?,1)",
       [JSON.stringify({ input: { machine_id }, machine: 'Studio Mac' })],
@@ -260,15 +310,27 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
       ),
     ).toEqual([
       { command_id: 'delivered', state: 'expired' },
+      { command_id: 'start', state: 'finished' },
       { command_id: 'waiting', state: 'withdrawn' },
     ]);
     expect(sql.get('SELECT stop_state FROM machine_runs')).toEqual({ stop_state: 'closed' });
     expect(sql.get('SELECT 1 FROM agent_launch_tokens')).toBeUndefined();
   });
-  await run_operation(
-    { ...s, now: () => now, principal: OWNER, left_removed_machine: true },
-    operation!,
-  );
+  // A delivery that was on its way ends late. It writes nothing for a message that left.
+  const messages = () =>
+    database.read((sql) =>
+      sql.all<{ text: string; place: string | null; held: number | null }>(
+        "SELECT message_id AS text,conversation_id AS place,json_extract(payload,'$.stop_unconfirmed') AS held FROM messages ORDER BY message_order",
+      ),
+    );
+  const left = messages();
+  const late = { sender_message_id: 'One', sender: OWNER } as Message;
+  expect(() => begin_message_attempt(database, old, [late])).toThrow(RecipientDeliveryStale);
+  expect(messages()).toEqual(left);
+  // The server stops before the work starts. The next start brings the messages of a person along.
+  interrupt_operations({ database });
+  for (const resumed of resume_moves_with_messages(database))
+    await run_operation({ ...s, now: () => now, principal: OWNER }, resumed);
   const fresh = read(database, ticket.id).conversation_id!;
   expect(
     system
@@ -276,6 +338,20 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
       .map(({ text }) => text)
       .join(),
   ).toContain('This is a fresh conversation');
+  const site = database.read((sql) =>
+    sql.get<{ id: string }>('SELECT conversation_id AS id FROM agents WHERE agent_key=?', [
+      `manager_${agents.lost}`,
+    ]),
+  )!.id;
+  expect(site).not.toBe('conv_site');
+  expect(messages()).toEqual([
+    { text: 'One', place: fresh, held: null },
+    { text: 'Two', place: old, held: null },
+    { text: 'Three', place: fresh, held: null },
+    { text: 'Four', place: old, held: null },
+    { text: 'Five', place: fresh, held: null },
+    { text: 'Six', place: site, held: 1 },
+  ]);
   expect(database.read(read_active_operations)).toEqual([]);
 
   // The machine comes back, with one commit that it never pushed.
@@ -525,6 +601,29 @@ test('a machine erases itself only for its own server, not for a redirect, anoth
   }
 });
 
+function save_message(
+  tx: TransactionSql,
+  text: string,
+  conversation_id: string,
+  recipient: { kind: string; id: string },
+  sender: Principal,
+  state: string,
+) {
+  tx.run(
+    "INSERT INTO messages(message_id,conversation_id,recipient_kind,recipient_id,sender_kind,sender_id,target,state,attempt_id,payload) VALUES(?,?,?,?,?,?,'',?,?,?)",
+    [
+      text,
+      conversation_id,
+      recipient.kind,
+      recipient.id,
+      sender.kind,
+      sender.id,
+      state,
+      text,
+      JSON.stringify({ text, sender, sender_message_id: text }),
+    ],
+  );
+}
 function write_server_link(database: DatabaseSync, id: string, number: number, state: string) {
   database.exec(
     'CREATE TABLE server_link(singleton INTEGER,server_id TEXT,move_number INTEGER,server_url TEXT,state TEXT)',
