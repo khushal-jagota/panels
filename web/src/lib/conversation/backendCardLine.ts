@@ -18,3 +18,10 @@ export function cardFailureSentence(backendLabel: string, machineName: string, r
   const shown = readAt ? `Showing the reading from ${cardReadTime(readAt, now)}.` : "No reading yet.";
   return `${backendLabel} on ${machineName} could not be read just now. ${shown}`;
 }
+
+export function readWarning(read?: { reason: string | null; stale: boolean; last_good_at: string | null }): string | null {
+  if (!read?.reason) return null;
+  return read.stale && read.last_good_at
+    ? `${read.reason} Showing the reading from ${cardReadTime(read.last_good_at)}.`
+    : read.reason;
+}

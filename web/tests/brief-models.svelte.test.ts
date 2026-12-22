@@ -175,12 +175,20 @@ it("shows the names and then their levels in an open picker, with one warning af
   await settles(() => expect(foot()).toBe("Opencode could not read every model."));
   expect(find("[data-conversation-picker-reasoning]")).not.toBeNull();
   expect(face()).toBe("Saved high");
-  // Missing levels keep a working login and a usable list. A refusal carries a diagnosis, so it leaves
-  // the login open. No empty, unknown or signed-out card counts as signed in.
+  // Model results never establish login. A readiness change must not save the default.
   const login = (more: Partial<BackendSnapshot>) => machineLogin(card(more)).state;
   const identity = (status: "unknown" | "unauthenticated") =>
     ({ status, account_label: null, detail: null, login_command: null });
-  expect(login({ model_read: "levels_missing" })).toBe("in");
+  expect(login({ model_read: "levels_missing" })).toBe("unknown");
+  const read = { last_good_at: null, stale: false, reason: null };
+  const readiness = { selectable: false, reason: "Opencode is not signed in.", login: { ...read, state: "signed_out" }, models: read };
+  expect(login({ readiness: { ...readiness, login: { ...read, state: "future" } } })).toBe("unknown");
+  await arrives(card({ readiness }));
+  await settles(() => expect(foot()).toBe(readiness.reason));
+  expect(face()).toBe("Saved high");
+  expect(choices()).toEqual(["saved", "other"]);
+  expect(find("[data-conversation-picker-choice]")?.hasAttribute("disabled")).toBe(true);
+  expect(calls).not.toContain("save");
   expect(login({ model_read: "model_refused", diagnoses: ["OpenCode could not read every model."] })).toBe("unknown");
   expect(login({ available_models: [] })).toBe("unknown");
   expect(login({ model_read: "levels_missing", identity: identity("unknown") })).toBe("unknown");

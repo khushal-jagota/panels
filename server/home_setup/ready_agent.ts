@@ -1,5 +1,6 @@
 /** What the saved card and the card that a screen reads have in common. */
 export interface AgentCard {
+  readonly readiness?: { selectable: boolean };
   readonly installed: boolean;
   readonly identity: { readonly status: string; readonly detail: string | null } | null;
   readonly available_models: readonly {
@@ -18,7 +19,12 @@ export function agent_needs_sign_in(card: AgentCard): boolean {
 }
 /** The agent can answer. This says nothing about which account is signed in. */
 export function agent_is_ready(card: AgentCard): boolean {
-  return card.installed && !agent_needs_sign_in(card) && card.available_models.length > 0;
+  return (
+    card.readiness?.selectable ??
+    (card.installed &&
+      card.identity?.status !== 'unauthenticated' &&
+      card.available_models.length > 0)
+  );
 }
 /** Empty: the agent's own default. An agent can name a default that its account cannot use. */
 export function first_model(card: AgentCard): string {

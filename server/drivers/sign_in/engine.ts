@@ -1,4 +1,5 @@
 /** The pasted text carries a one-time code that the engine must never log, store or return. */
+import { setTimeout as pause } from 'node:timers/promises';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,7 @@ import { observe_promise } from '../../core/promise_observer.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
 import { spawn_owned_process } from '../../lifecycle/owned_processes.ts';
 import type { OwnedProcess } from '../../lifecycle/owned_processes.ts';
+import { authentication_state } from '../acp/authentication.ts';
 import { AcpClient } from '../acp/client.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from '../acp/configuration.ts';
 import { driver_environment } from '../core/environment.ts';
@@ -56,6 +58,7 @@ export interface SignInEngineHost {
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly home: string | null;
   executable(): string;
+  executable_stamp?(): string;
   readonly child_processes: OwnedChildProcesses;
   read_login(signal: AbortSignal): Promise<SignInReading>;
   readonly platform?: NodeJS.Platform;
@@ -404,7 +407,7 @@ interface Session {
   detail: string | null;
   account_label: string | null;
   reaper: ReturnType<typeof setTimeout> | null;
-  poller: ReturnType<typeof setInterval> | null;
+  observer: { controller: AbortController; finished: Promise<void> } | null;
 }
 
 /** One sign-in in force at a time on this machine. Every change of state happens under one lock. */
@@ -414,6 +417,24 @@ export class SignInEngine implements DriverSignInController {
   private readonly shutting_down = new AbortController();
   private stop_options: StopOptions | undefined;
   private session: Session | null = null;
+  private command_stamp?: string;
+  private command_result?: {
+    status: SignInReading['status'];
+    at: string;
+    stamp: string | undefined;
+  };
+  command_login() {
+    if (this.command_result && this.command_result.stamp !== this.host.executable_stamp?.())
+      this.command_result = undefined;
+    return this.command_result;
+  }
+  private record_command(status: SignInReading['status']) {
+    this.command_result = {
+      status,
+      at: (this.host.now?.() ?? new Date()).toISOString(),
+      stamp: this.command_stamp,
+    };
+  }
   private lock: Promise<void> = Promise.resolve();
   readonly sign_out?: () => Promise<void>;
 
@@ -540,6 +561,7 @@ export class SignInEngine implements DriverSignInController {
     const recipe = this.host.manifest.sign_in;
     if (recipe === undefined)
       throw new SignInUnavailable(`${this.host.label} cannot sign in from Regular Staff.`);
+    this.command_stamp = this.host.executable_stamp?.();
     const begun =
       recipe.kind === 'command' ? await this.start_command(recipe) : await this.start_acp(recipe);
     const started_at = (this.host.now ?? (() => new Date()))();
@@ -552,7 +574,7 @@ export class SignInEngine implements DriverSignInController {
       detail: null,
       account_label: null,
       reaper: null,
-      poller: null,
+      observer: null,
     };
     this.session = session;
     session.reaper = setTimeout(
@@ -563,11 +585,17 @@ export class SignInEngine implements DriverSignInController {
       (succeeded) => this.finished_by_itself(session, succeeded),
       () => this.finished_by_itself(session, false),
     );
-    if (recipe.kind === 'command' && recipe.keeps_running && begun.hand === null)
-      session.poller = setInterval(
-        () => void this.poll_login(session),
-        this.bounds.status_poll_seconds * 1000,
-      );
+    const logout = this.host.manifest.sign_out;
+    if (
+      recipe.kind === 'command' &&
+      recipe.keeps_running &&
+      begun.hand === null &&
+      logout?.kind === 'acp'
+    ) {
+      const controller = new AbortController();
+      const finished = this.watch_login(session, logout.arguments, controller.signal);
+      session.observer = { controller, finished };
+    }
     return this.view(session);
   }
 
@@ -712,7 +740,7 @@ export class SignInEngine implements DriverSignInController {
     void this.with_lock(async () => {
       if (this.session !== session || !this.waiting(session)) return;
       // A run waiting for a paste that stops by itself has ended the sign-in, whatever its code.
-      if (!succeeded || session.state !== 'pending') {
+      if (!succeeded || session.state !== 'pending' || session.observer) {
         await this.settle(
           session,
           'ended',
@@ -720,30 +748,73 @@ export class SignInEngine implements DriverSignInController {
         );
         return;
       }
+      const recipe = this.host.manifest.sign_in;
+      if (recipe?.kind === 'command' && recipe.confirms_on_exit) {
+        this.record_command('authenticated');
+        if (!this.command_login()) {
+          await this.settle(
+            session,
+            'unconfirmed',
+            `${this.host.label} reported a sign-in, but Regular Staff could not confirm it.`,
+          );
+          return;
+        }
+        await this.settle(session, 'confirmed', 'Signed in.');
+        return;
+      }
       await this.confirm(session);
     }).catch(() => console.warn(`${this.host.label} sign-in: settlement failed`));
   }
-  private async poll_login(session: Session): Promise<void> {
-    let reading: SignInReading;
+  /** One supervised connection for this attempt. A pre-existing login proves nothing. */
+  private async watch_login(
+    session: Session,
+    args: readonly string[],
+    cancel: AbortSignal,
+  ): Promise<void> {
+    const signal = AbortSignal.any([cancel, this.within(this.bounds.session_seconds)]);
+    const limit = () => AbortSignal.any([signal, this.within(this.bounds.status_poll_seconds)]);
     try {
-      reading = await this.host.read_login(this.within(this.bounds.status_poll_seconds * 3));
+      await with_acp(
+        this.host,
+        args,
+        signal,
+        () => this.stop_options,
+        async (client, close) => {
+          try {
+            const info = await initialize(client, undefined, limit());
+            if (!info.agentCapabilities?.auth?.status) return;
+            let signed_out = false;
+            while (!signal.aborted) {
+              const state = await authentication_state(client, limit());
+              if (state === 'unauthenticated') signed_out = true;
+              if (state === 'authenticated' && signed_out && !signal.aborted) {
+                void this.with_lock(async () => {
+                  if (this.session === session && session.state === 'pending' && !signal.aborted)
+                    await this.settle(session, 'confirmed', 'Signed in.');
+                }).catch(() => console.warn('Sign-in settlement failed.'));
+                return;
+              }
+              await pause(this.bounds.status_poll_seconds * 1000, undefined, { signal });
+            }
+          } finally {
+            await close();
+          }
+        },
+      );
     } catch {
-      return;
+      // An unavailable status channel leaves the terminal and its original deadline alone.
     }
-    // Only a positive reading confirms. A failed status read is `unknown`, and confirming on it
-    // would stop an agent that still waits for the person to approve.
-    if (reading.status !== 'authenticated') return;
-    await this.with_lock(async () => {
-      if (this.session !== session || session.state !== 'pending') return;
-      await this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
-    }).catch(() => console.warn(`${this.host.label} sign-in: settlement failed`));
   }
   private async confirm(session: Session): Promise<SignInSession> {
     await session.stop(this.stop_options);
+    // Only a completed attempt can supersede an earlier logout. Do not feed that
+    // old refusal back into the check for this attempt.
+    this.command_result = undefined;
     let reading: SignInReading;
     try {
       reading = await this.host.read_login(this.within(this.bounds.exchange_seconds));
     } catch {
+      this.record_command('unknown');
       return this.settle(
         session,
         'unconfirmed',
@@ -752,6 +823,7 @@ export class SignInEngine implements DriverSignInController {
     }
     if (reading.status === 'authenticated')
       return this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
+    this.record_command(reading.status);
     return this.settle(
       session,
       'unconfirmed',
@@ -773,9 +845,10 @@ export class SignInEngine implements DriverSignInController {
     account_label: string | null = null,
   ): Promise<SignInSession> {
     if (session.reaper !== null) clearTimeout(session.reaper);
-    if (session.poller !== null) clearInterval(session.poller);
+    session.observer?.controller.abort();
+    await session.observer?.finished;
     session.reaper = null;
-    session.poller = null;
+    session.observer = null;
     session.state = state;
     session.detail = detail;
     session.account_label = account_label;
@@ -795,6 +868,11 @@ export class SignInEngine implements DriverSignInController {
           throw new SignInUnavailable(
             `Regular Staff could not sign ${this.host.label} out: ${reason(error)}`,
           );
+      }
+      const recipe = this.host.manifest.sign_in;
+      if (recipe && !(recipe.kind === 'command' && recipe.keeps_running)) {
+        this.command_stamp = this.host.executable_stamp?.();
+        this.record_command('unauthenticated');
       }
       this.session = null;
     });
@@ -868,4 +946,4 @@ type Mutable =
   | 'detail'
   | 'account_label'
   | 'reaper'
-  | 'poller';
+  | 'observer';

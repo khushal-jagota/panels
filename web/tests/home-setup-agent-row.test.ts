@@ -5,6 +5,7 @@ import { queries } from "../src/lib/queryCatalogue";
 import { queryClient } from "../src/lib/queryClient";
 import ChooseAgents from "./fixtures/ChooseAgentsWithQueryClient.svelte";
 import { DRIVERS } from "./support/drivers";
+import { AgentWatch } from "../src/lib/homeSetup/agentWatch.svelte";
 import { agentRow } from "../src/lib/homeSetup/agentRow";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
 import type { DriverPresentation } from "../src/lib/drivers/contracts";
@@ -27,7 +28,7 @@ it.each([
   ["a refused read without a usable model", card({ identity: login("authenticated"), model_read: "model_refused", diagnoses: ["No model."] }), { state: "cannot_answer", problem: "No model." }],
   ["an agent whose card names no account", card({ available_models: models }), { state: "ready", problem: null }],
   ["free models without a sign-in", card({ available_models: models, identity: login("unauthenticated") }), { state: "sign_in", problem: null }],
-  ["a saved login that is not confirmed", card({ available_models: models, identity: login("unknown", "It expired.") }), { state: "sign_in", problem: null }],
+  ["a saved login that is not confirmed", card({ available_models: models, identity: login("unknown", "It expired.") }), { state: "ready", problem: null }],
   ["a sign-in without a usable model", card({ identity: login("authenticated"), diagnoses: ["No model."] }), { state: "cannot_answer", problem: "No model." }],
   ["no word about the sign-in, and no models", card({ diagnoses: ["Run its login."] }), { state: "sign_in", problem: "Run its login." }],
   ["a missing agent", card({ installed: false, can_install: true }), { state: "sign_in", problem: null }],
@@ -60,6 +61,26 @@ it("shows the warning beside a ready agent, and Continue still works", async () 
     expect(next.disabled).toBe(false);
     next.click();
     expect(onchosen).toHaveBeenCalledOnce();
+
+    // Setup can finish while the same machine still has an older forced read in flight.
+    const watch = new AgentWatch("second");
+    let resolve!: (value: Response) => void;
+    const previous = new Promise<Response>(done => { resolve = done; });
+    const fetch = vi.fn().mockReturnValueOnce(previous).mockResolvedValueOnce(
+      new Response(JSON.stringify({ backends }), { headers: { "content-type": "application/json" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    const late = watch.read(true);
+    await watch.read(true);
+    resolve(new Response(JSON.stringify({ backends: [] })));
+    await late;
+    expect(watch.cards).toEqual(backends);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [url] of fetch.mock.calls) {
+      expect(url).toContain("machine_id=second");
+      expect(url).toContain("refresh=true");
+    }
+    watch.stop();
   } finally {
     await unmount(app);
     queryClient.clear();

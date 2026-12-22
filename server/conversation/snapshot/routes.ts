@@ -80,12 +80,15 @@ async function cards_in_time(
   source: BackendSnapshotSource,
   refresh: boolean,
   time: { readonly ended: AbortSignal; readonly signal: AbortSignal },
+  advisory = false,
 ): Promise<BackendSnapshot[]> {
   return Promise.all(
     runtime.backend_ids.map(async (key) => {
       try {
         return await source.snapshot(key, {
           refresh,
+          after_change: refresh,
+          ...(advisory ? { discover_update_advisory: true } : {}),
           signal: time.signal,
         });
       } catch (error) {
@@ -345,6 +348,7 @@ async function refresh_changed_provider(
     await runtime.machine_catalog(machine_id)?.snapshot(request.backend_key as BackendInstanceId, {
       refresh: true,
       after_change: true,
+      ...(request.operation === 'sign_out' ? { signed_out: true } : {}),
       signal,
     });
   }
@@ -501,7 +505,13 @@ export function createBackendRoutes(
           : runtime.machine_catalog(machine_id);
       if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
       const refresh_requested = refresh(request.query);
-      const snapshots = await cards_in_time(runtime, source, refresh_requested, time);
+      const snapshots = await cards_in_time(
+        runtime,
+        source,
+        refresh_requested,
+        time,
+        refresh_requested && !(object(request.query) && request.query.versioned),
+      );
       return answer(
         request,
         { machine_id },

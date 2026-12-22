@@ -36,7 +36,14 @@ describe("what a status says", () => {
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
     expect(turnEndingStatus("failed", "something nobody has seen")?.detailOpen).toBe(true);
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
-    expect(turnEndingStatus("failed", "Kimi Code is not signed in. Or sign in from Settings → Backends in Regular Staff.")?.action).toBe("sign-in");
+    const actions = (sentence: string) => [
+      turnEndingStatus("failed", sentence)?.action,
+      promptOutcomeStatus({ kind: "prompt_refused", reason: "backend_did_not_start", sentence }).action
+    ];
+    for (const text of ["Codex is signed out: it has a saved login and the server rejected it.", "Antigravity is not signed in. Sign in to Antigravity from Regular Staff.", "Kimi Code is not signed in. Or sign in from Settings → Backends in Regular Staff.", "401 Unauthorized"])
+      expect(actions(text)).toEqual(["sign-in", "sign-in"]);
+    for (const text of ["design in progress", "invalid api key", "Tool returned 401 Unauthorized", "429 Too Many Requests"])
+      expect(actions(text)).not.toContain("sign-in");
   });
 
   it("says an interrupted turn and a turn with no ending the same way", () => {

@@ -76,7 +76,7 @@
   });
   let currentEffort = $derived(displayed.reasoningEffort);
   let activeBackendKey = $derived(displayed.backendKey);
-  let effortRows = $derived(view.offersReasoning && view.models.length
+  let effortRows = $derived(!view.emptyReason && view.offersReasoning && view.models.length
     ? effortOptionsFor(models, pendingModel ?? displayed.model ?? "", backendEffortOptions)
     : []);
   let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
@@ -99,7 +99,8 @@
   }
 
   function showsBackendUsage(key: ConversationBackendKey): boolean {
-    return snapshotFor(key)?.identity?.status !== "unauthenticated";
+    const snapshot = snapshotFor(key);
+    return snapshot?.readiness ? snapshot.readiness.login.state !== "signed_out" : snapshot?.identity?.status !== "unauthenticated";
   }
 
   function preparePanel(): void {
@@ -110,7 +111,7 @@
   }
 
   function take(choice: ModelPickerChoice): void {
-    if (disabled) return;
+    if (disabled || view.emptyReason) return;
     if (showing === "models") {
       const efforts = view.offersReasoning ? effortOptionsFor(models, choice.value, backendEffortOptions) : [];
       if (!efforts.length) {
@@ -174,7 +175,7 @@
   items={rows}
   selectedValue={chosenValue}
   {disabled}
-  selectionDisabled={pickerBusy}
+  selectionDisabled={pickerBusy || !!view.emptyReason}
   label={`${label}: ${triggerView.backendName} ${triggerFace}`.trim()}
   listLabel={showing === "models" ? "Models" : "Reasoning efforts"}
   kind="rail"
@@ -210,9 +211,11 @@
         <PickerRailRow
           held={backend.key === activeBackendKey}
           on={backend.key === activeBackendKey && showing === "models"}
-          disabled={pickerBusy}
+          disabled={pickerBusy || !!backend.reason}
           label={backend.name}
           attributes={{
+            title: backend.reason ?? undefined,
+            "aria-description": backend.reason ?? undefined,
             "data-conversation-backend": backend.key,
             "data-conversation-backend-showing": backend.key === activeBackendKey ? "true" : undefined,
             "aria-pressed": backend.key === activeBackendKey && showing === "models" ? "true" : "false"

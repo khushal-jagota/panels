@@ -22,7 +22,7 @@
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { backendLabel, driverFor } from "../../lib/drivers/presentation";
-  import { cardFailureSentence } from "../../lib/conversation/backendCardLine";
+  import { cardFailureSentence, readWarning } from "../../lib/conversation/backendCardLine";
   import { queries } from "../../lib/queryCatalogue";
   import {
     readBackends,
@@ -281,6 +281,10 @@
             {#if logins}<div data-backend-logins={backend.key}>{logins}</div>{/if}
             {#if snapshot?.refresh_failure && !refreshing}
               <div role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</div>
+            {/if}
+            {#if !snapshot?.refresh_failure && !refreshing}
+              {#if snapshot?.readiness?.login.reason}<div role="status">{readWarning(snapshot.readiness.login)}</div>{/if}
+              {#if snapshot?.readiness?.models.reason}<div role="status">{readWarning(snapshot.readiness.models)}</div>{/if}
             {/if}
             {#if pending?.workers}
               <div role="status">{pending.detail}. New starts wait. Cancel to let them start without the update.</div>
