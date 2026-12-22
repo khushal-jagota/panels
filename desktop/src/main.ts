@@ -497,7 +497,8 @@ async function eraseIfRemoved(): Promise<boolean> {
     sharingPurpose = null;
     serverChangeHost.changed();
     // The question already stands on this page, and a new hash alone does not load it again.
-    if (joined) mainWindow?.webContents.once('did-navigate-in-page', () => mainWindow?.webContents.reload());
+    if (joined && mainWindow?.webContents.getURL() === ADDRESS_PAGE_URL)
+      mainWindow.webContents.once('did-navigate-in-page', () => mainWindow?.webContents.reload());
     openWindow(removedPage);
     return true;
   } finally { countServerChange(-1, serverChangeHost); }
@@ -544,6 +545,8 @@ const serverChangeHost: ServerChangeHost = {
   changed: () => {
     // The app has a home now. A later server is a new search.
     newServer.end();
+    // An open question is about the home that was here before.
+    question.close();
     selectFailureLog();
     holdNotificationStream(openRoute);
     updateRun.stop();
