@@ -252,20 +252,20 @@ final class FirstConnectionTests: XCTestCase {
     private let old = URL(string: "https://fern-home.example.ts.net")!
     private let new = URL(string: "https://oak-home.example.ts.net:8443")!
     private var session: URLSession!
-    private var savedBefore: URL?
+    private var savedBefore: Any?
 
     override func setUp() async throws {
         HomesStub.reset()
         session = HomesStub.session()
-        savedBefore = SettingsServerAddress.saved()
-        SettingsServerAddress.save(old)
+        savedBefore = UserDefaults.standard.object(forKey: "panels.baseURL")
+        UserDefaults.standard.set(old.absoluteString, forKey: "panels.baseURL")
     }
 
     override func tearDown() async throws {
         // The session stays open: work that a test left behind must not end the process.
         HomesStub.reset()
         DeviceRemoval.startAgain()
-        if let savedBefore { SettingsServerAddress.save(savedBefore) } else { SettingsServerAddress.forget() }
+        UserDefaults.standard.set(savedBefore, forKey: "panels.baseURL")
     }
 
     func testAHomeThatRemovedThisPhoneTakesItAsANewOneAndTheOldHomesUnsentWorkStays() async throws {
@@ -572,6 +572,44 @@ extension HomeChangeTests {
         _ = try await app.client.data(for: request)
         XCTAssertEqual(HomesStub.requests.last?.httpMethod, "POST")
         XCTAssertNil(SettingsServerAddress.selection()?.location)
+    }
+
+    func testUpgradeWithoutIdentityAsksOnTheFirstSocketRetryAfterOfflineLaunch() async throws {
+        let app = AppStore(baseURL: old, session: session)
+        HomesStub.answer { _ in .fails(.notConnectedToInternet) }
+        _ = await app.checkSavedHome()
+        let owner = app.serverConnection
+        let attempt = await owner.nextTry(server: old)
+        owner.lost(URLError(.notConnectedToInternet), attempt: attempt)
+        HomesStub.answer { _ in .location(503,
+            #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://oak-home.example.ts.net:8443"}"#, nil) }
+        do { try await app.client.verifySocketHome(); XCTFail("The old address must not open") } catch {}
+        XCTAssertEqual(app.moveQuestion?.destination, new)
+        XCTAssertEqual(app.baseURL, old)
+        XCTAssertNil(SettingsServerAddress.selection()?.location)
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.url?.host == old.host })
+    }
+
+    func testMovedReadDoesNotCountAsContactOrReachTheReader() async throws {
+        let proof = HomeLocation(address: old, id: "fern", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: old, location: proof))
+        let app = AppStore(baseURL: old, session: session)
+        app.serverConnection.begin()
+        defer { app.serverConnection.pause() }
+        let moved = #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://oak-home.example.ts.net:8443"}"#
+        HomesStub.answer { request in
+            if request.url?.host == "oak-home.example.ts.net" {
+                return .json(#"{"state":"active","server_id":"fern","move_number":1}"#)
+            }
+            if request.url?.path == "/api/server-link" { return .json(#"{"state":"active","server_id":"fern","move_number":0}"#) }
+            return .location(503, moved, Data(moved.utf8).base64EncodedString())
+        }
+        let api = app.client
+        let before = app.serverConnection.contact
+        let answer = try? await api.data(for: api.request(api.url("/api/devices")))
+        XCTAssertNil(answer)
+        XCTAssertEqual(app.serverConnection.contact, before)
+        XCTAssertEqual(app.baseURL, new)
     }
 
     func testClosedPhoneFollowsOnceAndAStaleOrForeignProofCannotSwitchIt() async throws {

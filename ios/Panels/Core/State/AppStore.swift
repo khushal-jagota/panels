@@ -221,6 +221,11 @@ import SwiftUI
         let probe = HomeLocation.probeSession(session)
         do {
             if let known = saved.location {
+                // Join the socket and first reads. A move comes back through the owner with its first reply.
+                guard let first else {
+                    try await client.verifyHome(fresh: false)
+                    return nil
+                }
                 let proof = try await known.resolve(session: probe, first: first)
                 guard change == homeChanges else { return nil }
                 try SettingsServerAddress.confirm(proof, replacing: saved)

@@ -75,6 +75,7 @@ struct ConversationTailWaits {
             if prior.baseURL != api.baseURL {
                 persistenceAPI = api
                 readerGeneration += 1
+                loadingScopes = []
                 tailGeneration += 1
                 composerConfigurationGeneration += 1
             }

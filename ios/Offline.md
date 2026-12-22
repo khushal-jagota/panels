@@ -399,3 +399,10 @@ answer leaves the local display in place. The phone sends no work to a different
 If an older phone receives a move announcement before it has learned the identity, Connect
 keeps the original storage key only after the destination confirms the announced identity
 and a higher move number. A failed identity check uses no send attempt.
+
+A live socket that closes for restart goes through the connection owner's usual retry.
+The next attempt checks the address before opening the socket. A moved response never
+counts as contact. A verified move replaces the client and socket while the open chat,
+Review position and page edits stay with the home. A write refused during the pause
+uses no attempt. After an interrupted file transfer the phone asks the saved address
+about a move. The next send checks the saved reservation and keeps the message ID.

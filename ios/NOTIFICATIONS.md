@@ -388,3 +388,8 @@ saved home for a move and verifies the destination before matching the reply. A 
 move carries the push registration to the new address without sending a revoke to the old
 one. A required app update keeps the reply queued. The share sheet reads the published
 selection again before a send, including a retry from a sheet that was already open.
+
+A reply to a notification from before the move uses the verified current address.
+Its original address stays in the reply ID so that a repeated callback matches the
+same message. The open app picks up the address saved by a background reply, including
+when the app returns to the foreground. Live Activity reports use the new client.

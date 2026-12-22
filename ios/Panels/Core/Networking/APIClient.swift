@@ -120,6 +120,25 @@ struct APIClient: MessageTransport {
     var live: LiveSocket? = nil
     var homeCompatibility = HomeCompatibility()
 
+    func verifySocketHome() async throws {
+        // An upgrade can start offline. A failed handshake gives no body, so the next
+        // connection try must still be able to show Connect before we know an identity.
+        if let saved = SettingsServerAddress.selection(), saved.address == baseURL,
+           saved.location == nil, baseURL.scheme == "https", await serverConnection?.lastFailure != nil,
+           let reply = try? await HomeLocation.ask(baseURL, session: HomeLocation.probeSession(session)) {
+            switch reply {
+            case .active(let proof):
+                try await SettingsServerAddress.confirm(proof, replacing: saved)
+                if proof.needsUpdate { throw APIError(status: 426, message: NativeBuildGate.message) }
+                return
+            case .moved:
+                await serverConnection?.moved(from: saved, reply: reply)
+                throw URLError(.cannotConnectToHost)
+            }
+        }
+        try await verifyHome(fresh: true)
+    }
+
     func verifyHome(fresh: Bool) async throws {
         guard SettingsServerAddress.latest(baseURL) == baseURL else { throw CancellationError() }
         guard let saved = SettingsServerAddress.selection(), saved.address == baseURL, let known = saved.location else { return }
