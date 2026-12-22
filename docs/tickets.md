@@ -1,17 +1,26 @@
 # Ticket lifecycle
 
-A Ticket is one piece of work small enough to hand to a single AI Worker. It is the unit Regular Staff can stage, pause, approve, and come back to. Its lifecycle answers one question: how far may this Worker go before a person has to look?
+A Ticket is one piece of work small enough to hand to a single AI Worker. It is the unit Regular Staff can stage, pause, approve, and come back to. Its lifecycle answers one product question for every piece of work: how far may this Worker go before a person has to look?
+
+A new or changed Ticket title can have at most six words, split on spaces. Existing longer titles stay in place and do not prevent other edits.
 
 ## What a Ticket is made of
 
-- **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow.
-- **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the original ask and its boundaries.
-- **A Reviewer for each unfinished stage.** None accepts the proposal automatically.
-- **An assignment** to Chief or one ordinary Manager.
-- **A conversation**, the Worker's only input. See [Conversations](conversations.md).
-- **A launch setup** (backend, model, and reasoning) and **a machine**.
+- **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow. Both can include review questions.
+- **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the intake: the original ask, its boundaries, and advice that should stay readable beside the later stages.
+- **A Reviewer for each unfinished stage.** None accepts the proposal automatically. The User or the direct supervisor can review it.
+- **An assignment** to Chief or one ordinary Manager. This is who the work sits under.
+- **A conversation**, the Worker's only input. Workers send ordinary messages to an explicit recipient, independent of the Reviewer. See [Conversations](conversations.md).
+- **A launch setup**: backend, model, and reasoning, copied from a selected preset or explicitly chosen for custom work, and fixed once the conversation exists.
+- **A machine**: the execution destination, chosen at creation and changed by an explicit move.
 - **Blockers**, other Tickets that must be Done before this one may start a step.
-- **A recap**, the Worker's short status for a person, and **artifacts**, the files the work produced.
+- **A recap**, the Worker's short status for a person, and **artifacts**, the plans, documents, images, and prototypes the work produced.
+
+A recap is 80 characters at most. The server refuses a recap that names an internal ID: a Ticket or Manager ID, a Git commit hash, or a UUID. The refusal is one line that says what to rewrite. Manager and Chief recaps follow the same rule. Recaps stored before the rule stay as they are, and an empty recap is always allowed.
+
+The Ticket page shows one row per result on desktop and iPhone. The current row opens first.
+The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. Select a Reviewer to change only that stage.
+Each completed result opens for review or correction.
 
 ## How a stage advances
 
@@ -26,41 +35,112 @@ Worker files a proposal for the current stage
                   next stage
 ```
 
-After creation, only the Ticket's Worker files proposals. Every stage, including a collaborative one, settles through a proposal. A conversation reply never decides it. The browser, iPhone and CLI approve or send back a proposal with `decide`.
+A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Regular Staff never repeats a proposal commit after an uncertain result.
 
-A Worker can also create a Ticket. It must supply a written Brief and request its review, and the new Worker cannot start until the Reviewer decides that Brief.
+After creation, only the Ticket’s Worker files proposals. The User, The Boss and the current Manager can decide them. Only the proposal resolver records approved text and advances stages.
+
+Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. On web and desktop, the shortcut lists only stages that can review. If no later stage has a Reviewer, Approve keeps the plan and asks nothing. On iPhone and in the CLI, No further review clears all later reviews. On the final stage, acceptance completes the Ticket. Consequences follows the same rule when present.
+
+Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and request its review. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to The Boss. The Worker names the User or the new Ticket’s supervisor as Reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the Reviewer decides the Brief, even a direct message cannot start the new Worker.
+
+Other creators can leave the Brief blank for the Worker to draft. They can set all Reviewers at creation. At least one stage must require review. The default requests review at every stage. A creation ceiling sets earlier stages to None and applies the same Reviewer from the chosen stage onward.
+
+A Manager or The Boss gets the stage’s review questions with the proposal notice, even after a transfer. They require no answers. User Review omits them.
+
+Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request.
+
+The browser, iPhone and CLI use `decide` for approval and send-back. It rejects stale proposal IDs. Each proposal gets a new ID, which changes once per handoff, even an automatic one. If Brief approval includes a new title, Regular Staff saves both changes together or leaves the title and proposal unchanged.
+
+The `api_operations` table keeps commands and outcomes for the Ticket's lifetime. A retry with the same operation ID and command returns the saved result, even after a later rename or Stage advance.
+
+Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
 ## The core door
 
-Every change to a Ticket goes through `apply()` in one SQLite transaction. The writers behind it live in `server/tickets/data/`. After each write, `apply()` hands a change list to observers in the same transaction. They keep [needs](needs.md), attention, navigation, history and artifact links current.
+Every change to a Ticket goes through `apply()` in one SQLite transaction: create, propose, decide, edit, backlog, block, move, restart, the step and recovery outcomes, the Worker setup that a machine reports, and the startup integrity audit. The writers behind it live in `server/tickets/data/`. A test refuses any other production file that writes a Ticket table or imports a write function. Records of other systems keyed by a Ticket, its workspace and artifact links, are the named exceptions. A proposal body passes the sync checks inside `apply(propose)`; a failed check files nothing and tells the Worker why.
+
+After each writer, `apply()` hands a change list to its observers, in order, in the same transaction. The list names the intent, every Ticket it changed and the time, and holds each Ticket as stored before and after the write. Each intent names its own Tickets. A write that also changes another Ticket, such as a blocker that reaches Done or is deleted, adds that Ticket. The observers are the assignment check (a Ticket belongs to the Chief or to one Manager), attention, [needs](needs.md), the Ticket workspace's cleanup clock and field revisions, conversation history, Signal sources, artifact links, navigation, and the revision that an open Ticket page reads. No writer calls them, and a screen sees what they keep with the write. A saved Ticket that no longer loads keeps the needs and attention it had until it loads again. No SQLite trigger sits on a Ticket table. The turn rules control who can start a turn and which changes stop one.
 
 ## Reviewers and assignment
 
 The assignment identifies the Manager or The Boss responsible for the Ticket. The first stage with a Reviewer from the current stage onward gives the next review. Paired stages still require User participation, even with None.
 
-Only a pending proposal requests review. The User sees it in [Review](review.md). The Manager or The Boss receives a request in the conversation. A transfer keeps the proposal. See [Who may act](authority.md).
+Only a pending proposal requests review. The User sees it in [Review](review.md). The Manager or The Boss receives a request in the conversation. A transfer keeps the proposal and changes its revision. A row edit cannot skip a pending proposal. After reassignment the User takes each ineligible review unless the move specifies a replacement. See [Who may act](authority.md).
 
 ## How status is read
 
-The server derives status from the open Step Attempt (one try at a stage, see [Worker steps](worker-steps.md)), proposals and blockers. It does not store it on the Ticket, though the navigation index keeps a copy for lists. `server/tickets/logic/status_presentation.ts` decides where each Ticket stands for every screen and the [command line](cli.md). The API says `agent_owned` for what the screens call **Staff owned**.
+The server derives status from the open Step Attempt, proposals and blockers. A proposal with no open blocker takes precedence over an error. When a blocker clears, the proposal returns to Review, the sidebar and notifications.
 
-An errored attempt stops automatic progress. Restart the Worker for explicit repair. A restart stops the Ticket's conversation and starts a fresh one. The old one stays readable with `panels ticket history --previous`. If Regular Staff cannot confirm that the old Worker ended, no replacement starts. Use Recheck Worker cleanup before another restart.
+**Needs User review** identifies proposals for the User. **Needs Manager review** includes proposals for The Boss. The Ticket names its actual Reviewer. Tool requests say **Needs User permission**.
+
+**Staff owned** describes who handles a Stage. A Worker can be idle between turns. The API still uses `agent_owned`. Older receipts can contain `agent`.
+
+The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Boss pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again.
+
+A completed Ticket counts once under Done, even if it still has a pause. Only unfinished Tickets count as Backlogged. A broken record counts as active.
+
+For active Tickets, the server checks blockers first, then record errors, User reviews, questions, Paired Stages, Manager reviews, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Staff owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
+
+When a busy Worker needs permission, the Ticket heading and sidebar preview both show who must answer.
+
+The Manager and Boss pages show active Tickets with unfinished blockers under **Blocked**, even at Brief. The CLI reports **Blocked** as their need. The sidebar hides them. Assignment and approval alerts pause. [Review](review.md) holds their proposals and unread messages until the last blocker clears. Explicit requests still need an answer. Blocking leaves the current turn, its spinner and the activity count alone.
+
+The navigation index stores each Ticket's derived status with its other facts, in the same transaction as each write. Ticket and Manager list reads take status from there instead of deriving it again for every Ticket. See [Live screens](live-updates.md).
+
+Lists and the command line also give each Ticket one need word: what it waits on, and from whom. A paused or completed Ticket never counts as waiting on anyone. See [the command line](cli.md).
+
+A parked proposal remains actionable even if an older attempt is errored. An errored attempt stops automatic progress. Restart the Worker for explicit repair. A restart first kills the Ticket's conversation. After a successful kill, it unlinks the conversation, opens a new attempt, and starts a fresh step. The attempt does not determine whether a restart can proceed. A revision also starts in a fresh conversation. Its undelivered decision notes carry over. The old conversation stays readable with `panels ticket history --previous`. The automatic loop can start the fresh step before the restart does. The restart then reports the new Worker as started, or as still starting. A start can also wait for a free start slot. The restart then says that the Worker has not started yet.
+
+If new launch settings fail after the old Worker ends, restart clears its old link and marks the attempt errored when the database permits cleanup. The settings error remains visible. The Ticket stays stopped until an explicit restart, so old launch settings cannot start another Worker automatically.
+
+If cleanup cannot establish that the old Worker ended, restart retains the conversation link and launch settings and marks the attempt errored. The cleanup reason stays visible. A failed restart reopens message admission, while unresolved cleanup still blocks a replacement Worker. Use Recheck Worker cleanup before another restart. A Paired Stage refuses a restart unless there is failed decision feedback and the user explicitly confirms retrying it. That confirmed restart stops the conversation and retries the feedback. A Ticket on another machine refuses while that machine is away, because the kill cannot reach it.
 
 ## Backlog and delete
 
-Backlog pauses the next automatic Worker step. The stage, proposal, conversation and artifacts stay, and a turn already running keeps running. After work stops, the machine can clear the [private build cache](environments.md#ticket-scratch).
+Backlog pauses the next automatic Worker step. After work stops, the machine can clear the [private build cache](environments.md#ticket-scratch). The stage, any parked proposal, the conversation, and the artifacts stay. Approvals still work, and a turn already running keeps running. The owner, Chief and current Manager can still reach a backlogged Ticket. A message from anyone else is refused with its reason, and a sender whose message was already accepted hears that it did not arrive. Resume clears the pause and restores eligibility under the ordinary checks. A Manager's counts by need put deferred children in their own backlog count. Their direct records retain the proposal and conversation facts.
 
-The owner, the Chief and the Ticket's Manager can delete a Ticket. Deletion permanently removes the Ticket and its proposals. The [next safe cleanup](environments.md#ticket-scratch) clears its folder except for logs, including artifacts and unpublished work, without the seven-day wait. Conversation history and code on the remote survive.
+Tickets come from the owner, Chief, or Managers. If a Manager omits the assignment, the Ticket goes to that Manager. If the owner or Chief omits it, the Ticket goes to the Chief. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate.
+
+The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
+
+The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Regular Staff asks again. **Stop and delete** stops the Worker first. If Regular Staff cannot confirm the stop, the Ticket stays. After a lost reply, the app checks the result without another delete request.
+
+Deletion permanently removes the Ticket and its proposals. The [next safe cleanup](environments.md#ticket-scratch) clears the folder except for logs. This includes artifacts and unpublished work, without the seven-day wait. Conversation history and code on the remote survive.
 
 ## Where the Worker runs
 
-The destination defaults to the home. The User, The Boss or the current Manager can move a Ticket to another registered machine. The source must prove that the old agent stopped and that repository work is clean, with every commit already on origin. A fresh conversation starts there from the same Ticket record, branch and source revision. Private agent memory does not transfer. See [Extra machines](executor.md).
+The destination defaults to the home. At creation, move, and launch, the machine’s latest report must list the selected provider. A new machine must connect first. Regular Staff checks the model separately. If a machine that reported support is away, the Ticket waits for that machine.
 
-A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket names another. Existing checkouts do not switch when the choice changes.
+The User, The Boss or current Manager can move a Ticket to another registered machine. The source must prove that the old agent stopped and that repository work is clean, with every commit already on origin. An untouched Ticket can move even when its branch does not exist on origin. A fresh conversation starts from the same Ticket record, branch, and exact source revision. The stage, proposal, review plan, assignment and backlog state stay. Private agent memory does not transfer. Settings → Machines edits its name, icon, and color. These display edits never move work. The browser and iPhone show the stored machine name on work and conversation surfaces. A rename follows the shared machines read. Older or unmatched records retain their locale label. The Chief and Managers record their own machine. See [Managers](managers.md).
+
+The browser accepts a move before it completes. Regular Staff stores its progress, so the owner can leave and return. The move dialog shows five phases for one piece of work, or one row per item for Move everything, with a clock in tenths of a second. It draws each time from the phases the server recorded, and it ends in a finish mark. A refusal or startup failure shows its reason and a next step. A finished move shows once, then the dialog opens idle again. The page button shows the move while the dialog is closed. A server interruption ends the progress with an explicit failure rather than replaying a partial move. The command line keeps its final-result response.
+
+Creation takes only `machine_id`. Each Ticket also stores a `locale`, derived from its machine: `vps` for the home and `external` for any other machine. Ticket detail and navigation report the stored locale. The owner registers extra destinations in Settings → Machines. See [Extra machines](executor.md).
+
+## Where it shows up
+
+Outside web links in editable text open in a new browser tab, or the default browser in the desktop app. Artifact links open in the viewer.
+
+The Ticket page shows blockers, steps, artifacts and the conversation. The current step opens first. Each step opens independently and shows its text and any applicable controls. When a proposal arrives, changes or leaves, the step adjusts its height smoothly.
+
+The Artifacts row starts closed on each visit. Its count includes files in folders. A site with an index counts as one file. Open the row to see the files. Select a file to preview it in place. A second preview replaces the first.
+
+The Workspace rail and each Manager page list Tickets by the attention they need. Creation happens from the command line, the API, or by asking Chief or a Manager. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate. The browser has no new-Ticket form. A new Ticket starts from a preset or custom stages, and its stages belong to that Ticket.
+
+## Decisions that shape it
+
+- **Each stage has its own review choice.** A person decides, Ticket by Ticket and gate by gate, how much the Worker may do alone.
+- **One door changes a Ticket.** `apply()` is the only way in, and the resolver behind it moves the Ticket through its saved stages. A preset amendment never moves an existing Ticket.
+- **Status is derived, not stored.** The open attempt, a parked proposal, and live blockers are enough to say what a Ticket is doing.
+- **Holding a review is not authority.** The Reviewer identifies who receives the request. It grants no private approval route, and a Worker, which stands above nothing, can never decide its own proposal.
 
 ## Code
 
 - `server/tickets/core/apply.ts`: the door. `server/tickets/core/decide.ts`: the decide command.
-- `server/tickets/data/`: the writers and the Ticket reads.
-- `server/tickets/logic/rules/`: stage order, review choices, the proposal resolver, blockers, proposal checks, workflow validity and turn rules.
+- `server/tickets/data/`: the writers behind the door, and the Ticket reads.
+- `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `review_plan.ts` holds the stage choices and `review.ts` checks the shortcut, `decisions.ts` holds the resolver, `blockers.ts` the blocker rules, `proposal_checks.ts` the sync checks, `workflow.ts` what makes a workflow valid, and `turns.ts` the turn rules.
 - `web/src/routes/TicketRoute.svelte` and `web/src/components/WorkerProposalCard.svelte`: the Ticket page and its gate.
+
+A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.
+
+_Last verified: 2026-12-17._
