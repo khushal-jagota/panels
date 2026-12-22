@@ -79,7 +79,7 @@ test('the Manager hears about automatic acceptance but never its own approval, a
   expect(await world.ticket(automatic)).toMatchObject({ stage: 'done' });
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket: automatic }]);
-  expect(notices[0]!.text).toContain('Panels accepted automatically. Automatic result.');
+  expect(notices[0]!.text).toContain('Regular Staff accepted automatically. Automatic result.');
 
   // The note waits behind the Manager's turn when the Manager is archived.
   await world.work(unheard, 'Landed.');

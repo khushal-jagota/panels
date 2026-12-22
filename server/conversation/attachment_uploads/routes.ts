@@ -94,7 +94,8 @@ export function createAttachmentUploadRoutes(
       else if (destination.kind === 'manager')
         services.database.read((sql) => read_manager(sql, destination.id));
       else if (destination.kind === 'chief') {
-        if (destination.id !== 'chief') throw new HttpError(422, 'invalid Chief destination');
+        if (destination.id !== 'chief')
+          throw new HttpError(422, 'invalid destination for The Boss');
       } else {
         if (runtime === null) throw new HttpError(503, 'conversation system is unavailable');
         mutable_conversation(runtime, destination.id);
