@@ -31,8 +31,7 @@ import SwiftData
     func refreshPendingVoice()
 }
 
-/// Cached reads are evictable by count and size. Finished outgoing work is cleared by
-/// `Outbox.clearFinished`. Drafts, recordings and unfinished work have no age limit.
+/// Drafts, recordings and unfinished work have no age limit.
 @MainActor @Observable final class LocalStore {
     static let shared = LocalStore()
     nonisolated static let cacheLimit = 96
@@ -47,8 +46,6 @@ import SwiftData
     /// The store file, and the folder whose other files belong to this store.
     private let location: URL
     private let onPayloadDecode: (() -> Void)?
-    // Cached GET responses are handed to their screen by the caller. Only durable
-    // user work needs to wake draft restoration and outgoing-work observers.
     private(set) var workRevision = 0
     private var outgoingRevisions: [String: Int] = [:]
     func outgoingRevision(_ server: String) -> Int { outgoingRevisions[server, default: 0] }
@@ -116,7 +113,7 @@ import SwiftData
         let context = ModelContext(container)
         context.autosaveEnabled = false
         let payloads = try OutgoingStore.videoOwnershipPayloads(in: context, phoneIsLowOnSpace: phoneIsLowOnSpace)
-        // An unreadable record may own any file. Preserve everything until it is readable.
+        // An unreadable record may own any file, so keep every file until it is readable.
         guard let owned = OutgoingStore.ownedVideoFiles(payloads) else { return }
         for file in try FileManager.default.contentsOfDirectory(at: videos, includingPropertiesForKeys: nil) {
             if !owned.contains("videos/" + file.lastPathComponent) {
@@ -129,8 +126,6 @@ import SwiftData
         return URL.applicationSupportDirectory.appendingPathComponent("PanelsPhoneStore", isDirectory: true)
     }
     nonisolated static var file: URL { directory.appendingPathComponent("phone.store") }
-    /// Earlier builds kept a migrated store and its recordings here. This build starts
-    /// fresh: their drafts, unsent work and recordings are dropped once.
     nonisolated static let retiredDirectory = URL.applicationSupportDirectory.appendingPathComponent("PanelsPhone", isDirectory: true)
     private static func removeRetiredStore() {
         guard ProcessInfo.processInfo.environment["PANELS_STORE_DIRECTORY"] == nil,
@@ -218,7 +213,6 @@ import SwiftData
         _ = workRevision
         return try readContext().fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.server == server && $0.kind == kind }, sortBy: [SortDescriptor(\.updatedAt)]))
     }
-    /// Every server's rows of one kind.
     func records(kind: String) throws -> [LocalRecord] {
         try readContext().fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == kind }))
     }
@@ -280,8 +274,8 @@ import SwiftData
                 try beforeSave?()
                 try context.save()
             }
-            // A plain draft save is read back only by its own composer. Waking every
-            // saved-work observer on each key press made typing lag.
+            // Plain draft saves must not wake saved-work observers; doing so on each key press
+            // made typing lag.
             if kind != "draft" { workRevision += 1 }
             settled([Self.key(server, kind, id)])
         } catch {
@@ -294,7 +288,6 @@ import SwiftData
     func remove(server: String, kind: String, id: String) throws {
         try remove(server: server, kind: kind, ids: [id])
     }
-    /// One save and one observer wake for the whole batch.
     func remove(server: String, kind: String, ids: [String]) throws {
         guard !ids.isEmpty else { return }
         try admitWrite()

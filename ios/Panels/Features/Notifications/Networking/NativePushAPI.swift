@@ -1,7 +1,6 @@
 import Foundation
 
-/// Native device endpoint, deliberately separate from Web Push subscriptions. Only the
-/// explicit build-time enablement in NotificationController permits this request.
+/// Only the explicit build-time enablement in NotificationController permits this request.
 struct NativePushAPI: NativePushRegistering {
     let client: APIClient
     func register(_ device: NativePushRegistration) async throws {
@@ -32,7 +31,7 @@ struct NativePushAPI: NativePushRegistering {
             return (response as? HTTPURLResponse)?.statusCode == 200 || DeviceRemoval.isRefusal(response, data: data)
         } catch { return false }
     }
-    /// Tell the server this device's Live Activity tokens. The device must be registered first.
+    /// The device must be registered before its Live Activity tokens are reported.
     func reportLiveActivity(_ device: NativePushRegistration, _ tokens: LiveActivityTokens, registrationVersion: Int, revision: Int, observedGeneration: Int) async throws -> LiveActivityReportResponse {
         var request = try client.request(try client.url("/api/notifications/apns/live-activity"))
         request.httpMethod = "PUT"

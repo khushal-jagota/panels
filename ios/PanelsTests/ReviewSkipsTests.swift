@@ -17,8 +17,8 @@ final class ReviewSkipsTests: XCTestCase {
     }
     private let ticketA = RecordKey(kind: "ticket", id: "a")
 
-    /// Distinct risk: an unsent offline skip hides only the exact server-stamped mark it skipped,
-    /// and stops hiding as soon as a newer proposal, message, or ask arrives.
+    /// Risk: an unsent offline skip hides more than the exact server-stamped mark it skipped, or
+    /// keeps hiding after newer work arrives.
     func testPendingSkipCoversOnlyCurrentMarkAndEndsOnNewerWork() {
         let read = message("a-c", latest: 5)
         var list = ReviewSkipList().skipping(proposal, at: 1, whole: false).skipping(read, at: 2, whole: true)
@@ -36,11 +36,9 @@ final class ReviewSkipsTests: XCTestCase {
         let asked = ReviewSkipList().skipping(ask("m-c", since: 10), at: 1, whole: true)
         XCTAssertTrue(asked.isSkipped(ask("m-c", since: 10)))
         XCTAssertFalse(asked.isSkipped(ask("m-c", since: 11)))
-        // Wire round-trip preserves underscore conversation keys and millisecond timestamps.
         let underscored = ReviewSkipList().skipping(message("conv_worker_1", latest: 7), at: 12, whole: true)
         let decoded = try? JSONDecoder().decode(ReviewSkipList.self, from: JSONEncoder().encode(underscored))
         XCTAssertEqual(decoded, underscored)
-        // Cap retains the newest entries.
         var many = ReviewSkipList()
         for index in 0..<4 { many = many.skipping(message("c\(index)", owner: "t\(index)", latest: 1), at: Double(index), whole: true) }
         XCTAssertEqual(Set(many.limited(to: 2).keys.map(\.id)), ["t2", "t3"])
@@ -330,7 +328,6 @@ final class ReviewSkipsTests: XCTestCase {
         first.skip(proposal, store: app)
         XCTAssertEqual(first.shown?.id, chief.id)
 
-        // Relaunch while still offline: unsent skip still splits new and skipped passes cleanly.
         let relaunched = makeSession(saved)
         relaunched.update(review: review(items), store: app, savedWork: ReviewSavedWork(), session: 0, connected: false)
         XCTAssertEqual(relaunched.summary, ReviewSummary(newCount: 1, skippedCount: 1))

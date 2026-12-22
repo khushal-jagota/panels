@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One persistent row per result. Only a change to this field's current status resets its disclosure.
 struct TicketStepRow: View {
     let field: TicketWorkerType.Field
     let presentation: TicketPresentation

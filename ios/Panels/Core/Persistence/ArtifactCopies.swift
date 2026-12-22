@@ -1,10 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// Saved copies of the artifacts this phone opened, kept as files beside the saved-work
-/// store. The response store's 16 MiB budget is shared by every screen, so files live here
-/// with their own bounds. A copy is one artifact plus, for an HTML page, the files the page
-/// loaded from the same owner. Copies are kept per server, and leave by size and age.
+/// Every screen shares the response store's 16 MiB budget, so files live here with their own
+/// bounds.
 actor ArtifactCopies {
     static let shared = ArtifactCopies(directory: LocalStore.directory.appendingPathComponent("Artifacts", isDirectory: true))
     nonisolated static let fileLimit = 10 * 1024 * 1024
@@ -20,7 +18,6 @@ actor ArtifactCopies {
     struct Entry: Codable, Sendable {
         let server: String
         let id: String
-        /// The artifact's own server path. Its page's files are the other paths.
         let main: String
         var opened: Date
         var files: [String: File]
@@ -41,18 +38,14 @@ actor ArtifactCopies {
         self.directory = directory; self.byteLimit = byteLimit; self.maximumAge = maximumAge; self.now = now
     }
 
-    /// The kinds a copy keeps: Markdown, text, HTML, images and PDFs. Video, audio and
-    /// other files open as before.
     nonisolated static func keeps(_ path: String) -> Bool {
         [.markdown, .text, .html, .image, .systemImage, .pdf].contains(FileOpening(path: path))
     }
 
-    /// A file an HTML page loads joins its copy, unless it is video or audio.
     nonisolated static func keepsPageFile(_ path: String) -> Bool {
         ![.video, .audio, .unsupportedMedia].contains(FileOpening(path: path))
     }
 
-    /// The copy of an artifact opened before. Opening it counts as use for eviction.
     func open(server: String, id: String) -> Entry? {
         var index = entries()
         guard var entry = index[Self.key(server, id)], entry.files[entry.main] != nil else { return nil }
@@ -63,7 +56,6 @@ actor ArtifactCopies {
         return entry
     }
 
-    /// Where a saved file is on disk, while its copy holds it.
     func location(server: String, id: String, path: String) -> URL? {
         guard let file = entries()[Self.key(server, id)]?.files[path] else { return nil }
         let url = folder(Self.key(server, id)).appendingPathComponent(file.name)
@@ -75,10 +67,7 @@ actor ArtifactCopies {
         location(server: server, id: id, path: path).flatMap { try? Data(contentsOf: $0) }
     }
 
-    /// Saves one file of a copy, and says whether the copy now holds it. The artifact itself
-    /// (`path == main`) starts or keeps the copy; a page's file joins a copy that exists. A
-    /// file that cannot be kept also leaves the copy, so an older version is never served:
-    /// over the file limit, or a page's file that would take its copy over the total.
+    /// A file that cannot be kept must leave the copy, or an older version would be served.
     @discardableResult
     func save(server: String, id: String, main: String, path: String, file source: URL, etag: String?, previewOnly: Bool = false) -> Bool {
         guard !refusesSaves else { return false }
@@ -119,7 +108,6 @@ actor ArtifactCopies {
         return true
     }
 
-    /// An artifact the server no longer has loses its whole copy.
     func remove(server: String, id: String) {
         var index = entries()
         guard index[Self.key(server, id)] != nil else { return }
@@ -127,7 +115,6 @@ actor ArtifactCopies {
         loaded = index; persist()
     }
 
-    /// A page's file that the server no longer has leaves the copy.
     func drop(server: String, id: String, path: String) {
         let key = Self.key(server, id)
         var index = entries()
@@ -141,8 +128,6 @@ actor ArtifactCopies {
 
     // MARK: - Index and eviction
 
-    /// Copies older than the age limit leave, then the least recently opened until all fit.
-    /// The copy just saved stays; `save` keeps any one copy within the total.
     private func evict(keeping kept: String? = nil) {
         var index = entries()
         for (key, entry) in index where now().timeIntervalSince(entry.opened) > maximumAge { remove(key, from: &index) }
@@ -172,8 +157,8 @@ actor ArtifactCopies {
         try? FileManager.default.removeItem(at: folder(key))
     }
 
-    /// Read once. Folders and files the index does not name, such as those left by a save
-    /// that a crash interrupted, leave then, so the total counts every byte on disk.
+    /// A save that a crash interrupted can leave folders that the index does not name. They leave
+    /// here, so the total counts every byte on disk.
     private func entries() -> [String: Entry] {
         if let loaded { return loaded }
         let read = (try? Data(contentsOf: indexURL)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]

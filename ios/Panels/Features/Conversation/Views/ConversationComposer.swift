@@ -58,7 +58,6 @@ struct ConversationComposer: View {
     @State var speech = VoiceRecorder()
     var refreshError: String?
     var retry: (() async -> Void)?
-    /// A conversation's dock or full page, which hand the keyboard to each other across their push and pop.
     var passesKeyboard = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconSize = 18.0
@@ -71,7 +70,6 @@ struct ConversationComposer: View {
     /// The dock stays alive under the chat page and shows the same model.
     @State private var onScreen = false
     @State private var primaryPressed = false
-    // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
     private var voiceWaitSubtitle: String? {
         guard speech.phase == .saved else { return nil }
@@ -109,7 +107,6 @@ struct ConversationComposer: View {
             onScreen = true
             speech.shown(by: inputID)
             restoreVoice()
-            // The keyboard passes to a conversation composer that arrives by its own push or pop.
             if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
         }
         .onChange(of: model.voiceDraftID) { _, _ in restoreVoice() }
@@ -217,7 +214,6 @@ struct ConversationComposer: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-input-box")
-        // In Review's dock the composer spans the row of buttons below it.
         .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
@@ -498,8 +494,8 @@ private final class ComposerTextView: UITextView {
     }
 }
 
-/// The focused view owns selection and marked text. A saved send changes its
-/// contents in place, before another keyboard event can read the sent draft.
+/// The focused text view owns selection and marked text, so a saved send must change its contents
+/// in place.
 private struct ComposerEditor: UIViewRepresentable {
     let model: ConversationModel
     let inputID: UUID
@@ -613,8 +609,8 @@ private struct ComposerEditor: UIViewRepresentable {
             let model = editor.model
             defer { editRevision = nil }
             guard !applyingDraft, model.focusedEditor === self else { return }
-            // UIKit reports the live buffer. A replacement begun before a clear
-            // cannot write its old contents into the next draft.
+            // UIKit reports the live text buffer, so a replacement begun before a clear must not
+            // write old contents back.
             if let editRevision, editRevision != model.composerRevision {
                 displayDraft(model.draft)
             } else if view.text != model.draft {
@@ -625,8 +621,6 @@ private struct ComposerEditor: UIViewRepresentable {
     }
 }
 
-/// One tile for each attachment: the picture itself for images, and the type, name and
-/// size for other files. Remove is omitted where the message has already left the composer.
 struct ConversationAttachmentTray: View {
     let pieces: [ConversationSend.Piece]
     var inPreparation: [LocalStore.FilePreparation] = []
@@ -778,10 +772,7 @@ struct ConversationAttachmentTile: View {
     }
 }
 
-/// Pastes images from the edit menu. Text paste stays with the text field.
-/// The SwiftUI paste hook exists from iOS 27 and the Xcode 27 SDK (Swift 6.4). Earlier
-/// systems and older SDKs, such as CI's Xcode 26, keep picker and drag only.
-/// Pasted pictures join the model's attachments.
+/// The SwiftUI paste hook exists only from iOS 27 and the Xcode 27 SDK.
 struct ImagePaste: ViewModifier {
     let model: ConversationModel
     /// Checked at the paste, so a change keeps the field and its keyboard.

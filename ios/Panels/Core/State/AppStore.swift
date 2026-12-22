@@ -8,11 +8,9 @@ import SwiftUI
     let chatPreviews = ChatPreviews()
 #endif
     private let session: URLSession
-    /// The one live socket of the selected server. `configure` replaces it with the address.
     @ObservationIgnored private var live: LiveSocket
     private let liveTransport: (any LiveSocketTransport)?
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
-    /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
     /// Edits of Worker types that this home does not have yet. No other home gets them.
     private let workerTypes = WorkerTypeEditors()
@@ -63,10 +61,7 @@ import SwiftUI
     var tickets: [TicketSummary] = []
     var workspaceLoaded = false
     var workspaceSettled: [ManagerSummary] = []
-    /// The coherent publication that supplies the currently retained Workspace rows.
     private(set) var workspaceView: ViewSnapshot?
-    /// Per Workspace card (manager id, or "chief"), the active tickets its rail window
-    /// counts but did not load: the shared row budget can cut a card short.
     var workspaceHidden: [String: Int] = [:]
     private var chiefResource: ResourceHandle<ChiefDetail> { resources.handle(ChiefResources.settings) }
     var updateResource: ResourceHandle<PanelsUpdateStatus> { resources.handle(UpdateResources.status) }
@@ -77,26 +72,20 @@ import SwiftUI
     private var machinesResource: ResourceHandle<MachineCatalog> { resources.handle(ChiefResources.machines) }
     var machines: [MachineCatalog.Machine] { machinesResource.value?.machines ?? [] }
     private var driversResource: ResourceHandle<DriverCatalog> { resources.handle(DriverResources.catalog) }
-    /// The server's driver list; nil until it arrives, or when the server has none.
     var drivers: DriverCatalog? { driversResource.value }
-    /// A backend's label from the driver list, else its key capitalised.
     func backendLabel(_ key: String) -> String { DriverCatalog.label(key, in: drivers) }
     var chief: ChiefDetail? { chiefResource.value }
     var chiefSignal: ConversationSignal?
     var reviewQueueResource: ResourceHandle<ReviewQueueResponse> { resources.handle(ReviewResources.queue) }
     var review: ReviewResponse? { reviewQueueResource.value?.reviewResponse(current: !reviewQueueResource.isStale) }
-    /// When the view shown last came fresh from the server: now for a stream frame, the save
-    /// time for a view restored at launch.
     private(set) var viewFreshAt: Date?
     var counts: ViewCounts?
     /// Working Tickets from the latest live navigation view; nil on older homes or before live updates arrive.
     private(set) var workingTickets: [ViewWorkingTicket]?
     /// Last resolved crews per parent ID, so a card keeps its crew while a remote machine's health is pending.
     @ObservationIgnored private var lastWorkingCrews: [String: [String]?]?
-    /// Workers running now, from the navigation stream's global counts. Nil unless the stream
-    /// is following changes: a count saved with the checkpoint is not shown as current.
+    /// A count saved with the checkpoint is not shown as current.
     var runningWorkerCount: Int? { followsChanges ? counts?.runningConversations : nil }
-    /// The last admitted view; screens read window paging facts from it.
     private(set) var view: ViewSnapshot?
     func executorHealth(_ machineId: String?) -> ExecutorHealth? {
         guard let machineId, joinedMachines.contains(where: { $0.machineId == machineId }) else { return nil }
@@ -132,7 +121,8 @@ import SwiftUI
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
     var updateConnected: Bool {
-        // Update status is unversioned. A blocked phone uses that answer while the socket is closed.
+        // Update status is unversioned, so a blocked phone uses that answer while the socket is
+        // closed.
         updateFailure == nil && (followsChanges ||
             (homeCompatibility.requiresUpdate && updateStatus != nil))
     }
@@ -157,37 +147,25 @@ import SwiftUI
     /// Live updates arrive now. Without them a failed read waits for the connection and
     /// offers no Try again of its own.
     var followsChanges: Bool { viewState == .current }
-    /// Counts connection sessions after the first: each return to the foreground and each
-    /// recovery from a dropped connection. Screens read their detail again at each, so a
-    /// read that failed offline is retried, and never on an unrelated change.
     private(set) var connectionSession = 0
-    /// Counts settings reads, which run at start, on each change and on refresh. Some
-    /// screens read again at each; they are outside the navigation view.
     private(set) var revision = 0
     private var hasRun = false
-    /// Each view record's reload identity. A detail screen reloads when its own records'
-    /// stamps change, never because another record changed.
     private(set) var recordStamps: [RecordKey: String] = [:]
     private(set) var presentation: NavigationPresentation?
     private(set) var viewRequest = ViewRequest(windows: NavigationScope.baseWindows)
     private var demands: [String: [ViewWindowRequest]] = [:]
-    /// Detail screens that named a selected owner, most recent last.
     private var selections: [(name: String, owner: ViewOwner)] = []
     private var running = false
     private var runGeneration = 0
     private struct ViewStream { let id: Int; let request: ViewRequest; let task: Task<ViewStreamEnd, Never> }
-    /// The stream the view follows, and a replacement opened beside it. The replacement
-    /// takes over when its snapshot lands, and the followed stream closes then. At most
-    /// these two are open, and two only while the replacement waits for its snapshot.
+    /// At most two streams are open, and two only while the replacement waits for its snapshot.
     private var activeStream: ViewStream?
     private var pendingStream: ViewStream?
     private var replacementScheduled = false
-    /// A pull asked for a new stream even if the followed one carries the current scope.
     private var freshStreamRequested = false
     private var streamsOpened = 0
     /// Pulls that wait for a stream opened after `after` to show its snapshot, or to end without one.
     private var pulls: [UUID: (after: Int, landed: AsyncStream<Void>.Continuation)] = [:]
-    /// The scope the followed stream carries, which may be wider than `viewRequest`.
     private var streamRequest: ViewRequest? { activeStream?.request }
     private var reconnectRequested = false
     /// The wait before the next stream, after the server ended or refused one on a good connection.
@@ -224,8 +202,8 @@ import SwiftUI
 #if DEBUG
         if let at = ProcessInfo.processInfo.arguments.firstIndex(of: "--conversation-stub"), ProcessInfo.processInfo.arguments.indices.contains(at + 1),
            let local = SettingsServerAddress.fixtureOrigin(ProcessInfo.processInfo.arguments[at + 1]) {
-            // A SpringBoard notification response does not retain XCTest's
-            // launch arguments. Persist this explicit DEBUG fixture selection.
+            // A SpringBoard notification response does not keep XCTest's launch arguments, so the
+            // DEBUG fixture selection must be persisted.
             SettingsServerAddress.save(local)
             return local
         }
@@ -407,7 +385,7 @@ import SwiftUI
 
     // MARK: Saved views
 
-    /// The reduced current display is replaceable. It never supplies a stream base.
+    /// The reduced saved display is replaceable and must never supply a stream base.
     private var pendingDisplays: [String: ViewSnapshot] = [:]
     private var displaySaveTask: Task<Void, Never>?
     private var displayEncodingTask: Task<Void, Never>?
@@ -475,21 +453,16 @@ import SwiftUI
 
     // MARK: Scope
 
-    /// A mounted screen states the windows it shows; nil withdraws them. A new or
-    /// changed demand opens a stream for the new scope at once, and the current stream
-    /// keeps the view live until the new snapshot arrives. A withdrawal only narrows the
-    /// next stream, so leaving a screen puts no view read in front of the next screen's own.
+    /// A withdrawal only narrows the next stream, so leaving a screen puts no view read in front
+    /// of the next screen's own.
     func setNavigationDemand(_ name: String, _ windows: [ViewWindowRequest]?) {
         guard demands[name] != windows else { return }
         demands[name] = windows
         updateScope(opening: windows != nil)
     }
 
-    /// A detail screen names the one record it keys its reloads on, so the view carries
-    /// it wherever the screen was opened from. The most recent screen's owner wins. When
-    /// the current stream already carries that record and those windows, as for a Ticket
-    /// opened from Workspace or Review, the new scope waits for the next stream, so no
-    /// view read goes in front of the page's own first read.
+    /// When the current stream already carries the record and windows, the new scope waits for
+    /// the next stream so no view read precedes the page's first read.
     func setNavigationDemand(_ name: String, selected owner: ViewOwner, windows: [ViewWindowRequest] = []) {
         let unchanged = demands[name] == windows && selections.last.map { $0.name == name && $0.owner == owner } == true
         guard !unchanged else { return }
@@ -516,10 +489,7 @@ import SwiftUI
         replaceStream()
     }
 
-    /// Opens a stream for the current scope. A current stream stays followed until the
-    /// new one's snapshot lands, as the web does; several requests in one turn share
-    /// one new stream. Without a current stream there is nothing live to keep, so the
-    /// follow loop opens the new stream at once.
+    /// A current stream stays followed until the new one's snapshot lands, as the web does.
     private func replaceStream(fresh: Bool = false) {
         guard running else { return }
         if fresh { freshStreamRequested = true }
@@ -533,7 +503,6 @@ import SwiftUI
         Task {
             replacementScheduled = false
             guard running else { return }
-            // The followed stream ended meanwhile: the follow loop opens the current scope now.
             guard let active = activeStream else { reopenView(); return }
             let fresh = freshStreamRequested
             freshStreamRequested = false
@@ -555,7 +524,6 @@ import SwiftUI
         activeStream = nil; pendingStream = nil
     }
 
-    /// `request` is the request the server answered; nil for the copy saved on the phone.
     private func admit(_ snapshot: ViewSnapshot, persist: Bool = true, request: ViewRequest?) {
         let presentation = NavigationPresentation(snapshot.content.records)
         if let managers = presentation.workspaceManagers(in: snapshot), let tickets = presentation.workspaceTickets(in: snapshot) {
@@ -623,8 +591,6 @@ import SwiftUI
 
     func ticketStamp(_ id: String) -> String? { recordStamps[RecordKey(kind: "ticket", id: id)] }
 
-    /// Check facts that arrived while an approval prepared on this phone. An
-    /// offline or partial view can still use the exact saved proposal.
     func permitsApproval(server: String, ticket: TicketDetail, proposal: TicketProposal) -> Bool {
         guard LocalStore.server(baseURL) == server else { return false }
         guard let view, let presentation else { return true }
@@ -637,10 +603,8 @@ import SwiftUI
             }
     }
 
-    /// An orchestrator page: its record, and its children window's members and total.
     func managerStamp(_ id: String) -> String? { ownerStamp(RecordKey(kind: "manager", id: id), children: .manager(id)) }
 
-    /// The Chief page: its record and children window, and its settings body.
     func chiefStamp() -> String? {
         ownerStamp(RecordKey(kind: "chief", id: "chief"), children: .chief).map { $0 + "\n" + (chief.map { $0.label + "\u{1f}" + $0.recap } ?? "") }
     }
@@ -651,14 +615,11 @@ import SwiftUI
         return ([own, String(window.total)] + window.members.map { $0.id + "=" + (recordStamps[$0] ?? "") }).joined(separator: "\n")
     }
 
-    /// A detail read's rows with the view's current working and unread marks, so a
-    /// mark change needs no detail read. Rows the view does not carry keep their own.
     func withLiveMarks<Row: LiveMarkedWorker>(_ rows: [Row]) -> [Row] {
         guard let presentation else { return rows }
         return rows.map { row in
             guard let live = presentation.ticketsById[row.id] else { return row }
             var row = row
-            // The view's group is the server's latest decision, with or without a conversation.
             if let group = live.group { row.group = group }
             row.stage = live.stage
             row.awaitingApproval = live.awaitingApproval
@@ -671,14 +632,12 @@ import SwiftUI
 
     // MARK: Following the view
 
-    /// The shell keys `run()` on this. A brief inactive moment, such as Control Center or a
-    /// notification pull-down, keeps the streams open; only the background ends them.
+    /// A brief inactive moment, such as Control Center, keeps the streams open; only the
+    /// background ends them.
     nonisolated static func follows(_ phase: ScenePhase) -> Bool { phase != .background }
 
-    /// Owned by the foreground shell task. SwiftUI cancels it on background or URL change,
-    /// which closes both streams; the next foreground entry starts with fresh snapshots.
-    /// SwiftUI starts the next run without waiting for the cancelled one to unwind, so
-    /// a run clears the shared stream state only while it is still the newest run.
+    /// SwiftUI starts the next run before the cancelled one unwinds, so a run clears shared
+    /// stream state only while it is the newest run.
     func run() async {
         runGeneration += 1
         let generation = runGeneration
@@ -687,7 +646,7 @@ import SwiftUI
         let chief = chiefResource, updates = updateResource, drivers = driversResource, machines = machinesResource, reviewQueue = reviewQueueResource
         chief.acquire(); updates.acquire(); drivers.acquire(); machines.acquire(); reviewQueue.acquire()
         resources.start()
-        // An earlier run's streams close now, so a new run never follows beside them.
+        // Close an earlier run's streams here, so a new run never follows beside them.
         closeStreams()
         viewState = .opening
         let updateReads = Task {
@@ -724,18 +683,14 @@ import SwiftUI
             activeStream = stream
             let end = await withTaskCancellationHandler { await stream.task.value } onCancel: { stream.task.cancel() }
             if Task.isCancelled || generation != runGeneration { return }
-            // A replacement's snapshot landed and it took over: follow it.
             if activeStream?.id != stream.id { failures = 0; continue }
             activeStream = nil
             if let pending = pendingStream {
-                // The followed stream ended while its replacement waited: the replacement is followed
-                // now. Its scope is the newest asked for, or wider after a narrowing.
                 pendingStream = nil
                 activeStream = pending
             }
             switch end {
             case .cancelled:
-                // A new or widened scope: open its stream at once.
                 if followsChanges { viewState = .opening }
                 continue
             case .ended(let admitted), .refused(let admitted):
@@ -750,7 +705,6 @@ import SwiftUI
                 }
                 failures += 1
             }
-            // The stream that delivered changes is gone: the view is not following until the next snapshot.
             if failures > 0 { viewState = .reopening } else if followsChanges { viewState = .opening }
             if activeStream != nil { continue }
             await waitForNextView(.seconds(1 << min(max(failures, 1) - 1, 3)))
@@ -787,13 +741,10 @@ import SwiftUI
                 guard case .success(let next) = NavigationViewFrames.apply(current, frame) else { return .refused(admitted: admitted) }
                 current = next
                 if case .checkpoint = frame {
-                    // Coverage only; the content is unchanged. The active stream still confirmed
-                    // the view just now, so a quiet view stays fresh for the asks it carries.
                     if activeStream?.id == stream { viewFreshAt = .now }
                     continue
                 }
                 if case .snapshot = frame, let pending = pendingStream, pending.id == stream {
-                    // The replacement's snapshot landed: it takes over, and the stream it replaces closes now.
                     let replaced = activeStream
                     activeStream = pending; pendingStream = nil
                     replaced?.task.cancel()
@@ -816,16 +767,11 @@ import SwiftUI
             return Task.isCancelled || generation != runGeneration ? .cancelled : .ended(admitted: admitted)
         } catch {
             if Task.isCancelled || generation != runGeneration || api.baseURL != baseURL { return .cancelled }
-            // A replacement that fails leaves the followed stream as it was.
             if activeStream?.id == stream { errors["Navigation"] = ServerReadFailure(error) }
             return .failed
         }
     }
 
-    /// Pull to refresh. Chief settings and update status read again, and the view opens a
-    /// new stream, whose first frame is a fresh snapshot. The pull ends when that
-    /// snapshot lands, or when the new stream ends without one. Without a foreground
-    /// stream, one snapshot is read.
     func pull() async {
         guard !Task.isCancelled else { return }
         resources.invalidate([chiefResource.key, updateResource.key, machinesResource.key, reviewQueueResource.key]
@@ -883,7 +829,6 @@ import SwiftUI
         if errors.isEmpty { Task { await Outbox.shared.drain(api: api) } }
     }
 
-    /// Shell documents use the same owner as every mounted detail.
     func readSettings(probing: Bool) async {
         if probing { await resources.reconcile() }
         else {
@@ -899,8 +844,8 @@ import SwiftUI
         }
     }
 
-    /// One bounded snapshot for the current scope, when no stream runs. A read that starts
-    /// after this call covers it; concurrent callers wait for that read instead of repeating it.
+    /// A read that starts after this call covers it, so concurrent callers wait for that read
+    /// instead of repeating it.
     private func readView(from api: APIClient) async {
         let wanted = viewReadsStarted
         while viewReading {

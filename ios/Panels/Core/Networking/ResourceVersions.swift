@@ -1,7 +1,7 @@
 import Foundation
 
-// Wire contract: planner/resource_versions/contracts.py. Body and revision must
-// come from one read; a probe must never be attached to a separately fetched body.
+// Body and revision must come from one read; a probe must never be attached to a separately
+// fetched body.
 struct ResourceVersions: Decodable, Sendable {
     let epoch: String
     let resources: [Resource]

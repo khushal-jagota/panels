@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// A reading that changes with the system's numeric transition: the digits that change roll
-/// the way the number moved. A held column's number moves the same way, with the state timing.
 struct PageCounter: View {
     let block: PageJSON
     let value: Double?
@@ -18,14 +16,11 @@ struct PageCounter: View {
             .foregroundStyle(PanelsTheme.strong)
             .accessibilityHidden(true)
             .overlay {
-                // Keep the animated glyphs while the native text view owns selection.
                 PanelsSelectableText(formatted, font: .monospacedDigitSystemFont(ofSize: font, weight: .medium), color: .clear, lineLimit: 1)
             }
     }
 }
 
-/// The web's range control: one highlight that slides between equal segments on the
-/// state timing, with no press dimming.
 struct PageRangeSwitch: View {
     let choices: [(String, String)]
     @Binding var selection: String
@@ -57,7 +52,6 @@ struct PageRangeSwitch: View {
     }
 }
 
-/// A button that shows no pressed state, like the web's plain buttons.
 struct PagePlainPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
@@ -76,7 +70,6 @@ struct PageSaveFailure: View {
                 }.font(.footnote).accessibilityIdentifier("page-save-error")
             }
         }
-        // Only the owner's own page writes fail here, so each new reason plays once.
         .onChange(of: session.saveError) { _, error in if error != nil { Haptics.play(.error) } }
     }
     /// A retry that fails for the same reason leaves the reason unchanged, so it plays here.
@@ -98,8 +91,6 @@ struct PagePanel: ViewModifier {
     }
 }
 
-/// The web clears retained touch inspection when the next tap lands outside the
-/// chart. Observe that tap without cancelling the destination control's action.
 struct PageInspectionDismissal: UIViewRepresentable {
     let clear: () -> Void
     func makeCoordinator() -> Coordinator { Coordinator(clear: clear) }

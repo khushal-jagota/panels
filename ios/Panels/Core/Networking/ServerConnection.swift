@@ -3,7 +3,6 @@ import Network
 import Observation
 import os
 
-/// Admission rules for a complete outage. A single slow or failed read stays quiet.
 enum ServerConnectionTiming {
     static let unreachableDelay: TimeInterval = 5
     /// "Tailscale is off" covers the app, so it waits longer than a banner.
@@ -382,8 +381,8 @@ enum ConnectionTestHooks {
     }
     @ObservationIgnored private var hookObserver: (any NSObjectProtocol)?
     func begin() {
-        // SwiftUI can start the new run before the old run reaches its defer.
-        // Do not join that run's unconfirmed failures across a foreground boundary.
+        // SwiftUI can start the new run before the old run reaches its defer, so do not join that
+        // run's unconfirmed failures across a foreground boundary.
         deadlineTask?.cancel(); deadlineTask = nil
         evidence.pause(); liveLostSince = nil
         generation += 1; foreground = true

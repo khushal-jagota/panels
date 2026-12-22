@@ -1,6 +1,5 @@
 import Foundation
 
-/// The served lifecycle determines approval gates; Review never assumes coding stages.
 struct ReviewWorkerManifest: Decodable, Sendable {
     struct Stage: Decodable, Identifiable, Sendable { let id: String; let label: String; var gatingField: String? = nil; var isTerminal: Bool? = nil }
     struct Field: Decodable, Sendable { let id: String; let label: String }
@@ -54,7 +53,6 @@ struct ReviewWorkerManifest: Decodable, Sendable {
 
     var approvalBoundaries: [Stage] { stages.filter { ceilingRange.contains($0.id) } }
 
-    /// The web keeps current and earlier choices as scope edits, not proposal approval.
     func selectionApprovesPending(ceiling: String, waitingStage: String) -> Bool {
         guard let selected = stages.firstIndex(where: { $0.id == ceiling }),
               let waiting = stages.firstIndex(where: { $0.id == waitingStage }) else { return false }
@@ -79,7 +77,7 @@ enum DecisionResponseError: Error, Equatable {
 }
 
 extension APIClient {
-    /// Encode once when the decision is saved. Recovery sends these exact bytes.
+    /// Encode the decision once when saved; recovery resends these exact bytes.
     static func encodeReviewDecision(_ command: DecisionCommand) throws -> Data {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
@@ -103,7 +101,8 @@ extension APIClient {
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         let value = try Self.decoder().decode(DecisionOperationResponse.self, from: data)
-        // A successful POST always confirms a terminal outcome. Null remains unknown.
+        // A successful POST always confirms a terminal outcome, and a null outcome means unknown,
+        // not success.
         guard let receipt = try Self.validateReviewDecisionResponse(value, ticketID: ticketID,
             operationID: operationID, command: command, allowMissingReceipt: false) else {
             throw DecisionResponseError.invalid

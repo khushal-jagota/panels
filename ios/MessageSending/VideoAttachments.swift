@@ -4,7 +4,6 @@ import Foundation
 enum VideoAttachments {
     typealias Export = @Sendable (URL, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
 
-    /// The export boundary lets host tests prove the size policy without a large video fixture.
     static func prepareFile(_ url: URL, fileName: String, directory: URL,
                             maximumBytes: Int64 = FileAttachments.maximumBytes,
                             progress: @escaping @Sendable (Double) -> Void,
@@ -39,8 +38,6 @@ enum VideoAttachments {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    /// The size a video shows at: its picture track, turned by its transform. The chat
-    /// draws the video's box at this size before the stored copy loads.
     static func displaySize(_ url: URL) async -> (width: Int, height: Int)? {
         guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
               let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
@@ -49,7 +46,6 @@ enum VideoAttachments {
         return width > 0 && height > 0 ? (width, height) : nil
     }
 
-    /// Compress a video that is over the size limit to 1080p.
     static func exportVideo(_ source: URL, _ output: URL,
                                     progress: @escaping @Sendable (Double) -> Void) async throws {
         let asset = AVURLAsset(url: source)

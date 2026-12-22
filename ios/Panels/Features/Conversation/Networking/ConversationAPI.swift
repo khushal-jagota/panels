@@ -110,12 +110,8 @@ extension APIClient: ConversationServing {
 }
 
 extension APIClient {
-    // The subscription declares Full-mode live-output demand to the server. Its frames
-    // carry the window and its changes, decoded off the main actor; nothing is
-    // dropped, because a missing change frame is a gap. Cancelling the view task also
-    // ends the subscription.
-    /// The subscription's parameters. Supplying retained ranges requires an admitted cursor.
-    /// Without `after`, the server intentionally starts with a new timeline-only snapshot.
+    // Live-output frames must not be dropped, because a missing change frame is a gap, and
+    // cancelling the view task must end the subscription.
     func conversationTailParams(lens: ConversationLens, transcript: Bool, ranges: [ConversationRetainedRange], after: Int?) throws -> [String: String] {
         var params = ["lens": lens.rawValue, "transcript": String(transcript)]
         if let after { params["after"] = String(after) }
@@ -125,8 +121,8 @@ extension APIClient {
         }
         return params
     }
-    // A reconnect serializes every retained range. Keep that work off the
-    // scroll view's executor, just like the frame decoding in liveEvents.
+    // A reconnect serializes every retained range, so keep that work off the scroll view's
+    // executor.
     func conversationTail(_ id: String, lens: ConversationLens, transcript: Bool = true, ranges: [ConversationRetainedRange] = [], after: Int? = nil) async -> AsyncThrowingStream<ConversationTailFrame, Error> {
         let params: [String: String]
         do { params = try conversationTailParams(lens: lens, transcript: transcript, ranges: ranges, after: after) }
@@ -180,7 +176,6 @@ extension APIClient {
         struct Response: Decodable { let fate: String }
         return try Self.decoder().decode(Response.self, from: data).fate
     }
-    /// The saved fate of an answer, or nil when the server saved none.
     func askAnswerReceipt(conversationID: String, operationID: String) async throws -> String? {
         struct Receipt: Decodable { let operationId: String; let fate: String }
         struct Response: Decodable { let receipt: Receipt? }
@@ -193,7 +188,6 @@ extension APIClient {
 }
 
 extension APIClient: CredentialRequestServing {
-    /// The owner's private path for one request (server/credentials/requests/routes.ts).
     /// Only a save carries a body, and no error text repeats it.
     func credentialRequest(_ requestID: String, _ action: CredentialRequestAction, save: CredentialSave?) async throws -> ConversationBody {
         let id = requestID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(.init(charactersIn: "/"))) ?? requestID

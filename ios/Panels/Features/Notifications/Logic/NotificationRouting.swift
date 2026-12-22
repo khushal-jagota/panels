@@ -1,7 +1,7 @@
 import Foundation
 
-/// Only known relative Panels routes can become native destinations. Never open a
-/// payload-supplied URL or change the selected server in response to a notification.
+/// A notification payload must never open a URL or change the selected server; only known
+/// relative routes are allowed.
 enum NotificationRouting {
     static func parse(_ userInfo: [AnyHashable: Any]) -> NotificationOpen? {
         guard let server = userInfo["server_url"] as? String,

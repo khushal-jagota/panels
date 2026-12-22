@@ -18,7 +18,8 @@ final class NotificationTests: XCTestCase {
         }
     }
 
-    /// The server's push `content-state` reaches the widget only if these keys decode. A mismatch fails silently on the phone.
+    /// The server's push content-state reaches the widget only if these keys decode; a mismatch
+    /// fails silently.
     func testReviewLiveActivityContentStateDecodesTheSharedServerFixture() throws {
 #if SWIFT_PACKAGE
         let url = try XCTUnwrap(Bundle.module.url(forResource: "review-live-activity", withExtension: "json", subdirectory: "Fixtures"))
@@ -37,8 +38,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual([legacy.headline, legacy.detail], ["3 to review.", "Ready to review."])
     }
 
-    /// The activity says what Review's summary says for the same new and skipped cards, and never
-    /// calls the total new while a skipped card waits.
     func testReviewLiveActivitySaysWhatReviewSays() {
         for (new, skipped) in [(0, 0), (3, 0), (0, 2), (2, 1)] {
             let activity = ReviewActivityContentState(count: new + skipped, skipped: skipped, arrivedTitle: nil)
@@ -51,7 +50,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(ReviewActivityContentState(count: 1, skipped: 1, arrivedTitle: nil).onlySkipped)
     }
 
-    /// Reversed callbacks previously selected and retained the older activity.
+    /// Risk: reversed callbacks select and keep the older activity.
     func testInventorySelectsStartGenerationBeforeTokensAndKeepsLegacyOrderStable() throws {
         let older = LiveActivityTokens.Activity(id: "z-old", generation: 1, state: "active")
         let newer = LiveActivityTokens.Activity(id: "a-new", generation: 2, state: "active")
@@ -70,7 +69,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(ReviewActivityInventory.selectedID([older, newestRetained]), "retained-new")
         let newestEnded = LiveActivityTokens.Activity(id: "ended-new", generation: 4, state: "ended")
         XCTAssertNil(ReviewActivityInventory.selectedID([older, newestEnded]))
-        // ActivityKit removes the newer activity. Its generation must survive the removal.
+        // ActivityKit removes the newer activity, so its generation must survive the removal.
         let watermark = try XCTUnwrap(beforeTokens.activities.compactMap(\.generation).max())
         let lateOldCallback = ReviewActivityInventory.snapshot(activities: [older], tokens: [older.id: "late-old-token"],
             pushToStart: nil, minimumGeneration: watermark)
@@ -82,7 +81,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(ReviewActivityInventory.selectedID([newestRetained], minimumGeneration: 3), newestRetained.id)
     }
 
-    /// Empty inventory and an unavailable token must remain explicit wire facts.
     func testLiveActivityInventoryEncoding() throws {
         let empty = try JSONSerialization.jsonObject(with: JSONEncoder().encode(LiveActivityTokens())) as! [String: Any]
         XCTAssertEqual((empty["activities"] as? [Any])?.count, 0)
@@ -117,7 +115,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(reports.next()).observedGeneration, 2)
     }
 
-    /// The controller must honor the queue across real suspended URLSession requests and registration changes.
     @MainActor func testControllerSerializesReportsAndRejectsLateRegistrationScope() async throws {
         SerialLiveActivityURLProtocol.reset()
         let configuration = URLSessionConfiguration.ephemeral
@@ -153,7 +150,6 @@ final class NotificationTests: XCTestCase {
         let second = SerialLiveActivityURLProtocol.reports[1]
         XCTAssertEqual(second.fields["revision"] as? Int, 2)
         XCTAssertEqual(second.fields["update_token"] as? String, "new-token")
-        // Register another device while its predecessor's report remains suspended.
         controller.receivedDeviceToken(Data([2]))
         try await waitFor { SerialLiveActivityURLProtocol.registrations == 2 }
         second.transport.complete(generation: 99)
@@ -701,7 +697,6 @@ private final class NativePushURLProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-/// Reuses the existing host's URLProtocol boundary, with responses held until the test releases them.
 private final class SerialLiveActivityURLProtocol: URLProtocol, @unchecked Sendable {
     struct Report: Sendable {
         let transport: SerialLiveActivityURLProtocol

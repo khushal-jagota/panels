@@ -260,15 +260,12 @@ struct StoryPrint: Equatable, Sendable {
         height = Int(card.height.rounded())
         self.stacked = stacked
 
-        // The inline label is centered vertically. A screen-resolved anchor also includes
-        // pixel alignment during the slide, even when neither local size changes.
         let x = direction == .rightToLeft ? card.width - leading - label.width : leading
         let bounds = CGRect(origin: CGPoint(x: x, y: (card.height - label.height) / 2), size: label)
         title = !stacked && (label.height > lineHeight || bounds.maxX >= card.width - 80) ? bounds : nil
     }
 }
 
-/// Run only the bundled, DOM-free generator. Reuse one context off the main thread.
 private actor StoryPainter {
     static let shared = StoryPainter()
     /// Raise this number when the Swift drawing code or the colors change a picture.
@@ -295,8 +292,7 @@ private actor StoryPainter {
         images.totalCostLimit = 24 * 1024 * 1024
     }
 
-    // The horizontal and vertical gradients match the SVG mask. Cut their intersection
-    // out of the illustration layer before it meets the background and grain.
+    // These gradients must match the web SVG mask, or the illustration fade misaligns.
     private func fadeIllustration(_ context: CGContext, behind title: CGRect) {
         func fade(from start: CGPoint, to end: CGPoint, edge: CGFloat) {
             let stops: [CGFloat] = [0, edge, 1 - edge, 1]
@@ -340,7 +336,6 @@ private actor StoryPainter {
         if let title = print.title { fadeIllustration(context, behind: title) }
         context.endTransparencyLayer()
 
-        // The same 240-pixel tile covers 120 points, at the Richer opacity.
         context.setBlendMode(.softLight)
         context.setAlpha(print.day?.grain ?? 0.20)
         context.scaleBy(x: 1, y: -1)
@@ -351,7 +346,7 @@ private actor StoryPainter {
     }
 }
 
-/// Only the elements emitted by scene.js. The Richer palette follows WorkspaceRailCard.
+/// The Richer palette must track the web WorkspaceRailCard colours.
 private final class StorySVG: NSObject, XMLParserDelegate {
     let context: CGContext
     let paint: CGColor
@@ -401,7 +396,6 @@ private final class StorySVG: NSObject, XMLParserDelegate {
         context.saveGState()
         context.setAlpha(number("opacity"))
         if name == "g" {
-            // The selected print holds the web animation at its endpoint.
             if a["class"] == "drift" { context.translateBy(x: -9, y: 2) }
             if let transform = a["transform"], !transform.isEmpty {
                 let v = transform.split(whereSeparator: { "() ".contains($0) }).compactMap { Double($0) }

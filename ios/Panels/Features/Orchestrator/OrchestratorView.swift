@@ -6,18 +6,16 @@ struct OrchestratorView: View {
     let editOwner: PageSessionRoute
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ManagerDetail> { store.resources.handle(ManagerResources.detail(managerID)) }
-    /// Starts the reads that `settled` waits for, when the Manager is chosen.
     static func open(_ managerID: String, resources: ResourceOwner) -> [OpenedRead] {
         [resources.handle(ManagerResources.detail(managerID)).open(), resources.handle(ManagerResources.content(managerID)).open()]
             + HolderFirstReads(.manager(managerID), resources: resources).open()
     }
     private var detail: ManagerDetail? { resource.value }
-    // The workspace read resolves IDs retained in links through the home's cutover map.
+    // IDs retained in links resolve only through the home's cutover map.
     private var currentManagerID: String { detail?.id ?? managerID }
     private var contentResource: ResourceHandle<ManagerDocumentContent> { store.resources.handle(ManagerResources.content(currentManagerID)) }
     private var error: String? { resource.error ?? contentResource.error }
     private var firstReads: HolderFirstReads { HolderFirstReads(.manager(currentManagerID), resources: store.resources) }
-    /// The recap, Tickets and sections show together, once each of their reads has answered.
     private var settled: Bool { detail != nil && contentResource.answered && firstReads.answered }
 
     private var mover: WorkMoveOwner { WorkMoveOwner(Principal(kind: "manager", id: currentManagerID)) }
@@ -119,13 +117,11 @@ private struct ManagerGoalRow: View {
 /// working and unread.
 struct AgentPageTitle: View {
     let title: String
-    /// Whose avatar leads the title. It opens the avatar editor.
     let owner: AvatarOwner
     var body: some View {
         let title = InlineMarkdown.label(self.title)
         let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title1).pointSize, weight: .semibold)
         HStack(alignment: .top, spacing: 10) {
-            // The avatar centres on the title's first line.
             AvatarTitleTrigger(owner: owner, name: title).offset(y: (font.lineHeight - 40) / 2)
             PanelsSelectableText(title, font: font, color: UIColor(PanelsTheme.strong))
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)

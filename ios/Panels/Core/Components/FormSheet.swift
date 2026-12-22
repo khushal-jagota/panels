@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One server action run inside a sheet. The sheet waits on it and shows its failure inline.
 @MainActor @Observable final class SheetAction {
     private(set) var busy = false
     private(set) var error: String?
@@ -22,7 +21,6 @@ import SwiftUI
         Task { if await finish({ _ = try await self.confirmed.run(recorded: recorded, send: work) }) { onSuccess() } }
     }
 
-    /// Returns true when the work finished. The caller then dismisses the sheet.
     func run(_ work: () async throws -> Void) async -> Bool {
         guard begin() else { return false }
         return await finish(work)
@@ -49,7 +47,6 @@ struct SheetPage {
     let content: () -> AnyView
 }
 
-/// The standard sheet: a grouped inset Form with Cancel, a title and an optional confirm button.
 struct SheetForm<Content: View>: View {
     let title: String
     var confirmTitle: String? = nil
@@ -107,7 +104,6 @@ struct SheetForm<Content: View>: View {
     }
 }
 
-/// A Form row that picks one value: an accent checkmark marks the chosen row.
 struct CheckRow: View {
     let label: String
     let selected: Bool

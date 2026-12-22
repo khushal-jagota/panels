@@ -17,8 +17,6 @@ enum RoleName {
     }
 }
 
-// The message a Chief, Manager or Ticket conversation receives from the owner.
-// The app's composer and the share sheet both send this shape.
 enum ConversationOwner: Codable, Hashable, Sendable {
     case chief, manager(String), ticket(String)
     var path: String {
@@ -54,8 +52,6 @@ struct ConversationSend: Codable, Sendable {
         var savedFile: SavedFile? = nil
         var uploadId: String? = nil
         var preparationError: String? = nil
-        /// A photo's or video's shown size in pixels. The chat draws its box at this size
-        /// before the stored copy loads.
         var width: Int? = nil
         var height: Int? = nil
 

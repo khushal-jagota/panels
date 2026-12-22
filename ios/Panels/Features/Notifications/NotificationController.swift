@@ -242,8 +242,8 @@ import UserNotifications
         } catch { registrationMessage = error.localizedDescription }
     }
 
-    /// A launch with no scene, such as the one a push-to-start causes, has no foreground refresh.
-    /// Register the device against the selected server, as a notification reply reaches it.
+    /// A push-to-start launch has no scene and no foreground refresh, so the device must register
+    /// itself against the selected server.
     func resumeWithoutScene() async {
         guard registrationEnabled, client == nil, let selected = selectedServer() else { return }
         client = APIClient(baseURL: selected)
@@ -253,7 +253,6 @@ import UserNotifications
 #endif
     }
 
-    /// The Review Live Activity's tokens changed. They reach the server once this device is registered.
     func liveActivityTokensChanged(_ tokens: LiveActivityTokens) {
         liveActivityTokens = tokens
         observedGeneration = max(observedGeneration, max(tokens.observedGeneration, tokens.activities.compactMap(\.generation).max() ?? 0))
@@ -352,8 +351,8 @@ import UserNotifications
             await reportUnsentReply("This notification cannot receive a reply. Open the conversation in Regular Staff.", notificationID: notificationID)
             return
         }
-        // A text response launches the app without requiring a SwiftUI scene.
-        // Read the same selected server that an ordinary launch uses.
+        // A text reply can launch the app without a SwiftUI scene, so it must read the selected
+        // server itself.
         guard let selected = selectedServer() else {
             await reportUnsentReply("Connect to your Regular Staff home before you reply.", notificationID: notificationID)
             return
@@ -393,8 +392,8 @@ import UserNotifications
         }
         guard !NativeBuildGate.requiresUpdate(address) else { return }
         let api = client.flatMap { $0.baseURL == address ? $0 : nil } ?? APIClient(baseURL: address, session: session)
-        // Persist first. iOS grants a short action-handling window, not a
-        // repeating background worker. The foreground drainer resumes leftovers.
+        // Persist first: iOS grants a short action-handling window, not a repeating background
+        // worker.
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.replyOutbox.deliverNotificationReply(replyID, api: api) }
             group.addTask { try? await Task.sleep(for: .seconds(NotificationActions.backgroundAttemptSeconds)) }
@@ -603,9 +602,8 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let isDefaultTap = response.actionIdentifier == UNNotificationDefaultActionIdentifier
-        // Decode before crossing actors; UNNotificationResponse stays on its
-        // callback executor. UIKit's response completion must run on main too:
-        // the async protocol bridge completed off-main and crashed on resume.
+        // UIKit's notification response completion must run on the main thread; completing
+        // off-main crashed on resume.
         let userInfo = response.notification.request.content.userInfo
         let open = isDefaultTap ? NotificationRouting.parse(userInfo) : nil
         let text = response.actionIdentifier == NotificationActions.reply ? (response as? UNTextInputNotificationResponse)?.userText : nil

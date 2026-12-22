@@ -1,7 +1,6 @@
 import Foundation
 import SwiftData
 
-/// Queryable scheduling and presentation facts. The original payload stays once in LocalRecord.
 @Model final class OutgoingMetadata {
     #Index<OutgoingMetadata>([\.server, \.expiresAt], [\.audioFile], [\.server, \.state], [\.server, \.kind], [\.server, \.conversationID], [\.server, \.lane, \.sequence], [\.server, \.ownerKey], [\.server, \.draftID])
     @Attribute(.unique) var key: String
@@ -9,7 +8,6 @@ import SwiftData
     var identity: String
     var ownerKey: String?
     var conversationID: String?
-    /// A Review reply's read boundary, or a mark read's read point.
     var ownerReadThroughSequence: Int?
     var ticketID: String?
     var draftID: String?
@@ -26,11 +24,9 @@ import SwiftData
     var created: Date
     var completed: Date?
     var sequence: Int64
-    /// The phone has sent this at least once. An ask answer checks its receipt first.
     var attempted: Bool = false
-    /// Attempts the server answered without settling the item: 5xx, 408, 429, an
-    /// unreadable reply, or an ask that still waits. A passing transport failure does
-    /// not count. Kept on disk, so a phone opened briefly still reaches the bound.
+    /// A passing transport failure does not count. The count is kept on disk, so a phone opened
+    /// briefly still reaches the bound.
     var unsettledAttempts: Int = 0
     var proposalField: String?
     /// Stores written before the rename hold the same number as `proposalRevision`.
@@ -75,8 +71,8 @@ import SwiftData
         proposalCreatedAt = work.protectedProposalCreatedAt ?? work.proposal?.createdAt
     }
 
-    /// One request at a time per lane. All of an owner's messages and answers share one
-    /// lane, so they go out in the order they were saved, whichever screen saved them.
+    /// All of one owner's messages and answers share one lane, so they send in saved order;
+    /// splitting lanes reorders them.
     static func lane(kind: PendingWork.Kind, conversationID: String?, ownerKey: String?, ticketID: String?, draftID: String?, identity: String) -> String {
         switch kind {
         case .markRead: return "read:\(conversationID ?? identity)"
@@ -151,8 +147,8 @@ final class OutgoingStore {
         var mayHaveReachedServer: Bool { gaveUp && attempted }
         /// Unfinished work still needs its draft. A finished row stays for a day and holds nothing.
         var holdsDraft: Bool { state != PendingWork.State.sent.rawValue }
-        /// One refusal of this item. Try Again can keep the item's identity, so a later
-        /// refusal of the same item is told apart by when it failed.
+        /// Try Again can keep the item's identity, so a later refusal of the same item is told
+        /// apart by when it failed.
         var refusalAttempt: String { "\(id)@\(completed?.timeIntervalSince1970 ?? 0)" }
     }
     nonisolated static let finishedLifetime: TimeInterval = 24 * 60 * 60
@@ -179,8 +175,8 @@ final class OutgoingStore {
         return context
     }
 
-    /// Earlier stores have the request ID only in the answer payload. Repair those
-    /// rows before the first card read or enqueue, leaving other outbox work untouched.
+    /// Earlier stores hold the ask ID only in the answer payload, so repair those rows before the
+    /// first card read.
     static func backfillAskIDs(in container: ModelContainer) throws {
         let context = makeContext(container)
         let missing = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
@@ -319,7 +315,6 @@ final class OutgoingStore {
         try sorted(#Predicate { $0.server == server && $0.conversationID == conversationID })
     }
     func allSummaries(server: String) throws -> [Summary] { try sorted(#Predicate { $0.server == server }) }
-    /// The conversation of the owner's newest message, including a start with no known destination.
     func latestConversationID(server: String, owner: ConversationOwner) throws -> String? {
         let ownerKey = OutgoingMetadata.ownerKey(owner)
         var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
@@ -328,7 +323,6 @@ final class OutgoingStore {
         query.fetchLimit = 1
         return try context.fetch(query).first?.conversationID
     }
-    /// Messages for one destination, plus the owner's messages that wait for a new conversation.
     func conversationSummaries(server: String, owner: ConversationOwner, conversationID: String?) throws -> [Summary] {
         let ownerKey = OutgoingMetadata.ownerKey(owner)
         let rows = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
@@ -350,12 +344,10 @@ final class OutgoingStore {
     func waitingKinds(server: String) throws -> [String] {
         try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && $0.state == "waiting" })).map(\.kind)
     }
-    /// What Review hides at once: decisions, mark reads, ask answers and replies that carry a read boundary.
     func reviewSummaries(server: String) throws -> [Summary] {
         let kinds = ["approval", "sendBack", "markRead", "askAnswer"]
         return try sorted(#Predicate { $0.server == server && (kinds.contains($0.kind) || $0.ownerReadThroughSequence != nil) })
     }
-    /// Each lane's first unfinished row, when it can be sent now. Metadata only.
     func runnable(server: String) throws -> [Summary] {
         let open = ["waiting", "recording"]
         let rows = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && open.contains($0.state) }, sortBy: [SortDescriptor(\.sequence)]))
@@ -388,8 +380,8 @@ final class OutgoingStore {
         work.note = metadata.note; work.completed = metadata.completed
         work.videoDelivery = try metadata.videoDelivery.map { try JSONDecoder().decode(VideoDeliveryState.self, from: $0) }
         if let frozen = work.videoDelivery?.frozenDecisionBody { work.protectedDecisionBody = frozen }
-        // A message saved before its conversation existed takes the conversation the first
-        // message created, before it is ever sent. Every send of it is then the same body.
+        // A message saved before its conversation existed takes the created conversation before
+        // it is ever sent, so every send has the same body.
         if let message = work.message, metadata.conversationID != message.conversationId {
             work.message = ConversationSend(conversationId: metadata.conversationID, content: message.content,
                 senderLabel: message.senderLabel, mode: message.mode,
@@ -403,7 +395,6 @@ final class OutgoingStore {
         if let refused = metadata.refusedSequence { work.message?.reconcilesSequence = refused }
         return work
     }
-    /// The message as it was saved, before it took the conversation a first message created.
     func composedMessage(server: String, id: String) throws -> ConversationSend? {
         guard let row = try raw(server, "outbox", id) else { return nil }
         return try JSONDecoder().decode(PendingWork.self, from: row.payload).message
@@ -581,7 +572,7 @@ final class OutgoingStore {
 #endif
         }
     }
-    /// Save a new item, or update the state and note of a saved one. Its bytes stay as saved.
+    /// Its bytes stay as saved.
     func save(_ work: PendingWork, server: String) throws {
         try transaction(server) {
             guard let row = try metadata(server, work.id) else { try insert(work, server: server); return }
@@ -618,8 +609,8 @@ final class OutgoingStore {
         }
     }
 
-    /// Only a server status that proves no upload admission permits a new wire body.
-    /// The caller reads a decision receipt first and keeps every admitted/linked token.
+    /// Only a server status proving no upload admission permits a new wire body, or uploads
+    /// duplicate.
     func restartUnadmittedVideos(_ delivery: VideoDeliveryState, server: String, id: String) throws {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == "waiting" else { throw StoreError.invalidTransition }
@@ -676,9 +667,8 @@ final class OutgoingStore {
             if let conversationID, row.conversationID != conversationID { try adopt(conversationID, from: row, server: server) }
         }
     }
-    /// One more attempt the server answered without settling. At the bound the item
-    /// fails with its note, keeps its count (so Try Again keeps its identity), and its
-    /// lane moves on. Returns whether it failed.
+    /// At the bound the item fails but keeps its count, so Try Again keeps its identity, and its
+    /// lane moves on.
     func countUnsettledAttempt(server: String, id: String, bound: Int, note: String, now: Date = .now) throws -> Bool {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == "waiting" else { throw StoreError.invalidTransition }
@@ -701,7 +691,6 @@ final class OutgoingStore {
                 files.payload = Data("[]".utf8); files.updatedAt = .now
             }
         }
-        // Clear the saved selections (or the single text draft from an older version).
         guard let draftID = answer.draftID,
               let version = answer.answerDraftUpdatedAt,
               let draft = try raw(server, "draft", draftID), draft.updatedAt == version else { return }
@@ -739,7 +728,6 @@ final class OutgoingStore {
             return true
         }
     }
-    /// Try Again for an item that keeps its identity: it waits again in its old place.
     func requeue(server: String, id: String) throws {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == "failed" else { throw StoreError.invalidTransition }
@@ -761,13 +749,11 @@ final class OutgoingStore {
             inherited = chosen
         }
     }
-    /// A refused message retried by tap: a new identity takes the old one's place in its lane.
     func replace(server: String, id: String, with replacement: PendingWork, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
             guard let original = try metadata(server, id), original.state == "failed", replacement.state == .waiting else { throw StoreError.invalidTransition }
             let next = try insert(try captureMessageDraft(replacement, server: server, capturedDraft: capturedDraft), server: server, sequence: original.sequence)
             next.lane = original.lane
-            // A replacement saved without a conversation joins or starts the current one.
             if replacement.message?.conversationId != nil {
                 next.conversationID = original.conversationID
                 next.omitCreationSettings = original.omitCreationSettings; next.omitModel = original.omitModel; next.omitEffort = original.omitEffort
@@ -788,7 +774,6 @@ final class OutgoingStore {
         }
     }
     nonisolated static let expiryBatchLimit = 64
-    /// The due index and limit bound every foreground cleanup transaction.
     @discardableResult
     func expire(server: String, now: Date = .now) throws -> [String] {
         try transaction(server) {

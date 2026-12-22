@@ -16,8 +16,6 @@ struct NotificationDeviceSettings: View {
         Section {
             row("Push notifications", detail: state) { pushButton }
             if on || turningOff || notifications.homeStillNotifies {
-                // One line for every message, so a longer failure does not push the switches down.
-                // VoiceOver and Copy carry a message that is cut short.
                 row("Connection", detail: connection, lines: 1) {
                     Button("Check") { Task { await notifications.refresh(using: store.client) } }
                         .disabled(turningOff).accessibilityLabel("Check connection")

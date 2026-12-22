@@ -1,6 +1,5 @@
 import Foundation
 
-/// The share sheet's connection to the home. It sends with the app's message requests.
 struct ShareClient: MessageTransport {
     let baseURL: URL
     var session: URLSession = .shared

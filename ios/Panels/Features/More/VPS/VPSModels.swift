@@ -295,7 +295,6 @@ enum VPSPresentation {
         let age = max(0, seconds - at)
         return (true, (age < 60 ? "\(Int(age)) s ago" : AgeText.ago(Date(timeIntervalSince1970: at), now: now)) + " · No feed")
     }
-    // Process/service CPU is one core; the machine figure is already total capacity.
     static func cpuShare(_ percent: Double?, cores: Int) -> Double? {
         guard let percent, cores > 0 else { return nil }
         return percent / Double(cores)

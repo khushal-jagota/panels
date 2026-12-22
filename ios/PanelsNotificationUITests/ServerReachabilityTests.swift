@@ -32,7 +32,6 @@ final class ServerReachabilityTests: XCTestCase {
         app.launchArguments = ["--conversation-stub", base, "--connection-test-hooks"]
         app.launch()
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 15))
-        // Read the Chief online so its input and saved page are useful later, without a server.
         app.openDestination("sidebar-chief")
         let input = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 12))
@@ -54,7 +53,6 @@ final class ServerReachabilityTests: XCTestCase {
         let unreachable = app.otherElements["connection-banner.unreachable"]
         let offline = app.otherElements["connection-banner.offline"]
         let tellMe = app.buttons["connection-banner.tell-me"]
-        // A real short refusal must remain quiet, including after the server returns.
         try await state("offline")
         try await Task.sleep(for: .seconds(2))
         XCTAssertFalse(unreachable.exists)

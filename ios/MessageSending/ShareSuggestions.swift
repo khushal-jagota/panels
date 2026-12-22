@@ -1,7 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// Names can change, and two homes can use the same Manager ID. Never put the home URL in an intent.
+/// Never put the home URL in an intent; names can change, and two homes can use the same Manager
+/// ID.
 enum ShareSuggestion {
     static func identifier(home: URL, owner: ConversationOwner) -> String {
         SHA256.hash(data: Data((home.absoluteString + "\n" + owner.path).utf8)).map { String(format: "%02x", $0) }.joined()
@@ -67,8 +68,6 @@ import Intents
 import UIKit
 import os
 
-/// The app publishes the avatar choices. Both processes paint only the recipient
-/// of an accepted message, from the artwork in the containing app.
 struct SharePortrait: Codable, Equatable, Sendable {
     let name: String
     let look: AvatarLook

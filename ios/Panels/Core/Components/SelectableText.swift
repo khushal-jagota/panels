@@ -8,13 +8,12 @@ extension EnvironmentValues {
     @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
 
-/// The builder hands the main thread an immutable copy. TextKit's layout
-/// manager, storage and mutable attributes never leave the measurement task.
+/// The builder hands the main thread an immutable copy; TextKit's layout manager, storage and
+/// mutable attributes never leave the measurement task.
 struct PreparedSelectableText: @unchecked Sendable {
     let text: NSAttributedString
     let size: CGSize
 
-    /// Code and table cells scroll horizontally without wrapping.
     init(line: AttributedString, font: UIFont, color: UIColor) {
         let value = PanelsSelectableText.nativeText(line, font: font, color: color)
         self.init(value, width: ceil(value.size().width) + 1)
@@ -34,8 +33,6 @@ struct PreparedSelectableText: @unchecked Sendable {
     }
 }
 
-/// Read-only native text, with the system's selection handles, Copy menu, and link actions.
-/// Callers supply their existing font so selection does not change the type scale.
 struct PanelsSelectableText: UIViewRepresentable {
     let text: AttributedString
     private var prepared: PreparedSelectableText?
@@ -105,8 +102,8 @@ struct PanelsSelectableText: UIViewRepresentable {
         }
         context.coordinator.menuAction = menuAction
         context.coordinator.openURL = { [openURL] url in openURL(url) }
-        // UIKit adds its own attributes during selection. Reapplying the
-        // same prepared text would clear the native range and menu.
+        // UIKit adds its own attributes during selection, and reapplying the same prepared text
+        // clears the native range and menu.
         if let prepared, context.coordinator.applied === prepared.text { return }
         context.coordinator.applied = prepared?.text
         let value = prepared?.text ?? attributedText()
@@ -114,8 +111,8 @@ struct PanelsSelectableText: UIViewRepresentable {
             context.coordinator.updating = true
             view.attributedText = value
             context.coordinator.updating = false
-            // Replacement can reset UIKit's range without a delegate notification.
-            // Read the actual range after this SwiftUI update, not a captured value.
+            // Replacement can reset UIKit's selection range without a delegate notification, so
+            // read the live range afterwards.
             Task { @MainActor [weak view, weak coordinator = context.coordinator] in
                 guard let view, let coordinator else { return }
                 coordinator.setSelection(view.isFirstResponder && view.selectedRange.length > 0)
@@ -187,8 +184,8 @@ struct PanelsSelectableText: UIViewRepresentable {
         overlay.setNeedsLayout()
     }
 
-    /// UIKit can move its large-title label from the bar into the page's scroll view.
-    /// Refresh the known label even when a new traversal below the bar cannot find it.
+    /// UIKit can move its large-title label into the page's scroll view, so refresh the known
+    /// label even when a new traversal cannot find it.
     @MainActor static func refreshTitleSelections(in navigationBar: UINavigationBar) {
         for case let overlay as LabelSelectionTextView in navigationBar.subviews {
             guard let label = overlay.label else {
@@ -219,7 +216,6 @@ struct PanelsSelectableText: UIViewRepresentable {
         return Self.nativeText(text, font: font, color: color, lineSpacing: lineSpacing, tracking: tracking, alignment: alignment)
     }
 
-    /// The text exactly as the view draws it, so a caller can measure it before it is drawn.
     nonisolated static func nativeText(_ text: AttributedString, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0,
                            tracking: CGFloat = 0, alignment: NSTextAlignment = .natural) -> NSAttributedString {
         let result = NSMutableAttributedString(string: "")
@@ -314,8 +310,8 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 }
 
-/// A read-only text view can retain its range after the native menu resigns. Clear
-/// that range with its responder so an ancestor's swipe guard cannot stay latched.
+/// A read-only text view can retain its range after the native menu resigns; clear that range
+/// with its responder.
 @MainActor private class SelectionTextView: UITextView {
     // The message owns long presses. Keep UIKit's native link actions on linked text.
     var linksOnly = false
@@ -367,8 +363,8 @@ struct PanelsSelectableText: UIViewRepresentable {
         stopObservingTitleScroll()
         observedScrollView = scrollView
         scrollObservation = scrollView?.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
-            // UIKit changes the large title during its scroll update. Read its final
-            // geometry on the main actor after that update, without drawing a title.
+            // UIKit changes the large title during its scroll update, so read its final geometry
+            // on the main actor after that update.
             Task { @MainActor [weak self] in self?.synchronizeGeometry() }
         }
     }
@@ -426,8 +422,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Standard edit menu for a useful value that belongs to a control. Copy does not
-/// invoke the control, and a normal tap does not enter this menu.
 @MainActor final class SystemTextCopyInteraction: NSObject {
     private static var association: UInt8 = 0
     private let anchor = CopyMenuAnchorView()
@@ -489,8 +483,8 @@ extension EnvironmentValues {
     override func copy(_ sender: Any?) { UIPasteboard.general.string = menuText }
 }
 
-/// SwiftUI's simultaneous long press can take a drag away from the list and open the card.
-/// UIKit cancels the hold on movement, so the list or sidebar pan takes the drag.
+/// SwiftUI's simultaneous long press can take a drag away from the list, while UIKit cancels the
+/// hold on movement so the list or sidebar pan takes the drag.
 struct CardHold: UIGestureRecognizerRepresentable {
     var excludingLinks = false
     let present: () -> Void

@@ -3,8 +3,6 @@ import os
 import XCTest
 @testable import Panels
 
-/// These cases cover native projection and owner-write boundaries. Existing resource
-/// and outbox suites do not exercise update routes or retained machine targets.
 @MainActor final class UpdateTests: XCTestCase {
     private func status(_ changes: [String: Any] = [:]) throws -> PanelsUpdateStatus {
         var value: [String: Any] = [
@@ -33,8 +31,6 @@ import XCTest
         XCTFail("The controlled update request did not reach its transport boundary")
     }
 
-    /// The server owns the card's words (`server/environments/updates/logic/card.test.ts`).
-    /// The iPhone must decode them, and still read a server older than the card.
     func testCardFromTheServerDrivesTheWordsAndAnOlderServerKeepsTheButtons() throws {
         let card: [String: Any] = [
             "title": "Machine update needs attention", "tone": "wrong", "detail": "Couldn’t confirm the latest version.",
@@ -305,7 +301,7 @@ import XCTest
         UpdateProtocol.state.withLock { $0.hold = true; $0.networkFailure = false }
         let oldServer = Task { await actions.perform(.retryServer, status: snapshot, api: api) { refreshes += 1 } }
         try await awaitRequests(2)
-        actions.reset() // AppStore calls this before it configures another server.
+        actions.reset()
         UpdateProtocol.release()
         await oldServer.value
         XCTAssertNil(actions.error)

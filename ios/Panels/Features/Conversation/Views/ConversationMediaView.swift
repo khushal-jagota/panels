@@ -72,7 +72,8 @@ extension View {
             requests[url] = Request(task: task)
         }
         requests[url]?.readers += 1
-        // A missing file can retry indefinitely. Stop when the last row leaves.
+        // A missing file can retry indefinitely, so the request must stop when its last row
+        // leaves.
         return try await withTaskCancellationHandler {
             let result = await task.result
             if requests[url]?.task == task {
@@ -346,8 +347,6 @@ private struct ConversationMediaLoad: View {
 }
 
 
-/// A picture's or video's box in the chat: the full row width, at the height
-/// `mediaBoxHeight` gives. The picture fits inside it.
 struct ConversationMediaBox: Layout {
     var piece: ConversationBody.Piece? = nil
     var limit = ConversationBody.Piece.mediaBoxMaximumHeight
@@ -355,8 +354,6 @@ struct ConversationMediaBox: Layout {
         if let boxWidth = proposal.width, boxWidth.isFinite {
             return CGSize(width: boxWidth, height: piece?.mediaBoxHeight(width: boxWidth) ?? limit)
         }
-        // An open width asks for the natural size: the picture at the height limit, no wider
-        // than the box drawn for a picture with no size.
         guard let piece, let width = piece.width, let height = piece.height, width > 0, height > 0 else { return CGSize(width: 320, height: limit) }
         let natural = min(320, limit * Double(width) / Double(height))
         return CGSize(width: natural, height: piece.mediaBoxHeight(width: natural))

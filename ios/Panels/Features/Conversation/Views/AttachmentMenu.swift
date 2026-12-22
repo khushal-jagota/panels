@@ -48,8 +48,8 @@ struct AttachmentMenu<Trigger: View>: View {
             trigger()
         }
         .menuOrder(.fixed)
-        // A hardware query can block a scroll when the transcript refreshes.
-        // Check on entry and when the app returns from Settings.
+        // A camera hardware query can block a scroll when the transcript refreshes, so check only
+        // on entry and on return from Settings.
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera) }
         }

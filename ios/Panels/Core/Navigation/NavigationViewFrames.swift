@@ -30,7 +30,6 @@ enum NavigationViewFrames {
             else { return .failure(.obsolete) }
             guard patch.previousContentVersion == previous.contentVersion, patch.contentVersion != previous.contentVersion
             else { return .failure(.contentGap) }
-            // Eviction is absence from this scope. An upsert replaces its key in place.
             let evicted = Set(patch.evictions)
             var records = previous.content.records.filter { !evicted.contains($0.key) }
             var position = Dictionary(records.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { first, _ in first })

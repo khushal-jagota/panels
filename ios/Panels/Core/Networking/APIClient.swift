@@ -120,12 +120,10 @@ final class DownloadArrival: NSObject, URLSessionTaskDelegate, @unchecked Sendab
     }
 }
 
-/// Shared reads and Ticket machine catalogue transport.
 struct APIClient: MessageTransport {
     let baseURL: URL
     var session: URLSession = .shared
     var serverConnection: ServerConnection? = nil
-    /// The one live socket of this server. Nil where a client never follows live updates.
     var live: LiveSocket? = nil
     var homeCompatibility = HomeCompatibility()
 
@@ -214,8 +212,8 @@ struct APIClient: MessageTransport {
         return value
     }
 
-    /// All ordinary transports announce actual network contact before decoding or
-    /// HTTP validation. Saved responses never pass through this boundary.
+    /// All ordinary transports announce actual network contact before decoding or HTTP
+    /// validation, and saved responses never pass through this boundary.
     func data(for request: URLRequest, navigation: Bool = false) async throws -> (Data, URLResponse) {
         let attempt = await serverConnection?.attempt(server: baseURL)
         do {
@@ -324,7 +322,6 @@ extension APIClient {
     @MainActor func cached<T: Decodable>(_ path: String, query: [URLQueryItem] = []) -> T? {
         cachedRead(path, query: query)?.value
     }
-    /// A saved response with the time it was saved.
     @MainActor func cachedRead<T: Decodable>(_ path: String, query: [URLQueryItem] = []) -> (value: T, saved: Date)? {
         guard let url = try? url(path, query: query),
               let row = try? LocalStore.shared.record(server: LocalStore.server(baseURL), kind: "cache", id: cacheID(url)),
@@ -357,8 +354,6 @@ extension APIClient {
 }
 
 extension APIClient {
-    /// A driver's icon, through the shared request factory so the build header and the
-    /// update gate apply. The URL carries the icon's content version.
     func driverIcon(_ target: URL) async throws -> Data {
         var request = try self.request(target)
         request.timeoutInterval = RequestLimits.standard

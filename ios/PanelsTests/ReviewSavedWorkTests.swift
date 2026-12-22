@@ -12,8 +12,6 @@ import XCTest
             ReviewItem(reviewItemType: "proposal", ticketId: "ticket-\(index)", field: "brief", title: "Ticket", waitingSince: 1, proposalID: 2)
         }
     }
-    /// The queue reads saved work once per refresh, not once per card, and an unchanged
-    /// outbox is not read again.
     func testQueueReadsSavedWorkOnceAndNotAgainWhileUnchanged() throws {
         let (store, directory) = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -88,9 +86,8 @@ import XCTest
         XCTAssertEqual(reads, 5)
         XCTAssertTrue(snapshot.decisions("a").isEmpty)
     }
-    /// A saved mark read or reply hides its messages only while its read bound covers the
-    /// server's newest owner message sequence. A newer message arriving before the outbox drains
-    /// (or an unknown latest sequence) keeps the card visible, and a refusal brings it back.
+    /// Risk: a newer message arrives before the outbox drains, and a saved read or reply hides
+    /// it.
     func testHandledMessagesLeaveReviewAtOnceUntilTheServerCatchesUp() throws {
         let (store, directory) = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }

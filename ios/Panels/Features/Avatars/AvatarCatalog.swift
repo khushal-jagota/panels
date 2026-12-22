@@ -13,7 +13,6 @@ enum AvatarCatalog {
                                   "wizard", "painter", "jester", "centurion", "wings", "flare"]
     static let eyesShown = ["deadpan", "worried", "skeptic", "joy", "hearts", "pips",
                             "lizard", "stern", "round", "spark", "spiral", "crosses"]
-    /// The editor's name for a key: "headphones" is "Headphones".
     static func label(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }
 
     /// Retired colours keep their places, so the painter's indices still match AVATAR_COLOURS.
@@ -53,14 +52,11 @@ struct AvatarColour: Codable, Hashable, Sendable {
     }
 }
 
-/// What an avatar shows: a character with eyes, in one colour.
 struct AvatarLook: Codable, Hashable, Sendable {
     var avatar: Avatar
-    /// `colour-<n>`, `colour-gold` or `colour-steel`.
     @AvatarColour var colour: String
 }
 
-/// One avatar as `GET /api/avatars` reports it: each choice, or its default without one.
 struct AvatarEntry: Decodable, Sendable, Equatable {
     var id: String?
     let avatar: Avatar
@@ -70,7 +66,6 @@ struct AvatarEntry: Decodable, Sendable, Equatable {
     var look: AvatarLook { AvatarLook(avatar: avatar, colour: colour) }
 }
 
-/// `GET /api/avatars`: the Chief and every Manager, settled ones too.
 struct AvatarsResponse: Decodable, Sendable, Equatable {
     let chief: AvatarEntry
     let managers: [AvatarEntry]
@@ -82,7 +77,6 @@ struct AvatarsResponse: Decodable, Sendable, Equatable {
     }
 }
 
-/// The Chief, or one Manager.
 enum AvatarOwner: Hashable, Sendable {
     case chief, manager(String)
 }

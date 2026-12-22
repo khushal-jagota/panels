@@ -110,18 +110,14 @@ struct DecisionGuidance: Sendable, Equatable {
     }
 }
 
-/// A draft belongs to the exact proposal the person read, including its proposal id.
-/// When a card whose decision is saved leaves: at once, or once its open sheet closes.
-/// A reviewer move on the stream can close the sheet before the save returns; a save that
-/// then waited for the close would hold the card, and the queue, for the rest of the run.
+/// A reviewer move can close the sheet before the save returns; waiting then for the close would
+/// hold the card and the queue.
 struct ReviewCardExit: Equatable {
     private var waitsForDismiss = false
-    /// The decision is saved. True when the card leaves now.
     mutating func saved(sheetOpen: Bool) -> Bool {
         waitsForDismiss = sheetOpen
         return !sheetOpen
     }
-    /// The sheet closed. True when a saved decision was waiting for it.
     mutating func dismissed() -> Bool {
         defer { waitsForDismiss = false }
         return waitsForDismiss
@@ -162,8 +158,6 @@ struct ReviewFailedRead: Equatable {
     private var draftServer: String?
     private var draftIdentity: String?
     var revisionDraftID: String? { draftIdentity.map { $0 + ":guidance" } }
-    /// The note's pictures and files. The shared composer model prepares and keeps them
-    /// beside the note's words, under the same draft identity.
     let noteAttachments = ConversationModel()
     private var restoringDrafts = false
     /// The card opened with a refused decision, which its proposal takes once it is known.
@@ -203,7 +197,6 @@ struct ReviewFailedRead: Equatable {
         noteAttachments.restore(owner: .ticket(item.ticketId), api: api, draftID: id + ":guidance", recoverConversationID: false)
         restoringDrafts = false
     }
-    /// The note's prepared pictures and files, ready to freeze with a decision.
     private func preparedAttachments() async -> [ConversationSend.Piece]? {
         do { return try await noteAttachments.preparedContent().filter { $0.piece != "text" } }
         catch is CancellationError { error = "A photo is still being prepared."; return nil }
@@ -213,7 +206,6 @@ struct ReviewFailedRead: Equatable {
         guard let server = draftServer, let id = revisionDraftID else { return }
         let saved = LocalStore.shared.draft(server: server, id: id) ?? ""
         if saved != revisionDraft { restoringDrafts = true; revisionDraft = saved; restoringDrafts = false }
-        // The Ticket page edits the same note's pictures and files.
         noteAttachments.reloadDraft()
     }
     var error: String?
@@ -484,7 +476,7 @@ struct ReviewFailedRead: Equatable {
     }
 }
 
-/// One snapshot for Review and its badge. Rendering reads memory, never the store.
+/// Rendering reads this snapshot from memory, never from the store.
 @MainActor @Observable final class ReviewSavedWork {
     struct Key: Equatable {
         let server: String
@@ -530,9 +522,8 @@ struct ReviewFailedRead: Equatable {
         ["approval", "sendBack"].contains(saved.kind) && item.proposalID != nil && saved.proposalID == item.proposalID
             && saved.ticketID == item.ticketId && saved.proposalField == item.field && saved.proposalCreatedAt == item.waitingSince
     }
-    /// A saved mark read or reply covers the unread run only while its read bound covers the
-    /// server's newest owner message sequence. If a newer message arrived (or the server's newest
-    /// sequence is unknown), the card stays visible so newer unread messages are never hidden.
+    /// A saved read or reply hides the card only if its bound covers the server's newest owner
+    /// message, else newer unread messages get hidden.
     private static func covers(_ saved: OutgoingStore.Summary, _ item: ReviewItem) -> Bool {
         guard ["markRead", "message"].contains(saved.kind),
               saved.conversationID != nil,
@@ -566,9 +557,8 @@ struct ReviewFailedRead: Equatable {
                          waits: (ReviewItem) -> Bool? = { _ in nil }, settled: (ProposalVersion) -> String? = { _ in nil },
                          known: Bool = false, shown: String? = nil,
                          note: (String) -> SavedNote? = { _ in nil }) -> [ReviewRefusal] {
-        // A refused reply or mark read brings its message card forward the same way. Only the
-        // conversation's latest reply or read counts, and only while the server's read
-        // point has not passed it: a newer action or a later read point settles it.
+        // Only the conversation's latest reply or read counts: a newer action or a later read
+        // point settles it.
         var lastAction: [String: OutgoingStore.Summary] = [:]
         for saved in decisions where ["message", "markRead"].contains(saved.kind) {
             guard let conversation = saved.conversationID else { continue }

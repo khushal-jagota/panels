@@ -56,7 +56,6 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let conversationSignal: ConversationSignal?
     let assigned: Bool?
     let awaitingApproval: Bool?
-    /// Where the server placed the Ticket.
     let group: String?
 }
 /// What the User asked the Reviewer of the waiting proposal to check.
@@ -326,7 +325,6 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     /// The backend reports allowance usage. Older servers omit it.
     var reportsAllowanceUsage: Bool? = nil
     var id: String { backendKey }
-    /// The card or any of its models offers a reasoning effort.
     var offersReasoning: Bool {
         !reasoningEffortOptions.isEmpty || availableModels.contains { !($0.reasoningEffortOptions ?? []).isEmpty }
     }
@@ -353,25 +351,20 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
 /// route; then the catalog is nil and every reader falls back.
 struct DriverCatalog: Decodable, Sendable, Equatable {
     let drivers: [DriverPresentation]
-    /// The backend a conversation starts on when nothing chooses one.
     var defaultBackendInstanceId: String? = nil
 
     func driver(_ key: String) -> DriverPresentation? { drivers.first { $0.driverKind == key } }
-    /// The driver's label, else the key capitalised.
     static func label(_ key: String, in catalog: DriverCatalog?) -> String {
         catalog?.driver(key)?.label ?? key.capitalized
     }
-    /// The composer's backend: the one chosen, else the server's default, else none.
     static func composerBackend(_ chosen: String?, in catalog: DriverCatalog?) -> String? {
         chosen ?? catalog?.defaultBackendInstanceId
     }
 }
 struct DriverPresentation: Decodable, Sendable, Equatable {
     struct Icon: Decodable, Sendable, Equatable {
-        /// A same-origin path carrying a content version.
         let url: String
         let mediaType: String
-        /// A single-colour glyph the app may tint.
         let monochrome: Bool
     }
     var machineNamed: Bool? = nil
@@ -379,7 +372,6 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     let label: String
     /// Optional, so one driver without an icon does not cost the whole list.
     var icon: Icon? = nil
-    /// "#d97757": the driver's colour for usage bars. Optional for older servers.
     var accentColor: String? = nil
     var checksForUpdates: Bool? = nil
     var signsOut: Bool? = nil
@@ -388,9 +380,7 @@ enum DriverResources {
     static let catalog = ResourceRegistration<DriverCatalog>(key: "/api/drivers", versioned: false)
 }
 
-/// How a backend is drawn. The bundled marks come first, so the built-in drivers look the
-/// same with or without the server's list. Another driver shows its PNG icon, tinted when
-/// monochrome; the app cannot draw SVG, so an SVG-only driver shows its initials.
+/// The app cannot draw SVG, so an SVG-only driver shows its initials.
 enum DriverMark: Equatable, Sendable {
     case bundled(String)
     case remote(URL, template: Bool)

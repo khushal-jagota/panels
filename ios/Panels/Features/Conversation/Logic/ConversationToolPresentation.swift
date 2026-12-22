@@ -1,12 +1,9 @@
 import Foundation
 
-/// What kind of work a tool call did, read from the call alone. The same rule as the web
-/// and the server (web/src/lib/conversation/toolRunKind.ts), so a step and a run of steps
-/// say the same words on the phone.
+/// The same rule as web/src/lib/conversation/toolRunKind.ts.
 enum ConversationToolKind: String, CaseIterable, Sendable {
     case read, edit, delete, move, search, execute, think, todo, fetch, switchMode = "switch_mode", other
 
-    /// Read from what the backend calls the tool: a protocol kind or the tool's own name.
     init(named toolKind: String) {
         let named = toolKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let exact = ConversationToolKind(rawValue: named) { self = exact; return }
@@ -25,7 +22,6 @@ enum ConversationToolKind: String, CaseIterable, Sendable {
         (.think, ["think", "plan", "task", "reason"]),
     ]
 
-    /// The design's item icon for this kind, or this kind's own 24-point glyph.
     var mark: ConversationItemMark {
         switch self {
         case .read: .icon(.read)
@@ -53,7 +49,6 @@ enum ConversationToolKind: String, CaseIterable, Sendable {
     }
 }
 
-/// The fields of a tool call that say what it did and how it ended.
 struct ConversationToolCall: Equatable, Sendable {
     var title: String
     var toolKind: String
@@ -74,20 +69,16 @@ struct ConversationToolCall: Equatable, Sendable {
     }
 }
 
-/// One tool call as one item: its icon, label, preview and ending.
 struct ConversationToolLine: Equatable, Sendable {
     var mark: ConversationItemMark
     var kind: ConversationToolKind
     var label: String
     var preview: String?
-    /// The whole subject when the preview shortened it, such as a full path.
     var previewInFull: String?
     var previewIsLiteral: Bool
-    /// "Failed", "No matches", "2 matches", or nil.
     var ended: String?
     var running: Bool
     var subagent: Bool
-    /// What the row opens onto, when that is not the call's own output (a to-do list).
     var ownDetail: String??
 }
 
@@ -119,8 +110,6 @@ enum ConversationToolPresentation {
             subagent: subagent, ownDetail: line.detail)
     }
 
-    /// A run of tool calls as one sentence: "Read 1 file, searched 1 time, ran 1 command".
-    /// `counted` is the server's count of a closed run's calls by kind.
     static func runSentence(calls: [ConversationToolCall], total: Int, counted: ConversationItem.CallSummary?) -> (sentence: String, failed: Int, kind: ConversationToolKind, counted: Bool) {
         let callCount = max(total, calls.count)
         let atHand = count(calls)
@@ -130,8 +119,8 @@ enum ConversationToolPresentation {
             : counted.map { summary in (summary.kinds.map { (ConversationToolKind(named: $0.kind), $0.count) }, summary.failedCount) }
                 .flatMap { countedTotal == callCount ? $0 : nil }
         let (kinds, atHandFailed) = whole ?? atHand
-        // A count that no longer covers every call (a live run moved on) still names its failures,
-        // and failures only grow, so the line keeps them.
+        // A count that no longer covers every call still names its failures, because failures
+        // only grow.
         let failed = whole == nil ? max(atHandFailed, counted?.failedCount ?? 0) : atHandFailed
         let busiest = kinds.max { $0.1 < $1.1 }?.0 ?? .other
         guard let whole else { return ("\(callCount) tool \(callCount == 1 ? "call" : "calls")", failed, busiest, false) }
@@ -400,8 +389,6 @@ extension StringProtocol {
     fileprivate var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-/// The patterns the tool line reads, compiled once. NSRegularExpression is immutable and
-/// safe to share across threads.
 private enum ToolPattern {
     static let change = compiled(#"^Change (.+)$"#)
     static let mcpTool = compiled(#"^mcp__(.+?)__(.+)$"#)
@@ -419,13 +406,11 @@ private enum ToolPattern {
                                                       #"(?i)^(?:\S*[/\\])?pwsh(?:\.exe)?\s+-(?:command|c)\s+([\s\S]+)$"#].map(compiled)
 
     private static func compiled(_ pattern: String) -> NSRegularExpression {
-        // The patterns are fixed text, so a pattern that does not compile is a programming error.
         try! NSRegularExpression(pattern: pattern)
     }
 }
 
 extension String {
-    /// The groups of the first match of `expression`, the whole match first.
     fileprivate func firstMatch(_ expression: NSRegularExpression) -> [String]? {
         guard let match = expression.firstMatch(in: self, range: NSRange(startIndex..., in: self)) else { return nil }
         return (0..<match.numberOfRanges).map { index in
@@ -437,8 +422,6 @@ extension String {
     }
 }
 
-/// One tool line per call, kept by the row: a redraw, such as another row's progress, reads
-/// the stored line instead of presenting the call again.
 @MainActor final class ConversationToolLineMemo {
     private var call: ConversationToolCall?
     private var presented: ConversationToolLine?
@@ -451,9 +434,6 @@ extension String {
     }
 }
 
-/// A run's last counted line, kept by the row: while the server's count catches up with the
-/// calls (a run that just ended, a count that lags a live run), the row keeps saying what the
-/// run did instead of falling back to "N tool calls".
 @MainActor final class ConversationRunLineMemo {
     typealias Run = (sentence: String, failed: Int, kind: ConversationToolKind, counted: Bool)
     private var lastCounted: Run?

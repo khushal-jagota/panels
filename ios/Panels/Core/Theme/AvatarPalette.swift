@@ -1,12 +1,9 @@
 import SwiftUI
 
-/// A step of a colour, darkest first (DESIGN.md, "Colour steps").
 enum ColourStep { case deep, rest, lit, fill, light }
 
-/// One colour's five steps, each written as CSS writes it: `oklch(L C H)` or sRGB `#rrggbb`.
 struct ColourSteps {
     let deep: Color, rest: Color, lit: Color, fill: Color, light: Color
-    /// The five steps as written, for a painter that converts them itself (FeltPainter).
     let css: [String]
     init(_ deep: String, _ rest: String, _ lit: String, _ fill: String, _ light: String) {
         (self.deep, self.rest, self.lit, self.fill, self.light) = (Color(css: deep), Color(css: rest), Color(css: lit), Color(css: fill), Color(css: light))
@@ -18,9 +15,6 @@ struct ColourSteps {
 }
 
 extension Color {
-    /// A CSS colour: `#rrggbb` (sRGB) or `oklch(L C H)`, which becomes Display P3 as CSS Color 4
-    /// converts it (OKLab, then XYZ D65, then linear P3, then the sRGB curve P3 shares). Every
-    /// Manager colour step lies inside P3, so nothing is clipped.
     init(css: String) {
         if css.hasPrefix("#"), let hex = UInt32(css.dropFirst(), radix: 16) { self.init(hex: hex); return }
         let parts = css.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
@@ -43,10 +37,8 @@ extension Color {
 }
 
 enum AvatarPalette {
-    /// The thirteen numbered colours (--colour-1-* to --colour-13-* in assets/tokens.css), each with
-    /// its five steps (DESIGN.md, "Colour steps"): deep, rest, lit, fill and light. Written as the
-    /// tokens write them and drawn in Display P3, as the web draws them.
-    /// web/tests/manager-colours.test.ts checks the copy.
+    /// A copy of --colour-1-* to --colour-13-* in assets/tokens.css;
+    /// web/tests/manager-colours.test.ts checks it.
     static let managerColours: [ColourSteps] = [
         ColourSteps("oklch(0.255 0.1128 355)", "oklch(0.33 0.1271 355)", "oklch(0.41 0.1599 355)", "oklch(0.52 0.2050 355)", "oklch(0.71 0.2050 355)"), // pink
         ColourSteps("#370b12", "oklch(0.330 0.1084 17.7)", "oklch(0.410 0.1465 20.0)", "oklch(0.520 0.2010 22.3)", "oklch(0.710 0.1976 24.3)"), // crimson
@@ -68,6 +60,6 @@ enum AvatarPalette {
     static let bubblegum = ColourSteps("oklch(0.27 0.0765 352)", "oklch(0.42 0.119 352)", "oklch(0.54 0.1445 352)", "oklch(0.67 0.17 352)", "oklch(0.78 0.1275 352)")
     static let lime = ColourSteps("oklch(0.27 0.0765 125)", "oklch(0.42 0.1105 125)", "oklch(0.54 0.1394 125)", "oklch(0.66 0.17 125)", "oklch(0.8 0.17 125)")
     static let lavender = ColourSteps("oklch(0.27 0.063 300)", "oklch(0.42 0.098 300)", "oklch(0.54 0.119 300)", "oklch(0.67 0.14 300)", "oklch(0.8 0.112 300)")
-    /// Every avatar colour, in the order of AVATAR_COLOURS in server/managers/logic/avatar.ts.
+    /// Every avatar colour is in the order of AVATAR_COLOURS in server/managers/logic/avatar.ts.
     static let avatarColours = managerColours + [gold, steel, bubblegum, lime, lavender]
 }

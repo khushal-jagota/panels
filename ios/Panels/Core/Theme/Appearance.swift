@@ -13,7 +13,8 @@ enum PanelsAppearance: String, CaseIterable {
         }
     }
 
-    // The share extension has separate defaults. Use the same channel as its saved portraits.
+    // The share extension has separate defaults, so this setting must use the channel its saved
+    // portraits use.
     static var shared: Self {
         guard let data = SharedServerAddress.data(for: key) else { return .system }
         return Self(rawValue: String(decoding: data, as: UTF8.self)) ?? .system
@@ -25,7 +26,6 @@ enum PanelsAppearance: String, CaseIterable {
 }
 
 extension Color {
-    /// Keep the pair dynamic in both SwiftUI and UIKit (including attributed text).
     init(dark: Color, light: Color) {
         let darkColor = UIColor(dark), lightColor = UIColor(light)
         self.init(uiColor: UIColor { traits in
@@ -58,7 +58,6 @@ enum Paper {
     static let faint: UInt32 = 0xa49d8e // --tone-faint, for disabled marks and never for words
 }
 
-/// Colors shared by the app and its share sheet, from assets/tokens.css.
 enum PanelsTheme {
     static let lift = Color(dark: 0xffffff, light: Paper.lift)
     static let ink = Color(dark: 0x111318, light: Paper.page)

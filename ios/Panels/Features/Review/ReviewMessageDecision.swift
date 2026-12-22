@@ -103,15 +103,14 @@ extension APIClient {
     private var readStarted: ContinuousClock.Instant?
     func isCurrent(for item: ReviewItem) -> Bool { loaded && loadedMark == item.ownerReadThroughSequence }
     var through: Int { messages.last?.sequence ?? 0 }
-    /// Only the visible card records a presentation. Read-ahead and artifacts can load
-    /// messages that the owner has never seen.
+    /// Only the visible card records a presentation, because read-ahead and artifacts can load
+    /// messages the owner has never seen.
     private(set) var presentedThrough: Int?
     func present(through: Int) { presentedThrough = through }
     /// Offline, before a read works, use the newest message to the owner when the
     /// saved view was built. The card shows only its title and recap, and Mark read reads
     /// through this bound, so a later message stays unread. A read run always wins.
     private(set) var windowBound: Int?
-    /// What Mark read acknowledges: the displayed run, or the window's bound before any read.
     var markReadThrough: Int { presentedThrough ?? windowBound ?? 0 }
     /// What Skip covers: the run on screen, or the window's bound before any read. A message
     /// that arrives while the card is open stays new.
@@ -226,7 +225,6 @@ extension APIClient {
         }
         loaded = true; readStarted = started; error = note
     }
-    /// Waits for a read in flight for subsequent reads and Mark read.
     private func settled() async {
         while loading {
             do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
@@ -259,8 +257,8 @@ extension APIClient {
                 catch is CancellationError { return false }
                 catch { sendError = error.localizedDescription; return false }
             }
-            // A retry of uncertain delivery sends the original, even if the person
-            // already typed a different draft. The card must leave those edits alone.
+            // A retry of uncertain delivery sends the original even if a different draft was
+            // typed, and the card must leave those edits alone.
             let current = (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + composer.attachments
             let revision = retryOriginal && refused?.message?.content != current ? nil : composer.composerRevision
             guard !Task.isCancelled, !historical, self.item?.conversationId == id, self.item?.owner == owner,
@@ -298,7 +296,6 @@ extension APIClient {
         composer.draft = message.content.compactMap(\.text).joined(separator: "\n")
         composer.attachments = message.content.filter { $0.piece != "text" }
     }
-    /// Saved in the outbox; the card moves on at once.
     func markRead(through: Int) async -> Bool {
         await settled()
         guard let api, let id = item?.conversationId, through > 0, !busy, !accepted else { return false }

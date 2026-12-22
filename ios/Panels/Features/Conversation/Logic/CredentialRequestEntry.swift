@@ -1,15 +1,12 @@
 import Foundation
 import Observation
 
-/// What the owner enters on one credential request card. It lives in memory only: it never
-/// enters the outbox, the saved conversation, drafts or logs, and a save goes straight to
-/// the server (docs/credentials.md).
+/// Credential values entered on a request card stay in memory only, never in the outbox, saved
+/// conversation, drafts or logs.
 @MainActor @Observable final class CredentialRequestDraft {
     var name: String
     var secret = ""
-    /// A fields request's values by field name. A file field holds the file's text.
     var fields: [String: String] = [:]
-    /// The chosen file's name for each file field, shown in place of its text.
     var files: [String: String] = [:]
     var busy = false
     var error: String?
@@ -17,15 +14,12 @@ import Observation
     var reviewed = false
     var saveFailed = false
     var helpOpen = false
-    /// The server's answer to this phone's own action, shown until the conversation row has it.
     var local: ConversationBody?
-    /// The conversation row as it stood when that action went; any newer row replaces `local`.
     var localRow: ConversationBody?
     init(name: String) { self.name = name }
     func clearSecret() { secret = ""; fields = [:]; files = [:] }
 }
 
-/// The open conversation's drafts by request ID, kept across row reuse in the thread.
 @MainActor final class CredentialRequestDrafts {
     private var drafts: [String: CredentialRequestDraft] = [:]
     func draft(for body: ConversationBody) -> CredentialRequestDraft {
@@ -35,10 +29,8 @@ import Observation
         drafts[id] = draft
         return draft
     }
-    /// Leaving the conversation forgets every value the owner entered. A visit to another app does not.
     func clearSecrets() { for draft in drafts.values { draft.clearSecret() } }
     func removeAll() { clearSecrets(); drafts = [:] }
-    /// A request settled anywhere, on screen or not, forgets what was typed for it.
     func settle(_ items: [ConversationItem]) {
         for item in items {
             guard let body = item.body?.value, body.kind == "credential_request", body.state != "pending",
@@ -51,13 +43,11 @@ import Observation
 
 enum CredentialRequestAction: String, Sendable { case save, reject, review, retryDelivery = "retry-delivery" }
 
-/// One owner save, in the body the server reads: `name`, `value` and `expected_revision`.
 struct CredentialSave: Sendable {
     enum Value: Sendable, Equatable { case key(String), fields([String: String]) }
     let name: String
     let value: Value
     let expectedRevision: Int?
-    /// Field names go to the server exactly as the request named them.
     func json() throws -> Data {
         let value: Any = switch self.value {
         case .key(let key): key
@@ -68,7 +58,7 @@ struct CredentialSave: Sendable {
     }
 }
 
-/// A refused or unanswered owner action. Its text never includes the submitted body.
+/// The failure's text never includes the submitted body.
 struct CredentialRequestFailure: LocalizedError, Sendable {
     let message: String
     let stale: Bool
@@ -80,7 +70,6 @@ protocol CredentialRequestServing: Sendable {
 }
 
 enum CredentialRequestEntry {
-    /// The row while it waits, or this phone's own newer answer to it.
     @MainActor static func current(_ body: ConversationBody, draft: CredentialRequestDraft) -> ConversationBody {
         guard let local = draft.local, draft.localRow == body else { return body }
         return local
@@ -101,13 +90,11 @@ enum CredentialRequestEntry {
         default: "API key saved"
         }
     }
-    /// The settled record, in the button's word: Decline is "Declined".
     static func settledLine(_ body: ConversationBody) -> String {
         let provider = body.state == "rejected" || body.state == "replaced" ? title(body) : body.provider
         return [provider, body.credential?.reference.name ?? body.name, outcome(body, compact: true)]
             .compactMap { $0 }.joined(separator: " · ")
     }
-    /// The delivery of the result to the agent, without the secret.
     static func deliveryNote(_ body: ConversationBody) -> (text: String, caution: Bool)? {
         switch body.delivery?.status {
         case "queued": ("Result queued for the staff member.", false)
@@ -117,8 +104,7 @@ enum CredentialRequestEntry {
         default: nil
         }
     }
-    /// What the save keeps of a typed key: its length, and what the server removes.
-    /// The same rule as the web card (pastedKeyNote). It never shows the key.
+    /// The same rule as the web card's pastedKeyNote. It never shows the key.
     static func pastedKeyNote(_ value: String, bearer: Bool) -> (text: String, removes: Bool)? {
         guard !value.isEmpty else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -139,7 +125,6 @@ enum CredentialRequestEntry {
         }
         return !draft.secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    /// The key as typed: the server's one save rule trims it.
     @MainActor static func save(_ body: ConversationBody, draft: CredentialRequestDraft) -> CredentialSave {
         let fields = requestedFields(body)
         return CredentialSave(
@@ -164,8 +149,6 @@ enum CredentialRequestEntry {
 }
 
 extension CredentialRequestDraft {
-    /// Save the entered key. A stale replacement asks for Review; any end clears the value.
-    /// `row` is the conversation row; `body` is what the card shows, which can be this phone's newer copy.
     func submit(_ body: ConversationBody, row: ConversationBody, using service: any CredentialRequestServing) async {
         guard !busy, !stale, body.state == "pending" else { return }
         if !CredentialRequestEntry.isReplacement(body), name.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -187,7 +170,6 @@ extension CredentialRequestDraft {
             self.error = error.localizedDescription; saveFailed = true
         }
     }
-    /// Decline the request, or read the current key again after a stale replacement.
     func act(_ action: CredentialRequestAction, _ body: ConversationBody, row: ConversationBody, using service: any CredentialRequestServing) async {
         guard !busy, action != .save, let requestID = body.requestId else { return }
         if action == .retryDelivery {

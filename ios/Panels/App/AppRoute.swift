@@ -1,7 +1,5 @@
 import Foundation
 
-/// What sits below an open artifact, chosen by where it was opened from: the composer
-/// of that page's conversation, or the Review card's own note or reply.
 enum ArtifactDock: Hashable {
     case conversation(ConversationOwner)
     case ticketProposal(ticketID: String, source: TicketProposal)
@@ -26,8 +24,6 @@ enum StaffMember: Hashable { case boss, manager, workerSkill }
 enum AppRoute: Hashable {
     case chief
     case review
-    /// The full conversation page. `linked` marks a link to one exact conversation,
-    /// which reads as history once a newer conversation becomes current.
     case conversation(owner: ConversationOwner, id: String?, linked: Bool = true)
     case orchestrator(String)
     case ticket(String)
@@ -54,7 +50,6 @@ enum AppRoute: Hashable {
         .artifact(owner: target.owner, path: target.path, title: target.title, dock: dock)
     }
 
-    /// Prose pushes a destination on the current stack so Back returns to the link.
     static func proseLink(_ url: URL, baseURL: URL, dock: ArtifactDock) -> AppRoute? {
         guard let resolved = URL(string: url.absoluteString, relativeTo: baseURL)?.absoluteURL else { return nil }
         if let target = ArtifactLink.pageFile(resolved, baseURL: baseURL) ?? ArtifactTarget.from(resolved, baseURL: baseURL) {

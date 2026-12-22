@@ -1,9 +1,6 @@
 import XCTest
 @testable import Panels
 
-/// Fixtures transcribe web/tests/support/navigation/fixtures.ts and the synthetic
-/// records of web/tests/navigation-*.test.ts and workspace-rail-projection.test.ts,
-/// so the phone's derivation is checked against the cases desktop already pins.
 final class NavigationViewTests: XCTestCase {
     /// Risk: the home raises the proposal number on a move, so a match by number never names the
     /// new reviewer, and a looser match lets an old decision reach the moved proposal.
@@ -106,7 +103,6 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(presentation.managersById["settled"]?.project, "one")
         XCTAssertEqual(presentation.managersById["settled"]?.archivedAt, 5)
 
-        // Any discontinuity requires a fresh snapshot.
         XCTAssertEqual(refusal(NavigationViewFrames.apply(advanced, try frame(["event": "checkpoint", "previous_coverage": coverage("1"), "coverage": coverage("2"), "content_version": "other"]))), .checkpointChangedContent)
         XCTAssertEqual(refusal(NavigationViewFrames.apply(promoted, patch)), .obsolete, "A patch from an older coverage revision")
         let gap = try frame(["event": "patch", "previous_coverage": coverage("2"), "coverage": coverage("3"), "content_version": "later", "previous_content_version": "missed",
@@ -177,7 +173,6 @@ final class NavigationViewTests: XCTestCase {
 
     // MARK: Ticket and manager facts (presentation.ts)
 
-    /// The server decides each Ticket's group and flags; the phone copies them as sent.
     func testTicketCarriesTheServersDecision() throws {
         let source = sourceTicket(["ticket_status": "awaiting_approval", "blocked": true, "stage_ownership": "user",
                                    "group": "awaiting_approval", "awaiting_approval": true, "awaiting_agent_approval": false, "assigned": true, "agent_state": "working"])
@@ -209,9 +204,6 @@ final class NavigationViewTests: XCTestCase {
     }
 
     func testTicketLocaleSurvivesDecodeAndMappingBeforeRuntimeMark() throws {
-        // The canonical navigation Ticket fixture identifies its machine even when
-        // the server supplies current conversation facts. The phone's executor
-        // health still gates the Mac working mark; durable unread survives.
         let records = try snapshot([ticket(), conversation("a-conversation")]).content.records
         guard case .ticket(_, let decoded) = records[0] else { return XCTFail("Expected Ticket") }
         XCTAssertEqual(decoded.locale, "macos")
@@ -220,8 +212,8 @@ final class NavigationViewTests: XCTestCase {
         let summary = presented.summary
         XCTAssertEqual(summary.locale, "macos")
         XCTAssertEqual(summary.machineId, decoded.machineId, "The rail keeps the exact machine identity from its view record")
-        // Risk: locale or a same-kind machine wins over exact identity, and a rename
-        // leaves stale visible or VoiceOver text. Existing activity checks only gate marks.
+        // Risk: locale or a same-kind machine wins over exact identity, and a rename leaves stale
+        // visible or VoiceOver text.
         let machines = [MachineCatalog.Machine(machineId: "other", name: "Mac 2"),
                         MachineCatalog.Machine(machineId: decoded.machineId, name: "Mac 1")]
         XCTAssertEqual(TicketMachine.name(summary.locale, machineId: summary.machineId, machines: machines), "Mac 1")
@@ -260,10 +252,8 @@ final class NavigationViewTests: XCTestCase {
 
     // MARK: Server-owned Review queue (/api/review/queue)
 
-    /// Distinct risk: decoding `/api/review/queue` with `.convertFromSnakeCase` would mangle
-    /// underscore conversation IDs in `skip_mark.messages` / `skip_mark.asks`, while plain JSON
-    /// decoding must still decode `pending_ask` (both `user_input` and `credential_request`) and
-    /// fail closed when `available` is false.
+    /// Decoding with .convertFromSnakeCase would mangle the underscore conversation IDs in
+    /// skip_mark.messages and skip_mark.asks.
     func testReviewQueueDecodesServerOwnedCardsPreservesUnderscoreSkipKeysAndFailsClosed() throws {
         let userInputAsk: [String: Any] = [
             "kind": "user_input", "request_id": "request-1",
@@ -337,11 +327,9 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertNil(review.items[3].pendingAsk, "Credential request is not a turn ask")
         XCTAssertEqual(review.items[3].keyRequest?.requestId, "cred-1")
         XCTAssertEqual(review.items[3].keyRequest?.helpUrl, "https://posthog.com/docs")
-        // Badge subtracts a pending decision only when the Ticket has no other waiting message or ask.
         XCTAssertEqual(review.reviewBadge(count: 2, pendingDecisionTickets: ["t_1"]), 2)
         XCTAssertEqual(review.reviewBadge(count: 2, pendingDecisionTickets: ["t_other"]), 1)
 
-        // Fail closed when the server says the queue is unavailable.
         let unavailableData = try JSONSerialization.data(withJSONObject: [
             "available": false, "installation_id": NSNull(), "counts": NSNull(), "entries": []
         ])
@@ -405,7 +393,6 @@ final class NavigationViewTests: XCTestCase {
         ["window_id": section, "request": ["section": section, "owner": NSNull(), "group": "all", "child_filter": "all", "anchor": NSNull(), "direction": "after", "limit": 30],
          "members": members, "total": total ?? members.count, "previous": NSNull(), "next": NSNull(), "forward_overlap": NSNull(), "backward_overlap": NSNull()]
     }
-    /// fixtures.ts conversation(): working, awaiting an answer, unread and failed by default.
     private func conversation(_ id: String, read: Int = 0, message: Bool = true, failure: Bool = true, unreadAt: Int = 1, awaiting: Bool = true, askAt: Int? = nil,
                               latestOwnerMessage: Int? = nil, pendingAsk: [String: Any]? = nil, activity: String? = nil) -> [String: Any] {
         var current: [String: Any] = ["signal": ["working": true, "message_for_owner": message], "awaiting_answer": awaiting, "last_turn_failed": failure]
@@ -427,7 +414,6 @@ final class NavigationViewTests: XCTestCase {
         ["kind": "address", "id": id, "value": ["owner_kind": owner.0, "owner_id": owner.1, "conversation_id": conversation, "current": current,
                                                 "parent_kind": parent?.0 as Any? ?? NSNull(), "parent_id": parent?.1 as Any? ?? NSNull()]]
     }
-    /// navigation-application.test.ts `ticket` and its parent.
     private func ticket(_ changes: [String: Any] = [:]) -> [String: Any] {
         let value: [String: Any] = ["title": "A", "recap": "", "recap_preview": "", "recap_updated_at": NSNull(), "recap_stage_changed": false, "machine_id": "ee17b608-a449-4966-a808-a791ba7df1c7", "worker_type": "coding", "stage_label": "Plan", "workflow_label": "Coding", "stage": "needs_plan",
             "ticket_status": "empty", "blocked": false, "created_at": 1, "updated_at": 1, "worker_step_claim_out": false, "deadline": NSNull(), "project_id": "p",
@@ -439,7 +425,6 @@ final class NavigationViewTests: XCTestCase {
     private func parentManager(settled: Bool = false) -> [String: Any] {
         ["kind": "manager", "id": "parent", "value": ["title": "Parent", "recap": "", "recap_preview": "", "created_at": 1, "updated_at": 1, "project_id": "p", "settled": settled, "conversation_id": NSNull(), "recap_reference": NSNull()]]
     }
-    /// workspace-rail-projection.test.ts `sourceTicket` and `sourceRecords`.
     private func sourceTicket(_ changes: [String: Any] = [:], id: String = "source-ticket") -> [String: Any] {
         let value: [String: Any] = ["title": "Source Ticket", "recap": "Full source recap.\n" + String(repeating: "Body continues. ", count: 20), "recap_preview": "Source recap", "recap_updated_at": NSNull(), "recap_stage_changed": false, "machine_id": "75a49e78-97de-4e28-8dc5-79646761c46f",
             "worker_type": "coding", "stage_label": "Implementation", "workflow_label": "Coding", "stage": "needs_implementation", "ticket_status": "empty", "blocked": false,

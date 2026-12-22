@@ -1,7 +1,6 @@
 import SwiftUI
 import Observation
 
-/// Both pieces of the Ticket decision share the exact proposal and saved note.
 @MainActor @Observable final class TicketDecisionState {
     var guidance = "" {
         didSet {
@@ -18,16 +17,13 @@ import Observation
     /// Why the last decision here came back, until the next one is saved.
     var returned: ReturnedDecision? { savedDecision.flatMap { $0.refused ? ReturnedDecision($0) : nil } }
     var snapshot: Snapshot?
-    /// The note's pictures and files, kept beside its words under the same draft
-    /// identity as Review's note for this proposal.
     let noteAttachments = ConversationModel()
     private var server: String?
     private var identity: String?
-    /// The note's draft, the same one Review's note for this proposal uses.
     var noteDraftID: String? { identity.map { $0 + ":guidance" } }
     private var restoring = false
-    /// True while the note's pictures and files are prepared for a decision, so an
-    /// unrelated outbox change does not unlock the note meanwhile.
+    /// Stays true while the note's pictures and files are prepared for a decision, so an
+    /// unrelated outbox change does not unlock the note.
     private var preparing = false
 
     struct Snapshot {
@@ -61,7 +57,6 @@ import Observation
         refresh(presentation: presentation, proposal: proposal)
     }
 
-    /// Reads the note again as the page shows, since Review edits the same draft.
     func reloadNote() {
         guard let server, let identity else { return }
         let saved = LocalStore.shared.draft(server: server, id: identity + ":guidance") ?? ""
@@ -108,8 +103,8 @@ import Observation
             nextHolder: snapshot.presentation.finalApproval ? nil : holder,
             expectedStageReviewers: snapshot.presentation.ticket.stageReviewers)
         let attachments = try await preparedAttachments(snapshot)
-        // The draft identity goes with pictures and files even without words, so an
-        // applied receipt can clear them from the note.
+        // The draft identity is set whenever there are attachments, even without words, so a
+        // receipt can clear them.
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
             ticketID: snapshot.presentation.ticket.id, proposal: snapshot.proposal, approval: approval,
             guidance: snapshot.guidance?.text, draftID: snapshot.guidance?.draftID ?? (attachments.isEmpty ? nil : snapshot.identity + ":guidance"),
@@ -160,12 +155,10 @@ import Observation
         error = nil
     }
 
-    /// The note and its actions stay locked while the files prepare and the decision saves.
     private func preparedAttachments(_ snapshot: Snapshot) async throws -> [ConversationSend.Piece] {
         let pieces: [ConversationSend.Piece]
         do { pieces = try await noteAttachments.preparedContent().filter { $0.piece != "text" } }
         catch {
-            // Another proposal loaded meanwhile: its card keeps its own state.
             guard matches(snapshot) else { throw Self.changed }
             busyAction = nil
             let message = error is CancellationError ? "A photo is still being prepared." : error.localizedDescription
@@ -317,7 +310,6 @@ struct TicketDecisionDock: View {
                 onApprove: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
                     if approvesInOneTap {
-                        // The decision shows its own failure on the card.
                         Haptics.prepare(.success)
                         let shown = decision.error
                         Task {
@@ -344,7 +336,6 @@ struct TicketDecisionDock: View {
     }
 }
 
-/// Only a link from this proposal can mount its controls under a file.
 struct TicketArtifactDecision: View {
     let ticketID: String
     let source: TicketProposal

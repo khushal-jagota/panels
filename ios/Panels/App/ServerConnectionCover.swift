@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// A separate scene window covers sheets as well as the navigation stack, without
-/// dismissing either. The app's stream and durable outbox remain mounted beneath it.
+/// A separate scene window covers sheets as well as the navigation stack, without dismissing
+/// either.
 @MainActor struct ServerConnectionCoverPresenter: UIViewRepresentable {
     let store: AppStore
     let savedWork: ReviewSavedWork

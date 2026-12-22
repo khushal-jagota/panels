@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The rare Ticket actions.
 struct TicketActionsSheet: View {
     let ticketID: String
     let ticket: TicketDetail?

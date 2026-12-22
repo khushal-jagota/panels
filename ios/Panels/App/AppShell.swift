@@ -2,8 +2,6 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// One destination is on screen and mounted at a time, in its own NavigationStack.
-/// The shell keeps every destination's page path, so a return shows the page left.
 struct AppShell: View {
     @Environment(AppStore.self) private var store
     @Environment(NotificationController.self) private var notifications
@@ -17,17 +15,13 @@ struct AppShell: View {
     @State private var paths: [AppDestination: [AppRoute]] = [:]
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
     @State private var sidebar = SidebarPresentation()
-    /// The panel's width, from the shell's geometry, for the Sidebar button.
     @State private var sidebarWidth: CGFloat = 0
     /// The time that iOS gives to a save after the app leaves the screen.
     @State private var savingTime = UIBackgroundTaskIdentifier.invalid
-    /// Card closes still sliding over the page they opened.
     @State private var arrivals = 0
-    /// The last card close. A later destination drops its page switch.
     @State private var cardClose: SidebarCardClose?
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
-    /// The server-owned Review queue. Version probing refreshes it on every change signal.
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
 
     private var cardRequests: [SidebarCard] {
@@ -98,8 +92,6 @@ struct AppShell: View {
         }
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
-        // An artifact opened from a Review card docks that card's own controls, on the
-        // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
         .environment(rowActions)
@@ -126,8 +118,6 @@ struct AppShell: View {
         }
         // Success is quiet. A decision that came back is felt on any page.
         .onChange(of: reviewSession.decisionReturns) { old, new in if new > old { Haptics.play(.error) } }
-        // The shell keeps Review's queue current wherever the owner is, so the card on
-        // screen is always in the latest window and a return finds it as it is.
         .onChange(of: reviewInputs, initial: true) { _, _ in
             reviewSession.update(store: store, savedWork: savedReviewWork)
         }
@@ -176,8 +166,8 @@ struct AppShell: View {
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await Outbox.shared.run(api: store.client) }
         }
-        // The one foreground entry into the store. The Sidebar's cards join the scope
-        // first and stay in it, so opening the Sidebar never changes the stream.
+        // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
+        // changes the stream.
         .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
             store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
             if AppStore.follows(scenePhase) { await store.run() }
@@ -228,7 +218,6 @@ struct AppShell: View {
     @ViewBuilder private func root(_ destination: AppDestination) -> some View {
         switch destination {
         case .review:
-            // Review keeps its own header row; the Sidebar button takes its empty leading corner.
             ReviewView(savedWork: savedReviewWork, session: reviewSession, isActive: currentPath.isEmpty && scenePhase == .active)
             .toolbar(.hidden, for: .navigationBar)
             .overlay(alignment: .topLeading) { reviewSidebarButton.padding(.leading, 16).padding(.top, 4) }
@@ -248,7 +237,6 @@ struct AppShell: View {
             .accessibilityIdentifier("sidebar-button")
     }
 
-    /// Review has no bar, so its button carries the bar button's own look.
     @ViewBuilder private var reviewSidebarButton: some View {
         if #available(iOS 26.0, *) {
             sidebarButton.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
@@ -264,14 +252,12 @@ struct AppShell: View {
         withTransaction(transaction) { destination = next }
     }
 
-    /// The Sidebar's Settings icon: the Settings page itself, as the Review card opens Review.
     private func openSettings() {
         select(.settings, arrive: { paths[.settings] = [] })
     }
 
     private func select(_ next: AppDestination) { select(next, arrive: {}) }
 
-    /// Starts the reads that a chosen page waits for.
     private func openReads(_ next: AppDestination) -> [OpenedRead] {
         switch next {
         case .manager(let id): OrchestratorView.open(id, resources: store.resources)
@@ -290,8 +276,8 @@ struct AppShell: View {
         cardClose?.dropSwitch()
         let server = store.baseURL
         if next != destination, !reduceMotion, sidebar.shown {
-            // Building the page holds the main thread, so its reads start here, at the choice,
-            // and the page switch waits until they are on their way.
+            // Building the page holds the main thread, so its reads start at the choice and the
+            // page switch waits until they are under way.
             let opened = openReads(next)
             if let close = SidebarCardClose.start(panelOffset: sidebar.offset,
                                                   dim: sidebar.progress(width: sidebarWidth),
@@ -310,8 +296,6 @@ struct AppShell: View {
         closeSidebar()
     }
 
-    /// What Review's queue is derived from: `/api/review/queue`, the navigation view (for moved-reviewer
-    /// notices), saved outbox work, and the stream's session.
     private var reviewInputs: [String] {
         [store.baseURL.absoluteString, String(reviewQueue.entry.publication), String(reviewQueue.isStale),
          store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
@@ -353,7 +337,6 @@ struct AppShell: View {
         sidebar.hide(reduceMotion: reduceMotion)
     }
 
-    /// A drag from the leading screen edge of a root page opens the Sidebar under the finger.
     private func edgeDragBegan() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         Haptics.prepare(.snap)
@@ -373,7 +356,6 @@ struct AppShell: View {
         return id
     }
 
-    /// A Ticket opens on top of Review; Chief and a Manager open their own destination.
     private func openNotification() {
         let conversation = notifications.pendingOpen?.conversationID
         guard let destination = notifications.consumeOpen(for: store.baseURL) else { return }
@@ -399,14 +381,11 @@ struct AppShell: View {
     }
 }
 
-/// The system screen-edge pan: it claims only drags that start at the leading edge,
-/// so taps there, tables, chart scrubbing and card swipes keep working. It is off on
-/// pushed pages, where the same edge belongs to the system Back swipe.
+/// The edge pan is off on pushed pages, where the same edge belongs to the system Back swipe.
 private struct SidebarEdgePan: UIGestureRecognizerRepresentable {
     let enabled: Bool
     let began: () -> Void
     let changed: (CGFloat) -> Void
-    /// The release speed, in points per second.
     let ended: (CGFloat) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }

@@ -35,7 +35,6 @@ extension APIClient {
 }
 
 enum ManagerResources {
-    // The broader workspace has no provider. Its active fallback stays explicit.
     static func detail(_ id: String) -> ResourceRegistration<ManagerDetail> {
         ResourceRegistration(key: "/api/managers/\(id)/workspace", versioned: false)
     }

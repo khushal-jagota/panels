@@ -1,7 +1,6 @@
 import Foundation
 import Security
 
-/// The home address that the app saved, kept where the share sheet can read it.
 /// Both targets list the same keychain access group, named in their Info.plist.
 enum SharedServerAddress {
     private static let service = "Panels home address"

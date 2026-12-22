@@ -5,7 +5,8 @@ import SwiftUI
     @State private var start = OpenedApp.start
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
-    /// Conversation composers read whether the keyboard is up from their first frame.
+    /// Created at launch because conversation composers read whether the keyboard is up from
+    /// their first frame.
     init() { _ = ConversationKeyboard.shared; ConnectionTestHooks.start() }
     var body: some Scene {
         WindowGroup {
@@ -75,7 +76,6 @@ private struct OpenedAppView: View {
             .preferredColorScheme(appearance.scheme)
             .onChange(of: appearance, initial: true) { _, choice in choice.publish() }
             .tint(PanelsTheme.accent)
-            // The share sheet reads the home address that this app last used.
             .onChange(of: store?.baseURL, initial: true) { _, url in
                 if let url, let saved = SettingsServerAddress.selection(), saved.address == url {
                     try? SharedServerAddress.publish(saved)
@@ -119,7 +119,6 @@ private struct OpenedAppView: View {
         // The removed screen takes no link until the person chooses Start again.
         guard entry.acceptsLinks else { return }
         if let home = ConnectLink.homeAddress(from: url) { opened(home); return }
-        // The Lock Screen card and the Island link here. Open Review itself.
         guard url == ReviewActivityAttributes.reviewURL,
               let server = AppStore.configuredBaseURL.flatMap({ NotificationRouting.origin($0.absoluteString) }) else { return }
         notifications.receivedTap(NotificationOpen(id: UUID(), serverURL: server, destination: .review(ticketID: nil)))

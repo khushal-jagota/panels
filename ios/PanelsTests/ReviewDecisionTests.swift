@@ -3,7 +3,6 @@ import XCTest
 import UniformTypeIdentifiers
 @testable import Panels
 
-/// No live writes. The real adapter runs against URLProtocol's in-memory transport.
 @MainActor final class ReviewDecisionTests: XCTestCase {
     private func fixture(_ name: String) throws -> Data {
 #if SWIFT_PACKAGE
@@ -59,7 +58,6 @@ import UniformTypeIdentifiers
         return await decision.approve(approval, api: api, ceiling: ceiling, holder: holder)
     }
 
-    /// A dropped read keeps the loaded approval available offline.
     func testDroppedTicketReadShowsNoErrorAndKeepsTheCardReady() async throws {
         let (decision, api, item) = try await setupDecision()
         ReviewStub.state.failNextTicketRead()
@@ -373,7 +371,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(policy.approvalStages(after: "waiting").map(\.id), ["next", "done"], "The approve sheet offers only stages that approve the waiting proposal")
         decision.revisionDraft = "Keep this proposal note"
         let readCount = ReviewStub.state.scopeTicketReads.count
-        // Saving the scope with the same reviewer keeps the proposal number.
         let firstRead = try await decision.scopeChange.save(api: api, ticket: ticket, holder: ticket.ceilingHolder)
         let current = try XCTUnwrap(firstRead)
         decision.acceptScopeRead(current)
@@ -390,7 +387,6 @@ import UniformTypeIdentifiers
         let scopeBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(scopeWrite.httpBody)) as? [String: Any])
         XCTAssertEqual(Set(scopeBody.keys), Set(["stage_reviewers", "expected_stage_reviewers"]))
 
-        // A handoff keeps the proposal open under a new number and invalidates the old approval.
         let secondRead = try await decision.scopeChange.save(api: api, ticket: current, holder: ticket.manager)
         let reviewerOnly = try XCTUnwrap(secondRead)
         XCTAssertEqual(reviewerOnly.ceiling, current.ceiling)
@@ -648,7 +644,6 @@ import UniformTypeIdentifiers
         decision.revisionDraft = "An edit"
         decision.revisionDraft = note
 
-        // The receipt arrives after the same attachments are removed and restored.
         let server = captured.server
         let store = Outbox.shared.store
         try store.put(server: server, kind: "attachments", id: draftID, data: files)
@@ -732,7 +727,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(decision.revisionDraft, "")
         ReviewStub.state.bumpProposalID()
         let staleGesture = await approve(decision, api: api, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
-        XCTAssertTrue(staleGesture) // Saved locally; the protected server compares this exact proposal id.
+        XCTAssertTrue(staleGesture)
         await settle(api)
         XCTAssertEqual(Outbox.shared.entries("https://review.invalid").last?.state, .failed)
         XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
@@ -776,7 +771,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(work.ticketTitle, decision.ticket?.title)
         XCTAssertEqual(work.proposalFieldLabel, "Proposal")
         XCTAssertEqual(work.note, "Not sent · the visible proposal changed; read it again before sending it back")
-        // Later terminal facts for other identities, and success for this identity, are not errors.
         let proposal = try XCTUnwrap(decision.proposal)
         let server = LocalStore.server(api.baseURL)
         for (id, ticketID, field, proposalID, created, state) in [
@@ -806,8 +800,8 @@ import UniformTypeIdentifiers
 
     }
 
-    /// Risk: a refused decision's card comes back without the note and pictures the owner
-    /// wrote, as when its proposal no longer waits and the card is rebuilt from the refusal.
+    /// Risk: a refused decision's card comes back without the note and pictures the owner wrote,
+    /// as when the card is rebuilt from the refusal.
     func testSendBackAcceptsAFileAloneButRejectsAnEmptyRequest() async throws {
         let (decision, api, _) = try await setupDecision()
         let empty = await decision.sendBack(api: api, message: " ")
@@ -838,7 +832,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(work.state, .failed)
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(work.protectedDecisionBody))
         XCTAssertEqual(command.attachments?.map(\.uploadId), ["upload-1"], "The pictures and files travel in the frozen decision")
-        // The refused card, rebuilt from the refusal alone.
         let refused = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
                                  waitingSince: proposal.createdAt, proposalID: proposal.proposalID)
         let restored = ReviewDecision()
@@ -1116,7 +1109,6 @@ import UniformTypeIdentifiers
             kind: .sendBack, state: .waiting, ticketID: decision.ticket!.id,
             protectedDecisionBody: body, protectedProposalCreatedAt: proposal.createdAt), server: server)
         let restored = Outbox(store: LocalStore(url: url))
-        // Restored attempted work looks up its operation before any current proposal read.
         ReviewStub.state.failWrites = true
         await restored.drain(api: api)
         await restored.drain(api: api)

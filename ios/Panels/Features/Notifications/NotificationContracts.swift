@@ -1,6 +1,5 @@
 import Foundation
 
-/// Native push wire contract, shared by registration and owner-scoped revocation.
 struct NativePushRegistration: Codable, Sendable, Equatable {
     let deviceToken: String
     let bundleId: String
@@ -41,7 +40,6 @@ struct NotificationOpen: Equatable, Sendable {
     var conversationID: String?
 }
 
-/// Only message notifications carry an immutable reply destination.
 struct NotificationReply: Equatable, Sendable {
     let serverURL: URL
     let conversationID: String

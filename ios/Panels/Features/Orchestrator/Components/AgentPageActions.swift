@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The page actions button for Chief and Manager pages. It opens the actions sheet.
 struct AgentPageMenu: View {
     let target: Principal
     let settled: Bool?
@@ -15,7 +14,6 @@ struct AgentPageMenu: View {
     }
 }
 
-/// The rare page actions. Each waits for the server inside the sheet and shows its failure inline.
 struct AgentActionsSheet: View {
     let target: Principal
     let settled: Bool?

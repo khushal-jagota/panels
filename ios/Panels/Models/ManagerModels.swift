@@ -30,7 +30,6 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     let recapPreview: String
     var stage: String
     let ticketStatus: String
-    /// Where the server placed the Ticket.
     var group: String?
     let workerType: String?
     let isBacklogged: Bool

@@ -21,20 +21,13 @@ enum Haptic {
     case selection, tap, press, snap, success, warning, error
 }
 
-/// The one place that plays haptics. No other file creates a feedback generator or uses
-/// `sensoryFeedback`. UIKit generators play nothing when System Haptics is off or the app
-/// is in the background, so the owner's setting always holds; Core Haptics would not
-/// honor it and is not used.
+/// This is the one place that plays haptics; no other file makes a feedback generator. UIKit
+/// generators play nothing when System Haptics is off, and Core Haptics ignores that setting.
 @MainActor enum Haptics {
     static func play(_ haptic: Haptic) { player.play(haptic) }
 
-    /// Wakes the Taptic Engine ahead of a haptic that must land on time: at the start of a
-    /// drag that can cross a threshold, or when a write starts whose outcome will play.
     static func prepare(_ haptic: Haptic) { player.prepare(haptic) }
 
-    /// Plays `error` only when an attempt left a new reason on screen. An attempt refused
-    /// without a reason (busy, already sent, nothing to do), or one that leaves the reason
-    /// already shown, stays silent.
     static func playError(shown: String?, now: String?) {
         if let now, now != shown { play(.error) }
     }
@@ -42,8 +35,6 @@ enum Haptic {
     private static let player = HapticPlayer()
 }
 
-/// Generators anchored to the key window with the view-based initializers (iOS 17.5), one
-/// for each kind of feedback, kept so that `prepare()` has something to keep warm.
 @MainActor private final class HapticPlayer {
     private weak var window: UIWindow?
     private var selection: UISelectionFeedbackGenerator?
@@ -76,8 +67,6 @@ enum Haptic {
         }
     }
 
-    /// Builds the generators for the current key window, again when the window changes.
-    /// Without a foreground window there is no one to feel a haptic, so nothing plays.
     private func anchor() -> Bool {
         guard let current = Self.keyWindow() else { return false }
         if current !== window {

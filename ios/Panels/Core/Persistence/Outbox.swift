@@ -5,12 +5,8 @@ import Observation
 import os
 #endif
 
-/// One foreground drainer. Every action is saved before it is sent, keeps one identity,
-/// and is sent again by itself until it settles or reaches the retry bound:
-/// - a message resends with the same sender message ID; the server drops a repeat;
-/// - a decision checks its receipt before every submit;
-/// - a mark read only moves the read point forward;
-/// - an ask answer checks its receipt after a refusal or a lost response.
+/// Every action is saved before it is sent; a message resends with the same sender message ID,
+/// which the server drops if repeated.
 @MainActor @Observable final class Outbox {
     static let shared = Outbox(store: .shared)
     let store: LocalStore
@@ -29,8 +25,6 @@ import os
             for wake in foregroundWakes.values { wake.continuation.yield(()) }
         }
     }
-    /// Recordings whose transcription request is in flight now. A saved recording outside
-    /// it waits for its turn, offline included. Memory only.
     private(set) var transcriptionsInFlight: Set<String> = []
     /// Voice IDs whose transcription returned no speech. Memory only, consumed by the recorder.
     @ObservationIgnored private var emptyVoiceIDs: Set<String> = []
@@ -161,13 +155,13 @@ import os
         frozen.proposal = nil; frozen.approval = nil; frozen.guidance = nil; frozen.decisionAttachments = nil
         return frozen
     }
-    /// Save through the ordinary outgoing transaction, but let the notification
-    /// response own its bounded delivery window. Never modify an open composer.
+    /// Save through the ordinary outgoing transaction, let the notification response own its
+    /// bounded delivery window, and never modify an open composer.
     @discardableResult
     func enqueueNotificationReply(_ reply: NotificationReply, text: String, notificationID: String, api: APIClient) throws -> String {
         let work = try NotificationReplies.work(reply: reply, text: text, notificationID: notificationID, selectedServer: api.baseURL)
         do { try store.outgoing.enqueue(work, server: LocalStore.server(api.baseURL)) }
-        catch OutgoingStore.StoreError.duplicateIdentity { /* The original durable intent remains authoritative. */ }
+        catch OutgoingStore.StoreError.duplicateIdentity { }
         return work.id
     }
     func enqueueMarkRead(owner: ConversationOwner?, conversationID: String, through: Int, api: APIClient) async throws {
@@ -177,11 +171,9 @@ import os
         }
         Task { await drain(api: api) }
     }
-    /// The outbox entry point for an answer to an agent's ask. Returns the answer's operation ID.
     @discardableResult
     func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
                           reviewAskWaitingSince: Double? = nil) throws -> String {
-        // The question and the chosen labels are what a late answer says.
         let complete = answer.isDecline
             ? answer.questions.allSatisfy { $0.answers.isEmpty && $0.labels.isEmpty && $0.attachments == nil }
             : !answer.questions.isEmpty && answer.questions.allSatisfy { !$0.labels.isEmpty || $0.attachments?.isEmpty == false }
@@ -201,7 +193,7 @@ import os
         Task { await drain(api: api) }
         return work.id
     }
-    /// The same answer always becomes the same late message, so a crash cannot send it twice.
+    /// The same answer always becomes the same late message ID, so a crash cannot send it twice.
     nonisolated static func lateAnswerMessageID(operationID: String) -> String {
         let hex = SHA256.hash(data: Data("late-ask-answer:\(operationID)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
         let offsets = [0, 8, 12, 16, 20, 32]
@@ -239,7 +231,6 @@ import os
             if event == nil { return }
         }
     }
-    /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits.
     func retryDelay(server: String, connectionLost: Bool = false) -> TimeInterval? {
         let rows = drainRows(server)
         return rows.map { max(1, due($0.id, server: server, connectionLost: connectionLost).timeIntervalSince(now())) }.min()
@@ -330,8 +321,8 @@ import os
         backoff[server, default: [:]][id] = Backoff(deadline: now().addingTimeInterval(delay), delay: delay)
     }
     private func expire(_ server: String, now: Date = .now) throws {
-        // Videos are reclaimed only by the launch sweep: a live note model may
-        // still hold a file after its persisted draft or outgoing row is cleared.
+        // Videos are reclaimed only by the launch sweep, because a live note model may still hold
+        // a file.
         try removeExpiredAudio(store.outgoing.expire(server: server, now: now))
     }
 
@@ -351,7 +342,6 @@ import os
 
     // MARK: Retry by tap
 
-    /// A refused message gets a new identity in its old place. A failed recording is transcribed again.
     @discardableResult
     func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil,
                imageWorkStarted: @escaping @Sendable () -> Void = {}) async -> String? {
@@ -364,8 +354,8 @@ import os
                 return id
             }
             let original = try store.outgoing.summary(server: server, id: id)
-            // An answer, and a message the server never settled, keep their identity: the
-            // server may already hold them, and drops a repeat.
+            // An answer and a message the server never settled keep their identity, because the
+            // server may already hold them and drops a repeat.
             if work.state == .failed, work.kind == .askAnswer || (work.kind == .message && content == nil && original?.gaveUp == true) {
                 try store.outgoing.requeue(server: server, id: id)
                 Task { await drain(api: api) }
@@ -408,7 +398,6 @@ import os
         catch { if store.outgoingError == nil { store.saveError = error.localizedDescription }; return nil }
     }
 
-    /// Remove deletes a failed item. Anything still waiting stays.
     func removeFailed(_ id: String, server: String) throws {
         guard work(server, id: id)?.state == .failed else { return }
         try store.outgoing.remove(server: server, ids: [id])
@@ -416,7 +405,6 @@ import os
 
     // MARK: Drain
 
-    /// A task owns one lane until its request settles. Other lanes can use the second slot.
     func drain(api: APIClient, wakeForeground: Bool = true) async {
         let server = LocalStore.server(api.baseURL)
         // An open sheet can still hold the old client. Wake this home's current sender first.
@@ -485,16 +473,12 @@ import os
         }
     }
 
-    /// How one failed request leaves its item.
     private enum Failure {
         /// The request did not reach the server, or the network dropped it: try again
         /// later with the same identity, quietly and without limit.
         case later
-        /// The server answered without settling it: try again later, up to the bound.
         case unsettled(String)
-        /// The server answered with a reply the phone cannot read: fail at once.
         case unreadable
-        /// The server refused it. The note shows on the item.
         case refused(String)
         /// The app or home needs an update. Leave the saved item queued.
         case updateRequired
@@ -522,9 +506,8 @@ import os
         if didNotReachHome(error) { return .later }
         return .unsettled("Not sent · " + error.localizedDescription)
     }
-    /// A connection that drops or times out while a file travels counts toward the bound,
-    /// so a file that keeps dropping steps out of its line. No network, an unreachable
-    /// server and a cancel still wait without limit: nothing behind it could go either.
+    /// Dropped or timed-out file uploads count toward the bound so they leave the line; no
+    /// network, unreachable server and cancel wait without limit.
     private static func classify(_ error: Error, sending pieces: [ConversationSend.Piece]) -> Failure {
         if pieces.contains(where: { $0.piece != "text" }), let code = (error as? URLError)?.code, [.networkConnectionLost, .timedOut].contains(code) {
             return .unsettled(droppedUploadNote)
@@ -684,7 +667,8 @@ import os
                 backoff[server]?[work.id] = nil
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
             default:
-                // Uncertain, or a fate this build does not know: settled, never resent, never shown as delivered.
+                // An uncertain or unknown delivery fate must settle, never resend, and never show
+                // as delivered.
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, note: ConversationDelivery.unconfirmedNote,
                     conversationID: result.conversationId) }
             }
@@ -694,8 +678,8 @@ import os
         }
     }
 
-    /// Admission pins all uploads atomically. An expired or cancelled token cannot
-    /// belong to an accepted or uncertain send. Admitted/linked tokens never expire.
+    /// Admission pins all uploads atomically; expired or cancelled tokens cannot belong to
+    /// accepted or uncertain sends, and admitted or linked tokens never expire.
     private func expiredUnadmittedVideos(_ delivery: VideoDeliveryState, api: APIClient) async throws -> Bool {
         // An older home answers 404 here for an upload that it holds.
         guard try await api.takesAttachmentUploads() else { return false }
@@ -769,7 +753,6 @@ import os
             _ = try await api.markConversationRead(conversationID, through: through)
             try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
         } catch is OutgoingStore.StoreError {
-            // A higher read point replaced this one while it was in flight.
         } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
     }
 
@@ -848,9 +831,8 @@ import os
         } catch { await settleFailure(Self.classify(error, sending: pieces), id: work.id, server: server) }
     }
 
-    /// Whether the conversation may still wait for this ask. An unknown reading counts as
-    /// waiting. The view names only the newest waiting ask of each kind, so an older ask can
-    /// hide behind it: while any ask of the same kind waits, this answer waits too.
+    /// The view names only the newest waiting ask of each kind, so an older ask can hide behind
+    /// it.
     private static func askStillWaits(_ answer: AskAnswer, api: APIClient) async throws -> Bool {
         let status = try await api.conversationSnapshot(answer.conversationID, lens: .focus, transcript: false).status
         guard status.authority == "current" else { return true }
@@ -875,7 +857,8 @@ import os
             if let existing = try await api.lookupReviewDecision(ticketID: ticketID, operationID: fact.id, command: identity) {
                 receipt = existing
             } else {
-                // An older app froze a shortcut without the plan it would replace.
+                // An older app froze shortcuts without a plan, so saved commands may lack it and
+                // need the nil check.
                 if captured.nextCeiling != nil && captured.expectedStageReviewers == nil {
                     try await store.writeOutgoing(server: server) {
                         try $0.settle(server: server, id: fact.id, state: .failed,
@@ -942,8 +925,6 @@ import os
 }
 
 #if DEBUG && targetEnvironment(simulator)
-/// The private Review fixture can pause storage before a lookup or commit and
-/// keep dismissal completion separate. This code is absent from phone builds.
 enum ApprovalFixture {
     static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("--approval-fixture") }
 

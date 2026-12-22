@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-// The requests that send a message to the server. The app's APIClient and the share
-// sheet's client both conform, so a message from either one uses the same code.
-
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
@@ -70,7 +67,6 @@ enum ServerConnectionFailure {
     }
 }
 
-/// What a message send needs from a connection to the server.
 protocol MessageTransport: Sendable {
     var baseURL: URL { get }
     var session: URLSession { get }
@@ -108,7 +104,6 @@ extension MessageTransport {
         return url
     }
 
-    /// Every native transport goes through this factory, including uploads and streams.
     func request(_ target: URL) throws -> URLRequest {
         guard !NativeBuildGate.requiresUpdate(baseURL) else {
             throw APIError(status: 426, message: NativeBuildGate.message)
@@ -219,7 +214,6 @@ private struct UploadReservation: Encodable {
     let byteCount: Int64
 }
 
-/// A server-scoped latch survives relaunch. A new build automatically gets a fresh key.
 /// UserDefaults is thread-safe, so API adapters can use this outside the main actor.
 enum NativeBuildGate {
     static let message = "Update Regular Staff from TestFlight"
@@ -265,7 +259,6 @@ enum HomeNeed: Equatable, Sendable {
     static func reviewerChoice(reviewPlanSent: Bool) -> HomeNeed { .sent(reviewPlanSent) }
 }
 
-/// One compatibility decision per selected home. The app and its socket share it.
 @MainActor @Observable final class HomeCompatibility {
     nonisolated static let message = "Update your Regular Staff home"
     private nonisolated static let legacyLevel = 1

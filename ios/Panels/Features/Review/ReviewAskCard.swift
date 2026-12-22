@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// An ask card: a worker's question, answered with Send answer, or a permission ask,
-/// answered with one of its own options. The answer is saved in the outbox and the card
-/// leaves at once. A key request shows the form Chat shows, which saves and declines
-/// straight to the server. An ask answered elsewhere leaves when the queue drops it.
+/// A key request saves and declines straight to the server.
 struct ReviewAskCard: View {
     let item: ReviewItem
     let isActive: Bool
@@ -78,7 +75,6 @@ extension ReviewAskDecision {
     }
 }
 
-/// The same offered choices and question editors appear in Review and in the chat.
 struct AgentAskForm: View {
     @Bindable var decision: ReviewAskDecision
     var refusal: String? = nil

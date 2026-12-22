@@ -3,9 +3,7 @@ import Network
 import XCTest
 @testable import Panels
 
-/// The share sheet sends without the app's outbox, so it holds its own retry rule: Try Again
-/// after a lost reply sends the exact first message, and new text makes a new message.
-/// The extension's model builds on macOS, so this runs in the offline host package.
+/// Try Again after a lost reply sends the exact first message, and new text makes a new message.
 @MainActor final class ShareRetryTests: XCTestCase {
     override func tearDown() { ShareRequestStub.reset() }
 
@@ -89,7 +87,6 @@ import XCTest
         var finished = false
         let (model, session) = await model { finished = true }
         defer { session.invalidateAndCancel(); ShareFiles.clear() }
-        // A shared video: once the server records the message, its upload is linked, not ready.
         let folder = ShareFiles.directory.appendingPathComponent("videos", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("clip.mp4"))
@@ -108,7 +105,6 @@ import XCTest
         guard case .failed = model.phase else { return XCTFail("A broken transfer must wait for Try Again") }
         XCTAssertTrue(ShareRequestStub.sends.isEmpty)
         XCTAssertEqual(ShareRequestStub.reservations, 1)
-        // The server records the first send, but its reply is lost.
         ShareRequestStub.nextSendFailure = .timedOut
         await model.send()
         guard case .failed = model.phase else { return XCTFail("A lost reply must show a failure") }
@@ -276,7 +272,6 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
         } else if path.hasSuffix("/bytes") {
             body = Self.upload(path.split(separator: "/")[3].description, state: "ready")
         } else if path.hasPrefix("/api/conversation/attachment-uploads/") {
-            // The server linked the upload to the message it recorded.
             body = Self.upload(path.split(separator: "/")[3].description, state: Self.sends.isEmpty ? "reserved" : "linked")
         } else {
             body = try! JSONEncoder().encode(["managers": Self.active])

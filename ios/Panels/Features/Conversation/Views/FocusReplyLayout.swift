@@ -5,8 +5,8 @@ extension EnvironmentValues {
     @Entry var focusDocuments: [String: PanelsMarkdownMemo.Styled] = [:]
 }
 
-/// Keep the current transcript's measurements across lazy row removal. Do not
-/// replace the displayed rows with a half-measured version of the next frame.
+/// Keep measurements across lazy row removal, and do not replace displayed rows with a
+/// half-measured version of the next frame.
 struct FocusReplyLayouts {
     struct Request: Hashable {
         let sources: Set<String>
@@ -156,8 +156,8 @@ struct FocusTextSlice: View {
     @State private var selected = false
 
     var body: some View {
-        // Bring the native text in half a screen before the adjacent picture
-        // so text layout and preview work do not land in the same update.
+        // Bring native text in half a screen before the adjacent picture, so text layout and
+        // preview work do not land in the same update.
         FocusSlice(selected: selected, margin: 1.5) {
             PanelsSelectableText(prepared: layout) { selected = $0 }
                 .environment(\.markdownLinkInk, FocusMarkdown.agent.ink)

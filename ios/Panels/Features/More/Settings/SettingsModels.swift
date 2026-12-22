@@ -59,7 +59,6 @@ struct SettingsNotifications: Codable, Sendable {
     }
     let subjects: [Subject]
 }
-/// The owner's Dangerous mode switch. Only the owner can change it.
 struct SettingsDangerousMode: Codable, Sendable { let enabled: Bool }
 extension APIClient {
     func settingsWorkers() async throws -> SettingsWorkers { try await get("/api/workers") }
@@ -376,8 +375,6 @@ enum LaunchModelOwner: Hashable, Sendable {
     }
 }
 
-/// The Dangerous mode switch keeps the confirmed value until the server accepts a change.
-/// `error` is the reason the last change failed; the switch's row shows it.
 @MainActor @Observable final class DangerousModeEditor {
     private(set) var isSaving = false
     private(set) var error: String?
@@ -409,8 +406,6 @@ enum LaunchModelOwner: Hashable, Sendable {
     func resetError() { error = nil; failedChange = nil }
 }
 
-/// Preference writes retain the confirmed catalogue until the server accepts a change.
-/// `error` is the reason the last change failed; `failure(subjectKey:type:)` gives it to that switch's row.
 @MainActor @Observable final class NotificationPreferenceEditor {
     private struct Change {
         let subjectKey: String

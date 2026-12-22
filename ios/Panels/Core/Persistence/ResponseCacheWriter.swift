@@ -1,8 +1,8 @@
 import Foundation
 import SwiftData
 
-/// Replaceable cache work is bounded before it enters the actor mailbox. User work
-/// never enters this queue. One drain serializes writes with a separate context.
+/// Replaceable cache work is bounded before entering the actor mailbox, user work never enters
+/// this queue, and one drain serializes writes.
 actor ResponseCacheWriter {
     struct Write: Sendable {
         let server: String
@@ -26,7 +26,6 @@ actor ResponseCacheWriter {
         init(entryLimit: Int = LocalStore.cacheLimit, byteLimit: Int = LocalStore.cacheByteLimit) {
             self.entryLimit = entryLimit; self.byteLimit = byteLimit
         }
-        /// Returns true only for the producer that must start the drain.
         func append(_ write: Write) -> Bool {
             lock.lock(); defer { lock.unlock() }
             guard write.data.count <= byteLimit else { return false }
@@ -69,7 +68,6 @@ actor ResponseCacheWriter {
         Task { await drain() }
     }
 
-    /// A barrier for explicit background checkpoints and deterministic disk readback.
     func flush() { drain() }
 
     private func drain() {

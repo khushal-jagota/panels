@@ -100,9 +100,8 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(ConversationFileLink(URL(string: "https://panels.example:443/api/conversation/conversations/c_1/files/f_1")!, baseURL: base, label: "")?.file, "f_1")
     }
 
-    /// The viewer keeps Panels pages and hands every other link on, and a Markdown link to a
-    /// Panels screen opens in the app. `#/workspace/…` resolves against the artifact's own
-    /// address, where it read as the artifact itself and the tap did nothing.
+    /// A Markdown `#/workspace/…` link resolved against the artifact's own address reads as the
+    /// artifact itself, so the tap does nothing.
     func testChiefLinksKeepTheirEntirePathWithoutAnOwnerID() throws {
         let url = base.appendingPathComponent("files/chief/taste/raw/Sun rise.jpg")
         let target = try XCTUnwrap(ArtifactTarget.from(url, baseURL: base))
@@ -181,8 +180,7 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
     /// A table column must never be narrower than its longest word, or a word breaks between its
-    /// letters. Long text gives up its width first, and a table too wide for its space keeps its
-    /// minimums and scrolls.
+    /// letters.
     func testMarkdownTableColumnsKeepTheirLongestWordAndShareTheRest() {
         let minimum: [Double] = [50, 60, 80], natural: [Double] = [50, 60, 800]
         XCTAssertEqual(MarkdownTableColumns.widths(minimum: minimum, natural: natural, available: 1000), natural)
@@ -248,7 +246,6 @@ final class ArtifactLogicTests: XCTestCase {
 #endif
 
     // Risk: a chart the web would leave as code (or the reverse) draws differently on the phone.
-    // Gap: no earlier test reads a fence's language or a chart spec. Layer: host logic, no view.
     private let chartSpec = #"{"kind":"bar","title":"Merged PRs","stacked":true,"format":{"prefix":"$","decimals":2},"series":[{"name":"Panels","points":[{"label":"Week 1","value":-2.5},{"label":"Week 2","value":null}]},{"name":"Panels","points":[{"label":"Week 3","value":4},{"label":"Week 1","value":1500}]}]}"#
 
     func testOnlyAClosedPanelsChartFenceWithAValidSpecBecomesAChart() throws {
@@ -341,8 +338,6 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
 
-    /// The reader is the one door for opened files: it keeps a copy, hands it back per
-    /// server, and reports an unchanged file (304 or the same bytes) as nothing to draw.
     @MainActor func testReaderKeepsCopiesPerServerAndDrawsOnlyChangedFiles() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ArtifactFileProtocol.self]
@@ -492,10 +487,6 @@ final class ArtifactLogicTests: XCTestCase {
         await fulfillment(of: [arrived], timeout: 5)
     }
 
-    /// An HTML page's copy holds the page and the files it loaded from its own owner, and
-    /// only those. A refresh that could not read every file is not fresh (nil). A file the
-    /// server says is over the limit is not read and leaves the copy. A page the server no
-    /// longer has loses its whole copy, and so does any other artifact (the reader's 404).
     @MainActor func testPageCopyKeepsOwnFilesAndADeletedArtifactLosesItsCopy() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ArtifactFileProtocol.self]
@@ -529,8 +520,6 @@ final class ArtifactLogicTests: XCTestCase {
         let saved = await ArtifactCopies.shared.data(server: server, id: target.id, path: shot.path)
         XCTAssertEqual(saved, Data("B".utf8))
 
-        // A reply with no Content-Length that grows past the limit: the read stops there,
-        // and the older version leaves the copy.
         ArtifactFileProtocol.undeclaredSize = [shot.path: ArtifactCopies.fileLimit + 1]
         let grown = await client.refreshPageCopy(target, files: [shot])
         XCTAssertEqual(grown, false)
@@ -556,8 +545,6 @@ final class ArtifactLogicTests: XCTestCase {
         ArtifactFileProtocol.missing = []; ArtifactFileProtocol.declaredLength = [:]; ArtifactFileProtocol.undeclaredSize = [:]
     }
 
-    /// Bounds: the copy opened least recently leaves first, the copy just saved stays, one
-    /// page cannot outgrow the total, and a copy not opened within the age limit leaves.
     func testCopiesLeaveBySizeAndAge() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("copies-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -623,16 +610,12 @@ final class ArtifactLogicTests: XCTestCase {
 
 private final class TestClock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_000) }
 
-/// Serves one Markdown body with its version, and a 304 when the phone names that version.
 private final class ArtifactFileProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var body = ""
-    /// Bodies by request path, over `body`; a path in `failing` loses its connection.
     nonisolated(unsafe) static var bodies: [String: String] = [:]
     nonisolated(unsafe) static var failing: Set<String> = []
-    /// Paths that answer 404, and a Content-Length to declare in place of the real one.
     nonisolated(unsafe) static var missing: Set<String> = []
     nonisolated(unsafe) static var declaredLength: [String: Int] = [:]
-    /// Bodies of this many bytes, sent with no Content-Length, as a chunked reply would be.
     nonisolated(unsafe) static var undeclaredSize: [String: Int] = [:]
     nonisolated(unsafe) static var conditionalReads = 0
     nonisolated(unsafe) static var lastTimeout: TimeInterval = 0

@@ -2,8 +2,6 @@ import XCTest
 import os
 @testable import Panels
 
-/// The socket owner's own behavior: envelopes, routing, and what ends each stream. The refresh
-/// tests cover the owners above it, and the real transport is proved against a server.
 final class LiveSocketTests: XCTestCase {
     private func envelope(_ seq: Int, sub: String? = nil, _ kind: String, data: String? = nil) -> String {
         #"{"seq":\#(seq),"sub":\#(sub.map { "\"\($0)\"" } ?? "null"),"kind":"\#(kind)"\#(data.map { #","data":\#($0)"# } ?? "")}"#
@@ -82,7 +80,6 @@ final class LiveSocketTests: XCTestCase {
         let connection = try await transport.opened()
         try await connection.waitForSent(1)
         XCTAssertTrue(connection.sent.value[0].contains(#""op":"hello""#))
-        // Nothing is subscribed before the socket is ready.
         XCTAssertEqual(connection.sent.value.count, 1)
         connection.deliver(envelope(1, "ready", data: #"{"heartbeat_ms":15000}"#))
         let subscribe = try await connection.sentFrame(at: 1)
@@ -96,7 +93,6 @@ final class LiveSocketTests: XCTestCase {
         connection.deliver(envelope(4, sub: id, "ended", data: #"{"reason":"closed"}"#))
         try await until { received.value.ended }
         XCTAssertFalse(connection.isClosed, "The change stream still follows")
-        // Cancelling the last stream, as the background does, closes the socket.
         followChanges.cancel()
         try await until { connection.isClosed }
     }
@@ -238,7 +234,6 @@ final class LiveSocketTests: XCTestCase {
             }
             let again = await socket.changes()
             if name == "update needed" {
-                // The latch stops every later request, so no new socket opens.
                 do { for try await _ in again {}; XCTFail("A latched server must not reconnect") }
                 catch { XCTAssertTrue((error as? APIError)?.isUpdateRequired == true) }
                 continue
@@ -250,7 +245,6 @@ final class LiveSocketTests: XCTestCase {
                 DeviceRemoval.startAgain()
                 continue
             }
-            // Otherwise the next stream opens a new socket.
             let second = try await transport.opened(after: 1)
             XCTAssertFalse(second === connection)
             withExtendedLifetime(again) {}
@@ -266,7 +260,6 @@ private final class FakeLiveTransport: LiveSocketTransport, @unchecked Sendable 
         return connection
     }
     var count: Int { made.withLock { $0.count } }
-    /// The connection at `index`, once the socket opened it.
     func opened(after index: Int = 0) async throws -> FakeLiveConnection {
         for _ in 0..<500 {
             if let connection = made.withLock({ $0.count > index ? $0[index] : nil }) { return connection }
