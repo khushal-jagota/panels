@@ -1098,21 +1098,26 @@
     });
   });
 
-  // The browser can miss a prepend at zero or during a wheel gesture near the
-  // older edge. Measure the shift in content coordinates to keep any wheel input.
-  // If the browser already advanced scrollTop, leave its anchor alone.
+  // The browser can miss a prepend during a wheel gesture, or anchor a
+  // different row when a split turn gains its ending. Keep the row in view.
   async function keepTopRow(thread: HTMLDivElement): Promise<void> {
+    const top = thread.getBoundingClientRect().top;
     const row = [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
-      .find(node => node.getBoundingClientRect().height > 0);
+      .find(node => {
+        const bounds = node.getBoundingClientRect();
+        return bounds.height > 0 && bounds.bottom > top;
+      });
     if (!row) return;
     const start = thread.scrollTop;
-    const before = row.getBoundingClientRect().top - thread.getBoundingClientRect().top + start;
+    const before = row.getBoundingClientRect().top - top;
     const startedIn = generation;
     await tick();
     if (startedIn !== generation || !thread.contains(row) ||
         !controller.history || !placed() || !canMeasure()) return;
-    const now = row.getBoundingClientRect().top - thread.getBoundingClientRect().top + thread.scrollTop;
-    if (thread.scrollTop <= start && now > before) place(thread, { kind: 'kept', nowAt: now, wantedAt: before });
+    const now = row.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+    // Keep upward wheel input. Correct only the drift left after native anchoring.
+    const wantedAt = before + Math.max(0, start - thread.scrollTop);
+    if (now > wantedAt) place(thread, { kind: 'kept', nowAt: now, wantedAt });
   }
 
   /** Read the thread as it is now, before this update is written into it. */
