@@ -16,7 +16,7 @@
     "CREATE TABLE backend_usage_windows (\n          backend_key  TEXT NOT NULL\n                       REFERENCES backend_usage_snapshots(backend_key)\n                       ON DELETE CASCADE,\n          window_kind  TEXT NOT NULL CHECK (window_kind IN ('five_hour','seven_day')),\n          model_id     TEXT NOT NULL DEFAULT '',\n          used_percent REAL NOT NULL CHECK (used_percent >= 0 AND used_percent <= 100),\n          resets_at    INTEGER NOT NULL,\n          PRIMARY KEY (backend_key, window_kind, model_id)\n        )",
     "CREATE TABLE chief_page(singleton INTEGER PRIMARY KEY CHECK(singleton=1),page TEXT CHECK(page IS NULL OR json_valid(page)),page_revision INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE chief_settings (employee_id TEXT PRIMARY KEY, label TEXT NOT NULL, employee_backend TEXT NOT NULL, employee_launch_model TEXT NOT NULL, employee_launch_reasoning_effort TEXT, recap TEXT NOT NULL DEFAULT '', recap_requested_at INTEGER, recap_updated_at INTEGER, avatar_character TEXT, avatar_eyes TEXT, colour TEXT)",
-    "CREATE TABLE client_versions (kind TEXT NOT NULL,device_id TEXT NOT NULL,identity_json TEXT NOT NULL,last_seen_at INTEGER NOT NULL,PRIMARY KEY(kind,device_id))",
+    "CREATE TABLE client_versions (kind TEXT NOT NULL,device_id TEXT NOT NULL,identity_json TEXT NOT NULL,last_seen_at INTEGER NOT NULL, first_seen_at INTEGER NOT NULL DEFAULT 0, removed_at INTEGER,PRIMARY KEY(kind,device_id))",
     "CREATE TABLE codex_login_rejection (id INTEGER PRIMARY KEY CHECK (id = 1),account_id TEXT NOT NULL,last_refresh TEXT NOT NULL,rejected_at INTEGER NOT NULL)",
     "CREATE TABLE conversation_attention_checkpoints (conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id) ON DELETE CASCADE, rules_version INTEGER NOT NULL, head TEXT NOT NULL, snapshot TEXT NOT NULL)",
     "CREATE TABLE conversation_background_tasks (conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),task_id TEXT NOT NULL, task_description TEXT NOT NULL,PRIMARY KEY(conversation_id, task_id))",
@@ -342,5 +342,5 @@
     "CREATE TRIGGER signal_source_deploy_interruptions_insert AFTER INSERT ON deploy_interruptions BEGIN INSERT INTO signal_publication_dirty SELECT NEW.source_conversation_id WHERE NEW.source_conversation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM signal_publication_dirty WHERE conversation_id=NEW.source_conversation_id); END",
     "CREATE TRIGGER signal_source_deploy_interruptions_update BEFORE UPDATE ON deploy_interruptions BEGIN INSERT INTO signal_publication_dirty SELECT OLD.source_conversation_id WHERE OLD.source_conversation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM signal_publication_dirty WHERE conversation_id=OLD.source_conversation_id);INSERT INTO signal_publication_dirty SELECT NEW.source_conversation_id WHERE NEW.source_conversation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM signal_publication_dirty WHERE conversation_id=NEW.source_conversation_id); END"
   ],
-  "alembicRevision": "ts_20270102_stage_reviewers"
+  "alembicRevision": "ts_20270103_device_records"
 }
