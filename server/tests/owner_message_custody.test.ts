@@ -20,7 +20,8 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import type { FileStaging } from '../executor/home_files.ts';
 import type { QueuedEnvelope } from '../executor/wire.generated.ts';
 import { message_from } from '../message_delivery/data/messages.ts';
-import { MessageToOwnerEventPayload } from '../conversation/events.ts';
+import { CommandReplyEventPayload, MessageToOwnerEventPayload } from '../conversation/events.ts';
+import { read_unread_messages } from '../conversation/reads.ts';
 
 const clock = { nowUnix: () => 100 } as Clock;
 const sender = { kind: 'chief', id: 'chief' } as const;
@@ -102,6 +103,18 @@ test('owner custody records and publishes once while native and conversation-lin
     f.core.note_written(state, older);
     expect(published.map((event) => event.sequence)).toEqual([1, 2, 3]);
     expect(state.record.latest_sequence).toBe(3);
+    // Review draws these. The work of the agent and the messages that the User read stay out.
+    f.store.append_events('core', [new CommandReplyEventPayload({ reply_text: 'Work' })]);
+    f.store.advance_owner_read_through_sequence('core', 1);
+    expect(
+      f.database.read((sql) => read_unread_messages(sql, { conversation_id: 'core' })),
+    ).toEqual({
+      owner_read_through_sequence: 1,
+      messages: [
+        { sequence: 2, text: 'Older native save' },
+        { sequence: 3, text: 'Second' },
+      ],
+    });
   } finally {
     release.resolve();
     await native;

@@ -87,7 +87,7 @@ async function commandToSend(saved: SavedDecision): Promise<DecisionCommand> {
 }
 /** The code for a decision on a Ticket that the server does not have any more. */
 export const TICKET_DELETED = "ticket_deleted";
-const DELETED = { code: TICKET_DELETED, message: "The Ticket was deleted." };
+const DELETED = { code: TICKET_DELETED, message: "The Worker was deleted." };
 const saysDeleted = (error: unknown) => error instanceof PlannerFetchError && error.isPlannerError && error.status === 404;
 
 export const decisions = new CountedOutbox<SavedDecision>({

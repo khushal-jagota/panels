@@ -20,9 +20,9 @@ Paired stages are marked with `*`.
 | Research | A framed question and a sourced synthesis | Research Plan, Findings |
 | Exploration | An unclear question worked through with the person | Understanding\*, Research Plan, Findings, Answer\*, Proposed Follow-up |
 | Product design | Flows and interactive artifacts before a coding handoff | Wireframe, Design |
-| Initiative planning | Turning a confirmed direction into a set of Tickets | Rough Split into Parts, Question Tree, Question Answers\*, Proposed Tickets |
+| Initiative planning | Turning a confirmed direction into a set of Tickets | Rough Split into Parts, Question Tree, Question Answers\*, Proposed Workers |
 | Initiative review | Reviewing a delivered initiative and agreeing follow-up | Review, Feedback\*, Follow-ups |
-| New worker | Designing and landing another Worker type | Purpose and Boundaries\*, Stages, What Good Looks Like at Each Stage, Model and Effort\*, Drafting |
+| New Worker type | Designing and landing another Worker type | Purpose and Boundaries\*, Stages, What Good Looks Like at Each Stage, Model and Effort\*, Drafting |
 
 The Paired stages are where the person's view is the product. Exploration does not race ahead of a shared picture, and does not declare its answer alone. Planning settles open questions with the User before Tickets are proposed. On types with no Paired stage, a person stays involved through stage reviews, for example at What Changes.
 
@@ -69,7 +69,7 @@ A Manager can save a whole Worker type, not only the parts and the card of a sta
 
 `panels worker-type show NAME --out DIR` writes a complete copy: the record, and one HTML file for each design. `panels worker-type save` takes that copy, also in another Regular Staff. It refuses a record whose HTML file is missing.
 
-A [package](managers.md#packages) carries types to another home and saves them through this same path. It refuses a type with a structure, a design or a command stage. Copy such a type with `worker-type show --out` and `worker-type save`. The official Coding package has Coder, Debugger, Designer, Explorer, Planner and Initiative reviewer. They are separate from the shipped types and have their own names. The New worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
+A [package](managers.md#packages) carries types to another home and saves them through this same path. It refuses a type with a structure, a design or a command stage. Copy such a type with `worker-type show --out` and `worker-type save`. The official Coding package has Coder, Debugger, Designer, Explorer, Planner and Initiative reviewer. They are separate from the shipped types and have their own names. The New Worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
 ## Decisions that shape it
 

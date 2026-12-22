@@ -903,7 +903,7 @@ test('ticket history --previous shows a refused message once in the old conversa
       exit_code: 0,
       stdout: '#7 1970-01-01 00:01 User [Not delivered · The model is disabled]: Check the file\n',
     });
-    expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
+    expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/history');
     expect(request.mock.lastCall?.[3]?.params).toMatchObject({ message_rows: 1 });
   } finally {
     request.mockRestore();

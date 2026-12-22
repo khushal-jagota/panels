@@ -22,6 +22,8 @@ export function parseShellDestination(incoming: string): ShellDestination {
   const redirect = (selection: WorkspaceAddress["selection"]): ShellDestination => workspace({ selection, openFile: null }, workspaceAddress(selection));
   if (!segments.length) return { name: "review", params: {}, key: "review", hash: "#/review" };
   if (name === "chief" || name === "day" && segments.length === 1) return redirect({ kind: "chief" });
+  // The setup of a home stands over the page of The Boss.
+  if (name === "setup") return redirect({ kind: "chief" });
   if (name === "board") return redirect({ kind: "none" });
   if (name === "ticket" && segments[1]) {
     let id = segments[1];

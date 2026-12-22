@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const { findMacHomeRelease, macHomeReleaseAtFixedAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/release.js'));
+const { findMacRelease, macReleaseAtFixedAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/release.js'));
 const { installFolderPathTooLong } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/setup.js'));
 
 const shared = JSON.parse(readFileSync(join(__dirname, '../../../server/environments/release/testing/published_releases.json'), 'utf8'));
@@ -20,29 +20,35 @@ function built({ number, published_at, release = {}, publication = {} }) {
   return { release: changed({ ...base, published_at }, release), publication: changed(proof, publication) };
 }
 
-// Setup never asks for one revision, so it skips the cases that do.
-for (const item of shared.cases.filter((entry) => entry.revision === undefined)) {
+for (const item of shared.cases) {
   test(`the app answers the shared case: ${item.name}`, async () => {
     const releases = item.releases.map(built);
     const listed = [...Array(item.padding ?? 0).fill({ tag_name: 'desktop-v1.0.0' }), ...releases.map(({ release }) => release)];
-    const answer = await findMacHomeRelease(async (path) => {
+    const read = async (path) => {
       const page = /^releases\?per_page=100&page=(\d+)$/.exec(path);
       if (page) return listed.slice((page[1] - 1) * 100, page[1] * 100);
       return releases[item.releases.findIndex(({ number }) => path === `releases/assets/${number}0`)].publication;
-    }).then((found) => found.assetId, (error) => error.message.includes('failed its trust check') ? 'refused' : 'none');
-    assert.equal(answer, item.answers.darwin_home);
+    };
+    for (const [name, wanted] of [['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
+      if (!(name in item.answers)) continue;
+      const answer = await findMacRelease(read, wanted, item.revision)
+        .then((found) => found.assetId, (error) => error.message.includes('failed its trust check') ? 'refused' : 'none');
+      assert.equal(answer, item.answers[name], name);
+    }
   });
 }
 
-for (const item of shared.fixed_address_cases.filter((entry) => entry.revision === undefined)) {
+for (const item of shared.fixed_address_cases) {
   test(`the app answers the shared case at the fixed address: ${item.name}`, () => {
     const file = isObject(item.file) ? JSON.stringify(built(item.file).publication) : item.file;
-    let answer;
-    try { answer = macHomeReleaseAtFixedAddress(file)?.assetId ?? 'list'; } catch (error) {
-      assert.match(error.message, /failed its trust check/);
-      answer = 'refused';
+    for (const [name, wanted] of [['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
+      let answer;
+      try { answer = macReleaseAtFixedAddress(file, wanted, item.revision)?.assetId ?? 'list'; } catch (error) {
+        assert.match(error.message, /failed its trust check/);
+        answer = 'refused';
+      }
+      assert.equal(answer, item.answers[name], name);
     }
-    assert.equal(answer, item.answers.darwin_home);
   });
 }
 
