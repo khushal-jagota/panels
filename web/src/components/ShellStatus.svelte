@@ -222,7 +222,9 @@
             {/key}
           {/if}
           {#if card.done?.picture}
-            <span class="scene scene-done" style:background-image={`url(${pictureUrl(card.done.picture)})`}></span>
+            {#key card.done.picture}
+              <span class="scene scene-done" style:background-image={`url(${pictureUrl(card.done.picture)})`}></span>
+            {/key}
           {/if}
           <span class="swap" data-out={textOut ? "" : undefined}>
             <span class="title">{copy.title}</span>
@@ -298,16 +300,19 @@
      own light, so its colours are the same in both themes. */
   [data-picture="cant-reach"] { --wall: var(--sidebar-card-night-wall); --ink: var(--sidebar-card-light-ink); --soft-ink: var(--sidebar-card-night-soft-ink); }
   [data-kind="problem"] { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
+  [data-size="slim"] { --ink: var(--tone-strong); }
+  /* The app's one focus ring reads these. The slot clips anything outside the card, so the ring
+     stands inside it, in the card's own ink. */
+  .status-card button { --focus-ring: var(--ink); --focus-offset: -3px; }
   .card-button {
     --copy-width: 152px;
-    position: relative; display: flex; flex-direction: column; align-items: flex-start;
+    position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start;
     width: 100%; height: 150px; padding: 14px 14px 14px 16px; border: 0; border-radius: var(--sidebar-card-radius);
     overflow: hidden; text-align: left; font: inherit; color: var(--ink); opacity: 1; background: var(--wall);
     transition: background-color var(--timing-move-duration) var(--timing-ease), color var(--timing-move-duration) var(--timing-ease);
   }
   .card-button:disabled { cursor: default; -webkit-text-fill-color: currentColor; }
   button:enabled { cursor: pointer; }
-  button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: -3px; }
   .swap { position: relative; width: var(--copy-width); }
   .title { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 600; line-height: 1.08; letter-spacing: -.035em; overflow-wrap: anywhere;
     /* The tight lines clip a descender without this. */
@@ -320,8 +325,9 @@
     transition: transform var(--timing-state-duration) var(--timing-ease);
   }
   svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  /* Behind the button's own focus ring, which it would cover. */
   .scene {
-    position: absolute; inset: 0 0 0 auto; width: 100%; background-position: right 80%; background-size: cover; transform-origin: 85% 60%;
+    position: absolute; z-index: -1; inset: 0 0 0 auto; width: 100%; background-position: right 80%; background-size: cover; transform-origin: 85% 60%;
     transition: transform var(--timing-move-duration) var(--timing-ease), opacity var(--timing-move-duration) var(--timing-ease);
   }
   [data-open] .scene { animation: rise var(--timing-move-duration) var(--timing-ease) var(--timing-make-room) backwards; }
@@ -338,14 +344,14 @@
   [data-phase="running"] .card-action {
     max-width: var(--copy-width); white-space: normal; text-wrap: balance; line-height: 15px;
   }
-  .card-button:disabled .card-action { background: none; padding: 0; color: var(--ink); }
+  .card-button:disabled .card-action { background: none; padding: 0; --action-ink: var(--ink); }
   .spin { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: panels-spin var(--motion-loop-spin) linear infinite; }
   .track { position: absolute; inset: auto 0 0; height: 3px; background: rgb(255 255 255 / 18%); }
   .track::before { content: ""; display: block; height: 100%; width: 40%; background: var(--ink); animation: progress var(--motion-loop-bounce) var(--timing-ease) infinite alternate; }
   @keyframes progress { to { transform: translateX(150%); } }
   .dismiss { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--sidebar-card-light-ink) 85%, transparent); color: var(--sidebar-card-day-ink); }
   .dismiss svg { width: 12px; height: 12px; stroke-width: 2.4; }
-  [data-size="slim"] .card-button { --copy-width: 100%; height: 72px; padding: 8px 36px 8px 8px; flex-direction: row; align-items: center; gap: 12px; background: var(--surface-rail); color: var(--tone-strong); }
+  [data-size="slim"] .card-button { --copy-width: 100%; height: 72px; padding: 8px 36px 8px 8px; flex-direction: row; align-items: center; gap: 12px; background: var(--surface-rail); }
   [data-kind="notice"] .card-button { padding-inline: 14px; color: var(--tone-secondary); }
   [data-size="slim"] .dismiss { background: rgb(var(--lift-rgb) / 9%); color: var(--tone-secondary); }
   .tile { flex: none; width: 56px; height: 56px; border-radius: 10px; background-size: cover; background-position: center; transition: transform var(--timing-move-duration) var(--timing-ease); }
