@@ -6,7 +6,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const command_runs_step: SchemaStepBody = {
-  revision: 'ts_20270110_command_runs',
+  revision: 'ts_20270112_command_runs',
   apply(tx) {
     tx.run(
       'ALTER TABLE ticket_step_attempts ADD COLUMN rerun_by_worker INTEGER NOT NULL DEFAULT 0',

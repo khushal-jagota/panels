@@ -178,6 +178,7 @@
       if (event.key !== "Escape") return;
       event.preventDefault();
       addMenuOpen = false;
+      addMenuElement?.querySelector("button")?.focus({ preventScroll: true });
     };
     window.addEventListener("keydown", shutTheMenu, true);
     return () => window.removeEventListener("keydown", shutTheMenu, true);
