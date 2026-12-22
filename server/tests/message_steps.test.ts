@@ -922,6 +922,35 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
     await b.settle();
     expect(b.machine.received).toEqual(['hello', 'late', 'next']);
   },
+  async 'a queue behind a missing session waits after a failed move, and goes along with a move'(
+    b,
+  ) {
+    b.machine.loads_sessions = true;
+    await b.home.end();
+    await until(() => expect(b.home.turn_is_open()).toBe(false));
+    await b.home.close();
+    b.database.write((tx) => tx.run('UPDATE conversations SET vendor_session_cursor=NULL'));
+    b.machine.replace();
+    await b.restart('stop');
+    // The first one is refused with that reason, and the ones behind it wait.
+    for (const id of ['refused', 'two', 'three']) await b.home.send(id);
+    const holds = async () => {
+      await b.home.work();
+      await quiet();
+      expect([await b.home.waiting(), b.machine.received]).toEqual([['two', 'three'], ['hello']]);
+      expect(b.home.status('refused')).toBe('refused');
+    };
+    await holds();
+    const failed = async () => {
+      throw new Error('not pushed');
+    };
+    expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
+    await holds();
+    // The next conversation needs no old session.
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', OPENER, TWO_THREE]);
+  },
   async 'a reset drops them as it drops a queue'(b) {
     await wait_in_order(b);
     vi.spyOn(b.home.core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
