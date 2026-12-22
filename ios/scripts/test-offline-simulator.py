@@ -2433,10 +2433,6 @@ def main() -> int:
                     state["usage_refreshed"].append(parse_qs(urlparse(self.path).query).get("machine_id", [""])[0])
                 self.respond({"backends": [], "usage_outcomes": []})
                 return
-            if USAGE_CARDS_SMOKE and path == "/api/conversation/usage/rates/refresh":
-                self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                self.respond({"sources": []})
-                return
             if path == "/files/tickets/offline-1/page-post" and REVIEW_MESSAGES:
                 # The proof page's own write. Like the server's trusted ingress, a write
                 # whose Origin is not the server's own address is refused.

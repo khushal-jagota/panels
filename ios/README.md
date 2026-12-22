@@ -496,18 +496,19 @@ Native pushes keep system motion. Shared disclosures use the move timing and cha
 ## Usage, VPS and Settings
 
 Usage reads every machine's saved allowances, one section per backend and machine
-("Codex on Mac 1"), plus recorded local CLI token and
-cost totals for today, 7, 30 or 90 days. Provider filters apply to the totals and
+("Codex on Mac 1"), plus the recorded CLI token and cost totals of every machine for
+24 hours, 7, 30 or 90 days. The server merges those totals. The home's show first, and
+a line under the chart names each machine that they leave out. Provider filters apply to the totals and
 chart. Missing values stay unavailable and partial source reads show their issues.
 Each allowance section shows its card line as the web words it: the account and
 when the machine last answered, a sentence when the last card read failed, and one
 when the figures belong to the previous account.
 Pull-to-refresh and the toolbar refresh button ask every available machine at once
-for fresh allowances and reread local CLI records, just like Usage on the web. An
+for fresh allowances or, on Tokens and Cost, its CLI records, just like Usage on the web. An
 unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
 The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
-Opening the screen only reads stored values. Cost estimates are not bills.
+Opening Limits only reads stored values. Opening Tokens or Cost asks each machine without recent totals. Cost estimates are not bills.
 Settings is one list. The Regular Staff server row at its top shows what the home runs and
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
