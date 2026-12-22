@@ -341,6 +341,11 @@ it('gives whole-number axes to whole readings, fits small ones, and says what a 
   expect(html.match(/data-current="0.4"><span[^>]*><span[^>]*>([^<]+)/)?.[1]).toBe(last);
   expect([...html.matchAll(/<td>(.*?)<\/td>/g)].map(cell=>cell[1])).toEqual([first,last]);
  }
+ const reference=[{date:'2026-12-01',value:40},{date:'2026-12-04',value:45}];
+ for(const [reading,expected] of [[41,'42'],[41.2,'41.7']] as const){
+  const html=renderToStaticMarkup(createElement(ChartView,{block:{...chart,format:undefined,reference},values:[value('2026-12-02',reading)],narrow:false,preferenceKey:'reference'}));
+  expect([...html.matchAll(/<td>(.*?)<\/td>/g)].map(cell=>cell[1])).toEqual([String(reading),expected]);
+ }
  const top=(readings:number[],extra:Partial<ChartBlock>={})=>{
   const markup=rates(readings,extra);
   return [...markup.matchAll(/<b>(.*?)<\/b>/g)].at(-1)?.[1];

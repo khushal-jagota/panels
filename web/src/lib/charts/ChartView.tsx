@@ -10,7 +10,7 @@ import { Gauge } from './components/gauge';
 import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor } from './components/indicators';
 import { SeriesLegend } from './components/series-legend';
 import { Bars } from './components/bar-chart';
-import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatWrittenReading, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
+import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatWrittenReading, writtenFormat, writtenNumber, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
 import { usePhoneLayout } from './phoneLayout';
 import './theme.css';
 
@@ -106,6 +106,17 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
     ]),
     ...(data.some(d => d.values.target !== undefined) ? [{ key: 'target', label: block.expectation ? 'Expected' : block.binding || block.reference?.length || block.aggregate === 'sum' ? 'Target' : `${formatTrimmedReading(block, displayBlock.target!)} ${block.target_label ?? (block.direction === 'atmost' ? 'limit' : 'target')}`, color: C.reference, dashed: true, area: false, curve: block.expectation ? 'linear' as const : undefined }] : []),
   ];
+  const targetDecimals = useMemo(() => {
+    if (block.format?.decimals !== undefined || !(block.reference?.length || block.expectation)) return undefined;
+    return chartReadings(data).reduce((max, reading) =>
+      Math.max(max, writtenFormat.format(writtenNumber(reading)).split('.')[1]?.length ?? 0), 0);
+  }, [block, data]);
+  const lineValue = (reading: number, line: LineChartSeries) => {
+    if (line.key === 'target' && targetDecimals !== undefined)
+      return formatTrimmedReading({ ...block, format: { ...block.format, decimals: targetDecimals } }, reading);
+    if (chatSnapshot || block.format?.decimals === undefined) return formatWrittenReading(block, reading);
+    return foldable ? formatTrimmedReading(block, reading) : formatReading(block, reading);
+  };
   const counter = (number: number | undefined) => number === undefined ? <span className="missing-value">—</span> : <AnimatedCounter value={number} prefix={block.format?.prefix} suffix={readingSuffix(block)} decimals={block.kind === 'line' ? block.format?.decimals : block.format?.decimals ?? 0} />;
   const range = <Range value={selectedRange?.id ?? drawn} onChange={range => preference({ range })} choices={choices} />;
   let chart: React.ReactNode;
@@ -121,7 +132,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   else if (readingless && !chatSnapshot) chart = <LineChart data={loading ? [] : frameDays(block, data, projection, drawn, today)} series={[]} label={title} height={block.kind === 'bar' ? (compact ? PLOT_HEIGHT.compact : PLOT_HEIGHT.regular) : block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} loading={loading} emptyLabel="No data yet" />;
   else if (block.kind === 'bar') chart = <Bars loading={loading} showLegend={chatSnapshot} block={barBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
   else if (block.kind === 'number') chart = null;
-  else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasWholeAxis(block, data, projection, drawn)} markers={data.length <= 14} loading={loading} formatValue={v => chatSnapshot || block.format?.decimals === undefined ? formatWrittenReading(block, v) : foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No data yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;
+  else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasWholeAxis(block, data, projection, drawn)} markers={data.length <= 14} loading={loading} formatValue={lineValue} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No data yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;
   const toggleLine = (key: string) => preference({ hidden: preferences.hidden.includes(key) ? preferences.hidden.filter(item => item !== key) : [...preferences.hidden, key] });
   const plot = <>{chatSnapshot && block.kind === 'line' && <SeriesLegend series={series} />}{chart}
     {toggles && <SeriesLegend series={legendSeries} hidden={preferences.hidden} onToggle={toggleLine} />}</>;
