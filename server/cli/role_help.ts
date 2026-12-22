@@ -3,7 +3,10 @@ import { find_command, type CliCommand } from './declarations.ts';
 
 type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
-  ['Your Ticket', ['ticket show', 'ticket propose', 'conversation search', 'recap']],
+  [
+    'Your Ticket',
+    ['ticket show', 'ticket propose', 'ticket rerun', 'conversation search', 'recap'],
+  ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
   ['Talk', ['send-message', 'message status', 'file get']],
   ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
@@ -34,6 +37,7 @@ const STEER = [
   'ticket resume',
   'ticket delete',
   'ticket restart-worker',
+  'ticket rerun',
   'ticket request-recap',
 ];
 /** A Manager acts on its own record and on the Tickets assigned to it. */

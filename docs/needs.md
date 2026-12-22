@@ -15,7 +15,7 @@ The rule set derives:
 
 - a **step opener**, for each open attempt. It is open while the attempt is queued, in flight while the attempt is active, and done once a Paired stage's opener ran;
 - a **review notice** for a Manager or The Boss with the stage’s review questions. If a proposal changes Reviewer, the notice explains the transfer.
-- an **error alert**, when a supervised Ticket's attempt errors;
+- an **error alert**, when a supervised Ticket's attempt errors. A Worker that asked for a [rerun](worker-steps.md#command-stages) gets one too if that run fails;
 - a **memory notice**, when a turn of the open attempt compacted the Worker's conversation. It is keyed by the attempt and the compaction. The mover sends it once, into a running turn of the step, and holds it while the Ticket is in the backlog.
 
 Some events write their notices in the same transaction:

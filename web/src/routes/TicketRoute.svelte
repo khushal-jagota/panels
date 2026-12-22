@@ -17,6 +17,7 @@
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
+  import { canSendBack, isCommandStage } from "../lib/lifecycle";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
@@ -89,7 +90,7 @@
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
   let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
   // One restart for the red line and the conversation's "Not delivered" line.
-  const workerRestartAction = new WorkerRestart(() => stableId, () => Boolean(healthyTicket?.worker_error_reason));
+  const workerRestartAction = new WorkerRestart(() => stableId, () => Boolean(healthyTicket?.worker_error_reason) && !isCommandStage(healthyTicket));
   provideWorkerRestart(workerRestartAction);
   // What a conversation for this Ticket's worker would start on, asked of the server
   // because the server is what resolves it: the Worker type's launch defaults and
@@ -403,6 +404,7 @@
                   pending={current && !!detail.pending_proposal} save={current && detail.pending_proposal ? saveScope : updateScope} />
               {/snippet}
               {#snippet work()}
+                {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>Running command</p>{/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
               {/snippet}
               <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
@@ -411,7 +413,7 @@
                 proposalCard={current && pageProposal ? {
                   ticketId: stableId, conversationId: detail.conversation_id, proposal: pageProposal, lifecycle: lc,
                   stage: detail.stage, ceiling: detail.ceiling, holder: detail.ceiling_holder, manager: ticketManager,
-                  canReturn: Boolean(detail.conversation_id), briefDetail: detail,
+                  canReturn: canSendBack(detail), briefDetail: detail,
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
                 {reviewer} live={current && sectionFacts ? {...sectionFacts, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:detail.is_backlogged, blocked:detail.blocked, conversation_id:detail.conversation_id, machine_id:detail.machine_id, locale:detail.locale} : undefined}
@@ -442,7 +444,7 @@
         {#if section && pageProposal}
           {#key pageProposalKey}
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly briefDetail={section.detail} ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
-              ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(section.detail.conversation_id)}
+              ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={canSendBack(section.detail)}
               onAccept={async () => { if (routeMounted) artifact.close(); }}
               onReturn={async () => { if (routeMounted) artifact.close(); }} />
           {/key}
@@ -461,6 +463,7 @@
             {historyOwner}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
+            runningCommand={selectedPastConversationId === null && sectionFacts?.agent_state === "running_command"}
             readOnly={selectedPastConversationId !== null}
             persistenceKey={messageDraftKey(historyOwner)}
             uploadOwner={historyOwner}
@@ -483,6 +486,7 @@
 
 <style>
   .ticket-col { padding-top:0; }
+  .command-running { margin:0; color:var(--tone-secondary); }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
   .ticket-title-row { display:block; }
