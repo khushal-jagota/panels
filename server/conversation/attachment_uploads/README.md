@@ -74,7 +74,7 @@ claim can adopt them into its new conversation, even after the ordinary upload e
 Definite refusals of an unsent draft release its identity so an edited draft can reuse
 the upload. Accepted or uncertain deliveries remain pinned.
 The conversation of a refused message keeps the file too, as a second link to the same
-bytes. `copy(uploader, request, path)` makes a new ready upload from such a file, so Send
+bytes. A refused answer leaves no record, so its conversation keeps nothing. `copy(uploader, request, path)` makes a new ready upload from such a file, so Send
 again needs no transfer from the browser.
 
 The 10 GiB total counts reserved, transferring and ready uploads. A sent file leaves it.

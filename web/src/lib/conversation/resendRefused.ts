@@ -30,21 +30,22 @@ export async function uploadsFromRecorded(
   }
 }
 
-/** Every kept file that can still be copied. Edit brings these back, and the box asks for the rest. */
+/** Every kept file that can still be copied. Edit brings these back, and
+ *  `failure` says why the first of the others could not come. */
 export async function editableUploadsFromRecorded(
   conversationId: string,
   content: readonly MessagePiece[],
   destination: UploadDestination,
   adapter: AttachmentUploadAdapter = attachmentUploadAdapter
-): Promise<{ uploads: PendingAttachment[]; needsReattachment: boolean }> {
+): Promise<{ uploads: PendingAttachment[]; failure: unknown }> {
   const uploads: PendingAttachment[] = [];
-  let needsReattachment = false;
+  let failure: unknown = null;
   for (const piece of content) {
     if (piece.piece === "text") continue;
     try { uploads.push(await copyStoredFile(conversationId, piece, destination, uploads.length + 1, adapter)); }
-    catch { needsReattachment = true; }
+    catch (error) { failure ??= error; }
   }
-  return { uploads, needsReattachment };
+  return { uploads, failure };
 }
 
 export function dropUploads(uploads: readonly PendingAttachment[], adapter: AttachmentUploadAdapter = attachmentUploadAdapter): void {

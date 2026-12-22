@@ -307,9 +307,9 @@
     available: () => !readOnly,
     edit: async (recordedIn, content) => {
       if (readOnly || recordedIn !== openedId) return false;
-      const {uploads, needsReattachment} = await editableUploadsFromRecorded(recordedIn, content, destinationNow(recordedIn));
+      const {uploads, failure} = await editableUploadsFromRecorded(recordedIn, content, destinationNow(recordedIn));
       const edited = !readOnly && recordedIn === openedId
-        && editUnsentMessage(content.filter(piece => piece.piece === "text"), uploads, needsReattachment);
+        && editUnsentMessage(content.filter(piece => piece.piece === "text"), uploads, failure);
       if (!edited) dropUploads(uploads);
       return edited;
     },
@@ -341,10 +341,10 @@
   function destinationNow(conversation: string): UploadDestination {
     return { ...(uploadOwner ?? { kind: "conversation" as const, id: conversation }), expected_conversation_id: conversation };
   }
-  function editUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[], reattachFile: boolean): boolean {
+  function editUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[], failure: unknown): boolean {
     const edited = pane?.takeBackUnsentMessage(content, uploads) ?? false;
     if (!edited) errorNote = "Finish the current draft before editing this message.";
-    else errorNote = reattachFile ? "Attach any missing files again before sending." : null;
+    else errorNote = failure === null ? null : "An attachment could not be brought back. " + sentenceFor(failure);
     return edited;
   }
 

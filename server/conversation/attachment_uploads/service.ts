@@ -568,11 +568,20 @@ export class AttachmentUploadService {
     if (row.conversation_id === null) return;
     const source = this.path(row);
     const temporary = this.temporary(row.upload_id);
-    // A refused message stays in the record, so its conversation keeps the file. The upload
-    // gets a second link to the same bytes, because the sender can reuse it.
+    // The sender can reuse the upload. A refused message stays in the record, so then its
+    // conversation keeps the file too, as a second link. A refused answer leaves no record.
     if (file_stat(source) !== null && file_stat(temporary) === null) linkSync(source, temporary);
     if (!file_stat(temporary)?.isFile())
       throw new AttachmentUploadError('The attachment file is missing. Attach it again.', 409);
+    const recorded = tx.get(
+      `SELECT 1 FROM conversation_events
+       WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND instr(payload,?) LIMIT 1`,
+      [row.conversation_id, row.stored_file_id],
+    );
+    if (!recorded) {
+      remove_if_present(source);
+      remove_if_present(source + MEDIA_TYPE_SUFFIX);
+    }
     tx.run('UPDATE conversation_video_uploads SET conversation_id=NULL WHERE upload_id=?', [
       row.upload_id,
     ]);

@@ -83,7 +83,7 @@ describe("sending again a message that was not delivered", () => {
     expect(adapter.cancel).toHaveBeenCalledWith("copy-f1");
     const edited = await editableUploadsFromRecorded("c1", withFiles, destination, copying(["i1"]));
     expect(edited.uploads.map(upload => upload.uploadId)).toEqual(["copy-f1", "copy-v1"]);
-    expect(edited.needsReattachment).toBe(true);
+    expect(edited.failure).toEqual(new Error("The stored file is missing."));
   });
 
   it("is offered only for refusals that sending again can get past", () => {

@@ -151,7 +151,7 @@ export function restoreRefusedComposerSend(
       text: sentText(attempt.content),
       ...(attempt.draftBeforeSend.attachmentOrder === undefined ? {} : {
         attachmentOrder: attempt.draftBeforeSend.attachmentOrder.map((reference) => {
-          // A tab that saved this order before the rename calls an upload a "video".
+          // The saved order calls an upload a "video".
           if (reference.kind !== "image" && reference.kind !== "file") return { kind: "upload", id: reference.id };
           const before = reference.kind === "image"
             ? attempt.draftBeforeSend.pendingImages : attempt.draftBeforeSend.pendingFiles;

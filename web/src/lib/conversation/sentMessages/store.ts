@@ -68,7 +68,8 @@ export function setSentMessageFileStoreForTest(store: DurableStore): void {
   tails.clear();
 }
 
-type Pointer = { storage: "indexed_db"; store_key: string };
+/** The released build reads a pointer only when it lists `reservations`, so the empty list stays. */
+type Pointer = { storage: "indexed_db"; store_key: string; reservations: [] };
 
 function readSession(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
@@ -86,13 +87,15 @@ function serializable(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value, (name, entry) => LOCAL_ONLY.has(name) ? undefined : entry));
 }
 
-/** One message as it is saved: live upload handles become their saved fields. */
+/** One message as it is saved: live upload handles become their saved fields. An upload keeps
+ *  its saved name "video" in the attachment order, the only one the released build knows. */
 function saved(message: SentMessage): unknown {
   const { composerAttempt, ...rest } = completeMessage(message);
+  const order = composerAttempt?.draftBeforeSend.attachmentOrder?.map(item => item.kind === "upload" ? { ...item, kind: "video" } : item);
   return serializable({
     ...rest,
     ...(composerAttempt ? { composerAttempt: { ...composerAttempt,
-      draftBeforeSend: { ...composerAttempt.draftBeforeSend, pendingUploads: undefined } } } : {})
+      draftBeforeSend: { ...composerAttempt.draftBeforeSend, pendingUploads: undefined, attachmentOrder: order } } } : {})
   });
 }
 
@@ -114,7 +117,7 @@ async function write(key: string, messages: readonly SentMessage[]): Promise<boo
     const storeKey = key + ":" + randomClientId();
     try {
       await fileStore.write(storeKey, value);
-      const pointer: Pointer = { storage: "indexed_db", store_key: storeKey };
+      const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: [] };
       window.sessionStorage.setItem(sessionKey, JSON.stringify(pointer));
     } catch {
       await fileStore.remove(storeKey).catch(() => undefined);
@@ -293,7 +296,8 @@ export function saveDraftPieces(key: string, pieces: readonly SentMessagePiece[]
       const storeKey = previous?.store_key ?? `${key}:draft`;
       try {
         await fileStore.write(storeKey, value);
-        window.sessionStorage.setItem(sessionKey, JSON.stringify({ storage: "indexed_db", store_key: storeKey }));
+        const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: [] };
+        window.sessionStorage.setItem(sessionKey, JSON.stringify(pointer));
         return true;
       } catch { return false; }
     }

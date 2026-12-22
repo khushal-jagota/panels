@@ -305,7 +305,23 @@ test('a retained upload can follow edited answer text after definite refusal onl
   );
   const refused = service.adopt(original, 'answer');
   service.finish(original, 'refused');
-  // The refused message stays in the record, and Send again copies this file.
+  // A refused answer leaves no record, so nothing stays behind in the conversation.
+  expect(existsSync(refused.absolute_path)).toBe(false);
+  expect(existsSync(refused.absolute_path + '.media-type')).toBe(false);
+
+  // A refused message stays in the record, and Send again copies this file.
+  const message = service.preflight(OWNER, upload.upload_id, destination, 'message');
+  service.adopt(message, 'answer');
+  database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,created_at) VALUES('answer','codex','/fixture','full',1,0)",
+    );
+    tx.run(
+      "INSERT INTO conversation_events VALUES('answer',1,'prompt_delivery_refused',json_object('content',json_array(json_object('stored_file_id',?))),0)",
+      [refused.stored_file_id],
+    );
+  });
+  service.finish(message, 'refused');
   expect(readFileSync(refused.absolute_path)).toEqual(bytes);
   const edited = service.preflight(
     OWNER,
