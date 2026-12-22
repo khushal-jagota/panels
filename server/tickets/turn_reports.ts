@@ -20,7 +20,7 @@
  * record, so conversation code never imports Ticket code.
  */
 import type { TransactionSql } from '../core/database/contracts.ts';
-import type { LifecycleTransition } from '../conversation/record/lifecycle.ts';
+import type { LifecycleFact, LifecycleTransition } from '../conversation/record/lifecycle.ts';
 import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
 import { is_paired_stage } from './data/step_attempts.ts';
 import { apply } from './core/apply.ts';
@@ -51,10 +51,12 @@ function opener_reached(
 }
 
 /** Someone asked the turn to stop: a cancel of that turn is on record. */
-function stop_was_asked(transition: LifecycleTransition, turn_number: number): boolean {
-  return transition.facts.some(
-    (fact) =>
-      fact.kind === 'attempt' && fact.operation === 'cancel' && fact.turn_number === turn_number,
+function stop_was_asked(tx: TransactionSql, conversation_id: string, turn_number: number): boolean {
+  return (
+    tx.get(
+      "SELECT 1 FROM conversation_lifecycle_facts WHERE conversation_id=? AND kind='attempt' AND operation='cancel' AND turn_number=? LIMIT 1",
+      [conversation_id, turn_number],
+    ) !== undefined
   );
 }
 
@@ -83,13 +85,18 @@ export function report_ticket_turns(
   transition: LifecycleTransition,
   now: number,
 ): void {
-  let turn: LifecycleTransition['facts'][number] | undefined;
-  for (const fact of transition.facts)
-    if (fact.kind === 'turn' && (turn === undefined || fact.turn_number > turn.turn_number))
-      turn = fact;
-  const steer = transition.facts.find(
-    (fact) => fact.kind === 'attempt' && fact.operation === 'steer' && fact.status === 'injected',
+  // Every save calls this, so it reads one turn and never the conversation's whole history.
+  const turn = tx.get<Pick<LifecycleFact, 'turn_number' | 'status'>>(
+    "SELECT turn_number,status FROM conversation_lifecycle_facts INDEXED BY navigation_lifecycle_latest_turn WHERE conversation_id=? AND kind='turn' ORDER BY turn_number DESC,identity DESC LIMIT 1",
+    [transition.conversation_id],
   );
+  const steer =
+    turn === undefined
+      ? tx.get<Pick<LifecycleFact, 'turn_number'>>(
+          "SELECT turn_number FROM conversation_lifecycle_facts WHERE conversation_id=? AND kind='attempt' AND operation='steer' AND status='injected' ORDER BY identity LIMIT 1",
+          [transition.conversation_id],
+        )
+      : undefined;
   if (turn === undefined && steer === undefined) return;
   // Match ticket_step_attempts_open before selecting the two states that accept reports.
   const attempt = tx.get<OpenAttempt>(
@@ -138,7 +145,7 @@ export function report_ticket_turns(
     case 'interrupted':
     case 'unavailable': {
       if (!follows) return;
-      if (stop_was_asked(transition, turn.turn_number))
+      if (stop_was_asked(tx, transition.conversation_id, turn.turn_number))
         apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       else {
         const resume_attempt_id = apply(

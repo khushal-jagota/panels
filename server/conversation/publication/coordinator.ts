@@ -11,6 +11,7 @@ import {
 } from '../contracts.ts';
 import type {
   ConversationAttention,
+  SignalDurableFacts,
   SignalAttachment,
   SignalAvailability,
   SignalInvalidation,
@@ -22,6 +23,7 @@ import type {
 import type { SaveAttempt } from '../runtime/contracts.ts';
 import { save_attempt } from '../runtime/save_attempt.ts';
 import type { RuntimeMutation } from '../runtime/contracts.ts';
+import { readAllDurableFacts } from './durable.ts';
 import { read_durable_facts } from './reader.ts';
 import * as persistence from './persistence.ts';
 
@@ -39,14 +41,14 @@ export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): 
       undefined
   )
     return new Set();
-  const sorted = [...ids].sort();
   return new Set(
     sql
       .all<{ conversation_id: string }>(
-        'SELECT DISTINCT conversation_id FROM credential_requests WHERE conversation_id IN (' +
-          sorted.map(() => '?').join(',') +
-          ") AND json_extract(body,'$.state')='pending'",
-        sorted,
+        // One parameter: server start names every conversation, past SQLite's parameter limit.
+        'SELECT DISTINCT conversation_id FROM credential_requests ' +
+          'WHERE conversation_id IN (SELECT value FROM json_each(?)) ' +
+          "AND json_extract(body,'$.state')='pending'",
+        [JSON.stringify([...ids])],
       )
       .map((row) => row.conversation_id),
   );
@@ -137,8 +139,13 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     return { generation: this.generation, state: this.state, reason: this.reason };
   }
 
-  private attention(tx: TransactionSql, id: string): ConversationAttention | null {
-    const durable = read_durable_facts(tx, id);
+  /** Server start passes every conversation's stored facts at once. Other callers read one. */
+  private attention(
+    tx: TransactionSql,
+    id: string,
+    batch?: { durable: SignalDurableFacts; pending_keys: ReadonlySet<string> },
+  ): ConversationAttention | null {
+    const durable = batch?.durable ?? read_durable_facts(tx, id);
     if (!durable) return null;
     if (!this.turn) throw new Error('Signal runtime is not bound');
     const turn = this.turn(id);
@@ -158,7 +165,9 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         working: activity_holds_work(activity),
         message_for_owner: durable.message_for_owner,
       },
-      awaiting_answer: conversation_awaiting_answer(tx, id, open_ask),
+      awaiting_answer: batch
+        ? open_ask || batch.pending_keys.has(id)
+        : conversation_awaiting_answer(tx, id, open_ask),
       last_turn_failed: durable.last_turn_failed,
     };
   }
@@ -178,19 +187,21 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         tx.run('DELETE FROM signal_publication_values');
         tx.run('DELETE FROM signal_publication_dirty');
         tx.run('DELETE FROM signal_publication_associations');
-        for (const row of tx.all<{ conversation_id: string }>(
-          'SELECT conversation_id FROM conversations ORDER BY conversation_id',
-        )) {
-          const attention = this.attention(tx, row.conversation_id);
-          if (!attention) throw new Error('complete Signal initialization omitted a conversation');
+        const facts = readAllDurableFacts(tx);
+        const pending_keys = pendingCredentialConversations(
+          tx,
+          new Set(facts.map((row) => row.conversation_id)),
+        );
+        for (const { conversation_id, durable } of facts) {
+          const attention = this.attention(tx, conversation_id, { durable, pending_keys })!;
           const value = new ConversationSignalPublicationV1({
-            conversation_id: row.conversation_id,
+            conversation_id,
             runtime_epoch: epoch,
             conversation_revision: 0,
             attention,
           });
           tx.run('INSERT INTO signal_publication_values VALUES(?,0,?)', [
-            row.conversation_id,
+            conversation_id,
             persistence.encode(value),
           ]);
         }
