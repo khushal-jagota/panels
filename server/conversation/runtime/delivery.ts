@@ -3,6 +3,7 @@ import { start_session } from '../backends/session.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   begin_message_attempt,
+  drop_note,
   message_attempts,
   message_is_settled,
   with_message_attempts,
@@ -70,7 +71,7 @@ import type { PromptDeliveryFate } from '../contracts.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import { uncertain_row, refused_row, prompt_row } from './messages.ts';
 import { tell_missing_session_once } from './cancellations.ts';
-import { finish_sends, write_refusal } from './send.ts';
+import { finish_sends, take_back, write_refusal } from './send.ts';
 import { field_mutation } from './save_attempt.ts';
 import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
@@ -1173,6 +1174,10 @@ async function deliver_and_record(
           state,
           survivors.map((message) => message.sender_message_id),
         );
+        host.options.store.start_admission_database.write(
+          (tx) => drop_note(tx, state.record.conversation_id),
+          { changeSignal: 'silent' },
+        );
         set_phase(state, queued && !promoted ? 'draining' : 'idle');
         return new PromptDeliveryRefused({ refusal_reason: delivery.refusal_reason });
       }
@@ -1244,7 +1249,7 @@ async function return_to_queue(
   );
   host.note_written(state, rows);
   finish_sends(state, batch);
-  for (const message of batch) host.hold_prompt(state, message);
+  await take_back(host, state, reservation, batch);
   host.abandon_reservation(state, reservation, 'idle');
   return new PromptDeliveryQueued({ queue_position: 1 });
 }

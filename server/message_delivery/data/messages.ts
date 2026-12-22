@@ -287,18 +287,17 @@ export function start_sending(
 }
 /** A home that stopped between the start of a delivery and its command gave nothing to a machine. */
 export function return_undispatched_messages(tx: TransactionSql): void {
-  drop_undelivered_notes(tx);
+  tx.run(`DELETE FROM messages WHERE ${NOTE_ON_ITS_WAY} AND ${NOT_DISPATCHED}`);
   tx.run(`UPDATE messages SET state='waiting' WHERE state='sending' AND ${NOT_DISPATCHED}`);
 }
 const NOT_DISPATCHED = `NOT EXISTS (
   SELECT 1 FROM message_commands m JOIN executor_commands c USING(command_id)
   WHERE m.message_order=messages.message_order AND m.attempt_id=messages.attempt_id
   AND c.operation IN ('write_prompt','steer') AND c.state!='withdrawn')`;
-/** Panels adds a note to a prompt as it goes out. The next prompt gets a new one. */
-export function drop_undelivered_notes(tx: TransactionSql): void {
-  tx.run(
-    `DELETE FROM messages WHERE state='sending' AND json_extract(payload,'$.dispatch_note') AND ${NOT_DISPATCHED}`,
-  );
+const NOTE_ON_ITS_WAY = "state='sending' AND json_extract(payload,'$.dispatch_note')";
+/** Panels adds a note to a prompt as it goes out. No agent got it, and the next prompt gets a new one. */
+export function drop_note(tx: TransactionSql, conversation_id: string): void {
+  tx.run(`DELETE FROM messages WHERE conversation_id=? AND ${NOTE_ON_ITS_WAY}`, [conversation_id]);
 }
 
 // ---- The command that carries a message ----------------------------------------------------

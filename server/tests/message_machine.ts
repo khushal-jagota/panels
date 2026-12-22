@@ -192,14 +192,17 @@ export async function open_home(database: Database, machine: HandMachine, joined
       steer: { kind: 'steer_accepted', composed_content_delivered: true },
       cancel_running_turn: { cancellation: 'published', unread_steers: [] },
     })[command.operation as string] ?? {};
-  const item = (kind: 'backend_event' | 'child_stopped', payload: object) =>
-    endpoint.accept_items(machine.identity(), CONVERSATION, {
+  const item = (
+    kind: 'backend_event' | 'child_stopped',
+    payload: { child?: { conversation_id: string } },
+  ) =>
+    endpoint.accept_items(machine.identity(), payload.child!.conversation_id, {
       sender_id: 'machine',
       items: [
         {
           envelope: {
             sender_id: 'machine',
-            conversation_id: CONVERSATION,
+            conversation_id: payload.child!.conversation_id,
             sequence: ++machine.sequence,
             submission_id: `item-${machine.sequence}`,
             kind,
@@ -264,6 +267,8 @@ export async function open_home(database: Database, machine: HandMachine, joined
     endpoint,
     lease,
     fetch,
+    /** The home hands its commands over, and the machine process ends before it reads them. */
+    lose_reply: () => endpoint.poll(machine.identity(), machine.taken_through, 0),
     answer,
     event,
     work,

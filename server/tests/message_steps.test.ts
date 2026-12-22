@@ -4,6 +4,7 @@
  * read only the chat, the waiting list, the status and what reached the agent, so they hold for any
  * way to store a message.
  */
+import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { Database } from '../core/database/contracts.ts';
 import {
@@ -14,9 +15,13 @@ import {
   open_home,
   quiet,
 } from './message_machine.ts';
-import { crashed_copy } from './ticket_fixture.ts';
+import { crashed_copy, fixture_path } from './ticket_fixture.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
-import { conversation_link_lock } from '../runtime/conversation_start.ts';
+import {
+  configure_conversation_start,
+  conversation_link_lock,
+  read_agent_conversation,
+} from '../runtime/conversation_start.ts';
 
 const until = <T>(read: () => T | Promise<T>) =>
   vi.waitFor(read, { timeout: 10_000, interval: 20 });
@@ -79,6 +84,17 @@ async function running_turn(b: Bench): Promise<void> {
   await b.home.answer(prompt, PROMPT_ACCEPTED);
   await until(() => expect(b.home.status('hello')).toBe('delivered'));
 }
+/** Panels adds its own note to the prompt of this message. The note ends with its prompt. */
+function add_note(b: Bench, message_id: string): string {
+  const note = 'worker_step_memory_notice_1';
+  vi.spyOn(b.home.store, 'worker_step_memory_note').mockReturnValueOnce({
+    after_sender_message_id: message_id,
+    sender_message_id: note,
+    text: 'Read your notes again',
+    told_stages: { ticket_id: 'no_ticket', told: '[]' },
+  });
+  return note;
+}
 const with_id = (chat: readonly string[], id: string) =>
   chat.filter((row) => row.startsWith(id + ' '));
 
@@ -137,13 +153,7 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
   },
   async 'fetched with a memory note, and not answered'(b, how) {
     await first_turn(b);
-    const note = 'worker_step_memory_notice_1';
-    vi.spyOn(b.home.store, 'worker_step_memory_note').mockReturnValueOnce({
-      after_sender_message_id: 'two',
-      sender_message_id: note,
-      text: 'Read your notes again',
-      told_stages: { ticket_id: 'no_ticket', told: '[]' },
-    });
+    const note = add_note(b, 'two');
     await b.home.send('two');
     const prompt = await b.home.take('write_prompt');
     await b.restart(how);
@@ -203,6 +213,7 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
   },
   async 'refused by the agent'(b, how) {
     await first_turn(b);
+    add_note(b, 'two');
     await b.home.send('two');
     const prompt = await b.home.take('write_prompt');
     await b.home.answer(
@@ -211,12 +222,13 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
       'refused',
     );
     await until(() => expect(b.home.status('two')).toBe('refused'));
+    await until(async () => expect(await b.home.waiting()).toEqual([]));
     await b.restart(how);
     await quiet();
     expect([await b.home.waiting(), b.home.status('two')]).toEqual([[], 'refused']);
     await b.home.send('three');
     await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'two', 'three']);
+    expect(b.machine.received).toEqual(['hello', expect.stringMatching(/^two/), 'three']);
   },
   async 'a Steer, fetched and not answered'(b, how) {
     await running_turn(b);
@@ -619,25 +631,34 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
         'turn completed',
       ]);
     });
-  // The User stops a prompt that no machine fetched: it is given to the mailbox, or its agent
-  // still loads. No restart and no new process sends it later, and the queue goes out.
-  for (const loading of [false, true])
+  // The User stops a prompt that no agent has: it is given to the mailbox, its agent still loads,
+  // or the reply that carries it is lost. No restart and no new process sends it later, and the
+  // queue goes out.
+  for (const step of ['in the mailbox', 'loading', 'reply lost'] as const)
     for (const restart of [false, true])
       for (const replace of [false, true]) {
+        const loading = step === 'loading';
+        const reply_lost = step === 'reply lost';
+        // The same process fetches a lost reply again, and then its agent answers.
+        if (reply_lost && !replace) continue;
         await bench(async (b) => {
-          const row = `loading ${loading}, restart ${restart}, replace ${replace}`;
+          const row = `${step}, restart ${restart}, replace ${replace}`;
           await first_turn(b);
           if (loading) {
             b.machine.replace();
             b.machine.loads_sessions = true;
             await b.restart('stop');
           }
+          add_note(b, 'stopped');
           await b.home.send('stopped');
           await until(() => expect(b.home.commands(loading ? 'start' : 'write_prompt')).toBe(2));
           const start = loading ? await b.home.take('start') : null;
           await b.home.send('next');
-          await b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
-          expect(b.home.status('stopped'), row).toBe('refused');
+          if (reply_lost) await b.home.lose_reply();
+          void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
+          await quiet();
+          expect(b.home.status('stopped'), row).toBe(reply_lost ? 'pending' : 'refused');
+          if (!reply_lost) expect(await b.home.waiting(), row).toEqual(['next']);
           if (restart) await b.restart('crash');
           if (replace) await replace_machine(b);
           else if (start) await b.home.accept(start);
@@ -659,7 +680,10 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
             'next delivered',
             'turn completed',
           ]);
-          expect(await b.home.cancellations(), row).toEqual(['succeeded']);
+          // A Stop that waits for its answer while the home restarts has no proof of its result.
+          expect(await b.home.cancellations(), row).toEqual([
+            reply_lost && restart ? 'uncertain' : 'succeeded',
+          ]);
           // The mailbox takes a stopped prompt back, so the next home does not doubt the agent.
           const prompts = b.home.commands('write_prompt');
           await b.home.send('stopped too');
@@ -672,10 +696,29 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
           await b.settle();
           expect(b.machine.received, row).toEqual(['hello', 'next', 'last']);
         }).catch((error: Error) => {
-          error.message = `stop, loading ${loading}, restart ${restart}, replace ${replace}: ${error.message}`;
+          error.message = `stop, ${step}, restart ${restart}, replace ${replace}: ${error.message}`;
           throw error;
         });
       }
+  // The stopped prompt is the first one of its conversation. The next message still goes out there.
+  await bench(async (b) => {
+    configure_conversation_start(b.database, {
+      db_path: fixture_path(b.database),
+      workspace_root: dirname(fixture_path(b.database)),
+    });
+    b.database.write((tx) => tx.run('UPDATE agents SET conversation_id=NULL'));
+    const linked = () => read_agent_conversation(b.database, 'chief_of_staff');
+    await b.home.send('stopped');
+    await until(() => expect(b.home.commands('write_prompt')).toBe(1));
+    const started = linked()!;
+    await b.home.send('next');
+    await b.home.core.interrupt(started, { reason: 'explicit_interrupt' });
+    await until(async () => {
+      await b.home.work();
+      expect([b.home.status('stopped'), b.home.status('next')]).toEqual(['refused', 'delivered']);
+    });
+    expect([linked(), b.machine.received]).toEqual([started, [expect.stringMatching(/next$/)]]);
+  });
   // The saved session is lost, and a new agent has none of the history. The User hears the reason.
   await bench(async (b) => {
     await first_turn(b);

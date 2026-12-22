@@ -505,7 +505,12 @@ async function send_first_message(
     if (!accepted && !made.keeps_after_error(error)) await made.let_go();
     throw error;
   }
-  if (!(fate instanceof PromptDeliveryRefused) || made.keeps_after_refusal(fate))
+  // A Stop ends this message only. The next one can already wait in the conversation.
+  if (
+    !(fate instanceof PromptDeliveryRefused) ||
+    fate.refusal_reason === 'stopped_before_delivery' ||
+    made.keeps_after_refusal(fate)
+  )
     return { conversation_id: making, fate };
   await made.let_go();
   return { conversation_id: null, fate };

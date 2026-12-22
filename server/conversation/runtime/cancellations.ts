@@ -13,7 +13,7 @@ import type {
   CancellationOutcome,
 } from '../cancellations.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
-import { no_machine_fetched } from '../../message_delivery/data/messages.ts';
+import { drop_note, no_machine_fetched } from '../../message_delivery/data/messages.ts';
 import { PromptDeliveryRefusalReason as R } from '../contracts.ts';
 import type { ReservedTurn } from './contracts.ts';
 import { refused_row } from './messages.ts';
@@ -56,7 +56,10 @@ export async function save_early_stop(
           messages,
           starting.prompt_write_attempted,
         );
-        if (unfetched) write_cancellation_outcome(tx, attempt, 'succeeded', now);
+        if (unfetched) {
+          write_cancellation_outcome(tx, attempt, 'succeeded', now);
+          drop_note(tx, conversation_id);
+        }
         return {
           value: { attempt, unfetched },
           payloads: unfetched

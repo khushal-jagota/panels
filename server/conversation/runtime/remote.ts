@@ -7,9 +7,11 @@ import {
 } from './cancellations.ts';
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
 import {
+  drop_note,
   messages_of_command,
   return_undispatched_messages,
 } from '../../message_delivery/data/messages.ts';
+import { take_back } from './send.ts';
 import { prompt_row, refused_row, uncertain_row } from './messages.ts';
 import { PromptDeliveryRefusalReason } from '../contracts.ts';
 /** Retained executor runs keep their exact child identity across VPS restarts. */
@@ -543,8 +545,14 @@ function resume_pending_admission(
             ),
           );
         // The end of the old process drains the queue.
-        if (never_taken) for (const message of recipient_messages) host.hold_prompt(state, message);
+        if (never_taken) await take_back(host, state, reservation, recipient_messages);
+        else if (refused)
+          host.options.store.start_admission_database.write(
+            (tx) => drop_note(tx, state.record.conversation_id),
+            { changeSignal: 'silent' },
+          );
         for (const message of never_taken ? [] : recipient_messages) {
+          if (refused && message.dispatch_note) continue;
           const previous = host.options.store.sender_message_outcome(
             state.record.conversation_id,
             message.sender_message_id!,
