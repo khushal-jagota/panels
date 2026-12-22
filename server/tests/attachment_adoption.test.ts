@@ -121,7 +121,7 @@ test('video adoption publishes bytes and accepted retries preserve their convers
 });
 
 // Gap: the video-only path could reject other file types or expose active MIME at the app origin.
-test('one streamed upload path accepts unrestricted files under the shared cap with safe MIME', async () => {
+test('one streamed upload path accepts unrestricted files under its limits with safe MIME, and copies a sent file', async () => {
   const database = fixture();
   const service = new AttachmentUploadService(database, fixture_path(database), {
     disk_free_bytes: () => 20 * 1024 ** 3,
@@ -158,36 +158,33 @@ test('one streamed upload path accepts unrestricted files under the shared cap w
       byte_count: MAX_ATTACHMENT_BYTES + 1,
     }),
   ).toThrow('250 MiB');
-});
 
-// Gap: sent files filled the shared total forever, so one day every upload was refused.
-// Send again must also carry a sent file's bytes without a second transfer from the browser.
-test('a sent file leaves the unsent total, and its bytes can be copied into a new upload', async () => {
-  const database = fixture();
+  // Gap: sent files filled the shared total forever, so one day every upload was refused.
+  // Send again must also carry a sent file's bytes without a second transfer from the browser.
+  const small_database = fixture();
   let free = 1024;
-  const service = new AttachmentUploadService(database, fixture_path(database), {
+  const small = new AttachmentUploadService(small_database, fixture_path(small_database), {
     disk_free_bytes: () => free,
     limits: { unsent_budget_bytes: 6, free_space_floor_bytes: 100 },
   });
-  const destination = { kind: 'chief' as const, id: 'chief', expected_conversation_id: null };
   const bytes = Buffer.from('zipped');
   const request = { destination, filename: 'notes.zip' };
-  const first = service.reserve(OWNER, { ...request, byte_count: bytes.length });
-  await service.transfer(first.upload_id, Readable.from([bytes]));
-  expect(() => service.reserve(OWNER, { ...request, byte_count: 1 })).toThrow('storage is full');
-  const checked = service.preflight(OWNER, first.upload_id, destination, 'sent-zip');
-  const kept = service.adopt(checked, 'sent_zip');
-  service.finish(checked, 'accepted');
+  const first = small.reserve(OWNER, { ...request, byte_count: bytes.length });
+  await small.transfer(first.upload_id, Readable.from([bytes]));
+  expect(() => small.reserve(OWNER, { ...request, byte_count: 1 })).toThrow('storage is full');
+  const checked = small.preflight(OWNER, first.upload_id, destination, 'sent-zip');
+  const kept = small.adopt(checked, 'sent_zip');
+  small.finish(checked, 'accepted');
 
-  const copy = await service.copy(OWNER, request, kept.absolute_path);
+  const copy = await small.copy(OWNER, request, kept.absolute_path);
   expect(copy).toMatchObject({ state: 'ready', filename: 'notes.zip', byte_count: bytes.length });
   expect(copy.upload_id).not.toBe(first.upload_id);
-  expect(readFileSync(join(service.root, copy.upload_id))).toEqual(bytes);
+  expect(readFileSync(join(small.root, copy.upload_id))).toEqual(bytes);
   expect(readFileSync(kept.absolute_path)).toEqual(bytes);
 
-  service.cancel(copy.upload_id);
+  small.cancel(copy.upload_id);
   free = 100;
-  expect(() => service.reserve(OWNER, { ...request, byte_count: 1 })).toThrow('The disk is full.');
+  expect(() => small.reserve(OWNER, { ...request, byte_count: 1 })).toThrow('The disk is full.');
 });
 
 // Gap: multiple ready images must stay accepted even when their total exceeds native image budgets.
