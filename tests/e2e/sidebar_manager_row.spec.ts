@@ -25,7 +25,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
   test(`sidebar_manager_row_${name}`, async ({ server, newContext }) => {
     const project = await api.post(server, '/api/projects', { name: 'Row proof' });
     const item = await api.post(server, '/api/managers', { title: 'Row links', project_id: project.id });
-    // A checklist headline past its deadline (the test clock is 2026-07-04) is Off track.
     await api.patch(server, `/api/managers/${item.id}/page`, { page: {
       kind: 'headroom.page', version: 1, title: '', summary: '',
       blocks: [{ type: 'checklist', id: 'milestones', title: 'Milestones', items: [{ id: 'first', label: 'First', state: 'open' }] }],
@@ -37,7 +36,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
     const pageActions = page.locator('[data-page-actions]').first();
     const recap = page.getByRole('button', { name: 'Ask for a recap' }).first();
-    // Park the pointer off the page, as on a touch screen, so nothing hovers.
     await page.mouse.move(-5, -5);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const shots = process.env.PANELS_UI_PROOF_DIR;
@@ -48,14 +46,12 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     };
     await expect(recap).toBeVisible();
     await expect(pageActions).toBeVisible();
-    // A phone shows the Manager page and the sidebar on separate screens.
     if (hasTouch) await page.locator('.compact-bar a[data-screen="workspace"]').tap();
     const rowMenu = page.locator('[data-row-menu]');
     const menuRows = (menu = rowMenu) => menu.locator('[data-page-action]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.pageAction));
     const head = card.locator('a.item-head');
     await expect(head).toHaveAttribute('href', `#/workspace/manager/${item.id}`);
     const panel = page.locator('[data-rail-hover-panel]');
-    // The avatar rests a little dim and lights with the name (docs/managers.md).
     const avatarOpacity = () => card.locator('.item-title canvas[data-felt]').evaluate((avatar) => getComputedStyle(avatar).opacity);
     const avatar = card.locator('.item-title canvas[data-felt]');
     // The transparent margin varies by character. Check the paint as well as the box.
@@ -71,7 +67,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       return [header.height, box.width, box.left - header.left, left * box.width / canvas.width, title.left - header.left];
     })).toEqual([60, 52, 12, 4, 72]);
     if (name === 'desktop') {
-      // With the avatars unread, the name starts at the header's own edge.
       const unread = await newContext({ viewport });
       await unread.route((url) => decodeURIComponent(url.href).includes('/api/avatars'), (route) => route.abort());
       const uncoloured = await openPage(unread, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
@@ -84,14 +79,11 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         return text.getClientRects()[0].left - link.getBoundingClientRect().left;
       });
       expect(room).toBe(0);
-      // The fixture closes this context with the others.
-      // Its own page is open, so the avatar is lit with the name.
       await expect(head).toHaveAttribute('aria-current', 'page');
       await expect.poll(avatarOpacity).toBe('1');
     }
     if (name === 'touch') {
-      // A long press on a phone sends a touch contextmenu. It keeps the row's preview: the
-      // browser's own link menu is stopped and no row menu opens.
+      // A long press on a phone sends a touch contextmenu.
       const stopped = await head.evaluate((node) => {
         const press = new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'touch' });
         node.dispatchEvent(press);
@@ -101,7 +93,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(rowMenu).toHaveCount(0);
     }
     if (name === 'desktop') {
-      // A right-click on the Manager row holds the link rows, then the page menu's own rows.
       await pageActions.click();
       await expect(page.locator('[data-page-actions-menu]:not([data-row-menu])')).toBeVisible();
       const pageRows = await menuRows(page.locator('[data-page-actions-menu]:not([data-row-menu])'));
@@ -113,7 +104,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await shoot('row-menu-manager');
       await page.keyboard.press('Escape');
       await expect(rowMenu).toHaveCount(0);
-      // A Ticket row is a link: a modifier click opens its page in a new tab, and this page stays.
       const ticket = await api.post(server, '/api/tickets', {
         title: 'Chart the north pier', worker_type: 'coding', brief: 'Agreed brief.', manager: { kind: 'manager', id: item.id },
       });
@@ -127,8 +117,8 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await shoot('new-tab', tab);
       await tab.close();
       expect(new URL(page.url()).hash).not.toContain(String(ticket.id));
-      // A Ticket's menu waits for the Ticket's data. A press elsewhere meanwhile ends it, so a
-      // slow load never opens it late at the old place.
+      // A press elsewhere ends the wait, so a slow load never opens the menu late at the old
+      // place.
       const detail = `**/api/tickets?detail=full&id=${ticket.id}`;
       let release = () => {};
       const held = new Promise<void>((resolve) => { release = resolve; });
@@ -141,14 +131,11 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await page.unroute(detail);
       await page.waitForTimeout(300);
       await expect(rowMenu).toHaveCount(0);
-      // A plain click still opens the page in place.
       await row.click();
       await expect(page.locator(`section[data-screen="ticket"][data-ticket-id="${ticket.id}"]`)).toBeVisible();
       expect(context.pages()).toHaveLength(1);
-      // One of its Tickets open: the Manager's avatar rests, and the Ticket's hover card has no status.
       await expect.poll(avatarOpacity).toBe('0.94');
       await page.mouse.move(-5, -5);
-      // A Ticket moves its Manager's gaze without activating the header.
       const paint = () => avatar.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const rest = await paint();
@@ -164,8 +151,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(panel.locator('.title-text')).toHaveText('Chart the north pier');
       await expect(panel).toHaveClass(/visible/);
       await expect(panel.locator('.headline-tag')).toHaveCount(0);
-      // The Manager's hover card has its status at the end of the title line, and the status
-      // opens the Manager's page.
       await card.locator('.identity').hover();
       await expect(panel.locator('.title-text')).toHaveText('Row links');
       const tag = panel.locator('.title > .headline-tag');
@@ -177,7 +162,6 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(page.locator('[data-block-id="milestones"]:not([data-supplementary])')).toBeInViewport();
       await page.mouse.move(-5, -5);
       await expect.poll(avatarOpacity).toBe('1');
-      // Its right-click menu runs the Ticket page menu's Backlog.
       await row.click({ button: 'right' });
       await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();
       expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup', 'delete']);
