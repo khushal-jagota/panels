@@ -1296,7 +1296,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
   ).summary('Put a structure file on one Stage of a saved Worker type.');
 
-  group('worker-type', worker_type_save_help, 'config').summary('Read and declare the Worker types.');
+  group('worker-type', worker_type_save_help, 'config').summary(
+    'Read and declare the Worker types.',
+  );
   command('worker-type delete', 'Remove a Worker type. Its Tickets keep their stages and skill.', [
     argument('worker_type', '<WORKER_TYPE>', text, {}),
     json_output(),
