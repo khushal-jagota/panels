@@ -248,6 +248,17 @@ test('a Chief key request keeps attention and one alert active until it is settl
   });
   expect(f.attention().awaiting_answer).toBe(false);
   expect(current()).toBe(false);
+  // Server start works out every status in one batch. A waiting key must count there too.
+  f.saved((tx) =>
+    tx.run("UPDATE credential_requests SET body=? WHERE request_id='r-1'", [card('pending')]),
+  );
+  const restarted = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+  });
+  restarted.bind_runtime(() => null);
+  restarted.initialize();
+  expect(f.attention().awaiting_answer).toBe(true);
 });
 
 // Risk: a write or a start reads the whole history of a conversation again. That made each write to

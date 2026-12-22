@@ -125,7 +125,7 @@ export function interpret_backend_event(
   token: TurnToken | null,
   event: BackendEventValue,
   running: RunningTurn | null,
-  known_lifecycle: readonly LifecycleFact[],
+  open_requests: readonly LifecycleFact[],
   dangerous_mode = false,
 ): InterpretedBackendEvent {
   let payloads: readonly ConversationEventPayload[] = [];
@@ -231,13 +231,8 @@ export function interpret_backend_event(
         status: event.ending,
         provider_identity: null,
       },
-      ...known_lifecycle
-        .filter(
-          (fact) =>
-            fact.kind === K.request &&
-            fact.turn_number === running.token.turn_number &&
-            (fact.status === S.pending || fact.status === S.answering),
-        )
+      ...open_requests
+        .filter((fact) => fact.turn_number === running.token.turn_number)
         .map((fact) => ({ ...fact, status: S.unavailable })),
     ];
     if (predicted) {

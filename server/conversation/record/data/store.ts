@@ -80,7 +80,13 @@ import {
   recovery_refusal,
 } from '../lifecycle.ts';
 import type { ConversationTransactionParticipant, LifecycleFact } from '../lifecycle.ts';
-import { apply_facts, participate, read_facts } from './lifecycle.ts';
+import {
+  apply_facts,
+  participate,
+  read_fact,
+  read_facts,
+  read_open_requests,
+} from './lifecycle.ts';
 import { RecordSettlement } from '../settlement.ts';
 import type { RecordingSettlementOptions } from '../settlement.ts';
 import { facts_after_restart } from '../../logic/retained_turn.ts';
@@ -271,15 +277,18 @@ export class ConversationStorePrimitives {
     }));
   }
   reserve_turn_number_in_transaction(tx: TransactionSql, conversation_id: string): number {
-    const facts = tx.get<{ maximum: number }>(
-      'SELECT COALESCE(MAX(turn_number),0) AS maximum FROM conversation_lifecycle_facts WHERE conversation_id=?',
-      [conversation_id],
-    )!;
-    const occurrence = tx.get<{ maximum: number }>(
-      'SELECT COALESCE(MAX(turn_number),0) AS maximum FROM conversation_turn_occurrences WHERE conversation_id=?',
-      [conversation_id],
-    )!;
-    const number = Math.max(facts.maximum, occurrence.maximum) + 1;
+    // Each number is reserved here above every earlier one, so the latest occurrence is the
+    // maximum. Only a conversation from before occurrences needs its facts.
+    const latest =
+      tx.get<{ maximum: number | null }>(
+        'SELECT MAX(turn_number) AS maximum FROM conversation_turn_occurrences WHERE conversation_id=?',
+        [conversation_id],
+      )!.maximum ??
+      tx.get<{ maximum: number | null }>(
+        'SELECT MAX(turn_number) AS maximum FROM conversation_lifecycle_facts WHERE conversation_id=?',
+        [conversation_id],
+      )!.maximum;
+    const number = (latest ?? 0) + 1;
     const epoch = tx.get<{ epoch: string }>(
       'SELECT epoch FROM conversation_runtime_epoch WHERE singleton=1',
     );
@@ -317,7 +326,6 @@ export class ConversationStorePrimitives {
         ]);
         participate(tx, this.transaction_participant, {
           conversation_id,
-          facts: read_facts(tx, conversation_id),
           receipt_sequences: [],
           contract_version: LIFECYCLE_CONTRACT_VERSION,
         });
@@ -328,6 +336,14 @@ export class ConversationStorePrimitives {
   }
   lifecycle_facts(conversation_id: string): readonly LifecycleFact[] {
     return this.database.read((sql) => read_facts(sql, conversation_id));
+  }
+  open_requests(conversation_id: string): readonly LifecycleFact[] {
+    return this.database.read((sql) => read_open_requests(sql, conversation_id));
+  }
+  has_request(conversation_id: string, identity: string): boolean {
+    return this.database.read(
+      (sql) => read_fact(sql, conversation_id, K.request, identity) !== undefined,
+    );
   }
   read_events_after(
     conversation_id: string,
@@ -431,12 +447,21 @@ export class ConversationStorePrimitives {
   }
   /** The recorded permission ask with this Panels ask ID, if any. */
   permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null {
+    return this.newest_question(conversation_id, 'permission_asked', [ask_id]);
+  }
+  /** The newest recorded question with one of these identities, if any. */
+  newest_question(
+    conversation_id: string,
+    kind: 'permission_asked' | 'user_input_requested',
+    identities: Iterable<string>,
+  ): StoredConversationEvent | null {
+    const field = kind === 'permission_asked' ? '$.ask_id' : '$.request_id';
     return this.database.read((sql) => {
       const row = sql.get<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
-          "WHERE conversation_id=? AND kind='permission_asked' " +
-          "AND json_extract(payload,'$.ask_id')=? ORDER BY sequence DESC LIMIT 1",
-        [conversation_id, ask_id],
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? AND kind=? ` +
+          'AND json_extract(payload,?) IN (SELECT value FROM json_each(?)) ' +
+          'ORDER BY sequence DESC LIMIT 1',
+        [conversation_id, kind, field, JSON.stringify([...identities])],
       );
       return row === undefined ? null : stored_event(row);
     });
@@ -928,7 +953,6 @@ export class ConversationStore
   ): void {
     participate(tx, this.transaction_participant, {
       conversation_id,
-      facts: read_facts(tx, conversation_id),
       receipt_sequences: written.map((event) => event.sequence),
       contract_version: LIFECYCLE_CONTRACT_VERSION,
     });
