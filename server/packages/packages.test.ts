@@ -80,10 +80,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
   });
   const app = Fastify();
   installCompatibility(app);
-  const config = {
-    ...loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: db_path }),
-    package_list_url: LIST,
-  };
+  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: db_path });
   for (const area of [routes, worker_settings, managers])
     registerArea(app, { prefix: '/api', routes: area }, { database, config, clock });
   const call = async (method: InjectOptions['method'], url: string, payload?: object, as = {}) => {
@@ -106,6 +103,14 @@ test('a Manager becomes a package, and another person gets it beside their own t
   const manager = agent(manager_agent_key(author), 'c_author');
   const own = `/managers/${author}/package`;
   try {
+    const local = (await call('GET', '/packages')).body;
+    expect(local).toMatchObject({ list_enabled: false, list_error: null });
+    expect(local.packages.map((entry: { id: string }) => entry.id)).toContain('coding');
+    expect(service.online.reads).toBe(0);
+    expect((await call('GET', own)).body.list_enabled).toBe(false);
+    config.package_list_url = loadConfig(undefined, {
+      PLAN_PACKAGE_LIST_URL: LIST,
+    }).package_list_url;
     const coding = (await call('GET', '/worker-types/coding')).body;
     const research = (await call('GET', '/worker-types/research')).body;
     const question = 'Does each day have one main thing?';
@@ -241,6 +246,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
 
     expect((await call('PUT', own, text, manager)).body).toMatchObject({
       draft: { ...text, ...look },
+      list_enabled: true,
       draft_revision: 1,
       published: null,
     });
