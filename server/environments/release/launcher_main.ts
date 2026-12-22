@@ -1,4 +1,3 @@
-/** Installed service and environment routes share the public command dispatcher. */
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isAbsolute } from 'node:path';
 import { copy_environment } from '../../core/environment.ts';

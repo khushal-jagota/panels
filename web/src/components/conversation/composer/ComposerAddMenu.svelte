@@ -11,7 +11,6 @@
     disabled: boolean;
     fileCount: number;
     onFile: () => void;
-    /** Where commands exist (a conversation), the menu offers to write one too. */
     onCommand?: () => void;
   } = $props();
   let point = $state<MenuPoint | null>(null);
@@ -59,8 +58,6 @@
         {#if fileCount > 0}<span class="chat-add-count">{fileCount}</span>{/if}
       </button>
 
-      <!-- The cursor stays in the box: everything this does is done to what is
-           being written there. -->
       {#if onCommand}
       <button
         type="button"
@@ -80,8 +77,6 @@
 </div>
 
 <style>
-  /* --- the add menu: a Surface floating with a shadow from the +, its left edge on the +'s
-     (lib/floatingPanel); its rows are quiet pill buttons. */
   .chat-add { display: inline-flex; }
   .chat-add-menu {
     min-width: 220px;

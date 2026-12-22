@@ -165,9 +165,7 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
     let kind = 'activity';
     const sender = payload.sender;
     if (row.kind === 'user_input_answered' || row.kind === 'permission_answered') {
-      // Both answer routes require the owner. Answers have no prompt sender.
       if (item.kind !== 'ticket') continue;
-      // Dangerous mode answered without him.
       if (payload.answered_by_dangerous_mode === true) continue;
       kind = 'owner_answer';
     } else if (row.kind === 'prompt') {

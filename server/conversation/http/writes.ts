@@ -1,4 +1,3 @@
-/** HTTP writes remain owned through SQLite contention and process shutdown. */
 import { HttpError } from '../../core/http/errors.ts';
 import { contention_only_write } from '../runtime/synchronization.ts';
 export class ConversationHttpWriteScope {

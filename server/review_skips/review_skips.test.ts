@@ -24,8 +24,8 @@ const skip = (marks: ReviewSkipMarks, at = 1, whole = true, id = 't1'): ReviewSk
   whole,
 });
 
-// Distinct risk: the server, web and iPhone each hold the rule. These shared cases keep the
-// server's copy equal to the others, and prove that the merge does not depend on arrival order.
+// Risk: The server, web and iPhone each hold this rule, and the merge must not depend on arrival
+// order.
 it.each(cases.map((value) => [value.name, value] as const))('skip rule: %s', (_name, value) => {
   for (const order of [value.skips, [...value.skips].reverse()]) {
     const held = order
@@ -45,8 +45,8 @@ function inReview(database: ReturnType<typeof fixture>, id: string): void {
   );
 }
 
-// Distinct risk: devices retry and send skips made from older views. A late retry must not undo
-// a newer skip from another device, and the skips of entries that left Review must not linger.
+// Risk: A late retry must not undo a newer skip from another device, and skips of entries that
+// left Review must not linger.
 it('a write merges retries and older views, and drops the skips of entries that left Review', () => {
   const database = fixture();
   inReview(database, 'kept');
@@ -63,7 +63,6 @@ it('a write merges retries and older views, and drops the skips of entries that 
     'kept',
   );
   database.write((tx) => write_review_skips(tx, [newer, skip(newer.marks, 5, true, 'gone')]));
-  // Incoming skips for entries that already left Review are ignored immediately.
   expect(database.read(read_review_skips).map((item) => item.id)).toEqual(['kept']);
   database.write((tx) => write_review_skips(tx, [older, older]));
   expect(database.read(read_review_skips)).toEqual([

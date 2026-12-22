@@ -31,7 +31,6 @@ import {
 import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import type {
@@ -134,6 +133,13 @@ function caller(inv: Invocation): Caller {
   if (actor === 'worker' && tid) return { kind: 'ticket', id: tid };
   if (actor === 'manager' && mid) return { kind: 'manager', id: mid };
   return null;
+}
+function rerun_text(data: Body): string {
+  const id = scalar(data.ticket_id);
+  if (!data.step_queued)
+    return `${id}: a proposal waits for review, so its command does not rerun.`;
+  const waits = data.step_waits_for;
+  return `${id}: its command reruns.${waits === null ? '' : ` It waits: ${scalar(waits)}`}`;
 }
 function own_ticket(inv: Invocation): string {
   const self = caller(inv);
@@ -1116,9 +1122,12 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       }
       if (v.server_machine === (v.name != null))
         return fail_validation(inv, 'Give a machine name or --server-machine, not both');
-      const grant = v.server_machine
-        ? await send(inv, 'POST', `/api/machines/${quote(HOME_MACHINE_ID)}/credential`)
-        : await send(inv, 'POST', '/api/machines', { json_body: { name: v.name } });
+      let grant;
+      if (v.server_machine) {
+        const { machines } = await send(inv, 'GET', '/api/machines');
+        const home = machines.find((machine: { is_home: boolean }) => machine.is_home);
+        grant = await send(inv, 'POST', `/api/machines/${quote(home.machine_id)}/credential`);
+      } else grant = await send(inv, 'POST', '/api/machines', { json_body: { name: v.name } });
       const credential = grant.credential;
       let command: string;
       try {
@@ -1189,9 +1198,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return emit(data, as_json, action === 'backlog' ? 'Ticket backlogged.' : 'Ticket resumed.');
     }
     case 'ticket delete':
-      data = await send(inv, 'DELETE', `/api/tickets/${v.ticket_id}`, {
-        params: v.force ? { force: true } : undefined,
-      });
+      data = await send(inv, 'DELETE', `/api/tickets/${v.ticket_id}`);
       return emit(data, as_json, `${scalar(v.ticket_id)} permanently deleted`);
     case 'ticket list':
       return list_tickets(inv);
@@ -1249,6 +1256,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         as_json,
         `Worker cleanup ${data.complete ? 'complete' : 'not proven'}: ${scalar(data.reason)}`,
       );
+    case 'ticket rerun':
+      data = await send(inv, 'POST', `/api/tickets/${ticket_id(inv, v.ticket_id)}/restart-worker`, {
+        json_body: { rerun_command: true },
+      });
+      return emit(data, as_json, rerun_text(data));
     case 'ticket restart-worker': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'restart-worker needs --backend and --model together, or neither');
@@ -1263,6 +1275,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/restart-worker`, {
         json_body: body,
       });
+      if (data.reruns_command) return emit(data, as_json, rerun_text(data));
       const configuration = data.employee_configuration;
       const launch = `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}`;
       let human = data.step_queued

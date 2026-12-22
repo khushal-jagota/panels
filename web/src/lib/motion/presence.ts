@@ -1,12 +1,8 @@
-/** Things that arrive and leave: Svelte `in:` and `out:` transitions, and dialogs, on the timings.
- *  The caller says where the thing comes from or goes to; the engine says how. */
 import type { TransitionConfig } from "svelte/transition";
 import { isMoving, move, release, type MotionValues } from "./engine";
 import type { TimingName } from "./timings";
 
-/** Where a sheet or a menu waits while it is away: a little above, a little smaller, unseen. */
 export const SHEET_AWAY: MotionValues = { opacity: 0, y: -6, scale: 0.985 };
-/** Where a popover or a small card waits: a few pixels off, unseen. */
 export const POP_AWAY: MotionValues = { opacity: 0, y: 4 };
 
 function rest(away: MotionValues): MotionValues {
@@ -15,25 +11,19 @@ function rest(away: MotionValues): MotionValues {
   return values;
 }
 
-/* Svelte keeps what a transition returns and reuses it when the same element comes back
- * halfway. Each of these returns a function, which Svelte calls on every run, so a reused
- * element starts its move again from where it is. */
+/* Svelte reuses what a transition returns when the element comes back halfway, so each returns a
+ * function Svelte calls on every run. */
 
-/** `in:arrive={{ from }}`: the node comes from `from` to where CSS puts it. */
 export function arrive(node: Element, { from = POP_AWAY, timing = "move", delay = 0 }: { from?: MotionValues; timing?: TimingName; delay?: number } = {}): () => TransitionConfig {
   return () => ({ duration: move(node, rest(from), timing, { from: isMoving(node) ? undefined : from, delay }).duration });
 }
 
-/** `out:leave={{ to }}`: the node goes to `to`, from wherever it is, and stays there until Svelte
- *  removes it. */
 export function leave(node: Element, { to = POP_AWAY, timing = "state" }: { to?: MotionValues; timing?: TimingName } = {}): () => TransitionConfig {
   return () => ({ duration: move(node, to, timing, { hold: true }).duration });
 }
 
 const closing = new WeakMap<HTMLDialogElement, number>();
 
-/** Open a dialog (modal unless asked) and bring it and its backdrop in on the move timing. If it
- *  is still closing, it turns back from where it is. */
 export function openDialog(dialog: HTMLDialogElement, { away = SHEET_AWAY, modal = true }: { away?: MotionValues; modal?: boolean } = {}): void {
   const turning = closing.has(dialog);
   stopClosing(dialog);
@@ -58,8 +48,6 @@ function stopClosing(dialog: HTMLDialogElement): void {
   dialog.removeEventListener("cancel", refuseCancel, { capture: true });
 }
 
-/** Take a dialog away on the move timing, then close it. Resolves true once it has closed, or
- *  false if it was opened again on the way. */
 export function closeDialog(dialog: HTMLDialogElement, { away = SHEET_AWAY }: { away?: MotionValues } = {}): Promise<boolean> {
   if (!dialog.open) return Promise.resolve(true);
   const turn = (closing.get(dialog) ?? 0) + 1;
@@ -74,15 +62,12 @@ export function closeDialog(dialog: HTMLDialogElement, { away = SHEET_AWAY }: { 
   });
 }
 
-/** Close a dialog at once, with no move. For a command that takes over the screen, which must
- *  get the focus and the page back now, not after the dialog has left. */
 export function dropDialog(dialog: HTMLDialogElement): void {
   stopClosing(dialog);
   dialog.close();
   release(dialog);
 }
 
-/** Whether the dialog is on its way out. */
 export function dialogClosing(dialog: HTMLDialogElement): boolean {
   return closing.has(dialog);
 }

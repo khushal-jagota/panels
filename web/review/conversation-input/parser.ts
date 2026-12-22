@@ -1,5 +1,5 @@
-// The opaque-origin review artifact cannot start a module worker. Use the exact
-// production parser on these finite local samples, without a separate worker.
+// The opaque-origin review artifact cannot start a module worker, so this parser runs without
+// one.
 import { parseMarkdown } from '../../src/lib/markdownPipeline';
 import type { ParsedMarkdown } from '../../src/lib/markdown/contracts';
 import type { ViewRowBody } from '../../src/lib/conversation/view/contracts';

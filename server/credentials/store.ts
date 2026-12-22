@@ -87,13 +87,11 @@ export class FileCredentialCipher implements CredentialCipher {
         Buffer.concat([decipher.update(encrypted.ciphertext.subarray(0, -16)), decipher.final()]),
       );
     } catch (cause) {
-      // Decipher and decode refusals carry no secret text.
       console.error('credential could not be decrypted', cause);
       throw invalid('credential could not be decrypted', { cause });
     }
   }
 }
-/** Resolve within the caller's read/transaction scope. Retain no SQL capability beyond it. */
 export class DatabaseCredentialResolver implements CredentialResolver {
   readonly #sql: ReadSql;
   readonly #cipher: CredentialCipher;

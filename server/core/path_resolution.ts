@@ -1,8 +1,7 @@
-/** Filesystem resolution for database-adjacent folders. */
 import { lstatSync, readlinkSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 
-/** Follow links before a later '..' and permit missing tails unless strict. */
+/** Follow links before a later '..', or traversal can escape the root. */
 export function resolve_path_sync(
   path: string,
   options: { strict?: boolean; missing_only?: boolean; require_directory_traversal?: boolean } = {},
@@ -11,12 +10,10 @@ export function resolve_path_sync(
     let current = isAbsolute(value) ? '/' : base;
     for (const part of value.split('/')) {
       if (!part || part === '.') continue;
-      // Mac workspace traversal follows Python 3.13's directory requirement. Other
-      // callers retain Python 3.12's lexical cancellation below.
       if (options.require_directory_traversal && !lstatSync(current).isDirectory())
         throw Object.assign(new Error('Not a directory'), { code: 'ENOTDIR', path: current });
       if (part === '..') {
-        // Python 3.12 realpath cancels '..' before lstat, including in strict mode.
+        // Realpath cancels '..' before lstat, including in strict mode.
         current = dirname(current);
         continue;
       }
@@ -27,7 +24,6 @@ export function resolve_path_sync(
       } catch (error) {
         if (options.strict) throw error;
         if (!(error instanceof Error && 'code' in error)) throw error;
-        // Lock and credential identities tolerate missing tails, not other filesystem faults.
         if (options.missing_only && error.code !== 'ENOENT') throw error;
         current = candidate;
         continue;

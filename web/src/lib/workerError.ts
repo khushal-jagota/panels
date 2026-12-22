@@ -5,6 +5,9 @@
 import type { UnresolvedDecisionFeedback } from "./ticketWorkspace/contracts";
 import { turnFailureSentence } from "./conversation/transcript";
 
+/** The body of the restart request. */
+export type RestartRequest = { rerun_command?: true };
+
 export type WorkerErrorWords = {
   /** The red line itself. */
   line: string;
@@ -12,6 +15,13 @@ export type WorkerErrorWords = {
   body: string[];
   /** Said only when a retry can repeat a message that may have arrived. */
   warn: string | null;
+  /** The button that tries again: a Worker restarts, and a command reruns. The request says which
+   *  one the button named, so a late press of Rerun cannot restart the Worker of the next stage. */
+  retry: { label: string; busyLabel: string; request: RestartRequest };
+  /** The last lines that a failed command wrote. */
+  ends?: string;
+  /** The file that keeps the rest: the command's log or output, or its run record. */
+  link?: { label: string; href: string };
 };
 
 export const MAY_RECEIVE_TWICE = "Restart and retry sends it again, so the Worker may receive it twice.";
@@ -27,7 +37,19 @@ export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]):
   return `${who}'s ${note.decision === "approve" ? "approval" : "send-back"} of ${note.field_label}`;
 }
 
+const RESTART: WorkerErrorWords["retry"] = { label: "Restart and retry", busyLabel: "Restarting…", request: {} };
+const RERUN: WorkerErrorWords["retry"] = { label: "Rerun", busyLabel: "Rerunning…", request: { rerun_command: true } };
+
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A command stage's error is its command's own. The server's reason says how the run ended, then
+ *  its last lines, then the served path of the file that keeps the rest (`receive_command_result`). */
+const COMMAND_REASON = /^(.*?)\. (?:Its (?:log|output) ends:\n(.*)\n)?(Log|Output|Run record): (\/files\/\S+)$/s;
+export function commandErrorWords(reason: string): WorkerErrorWords {
+  const [, said = reason, ends, label, href] = COMMAND_REASON.exec(reason) ?? [];
+  return { line: "The command failed.", body: [`${capitalized(said)}.`], warn: null, retry: RERUN,
+    ...(ends ? { ends } : {}), ...(label && href ? { link: { label, href } } : {}) };
+}
 
 export function workerErrorWords(reason: string, feedback: readonly UnresolvedDecisionFeedback[], machine: string): WorkerErrorWords {
   const stuck = feedback.length > 0 ? decisionPhrase(feedback) : null;
@@ -36,18 +58,18 @@ export function workerErrorWords(reason: string, feedback: readonly UnresolvedDe
     return {
       line: `${capitalized(stuck ?? "the latest message")} may not have reached the Worker.`,
       body: [`${machine} lost contact while it was sent.`],
-      warn: MAY_RECEIVE_TWICE
+      warn: MAY_RECEIVE_TWICE, retry: RESTART
     };
   }
   const reached = stuck ? `${capitalized(stuck)} did not reach it.` : null;
   const start = /^could not start \((\w+)\)$/.exec(reason)?.[1];
   if (start !== undefined) {
     const why = start === "model_resolution_failed" ? `${machine} could not find the Worker's model.` : `${machine} did not start the Worker.`;
-    return { line: "The Worker could not start.", body: [why, ...(reached ? [reached] : [])], warn: null };
+    return { line: "The Worker could not start.", body: [why, ...(reached ? [reached] : [])], warn: null, retry: RESTART };
   }
   const cutOff = /^the step was cut off (\d+) times in a row/.exec(reason)?.[1];
   const why = cutOff !== undefined ? `Its work was cut off ${cutOff} times in a row, so Regular Staff stopped trying.`
     : reason.startsWith("the resume opener was refused") ? "It was interrupted, and it could not pick up its work again."
     : turnFailureSentence(reason);
-  return { line: "The Worker stopped with an error.", body: [why, ...(reached ? [reached] : [])], warn: null };
+  return { line: "The Worker stopped with an error.", body: [why, ...(reached ? [reached] : [])], warn: null, retry: RESTART };
 }

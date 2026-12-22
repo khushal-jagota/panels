@@ -1,25 +1,13 @@
-/** The pictures and videos a message carried when this browser sent it.
- *
- * Until Panels stores a picture or video, the only copy is the file in this browser. A
- * sent message draws that copy at once, at its final size, with the upload's progress on
- * top. When the recorded message arrives, the same copy sits under the stored one until
- * the stored one loads, so the change cannot be seen.
- *
- * The record is keyed by the message's sender ID, which the recorded row also carries.
- * It lives in this page only, holds the most recent sends, and never leaves the browser.
- */
 import type { PendingAttachment } from "./attachmentUploads/contracts";
 import type { MediaSize } from "../mediaFrame";
 import { mediaSizeOf } from "../mediaFrame";
 
-/** A picture or video drawn from the file in this browser. */
 export type LocalMediaPiece = {
   piece: "local_media";
   kind: "image" | "video";
   url: string;
   name: string;
   size: MediaSize | null;
-  /** Percent uploaded while the upload runs; null once it has finished. */
   progress: number | null;
 };
 
@@ -38,7 +26,6 @@ export function sentAttachmentsOf(messageId: string | null | undefined): readonl
   return messageId ? sent.get(messageId) ?? [] : [];
 }
 
-/** The local picture or video for one attachment, or null for any other file. */
 export function localMediaOf(attachment: PendingAttachment): LocalMediaPiece | null {
   const url = attachment.previewUrl ?? attachment.localVideoUrl;
   if (!url) return null;

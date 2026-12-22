@@ -8,8 +8,6 @@ import { PublicationGroup } from './publication.ts';
 import { directory_descriptor, verified_version } from '../files.ts';
 import type { WireValue } from '../contracts.ts';
 
-// Paired source proof covers publication/receipts. Python has no hold links, so
-// this unit alone proves pin custody and cleanup after a partially applied group.
 test('holds retain overwritten inodes through a later conflict and both directories flush after cleanup', async () => {
   const database = fixture(),
     staging = new FileStaging(fixture_path(database));
@@ -59,7 +57,6 @@ test('holds retain overwritten inodes through a later conflict and both director
     try {
       await writeFile(second_source, 'changed source');
       expect(() => database.write(() => group.publish())).toThrow('An artifact changed');
-      // First rename survived the SQL rollback. Its old inode still has its hold.
       const pinned = await Promise.all(
         holds.map((name) => lstat(join(dirname(target), name), { bigint: true })),
       );

@@ -1,13 +1,8 @@
-/**
- * Usage by account: `GET /api/conversation/usage/accounts`. The Usage page, the model popover
- * and the iPhone read the same server reading and start the same refresh.
- */
 import { fetchJson } from "../api";
 import { ageText } from "../age";
 
 export type UsageAccountFailure = {
   readonly outcome: "unavailable" | "unauthenticated" | "failed";
-  /** Short words for a line such as "Couldn’t refresh · not signed in". */
   readonly reason: string;
   readonly detail: string | null;
   readonly failed_at: string;
@@ -15,12 +10,9 @@ export type UsageAccountFailure = {
 export type UsageAccountWindow = {
   readonly id: string;
   readonly kind: "five_hour" | "seven_day";
-  /** "7 days · Fable". */
   readonly label: string;
   readonly used_percent: number;
-  /** Whole percentage left for display. */
   readonly remaining_percent: number;
-  /** Null when the provider names no reset. */
   readonly resets_at: string | null;
   readonly model_scope: string | null;
 };
@@ -29,7 +21,6 @@ export type UsageAccount = {
   readonly backend_key: string;
   readonly account_label: string | null;
   readonly plan: string | null;
-  /** Null: no figures yet. */
   readonly observed_at: string | null;
   readonly windows: readonly UsageAccountWindow[];
   readonly checking: boolean;
@@ -37,7 +28,6 @@ export type UsageAccount = {
 };
 export type UsageAccounts = {
   readonly refresh: { readonly running: boolean; readonly accounts_checking: number; readonly accounts_in_run: number };
-  /** The freshest figures of any account. */
   readonly observed_at: string | null;
   readonly accounts: readonly UsageAccount[];
 };
@@ -45,7 +35,6 @@ export type UsageAccounts = {
 export function readUsageAccounts(): Promise<UsageAccounts> {
   return fetchJson("/api/conversation/usage/accounts");
 }
-/** Start the one refresh, or join the run under way. It answers at once, as the run starts. */
 export function refreshUsageAccounts(): Promise<UsageAccounts> {
   return fetchJson("/api/conversation/usage/refresh", { method: "POST" });
 }
@@ -53,7 +42,6 @@ export function refreshUsageAccounts(): Promise<UsageAccounts> {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** "5d 8h", "2h 44m", "44m". Empty when the provider names no reset. */
 export function resetsIn(resetsAt: string | null, now: number): string {
   if (resetsAt === null) return "";
   const left = Math.max(0, Date.parse(resetsAt) - now);
@@ -67,14 +55,12 @@ export function resetsIn(resetsAt: string | null, now: number): string {
   if (minutes < 60) return `${minutes}m`;
   return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
 }
-/** The header line of an account whose refresh failed. */
 export function failureNote(account: Pick<UsageAccount, "failure" | "observed_at">, now: number): string | null {
   if (account.failure === null) return null;
   return account.observed_at === null
     ? `Couldn’t refresh · ${account.failure.reason}`
     : `Couldn’t refresh · figures from ${ageText(Date.parse(account.observed_at), now)}`;
 }
-/** The line above the ledger: progress while a refresh runs, else the one observed time. */
 export function observedLine(value: UsageAccounts, now: number): string {
   if (value.refresh.running)
     return `Checking ${value.refresh.accounts_checking} of ${value.refresh.accounts_in_run} accounts…`;

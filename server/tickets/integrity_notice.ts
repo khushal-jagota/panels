@@ -1,4 +1,3 @@
-/** Startup faults use the ordinary owner-to-Chief system-message door. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';

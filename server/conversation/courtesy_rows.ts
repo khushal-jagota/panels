@@ -3,13 +3,8 @@ import type { ConversationSystem } from './contracts.ts';
 import type { EventMutation } from './record/contracts.ts';
 
 /**
- * Runs a domain write together with the rows it leaves in one chat, such as "Ticket created"
- * or "Approved Plan". The rows are a courtesy, and the domain write never depends on them.
- * When the chat cannot take a write (writes are not admitted, the process does not own the
- * runtime, the chat is gone), the domain write commits alone through `plain`.
- *
- * Every one of those refusals comes before the domain write runs. A failure after it ran
- * rolled the whole transaction back and is the domain write's own failure, so it is thrown.
+ * Rethrow a failure after the domain write, since its transaction already rolled back; swallowing
+ * it would report a lost write as saved.
  */
 export async function write_with_chat_rows<T>(
   conversations: ConversationSystem | null | undefined,

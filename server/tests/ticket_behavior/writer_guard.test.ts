@@ -45,6 +45,7 @@ const DATA_READS = new Set([
   'has_current_filed_text',
   'has_undelivered_notes',
   'is_paired_stage',
+  'is_running_command_attempt',
   'load_ticket_for_write',
   'manager_deletion_blocks',
   'may_start_turn',

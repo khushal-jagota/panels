@@ -1,4 +1,3 @@
-/** Provider-facing pipes stay local; launchd owns the actual Worker job. */
 import { createServer, type Server, type Socket } from 'node:net';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -54,7 +53,6 @@ export async function run_proxy(
   void interrupted.promise.catch(() => {});
   let admitted = false;
   let removed = false;
-  // The step under way. A failure names it in the record.
   let step = 'app check';
   try {
     const deadline = monotonic_seconds() + budget.proxy;
@@ -212,15 +210,15 @@ export async function run_proxy(
       control!.once('error', reject);
       control!.resume();
     });
-    // Only this admission permits entry.ts to spawn the provider. No fallback
-    // occurs after this point, even if the provider exits before registration.
+    // Only this admission permits the provider to spawn; no fallback may follow it, even if the
+    // provider exits before registration.
     if (interruption) throw interruption;
     step = 'provider start';
     await record_launch_step(record_path, 'admitted');
     control!.write('start\n');
     const code = await Promise.race([outcome, interrupted.promise, attempt_failure.promise]);
-    // A detached marked descendant can retain the provider's stream descriptors.
-    // Remove the job and sweep descendants before waiting for their output EOF.
+    // A detached marked descendant can retain the provider's stream descriptors, so remove the
+    // job and sweep descendants before waiting for output EOF.
     await records.locked(record_path, monotonic_seconds() + STOP_SECONDS, async () => {
       const current = await records.read(record_path);
       current.launch_revoked = true;
@@ -266,8 +264,8 @@ export async function run_proxy(
   }
 }
 /**
- * Writes the real reason before the job is removed, so the executor reports it instead of the
- * placeholder. A launch that already started keeps its own record.
+ * Write the real failure reason before removing the job, so the executor reports it; a launch
+ * that already started keeps its own record.
  */
 async function record_launch_failure(
   record_path: string,

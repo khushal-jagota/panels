@@ -1,13 +1,18 @@
-import { retain_release } from './releases.ts';
+import { remove_dead_runs, retain_release } from './releases.ts';
+import { readdir } from 'node:fs/promises';
 import { local_command, machine_configuration } from '../../drivers/core/machine_configuration.ts';
 import { is_record } from '../../core/records.ts';
 /** Production machine I/O stays outside card and route policy. */
-import { managed_root, install_bundled, original_installation } from './bundled.ts';
+import { FIRST_INSTALL, managed_root, install_bundled, original_installation } from './bundled.ts';
+import { private_npm, remove_dead_npm_runs } from './npm_tool.ts';
+import { spawnSync } from 'node:child_process';
+import type { AccountInstall } from '../../drivers/core/account_install.ts';
 import { BackendCommands } from './commands.ts';
 import { cli_search_folders } from './cli_locations.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
+import { home_path } from '../../drivers/core/paths.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
-import { accessSync, constants, realpathSync, statSync, readFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, realpathSync, statSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, delimiter } from 'node:path';
 import type { BackendProbeEnvironment, CommandOutcome, ProbeCommandOptions } from './contracts.ts';
@@ -48,10 +53,9 @@ export function executable_override(
   const expanded = expand_path(override);
   return expanded === ignored ? undefined : expanded;
 }
-/** The built-in manifest executable of that name. */
-function built_in_executable(name: string): DriverManifest['executable'] | undefined {
-  return BUILT_IN_MANIFESTS.find((driver) => driver.manifest.executable.name === name)?.manifest
-    .executable;
+/** The built-in driver whose executable has that name. */
+function built_in_of(name: string) {
+  return BUILT_IN_MANIFESTS.find((driver) => driver.manifest.executable.name === name);
 }
 function file(path: string): boolean {
   try {
@@ -99,9 +103,66 @@ export function selected_executable(
     return path;
   }
 }
+/** Verdicts by executable file, so one file answers once until it changes. */
+const right_programs = new Map<string, boolean>();
+/**
+ * Whether the file is the agent and not another program with its name (`program_check`). The
+ * lookup is synchronous, so this waits for the answer. Only a driver with a check pays for it.
+ */
+function is_right_program(
+  name: string,
+  path: string,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): boolean {
+  const check = built_in_of(name)?.manifest.program_check;
+  if (check === undefined) return true;
+  let key: string;
+  try {
+    const real = realpathSync(path);
+    const file = statSync(real);
+    key = JSON.stringify([real, file.ino, file.size, file.mtimeMs]);
+  } catch {
+    return false;
+  }
+  const known = right_programs.get(key);
+  if (known !== undefined) return known;
+  const answer = spawnSync(path, check.arguments, {
+    cwd: '/',
+    // Away from the person's settings, as a program we do not know yet can read or write them.
+    env: { HOME: '/nonexistent', PATH: environment.PATH },
+    stdio: ['ignore', 'pipe', 'ignore'],
+    encoding: 'utf8',
+    timeout: 5000,
+    killSignal: 'SIGKILL',
+  });
+  // A program that did not answer in time can answer later. Keep only an answer.
+  if (answer.error !== undefined) return false;
+  const right = answer.status === 0 && check.pattern.test(answer.stdout);
+  right_programs.set(key, right);
+  return right;
+}
+/** The engine's copy, for a machine where nothing else has the command. */
+function account_copy(name: string, environment: Readonly<NodeJS.ProcessEnv>): string | null {
+  const current = join(
+    managed_root(join(environment.HOME ?? homedir(), '.local'), name),
+    'current',
+  );
+  try {
+    const prefix = realpathSync(current);
+    // A copy made in place of the person's own tool goes when that tool goes. One made in place
+    // of a release's copy stays: the release can stop carrying it.
+    const origin = readFileSync(join(prefix, 'source'), 'utf8');
+    if (origin !== FIRST_INSTALL && origin !== 'bundled') return null;
+    const path = join(prefix, 'bin', name);
+    return executable_file(path) ? path : null;
+  } catch {
+    return null;
+  }
+}
 /**
  * The command on PATH. When PATH misses it, the owner's own Node tool folders (see
- * `cli_locations.ts`), and only a file the running account owns.
+ * `cli_locations.ts`), then the one place the vendor's installer uses, and in both only a file
+ * the running account owns. The engine's own copy comes last, so it never wins over another.
  */
 export function backend_executable_path(
   name: string,
@@ -111,17 +172,24 @@ export function backend_executable_path(
     ? [expand(name, environment)]
     : (environment.PATH ?? '').split(delimiter).map((directory) => join(directory || '.', name));
   for (const path of choices) {
-    if (!executable_file(path)) continue;
+    if (!executable_file(path) || !is_right_program(name, path, environment)) continue;
     return selected_executable(name, isAbsolute(path) ? path : resolve(path), environment);
   }
   if (name.includes('/')) return null;
   const uid = process.geteuid?.();
-  for (const folder of cli_search_folders(environment.HOME ?? homedir())) {
-    const path = join(folder, name);
-    if (executable_file(path) && file_owner(path) === uid)
+  const home = environment.HOME ?? homedir();
+  const vendor_path = built_in_of(name)?.manifest.account_install?.vendor_path;
+  for (const path of [
+    ...cli_search_folders(home).map((folder) => join(folder, name)),
+    ...(vendor_path === undefined ? [] : [join(home, vendor_path)]),
+  ])
+    if (
+      executable_file(path) &&
+      file_owner(path) === uid &&
+      is_right_program(name, path, environment)
+    )
       return selected_executable(name, path, environment);
-  }
-  return null;
+  return account_copy(name, environment);
 }
 export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironment {
   private readonly commands: BackendCommands;
@@ -142,16 +210,47 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
   }
   executable_path(name: string): string | null {
     require_production_io();
-    const executable = built_in_executable(name);
-    const override =
-      executable === undefined
-        ? undefined
-        : executable_override(executable, this.environment, (value) =>
-            expand(value, this.environment),
-          );
+    const override = this.override(name);
     if (override !== undefined)
-      return file(override) ? selected_executable(name, override, this.environment) : null;
+      return this.override_is_right(name, override)
+        ? selected_executable(name, override, this.environment)
+        : null;
     return this.on_path(name);
+  }
+  private override(name: string): string | undefined {
+    const executable = built_in_of(name)?.manifest.executable;
+    return executable === undefined
+      ? undefined
+      : executable_override(executable, this.environment, (value) =>
+          expand(value, this.environment),
+        );
+  }
+  private override_is_right(name: string, path: string): boolean {
+    return file(path) && is_right_program(name, path, this.environment);
+  }
+  broken_override(name: string): string | null {
+    require_production_io();
+    const override = this.override(name);
+    return override === undefined || this.override_is_right(name, override)
+      ? null
+      : (built_in_of(name)?.manifest.executable.override_environment_name ?? null);
+  }
+  async npm_command(options: {
+    readonly private: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<readonly string[]> {
+    require_production_io();
+    const npm = options.private ? null : this.on_path('npm');
+    return npm === null ? private_npm(this.user_local_npm_prefix(), options.signal) : [npm];
+  }
+  /** What a killed install left, for every agent. Its next install would also remove it. */
+  async remove_install_leftovers(): Promise<void> {
+    require_production_io();
+    const local = this.user_local_npm_prefix();
+    const agents = managed_root(local, '');
+    for (const name of await readdir(agents).catch(() => []))
+      await remove_dead_runs(join(agents, name));
+    await remove_dead_npm_runs(local);
   }
   real_path(path: string): string {
     require_production_io();
@@ -201,11 +300,22 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
   }
   install_bundled(
     name: string,
-    pkg: string,
-    previous: Pick<import('./contracts.ts').BackendSnapshot, 'executable_path' | 'version'>,
+    source: AccountInstall,
+    previous: Pick<import('./contracts.ts').BackendSnapshot, 'executable_path' | 'version'> | null,
     options: ProbeCommandOptions,
   ) {
-    return install_bundled(this, name, pkg, previous, options);
+    const driver = built_in_of(name);
+    // Codex does not start while the folder its home setting names is missing.
+    const home = driver?.manifest.home;
+    if (previous === null && home !== undefined)
+      mkdirSync(
+        home_path(home, this.environment, this.environment.HOME ?? homedir(), {
+          unset: '||',
+          expand_configured: true,
+        }),
+        { recursive: true, mode: 0o700 },
+      );
+    return install_bundled(this, name, source, previous, options, driver);
   }
   async run(argv: readonly string[], options: ProbeCommandOptions): Promise<CommandOutcome> {
     require_production_io();
@@ -213,7 +323,11 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
     try {
       return await this.commands.run(
         argv,
-        { timeout_seconds: options.timeout_seconds, signal: options.signal },
+        {
+          timeout_seconds: options.timeout_seconds,
+          signal: options.signal,
+          environment_overrides: options.environment_overrides,
+        },
         driver_environment(this.environment, options.home),
       );
     } finally {

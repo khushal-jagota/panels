@@ -1,4 +1,3 @@
-/** One native read at a time, protected by a separate watchdog event loop. */
 import { Worker } from 'node:worker_threads';
 import { createReadAccess } from '../../../core/database/index.ts';
 import { Store } from '../data/store.ts';
@@ -26,7 +25,6 @@ process.once('message', async (boot: ReaderBoot) => {
   const watchdog = new Worker(new URL('./watchdog.ts', import.meta.url), {
     workerData: { incarnation: boot.incarnation, pid: process.pid },
   });
-  // An unprotected reader must never survive a watchdog failure.
   watchdog.on('error', (error) => {
     process.stderr.write(`VPS metrics reader watchdog failed: ${error.stack ?? error}\n`);
     process.kill(process.pid, 'SIGKILL');
@@ -73,7 +71,6 @@ process.once('message', async (boot: ReaderBoot) => {
           deadline: job.deadline,
         });
         armed = true;
-        // Preserve the original deadline across queueing, ARM, and snapshot acquisition.
         deadline_check(deadline);
         const payload = reads!.read((sql) => {
           deadline_check(deadline);

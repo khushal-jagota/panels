@@ -1,6 +1,4 @@
-/** Risk: queued recovery must remain pending until a committed delivery receipt exists.
- * Existing move tests finish synchronous sends and cannot prove later success or refusal.
- * Reuse the SQLite fixture and real record writer; no new browser/backend host. */
+/** Risk: Queued recovery must remain pending until a committed delivery receipt exists. */
 import { expect, test } from 'vitest';
 import { fixture } from '../tests/ticket_fixture.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';

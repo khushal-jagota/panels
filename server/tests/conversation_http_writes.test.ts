@@ -7,7 +7,6 @@ import { resolve_conversation_start_request } from '../conversation/logic/conver
 import { ToolCallStartedEventPayload } from '../conversation/events.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 
-// Distinct gap: core-owned receipt tests cannot prove the HTTP scope joins a BUSY owner-read.
 test('sealed HTTP scope drains a real owner-read after BUSY and propagates semantic failures once', async () => {
   const store = new ConversationStore(fixture(), { integer_now: () => 100 });
   store.create_conversation(

@@ -1,4 +1,3 @@
-/** Collection entries route writes to the domain that owns their membership rules. */
 import { apply } from '../tickets/core/apply.ts';
 import type { Collection, MembershipWrite } from './contracts.ts';
 interface CollectionEntry {

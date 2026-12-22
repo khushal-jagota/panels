@@ -25,7 +25,6 @@ function runInput(overrides: Partial<ComposerRunControlsInput>): ComposerRunCont
 }
 
 describe("a pick is whole", () => {
-  // The run keys a send carries after the person's picks, measured against what runs now.
   function runKeysAfter(input: ComposerRunControlsInput, intents: ComposerRunSelectionIntent[]) {
     const selection = intents.reduce((picked, intent) =>
       applyComposerRunSelectionIntent({ ...input, selection: picked }, intent), input.selection);
@@ -87,14 +86,13 @@ describe("delivery mode only matters while a turn runs", () => {
   });
 
   it("does not offer Steer into a turn blocked on the person: the message waits, or ends the turn", () => {
-    // The turn reads nothing new until the ask is answered (a Claude turn admits a steer but
-    // only reads it after the parked tool call returns), so Steer would sit unread.
+    // A Claude turn admits a steer but reads it only after its parked tool call returns, so Steer
+    // would sit unread.
     const view = resolveComposerRunControls(runInput({ running: true, deliveryMode: "steer", supportsSteer: true, askWaiting: "holds" }));
     expect(view.showDeliveryMode).toBe(true);
     expect(view.deliveryModes).toEqual(["queue", "send_now"]);
     expect(view.deliveryMode).toBe("queue");
     expect(view.submit.ariaLabel).toBe("Hold this message until the turn ends");
-    // The same choice comes back once the ask is answered.
     expect(resolveComposerRunControls(runInput({ running: true, deliveryMode: "steer", supportsSteer: true, askWaiting: null })).deliveryMode).toBe("steer");
   });
 
@@ -111,7 +109,6 @@ describe("Stop and Send", () => {
     for (const askWaiting of ["holds", "answers"] as const) {
       const waiting = resolveComposerRunControls(runInput({ running: true, askWaiting, hasSendableContent: false }));
       expect(waiting.showStop).toBe(false);
-      // Send stands in its place, unavailable until there is a draft, available once there is.
       expect(waiting.submit.disabled).toBe(true);
       expect(resolveComposerRunControls(runInput({ running: true, askWaiting, hasSendableContent: true })).submit.disabled).toBe(false);
     }

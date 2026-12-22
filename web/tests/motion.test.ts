@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8") as string;
 const tokens = read("../../assets/tokens.css");
-// Every file that can style or animate the app. The motion module is the one owner.
 const sources: Record<string, string> = Object.fromEntries([
   ...Object.keys(import.meta.glob(["../src/**/*.{svelte,ts,css}", "!../src/**/*.test.ts", "!../src/lib/motion/**", "!../src/lib/stage/seams.ts"])),
   "../../assets/app.css",
@@ -68,8 +67,8 @@ describe("the motion module", () => {
     expect(plays[1].duration).toBeCloseTo(150, 6);
   });
 
-  // A dialog stays on screen while it leaves. Its buttons and Escape must not act again in that
-  // time, or an update or a server move runs twice. Opened again, it takes input at once.
+  // A leaving dialog's buttons and Escape must not act again, or an update or a server move runs
+  // twice.
   it("takes no input while a dialog leaves, and takes it again when the dialog turns back", () => {
     vi.stubGlobal("document", { timeline: { currentTime: 0 } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
@@ -81,8 +80,8 @@ describe("the motion module", () => {
     const escape = () => { const event = new Event("cancel", { cancelable: true }); dialog.dispatchEvent(event); return event; };
 
     void closeDialog(dialog);
-    // A browser runs the guard's capture listener first at the target. Node's EventTarget keeps
-    // the order of registration, so the dialog's own listener comes second here.
+    // A browser runs a capture listener first at the target, but Node's EventTarget keeps
+    // registration order.
     const cancels: Event[] = [];
     dialog.addEventListener("cancel", (event) => cancels.push(event));
     expect(dialog.inert).toBe(true);
@@ -95,9 +94,8 @@ describe("the motion module", () => {
     expect(cancels).toHaveLength(1);
   });
 
-  // A card opens to its content, but its rows can arrive after it opened, behind a placeholder.
-  // A fold that measured only once stopped at the placeholder's height and then jumped (seen by
-  // the owner on a Manager page's Needs User review card).
+  // A card's rows can arrive after it opens, and a fold that measured only once stopped at the
+  // placeholder's height and then jumped.
   it("follows content from the visible height at rest and while the fold opens", async () => {
     let time = 0;
     const plays: Keyframe[][] = [];
@@ -113,7 +111,6 @@ describe("the motion module", () => {
     } } as unknown as HTMLElement;
     const height = (frame: Keyframe) => parseFloat(String(frame.height));
 
-    // A Ticket starts open. Its proposal changes before the observer runs again.
     const stage = fold({ ...node }, { open: true, contentKey: "first" });
     resized();
     expect(plays).toHaveLength(0);
@@ -140,28 +137,22 @@ describe("the motion module", () => {
 
     const last = plays.at(-1)!;
     expect(height(last.at(-1)!)).toBeCloseTo(490, 0);
-    // It goes on from where the opening move stood, not from the top or from the placeholder.
     expect(height(last[0])).toBeGreaterThan(0);
     expect(height(last[0])).toBeLessThan(116);
   });
 
-  // Callers name a timing and never a duration or a curve. One written anywhere else is a
-  // second owner of motion, so this refuses one. Loops (spinners, the caret) and the pulse are
-  // not moves, and keep their own tokens. The pulse's curve lives with the pulse, in seams.ts.
   it("refuses a timing written outside the motion module", () => {
     const found: string[] = [];
     for (const [path, text] of Object.entries(sources)) {
       const where = path.replace(/^(\.\.\/)+/, "");
       const at = (index: number) => `${where}:${text.slice(0, index).split("\n").length}`;
       for (const match of text.matchAll(/cubic-bezier\(|from ["']svelte\/easing["']/g)) found.push(`${at(match.index)} writes a curve`);
-      // A declaration can run over several lines, so it is read whole.
       for (const match of text.matchAll(/(transition|animation)(-duration|-delay|-timing-function)?\s*:[^;"}]*/g)) {
         const declaration = match[0];
         if (/infinite|--pulse-|--motion-loop/.test(declaration)) continue;
         if (/(^|[\s,:(])(?!(0m?s|1ms)\b)\d*\.?\d+m?s\b/.test(declaration.replace(/^[^:]*:/, " "))) found.push(`${at(match.index)} writes a duration`);
         if (/(^|[\s,])ease(-in|-out|-in-out)?\b/.test(declaration)) found.push(`${at(match.index)} writes a curve`);
       }
-      // A script's own duration, as in `animate(frames, { duration: 300 })`.
       for (const match of text.matchAll(/(?<![-\w])duration\s*:\s*[1-9]/g)) found.push(`${at(match.index)} writes a duration`);
     }
     expect(found).toEqual([]);

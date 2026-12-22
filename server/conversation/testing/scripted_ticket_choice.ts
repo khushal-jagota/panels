@@ -1,4 +1,3 @@
-/** One selected secondary preference write fails before the real writer is called. */
 import type { ConversationCoreOptions } from '../runtime/contracts.ts';
 
 type HeldChoice = NonNullable<ConversationCoreOptions['on_held_model_change']>;

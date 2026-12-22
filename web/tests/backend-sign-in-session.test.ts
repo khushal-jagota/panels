@@ -96,7 +96,6 @@ class Bench {
     this.session = new BackendSignInSession(ports, (state) => this.states.push(state));
   }
 
-  /** Fire the one timer that is still armed, the way a browser would. */
   async fireTimer(): Promise<void> {
     const live = this.timers.filter((timer) => !timer.cleared);
     expect(live.length).toBe(1);
@@ -131,8 +130,6 @@ describe("watching a pending sign-in", () => {
   });
 
   it("says a pending sign-in ended when the server no longer has it", async () => {
-    // The restart case. The page was watching something pending and the server came back
-    // without it. Showing a code nobody will honour would be worse than saying it ended.
     const bench = new Bench();
     bench.readings = [{ sign_in: null }];
 
@@ -175,13 +172,11 @@ describe("leaving the sheet", () => {
 
 describe("a stale read cannot overwrite a fresh result", () => {
   it("drops a poll that answers after a cancel has landed", async () => {
-    // Without the generation guard this puts the cancelled sign-in back on screen.
     const bench = new Bench();
     const slow = deferred<{ sign_in: BackendSignIn | null }>();
     bench.readings = [slow];
 
     await bench.session.start("codex");
-    // The poll goes out and has not answered yet.
     const live = bench.timers.filter((timer) => !timer.cleared);
     live[0].cleared = true;
     live[0].run();
@@ -190,7 +185,6 @@ describe("a stale read cannot overwrite a fresh result", () => {
     await bench.session.cancel("codex");
     expect(bench.session.current().signIn?.state).toBe("ended");
 
-    // Now the old read finally answers, still saying pending.
     slow.settle({ sign_in: signIn() });
     await Promise.resolve();
     await Promise.resolve();
@@ -235,8 +229,6 @@ describe("starting and cancelling", () => {
   });
 
   it("asks the server what is true when a cancel is refused as stale", async () => {
-    // A refused cancel means this page was holding a session that is not the one in
-    // force, so the server's answer replaces what the page thought.
     const bench = new Bench();
     bench.readings = [{ sign_in: signIn({ session_id: "s9" }) }];
     bench.cancelAnswer = new Error("that sign-in is not the one in force any more");
@@ -309,7 +301,7 @@ describe("leaving while work is in flight", () => {
     const bench = new Bench();
     const slow = deferred<{ sign_in: BackendSignIn }>();
     bench.readings = [{ sign_in: null }];
-    // A start whose answer arrives after the page is gone.
+    // A start's answer can arrive after the page is gone.
     let settleStart!: (value: { sign_in: BackendSignIn }) => void;
     bench.startAnswer = { sign_in: signIn() };
     const ports = bench.session as unknown as { ports: SignInPorts };
@@ -364,7 +356,6 @@ describe("a sign-in waiting for the browser's return address", () => {
   const returnUrl = "http://localhost:1455/auth/callback?code=abc&state=xyz";
 
   it("keeps asking while it waits for the paste", async () => {
-    // Polling stopping here would leave the page blind to a sign-in that settles anyway.
     const bench = new Bench();
     bench.startAnswer = { sign_in: waiting() };
     bench.readings = [{ sign_in: waiting() }];

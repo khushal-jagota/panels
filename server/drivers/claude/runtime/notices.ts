@@ -1,4 +1,3 @@
-/** Display upstream system notices without changing a turn's terminal result. */
 import type { ClaudeSdkMessage } from './query_contracts.ts';
 
 export function system_notice(message: ClaudeSdkMessage): string | null {

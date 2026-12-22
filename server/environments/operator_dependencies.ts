@@ -1,5 +1,4 @@
 import { LINUX_HOME } from './release/contracts.ts';
-/** Selected callbacks assemble real adapters. Importing this module creates no resources. */
 import { userInfo } from 'node:os';
 import type {
   ChildProcess,
@@ -28,7 +27,6 @@ async function with_operation<T>(
   one_shots: boolean,
   action: (operation: Operation) => Promise<T>,
 ): Promise<T> {
-  // Inert imports precede admission. Resources and their signal latch start below.
   const [{ ChildProcesses }, { OneShotChildren }, { CONTROL_TIMEOUT_SECONDS }] = await Promise.all([
     import('../lifecycle/owned_processes.ts'),
     import('../lifecycle/one_shot_children.ts'),
@@ -131,7 +129,6 @@ export async function create_production_operator_dependencies(
   const snapshot = { ...environment };
   if (name === 'inspect') return undefined;
   const home = snapshot.HOME ?? userInfo().homedir;
-  // Even path adapters load only for the selected callback, never for help/table imports.
   const path_inputs = async (): Promise<OperatorPathInputs> => {
     const [{ expand_path }, { assert_test_database_path }] = await Promise.all([
       import('./paths.ts'),

@@ -33,8 +33,6 @@ SITE = ROOT / "site/index.html"
 CANVAS = 1024
 LANCZOS = Image.Resampling.LANCZOS
 
-# A master on a flat background can be cut out. The cut-out gives the iPhone
-# dark and tinted icons.
 HELMET = {"background": (252, 203, 4)}
 ICONS = {
     "helmet-95": {"file": "helmet-95.png", **HELMET},
@@ -49,7 +47,6 @@ def cut_out(art, background):
     """Return the figure's alpha mask: everything not joined to the border background."""
     distance = ImageChops.difference(art, Image.new("RGB", art.size, background)).convert("L")
     near = distance.point(lambda value: 255 if value < 70 else 0)
-    # Fill from the border, so background-coloured details inside the figure stay.
     mask = near.copy()
     for seed in [(0, 0), (CANVAS - 1, 0), (0, CANVAS // 2), (CANVAS - 1, CANVAS // 2)]:
         if mask.getpixel(seed) == 255:
@@ -133,7 +130,6 @@ def write_mac_icon(art, folder):
 
 
 def small(art, size):
-    # Reduce in two steps and sharpen, so the eyes survive at favicon sizes.
     face = art.resize((size * 4, size * 4), LANCZOS)
     return face.resize((size, size), LANCZOS).filter(ImageFilter.UnsharpMask(1, 60, 2))
 
@@ -164,7 +160,6 @@ def main(name):
     assert art.size == (CANVAS, CANVAS), art.size
     figure = cut_out(art, config["background"]) if config["background"] else None
 
-    # iPhone: an opaque App Store size icon, plus dark and tinted when the art cuts out.
     for stale in APP_ICON_SET.glob("AppIcon*.png"):
         stale.unlink()
     save(art, APP_ICON_SET / "AppIcon.png")
@@ -174,11 +169,9 @@ def main(name):
     (APP_ICON_SET / "Contents.json").write_text(app_icon_set(figure is not None))
     save(art, UPDATE_ICON, 192)
 
-    # Mac
     save(mac(art), DESKTOP / "icon.png")
     write_mac_icon(art, DESKTOP)
 
-    # Web. Use the full picture for both regular and masked installs.
     save(art, STATIC / "apple-touch-icon.png", 180)
     save(art, STATIC / "icon-192.png", 192)
     save(art, STATIC / "icon-512.png", 512)
@@ -189,11 +182,9 @@ def main(name):
         append_images=[small(art, 16)],
     )
 
-    # The landing page keeps its icons beside it, for browsers and link previews.
     for icon in ("apple-touch-icon.png", "icon-192.png", "icon-512.png", "favicon-32.png", "favicon.ico"):
         (SITE.parent / icon).write_bytes((STATIC / icon).read_bytes())
 
-    # The page itself is one self-contained file: its brand mark is inline.
     page = SITE.read_text()
     picture = BytesIO()
     art.resize((96, 96), LANCZOS).save(picture, format="WEBP", quality=90)

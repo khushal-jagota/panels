@@ -1,4 +1,3 @@
-/** One strict shared-codec frame per private Unix connection, with actual socket joins. */
 import { createServer, type Server, type Socket } from 'node:net';
 import { mkdir, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -103,7 +102,7 @@ export class GatewayListener {
       } catch (error) {
         console.warn('Mac IPC request was not read:', failure_detail(error));
         return;
-      } // Framing and connection failures never admit a publication.
+      }
       if (this.closed) return;
       this.admitted.add(socket);
       let response: IpcResponse;

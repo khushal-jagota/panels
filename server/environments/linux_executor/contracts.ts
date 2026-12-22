@@ -1,4 +1,3 @@
-/** Linux executor installation and the shared launch contract. */
 import type { AppManifest, ReleaseExecution } from '../release/contracts.ts';
 export interface LinuxExecutorInstallation {
   readonly installation: string;

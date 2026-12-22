@@ -1,9 +1,6 @@
 /**
- * The fingerprint of the code that derives the stored rail list. A start keeps the stored list
- * when the fingerprint equals the one stored with it, and builds the list again when it
- * differs. The fingerprint covers every navigation source file, each file those files import
- * directly, and the application schema, so a release that changes any of them builds the
- * list again once.
+ * The fingerprint must cover every navigation source file, their direct imports and the schema,
+ * or a release that changes them keeps a stale rail list.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

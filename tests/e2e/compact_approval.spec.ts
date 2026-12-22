@@ -67,8 +67,21 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   review.setDefaultTimeout(WAIT_MS);
   review.on('pageerror', (error) => errors.push(String(error)));
   const mover = review.locator('[data-ceiling-picker-panel]:visible');
-  await review.locator('[data-review-card] [data-reviewer-heading]').click();
+  // The key's face, word and accessible name are one Reviewer, and follow the choice before it is saved.
+  const key = review.locator('[data-review-card] [data-reviewer-heading]');
+  const showsReviewer = async (name: string, face: string): Promise<void> => {
+    await expect(key).toHaveAccessibleName(`What Changes · Reviewer ${name}`);
+    await expect(key.locator('.name > :not([inert])')).toHaveText(name);
+    await expect(key.locator(`.name > :not([inert]) ${face}`)).toBeVisible();
+  };
+  await showsReviewer('User', '[data-user-avatar]');
+  await key.click();
   await expect(mover.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
+  await showsReviewer('Manager', '[data-felt]');
+  await review.keyboard.press('ArrowLeft');
+  await showsReviewer('User', '[data-user-avatar]');
+  await review.keyboard.press('ArrowRight');
+  await showsReviewer('Manager', '[data-felt]');
   let refuse = (): void => {};
   const refused = new Promise<void>((resolve) => { refuse = resolve; });
   const moves: string[] = [];
@@ -155,6 +168,10 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   await page.route(`${decisionUrl}*`, replaceBeforeAccept);
   await card.locator('[data-accept]').click();
   await panel.locator('[data-ceiling-picker-choice="needs_implementation"]').click();
+  // Faces stand beside the Reviewer choices only. The summary rows stay text.
+  await expect(panel.locator('[data-scope-holder="owner"] [data-user-avatar]')).toBeVisible();
+  await expect(panel.locator(`[data-scope-holder="${item.id}"] [data-felt]`)).toBeVisible();
+  await expect(panel.locator('[data-ceiling-rail] canvas')).toHaveCount(0);
   const stalePromise = page.waitForResponse(
     (response) => response.request().method() === 'POST' && response.url().startsWith(decisionUrl),
   );

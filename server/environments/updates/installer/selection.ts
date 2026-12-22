@@ -1,4 +1,3 @@
-/** Immutable releases share a filesystem with the service's stable app link. */
 import { lstatSync, readlinkSync, renameSync, symlinkSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fsync_directory_sync } from '../../../core/fsync.ts';

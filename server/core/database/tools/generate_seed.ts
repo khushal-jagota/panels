@@ -1,7 +1,3 @@
-/**
- * Build-time generator. The live seed and migration graph are the frozen Python
- * baseline with the TypeScript schema steps applied. `--check` refuses any drift.
- */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -25,9 +21,7 @@ import {
 } from '../../../environments/release/migrations.ts';
 
 export interface SchemaArtifacts {
-  /** The exact bytes of `application_schema.json`. */
   readonly seed: string;
-  /** The exact bytes of `migration_graph.json`. */
   readonly graph: string;
 }
 
@@ -61,7 +55,6 @@ function create_from_seed(path: string, seed: ApplicationSchemaSeed): void {
   createDatabaseFromSeed(path, seed, () => {}).close();
 }
 
-/** Python's `json.dumps(sort_keys=True, indent=2)`, which the graph's readers already accept. */
 function sorted_graph_json(value: unknown, indent = ''): string {
   const inner = indent + '  ';
   if (Array.isArray(value))
@@ -121,7 +114,6 @@ export async function build_schema_artifacts(
       statements: read_statements(stepped),
       alembicRevision: head,
     };
-    // A fresh install from the new seed must read back exactly what the steps made.
     const fresh = join(directory, 'fresh.sqlite');
     create_from_seed(fresh, seed);
     const round_trip = read_statements(fresh);

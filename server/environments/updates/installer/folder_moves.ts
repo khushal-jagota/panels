@@ -1,4 +1,3 @@
-/** A stopped update can move folders in the served tree without copying their contents. */
 import { lstatSync, readFileSync, realpathSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fsync_directory_sync } from '../../../core/fsync.ts';
@@ -74,7 +73,6 @@ function rename_folder(from: string, to: string): void {
   if (dirname(to) !== dirname(from)) fsync_directory_sync(dirname(to));
 }
 
-/** The candidate schema entry calls this while it holds the stopped installer's lock. */
 export function move_served_folder(
   database: string,
   attempt: string,

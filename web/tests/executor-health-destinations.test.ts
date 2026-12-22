@@ -5,7 +5,6 @@ import { queries } from "../src/lib/queryCatalogue";
 afterEach(() => vi.unstubAllGlobals());
 
 it("keeps machine health reads independent in the query cache", async () => {
-  // Single-executor tests cannot catch a shared key that returns another destination's health.
   const client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
   const calls: string[] = [];
   vi.stubGlobal("fetch", async (input: string) => {

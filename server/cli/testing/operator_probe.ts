@@ -1,4 +1,3 @@
-/** Fixed preload for the existing owned-process fixture. No service starts. */
 import { operator_commands } from '../../environments/commands.ts';
 import { OperatorInterrupted } from '../../environments/command_contracts.ts';
 for (const [name, signal] of [

@@ -5,8 +5,6 @@ import type { ManagerWorkspaceTicket } from "../src/lib/types";
 import { render } from "svelte/server";
 import PageDocument from "../src/components/pageKit/PageDocument.svelte";
 
-// The server decides each Ticket's group (server/navigation/views/logic.test.ts holds its table).
-// The page keeps the rows it was given, in their groups, and counts unread conversations apart.
 const ticket = (id:string, overrides:Partial<ManagerWorkspaceTicket> = {}): ManagerWorkspaceTicket => ({
   id, title:id, recap:"",recap_preview:"", is_backlogged:false, stage:"needs_implementation", activity_at:1,
   ticket_status:"agent_owned", group:"agent", has_pending_proposal:false,

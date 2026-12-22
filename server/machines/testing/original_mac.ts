@@ -1,4 +1,3 @@
-/** Test-only: the original Mac rows that older homes hold and a fresh install never creates. */
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 

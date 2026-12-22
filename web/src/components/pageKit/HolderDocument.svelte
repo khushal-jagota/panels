@@ -17,12 +17,9 @@
  let width=$state(0);
  let narrow=$derived(width<=640);
  const page=createQuery(()=>holderPageQuery(holder));
- // The page opens on part 0: what it shows first, in the ranges this viewer chose. It
- // starts with the page read. The other ranges and tabs follow, so a switch draws at once.
  let ranges=$derived(chosenRanges(`page-chart:holder:${holder.kind}:${holder.id}:`));
  const base=$derived(holderPagePath(holder));
  const first=createQuery(()=>versionedJsonQuery<ChartPart>(['holder-readings',holder.kind,holder.id,0,ranges],partPath(base,0,ranges)));
- // The other parts wait until the first view is on screen, so they never slow it down.
  let background=$state(false);
  $effect(()=>{if(first.data&&page.data&&!background){const frame=requestAnimationFrame(()=>requestAnimationFrame(()=>{background=true;}));return()=>cancelAnimationFrame(frame);}});
  const rest=createQueries(()=>({queries:Array.from({length:background?Math.max(0,(first.data?.parts??1)-1):0},(_,index)=>
@@ -32,7 +29,6 @@
  let readings=$derived({data:mergeParts([first.data,...rest.data],id=>datasets.get(id)),error:first.error??rest.error,refetch:()=>{void first.refetch();rest.refetch();}});
  let ownerId=$derived(`holder:${holder.kind}:${holder.id}`);
  let root=$state<HTMLDivElement|null>(null);
- // The sidebar's headline tag opens this page at its headline block.
  $effect(()=>{const request=blockScroll.request;if(!request||request.holder!==ownerId||!root||!page.data?.page)return;return scrollToBlock(root,request.blockId,()=>{if(blockScroll.request===request)blockScroll.request=null;});});
  let editor=$derived(createHolderEditor(holder));
  const sessions=createPageRequestSessions();

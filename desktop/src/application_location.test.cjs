@@ -1,4 +1,3 @@
-// Native relocation and dialogs stay stubbed. No Electron process or Mac window starts.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');

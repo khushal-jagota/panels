@@ -1,4 +1,3 @@
-/** CI-only ABI proof: fake bindings cannot prove actual libproc/pidfd signatures. */
 import { expect, test } from 'vitest';
 import { ChildProcesses, OneShotChildren, child_lifetime } from '../lifecycle/owned_processes.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
@@ -56,7 +55,6 @@ test.skipIf(!admitted)(
       expect(identity.parent).toBe(process.pid);
       expect(identity.zombie).toBe(false);
       expect(identity.birth).toMatch(process.platform === 'darwin' ? /^\d+:\d+$/ : /^\d+$/);
-      // Both calls refer only to this invocation's child. The wrong birth must never receive a signal.
       await primitives.signal({ ...identity, birth: identity.birth + '-different' }, 15, deadline);
       expect(await primitives.is_absent(identity, deadline)).toBe(false);
       expect(child.exitCode).toBeNull();

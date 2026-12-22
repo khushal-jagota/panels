@@ -16,10 +16,12 @@
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
   import { fold } from "../lib/motion/fold";
   import { arrive, leave, SHEET_AWAY } from "../lib/motion/presence";
+  import { linkLabels } from "../lib/markdownLinks";
   import { popoverIn, popoverOut } from "../lib/motion/popover";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
-  import FeltAvatar from "./avatars/FeltAvatar.svelte";
+  import ReviewerFace from "./ReviewerFace.svelte";
+  import ReviewerName from "./ReviewerName.svelte";
 
   let { stage, stageLabel, detail, save }: {
     stage: string;
@@ -55,7 +57,8 @@
   /** The Reviewer just saved, until the Ticket is read again. */
   let movedTo = $state<string | null>(null);
   $effect(() => { saved; movedTo = null; });
-  const shownName = $derived(reviewerLabel(holderFromValue(open ? choice : movedTo ?? saved)));
+  const shown = $derived(open ? choice : movedTo ?? saved);
+  const shownName = $derived(reviewerLabel(holderFromValue(shown)));
   const moves = $derived(choice !== from);
 
   function show(): void {
@@ -100,7 +103,7 @@
       if (document.activeElement === panel) radio?.focus({ preventScroll: true });
     }
   }
-  /** The key widens or narrows to the name that rolls in. */
+  /** The key widens or narrows to the face and name that roll in. */
   function followName(node: HTMLElement, _name: string) {
     const width = () => (node.lastElementChild as HTMLElement).offsetWidth;
     let before = width();
@@ -144,9 +147,9 @@
 <svelte:window {onpointerdown} />
 
 <button type="button" class="reviewer-key" class:is-open={open} bind:this={key} data-reviewer-heading={stage}
-  aria-label={`${stageLabel} · Reviewer ${reviewerLabel(reviewer)}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+  title={shown === manager?.id ? linkLabels(manager.title) : undefined} aria-label={`${stageLabel} · Reviewer ${shownName}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
   onclick={() => open ? close() : show()}><span class="label">Reviewer</span><span class="name" use:followName={shownName}>{#key shownName}<span
-    in:arrive={{ from: { opacity: 0, y: 14 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -14 } }}>{shownName}</span>{/key}</span></button>
+    in:arrive={{ from: { opacity: 0, y: 14 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -14 } }}><ReviewerName value={shown} name={shownName} close /></span>{/key}</span></button>
 
 {#if open}
   <div {id} class="review-move popover-panel" role="dialog" aria-modal="true" aria-label={`Reviewer of ${stageLabel}`} tabindex="-1" popover="manual"
@@ -155,12 +158,10 @@
     <div class="choice" role="radiogroup" aria-label="Reviewer" class:second={choice !== "owner"}>
       <!-- No key: a changed Manager keeps the radio, and the focus with it. -->
       {#each [options[0], agent] as option}
-        <label data-scope-holder={option.value} title={option.detail}>
+        <label data-scope-holder={option.value} title={option.detail && linkLabels(option.detail)}>
           <input type="radio" name={`${id}-reviewer`} value={option.value} checked={choice === option.value} disabled={saving}
             onchange={() => { toAgent = option.value !== "owner"; failed = false; }} />
-          {#if option.value !== "owner"}
-            <FeltAvatar owner={option.value === "chief" ? { kind: "chief" } : { kind: "manager", id: option.value }} size={24} role="still" />
-          {/if}
+          <ReviewerFace value={option.value} size={24} />
           {option.label}
         </label>
       {/each}
@@ -186,8 +187,8 @@
 
 <style>
   .reviewer-key { display:inline-flex; align-items:center; cursor:pointer; background:none; }
-  .name { position:relative; display:inline-block; overflow:clip; overflow-clip-margin:1px; white-space:nowrap; }
-  .name > span { display:inline-block; }
+  .name { position:relative; display:flex; overflow:clip; overflow-clip-margin:1px; white-space:nowrap; }
+  .name > span { display:flex; flex:none; }
   /* The name that rolls out takes no room. */
   .name > :global([inert]) { position:absolute; left:0; top:0; }
   .reviewer-key:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }

@@ -1,8 +1,6 @@
 /**
- * A backup whose copy fails SQLite's integrity check tells the owner, like the stall
- * watchdog: a push under the Panels "Backup failed" switch, and a message to the Chief.
- * The nightly backup and the update snapshot both run outside the server, so neither
- * can raise an attention edge. The alarm never throws: the backup fails either way.
+ * The nightly backup and update snapshot run outside the server, so neither can raise an
+ * attention edge; the alarm never throws.
  */
 import { NOTIFICATION_DESTINATIONS } from '../../notifications/logic/destinations.ts';
 import { createReadAccess } from '../../core/database/index.ts';
@@ -29,7 +27,6 @@ export const BACKUP_ALARM_INTENT: NotificationIntent = {
   tag: BACKUP_ALARM_PUSH_TAG,
   reply: null,
 };
-/** After an update the home serves on the stepped database, so the owner must act. */
 export function update_snapshot_alarm_text(restore_point: string | null): string {
   return (
     'An update finished, but the snapshot it took of the Regular Staff database then failed its ' +
@@ -98,7 +95,6 @@ export async function raise_backup_integrity_alarm(
   return { pushes_delivered, chief_accepted };
 }
 
-/** The production alarm, with the same provider transport as the stall watchdog. */
 export async function alarm_backup_integrity_failure(
   database: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -123,7 +119,6 @@ export async function alarm_backup_integrity_failure(
   }
 }
 
-/** The late check of an update snapshot found damage, after the home already serves. */
 export function alarm_update_snapshot_failure(
   database: string,
   restore_point: string | null,
