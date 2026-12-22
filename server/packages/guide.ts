@@ -17,7 +17,7 @@ A package lets a stranger start with your way of work. They have another product
 4. If a rule needs a value that differs for each person, write a question for it in \`questions\`. Do not write the old value.
 5. Leave out logs and the state of current work. Keep a lesson from them only if it passes step 2.
 6. Choose the types of Ticket that this work needs. Only a type starts as a copy. For each one, run \`panels worker-type show NAME --json > package/types/FILE.json\`. Read the guidance, each instruction and each review question in that file. Write again each line that fails step 2 or step 3. Your own type does not change.
-7. Name only types that are in the package, because another Regular Staff installation can have different ones. The shared \`panels\` skills are in every Regular Staff.
+7. Name only types that are in the package, because another Regular Staff installation can have different ones. The shared \`panels\` skills are in every Regular Staff installation.
 8. Write the name of a type or of its skill in backticks. If the other Regular Staff installation already uses the name for a different type, yours gets a new name there. Regular Staff then changes the name of its skill and each mention in backticks.
 
 ## The files

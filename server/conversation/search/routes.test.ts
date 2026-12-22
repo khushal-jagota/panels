@@ -265,7 +265,7 @@ test('both orders page the same exact and stemmed hits with original words in ex
         'ticket-new',
         5,
         'prompt',
-        stored_prompt('Database repairs guide reference'),
+        stored_prompt('Database repairs guide reference', 'Panels deployment recovery'),
         DAY + 2,
       ]);
     });
@@ -287,6 +287,7 @@ test('both orders page the same exact and stemmed hits with original words in ex
       expect(third.next_cursor).toBeNull();
       const stemmed = sort === 'newest' ? first : third;
       expect(stemmed.messages[0]?.excerpt).toContain('repairs⟧');
+      expect(stemmed.messages[0]?.sender_label).toBe('Regular Staff deployment recovery');
     }
 
     expect(references(search({ query: '"database repair"' }))).toEqual(['ticket-old:2']);
