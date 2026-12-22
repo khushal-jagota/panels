@@ -49,6 +49,7 @@ export const REMOVED_OPTIONS: Record<string, string> = {
   'manager list --active': 'Active Managers are the default.',
   'ticket approve --expected-proposal-revision': 'Use --proposal-id.',
   'ticket send-back --expected-proposal-revision': 'Use --proposal-id.',
+  'ticket show --send-back': 'Use --decision.',
 };
 
 export function removed_command(words: string[]): { path: string; lines: string[] } | null {

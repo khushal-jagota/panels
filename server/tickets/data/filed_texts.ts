@@ -11,17 +11,13 @@ import {
   local_reference,
   open_text_links,
 } from '../logic/proposal_parts/addresses.ts';
+import { card_values } from '../logic/proposal_parts/card.ts';
 import {
   HTML_PART_LIMIT_BYTES,
-  type CardValue,
-  type CardValues,
   type FiledFile,
   type FiledHtml,
   type FiledParts,
-  type PartValue,
-  type PartValues,
   type ProposalCard,
-  type ProposalPart,
   type ProposalStructure,
   type StageDesign,
 } from '../logic/proposal_parts/contracts.ts';
@@ -32,7 +28,6 @@ import {
   named_files,
   read_filing,
 } from '../logic/proposal_parts/filing.ts';
-import { is_items } from '../logic/proposal_parts/kinds.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import { plain_text } from '../logic/proposal_parts/plain_text.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
@@ -154,40 +149,6 @@ export function filed_texts_for_agents(
   return Object.keys(result).length ? { filed_texts: result } : {};
 }
 
-/** The values of a filed text, with the address of each file in place of its path. */
-function card_values(
-  parts: readonly ProposalPart[],
-  values: PartValues,
-  o: {
-    text: (value: string) => string;
-    address: (path: string) => string;
-    byte_count: (path: string) => number;
-  },
-): CardValues {
-  const card_value = (part: ProposalPart, value: PartValue): CardValue => {
-    if (is_items(part))
-      return (value as readonly PartValues[]).map((item) => card_values(part.parts, item, o));
-    if (part.kind === 'images')
-      return (value as { caption: string; path: string }[]).map(({ caption, path }) => ({
-        caption,
-        address: o.address(path),
-      }));
-    if (part.kind === 'html') return { address: o.address(value as string) };
-    if (part.kind === 'file') {
-      const path = value as string;
-      return { address: o.address(path), name: basename(path), byte_count: o.byte_count(path) };
-    }
-    return typeof value === 'string'
-      ? o.text(value)
-      : (value as string[][]).map((row) => row.map(o.text));
-  };
-  return Object.fromEntries(
-    parts.flatMap((part) => {
-      const value = values[part.id];
-      return value === undefined ? [] : [[part.id, card_value(part, value)] as const];
-    }),
-  );
-}
 /**
  * What a card draws for a result with parts, and the text that a person edits. Null for free text,
  * and for a result that a release without parts changed: its plain text then counts.

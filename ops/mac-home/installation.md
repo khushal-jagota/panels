@@ -14,6 +14,10 @@ A disposable test home can share an account with `--isolated-providers --skip-co
 Use only its private provider folders. Use its absolute `ROOT/app/bin/panels` command.
 The test home does not create, replace, or remove the account command.
 
+## Set up on a Mac with the app
+
+On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 800 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
+
 ## Install with one command
 
 The server release carries its own Node. The installer needs `curl` and Python 3.11.8 or newer. The Mac requires macOS 15 or newer.
@@ -69,6 +73,7 @@ The server archive supplies both programs at the same revision. A second downloa
 Use `--isolated-providers` for disposable checks. It prevents account skill links and uses private provider folders.
 If setup fails, it stops its new machine job before the server jobs.
 It removes only its created root, links, and unit files.
+After a power loss during setup, the root keeps the file `installation-unfinished.json`. The Mac app then offers to remove that root and start again.
 Existing roots and services remain untouched. If cleanup cannot confirm a stopped job, setup retains its files and reports that job.
 No existing home is restarted or replaced. Updates still use the owner Update action.
 Mac updates stop this installation's home and auxiliary jobs before replacement.
@@ -145,13 +150,15 @@ panels project create --name "My project" --repository-url https://github.com/OW
 
 The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
 
-Make the first project before step 4. After step 4, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
+Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
 For a private Project repository, configure Git access for each machine account that runs its Tickets. Check that account's access with `git ls-remote` before starting a Ticket. Configure push access only on machines that need it for approved work.
 
 ### 4. Reach the home from a different device
 
 The home listens on loopback. Tailscale Serve supplies HTTPS and the caller's login from your other devices.
+
+On a Mac, the Regular Staff app can do this step for you. In Settings, choose Add iPhone or Add a machine, then Continue, then Turn on sharing. The app takes the login and address from Tailscale. The home restarts once. Turn on MagicDNS and HTTPS certificates for your tailnet first, or the app asks you to. The steps below do the same by hand, and they are the way for a Linux home.
 
 Configure owner access before you start Serve. Until the settings take effect, the server treats loopback callers as the owner.
 

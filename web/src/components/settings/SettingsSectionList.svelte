@@ -1,6 +1,8 @@
 <script lang="ts">
   import { SETTINGS_GROUPS, settingsHref, type SettingsSection } from "../../lib/settings/address";
+  import { onMount } from "svelte";
   import AddIPhoneDialog from "./AddIPhoneDialog.svelte";
+  import { returnedFromHomeSharing } from "../../desktop/homeSharing";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
 
   /* The Settings sections, each with its icon, in three groups that space separates. In the
@@ -8,6 +10,8 @@
      phone they are Settings' first screen, and each group is one card. */
   let { section, page = false }: { section: SettingsSection | null; page?: boolean } = $props();
   let addIPhone = $state<AddIPhoneDialog | null>(null);
+  // Sharing the home for an iPhone ends back here, where the code is next.
+  onMount(() => { void returnedFromHomeSharing("iphone").then((shared) => { if (shared) addIPhone?.open(); }); });
 </script>
 
 <nav class="settings-sections" class:settings-sections--page={page} aria-label="Settings" data-settings-sections>

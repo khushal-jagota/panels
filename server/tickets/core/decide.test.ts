@@ -48,13 +48,11 @@ test.each(['approve', 'send_back'] as const)(
     const body = { ...command(original.proposal_id, decision) };
     const result = db.write((tx) => apply(tx, original.id, 'lost-response', body, OWNER, now));
     expect(result.receipt).toMatchObject({ outcome: 'applied', message: body.message });
-    if (decision === 'send_back') {
-      const step = start_step(db, original.id)!.step_attempt!;
-      db.write((tx) => {
-        apply_ticket(tx, 'opener_dispatched', step.attempt_id, now);
-        apply_ticket(tx, 'opener_outcome', step.attempt_id, { kind: 'delivered' }, now);
-      });
-    }
+    const step = start_step(db, original.id)!.step_attempt!;
+    db.write((tx) => {
+      apply_ticket(tx, 'opener_dispatched', step.attempt_id, now);
+      apply_ticket(tx, 'opener_outcome', step.attempt_id, { kind: 'delivered' }, now);
+    });
     const next = propose(db, read(db, original.id), 'A later proposal');
     const saved = state(db);
     expect(db.read((sql) => lookup(sql, original.id, 'lost-response', OWNER))).toEqual(result);
