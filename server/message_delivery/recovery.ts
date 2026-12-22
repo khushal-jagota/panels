@@ -221,6 +221,9 @@ async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryR
       const safe = outcomes
         .map((item) => read_safe_backend_failure(item.result?.result?.error_message))
         .find((known) => known !== null);
+      const asked_for_new_child = outcomes.some(
+        (item) => item.result?.result?.error_type === 'NeedsRebind',
+      );
       return receipt(
         host,
         row,
@@ -229,7 +232,7 @@ async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryR
           ? refused_row(
               message,
               message.requested_mode ?? 'queue',
-              safe ? R.backend_did_not_start : R.write_to_backend_failed,
+              safe && !asked_for_new_child ? R.backend_did_not_start : R.write_to_backend_failed,
               safe?.sentence ?? null,
             )
           : uncertain_row(

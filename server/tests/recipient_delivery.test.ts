@@ -266,11 +266,13 @@ test.each(['direct', 'queued', 'healthy'])(
         expect(await reset_agent_conversation(f.core, f.database, key)).toBe('core');
         // A fixed cause that ends each agent before the prompt is refused as a failed start. A Worker
         // step stops on that reason, where a plain write refusal opens the next attempt.
-        for (const [name, agents] of [
-          ['NeedsRebind', 2],
-          ['PromptWriteRefused', 1],
+        for (const [name, agents, retires] of [
+          ['NeedsRebind', 2, true],
+          ['NeedsRebind', 1, false],
+          ['PromptWriteRefused', 1, true],
         ] as const) {
           const g = setup({ behavior: { error: { name, message: OUTPUT_LINE_LIMIT_REASON } } });
+          if (!retires) vi.spyOn(g.core, 'retire_child_for_rebind').mockResolvedValueOnce(false);
           try {
             await g.start();
             expect(await g.send('unsent', 'unsent')).toMatchObject({

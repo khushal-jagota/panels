@@ -495,7 +495,8 @@ function resume_pending_admission(
                   ? error.message
                   : null,
             )?.sentence ?? null;
-          if (refused && safe_event_detail !== null)
+          // A child that asks to be replaced has not failed to start. The next send replaces it.
+          if (refused && safe_event_detail !== null && !(error instanceof NeedsRebind))
             refusal_reason = PromptDeliveryRefusalReason.backend_did_not_start;
           const detail =
             safe_event_detail ??

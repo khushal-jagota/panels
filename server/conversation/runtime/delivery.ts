@@ -547,20 +547,12 @@ export async function deliver_prompt(
       if (state.child !== child) throw new DeliveryCancelled();
       state.child_is_quarantined = true;
     });
-    if (!(await host.retire_child_for_rebind(state, child)))
-      return result({
-        refusal_reason: R.write_to_backend_failed,
-        refusal_detail: recorded_failure_detail(error.message),
-      });
+    if (!(await host.retire_child_for_rebind(state, child))) return unwritten_refusal(error);
     const ready = await state.lock.run(() => {
       owned(host, state, reservation);
       return state.child === null && !state.child_is_quarantined;
     });
-    if (!ready)
-      return result({
-        refusal_reason: R.write_to_backend_failed,
-        refusal_detail: recorded_failure_detail(error.message),
-      });
+    if (!ready) return unwritten_refusal(error);
     try {
       // The refused write advanced recipient attempts. The replacement start must
       // bind to those current attempts, not the pre-write async context.
@@ -605,13 +597,10 @@ export async function deliver_prompt(
       )
         replacement = state.child;
       if (replacement !== null) host.discard_child(state, replacement);
-      if (next instanceof NeedsRebind && read_safe_backend_failure(next.message) !== null)
-        return backend_refusal(
-          state,
-          unwritten_refusal_reason(next),
-          next,
-          error.failed_child_recovery,
-        );
+      if (next instanceof NeedsRebind && read_safe_backend_failure(next.message) !== null) {
+        log_backend_failure(state.record.conversation_id, state.record.backend_key, next);
+        return unwritten_refusal(next);
+      }
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -636,11 +625,14 @@ export async function deliver_prompt(
     }
   }
 }
-/** A fixed cause ended the agent before the prompt. A Worker step then stops, and does not start again. */
-export function unwritten_refusal_reason(error: Error) {
-  return read_safe_backend_failure(error.message) === null
-    ? R.write_to_backend_failed
-    : R.backend_did_not_start;
+/** The agent ended before it took the prompt. A fixed cause stops a Worker step, so it is recorded. */
+function unwritten_refusal(error: Error): DeliveryAttempt {
+  const known = read_safe_backend_failure(error.message) !== null;
+  return result({
+    refusal_reason: known ? R.backend_did_not_start : R.write_to_backend_failed,
+    refusal_detail: recorded_failure_detail(error.message),
+    record_refusal: known,
+  });
 }
 /** A backend refusal keeps the backend's own text, redacted, as its detail, and is logged once here. */
 function backend_refusal(
@@ -669,8 +661,10 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
     return result({ refusal_reason: R.attachment_not_supported, record_refusal: false });
   }
   // A direct send's caller decides whether to record this refusal. The log keeps its text.
-  if (error instanceof PromptWriteRefused)
-    return backend_refusal(state, unwritten_refusal_reason(error), error, false);
+  if (error instanceof PromptWriteRefused) {
+    log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+    return unwritten_refusal(error);
+  }
   if (error instanceof BackendPromptRejected)
     return backend_refusal(state, R.backend_rejected_prompt, error, true);
   if (error instanceof SessionContinuityFailed)
