@@ -31,6 +31,8 @@ export const TRANSFER_CHUNK_BYTES = 64 * 1024;
 export const SIMULATOR_RETRY_SECONDS = 14 * 24 * 60 * 60;
 // Five minutes offline, then two minutes for discovery, retry backoff, and the answer.
 export const CLI_RESULT_TIMEOUT_SECONDS = 420;
+// Above the time that the CLI waits, so an agent that still waits never gets this refusal.
+export const RELAYED_COMMAND_LIMIT_SECONDS = 600;
 export const CLI_READ_RETRY_SECONDS = 1;
 export const CLI_TRANSPORT_RESERVE_SECONDS = 5;
 export const REQUEST_TIMEOUT_SECONDS = 30;

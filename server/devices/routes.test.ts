@@ -20,6 +20,7 @@ import { register_subscription } from '../notifications/data.ts';
 import { desktop_notification_streams } from '../notifications/desktop_streams.ts';
 import type { NotificationIntent } from '../notifications/contracts.ts';
 import { routes as notification_routes } from '../notifications/routes.ts';
+import { remember_client_version } from '../client_versions/data.ts';
 import { routes } from './routes.ts';
 
 test('the list shows apps only, and a removed app is refused and not recorded again', async () => {
@@ -133,6 +134,8 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
       .devices.map((d: { device_id: string }) => d.device_id)
       .sort(),
   ).toEqual(['fern-phone', 'oak-mac']);
+  // An answer that was on its way when the owner removed the phone.
+  remember_client_version(database, JSON.parse(phone), clock.nowUnix() + 61);
   // The refusal did not record the phone again, and a second Remove finds nothing.
   expect(
     database.read((sql) =>
