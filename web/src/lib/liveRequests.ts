@@ -1,4 +1,5 @@
 import { LIVE_MAX_CLIENT_FRAME_BYTES, live_method, live_report, type LiveRequest, type LiveResponse } from "../../../server/live_updates/contracts";
+import { utf8ByteLength } from "./encoding";
 import { SEND_SOCKET_WAIT_MS } from "./requestLimit/config";
 
 let transport: WebSocket | null = null;
@@ -44,7 +45,7 @@ export function liveRequest(path: string, init: RequestInit, signal: AbortSignal
   };
   if (body && body.length > LIVE_MAX_CLIENT_FRAME_BYTES) return null;
   const frame = JSON.stringify(request);
-  if (new TextEncoder().encode(frame).length > LIVE_MAX_CLIENT_FRAME_BYTES) return null;
+  if (utf8ByteLength(frame) > LIVE_MAX_CLIENT_FRAME_BYTES) return null;
 
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();

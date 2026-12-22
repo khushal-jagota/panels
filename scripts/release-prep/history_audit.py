@@ -53,7 +53,7 @@ result['count'] = sum(a['count'] for a in events.values())
 result['differences'] = {}
 if reference:
     result['differences']['events'] = sum(events.get(k) != v for k, v in previous.items())
-# ts_20270204_messages moves the receipts of the User's messages into the table of messages.
+# ts_20270205_messages moves the receipts of the User's messages into the table of messages.
 receipts = ("message_id,request_digest from messages where sender_kind='owner' and request_digest is not null"
             if query("select 1 from sqlite_master where name='messages'").fetchone()
             else "message_id,body_digest from owner_send_receipts where json_extract(response,'$.fate')!='queued'")

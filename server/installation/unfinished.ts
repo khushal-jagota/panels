@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { uptime } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { is_record } from '../core/records.ts';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import {
@@ -31,6 +31,8 @@ import {
 } from '../executor/machine/platform.ts';
 import { InstallationFiles, current_directory } from './home.ts';
 import type { DirectoryProof } from './home.ts';
+import { home_start_files } from './service_definition.ts';
+import type { StartedHome } from './service_definition.ts';
 
 /** `desktop/src/this_mac/setup.ts` looks for the same name. */
 export const UNFINISHED_FILE = 'installation-unfinished.json';
@@ -139,7 +141,10 @@ function installer_runs(root: string, mark: UnfinishedInstallation): boolean {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
-/** What the installer itself puts where a home keeps work. The copied release is not listed. */
+/**
+ * What the installer itself puts where a home keeps work, beside its start files. The copied
+ * release is not listed.
+ */
 const INSTALLED = [
   /^(app|data|logs|workspaces|machine|agents)$/,
   /^installation-unfinished\.json(\.new)?$/,
@@ -147,14 +152,17 @@ const INSTALLED = [
   /^data\/planner\.db(\.new(-wal|-shm|-journal)?)?$/,
   /^machine\/(runtime|data|data\/identity\.json|data\/\.?machine-credential\.json(\.[0-9a-f]{32})?)$/,
   /^machine\/providers(\/[^/]+)?$/,
-  /^agents\/[^/]+\.plist$/,
 ];
 const RELEASE_COPIES = ['app', 'machine/runtime'];
 
-function holds_work(root: string, mark: UnfinishedInstallation): boolean {
+function holds_work(home: StartedHome, mark: UnfinishedInstallation): boolean {
+  const { root } = home;
+  const start_files = home_start_files(home)
+    .filter((file) => file.inside_home && !file.update_job)
+    .map((file) => relative(root, file.path));
   const pending = readdirSync(root);
   for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
-    if (!INSTALLED.some((entry) => entry.test(name))) return true;
+    if (!start_files.includes(name) && !INSTALLED.some((entry) => entry.test(name))) return true;
     if (name === 'data/planner.db' && database_digest(join(root, name)) !== mark.database_sha256)
       return true;
     if (!RELEASE_COPIES.includes(name) && lstatSync(join(root, name)).isDirectory())
@@ -164,20 +172,22 @@ function holds_work(root: string, mark: UnfinishedInstallation): boolean {
 }
 /**
  * Remove the root that a power loss left, or refuse and leave it as it is. The caller has checked
- * that no service of this home exists and that its port is free.
+ * that no service of this home runs and that its port is free. A start file outside the folder
+ * names a home that can have started, so its folder stays. Those inside go with the folder.
  */
-export function remove_unfinished_home(
-  root: string,
-  service: string,
-  execution: ReleaseExecution,
-): void {
+export function remove_unfinished_home(home: StartedHome, execution: ReleaseExecution): void {
+  const { root, service } = home;
   const mark = read_mark(root, service);
   if (!mark) throw new Error(`The installation root already exists: ${root}`);
   if (installer_runs(root, mark))
     throw new Error('The last setup is still running. Wait for it to finish, then try again.');
+  const started = home_start_files(home).find(
+    (file) => !file.inside_home && lstatSync(file.path, { throwIfNoEntry: false }),
+  );
+  if (started) throw new Error(`The home has a start file, so it was not removed: ${started.path}`);
   let work = true;
   try {
-    work = holds_work(root, mark);
+    work = holds_work(home, mark);
   } catch {
     // What cannot be read can hold work.
   }

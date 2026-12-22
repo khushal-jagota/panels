@@ -18,8 +18,6 @@ function draw(): string {
   );
   return render(ConversationTranscript, {
     props: {
-      rows: [],
-      visibleRows: [],
       lens: "focus",
       conversationId: "c",
       projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }],

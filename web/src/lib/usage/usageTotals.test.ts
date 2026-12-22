@@ -107,8 +107,7 @@ describe("calculateUsageTotals", () => {
     expect(totals.daily).toHaveLength(0);
     expect(totals.hourly).toHaveLength(0);
     expect(totals.providers).toEqual([]);
-    expect(totals.costQuality).toEqual({ providerReportedShare: 0, modelPricedShare: 0,
-      unpricedShare: 0, cacheSavingsUsd: 0 });
+    expect(totals.costQuality).toEqual({ unpricedShare: 0, cacheSavingsUsd: 0 });
   });
 
   it("omits providers with no sessions or usage", () => {

@@ -8,15 +8,10 @@
   import type { Snippet } from "svelte";
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
-  import ViewItem from "./view/ViewItem.svelte";
   import UserMessage from "./UserMessage.svelte";
   import WorkerStepMessage from "./WorkerStepMessage.svelte";
-  import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
-  import type { ThreadController, MessageDisplaySlot } from "./viewport/threadController.svelte";
   import MessagePieces from "./MessagePieces.svelte";
   import MessageActions from "./MessageActions.svelte";
-  import TurnAnchor from "./TurnAnchor.svelte";
-  import WorkGroup from "./WorkGroup.svelte";
   import TranscriptStatusRow from "./TranscriptStatusRow.svelte";
   import SystemLine from "./SystemLine.svelte";
   import TicketCreatedRow from "./TicketCreatedRow.svelte";
@@ -25,49 +20,37 @@
   import AskItem from "./items/AskItem.svelte";
   import MessageSentItem from "./items/MessageSentItem.svelte";
   import { SUBAGENT_LABEL } from "../../lib/conversation/toolCallPresentation";
-  import { isPromptRow, workerStepRefusal, type TranscriptRow } from "../../lib/conversation/transcript";
+  import { isPromptRow, workerStepRefusal } from "../../lib/conversation/transcript";
   import {
     type ThreadItem
   } from "../../lib/conversation/threadLayout";
   import {
-    conversationThreadItemsForLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
   import {
     AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE,
     CONTEXT_COMPACTED_SENTENCE,
-    promptLabelFor,
     turnEndingStatus,
-    PROMPT_DISCARDED_SENTENCE,
     TURN_STOPPED_STATUS,
   } from "../../lib/conversation/transcript";
   import { modelDisplayName } from "../../lib/conversation/composer";
   import type { BackendModel } from "../../lib/conversation/wire";
-  import { SvelteMap, SvelteSet } from "svelte/reactivity";
+  import { SvelteSet } from "svelte/reactivity";
 
   let {
     activityUncertain = false,
     destinationName,
-    rows,
-    visibleRows,
     lens,
     conversationId,
     models = [],
     ownSenderLabel = null,
-    projectedItems = null,
-    controller, withdrawnDisplayIds = new Set<string>(),
+    projectedItems,
     narration = null,
     commandName = null,
     taskGone = false,
-    taskDetails, nested = false,
-    outgoingMessages = [], onStopDrawingMessage, onSendAgain
+    taskDetails, nested = false
   }: {
-    outgoingMessages?: readonly SentMessage[];
-    onStopDrawingMessage?: (id: string) => Promise<void> | void;
-    onSendAgain?: (id: string) => Promise<void> | void;
-    controller?: ThreadController;
-    withdrawnDisplayIds?: ReadonlySet<string>;
-    projectedItems?: readonly ThreadItem[] | null;
+    projectedItems: readonly ThreadItem[];
     /** The slash command a command reply answers ("/status"), when the thread holds it. */
     commandName?: string | null;
     /** A background task with no ending that the conversation no longer runs. */
@@ -79,46 +62,15 @@
     narration?: boolean | null;
     activityUncertain?: boolean;
     destinationName?: string;
-    rows: readonly TranscriptRow[];
-    visibleRows: readonly TranscriptRow[];
     lens: ConversationLens;
     /** Which conversation these rows belong to, so a piece naming a file it kept has
      *  somewhere to fetch it from. */
     conversationId: string;
     models?: readonly BackendModel[];
-    /** Moves whenever a live frame arrives, so a running turn can say it is alive. */
     /** The label this pane sends under. Messages carrying it are yours, and yours are
      *  not labelled — you know who wrote them. Everyone else's still are. */
     ownSenderLabel?: string | null;
   } = $props();
-
-  let items = $derived<readonly ThreadItem[]>(projectedItems ?? conversationThreadItemsForLens(rows, visibleRows, lens));
-  // Opening a turn opens every run inside it, so there is one place to open a turn
-  // rather than one per batch of tool calls in it.
-  let expandedTurns = $state<Record<string, boolean>>({});
-  // Which tool calls the reader opened, and the whole output each of them fetched. A
-  // settling turn folds its work away, which destroys those rows, so the answer is kept
-  // here — by the thread, which outlives every fold in it — and keyed by tool call id
-  // rather than by where the row sat on the page.
-  let openToolCallRows = new SvelteSet<string>();
-  let wholeToolCallDetails = new SvelteMap<string, string>();
-  // A settled turn reads as one paragraph you can open. Everything it said on the way to
-  // that paragraph is dropped from the thread until its fold is opened, and comes back in
-  // the place it happened rather than gathered up at the end.
-  let shown = $derived(
-    lens === "full" ? items : items.filter(
-      (item) =>
-        item.kind !== "row" ||
-        item.behindTheFoldOf === null ||
-        expandedTurns[item.behindTheFoldOf] === true
-    )
-  );
-
-  // ProjectedRow also uses this renderer for a single already-selected record.
-  const display = $derived<MessageDisplaySlot<ThreadItem>[]>(
-    controller ? controller.firstPage(conversationId, shown, outgoingMessages, withdrawnDisplayIds)
-      : shown.map((item, index) => ({key:item.key, item, local:null, order:{sequence:index, slot:0}}))
-  );
 
   function runValuesLine(model: string | null, reasoningEffort: string | null): string {
     const parts = [modelDisplayName(models, model) ?? "the backend's own model"];
@@ -143,26 +95,8 @@
 </script>
 
 <div class="c2-transcript" data-conversation-transcript>
-  {#each display as slot (slot.key)}
-    {@const item = slot.item}
-    {#if slot.local !== null}
-      <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={controller?.initialExits.register} rhythm="turn">
-      <UserMessage {lens} presentationRowKey={item?.key ?? null} row={item?.kind === 'row' && isPromptRow(item.row) ? item.row : null} local={slot.local} {conversationId} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
-      </ViewItem>
-    {:else if item !== null}
-    {#if item.kind === "turn"}
-      <!-- Only a finished turn has a line in the thread; the dock's row says a running one. -->
-      {#if item.settled && !item.stopped}<TurnAnchor focus={lens === "focus"} durationSeconds={item.durationSeconds} />{/if}
-    {:else if item.kind === "work_group"}
-      <!-- Focus shows no tool calls at all; Full keeps each run behind its own summary. -->
-      <WorkGroup {activityUncertain}
-        openRows={openToolCallRows}
-        wholeDetails={wholeToolCallDetails}
-        entries={item.entries}
-        hidden={lens !== "full"}
-        {conversationId}
-      />
-    {:else if item.row.kind === "prompt" && item.row.workerStep}
+  {#each projectedItems as item (item.key)}
+    {#if item.row.kind === "prompt" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
     {:else if item.row.kind === "prompt_refused" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId}
@@ -235,7 +169,6 @@
       <TranscriptStatusRow focus={lens === "focus"} status={turnEndingStatus(item.row.ending, item.row.errorSummary)!} role={item.row.ending === "failed" ? "alert" : "status"} data-conversation-row="turn_ended"/>
     {:else if item.row.kind === "turn_stopped"}
       <TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped"/>
-    {/if}
     {/if}
   {/each}
 </div>

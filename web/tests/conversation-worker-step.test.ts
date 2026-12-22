@@ -25,7 +25,7 @@ const opener = { content: [{ piece: "text" as const, text: "Whole opener" }], se
 function draw(lens: "focus" | "full"): string {
   const row = rowForBody({ key: "e4", source_sequence: 4, created_at: 4 }, { ...opener, kind: "prompt", mode: "queue", sent_at_unix_milliseconds: 4000 });
   return render(ConversationTranscript, {
-    props: { rows: [], visibleRows: [], lens, conversationId: "c", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
+    props: { lens, conversationId: "c", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
   }).body;
 }
 

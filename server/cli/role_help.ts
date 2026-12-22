@@ -28,7 +28,7 @@ const READS: Card[number] = [
 const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
 const STRUCTURES: Card[number] = [
   'Proposals with parts',
-  ['structure schema', 'structure preview', 'structure save'],
+  ['structure schema', 'structure preview', 'structure save', 'structure show', 'structure answer'],
 ];
 const STEER = [
   'ticket schema',

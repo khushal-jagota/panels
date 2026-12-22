@@ -9,8 +9,6 @@ import { SeriesLegend } from './series-legend';
 import { ChartInspectionContent } from './chart-inspection-content';
 import { seriesColor } from './indicators';
 
-export const comparisonColor = seriesColor;
-
 export function projectBarColours(range: CategoryChartRange | undefined): Map<string, string> {
   return new Map(range?.series[0]?.points.map((point, index) => [point.key, seriesColor(undefined, index)]));
 }
@@ -87,12 +85,12 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const summaries = new Map(selectedRange?.point_summaries.map(item => [item.key, item.summary]));
   const byProject = projection?.kind === 'category' && projection.split_by_project;
   const projectBars = projectBarColours(byProject && selectedRange?.axis === 'category' ? selectedRange : undefined);
-  const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''), data.at(-1)?.coverage_status);
+  const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''));
   const latestSummary = summaries.get(data.at(-1)?.key ?? '');
   const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
   const currentColor = latest?.actual === undefined ? 'var(--chart-muted)' : unknownVerdict(latestSummary) ? 'var(--chart-muted)' : latest.target === undefined ? 'var(--chart-primary)'
     : { good: 'var(--chart-good)', bad: 'var(--chart-bad)', attention: 'var(--chart-attention)', neutral: 'var(--chart-muted)' }[currentTone];
-  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i, 'composition') : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
+  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i) : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
   if (data.some(d => d.values.target !== undefined)) entries.push({ key: 'target', label: block.target_label ?? 'Target', color: 'var(--chart-reference)' });
 
   const [legendInset, setLegendInset] = useState(0);
@@ -111,7 +109,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         if (unknownVerdict(summaries.get(d.key))) return color('--chart-muted');
         if (d.values.target === undefined) return color('--chart-primary');
         const point = projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined;
-        const tone = chartTone(block, d.values.actual, d.values.target, point, summaries.get(d.key), d.coverage_status);
+        const tone = chartTone(block, d.values.actual, d.values.target, point, summaries.get(d.key));
         return color(tone === 'good' ? '--chart-good' : tone === 'neutral' ? '--chart-muted' : tone === 'attention' ? '--chart-attention' : '--chart-bad');
       }),
       borderRadius: block.stacked ? 0 : Number.parseFloat(color('--chart-mark-radius')),

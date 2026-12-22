@@ -105,6 +105,7 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
   await sendFile(request, reply, file, {
     mime: contentType,
     precompressed,
+    conditional: true,
     rangeErrorHeaders: ['cache-control', 'content-disposition'],
   });
 }
