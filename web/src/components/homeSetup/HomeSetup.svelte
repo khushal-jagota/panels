@@ -36,6 +36,10 @@
   const picked = $derived(!!saved && !!look && !(sameAvatar(look.avatar, saved.avatar_default) && look.colour === saved.colour_default));
   onDestroy(() => clearDraft(BOSS));
 
+  /** What the person picked for The Boss, also when they go back. */
+  let agentPick = $state<string | null>(null);
+  let modelPick = $state<string | null>(null);
+
   let home = $state<"this-mac" | "server" | null>(null);
   onMount(async () => {
     const address = await bridge?.storedServerAddress?.();
@@ -49,12 +53,12 @@
 
   async function agentsChosen(): Promise<void> {
     if (joinedMachine) {
-      if (unfinishedStep) step = "model";
+      if (unfinishedStep) step = unfinishedStep;
       onjoined();
       return;
     }
     // The app shows its question only right after a press, so this comes before the save.
-    const asked = bridge?.offerThisMac?.();
+    const asked = bridge?.offerThisMac?.().catch(() => false);
     await save("model");
     if (await asked) return;
     step = "model";
@@ -89,7 +93,7 @@
       <ChooseAgents machineId={joinedMachine} {home} onback={saysHello ? () => { step = "hello"; } : undefined} onchosen={agentsChosen} />
     {/key}
   {:else if step === "model"}
-    <ChooseModel onback={() => { step = "agents"; }} onchosen={modelChosen} />
+    <ChooseModel bind:agentPick bind:modelPick onback={() => { step = "agents"; }} onchosen={modelChosen} />
   {:else}
     <ChooseLook onback={() => { step = "model"; }} onchosen={finish} />
   {/if}

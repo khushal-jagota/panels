@@ -16,7 +16,7 @@
 
   type Step = "hello" | "where" | "this-mac" | "tailscale" | "server" | "join-tailscale" | "find" | "address" | "share-tailscale" | "share";
   let step = $state<Step>("where");
-  // Setup shows nothing until it knows whether it opened for sharing.
+  // Setup shows nothing until it knows its first step.
   let starting = $state(true);
   let stored = $state<string | null>(null);
   // The app came here because the owner removed this Mac on the Devices list.
@@ -26,7 +26,7 @@
 
   // Only the first start of the app says hello.
   let saysHello = $state(false);
-  const light = helloLight(() => starting || step === "hello");
+  const light = helloLight(() => step === "hello");
 
   // Set when Add iPhone or Add a machine sent the person here to share the home on this Mac.
   let sharing = $state<HomeSharingStart | null>(null);
@@ -190,9 +190,10 @@
 {/snippet}
 
 <main data-desktop-setup>
+  <!-- The first step decides the light, so the office waits for it. -->
+  {#if !starting}
   <Office lightDown={!light.up || serverRuns || settingUp && thisMac?.page === "progress"}>
-    {#if starting}<!-- Nothing yet. -->
-    {:else if thisMac?.page === "progress"}
+    {#if thisMac?.page === "progress"}
       {@const view = thisMac.view}
       {@const at = view.phase === "done" ? 3 : ["download", "unpack", "install"].indexOf(view.step ?? "download")}
       {@const state = (row: number) => row < at ? "done" : row === at ? "runs" : "waits"}
@@ -268,6 +269,7 @@
       </OfficeStep>
     {/if}
   </Office>
+  {/if}
 </main>
 
 <style>

@@ -11,32 +11,40 @@
   import OfficeStep from "../office/OfficeStep.svelte";
   import AgentMark from "./AgentMark.svelte";
 
-  let { onback, onchosen }: { onback: () => void; onchosen: (backendKey: string, model: string) => Promise<void> } = $props();
+  let { agentPick = $bindable(), modelPick = $bindable(), onback, onchosen }: {
+    agentPick: string | null;
+    modelPick: string | null;
+    onback: () => void;
+    onchosen: (backendKey: string, model: string) => Promise<void>;
+  } = $props();
 
   const drivers = createQuery(() => queries.drivers());
-  let cards = $state.raw<BackendSnapshot[]>([]);
+  // The page can open again after the choice was saved.
+  const boss = createQuery(() => queries.chiefSettings());
+  const saved = $derived(boss.data?.launch_defaults);
+  let cards = $state.raw<BackendSnapshot[] | null>(null);
   let problem = $state<string | null>(null);
   const sentence = (cause: unknown) => cause instanceof Error ? cause.message : "The request did not succeed.";
-  async function read(): Promise<void> {
+  async function read(ask = false): Promise<void> {
     problem = null;
-    try { cards = await readBackends(); } catch (cause) { problem = sentence(cause); }
+    try { cards = await readBackends(ask); } catch (cause) { problem = sentence(cause); }
   }
   onMount(() => { void read(); });
 
+  const loaded = $derived(cards !== null && !!drivers.data && !boss.isPending);
   const agents = $derived((drivers.data?.drivers ?? []).flatMap(driver => {
-    const card = cards.find(item => item.backend_key === driver.driver_kind);
+    const card = cards?.find(item => item.backend_key === driver.driver_kind);
     return card && agent_is_ready(card) ? [{ driver, card, label: card.machine_agent_name ?? driver.label }] : [];
   }));
-  let pickedAgent = $state<string | null>(null);
-  const agent = $derived(agents.find(item => item.driver.driver_kind === pickedAgent) ?? agents[0]);
+  const agent = $derived(agents.find(item => item.driver.driver_kind === (agentPick ?? saved?.employee_backend)) ?? agents[0]);
 
   const isDefault = (card: BackendSnapshot, model: BackendModel) =>
     !!card.default_model_id && [model.model_id, model.resolved_model_id].includes(card.default_model_id);
   /** The agent's own default stands first. */
   const models = $derived(agent ? agent.card.available_models.filter(modelIsEnabled)
     .toSorted((a, b) => Number(isDefault(agent.card, b)) - Number(isDefault(agent.card, a))) : []);
-  let pickedModel = $state<string | null>(null);
-  const model = $derived(models.find(item => item.model_id === pickedModel) ?? models[0]);
+  const wanted = $derived(modelPick ?? (agent?.driver.driver_kind === saved?.employee_backend ? saved?.employee_launch_model : null));
+  const model = $derived(models.find(item => item.model_id === wanted) ?? models[0]);
 
   let continuing = $state(false);
   async function next(): Promise<void> {
@@ -50,18 +58,20 @@
 </script>
 
 <OfficeStep name="model" title="Choose a model for The Boss." lead="You can change it later." {onback} wide>
-  {#if agent}
+  {#if loaded && !agent}
+    <p class="none" role="status">No agent is ready.</p>
+  {:else if loaded && agent}
     <div class="choice">
       <div class="agents" role="group" aria-label="Agent">
         {#each agents as item (item.driver.driver_kind)}
-          <button type="button" aria-pressed={item === agent} onclick={() => { pickedAgent = item.driver.driver_kind; pickedModel = null; }}>
+          <button type="button" aria-pressed={item === agent} onclick={() => { agentPick = item.driver.driver_kind; modelPick = null; }}>
             <AgentMark icon={item.driver.icon} /><span>{item.label}</span>
           </button>
         {/each}
       </div>
       <div class="models" role="group" aria-label="Model">
         {#each models as item (item.model_id)}
-          <button type="button" aria-pressed={item === model} onclick={() => { pickedModel = item.model_id; }}>
+          <button type="button" aria-pressed={item === model} onclick={() => { agentPick = agent.driver.driver_kind; modelPick = item.model_id; }}>
             <b>{modelDisplayName(agent.card.available_models, item.model_id)}</b>
             {#if isDefault(agent.card, item) && models.length > 1}<small>Default</small>{/if}
             {#if item === model}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.8" /></svg>{/if}
@@ -71,15 +81,14 @@
     </div>
   {/if}
   {#snippet buttons()}
-    <Button variant="primary" disabled={!model || continuing} onclick={() => void next()}>Continue</Button>
-    {#if problem}
-      {#if !agent}<Button onclick={() => void read()}>Try again</Button>{/if}
-      <p class="office-problem" role="alert">{problem}</p>
-    {/if}
+    {#if !agent && (loaded || problem)}<Button variant="primary" onclick={() => void read(true)}>Try again</Button>
+    {:else}<Button variant="primary" disabled={!loaded || !model || continuing} onclick={() => void next()}>Continue</Button>{/if}
+    {#if problem}<p class="office-problem" role="alert">{problem}</p>{/if}
   {/snippet}
 </OfficeStep>
 
 <style>
+  .none { margin: 0; color: var(--tone-strong); font: 15px/22px var(--font-ui); }
   .choice { --tone-secondary: var(--office-card-secondary); --tone-tertiary: var(--office-card-secondary); display: grid; grid-template-columns: minmax(150px, max-content) minmax(0, 1fr); max-width: 460px; min-height: 172px; border-radius: 12px; background: var(--surface-1); overflow: clip; font-family: var(--font-ui); }
   .agents, .models { display: grid; align-content: start; padding: 10px; }
   .agents { gap: 4px; background: var(--page-card-fill); }
