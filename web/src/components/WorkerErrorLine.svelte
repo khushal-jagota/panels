@@ -16,7 +16,7 @@
   let { ticket, restart }: { ticket: ValidWorkspaceTicket; restart: WorkerRestart } = $props();
   const machines = createQuery(() => queries.machines());
   const words = $derived(ticket.worker_error_reason
-    ? isCommandStage(ticket) ? commandErrorWords(ticket.worker_error_reason) : workerErrorWords(ticket.worker_error_reason, ticket.unresolved_decision_feedback ?? [], machineName(ticket.locale, ticket.machine_id, machines.data?.machines))
+    ? isCommandStage(ticket) ? commandErrorWords(ticket.worker_error_reason) : workerErrorWords(ticket.worker_error_reason, ticket.unresolved_decision_feedback ?? [], machineName(ticket.locale, ticket.machine_id, machines.data?.machines), ticket.worker_error_detail)
     : null);
   let open = $state(false);
   const uid = $props.id();

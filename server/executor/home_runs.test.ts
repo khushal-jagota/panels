@@ -2633,6 +2633,26 @@ test('an unsupported attachment refusal keeps its reason across the executor and
   // reason. The synthetic message names a file to prove no recorded row ever carries it.
   const f = await remote_fixture();
   try {
+    const { OUTPUT_LINE_LIMIT_REASON, RESUME_OPTION_UNSUPPORTED_REASON } =
+      await import('../conversation/backends/safe_failures.ts');
+    const { failure_reason } = await import('./machine/runner/logic/failure_reason.ts');
+    const { BackendSpawnFailed, PromptWriteFailed } =
+      await import('../conversation/backends/contracts.ts');
+
+    // Safe failure classification recognizes only the exact fixed reasons and blocks arbitrary markers.
+    expect(failure_reason(new BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON))).toBe(
+      OUTPUT_LINE_LIMIT_REASON,
+    );
+    expect(failure_reason(new BackendSpawnFailed(RESUME_OPTION_UNSUPPORTED_REASON))).toBe(
+      RESUME_OPTION_UNSUPPORTED_REASON,
+    );
+    expect(failure_reason(new BackendSpawnFailed('SENSITIVE_MARKER_999 failed'))).toBe(
+      'Cause unknown',
+    );
+    expect(
+      failure_reason(new BackendSpawnFailed(`${OUTPUT_LINE_LIMIT_REASON} SENSITIVE_MARKER_999`)),
+    ).toBe('Cause unknown');
+
     const produced = error_outcome(
       f.command,
       new PromptAttachmentUnsupported('would ignore secret.pdf'),
@@ -2715,6 +2735,48 @@ test('an unsupported attachment refusal keeps its reason across the executor and
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await g.close();
+  }
+
+  // Uncertain remote outcome with recognized overflow keeps command ID on RemoteCommandUncertain,
+  // stores the fixed reason alone in failure_detail, and never resends. Negative control with a
+  // sensitive marker never leaks into failure_detail.
+  const { OUTPUT_LINE_LIMIT_REASON } = await import('../conversation/backends/safe_failures.ts');
+  const { PromptWriteFailed } = await import('../conversation/backends/contracts.ts');
+  const u_safe = await remote_fixture();
+  try {
+    const outcome = error_outcome(u_safe.command, new PromptWriteFailed(OUTPUT_LINE_LIMIT_REASON));
+    expect(outcome.disposition).toBe('uncertain');
+    const fate = await u_safe.finish(outcome);
+    expect(fate.constructor.name).toBe('PromptDeliveryUncertain');
+    const uncertain_row = u_safe.store
+      .read_events_after('core', 0)
+      .find((event) => event.kind === 'prompt_delivery_uncertain');
+    expect((uncertain_row?.payload as { failure_detail: string | null }).failure_detail).toBe(
+      OUTPUT_LINE_LIMIT_REASON,
+    );
+    expect(u_safe.prompts).toHaveLength(1);
+  } finally {
+    await u_safe.close();
+  }
+
+  const u_sensitive = await remote_fixture();
+  try {
+    const outcome = error_outcome(
+      u_sensitive.command,
+      new PromptWriteFailed('provider fault SENSITIVE_MARKER_XYZ'),
+    );
+    expect(outcome.disposition).toBe('uncertain');
+    const fate = await u_sensitive.finish(outcome);
+    expect(fate.constructor.name).toBe('PromptDeliveryUncertain');
+    const rows = u_sensitive.store.read_events_after('core', 0);
+    for (const row of rows) expect(JSON.stringify(row)).not.toContain('SENSITIVE_MARKER_XYZ');
+    const uncertain_row = rows.find((event) => event.kind === 'prompt_delivery_uncertain');
+    expect((uncertain_row?.payload as { failure_detail: string | null }).failure_detail).toBe(
+      u_sensitive.command.command_id,
+    );
+    expect(u_sensitive.prompts).toHaveLength(1);
+  } finally {
+    await u_sensitive.close();
   }
 });
 

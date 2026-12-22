@@ -18,6 +18,7 @@ import {
   PromptAttachmentUnsupported,
   PromptWriteRefused,
   PromptWriteFailed,
+  RemoteCommandUncertain,
   SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
@@ -1104,7 +1105,11 @@ async function deliver_and_record(
         reservation,
         attempted,
         batch,
-        error instanceof BackendAdapterError ? recorded_failure_detail(error.message) : null,
+        error instanceof RemoteCommandUncertain
+          ? (error.safe_failure_reason ?? recorded_failure_detail(error.message))
+          : error instanceof BackendAdapterError
+            ? recorded_failure_detail(error.message)
+            : null,
       );
       return new PromptDeliveryUncertain();
     }

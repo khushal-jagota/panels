@@ -77,7 +77,16 @@ export class PromptWriteRefused extends BackendAdapterError {}
  */
 export class PromptAttachmentUnsupported extends PromptWriteRefused {}
 export class PromptWriteFailed extends BackendAdapterError {}
-export class RemoteCommandUncertain extends PromptWriteFailed {}
+export class RemoteCommandUncertain extends PromptWriteFailed {
+  /** Only populated for an explicitly recognized fixed failure cause; message keeps the command ID. */
+  readonly safe_failure_reason: string | null = null;
+  static with_safe_reason(
+    command_id: string,
+    safe_failure_reason: string | null,
+  ): RemoteCommandUncertain {
+    return Object.assign(new RemoteCommandUncertain(command_id), { safe_failure_reason });
+  }
+}
 export class DeliveryCancelled extends Error {}
 export class BackendPromptRejected extends BackendAdapterError {}
 export class PermissionAnswerWriteFailed extends BackendAdapterError {}
