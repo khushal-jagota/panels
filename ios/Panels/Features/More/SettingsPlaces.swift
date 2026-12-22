@@ -18,8 +18,8 @@ struct SettingsPlaces: View {
         Section {
             place("Staff", symbol: "person", route: .settingsPage(.staff))
             place("Worker types", symbol: "square.3.layers.3d", route: .settingsPage(.workerTypes))
-            place("Archived", symbol: "archivebox", route: .settingsPage(.archived))
             place("Schedules", symbol: "clock", route: .settingsPage(.schedules))
+            place("Archived", symbol: "archivebox", route: .settingsPage(.archived))
         }.listRowBackground(PanelsTheme.raised)
         Section {
             place("Usage", symbol: "chart.bar", route: .usage)

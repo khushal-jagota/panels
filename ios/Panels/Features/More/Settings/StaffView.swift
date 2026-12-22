@@ -122,7 +122,7 @@ struct StaffMemberView: View {
                         FormattedTextEditor(source: Bindable(instructions).text, label: "Instructions")
                             .listRowInsets(EdgeInsets()).accessibilityIdentifier("staff.instructions")
                     } else {
-                        PanelsMarkdown(source: skill.markdownBody, baseURL: store.baseURL, textSize: .reading, lazy: true)
+                        PanelsMarkdown(source: FormattedTextSource.splitHeader(skill.markdownBody).body, baseURL: store.baseURL, textSize: .reading, lazy: true)
                             .padding(.vertical, PanelsTheme.Space.sm)
                     }
                 } header: {
@@ -271,7 +271,7 @@ struct SettingsSkillView: View {
             if let skill {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.lg) {
                     InlineProse(skill.description).font(.title3.weight(.medium)).textSelection(.enabled)
-                    PanelsMarkdown(source: skill.markdownBody, baseURL: store.baseURL, textSize: .reading, lazy: true)
+                    PanelsMarkdown(source: FormattedTextSource.splitHeader(skill.markdownBody).body, baseURL: store.baseURL, textSize: .reading, lazy: true)
                         .padding(PanelsTheme.Space.lg).background(PanelsTheme.well, in: .rect(cornerRadius: PanelsTheme.wellRadius))
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
             }
