@@ -4,7 +4,7 @@
   import { connectionStatus, probeServer, type ConnectionStatus } from "../lib/liveSocket";
   import { desktopBridge } from "../desktop/bridge";
   import { refreshScreen } from "../lib/resourceVersions/refresh";
-  import { isStep, type SidebarCard } from "../lib/sidebarCards";
+  import { isStep, pictureUrl, type SidebarCard } from "../lib/sidebarCards";
   import { requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
   import { isMoving, move, release } from "../lib/motion/engine";
@@ -197,29 +197,32 @@
       {@const done = phase === "done"}
       {@const copy = done && card.done ? card.done : card}
       {@const slim = card.size === "slim"}
+      {@const picture = done && card.done?.picture || card.picture}
       {#snippet pill()}
         {#if phase === "running"}
-          <span class="poster-pill"><span class="spin"></span>{card.running}</span>
+          <span class="card-action"><span class="spin"></span>{card.running}</span>
         {:else if done && !slim}
-          <span class="poster-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
+          <span class="card-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
         {:else if !done && action}
-          <span class="poster-pill">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d={card.statusAction === "reconnect" ? "M20 11a8 8 0 1 0-2 6M20 5v6h-6" : "M4 12h16m-7-7 7 7-7 7"}/>
+          <span class="card-action">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d={card.statusAction === "reconnect"
+              ? "M19.25 12A7.25 7.25 0 0 1 6.6 16.85M4.75 12A7.25 7.25 0 0 1 17.4 7.15M17.75 3.75v3.6h-3.6M6.25 20.25v-3.6h3.6"
+              : "M5 12h13M13 6.5l5.5 5.5-5.5 5.5"}/>
           </svg></span>
         {/if}
       {/snippet}
-      <div class="status-card" data-size={card.size} data-phase={phase} data-picture={card.picture}
+      <div class="status-card" data-size={card.size} data-phase={phase} data-picture={picture}
         data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
-        <button type="button" class="poster" disabled={phase !== "rest" || !action}
+        <button type="button" class="card-button" disabled={phase !== "rest" || !action}
           aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
           {#if card.picture}
             {#key card.picture}
-              <span class={slim ? "tile" : "pic"} style:background-image={`url(/assets/poster/${card.picture}.webp)`}></span>
+              <span class={slim ? "tile" : "scene"} style:background-image={`url(${pictureUrl(card.picture)})`}></span>
             {/key}
           {/if}
-          {#if !slim}
-            <svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          {#if card.done?.picture}
+            <span class="scene scene-done" style:background-image={`url(${pictureUrl(card.done.picture)})`}></span>
           {/if}
           <span class="swap" data-out={textOut ? "" : undefined}>
             <span class="title">{copy.title}</span>
@@ -276,7 +279,9 @@
   .status-slot[data-open] { grid-template-rows: 1fr; }
   .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--timing-state-duration); }
   .status-card {
-    container-type: inline-size; --color: var(--place-tile-review); --ink: var(--place-tile-review-glyph);
+    container-type: inline-size;
+    --wall: var(--sidebar-card-day-wall); --ink: var(--sidebar-card-day-ink); --soft-ink: var(--sidebar-card-day-soft-ink);
+    --action: var(--sidebar-card-day-ink); --action-ink: var(--sidebar-card-light-ink); --tick: var(--sidebar-card-day-tick);
     position: relative; margin-bottom: var(--stage-gap);
     opacity: 0; transform: translateY(var(--space-1));
     transition: opacity var(--timing-move-duration) var(--timing-ease) var(--timing-make-room), transform var(--timing-move-duration) var(--timing-ease) var(--timing-make-room), background-color var(--timing-move-duration) var(--timing-ease);
@@ -289,84 +294,86 @@
   .swap { transition: opacity var(--motion-fast) var(--motion-ease); }
   .swap[data-out] { opacity: 0; }
   .status-error { display: block; margin: calc(var(--space-1) * -1) var(--space-1) var(--stage-gap); color: var(--accent-error); font-size: var(--type-small); white-space: normal; }
-  [data-picture="iphone"] { --color: var(--final-square-1); --ink: var(--poster-phone-ink); }
-  [data-picture="computer"] { --color: var(--place-tile-usage); --ink: var(--poster-computer-ink); }
-  [data-kind="problem"] { --color: var(--final-square-5); --ink: var(--poster-problem-ink); }
-  .poster {
-    --copy-width: 146px;
+  /* The felt room: words on its empty wall, by day or, for a problem, by night. The scene has its
+     own light, so its colours are the same in both themes. */
+  [data-picture="cant-reach"] { --wall: var(--sidebar-card-night-wall); --ink: var(--sidebar-card-light-ink); --soft-ink: var(--sidebar-card-night-soft-ink); }
+  [data-kind="problem"] { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
+  .card-button {
+    --copy-width: 152px;
     position: relative; display: flex; flex-direction: column; align-items: flex-start;
-    width: 100%; height: 150px; padding: 16px; border: 0; border-radius: var(--poster-radius);
-    overflow: hidden; text-align: left; font: inherit; color: var(--poster-ink); opacity: 1;
-    background: color-mix(in oklab, var(--color) 22%, var(--poster-base));
-    transition: background-color var(--timing-state-duration) var(--timing-ease);
+    width: 100%; height: 150px; padding: 14px 14px 14px 16px; border: 0; border-radius: var(--sidebar-card-radius);
+    overflow: hidden; text-align: left; font: inherit; color: var(--ink); opacity: 1; background: var(--wall);
+    transition: background-color var(--timing-move-duration) var(--timing-ease), color var(--timing-move-duration) var(--timing-ease);
   }
-  .poster:disabled { cursor: default; -webkit-text-fill-color: currentColor; }
+  .card-button:disabled { cursor: default; -webkit-text-fill-color: currentColor; }
   button:enabled { cursor: pointer; }
   button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: -3px; }
   .swap { position: relative; width: var(--copy-width); }
-  .title { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 650; line-height: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
-  .line { display: block; margin-top: 5px; font-size: 12.5px; line-height: 17px; opacity: .62;
-    transition: opacity var(--timing-state-duration) var(--timing-ease); }
-  .poster-pill {
-    position: relative; margin-top: auto; height: 30px; padding: 0 14px; border-radius: var(--radius-pill);
-    background: rgb(255 255 255 / 12%); font-size: 13.5px; font-weight: 600; display: flex;
+  .title { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 600; line-height: 1.08; letter-spacing: -.035em; overflow-wrap: anywhere;
+    /* The tight lines clip a descender without this. */
+    padding-bottom: 3px; margin-bottom: -3px; }
+  .line { display: block; margin-top: 6px; font-size: 12px; line-height: 1.35; color: var(--soft-ink); }
+  .card-action {
+    position: relative; margin-top: auto; height: 28px; padding: 0 13px; border-radius: var(--radius-pill);
+    background: var(--action); color: var(--action-ink); font-size: 13px; font-weight: 500; display: flex;
     align-items: center; gap: 6px; white-space: nowrap;
-    transition: background-color var(--timing-state-duration) var(--timing-ease), color var(--timing-state-duration) var(--timing-ease), transform var(--timing-state-duration) var(--timing-ease);
+    transition: transform var(--timing-state-duration) var(--timing-ease);
   }
-  svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  .pic {
-    position: absolute; inset: 0 0 0 34px; mask-image: linear-gradient(90deg, transparent, black 45%);
-    background-position: right 70%; background-size: cover; transform-origin: 90% 70%;
-    transition: transform var(--timing-move-duration) var(--timing-ease), filter var(--timing-state-duration) var(--timing-ease), opacity var(--timing-move-duration) var(--timing-ease);
+  svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .scene {
+    position: absolute; inset: 0 0 0 auto; width: 100%; background-position: right 80%; background-size: cover; transform-origin: 85% 60%;
+    transition: transform var(--timing-move-duration) var(--timing-ease), opacity var(--timing-move-duration) var(--timing-ease);
   }
-  [data-open] .pic { animation: rise var(--timing-move-duration) var(--timing-ease) var(--timing-make-room) backwards; }
+  [data-open] .scene { animation: rise var(--timing-move-duration) var(--timing-ease) var(--timing-make-room) backwards; }
   @keyframes rise { from { transform: translateX(18px) scale(1.04); opacity: 0; } }
-  .big { position: absolute; right: 18px; bottom: 16px; width: 92px; height: 92px; stroke-width: 2.6;
-    color: var(--place-tile-settled-glyph); opacity: 0; transform: scale(.6) rotate(-12deg);
-    transition: transform var(--timing-move-duration) var(--timing-ease), opacity var(--timing-state-duration) var(--timing-ease); }
-  [data-phase="done"] .pic { opacity: 0; }
-  [data-phase="done"] .big { opacity: 1; transform: none; }
-  [data-phase="done"] .poster { background: color-mix(in oklab, var(--place-tile-settled) 70%, var(--poster-base)); }
-  [data-kind="problem"] .poster-pill { background: var(--final-square-5); }
-  [data-size="large"] .poster { height: 196px; --copy-width: 180px; }
+  .scene-done { opacity: 0; }
+  [data-phase="done"] .scene-done { opacity: 1; }
+  [data-phase="done"] .scene:has(+ .scene-done) { opacity: 0; }
+  /* The computer stands far left in this scene. It moves right, and the wall fades in beside it. */
+  [data-picture="update"] .scene { right: -44px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+  [data-phase="done"] .card-action svg { color: var(--tick); }
+  [data-size="large"] .card-button { height: 196px; }
   [data-size="large"] .title { -webkit-line-clamp: 4; line-clamp: 4; font-size: 21px; line-height: 1.05; }
   [data-size="large"] .line { font-size: 13px; }
-  [data-size="large"] .pic { right: -44px; left: max(34px, 100% - 266px); }
-  [data-phase="running"] .poster-pill {
+  [data-phase="running"] .card-action {
     max-width: var(--copy-width); white-space: normal; text-wrap: balance; line-height: 15px;
   }
-  .poster:disabled .poster-pill { background: none; padding: 0; }
+  .card-button:disabled .card-action { background: none; padding: 0; color: var(--ink); }
   .spin { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: panels-spin var(--motion-loop-spin) linear infinite; }
   .track { position: absolute; inset: auto 0 0; height: 3px; background: rgb(255 255 255 / 18%); }
   .track::before { content: ""; display: block; height: 100%; width: 40%; background: var(--ink); animation: progress var(--motion-loop-bounce) var(--timing-ease) infinite alternate; }
   @keyframes progress { to { transform: translateX(150%); } }
-  .dismiss { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: rgb(0 0 0 / 30%); color: var(--poster-ink); }
+  .dismiss { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--sidebar-card-light-ink) 85%, transparent); color: var(--sidebar-card-day-ink); }
   .dismiss svg { width: 12px; height: 12px; stroke-width: 2.4; }
-  [data-size="slim"] .poster { --copy-width: 100%; height: 72px; padding: 8px 36px 8px 8px; flex-direction: row; align-items: center; gap: 12px; background: var(--surface-rail); color: var(--tone-strong); }
-  [data-kind="notice"] .poster { padding-inline: 14px; color: var(--tone-secondary); }
+  [data-size="slim"] .card-button { --copy-width: 100%; height: 72px; padding: 8px 36px 8px 8px; flex-direction: row; align-items: center; gap: 12px; background: var(--surface-rail); color: var(--tone-strong); }
+  [data-kind="notice"] .card-button { padding-inline: 14px; color: var(--tone-secondary); }
   [data-size="slim"] .dismiss { background: rgb(var(--lift-rgb) / 9%); color: var(--tone-secondary); }
   .tile { flex: none; width: 56px; height: 56px; border-radius: 10px; background-size: cover; background-position: center; transition: transform var(--timing-move-duration) var(--timing-ease); }
   [data-size="slim"] .swap { width: auto; min-width: 0; flex: 1; }
   [data-size="slim"] .title { font-size: 15px; line-height: 19px; letter-spacing: -.015em; }
-  [data-size="slim"] .poster-pill { margin-top: 4px; height: auto; padding: 0; background: none; font-size: 12.5px; color: var(--tone-secondary); }
+  [data-size="slim"] .card-action { margin-top: 4px; height: auto; padding: 0; background: none; font-size: 12.5px; color: var(--tone-secondary); }
   [data-size="slim"] .line { margin-top: 2px; font-size: 12px; color: var(--tone-secondary); opacity: 1; }
   [data-phase="done"] .tile { opacity: .4; }
+  /* The scene is drawn for the sidebar's own width. A wider card keeps it that size, at the right. */
+  @container (min-width: 321px) {
+    .scene { width: 320px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+  }
   @container (max-width: 260px) {
-    .pic { mask-image: linear-gradient(90deg, transparent 20%, black 85%); }
-    .big { width: 62px; height: 62px; right: 8px; }
-    [data-size="slim"] .poster { gap: 6px; padding-right: 28px; }
+    .card-button { --copy-width: 132px; }
+    .scene { right: -28px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+    [data-size="large"] .title { font-size: 18px; line-height: 1.08; }
+    [data-size="large"] .line { font-size: 12px; }
+    [data-size="slim"] .card-button { gap: 6px; padding-right: 28px; }
     [data-size="slim"] .title { font-size: 13px; line-height: 15px; }
-    [data-size="slim"] .poster-pill { white-space: normal; font-size: 12px; line-height: 13px; }
-    [data-phase="done"] .poster { padding-right: 8px; }
+    [data-size="slim"] .card-action { white-space: normal; font-size: 12px; line-height: 13px; }
+    [data-phase="done"] .card-button { padding-right: 8px; }
     [data-size="slim"] .line { line-height: 13px; }
   }
   @media (hover: hover) {
-    .poster:enabled:hover .line { opacity: .82; }
-    .poster:enabled:hover .poster-pill { transform: translateX(3px); }
-    [data-size="medium"] .poster:enabled:hover .poster-pill { background: var(--ink); color: var(--poster-hover); }
-    .poster:enabled:hover .pic { transform: scale(1.05); filter: brightness(1.18) saturate(1.1); }
-    [data-size="slim"] .poster:enabled:hover { background: color-mix(in srgb, var(--surface-rail), rgb(var(--lift-rgb)) 7%); }
-    .poster:enabled:hover .tile { transform: scale(1.06) rotate(-3deg); }
+    .card-button:enabled:hover .card-action { transform: translateX(3px); }
+    .card-button:enabled:hover .scene { transform: scale(1.05); }
+    [data-size="slim"] .card-button:enabled:hover { background: color-mix(in srgb, var(--surface-rail), rgb(var(--lift-rgb)) 7%); }
+    .card-button:enabled:hover .tile { transform: scale(1.06) rotate(-3deg); }
   }
   @media (prefers-reduced-motion: reduce) {
     .status-slot, .status-slot * { transition: none !important; animation: none !important; }
