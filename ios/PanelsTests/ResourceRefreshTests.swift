@@ -1270,7 +1270,9 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertLessThan(active.entry.retryAt, Date())
         try await until { active.value == "1" && active.error == nil }
         XCTAssertEqual(inactive.entry.retryAt, inactiveRetry)
-        await transport.failReads(); await active.refresh()
+        await transport.failReads()
+        // A read of the older run can still be on its way and answer the first refresh.
+        for _ in 0..<5 where active.error == nil { await active.refresh() }
         XCTAssertGreaterThan(active.entry.retryAt.timeIntervalSinceNow, 25)
         await transport.recover(); shared.resumeActiveReads()
         XCTAssertLessThan(active.entry.retryAt, Date())
