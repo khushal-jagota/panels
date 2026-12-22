@@ -730,7 +730,7 @@ async function check_work_only_here() {
       () => rmSync(join(ticket, 'NOTE.md')),
     ],
     [
-      'beside the Tickets',
+      'beside those of the Workers',
       () => mkdirSync(join(paths.ticket_folders, 'research')),
       () => rmSync(join(paths.ticket_folders, 'research'), { recursive: true }),
     ],
