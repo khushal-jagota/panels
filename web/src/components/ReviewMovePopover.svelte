@@ -13,6 +13,7 @@
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
   import { floatingPanel } from "../lib/floatingPanel";
   import { isMoving, move } from "../lib/motion/engine";
+  import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
   import { fold } from "../lib/motion/fold";
   import { arrive, leave, SHEET_AWAY } from "../lib/motion/presence";
   import Button from "./Button.svelte";
@@ -68,6 +69,8 @@
     open = false;
     if (returnFocus) key?.focus();
   }
+  // A scroll can hide the panel, and the focus with it. Escape still closes it then.
+  $effect(() => open ? registerEscapeCloser(() => { close(true); return true; }) : undefined);
   async function saveMove(): Promise<void> {
     if (saving || !moves) return;
     const to = choice, draft = draftKey;
