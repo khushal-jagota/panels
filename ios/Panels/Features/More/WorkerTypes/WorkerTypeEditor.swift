@@ -74,7 +74,7 @@ import Observation
     private(set) var notices: [Notice] = []
     private(set) var removed: Removed?
     private var sending: WorkerTypePart?
-    private struct Sent { let from: WorkerTypeRecord, next: WorkerTypeRecord }
+    private struct Sent { let part: WorkerTypePart, from: WorkerTypeRecord, next: WorkerTypeRecord }
     private var outgoing: Sent?
     /// Saves that went out with no clear answer. The home holds one of them, or can still store
     /// one, until a later save has its answer.
@@ -105,7 +105,7 @@ import Observation
 
     /// The record of the home, from a read of the page.
     func received(_ record: WorkerTypeRecord) {
-        guard task == nil, !isClosed, record != stored else { return }
+        guard task == nil, !isClosed, record != stored || mustRead else { return }
         mustRead = false
         adopt(record)
         save()
@@ -158,7 +158,7 @@ import Observation
         let to = min(max(place > from ? place - 1 : place, min(first, last)), last)
         guard to != from else { return }
         rest.insert(all[from], at: to)
-        if let at = foldingStage(.name(id)) {
+        if index(.order) == nil, let at = foldingStage(.name(id)) {
             edits[at].movedFrom = edits[at].movedFrom ?? shown?[.order]
             edits[at].after = to > 0 ? rest[to - 1].id : nil
         }
@@ -243,7 +243,10 @@ import Observation
     /// here. A stage that is gone has no other text, so its text goes away.
     func showSaved(_ part: WorkerTypePart) {
         guard let at = index(part) else { return }
-        if edits[at].problem == .changed { edits[at].isAside = true } else { edits.remove(at: at); save() }
+        if edits[at].problem == .changed { edits[at].isAside = true; return }
+        edits.remove(at: at)
+        lost.removeAll { stage in !edits.contains { $0.part.stageID == stage.part.stageID } }
+        save()
     }
     func showsSaved(_ part: WorkerTypePart) -> Bool { index(part).map { edits[$0].isAside } ?? false }
     /// The person left the page of a stage. A text that did not save shows again when they come back.
@@ -272,9 +275,11 @@ import Observation
     private func index(_ part: WorkerTypePart) -> Int? { edits.firstIndex { $0.part == part } }
 
     /// What own saves put there, if the home can hold it and `stored` does not have it.
-    private func mine(_ part: WorkerTypePart) -> [PageJSON] {
+    /// A stage that Undo brings back can carry a text of somebody else, so `isOwn` takes only edits of this part.
+    private func mine(_ part: WorkerTypePart, isOwn: Bool = false) -> [PageJSON] {
         guard let now = stored.map({ $0[part] ?? .null }) else { return [] }
         return (unsure + [outgoing].compactMap { $0 }).compactMap { sent in
+            if isOwn, sent.part != part { switch part { case .stage, .order: break; default: return nil } }
             guard let value = sent.next[part], !Self.same(now, value, part), sent.from[part].map({ Self.same($0, value, part) }) != true else { return nil }
             return value
         }
@@ -294,7 +299,9 @@ import Observation
             edits.remove(at: at)
         }
         if index(part) == nil, let at = foldingStage(part) {
+            // Another text of this stage can have its own edit, and that one stays out of it.
             var next = record
+            next.set(edits[at].part, to: edits[at].value)
             next.set(part, to: value)
             if let id = part.stageID, let whole = next[.stage(id)], whole != edits[at].value { edits[at].value = whole; notices = [] }
         } else if let at = index(part) {
@@ -303,7 +310,7 @@ import Observation
             edits[at].isTyping = typing
             notices = []
         } else if let base = record[part], base != value {
-            edits.append(.init(part: part, value: value, bases: [base] + mine(part).filter { $0 != base }, isTyping: typing))
+            edits.append(.init(part: part, value: value, bases: [base] + mine(part, isOwn: true).filter { $0 != base }, isTyping: typing))
             notices = []
         }
     }
@@ -323,11 +330,10 @@ import Observation
     private func settle() {
         guard let stored else { return }
         let order = shown?[.order]
-        var line = edits.flatMap { unfolded($0, on: stored, order: order) }, left: [Edit] = [], addsFirst = false
+        var line = edits.flatMap { unfolded($0, beside: edits, on: stored, order: order) }, left: [Edit] = []
         while !line.isEmpty {
             var edit = line.removeFirst()
-            defer { if case .stage = edit.part, edit.problem == nil, !edit.isTyping { addsFirst = true } }
-            if edit.isTyping || edit.part == .order && addsFirst { left.append(edit); continue }
+            if edit.isTyping || namesNewStage(edit, in: left + line) { left.append(edit); continue }
             guard let now = stored[edit.part] else {
                 if (left + line).contains(where: { $0.part == edit.part.stageID.map(WorkerTypePart.stage) }) {
                     // It waits for its stage.
@@ -348,7 +354,11 @@ import Observation
                 }
                 if edit.bases.contains(where: { Self.same(now, $0, edit.part) }) {
                     if edit.problem == .changed || edit.problem == .removed { edit.problem = nil }
-                } else if edit.isKept { edit.problem = .changed } else { line = goBack(edit, Self.changedElsewhere).flatMap { unfolded($0, on: stored, order: order) } + line; continue }
+                } else if edit.isKept { edit.problem = .changed } else {
+                    let back = goBack(edit, Self.changedElsewhere)
+                    line = back.flatMap { unfolded($0, beside: edits + back, on: stored, order: order) } + line
+                    continue
+                }
             }
             left.append(edit)
         }
@@ -357,18 +367,18 @@ import Observation
     }
 
     /// The home has the stage that this edit puts there. What is left are the parts that the
-    /// person changed after that.
-    private func unfolded(_ edit: Edit, on stored: WorkerTypeRecord, order: PageJSON?) -> [Edit] {
+    /// person changed after that, without those that have an own edit already.
+    private func unfolded(_ edit: Edit, beside all: [Edit], on stored: WorkerTypeRecord, order: PageJSON?) -> [Edit] {
         guard case .stage(let id) = edit.part, !edit.value.isNull, !edit.isTyping, stored.stage(id) != nil else { return [edit] }
         let next = WorkerTypeRecord.Stage(raw: edit.value["stage"]), sent = edit.sent.map { WorkerTypeRecord.Stage(raw: $0["stage"]) }
-        let all: [WorkerTypePart] = [.name(id), .ownership(id), .guidance(id), .questions(id)]
-        var parts: [Edit] = all.compactMap { part in
+        let names: [WorkerTypePart] = [.name(id), .ownership(id), .guidance(id), .questions(id)]
+        var parts: [Edit] = names.compactMap { part in
             let bases = sent.compactMap { $0[part] }
-            guard let value = next[part], let now = stored[part], now != value, index(part) == nil else { return nil }
+            guard let value = next[part], let now = stored[part], now != value, !all.contains(where: { $0.part == part }) else { return nil }
             // If it never changed here, somebody else changed it there.
             return bases.contains(now) || value != bases.first ? .init(part: part, value: value, bases: bases) : nil
         }
-        if let from = edit.movedFrom, let order, index(.order) == nil { parts.append(.init(part: .order, value: order, bases: [from])) }
+        if let from = edit.movedFrom, let order, !all.contains(where: { $0.part == .order }) { parts.append(.init(part: .order, value: order, bases: [from])) }
         if mine(edit.part).contains(.null), let now = stored[edit.part] {
             // A removal with no clear answer can still arrive after Undo, so the stage goes out again.
             parts.insert(.init(part: edit.part, value: now, bases: [.null, now], after: edit.after, problem: edit.problem, sent: [now]), at: 0)
@@ -404,15 +414,23 @@ import Observation
         var next = stored
         next.set(edit.part, to: edit.value, after: edit.after)
         sending = edit.part
-        outgoing = .init(from: stored, next: next)
-        for at in edits.indices { edits[at].bases += mine(edits[at].part).filter { !edits[at].bases.contains($0) } }
+        outgoing = .init(part: edit.part, from: stored, next: next)
+        for at in edits.indices { edits[at].bases += mine(edits[at].part, isOwn: true).filter { !edits[at].bases.contains($0) } }
         task = Task { await send(edit, next, from: stored) }
+    }
+
+    /// An order waits until the home has each new stage in it.
+    private func namesNewStage(_ edit: Edit, in all: [Edit]) -> Bool {
+        edit.part == .order && all.contains { other in
+            guard case .stage(let id) = other.part, !other.value.isNull, !other.isTyping, stored?.stage(id) == nil else { return false }
+            return edit.value.array.contains(.string(id))
+        }
     }
 
     /// The next edit that can go out. An edit of a new stage waits for that stage.
     private var firstWaiting: Int? {
         edits.firstIndex { edit in
-            !edit.isTyping && !edit.isAside && edit.problem == nil
+            !edit.isTyping && !edit.isAside && edit.problem == nil && !namesNewStage(edit, in: edits)
                 && (stored?[edit.part] != nil || edit.part.stageID.flatMap { index(.stage($0)) } == nil)
         }
     }
@@ -433,7 +451,7 @@ import Observation
         }
         guard !isClosed else { return }
         outgoing = nil
-        if isUnclear { unsure.append(.init(from: old, next: next)) }
+        if isUnclear { unsure.append(.init(part: sent.part, from: old, next: next)) }
         if let answer { adopt(answer); home.saved(answer) }
         sending = nil
         task = nil
