@@ -207,12 +207,17 @@ extension APIClient {
         return question.multiSelect ? chosen + [own] : [own]
     }
 
+    /// The agent takes words only, and a file is attached to the answer.
+    func filesRefused(for question: ReviewAskState.Question) -> Bool {
+        question.textOnly == true && editors[question.questionId]?.attachments.isEmpty == false
+    }
+
     var complete: Bool {
         guard let questions = userInput?.questions, !questions.isEmpty else { return false }
         return questions.allSatisfy { question in
             let editor = editors[question.questionId]
             let values = answers(for: question)
-            guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
+            guard editor?.preparingPhoto != true, editor?.failedAttachment == nil, !filesRefused(for: question),
                   question.multiSelect || values.count <= 1 else { return false }
             if !question.allowOther {
                 return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
@@ -252,6 +257,14 @@ extension APIClient {
               ask.options.contains(option), let id = conversationID else { return false }
         let question = AskAnswer.Question(id: ask.askId, prompt: ask.title, answers: [option.optionId], labels: [option.label])
         return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), api: api)
+    }
+
+    /// Decline the whole question. Offered only when the live question opts in. It carries no
+    /// answers and rides the same outbox, so it inherits offline retry and receipt reconciliation.
+    func declineUserInput(api: APIClient, now: Date = .now) -> Bool {
+        guard !dropStaleWindowAsk(now: now), available, let input = userInput, input.canDecline == true,
+              let id = conversationID else { return false }
+        return enqueue(AskAnswer(conversationID: id, request: .decline(requestID: input.requestId), questions: []), api: api)
     }
 
     private func enqueue(_ answer: AskAnswer, api: APIClient) -> Bool {

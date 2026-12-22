@@ -48,6 +48,16 @@ struct ReviewAskCard: View {
                         }
                         .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || !decision.complete)
                         .accessibilityIdentifier("review.ask.send")
+                        if decision.userInput?.canDecline == true {
+                            Button("Decline") {
+                                Haptics.play(.tap)
+                                let shown = decision.error
+                                if decision.declineUserInput(api: store.client) { finish() }
+                                else { Haptics.playError(shown: shown, now: decision.error) }
+                            }
+                            .buttonStyle(ReviewButtonStyle()).disabled(finished || !decision.available)
+                            .accessibilityIdentifier("review.ask.decline")
+                        }
                     }
                 }
             }
@@ -116,6 +126,12 @@ struct AgentAskForm: View {
                             .buttonStyle(ReviewButtonStyle(primary: true))
                             .disabled(!decision.complete)
                             .accessibilityIdentifier("chat.ask.send")
+                        if input.canDecline == true {
+                            Button("Decline", action: declineAnswer)
+                                .buttonStyle(ReviewButtonStyle())
+                                .disabled(!decision.available)
+                                .accessibilityIdentifier("chat.ask.decline")
+                        }
                     }
                 }
             } else if decision.error == nil {
@@ -223,6 +239,12 @@ struct AgentAskForm: View {
                                      sendReply: sendAnswer, replySendDisabled: !decision.complete, answeringQuestion: true)
                     .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
                     .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
+                if decision.filesRefused(for: question) {
+                    Text("This question takes words only. Remove the attached files to answer it.")
+                        .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("review.ask.filesRefused")
+                }
             } else {
                 Text(question.multiSelect ? "Choose one or more listed answers." : "Choose one listed answer.")
                     .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)
@@ -236,6 +258,13 @@ struct AgentAskForm: View {
             if await decision.sendAnswer(api: store.client, current: current) { resolved() }
             else { Haptics.playError(shown: shown, now: decision.error) }
         }
+    }
+
+    private func declineAnswer() {
+        guard current() else { return }
+        let shown = decision.error
+        if decision.declineUserInput(api: store.client) { resolved() }
+        else { Haptics.playError(shown: shown, now: decision.error) }
     }
 }
 
