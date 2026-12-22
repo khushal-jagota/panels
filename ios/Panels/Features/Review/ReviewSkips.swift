@@ -118,9 +118,9 @@ struct ReviewSkipRefusal: Error, Equatable {
 
     /// Unsent skips nobody has touched for this long belong to a server that is gone.
     static let abandonedAfter: TimeInterval = 30 * 24 * 60 * 60
-    static let installationKind = "review_skips_pending"
+    nonisolated static let installationKind = "review_skips_pending"
     /// Its own kind, so a take-over never mistakes another home's lasting name for an old name.
-    static let scopeKind = "review_skips_pending_scope"
+    nonisolated static let scopeKind = "review_skips_pending_scope"
     typealias Send = @MainActor (ReviewSkipList) async throws -> Void
 
     private let load: (Name) -> Data?
