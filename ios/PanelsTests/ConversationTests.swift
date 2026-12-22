@@ -101,6 +101,32 @@ import UniformTypeIdentifiers
         XCTAssertEqual(restored.attachments.first?.localVideo, video)
     }
 
+    /// Risk: Review prepares a file for a note that the Ticket page shows too. The Ticket page does
+    /// not know of it, and its next change saves its own list over the file.
+    func testAFileThatLandsFromReviewStaysWhenTheTicketPageChangesItsList() async throws {
+        let api = APIClient(baseURL: URL(string: "https://shared-file-\(UUID().uuidString).invalid")!)
+        func page() -> ConversationModel {
+            let page = ConversationModel()
+            page.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
+            return page
+        }
+        let review = page(), ticket = page()
+        let started = expectation(description: "The file is in preparation"), release = DispatchSemaphore(value: 0)
+        let late = Task {
+            await review.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
+                started.fulfill(); release.wait(); return Data("Late".utf8)
+            })
+        }
+        await fulfillment(of: [started], timeout: 5)
+        XCTAssertTrue(ticket.preparingPhoto, "Each page of the note waits for its file")
+        release.signal()
+        let landed = await late.value
+        XCTAssertTrue(landed)
+        XCTAssertFalse(ticket.preparingPhoto)
+        ticket.attachments.append(.init(piece: "file", data: "YQ==", fileName: "another.txt"))
+        XCTAssertEqual(page().attachments.map(\.fileName), ["late.txt", "another.txt"])
+    }
+
     /// A failed saved message must not lose its words or files when it leaves the line:
     /// Edit puts them back in the composer, and a video whose file is gone stays out.
     func testFailedSavedMessageEditsBackIntoComposerAndRemoves() throws {

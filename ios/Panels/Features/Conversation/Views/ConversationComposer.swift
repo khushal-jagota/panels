@@ -117,8 +117,8 @@ struct ConversationComposer: View {
                 .accessibilityIdentifier("conversation-error")
         }
         if !model.attachments.isEmpty || model.preparingPhoto {
-            ConversationAttachmentTray(pieces: model.attachments, preparingPhotoNames: model.preparingPhotos.values.sorted(),
-                preparing: model.preparingDraftPhotos, conversationText: !reviewReply, preparingVideos: Array(model.preparingVideos.values)) { index in
+            ConversationAttachmentTray(pieces: model.attachments, inPreparation: model.filesInPreparation,
+                preparing: model.preparingDraftPhotos, conversationText: !reviewReply) { index in
                 guard model.attachments.indices.contains(index) else { return }
                 model.attachments.remove(at: index)
             }
@@ -462,10 +462,9 @@ private struct ComposerEditor: UIViewRepresentable {
 /// size for other files. Remove is omitted where the message has already left the composer.
 struct ConversationAttachmentTray: View {
     let pieces: [ConversationSend.Piece]
-    var preparingPhotoNames: [String] = []
+    var inPreparation: [LocalStore.FilePreparation] = []
     var preparing = false
     var conversationText = true
-    var preparingVideos: [ConversationModel.VideoPreparation] = []
     var remove: ((Int) -> Void)? = nil
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -473,7 +472,7 @@ struct ConversationAttachmentTray: View {
                 ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
                     ConversationAttachmentTile(piece: piece, preparing: preparing && piece.piece == "image", conversationText: conversationText, remove: remove.map { action in { action(index) } })
                 }
-                ForEach(preparingVideos) { video in
+                ForEach(inPreparation.filter { $0.kind == .video }) { video in
                     VStack(alignment: .leading, spacing: 5) {
                         Text(video.fileName).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         ProgressView(value: video.progress).frame(width: 150)
@@ -482,12 +481,12 @@ struct ConversationAttachmentTray: View {
                         .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityIdentifier("conversation-video-preparing")
                 }
-                ForEach(Array(preparingPhotoNames.enumerated()), id: \.offset) { _, name in
+                ForEach(inPreparation.filter { $0.kind != .video }) { file in
                     HStack(spacing: 8) {
                         RingSpinner(size: .compact)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(name).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                            Text("Preparing photo…").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
+                            Text(file.fileName).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                            Text(file.kind == .photo ? "Preparing photo…" : "Preparing file…").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
                         }.font(PanelsTheme.TypeScale.small)
                     }
                     .padding(10).background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))

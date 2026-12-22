@@ -184,8 +184,8 @@ struct DecisionNoteActions: View {
         VStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 if let attachments, !attachments.attachments.isEmpty || attachments.preparingPhoto {
-                    ConversationAttachmentTray(pieces: attachments.attachments, preparingPhotoNames: attachments.preparingPhotos.values.sorted(),
-                        preparing: attachments.preparingDraftPhotos, preparingVideos: Array(attachments.preparingVideos.values), remove: noteEnabled && busyAction == nil ? { index in
+                    ConversationAttachmentTray(pieces: attachments.attachments, inPreparation: attachments.filesInPreparation,
+                        preparing: attachments.preparingDraftPhotos, remove: noteEnabled && busyAction == nil ? { index in
                             guard attachments.attachments.indices.contains(index) else { return }
                             attachments.attachments.remove(at: index)
                         } : nil)

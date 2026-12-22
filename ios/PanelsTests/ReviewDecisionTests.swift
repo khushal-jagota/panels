@@ -290,6 +290,42 @@ import UniformTypeIdentifiers
         XCTAssertEqual(try files(handedOff(2)), [])
     }
 
+    /// Risk: the reviewer changes while a photo or a video is in preparation. The photo is lost,
+    /// or the decision goes out without the video, because the page forgets both.
+    func testAPhotoAndAVideoInPreparationFollowTheirNoteToANewReviewer() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let ticket = try XCTUnwrap(decision.ticket), proposal = try XCTUnwrap(decision.proposal)
+        // The shared store remembers each move for the whole run, so this note has its own number.
+        let next = TicketProposal(field: proposal.field, body: proposal.body, proposedBy: proposal.proposedBy,
+                                  createdAt: proposal.createdAt, proposalID: proposal.proposalID + 1000)
+        let note = decision.noteAttachments
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        try Data([1, 2, 3]).write(to: source)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let bytes = try ConversationTests.jpegPhoto(size: 16)
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let started = expectation(description: "Both files are in preparation")
+        started.expectedFulfillmentCount = 2
+        let photo = Task { await note.attachPhoto(fileName: "Picture.jpg", type: .jpeg) { started.fulfill(); for await _ in gate { break }; return bytes } }
+        let (videoGate, openVideo) = AsyncStream<Void>.makeStream()
+        let video = Task { await note.attachVideo(fileName: "clip.mov", load: { started.fulfill(); for await _ in videoGate { break }; return source }) }
+        await fulfillment(of: [started], timeout: 5)
+
+        _ = DecisionGuidance.restoreNote(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: next)
+        note.restore(owner: .ticket(ticket.id), api: api,
+                     draftID: DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: next) + ":guidance", recoverConversationID: false)
+        XCTAssertTrue(note.preparingPhoto, "The note still waits for its files")
+        do { _ = try await note.preparedContent(); XCTFail("No decision leaves without a file that is in preparation") }
+        catch { XCTAssertTrue(error is CancellationError) }
+        open.yield(); openVideo.yield()
+        let kept = await photo.value, keptVideo = await video.value
+        XCTAssertTrue(kept)
+        XCTAssertTrue(keptVideo)
+        XCTAssertFalse(note.preparingPhoto)
+        XCTAssertEqual(Set(note.attachments.map(\.fileName)), ["Picture.jpg", "clip.mov"])
+        for file in note.attachments.compactMap(\.localVideo) { try? FileManager.default.removeItem(at: file.fileURL) }
+    }
+
     /// Risk: one dictation leaves its finished row beside the note for a day. Read as work that
     /// holds the draft, it stops the note from following a reviewer change, and no later load
     /// tries again. A recording that still waits must stop the note only until it finishes.

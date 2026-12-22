@@ -15,6 +15,12 @@ import SwiftData
     }
 }
 
+/// A page that shows a draft's files.
+@MainActor protocol DraftFilesPage: AnyObject {
+    var filesDraft: LocalStore.FilesDraft { get }
+    func showFiles(_ files: [ConversationSend.Piece])
+}
+
 /// Cached reads are evictable by count and size. Finished outgoing work is cleared by
 /// `Outbox.clearFinished`. Drafts, recordings and unfinished work have no age limit.
 @MainActor @Observable final class LocalStore {
@@ -324,6 +330,50 @@ import SwiftData
         var id = id
         while let next = carriedDrafts[Self.key(server, "attachments", id)] { id = next }
         return id
+    }
+
+    // MARK: Files in preparation
+
+    /// The draft that a file belongs to. A page with no server keeps its files in memory only.
+    struct FilesDraft: Equatable { let server: String?; let id: String }
+    struct FilePreparation: Identifiable {
+        enum Kind { case photo, video, file }
+        let id = UUID()
+        let draft: FilesDraft
+        let fileName: String
+        let kind: Kind
+        var progress: Double = 0
+    }
+    /// Each file from the moment the User picks it until it is in its draft's list. Every page
+    /// that shows the draft shows the file, and no send leaves without it.
+    private var filesInPreparation: [FilePreparation] = []
+    func filesInPreparation(for draft: FilesDraft) -> [FilePreparation] {
+        filesInPreparation.filter { currentDraft($0.draft) == draft }
+    }
+    func beginPreparation(_ fileName: String, kind: FilePreparation.Kind, for draft: FilesDraft) -> UUID {
+        let file = FilePreparation(draft: draft, fileName: fileName, kind: kind)
+        filesInPreparation.append(file)
+        return file.id
+    }
+    func setPreparationProgress(_ progress: Double, of id: UUID) {
+        guard let at = filesInPreparation.firstIndex(where: { $0.id == id }) else { return }
+        filesInPreparation[at].progress = progress
+    }
+    func endPreparation(_ id: UUID) { filesInPreparation.removeAll { $0.id == id } }
+    /// A reviewer change can carry a note to a new draft while its file is prepared.
+    func currentDraft(_ draft: FilesDraft) -> FilesDraft {
+        guard let server = draft.server else { return draft }
+        return FilesDraft(server: server, id: attachmentsDraft(server: server, id: draft.id))
+    }
+    @ObservationIgnored private let filesPages = NSHashTable<AnyObject>.weakObjects()
+    func openFilesPage(_ page: any DraftFilesPage) { filesPages.add(page) }
+    /// Saves a draft's list with a file that finished, and shows it on every open page of the
+    /// draft. A page that kept its older list saved it over the new file.
+    func saveFinishedFile(_ files: [ConversationSend.Piece], server: String, id: String) throws {
+        try put(server: server, kind: "attachments", id: id, data: JSONEncoder().encode(files))
+        for case let page as any DraftFilesPage in filesPages.allObjects where page.filesDraft == FilesDraft(server: server, id: id) {
+            page.showFiles(files)
+        }
     }
     func saveDraft(_ value: String, server: String, id: String) {
         do { try put(server: server, kind: "draft", id: id, data: Data(value.utf8)) }

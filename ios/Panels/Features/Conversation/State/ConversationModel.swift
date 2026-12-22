@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
     func displayDraft(_ draft: String)
 }
 
-@MainActor @Observable final class ConversationModel {
+@MainActor @Observable final class ConversationModel: DraftFilesPage {
     @ObservationIgnored private let outbox: Outbox
     private var store: LocalStore { outbox.store }
     @ObservationIgnored private let imageWorkStarted: @Sendable () -> Void
@@ -55,11 +55,12 @@ import UniformTypeIdentifiers
         recoversConversationIDFromOutbox = recoverConversationID
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
-        preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
+        draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
         outgoing = []; pendingMessages = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
         composerError = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
+        store.openFilesPage(self)
         defer { restoring = false }
         restoreLens()
         items = []; expandedBodies = [:]; status = nil; older = nil
@@ -705,20 +706,20 @@ import UniformTypeIdentifiers
         var editable = false
         var attachments: [ConversationSend.Piece] = []
     }
-    struct VideoPreparation: Identifiable {
-        let id: UUID
-        let fileName: String
-        var progress: Double = 0
+    @ObservationIgnored private let memoryDraftID = UUID().uuidString
+    var filesDraft: LocalStore.FilesDraft {
+        guard let api = persistenceAPI else { return .init(server: nil, id: memoryDraftID) }
+        return .init(server: LocalStore.server(api.baseURL), id: draftKey)
     }
-    private(set) var preparingVideos: [UUID: VideoPreparation] = [:]
+    /// This draft's files that are not ready yet, whichever page started them.
+    var filesInPreparation: [LocalStore.FilePreparation] { store.filesInPreparation(for: filesDraft) }
     var failedAttachment: String? { attachments.compactMap { $0.preparationError ?? $0.localVideo?.preparationError }.first }
-    private(set) var preparingPhotos: [UUID: String] = [:]
     private var draftPreparationID: UUID?
     var preparingDraftPhotos: Bool { draftPreparationID != nil }
     private(set) var preparingOutgoingID: String?
     private var outgoingPreparationID: UUID?
     var importsInFlight = 0
-    var preparingPhoto: Bool { importsInFlight > 0 || !preparingVideos.isEmpty || !preparingPhotos.isEmpty || preparingDraftPhotos || preparingOutgoingID != nil }
+    var preparingPhoto: Bool { importsInFlight > 0 || !filesInPreparation.isEmpty || preparingDraftPhotos || preparingOutgoingID != nil }
     private var preparedAttachments: [ConversationSend.Piece] = []
     var deliveryMode = "steer"
     var effectiveDeliveryMode: String {
@@ -756,150 +757,112 @@ import UniformTypeIdentifiers
 
     /// Keep the draft busy while the picker or camera supplies the photo.
     @discardableResult func attachPhoto(fileName: String, type: UTType, load: () async throws -> Data?) async -> Bool {
-        let generation = composerConfigurationGeneration
-        let identity = UUID()
-        preparingPhotos[identity] = fileName
-        defer { preparingPhotos.removeValue(forKey: identity) }
-        do {
-            let bytes = try await load()
-            guard generation == composerConfigurationGeneration else { return false }
-            guard let bytes else { throw ConversationImagePreparation.Failure.unreadable }
-            preparingPhotos.removeValue(forKey: identity)
-            return await attach(bytes, type: type, fileName: fileName, keepFailedPhoto: true)
-        } catch {
-            guard generation == composerConfigurationGeneration else { return false }
-            attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
-            return false
+        await addFile(fileName, kind: .photo) { _ in
+            guard let bytes = try await load() else { throw ConversationImagePreparation.Failure.unreadable }
+            return try await photo(bytes, type: type, fileName: fileName)
         }
     }
     /// The source stays alive until its file is copied into the persistent video store.
     @discardableResult func attachVideo(fileName: String, load: () async throws -> URL,
                                        release: (URL) -> Void = { _ in }) async -> Bool {
-        let generation = composerConfigurationGeneration
-        let originServer = persistenceAPI.map { LocalStore.server($0.baseURL) }
-        let originDraft = draftKey
-        let identity = UUID()
-        preparingVideos[identity] = VideoPreparation(id: identity, fileName: fileName)
-        defer { preparingVideos.removeValue(forKey: identity) }
-        do {
+        var failed = false
+        let store = self.store
+        let added = await addFile(fileName, kind: .video) { identity in
             let source = try await load()
             defer { release(source) }
-            let video = try await VideoAttachments.importFile(source, fileName: fileName) { [weak self] progress in
-                Task { @MainActor in
-                    guard let self, self.composerConfigurationGeneration == generation else { return }
-                    self.preparingVideos[identity]?.progress = progress
-                }
+            let video = try await VideoAttachments.importFile(source, fileName: fileName) { progress in
+                Task { @MainActor in store.setPreparationProgress(progress, of: identity) }
             }
-            try retainAttachment(.init(piece: "attachment_upload",
-                                       mediaType: UTType(filenameExtension: (video.fileName as NSString).pathExtension)?.preferredMIMEType ?? "video/mp4",
-                                       fileName: video.fileName, localVideo: video),
-                                 originServer: originServer, originDraft: originDraft)
-            return video.preparationError == nil
-        } catch {
-            let failed = ConversationSend.Piece(piece: "file", fileName: fileName, preparationError: error.localizedDescription)
-            do { try retainAttachment(failed, originServer: originServer, originDraft: originDraft) }
-            catch { composerError = "Attachment could not be saved: \(error.localizedDescription)" }
-            return false
+            failed = video.preparationError != nil
+            return .init(piece: "attachment_upload",
+                         mediaType: UTType(filenameExtension: (video.fileName as NSString).pathExtension)?.preferredMIMEType ?? "video/mp4",
+                         fileName: video.fileName, localVideo: video)
         }
-    }
-    /// A picker belongs to the draft that opened it, even if navigation changes during intake.
-    private func retainAttachment(_ piece: ConversationSend.Piece, originServer: String?, originDraft: String) throws {
-        // A reviewer change can carry a note to a new draft while its file is prepared.
-        let originDraft = originServer.map { store.attachmentsDraft(server: $0, id: originDraft) } ?? originDraft
-        if originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey {
-            attachments.append(piece)
-        } else if let originServer {
-            let saved = try store.record(server: originServer, kind: "attachments", id: originDraft)
-            var pieces = try saved.map { try JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
-            pieces.append(piece)
-            try store.put(server: originServer, kind: "attachments", id: originDraft, data: JSONEncoder().encode(pieces))
-        } else {
-            // An unconfigured composer has no other durable destination to restore.
-            attachments.append(piece)
-        }
+        return added && !failed
     }
     /// Non-image Files picks inspect metadata before allocating their contents.
     /// Images use ImageIO's file-backed downsampling and the existing photo budget.
     @discardableResult func attachFile(_ url: URL, type: UTType?,
         fileSize: @escaping @Sendable (URL) throws -> Int? = { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize },
         read: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }) async -> Bool {
-        let originServer = persistenceAPI.map { LocalStore.server($0.baseURL) }
-        let originDraft = draftKey
         let image = type?.conforms(to: .image) == true
-        let identity = UUID()
-        if image { preparingPhotos[identity] = url.lastPathComponent }
-        defer { preparingPhotos.removeValue(forKey: identity) }
-        do {
-            if image {
-                let prepared = try await ConversationImagePreparation.prepareFile(url, imageWorkStarted: imageWorkStarted)
-                // Preserve the combined budget while allowing navigation during ImageIO.
-                while originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey {
-                    let previous = attachments
-                    let combined = try await ConversationImagePreparation.prepare(previous + [prepared],
-                        alreadyPrepared: preparedAttachments + [prepared], imageWorkStarted: imageWorkStarted)
-                    guard originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey else { break }
-                    guard attachments == previous else { continue }
-                    attachments = combined
-                    preparedAttachments = combined
-                    return true
-                }
-                try retainAttachment(prepared, originServer: originServer, originDraft: originDraft)
-            } else {
-                let piece = try await Task.detached(priority: .userInitiated) {
-                    try FileAttachments.piece(url, type: type, fileSize: fileSize, read: read)
-                }.value
-                try retainAttachment(piece, originServer: originServer, originDraft: originDraft)
-            }
-            return true
-        } catch {
-            do {
-                try retainAttachment(.init(piece: "file", fileName: url.lastPathComponent,
-                                           preparationError: error.localizedDescription),
-                                     originServer: originServer, originDraft: originDraft)
-            } catch { composerError = "Attachment could not be saved: \(error.localizedDescription)" }
-            return false
+        return await addFile(url.lastPathComponent, kind: image ? .photo : .file) { _ in
+            if image { return try await ConversationImagePreparation.prepareFile(url, imageWorkStarted: imageWorkStarted) }
+            return try await Task.detached(priority: .userInitiated) {
+                try FileAttachments.piece(url, type: type, fileSize: fileSize, read: read)
+            }.value
         }
     }
-    @discardableResult func attach(_ data: Data, type: UTType?, fileName: String, keepFailedPhoto: Bool = false) async -> Bool {
-        let image = type?.conforms(to: .image) == true
-        guard image || data.count <= FileAttachments.maximumBytes else { composerError = FileAttachments.tooLarge; return false }
-        guard image else {
+    /// Pasted or dropped bytes. A photo that fails here has no tile, so the box says why.
+    @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
+        guard type?.conforms(to: .image) == true else {
+            guard data.count <= FileAttachments.maximumBytes else { composerError = FileAttachments.tooLarge; return false }
             attachments.append(.init(piece: "file", data: data.base64EncodedString(),
                 mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: fileName))
             return true
         }
-        let identity = UUID()
-        let generation = composerConfigurationGeneration
+        return await addFile(fileName, kind: .photo, tileOnFailure: false) { _ in try await photo(data, type: type, fileName: fileName) }
+    }
+    private func photo(_ data: Data, type: UTType?, fileName: String) async throws -> ConversationSend.Piece {
         let mediaType = type?.preferredMIMEType ?? "image/jpeg"
-        preparingPhotos[identity] = fileName
-        defer { preparingPhotos.removeValue(forKey: identity) }
+        let piece = await Task.detached(priority: .userInitiated) {
+            ConversationSend.Piece(piece: "image", data: data.base64EncodedString(), mediaType: mediaType, fileName: fileName)
+        }.value
+        guard let prepared = try await ConversationImagePreparation.prepare([piece], imageWorkStarted: imageWorkStarted).first else {
+            throw ConversationImagePreparation.Failure.unreadable
+        }
+        return prepared
+    }
+    /// The one way that a file enters a draft after some preparation. The file belongs to the
+    /// draft that it was picked for, even if navigation or a reviewer change comes first.
+    private func addFile(_ fileName: String, kind: LocalStore.FilePreparation.Kind, tileOnFailure: Bool = true,
+                         prepare: (UUID) async throws -> ConversationSend.Piece) async -> Bool {
+        let origin = filesDraft
+        let identity = store.beginPreparation(fileName, kind: kind, for: origin)
+        defer { store.endPreparation(identity) }
         do {
-            let piece = await Task.detached(priority: .userInitiated) {
-                ConversationSend.Piece(piece: "image", data: data.base64EncodedString(), mediaType: mediaType, fileName: fileName)
-            }.value
-            let prepared = try await ConversationImagePreparation.prepare([piece], imageWorkStarted: imageWorkStarted)
-            // Another attachment can arrive, or be removed, while this photo converts.
-            // Only the combined budget needs another pass; accepted photos skip ImageIO.
-            while true {
-                guard generation == composerConfigurationGeneration else { return false }
-                let previous = attachments
-                let combined = try await ConversationImagePreparation.prepare(previous + prepared,
-                    alreadyPrepared: preparedAttachments + prepared, imageWorkStarted: imageWorkStarted)
-                guard generation == composerConfigurationGeneration else { return false }
-                guard attachments == previous else { continue }
-                attachments = combined
-                preparedAttachments = combined
-                return true
-            }
+            try await finish(try await prepare(identity), in: origin)
+            return true
         } catch {
-            guard generation == composerConfigurationGeneration else { return false }
-            if keepFailedPhoto {
-                attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
-            } else {
-                composerError = error.localizedDescription
-            }
+            if !tileOnFailure, store.currentDraft(origin) == filesDraft { composerError = error.localizedDescription; return false }
+            do { try await finish(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription), in: origin) }
+            catch { composerError = "Attachment could not be saved: \(error.localizedDescription)" }
             return false
         }
+    }
+    /// Adds a file that is ready to its draft's saved list, which each page of the draft shares.
+    private func finish(_ piece: ConversationSend.Piece, in origin: LocalStore.FilesDraft) async throws {
+        func files(of draft: LocalStore.FilesDraft) throws -> [ConversationSend.Piece] {
+            guard let server = draft.server else { return attachments }
+            return try store.record(server: server, kind: "attachments", id: draft.id)
+                .map { try JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
+        }
+        while true {
+            let draft = store.currentDraft(origin)
+            var next = try files(of: draft)
+            if piece.piece == "image" {
+                // The photos of one message share a budget. Another file can arrive, or leave,
+                // while they are fitted. Photos that are already prepared skip ImageIO.
+                let previous = next
+                next = try await ConversationImagePreparation.prepare(previous + [piece],
+                    alreadyPrepared: preparedAttachments + [piece], imageWorkStarted: imageWorkStarted)
+                guard store.currentDraft(origin) == draft, try files(of: draft) == previous else { continue }
+                if draft == filesDraft { preparedAttachments = next }
+            } else { next.append(piece) }
+            guard let server = draft.server else { attachments = next; return }
+            do { try store.saveFinishedFile(next, server: server, id: draft.id) }
+            catch {
+                guard draft == filesDraft else { throw error }
+                // The page keeps the file, and its own save says why it is not kept on the phone.
+                attachments = next
+            }
+            return
+        }
+    }
+    func showFiles(_ files: [ConversationSend.Piece]) {
+        restoring = true
+        attachments = files
+        restoring = false
     }
     func preparedContent(updateDraft: Bool = true) async throws -> [ConversationSend.Piece] {
         if let failedAttachment { throw NSError(domain: "AttachmentPreparation", code: 1, userInfo: [NSLocalizedDescriptionKey: failedAttachment]) }

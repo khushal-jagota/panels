@@ -1186,7 +1186,7 @@ import XCTest
         await fulfillment(of: [probe.started], timeout: 3)
         defer { probe.release() }
         XCTAssertTrue(model.preparingPhoto)
-        XCTAssertEqual(Array(model.preparingPhotos.values), ["Picture.heic"])
+        XCTAssertEqual(model.filesInPreparation.map(\.fileName), ["Picture.heic"])
         model.draft = "The main actor remains available"
         let sentDuringPreparation = await model.send(to: .ticket("ticket"))
         XCTAssertFalse(sentDuringPreparation)
