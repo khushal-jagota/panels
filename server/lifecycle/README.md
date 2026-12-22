@@ -23,10 +23,6 @@ Repeated stop signals and application restart reuse the same first APP stop flig
 
 The fixed foreground/managed/stop entries share one config/control/lease resolver. It loads a copy of the environment, so APP retains the consumed refusal switch. The managed runtime directory stays private. The stop entry anchors its original 80-second deadline before asynchronous setup. Existing APP completion, owner seal, and shutdown deadlines remain unchanged.
 
-The unit renderers return the new `panels-typescript` templates and environment-file contents through async bundles. Callers must write those files. Managed units require explicit socket and lease paths outside `/tmp` and `/var/tmp`, including resolved aliases. Environment files force the config, refusal and address inputs through the shared encoder. Both actions remove Node loader variables and every exported `LD_*` input before Node starts.
-
-Start rejects a symlinked application root, holds its physical working directory and classifies that checked tree before execution. It uses the Node launcher. Stop uses the running supervisor's capability record and `/proc/$MAINPID/cwd`, so a rollback cannot redirect it to replacement application files. The existing authenticated pidfd client retains signal authority. Classification remains structural routing, not runtime admission.
-
 Systemd's 90-second value applies separately to each stop command and the later service-stop phase.
 
 ## Isolated trial settings

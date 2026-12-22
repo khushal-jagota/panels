@@ -110,7 +110,7 @@ Required nullable fields stay required. Schema defaults supply optional fields. 
 
 | Open source family | Runtime consumer | Boundary |
 | --- | --- | --- |
-| `QueuedEnvelope.payload`, selected by `kind` | `MachineInbox` and `decode_envelope_payload` | Decode selected items individually, then join their writer and receipt |
+| `QueuedEnvelope.payload`, selected by `kind` | `MachineInbox` | Decode selected items individually, then join their writer and receipt |
 | `BackendEvent.arguments`, selected by `method` | `decode_event_arguments` and the conversation core | Construct existing event classes before their selected core operation |
 | `CommandOutcome.result` | `MachineRemoteChild`, `MachineRuns`, and mailbox settlement | Interpret prompt, steer, answer, error, and stop outcomes |
 | `AcceptanceReceipt.result` | Canonical agent writes and inbox replay | Preserve the original result and delivery fate with its receipt |
@@ -146,7 +146,7 @@ Uploads require an `UploadSource` with a real `destroy` capability. The HTTP rou
 
 ### File sync
 
-An executor sends each Ticket's `artifacts/` folder through the two `ticket-files` routes, apart from every inbox item. No child, conversation, receipt, or publication guard takes part.
+An executor sends each Ticket's `artifacts/` folder through the two `ticket-files` routes, apart from every inbox item. No child, conversation, or receipt takes part.
 `HomeExecutor` admits the current incarnation and checks that the Ticket belongs to the sending machine, before intake and again before the rename.
 `HomeFiles.save_ticket_file` streams the body into private staging without hashing on the main thread. `FileHasher` then hashes the held file on its own worker thread, once.
 Matching bytes move into the served Ticket folder with one rename through retained parents. A mismatch, a path outside `artifacts/`, or a private name is a validation refusal.
