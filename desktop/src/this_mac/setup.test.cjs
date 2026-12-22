@@ -146,6 +146,12 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
   assert.equal(mac.requests(), before);
   assert.deepEqual(readdirSync(mac.root).sort(), [MARK, 'work'].sort(), 'the app itself removes nothing');
 
+  // The server moved away and back, and a person deleted the first folder.
+  rmSync(mac.root, { recursive: true });
+  for (const name of ['-2', '-10', '-old']) mkdirSync(mac.root + name);
+  assert.match((await mac.setup.start()).problem, new RegExp(`already has a Regular Staff server at ${mac.root}-10,`));
+  assert.equal(mac.requests(), before);
+
   // The power went before the mark, and the Finder added its own file.
   const empty = fixture(t);
   mkdirSync(empty.root);

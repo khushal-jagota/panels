@@ -126,6 +126,9 @@ export class ThisMacSetup {
       // Two machine codes in one account would both claim the agents' account skill links.
       if (!target.test && present(JOINED_MACHINE_ROOT))
         throw new Error('This Mac already does work for another Regular Staff home. One macOS account can serve one home. Use another macOS account for this one.');
+      const moved = numberedServerFolder(target.root);
+      if (moved)
+        throw new Error(`This Mac already has a Regular Staff server at ${moved}, but it does not answer at ${address}. Setup does not install a second one next to it.`);
       const unfinished = holdsUnfinishedSetup(target.root);
       if (unfinished && installerRuns(target.root))
         throw new Error('The last setup is still running. Wait for it to finish, then try again.');
@@ -258,6 +261,21 @@ export class ThisMacSetup {
       child.stdin.end(JSON.stringify(request));
     });
   }
+}
+
+/**
+ * The newest folder that a server got when it moved back to this Mac: PanelsHome-2 or a higher
+ * number. The real server can be there while PanelsHome is gone. `scripts/panels_install.py` has the
+ * same rule.
+ */
+function numberedServerFolder(root: string): string | null {
+  let names: string[];
+  try { names = readdirSync(dirname(root)); } catch { return null; }
+  const prefix = `${basename(root)}-`;
+  const numbers = names
+    .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+    .map((name) => Number(name.slice(prefix.length)));
+  return numbers.length > 0 ? `${root}-${Math.max(...numbers)}` : null;
 }
 
 /**

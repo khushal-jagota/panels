@@ -94,6 +94,15 @@ class ServerWithoutHostNode(unittest.TestCase):
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
+                # A server that moved away and back can be the only one left, in a numbered folder.
+                (home / "new-old").mkdir()
+                for number in (2, 10):
+                    (home / f"new-{number}").mkdir()
+                for target in ("linux", "darwin"):
+                    with self.assertRaisesRegex(ValueError, "already has a Regular Staff server: .*/new-10[.]"):
+                        panels_install.preflight(args, target)
+                for number in (2, 10):
+                    (home / f"new-{number}").rmdir()
                 # The home opt-out must pass this outer preflight too. The sealed
                 # installer test covers its writes and rollback.
                 command = home / ".local/bin/panels"
