@@ -219,6 +219,22 @@ describe('unsent review skip buffer', () => {
         expect(tab.sent, `${status}`).toHaveLength(2);
         expect(storage.size, `${status}`).toBe(0);
       }
+
+      // A skip made while the retry is in flight is still sent when that retry is refused.
+      const statuses = [500, 400];
+      const tab = await openTab(new Map(), {
+        send: async (entries) => {
+          const status = statuses.shift();
+          if (status === 400) tab.store.skip('server-1', { kind: 'ticket', id: 'y', marks: emptyMarks() });
+          if (status)
+            throw new (await import('../src/lib/api')).PlannerFetchError('failed', 'http_error', { status });
+          return entries;
+        },
+      });
+      tab.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(tab.sent.map((entries) => entries.map((entry) => entry.id))).toEqual([['x'], ['x'], ['y']]);
+      expect(tab.pendingIds('server-1')).toEqual([]);
     } finally {
       vi.useRealTimers();
     }

@@ -187,7 +187,10 @@ class ReviewSkipStore {
         },
         (error: unknown) => {
           // Only a clear refusal says these skips can never be saved, so drop them.
-          if (isRefusal(error)) return this.#accepted(scope, sent);
+          if (isRefusal(error)) {
+            this.#retries.delete(scope);
+            return this.#accepted(scope, sent);
+          }
           const attempt = (this.#retries.get(scope)?.attempt ?? -1) + 1;
           this.#retries.set(scope, {
             attempt,
