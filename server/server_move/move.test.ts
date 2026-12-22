@@ -5,7 +5,15 @@
  * its limit, its failures and its snapshot under check-ins. Reuses the Ticket database seed,
  * a private temporary server folder, and Fastify with one loopback and one socket listener.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  existsSync,
+  readFileSync,
+  symlinkSync,
+} from 'node:fs';
 import type { SpawnOptions } from 'node:child_process';
 import { request as http_request } from 'node:http';
 import type { IncomingMessage } from 'node:http';
@@ -181,6 +189,13 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(() =>
     move.start(folder.target.machine_id, { server_url: 'https://old.example', port: 8767 }),
   ).toThrow(/address of this server/);
+  // The home of an agent goes to this server now. The copy of the database would miss it.
+  const start = () =>
+    move.start(folder.target.machine_id, { server_url: 'https://new.example', port: 8767 });
+  move.homes_collected = () => ['chief'];
+  expect(start).toThrow(/^These agents move now: ".+" on .+\./);
+  move.homes_collected = () => [];
+  expect(move.is_running()).toBe(false);
   const view = move.start(folder.target.machine_id, {
     server_url: 'https://new.example',
     port: 8767,
@@ -188,6 +203,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(() =>
     move.start(folder.target.machine_id, { server_url: 'https://new.example', port: 8767 }),
   ).toThrow(/Another server move/);
+  expect(move.is_running()).toBe(true);
   await until(() => move.view()?.phase === 'copying');
   expect(move.notice(folder.target.machine_id)).toEqual({ move_id: view.move_id });
   expect(move.notice(HOME_MACHINE_ID)).toBeNull();
@@ -202,6 +218,7 @@ test('the pause holds the server and lists the database copy with every earlier 
     /not listed/,
   );
 
+  symlinkSync('plan.md', join(folder.root, 'files/tickets/t_1/artifacts/link.md'));
   // Check-ins go on in the pause. The copy holds every write from before it.
   const before_pause = 50;
   let count = 0,
@@ -218,6 +235,7 @@ test('the pause holds the server and lists the database copy with every earlier 
     await new Promise((resolve) => setImmediate(resolve));
   }
   const files = await pausing;
+  expect(files.left_out).toEqual({ count: 1, names: ['files/tickets/t_1/artifacts/link.md'] });
   expect(during_copy).toBeGreaterThan(0);
   expect(last_check_in(folder, folder.database)).toBe(count);
   expect(await move.pause(folder.target.machine_id, view.move_id)).toBe(files);
@@ -735,11 +753,12 @@ test('a held server answers only its target on the local link, and its commit ta
     const reply = await local_request(socket_path, port, commit, folder.target, {
       move_id: 'move-1',
       old_command: '/home/a/.local/bin/panels',
+      left_out: { count: 21, names: ['files/chief/AGENTS.md'] },
     });
     expect(held.result()).toMatchObject({
       phase: 'moved',
       target_machine_id: folder.target.machine_id,
-      note: 'The command /home/a/.local/bin/panels on this machine still opens the old server.',
+      note: 'The command /home/a/.local/bin/panels on this machine still opens the old server. 21 links or special files were not copied to the new server. They stay on the old machine: "files/chief/AGENTS.md" and 20 more.',
     });
     expect(reply.body).toEqual({
       server_id: folder.location.server_id,
