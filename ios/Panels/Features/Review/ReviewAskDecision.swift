@@ -229,7 +229,7 @@ extension APIClient {
     func isAnswered(_ question: ReviewAskState.Question) -> Bool {
         let editor = editors[question.questionId]
         let values = answers(for: question)
-        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
+        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil, editor?.hasPendingVoice != true,
               question.multiSelect || values.count <= 1 else { return false }
         if !question.allowOther {
             return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }

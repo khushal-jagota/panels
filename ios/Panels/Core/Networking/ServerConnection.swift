@@ -263,6 +263,11 @@ enum ConnectionTestHooks {
         guard foreground, LocalStore.server(server) == self.server else { return nil }
         return Attempt(generation: generation, contact: contact, started: now())
     }
+    /// Whether this server answered another request or live signal since `attempt` began.
+    func answeredSince(_ attempt: Attempt?) -> Bool {
+        guard let attempt, attempt.generation == generation else { return false }
+        return contact > attempt.contact
+    }
     func answered(_ attempt: Attempt?, response: URLResponse? = nil) {
         guard let attempt, foreground, attempt.generation == generation else { return }
         if let response {

@@ -28,6 +28,7 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var usesProposalRevision: Bool?
     var protectedProposalCreatedAt: Double?
     var audioFile: String?
+    var audioDuration: TimeInterval? = nil
     var draftID: String?
     var decisionDraftUpdatedAt: Date?
     /// Present for new approvals, even when no saved attachment version matches.

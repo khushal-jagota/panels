@@ -38,7 +38,6 @@
 		1AAE6A1D0AF09EAF6D387349 /* ArchivedManagersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C2CC993CA2159A9A499F6C /* ArchivedManagersView.swift */; };
 		1CF617E5CB22439081760340 /* NotificationContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 303B9337EE98BDDC53CDDA26 /* NotificationContracts.swift */; };
 		1E26F992ACDA5679C5E6EEC4 /* ConversationCredentialCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B28027137F862D5F32A98AF1 /* ConversationCredentialCard.swift */; };
-		20C309706CC5E0D237E32796 /* ConversationSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72037237092505D752A1877E /* ConversationSpeech.swift */; };
 		226F321131647E7BE3ED7F4E /* ReviewSkipsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21F0FF6984B5FD9EB8B71F00 /* ReviewSkipsTests.swift */; };
 		2280DA3938F85BF12C2DC679 /* ConversationLatestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8125A518B6CB68639DB9D4A2 /* ConversationLatestTests.swift */; };
 		229879238538C04421DBBEE0 /* ArtifactDockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86A175F6BF99F84AAB6BF77 /* ArtifactDockTests.swift */; };
@@ -171,6 +170,7 @@
 		76A29C80AF77C16C3833E24F /* ShareTargetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 619B0FDC597A6203D417B814 /* ShareTargetTests.swift */; };
 		7762C795100DE3C2C6CB00FD /* FirstConnectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B19AE72395A44E063FB09D /* FirstConnectionTests.swift */; };
 		791734BDECD0F606891EA5A4 /* ReviewActivityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 655773BFA632589401D19419 /* ReviewActivityViews.swift */; };
+		792A6CD4EF920EE7127AEB62 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35014D10267A71C022F146C /* VoiceRecorder.swift */; };
 		79AEC262F530BDC922A9A82E /* ManagerRetirement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B66F4E7B1B64E63429E2EA7 /* ManagerRetirement.swift */; };
 		7BE949B2125E41F276A6A5E1 /* ConversationThreadLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27647E921DD7E23641B8045 /* ConversationThreadLayout.swift */; };
 		7D2E075972A40B4494C44939 /* OutgoingStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCC13A90F93F673E68D167A6 /* OutgoingStorage.swift */; };
@@ -339,7 +339,6 @@
 		F9E07DD386F3F72DB31CF208 /* ReviewMessagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BA1D090E38AC7958361DF0F /* ReviewMessagesTests.swift */; };
 		FA8B9255C9A250AB3535F32F /* PanelsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C53D8C52A18D5B5D1295C5F /* PanelsApp.swift */; };
 		FC48768AA39CFA7FF42A1994 /* ResourceDemand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F885AF972642AA485F0C34D1 /* ResourceDemand.swift */; };
-		FDD130804E9579F3096CF1F7 /* ConversationSpeechDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = D012D36319FDC31E1D34C3CF /* ConversationSpeechDraft.swift */; };
 		FDFE6ADACE950453A345B463 /* TicketView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C99A69BEF25D336DE99BFC97 /* TicketView.swift */; };
 		FE0CA0631D9A9D4A018B80BF /* storybook in Resources */ = {isa = PBXBuildFile; fileRef = 35C92BB83D1A4CBCEF247E8B /* storybook */; };
 		FFE9472902F4A3EABEC889EF /* ArtifactPageSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FCC523542663A68A3D1496 /* ArtifactPageSource.swift */; };
@@ -558,7 +557,6 @@
 		6E57EF703BB73E7E4387DF47 /* ReviewAskCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewAskCard.swift; sourceTree = "<group>"; };
 		6FF88575386CA80C23E8CA2B /* VideoPreparationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPreparationTests.swift; sourceTree = "<group>"; };
 		7095AF0B5A8CB2347A18E91A /* HomeCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCheck.swift; sourceTree = "<group>"; };
-		72037237092505D752A1877E /* ConversationSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSpeech.swift; sourceTree = "<group>"; };
 		737B356E4B2DABD8765C96EE /* NotificationDeliveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDeliveryTests.swift; sourceTree = "<group>"; };
 		737FC42E901264ADCDFF7A75 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		73BA46B71B6CEF2C9FB32FDA /* PageSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageSession.swift; sourceTree = "<group>"; };
@@ -644,6 +642,7 @@
 		BE8FA91B6D0D3BA101E0C180 /* VideoContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoContracts.swift; sourceTree = "<group>"; };
 		C017AE712867E2778324E856 /* PanelsShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PanelsShare.entitlements; sourceTree = "<group>"; };
 		C08B9E6D7A1CBED89DC9C706 /* SidebarMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarMotion.swift; sourceTree = "<group>"; };
+		C35014D10267A71C022F146C /* VoiceRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorder.swift; sourceTree = "<group>"; };
 		C3F7B6E13ED957288433FEA4 /* ConversationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationTests.swift; sourceTree = "<group>"; };
 		C54D786EA56D45854D6EFDE9 /* ArtifactImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtifactImageView.swift; sourceTree = "<group>"; };
 		C76B902EAEE464C54ECE5D20 /* StaffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaffView.swift; sourceTree = "<group>"; };
@@ -663,7 +662,6 @@
 		CE1B412A9A599B433E0ABBBD /* ReviewQueueScreensTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewQueueScreensTests.swift; sourceTree = "<group>"; };
 		CEEA34C1DC4116CF8B9DFCB6 /* DeviceRemoval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceRemoval.swift; sourceTree = "<group>"; };
 		D00C1733528B6700CE613C4A /* managers.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = managers.json; sourceTree = "<group>"; };
-		D012D36319FDC31E1D34C3CF /* ConversationSpeechDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSpeechDraft.swift; sourceTree = "<group>"; };
 		D21F01C4FA834313B8704392 /* FocusReplyLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusReplyLayout.swift; sourceTree = "<group>"; };
 		D24B65D915D111BC284538F0 /* ReviewSkips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewSkips.swift; sourceTree = "<group>"; };
 		D29C8CDDC8655C079CF659EB /* ArtifactSystemPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtifactSystemPreview.swift; sourceTree = "<group>"; };
@@ -982,6 +980,7 @@
 			children = (
 				F22692A1C4C2E8C12E2E3580 /* AppStore.swift */,
 				5719F4EEF90D256872570C2F /* KeepAwake.swift */,
+				C35014D10267A71C022F146C /* VoiceRecorder.swift */,
 			);
 			path = State;
 			sourceTree = "<group>";
@@ -1508,7 +1507,6 @@
 			isa = PBXGroup;
 			children = (
 				C7890C0DA03B34FB40302E61 /* ConversationContracts.swift */,
-				D012D36319FDC31E1D34C3CF /* ConversationSpeechDraft.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -1654,7 +1652,6 @@
 			isa = PBXGroup;
 			children = (
 				3B55EEFE0425BF866B43462C /* ConversationModel.swift */,
-				72037237092505D752A1877E /* ConversationSpeech.swift */,
 			);
 			path = State;
 			sourceTree = "<group>";
@@ -1795,7 +1792,7 @@
 					483F462F46F8347C2004F926 = {
 						DevelopmentTeam = FB99BBDJBA;
 						ProvisioningStyle = Automatic;
-						SystemCapabilities = { com.apple.Push = { enabled = 1; }; };
+						SystemCapabilities = "[\"com.apple.Push\": [\"enabled\": true]]";
 					};
 					6FB2F211AFC142A3DEE685C9 = {
 						DevelopmentTeam = FB99BBDJBA;
@@ -2015,8 +2012,6 @@
 				394DA82D62A90E17276327BE /* ConversationRetention.swift in Sources */,
 				B248F12AE7337F05EFB130B3 /* ConversationScrollPolicy.swift in Sources */,
 				0B6C4607BC23007D553DA724 /* ConversationSend.swift in Sources */,
-				20C309706CC5E0D237E32796 /* ConversationSpeech.swift in Sources */,
-				FDD130804E9579F3096CF1F7 /* ConversationSpeechDraft.swift in Sources */,
 				7BE949B2125E41F276A6A5E1 /* ConversationThreadLayout.swift in Sources */,
 				364B5BB95DCBB34BD73AE7D2 /* ConversationThreadList.swift in Sources */,
 				BFF8BA3E2CE8E2C4DCDAEFB8 /* ConversationToolPresentation.swift in Sources */,
@@ -2178,6 +2173,7 @@
 				D566376D11BADAA9FD03DF53 /* VideoAttachments.swift in Sources */,
 				9257CF20EFA4DC56123516C7 /* VideoContracts.swift in Sources */,
 				380D42265A912E5EC606116C /* VideoImport.swift in Sources */,
+				792A6CD4EF920EE7127AEB62 /* VoiceRecorder.swift in Sources */,
 				BA1B57D876E0917C47CFFED9 /* WorkMove.swift in Sources */,
 				18458475EDD0FDBBE23FAD65 /* WorkMoveEverythingSheet.swift in Sources */,
 				81D51FBF7A8B06B3974A660D /* WorkMoveSheet.swift in Sources */,
@@ -2402,7 +2398,6 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Regular Staff";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record audio with a video, record a revision, or speak a message when you tap the microphone.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your speech into an editable message.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -2611,7 +2606,6 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Regular Staff";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record audio with a video, record a revision, or speak a message when you tap the microphone.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your speech into an editable message.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

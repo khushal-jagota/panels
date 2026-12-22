@@ -412,41 +412,6 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.hasNewOutput)
     }
 
-    func testSpeechOnlyReleasesFinishedCaptureAndRejectsLateCallbacks() {
-        var capture = ConversationSpeechDraft()
-        let cancelled = capture.begin()
-        capture.receive("Discard this", generation: cancelled)
-        capture.cancel()
-        let current = capture.begin()
-        capture.receive(" Keep this\n", generation: current)
-        capture.receive("Late old words", generation: cancelled)
-        XCTAssertNil(capture.finish(generation: cancelled))
-        XCTAssertEqual(capture.finish(generation: current), "Keep this")
-        XCTAssertNil(capture.finish(generation: current))
-    }
-
-    /// An archive takes the composer away while the person records. The recorder then finishes.
-    func testWordsHeardBeforeTheComposerLeavesReachTheDraft() throws {
-        let model = ConversationModel()
-        model.draft = "Water"
-        let prefix = model.draft
-        var capture = ConversationSpeechDraft()
-        let recording = capture.begin()
-        capture.receive("the beds tonight", generation: recording)
-        model.updateSpeechTranscript(try XCTUnwrap(capture.finish(generation: recording)), prefix: prefix)
-        XCTAssertEqual(model.draft, "Water the beds tonight")
-    }
-
-    func testSpeechTranscriptDoesNotLeaveAnEmptyLastLine() {
-        let model = ConversationModel()
-        model.updateSpeechTranscript("First line\nSecond line\n", prefix: "")
-        XCTAssertEqual(model.draft, "First line\nSecond line")
-        model.updateSpeechTranscript(" More words\r\n", prefix: "Existing draft\n")
-        XCTAssertEqual(model.draft, "Existing draft More words")
-        model.updateSpeechTranscript("\n", prefix: "Existing draft")
-        XCTAssertEqual(model.draft, "Existing draft")
-    }
-
     // The gaps follow the server's turn, as on the web: a message from another agent, a refused
     // one that names no sender, and a line outside every turn stay with the turn's rows. The
     // agent's text still arriving stands 32 under a message and 16 under a row.
@@ -2346,24 +2311,19 @@ import os
     func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
         let turn = ConversationModel()
         turn.draft = "Chat"
-        let insert = ConversationComposer(model: turn, owner: .chief).speechInsertion()
         turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
             #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
-        let speech = ConversationSpeech()
+        let speech = VoiceRecorder()
         defer { speech.cancel() }
         let editor = ConversationModel()
         let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
             replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
-        insert("dictation")
-        XCTAssertEqual(turn.draft, "Chat dictation")
-        XCTAssertEqual(editor.draft, "")
         XCTAssertTrue(box.primaryDisabled)
-        speech.recording = true
+        speech.phase = .recording
         XCTAssertFalse(box.primaryDisabled)
         editor.draft = "First answer"
         XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
-        box.primaryAction(box.primary)
-        XCTAssertTrue(speech.transcribing)
+        XCTAssertEqual(box.primary, .stopRecording)
     }
 
     func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {

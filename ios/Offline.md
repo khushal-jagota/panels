@@ -338,13 +338,14 @@ When the request has closed, the phone can send a late text answer as one ordina
 message quoting the question and answer. Its ID comes from the original operation
 to prevent duplicates. Permission decisions and attached files never take this path.
 
-## Review recordings
+## Voice recordings
 
-A Review recording is saved to a file with its outbox item before recording
-starts. Stopping or leaving the composer keeps the audio. The outbox transcribes it;
-the words and the finished item commit together before the file is deleted.
-Explicit discard removes the audio. Conversation dictation uses the separate Speech
-path.
+Chat composers and Review notes share one voice recorder. A recording is saved to a
+file with its outbox item before recording starts. Stopping, leaving the composer, or
+switching homes keeps the audio. The outbox transcribes it on the server; the words
+join the draft with one space and commit with the finished item before the file is
+deleted. An offline timeout waits without limit; five timeouts while the server answers
+other requests stop the recording with Retry. Explicit discard removes the audio.
 
 ## Chief and Manager pages
 

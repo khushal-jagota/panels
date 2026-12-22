@@ -206,7 +206,7 @@ extension APIClient {
               onSave: @escaping (Int) -> Void = { _ in }) -> Task<Bool, Never>? {
         guard let api, let item, let owner = item.owner, let id = item.conversationId,
               loaded, !events.isEmpty, !historical, destinationIsCurrent(), !busy, !accepted,
-              !composer.preparingPhoto else { return nil }
+              !composer.preparingPhoto, !composer.hasPendingVoice else { return nil }
         let refused = attempt.flatMap { $0.state == .failed ? $0 : nil }
         let through = refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
         let server = LocalStore.server(api.baseURL)

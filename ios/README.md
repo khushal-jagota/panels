@@ -968,12 +968,13 @@ size, the box stays 240 points high. A link keeps the size it first had. Rows
 share one request per preview and reuse the decoded picture from memory when they
 return. In Focus a tile far from the screen keeps its box and loads nothing until
 it comes near. A tile that did not load reads again on the next connection.
-Speech starts on an explicit tap after permission. Words are held until recording
-ends, then appear as an editable draft. A page and its own full conversation share one
-recorder, so a recording keeps going when you open that conversation or go Back.
-Leaving every composer that shows the recorder, or the app leaving the screen, ends
-the recording and keeps the words heard so far in the draft. Only Cancel discards
-them. Nothing sends automatically. Reduce Motion removes the composer shape animation. Navigation transitions follow
+Voice recording starts on an explicit tap after microphone permission. The recording is
+saved on the phone and transcribed by the server; words join the draft with one space.
+A page and its own full conversation share one recorder, so a recording keeps going when
+you open that conversation or go Back. Leaving every composer that shows the recorder,
+switching homes, or the app leaving the screen preserves the recording so the outbox
+transcribes it into that draft. Only Cancel discards it. Nothing sends automatically.
+Reduce Motion removes the composer shape animation. Navigation transitions follow
 the system accessibility setting.
 
 `ios/scripts/test-offline.sh` runs the Foundation host checks.

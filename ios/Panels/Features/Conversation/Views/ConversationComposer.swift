@@ -3,8 +3,12 @@ import UniformTypeIdentifiers
 import ImageIO
 
 extension ConversationLayout {
-    @MainActor static func usesCard(_ model: ConversationModel, _ speech: ConversationSpeech) -> Bool {
-        (!model.draft.isEmpty || !model.attachments.isEmpty) && !speech.recording && !speech.transcribing
+    @MainActor static func usesCard(_ model: ConversationModel, _ speech: VoiceRecorder, showsWaitSubtitle: Bool = false) -> Bool {
+        let showingRing = speech.phase == .saved && speech.showingRing && !showsWaitSubtitle
+        let bar = speech.starting || speech.phase == .recording || showingRing
+        guard !bar else { return false }
+        let chip = speech.phase == .failed || speech.phase == .saved
+        return !model.draft.isEmpty || !model.attachments.isEmpty || chip
     }
 }
 
@@ -31,7 +35,7 @@ struct ConversationComposer: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State var speech = ConversationSpeech()
+    @State var speech = VoiceRecorder()
     var refreshError: String?
     var retry: (() async -> Void)?
     /// A conversation's dock or full page, which hand the keyboard to each other across their push and pop.
@@ -48,10 +52,21 @@ struct ConversationComposer: View {
     @State private var onScreen = false
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
+    private var voiceWaitSubtitle: String? {
+        switch store.serverConnection.banner {
+        case .offline: "Becomes words when you’re back online"
+        case .homeUnreachable: "Becomes words when it’s back"
+        case .tailscaleOff: "Becomes words when it’s back on"
+        default: nil
+        }
+    }
+    private var showingVoiceRing: Bool { speech.phase == .saved && speech.showingRing && voiceWaitSubtitle == nil }
+    private var showsVoiceChip: Bool { speech.phase == .failed || (speech.phase == .saved && !showingVoiceRing) }
+    private var hasPendingVoice: Bool { speech.phase != .idle || model.hasPendingVoice }
     private var canStop: Bool { (waiting || turn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
     private var stopsTurn: Bool { canStop && !card }
-    private var card: Bool { waiting || ConversationLayout.usesCard(model, speech) }
-    private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
+    private var card: Bool { waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: voiceWaitSubtitle != nil) }
+    private var capturingSpeech: Bool { speech.starting || speech.phase == .recording || showingVoiceRing }
     private var replySending: Bool { reviewReply && model.sending }
 
     var body: some View {
@@ -64,13 +79,19 @@ struct ConversationComposer: View {
             if capturing { textEntry?.endEditing() }
             onCaptureChanged?(capturing)
         }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { speech.finish() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { speech.preserve() } else { restoreVoice() }
+        }
         .onAppear {
             onScreen = true
             speech.shown(by: inputID)
+            restoreVoice()
             // The keyboard passes to a conversation composer that arrives by its own push or pop.
             if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
         }
+        .onChange(of: model.voiceDraftID) { _, _ in restoreVoice() }
+        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in restoreVoice() }
+        .onChange(of: store.baseURL) { _, _ in speech.preserve(); restoreVoice() }
         .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
             ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
         }
@@ -97,12 +118,12 @@ struct ConversationComposer: View {
                 Text(refreshError).foregroundStyle(PanelsTheme.Web.error)
             }
         }
-        if let error = speech.error ?? model.error ?? (answeringQuestion ? nil : refreshError) {
+        if let error = (speech.phase == .failed ? nil : speech.error) ?? model.error ?? (answeringQuestion ? nil : refreshError) {
             HStack(alignment: .center) {
                 Text(error).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Try again") {
                     Task {
-                        if speech.error != nil { startVoice() }
+                        if speech.phase != .failed, speech.error != nil { startVoice() }
                         else {
                             await retry?()
                             await (turn ?? model).refresh(using: store.client, transcript: true)
@@ -141,8 +162,11 @@ struct ConversationComposer: View {
                     Color.clear.frame(height: ConversationLayout.restingHeight)
                 } else {
                     VStack(spacing: 0) {
+                        if showsVoiceChip {
+                            voiceChip.padding(.horizontal, 12).padding(.top, 10)
+                        }
                         field.padding(.horizontal, card ? 16 : 46)
-                            .padding(.top, waiting ? 5 : card ? 14 : 12).padding(.bottom, waiting ? 0 : card ? 7 : 12)
+                            .padding(.top, showsVoiceChip ? 8 : waiting ? 5 : card ? 14 : 12).padding(.bottom, waiting ? 0 : card ? 7 : 12)
                         if card {
                             if typeSize.isAccessibilitySize && !reviewReply {
                                 VStack(alignment: .leading, spacing: 4) { configurationControls }
@@ -175,9 +199,60 @@ struct ConversationComposer: View {
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
     }
+    private var voiceChip: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "mic")
+                .font(.system(size: min(iconSize, 22)))
+                .foregroundStyle(PanelsTheme.muted)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(speech.formattedDuration)
+                    .font(reviewReply ? PanelsTheme.TypeScale.small.weight(.medium) : ConversationTypography.body.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(PanelsTheme.strong)
+                if speech.phase == .failed {
+                    HStack(spacing: 6) {
+                        Circle().fill(PanelsTheme.Web.error).frame(width: 6, height: 6)
+                        Text("Did not become words")
+                            .font(PanelsTheme.TypeScale.caption)
+                            .foregroundStyle(PanelsTheme.muted)
+                    }
+                } else if let subtitle = voiceWaitSubtitle {
+                    Text(subtitle)
+                        .font(PanelsTheme.TypeScale.caption)
+                        .foregroundStyle(PanelsTheme.muted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if speech.phase == .failed {
+                Button("Retry") {
+                    Haptics.play(.tap)
+                    Task { _ = await speech.transcribe(api: store.client) }
+                }
+                .font(PanelsTheme.TypeScale.small.weight(.medium))
+                .foregroundStyle(PanelsTheme.strong)
+                .frame(minHeight: 36)
+            }
+            Button {
+                Haptics.play(.tap)
+                speech.cancel()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(PanelsTheme.muted)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Cancel recording")
+        }
+        .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 8)
+        .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("conversation-voice-chip")
+    }
+
     private var controls: some View {
             HStack(spacing: 0) {
-                if speech.recording || speech.transcribing || speech.starting {
+                if capturingSpeech {
                     Button { Haptics.play(.tap); speech.cancel() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
                     if speech.starting {
                         Text("Microphone…").font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
@@ -188,8 +263,8 @@ struct ConversationComposer: View {
                             }
                         }.frame(maxWidth: .infinity, maxHeight: 24)
                             .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: speech.level)
-                            .accessibilityLabel(speech.recording ? "Recording" : "Turning speech into text")
-                        if speech.recording, let start = speech.startedAt { Text(start, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body) }
+                            .accessibilityLabel(speech.phase == .recording ? "Recording" : "Turning speech into text")
+                        if speech.phase == .recording { Text(speech.startedAt, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body) }
                         else { RingSpinner(size: .compact) }
                     }
                     Spacer(minLength: 0)
@@ -208,8 +283,11 @@ struct ConversationComposer: View {
                     if card && !reviewReply && !typeSize.isAccessibilitySize { configurationControls }
                     Spacer(minLength: 0)
                 }
-                if !speech.recording && !speech.starting && !speech.transcribing && (card || stopsTurn) {
-                    Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }.accessibilityLabel("Record voice input")
+                if !capturingSpeech && (card || stopsTurn) {
+                    Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }
+                        .disabled(hasPendingVoice)
+                        .opacity(hasPendingVoice ? 0.38 : 1)
+                        .accessibilityLabel("Record voice input")
                 }
                 if canStop && card {
                     Button(action: stopTurn) {
@@ -223,18 +301,19 @@ struct ConversationComposer: View {
                     Group {
                         if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
                         else {
-                            Image(systemName: speech.recording || stopsTurn ? "stop.fill" : card || !model.attachments.isEmpty ? "arrow.up" : "mic")
+                            Image(systemName: speech.phase == .recording || stopsTurn ? "stop.fill" : card || showingVoiceRing || !model.attachments.isEmpty ? "arrow.up" : "mic")
                                 .font(.system(size: min(iconSize, 28), weight: .medium))
                         }
                     }.foregroundStyle(PanelsTheme.ink)
                         .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
+                        .opacity(primaryDisabled ? 0.38 : 1)
                         .frame(width: 44, height: 44)
                 }
                     // A press cannot finish on a different editor or change from Send to Stop.
                     // VoiceOver loses its place when the microphone gets a new identity.
                     .id(action == .stopRecording ? .record : action)
                     .disabled(primaryDisabled)
-                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
+                    .accessibilityLabel(replySending ? "Preparing reply" : speech.phase == .recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || showingVoiceRing || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
 
@@ -270,15 +349,15 @@ struct ConversationComposer: View {
     }
 
     var primary: Primary {
-        if speech.recording { return .stopRecording }
+        if speech.phase == .recording { return .stopRecording }
         if answeringQuestion && chatTurn != nil { return .answer(ObjectIdentifier(model)) }
-        if card || !model.attachments.isEmpty { return .send(ObjectIdentifier(model)) }
+        if card || showingVoiceRing || !model.attachments.isEmpty { return .send(ObjectIdentifier(model)) }
         return stopsTurn ? .stopTurn : .record
     }
 
     var primaryDisabled: Bool {
-        if speech.recording { return false }
-        return speech.starting || speech.transcribing || model.sending || model.preparingPhoto ||
+        if speech.phase == .recording { return false }
+        return speech.starting || hasPendingVoice || model.sending || model.preparingPhoto ||
             model.failedAttachment != nil || (card && replySendDisabled) ||
             (waiting && !answeringQuestion && !model.hasDraft)
     }
@@ -286,7 +365,7 @@ struct ConversationComposer: View {
     func primaryAction(_ action: Primary) {
         guard action == primary, !primaryDisabled else { return }
         switch action {
-        case .stopRecording: Haptics.play(.press); speech.stop()
+        case .stopRecording: Haptics.play(.press); Task { _ = await speech.stop(api: store.client) }
         case .record: startVoice()
         case .stopTurn: stopTurn()
         case .answer:
@@ -341,16 +420,15 @@ struct ConversationComposer: View {
         }
     }
     private func startVoice() {
+        guard let draftID = model.voiceDraftID else { return }
         textEntry?.endEditing()
-        let insert = speechInsertion()
-        Task { await speech.start(update: insert) }
+        Task { await speech.start(api: store.client, draftID: draftID) }
     }
 
-    // A request can change the visible editor before dictation finishes.
-    func speechInsertion() -> @MainActor @Sendable (String) -> Void {
-        let destination = model
-        let prefix = destination.draft
-        return { destination.updateSpeechTranscript($0, prefix: prefix) }
+    private func restoreVoice() {
+        guard let draftID = model.voiceDraftID else { return }
+        let server = LocalStore.server(store.baseURL)
+        speech.restore(api: store.client, draftID: draftID, savedWork: Outbox.shared.entries(server, draftID: draftID))
     }
 }
 
@@ -428,10 +506,19 @@ private struct ComposerEditor: UIViewRepresentable {
 
         func displayDraft(_ draft: String) {
             guard let view, view.text != draft else { return }
+            let previous = view.text ?? ""
+            let keepSelection = view.isFirstResponder && !previous.isEmpty && draft.hasPrefix(previous)
+            let selection = view.selectedRange
             applyingDraft = true
             defer { applyingDraft = false }
             if view.markedTextRange != nil { view.unmarkText() }
             view.text = draft
+            if keepSelection {
+                let length = (draft as NSString).length
+                let location = min(selection.location, length)
+                let rangeLength = min(selection.length, length - location)
+                view.selectedRange = NSRange(location: location, length: rangeLength)
+            }
             if draft.isEmpty { view.setContentOffset(.zero, animated: false) }
         }
 
