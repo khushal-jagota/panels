@@ -123,7 +123,7 @@ struct TicketView: View {
                         HStack(spacing: 0) {
                             NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(title).multilineTextAlignment(.leading) }
                                 .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
-                                .pageActionMenu([[.copy], [.removeBlocker]]) { action in
+                                .pageActionMenu([[.copy], [.removeBlocker]], can: { $0 == .copy || !blockerRemoval.busy }) { action in
                                     if action == .removeBlocker { remove(blocker) }
                                     else { UIPasteboard.general.string = title; Haptics.play(.success) }
                                 }

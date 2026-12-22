@@ -74,13 +74,17 @@ extension View {
     /// The system's long-press menu on a row or a card. The system cancels the touch that opens it,
     /// so the release does not open the page, and a swipe still scrolls the list.
     /// The order is fixed: a menu that opens upward must not put Delete first.
-    func pageActionMenu(_ groups: [[PageAction]], radius: CGFloat = PanelsTheme.Radius.md, run: @escaping (PageAction) -> Void) -> some View {
-        contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: radius))
+    func pageActionMenu(_ groups: [[PageAction]], radius: CGFloat = PanelsTheme.Radius.md,
+                        can: (PageAction) -> Bool, run: @escaping (PageAction) -> Void) -> some View {
+        // Read here, so the row redraws its menu when a choice becomes possible again.
+        let off = Set(groups.joined().filter { !can($0) })
+        return contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: radius))
             .contextMenu {
                 ForEach(groups, id: \.first) { group in
                     Section {
                         ForEach(group) { action in
                             Button(action.title, systemImage: action.systemImage, role: action == .delete ? .destructive : nil) { run(action) }
+                                .disabled(off.contains(action))
                         }
                     }
                 }
@@ -89,98 +93,140 @@ extension View {
     }
 }
 
-/// Runs the long-press actions of a list. The list owns it, because an action can move or remove its row.
+/// Runs the long-press actions of all rows and cards. The store owns it, so an answer still
+/// shows after the User leaves the page or closes the Sidebar.
 @MainActor @Observable final class RowActions {
-    enum Opened: Identifiable {
-        case move(Principal, machineID: String?), startingBranch(String, current: String?)
-        var id: String {
-            switch self {
-            case .move(let target, _): "move-\(target.id)"
-            case .startingBranch(let id, _): "branch-\(id)"
-            }
+    /// What a menu opens in a sheet.
+    struct Opened: Identifiable {
+        let action: PageAction
+        let target: Principal
+        var machineID: String?
+        var id: String { "\(action.id)-\(target.id)" }
+    }
+
+    fileprivate(set) var opened: Opened?
+    /// Rows whose write runs now.
+    private var writing: Set<String> = []
+    private var rechecking: Set<String> = []
+    private var deleting = false
+
+    func isBusy(_ id: String) -> Bool { writing.contains(id) }
+
+    /// The same rules as the web menu. A cleanup check can take a minute, and the row stays open for it.
+    func can(_ action: PageAction, _ id: String) -> Bool {
+        switch action {
+        case .copy, .copyLink: true
+        case .moveMachine, .startingBranch, .settle, .reopen, .removeBlocker: !isBusy(id)
+        case .backlog, .resume, .recheckCleanup: !isBusy(id) && !rechecking.contains(id)
+        case .delete: !isBusy(id) && !rechecking.contains(id) && !deleting
         }
     }
-    struct Answer { let title, message: String }
 
-    private var running: Set<String> = []
-    fileprivate var opened: Opened?
-    fileprivate var answer: Answer?
-    fileprivate let deletion = TicketDeletionRun()
-
-    func isBusy(_ id: String) -> Bool { running.contains(id) || deletion.ticketID == id }
-
-    /// `machineID` is the current machine of a Ticket. A Manager's comes from the server.
+    /// `machineID` is the current machine of a Ticket or The Boss. A Manager's comes from the server.
     func run(_ action: PageAction, on target: Principal, title: String, machineID: String? = nil,
-             store: AppStore, refresh: @escaping () async -> Void) {
-        let client = store.client, id = target.id
+             client: APIClient, refresh: @escaping () async -> Void) {
+        let id = target.id
+        guard can(action, id) else { return }
         switch action {
         case .copy:
             UIPasteboard.general.string = title
             Haptics.play(.success)
         case .copyLink:
             PageAction.copyLink(to: target, baseURL: client.baseURL)
-        case .moveMachine where target.kind == "manager":
-            work(action, id) { [self] in
-                let content: ManagerDocumentContent = try await client.get(ManagerResources.content(id).key)
-                opened = .move(target, machineID: content.machineId)
-            }
-        case .moveMachine:
-            opened = .move(target, machineID: machineID)
-        case .startingBranch:
-            work(action, id) { [self] in opened = .startingBranch(id, current: try await client.ticket(id).startingBranch) }
+        case .moveMachine, .startingBranch:
+            opened = Opened(action: action, target: target, machineID: machineID)
         case .backlog, .resume:
-            work(action, id) {
+            write(action, id, title) {
                 try await client.setTicketBacklogged(client.ticket(id), backlogged: action == .backlog)
                 await refresh()
             }
         case .settle, .reopen:
-            work(action, id) {
+            write(action, id, title) {
                 try await client.setManagerSettled(id, settled: action == .settle)
                 await refresh()
             }
         case .recheckCleanup:
-            work(action, id) { [self] in answer = Answer(title: action.title, message: try await client.recheckWorkerCleanup(id)) }
+            rechecking.insert(id)
+            Haptics.play(.press)
+            Task {
+                let answer: String
+                do { answer = try await client.recheckWorkerCleanup(id); Haptics.play(.success) }
+                catch { answer = error.localizedDescription; Haptics.play(.error) }
+                rechecking.remove(id)
+                await tell(action, title, answer)
+            }
         case .delete:
-            deletion.start(id, client: client) { Task { await refresh() } }
+            deleting = true; writing.insert(id)
+            Task {
+                if await client.deleteTicketAfterQuestion(id, title: title) { await refresh() }
+                deleting = false; writing.remove(id)
+            }
         case .removeBlocker: break // The Ticket page removes its own blockers.
         }
     }
 
-    private func work(_ action: PageAction, _ id: String, _ body: @escaping @MainActor () async throws -> Void) {
-        guard running.insert(id).inserted else { return }
+    private func write(_ action: PageAction, _ id: String, _ title: String, _ body: @escaping @MainActor () async throws -> Void) {
+        writing.insert(id)
         Haptics.play(.press)
         Task {
-            defer { running.remove(id) }
+            var failure: String?
             do { try await body(); Haptics.play(.success) }
-            catch { answer = Answer(title: action.title, message: error.localizedDescription); Haptics.play(.error) }
+            catch { failure = error.localizedDescription; Haptics.play(.error) }
+            writing.remove(id)
+            if let failure { await tell(action, title, failure) }
+        }
+    }
+
+    /// The answer can come long after the tap, so it names its row.
+    private func tell(_ action: PageAction, _ title: String, _ answer: String) async {
+        await ConnectQuestion.tell(action.title, "“\(title)”\n\n\(answer)")
+    }
+}
+
+/// Shows the sheets of the long-press menus. The shell holds it once.
+struct RowActionSheets: ViewModifier {
+    @Bindable var actions: RowActions
+    let client: APIClient
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $actions.opened) { opened in
+            let id = opened.target.id
+            if opened.action == .startingBranch {
+                LoadedSheet { try await client.ticket(id) } content: { ticket in
+                    StartingBranchSheet(current: ticket.startingBranch) { try await client.setStartingBranch(id, branch: $0) }
+                }
+            } else if opened.target.kind == "manager" {
+                LoadedSheet { () async throws -> ManagerDocumentContent in try await client.get(ManagerResources.content(id).key) } content: {
+                    WorkMoveSheet(owner: WorkMoveOwner(opened.target), currentMachineID: $0.machineId)
+                }
+            } else {
+                WorkMoveSheet(owner: WorkMoveOwner(opened.target), currentMachineID: opened.machineID)
+            }
         }
     }
 }
 
-/// Shows what the long-press actions of a list open: a sheet, an answer or the Delete question.
-struct RowActionsHost: ViewModifier {
-    @Bindable var actions: RowActions
-    let refresh: () async -> Void
-    @Environment(AppStore.self) private var store
+/// A sheet that opens at once and first reads the value that its form starts from.
+private struct LoadedSheet<Value: Sendable, Form: View>: View {
+    let read: () async throws -> Value
+    @ViewBuilder let content: (Value) -> Form
+    @State private var value: Value?
+    @State private var error: String?
 
-    func body(content: Content) -> some View {
-        content
-            .sheet(item: $actions.opened) { opened in
-                switch opened {
-                case .move(let target, let machineID):
-                    WorkMoveSheet(owner: WorkMoveOwner(target), currentMachineID: machineID)
-                case .startingBranch(let id, let current):
-                    StartingBranchSheet(current: current) { branch in
-                        try await store.client.setStartingBranch(id, branch: branch)
-                        await refresh()
-                    }
-                }
+    var body: some View {
+        if let value { content(value) } else {
+            Group {
+                if let error { LoadErrorView(message: error) { await load() }.padding(PanelsTheme.Space.lg) }
+                else { ProgressView() }
             }
-            .alert(actions.answer?.title ?? "", isPresented: Binding(
-                get: { actions.answer != nil }, set: { if !$0 { actions.answer = nil } }
-            ), presenting: actions.answer) { _ in
-                Button("OK", role: .cancel) {}
-            } message: { Text($0.message) }
-            .modifier(TicketDeletionAlert(run: actions.deletion))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .presentationDetents([.medium])
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        do { value = try await read(); error = nil }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }

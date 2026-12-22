@@ -24,9 +24,7 @@ struct SidebarView: View {
     @State private var boxHeight: CGFloat = 0
     /// Counts closes, so only the latest close empties the box when it ends.
     @State private var closes = 0
-    @State private var settledBusy: String?
-    @State private var settledError: String?
-    @State private var actions = RowActions()
+    private var actions: RowActions { store.rowActions }
     /// How far the list runs past its bottom edge, which sets the depth of its fade.
     @State private var listBelow: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
@@ -81,7 +79,6 @@ struct SidebarView: View {
         .background(PanelsTheme.Web.surface)
         .foregroundStyle(PanelsTheme.Web.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
-        .modifier(RowActionsHost(actions: actions) { await store.refresh() })
         .resourceDemand(avatars)
         // A card's content can change its height while it is open, as rows arrive or one card
         // replaces another; the box follows with the same motion.
@@ -93,7 +90,7 @@ struct SidebarView: View {
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
         }
         .onDisappear { store.setNavigationDemand("sidebar.settled", nil) }
-        .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0; settledError = nil }
+        .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0 }
     }
 
     private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
@@ -112,14 +109,15 @@ struct SidebarView: View {
             .accessibilityValue(signal?.spokenState ?? "")
             .accessibilityIdentifier(identifier)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .pageActionMenu(PageAction.agentMenu(settled: owner == .chief ? nil : false), radius: PanelsTheme.Web.cardRadius) {
+            .pageActionMenu(PageAction.agentMenu(settled: owner == .chief ? nil : false), radius: PanelsTheme.Web.cardRadius,
+                            can: { actions.can($0, target.id) }) {
                 run($0, on: target, title: title)
             }
             .opacity(busy ? 0.45 : 1).disabled(busy)
     }
 
     private func run(_ action: PageAction, on target: Principal, title: String) {
-        actions.run(action, on: target, title: title, machineID: store.chief?.machineId, store: store) { await store.refresh() }
+        actions.run(action, on: target, title: title, machineID: store.chief?.machineId, client: store.client) { await store.refresh() }
     }
 
     /// A card's content stops at about half the Sidebar and scrolls past it.
@@ -247,15 +245,12 @@ struct SidebarView: View {
                 Text("Nothing is settled.").panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
                     .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             }
-            if let settledError {
-                Text(settledError).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
-            }
         }
     }
 
     private func settledRow(_ manager: ManagerSummary) -> some View {
         let title = InlineMarkdown.label(manager.title)
+        let target = Principal(kind: "manager", id: manager.id)
         return HStack(spacing: 8) {
             Button { select(.manager(manager.id)) } label: {
                 HStack {
@@ -266,14 +261,13 @@ struct SidebarView: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(SidebarButtonStyle(resting: manager.conversationSignal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
                 .conversationAccessibility(label: title, signal: manager.conversationSignal)
-                .pageActionMenu(PageAction.agentMenu(settled: true)) {
-                    if $0 == .reopen { reopen(manager.id) }
-                    else { run($0, on: Principal(kind: "manager", id: manager.id), title: title) }
+                .pageActionMenu(PageAction.agentMenu(settled: true), can: { actions.can($0, target.id) }) {
+                    run($0, on: target, title: title)
                 }
             // A phone has no hover, so Reopen stays in sight on every row.
-            Button("Reopen") { reopen(manager.id) }
+            Button("Reopen") { run(.reopen, on: target, title: title) }
                 .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                .disabled(settledBusy != nil).accessibilityLabel("Reopen \(title)")
+                .disabled(!actions.can(.reopen, target.id)).accessibilityLabel("Reopen \(title)")
         }.panelsScaledFont(size: PanelsTheme.Web.rowSize)
             .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
             .frame(minHeight: 44)
@@ -287,18 +281,6 @@ struct SidebarView: View {
         }
         .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
         .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 30)
-    }
-
-    private func reopen(_ id: String) {
-        guard settledBusy == nil else { return }
-        settledBusy = id; settledError = nil
-        Task {
-            defer { settledBusy = nil }
-            do {
-                try await store.client.setManagerSettled(id, settled: false)
-                Haptics.play(.success); await store.refresh()
-            } catch { Haptics.play(.error); settledError = error.localizedDescription }
-        }
     }
 }
 

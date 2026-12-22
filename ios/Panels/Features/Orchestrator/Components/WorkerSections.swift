@@ -46,10 +46,10 @@ struct WorkerDisclosure<Content: View>: View {
 struct WorkerRows<T: GroupedWorker>: View {
     let tickets: [T]
     let markColour: Color
-    let actions: RowActions
     let refresh: () async -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppStore.self) private var store
+    private var actions: RowActions { store.rowActions }
     var body: some View {
         VStack(spacing: 0) {
             if tickets.isEmpty {
@@ -76,8 +76,8 @@ struct WorkerRows<T: GroupedWorker>: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth(ticket.machineId)))
                     .accessibilityValue(mark?.spokenLabel ?? "")
-                    .pageActionMenu(PageAction.ticketMenu(group)) {
-                        actions.run($0, on: Principal(kind: "ticket", id: ticket.id), title: title, machineID: ticket.machineId, store: store, refresh: refresh)
+                    .pageActionMenu(PageAction.ticketMenu(group), can: { actions.can($0, ticket.id) }) {
+                        actions.run($0, on: Principal(kind: "ticket", id: ticket.id), title: title, machineID: ticket.machineId, client: store.client, refresh: refresh)
                     }
                     .opacity(actions.isBusy(ticket.id) ? 0.45 : 1).disabled(actions.isBusy(ticket.id))
             }
