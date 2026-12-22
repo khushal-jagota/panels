@@ -441,7 +441,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
-  ts_20270111_ticket_text_search(tx) {
+  ts_20270112_ticket_text_search(tx) {
     // Every older Ticket survives, and a search finds its text in the column that holds
     // it. A field name is not text of the Ticket.
     tx.run(`INSERT INTO tickets (id,title,recap,field_values,pending_proposal,employee_backend,stage,ceiling,created_at,updated_at,workflow_json)
@@ -481,6 +481,35 @@ const assertions: Record<string, UpgradeAssertion> = {
           },
         ],
         found: ['yarrow0', 'yarrow1', 'yarrow2', 'yarrow2', 'yarrow3', 'bracken0', null],
+      },
+    };
+  },
+  ts_20270111_structured_proposals(tx) {
+    // Settled text and a waiting proposal stay in the Ticket. No Ticket gets a filed text.
+    const workflow = JSON.stringify({ stages: ['a', 'b', 'done'].map((id) => ({ id })) });
+    const settled = '{"a":"Plant ferns"}';
+    const waiting = '{"field":"b","body":"Water them"}';
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,
+        workflow_json,ceiling_holder,pending_proposal)
+      VALUES('parts','Ferns','codex','b','b',?,1,12,?,'{"kind":"chief","id":"chief"}',?)`,
+      [settled, workflow, waiting],
+    );
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT stage,field_values,pending_proposal,updated_at FROM tickets WHERE id='parts'",
+        ),
+        filed: [
+          'ticket_filed_texts',
+          'ticket_filed_html',
+          'ticket_filed_files',
+          'stage_designs',
+        ].map((table) => sql.all(`SELECT * FROM ${table}`)),
+      }),
+      expected: {
+        ticket: { stage: 'b', field_values: settled, pending_proposal: waiting, updated_at: 12 },
+        filed: [[], [], [], []],
       },
     };
   },

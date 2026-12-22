@@ -22,7 +22,7 @@ const columns: readonly { name: string; text: (ticket: string) => string }[] = [
  * `document id * 4 + n`.
  */
 export const ticket_text_search_step: SchemaStepBody = {
-  revision: 'ts_20270111_ticket_text_search',
+  revision: 'ts_20270112_ticket_text_search',
   apply(tx) {
     // An explicit document ID keeps the entries stable even if VACUUM moves the Ticket.
     tx.run(
