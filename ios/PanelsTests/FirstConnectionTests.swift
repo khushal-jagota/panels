@@ -502,6 +502,27 @@ private actor Replies {
 }
 
 extension HomeChangeTests {
+    func testClosedPhoneFollowsOnceAndAStaleOrForeignProofCannotSwitchIt() async throws {
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        try SettingsServerAddress.select(saved)
+        HomesStub.answer { request in
+            if request.url?.host == "fern-home.example.ts.net" {
+                return .location(503, #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://oak-home.example.ts.net:8443"}"#, nil)
+            }
+            return .json(#"{"state":"active","server_id":"fern","move_number":1}"#)
+        }
+        let found = try await SettingsServerAddress.resolve(saved, session: session)
+        XCTAssertEqual(found, new)
+        let current = try XCTUnwrap(SettingsServerAddress.selection())
+        XCTAssertEqual(current.location?.number, 1)
+        XCTAssertThrowsError(try SettingsServerAddress.confirm(HomeLocation(address: old, id: "fern", number: 2), replacing: saved))
+        HomesStub.answer { _ in .json(#"{"state":"active","server_id":"other","move_number":3}"#) }
+        let foreign = try? await SettingsServerAddress.resolve(current, session: session)
+        XCTAssertNil(foreign)
+        XCTAssertEqual(SettingsServerAddress.selection(), current)
+        XCTAssertEqual(LocalStore.server(new), LocalStore.origin(old))
+    }
+
     func testMoveChecksEachAddressWithoutSendingTheDeviceOrWork() async throws {
         let saved = HomeLocation(address: old, id: "fern", number: 3)
         let first = #"{"state":"moved","server_id":"fern","move_number":3,"server_url":"https://middle.example"}"#

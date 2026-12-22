@@ -324,7 +324,7 @@ extension MessageTransport {
     private func homeMetadata(session: URLSession) async throws -> Data {
         var request = try self.request(self.url("/api/meta"))
         request.timeoutInterval = 10
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: DirectRequest.shared)
         guard let url = response.url,
               url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port else {
             throw URLError(.badServerResponse)

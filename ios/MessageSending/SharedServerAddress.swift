@@ -28,7 +28,7 @@ enum SharedServerAddress {
         guard let data = try? read(account) else { return nil }
         if let saved = try? JSONDecoder().decode(SavedHome.self, from: data) { return saved }
         guard let text = String(data: data, encoding: .utf8), let url = URL(string: text), url.host != nil else { return nil }
-        return SavedHome(address: url)
+        return SavedHome(address: url, revision: nil)
     }
 
     static func data(for key: String) -> Data? {
@@ -158,6 +158,11 @@ struct HomeLocation: Equatable, Codable, Sendable {
         return URLSession(configuration: config)
     }()
 
+    /// A fixture session supplies its own protocol. Production always uses the credential-free session.
+    static func probeSession(_ session: URLSession) -> URLSession {
+        session === URLSession.shared ? anonymous : session
+    }
+
     enum Reply: Sendable {
         case active(HomeLocation)
         case moved(Answer, URL)
@@ -202,7 +207,7 @@ struct HomeLocation: Equatable, Codable, Sendable {
 struct SavedHome: Codable, Equatable, Sendable {
     let address: URL
     var location: HomeLocation?
-    var revision = UUID()
+    var revision: UUID? = UUID()
 
     func accepts(_ proof: HomeLocation) -> Bool {
         guard let location else { return false }

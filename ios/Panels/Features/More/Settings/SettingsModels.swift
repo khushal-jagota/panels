@@ -162,7 +162,7 @@ enum SettingsServerAddress {
 
     static func selection(in defaults: UserDefaults = .standard) -> SavedHome? {
         if let book = book(in: defaults) { return book.selected }
-        return legacyAddress(in: defaults).map { SavedHome(address: $0) }
+        return legacyAddress(in: defaults).map { SavedHome(address: $0, revision: nil) }
     }
 
     private static func legacyAddress(in defaults: UserDefaults) -> URL? {
@@ -209,6 +209,27 @@ enum SettingsServerAddress {
         }
         if home.location?.needsUpdate == true { NativeBuildGate.requireUpdate(home.address) }
         defaults.set(data, forKey: key)
+    }
+
+    /// A late check cannot bring back a home that the person left, even after A → B → A.
+    @MainActor static func confirm(_ proof: HomeLocation, replacing saved: SavedHome,
+                                   in defaults: UserDefaults = .standard) throws {
+        try Task.checkCancellation()
+        guard selection(in: defaults) == saved else { throw CancellationError() }
+        guard saved.location == nil ? saved.address == proof.address : saved.accepts(proof) else {
+            throw URLError(.badServerResponse)
+        }
+        if saved.location != proof {
+            try select(SavedHome(address: proof.address, location: proof), in: defaults)
+        }
+    }
+
+    @MainActor static func resolve(_ saved: SavedHome, session: URLSession = HomeLocation.anonymous) async throws -> URL {
+        guard let location = saved.location else { return saved.address }
+        if location.needsUpdate { return saved.address }
+        let proof = try await location.resolve(session: session)
+        try confirm(proof, replacing: saved)
+        return proof.address
     }
 
     /// After Remove: the app opens at first launch.

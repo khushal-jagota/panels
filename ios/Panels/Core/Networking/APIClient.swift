@@ -119,6 +119,13 @@ struct APIClient: MessageTransport {
     private func admit(_ request: URLRequest) async throws {
         let path = request.url?.path
         let write = request.httpMethod != "GET" && request.httpMethod != "HEAD"
+        if write, let saved = SettingsServerAddress.selection(), saved.address == baseURL, let known = saved.location {
+            guard !known.needsUpdate else { throw APIError(status: 426, message: NativeBuildGate.message) }
+            guard case .active(let proof) = try await HomeLocation.ask(baseURL, session: HomeLocation.probeSession(session)),
+                  saved.accepts(proof) else { throw URLError(.cannotConnectToHost) }
+            try await SettingsServerAddress.confirm(proof, replacing: saved)
+            if proof.needsUpdate { throw APIError(status: 426, message: NativeBuildGate.message) }
+        }
         // The metadata check and existing owner-authorized home recovery stay reachable.
         if !write, path == "/api/meta" || path == "/api/updates" { return }
         if request.httpMethod == "POST", let path,
@@ -150,7 +157,17 @@ struct APIClient: MessageTransport {
         let attempt = await serverConnection?.attempt(server: baseURL)
         do {
             try await admit(request)
-            let result = try await session.data(for: request)
+            let saved = SettingsServerAddress.selection()
+            let result = try await session.data(for: request, delegate: DirectRequest.shared)
+            if let saved, saved.address == baseURL {
+                guard DeviceRemoval.answered(by: baseURL, response: result.1.url) else { throw URLError(.badServerResponse) }
+                let named = HomeLocation.Answer.header(result.1)
+                if let proof = named?.active(at: baseURL) {
+                    try await SettingsServerAddress.confirm(proof, replacing: saved)
+                } else if saved.location != nil && (result.1 as? HTTPURLResponse)?.statusCode != 503 {
+                    throw URLError(.badServerResponse)
+                }
+            }
             await serverConnection?.answered(attempt, response: result.1)
             if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
                 DeviceRemoval.refused(by: baseURL, deviceID: NativeClientIdentity.deviceID(in: request))
@@ -177,7 +194,7 @@ struct APIClient: MessageTransport {
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
-        let result = try await session.upload(for: request, fromFile: file)
+        let result = try await session.upload(for: request, fromFile: file, delegate: DirectRequest.shared)
         await serverConnection?.answered(attempt, response: result.1)
         if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
             DeviceRemoval.refused(by: baseURL, deviceID: NativeClientIdentity.deviceID(in: request))
@@ -188,7 +205,7 @@ struct APIClient: MessageTransport {
     func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse, ServerConnection.Attempt?) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
-        let (bytes, response) = try await session.bytes(for: request)
+        let (bytes, response) = try await session.bytes(for: request, delegate: DirectRequest.shared)
         await serverConnection?.answered(attempt, response: response)
         // A redirected stream cannot use its later lines as contact with this server.
         let sameServer = response.url.map { LocalStore.origin($0) == LocalStore.origin(baseURL) } == true
