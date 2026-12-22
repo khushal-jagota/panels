@@ -262,7 +262,8 @@ struct FormattedTextEditor: UIViewRepresentable {
 
 /// The system's Undo keeps places in the text. After an input method wrote over a selection, or
 /// after the app changed the text, a place can be outside the text and the app stops. So these
-/// steps hold whole texts, with their forms. The system does not see them and never runs its own.
+/// steps hold whole texts, with their forms. A key or a gesture asks the text view for its undo
+/// manager, so it gets these and not the steps that the system still keeps.
 final class FormattedTextSteps: UndoManager {
     struct Step { let text: NSAttributedString, last: FormattedBlock?; var selection: NSRange }
     var past: [Step] = [], future: [Step] = []
