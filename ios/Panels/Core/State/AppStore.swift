@@ -194,21 +194,24 @@ import SwiftUI
         let change = homeChanges
         // The same address again. A new start of its live updates would wait for the next foreground.
         if home.absoluteString == baseURL.absoluteString { return .changed }
-        if LocalStore.origin(home) == LocalStore.origin(baseURL) { configure(baseURL: home); return .changed }
+        if LocalStore.origin(home) == LocalStore.origin(baseURL) { return .changed }
         let answer = await HomeCheck.ask(home, session: session)
         guard change == homeChanges, !Task.isCancelled else { return .dropped }
         switch answer {
         case .failed(let problem): return .kept(problem)
-        case .ready(let newDeviceID):
-            if let newDeviceID {
-                do { try NativeClientIdentity.adopt(newDeviceID) } catch { return .kept(.unreachable) }
-            }
+        case .ready(let newDeviceID, let proof):
+            let previous = SettingsServerAddress.selection()
+            let same = proof.map { previous?.accepts($0) == true } ?? false
+            if same && newDeviceID != nil { return .kept(.refused) }
+            do {
+                try SettingsServerAddress.select(SavedHome(address: home, location: proof), newDeviceID: newDeviceID)
+            } catch { return .kept(.unreachable) }
             // This home accepts the iPhone, also if it refused it earlier in this run.
             DeviceRemoval.startAgain()
             configure(baseURL: home)
 #if os(iOS)
             // The share sheet and its suggestions must not name Managers of the old home.
-            ShareSuggestion.forgetHome()
+            if !same { ShareSuggestion.forgetHome() }
 #endif
             return .changed
         }
@@ -225,10 +228,6 @@ import SwiftUI
         // The address becomes the new home here, in memory and on disk together. Everything
         // below belongs to the new home.
         self.baseURL = baseURL
-        SettingsServerAddress.save(baseURL)
-#if os(iOS)
-        if let saved = SettingsServerAddress.selection() { try? SharedServerAddress.publish(saved) }
-#endif
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)

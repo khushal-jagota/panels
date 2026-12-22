@@ -15,10 +15,10 @@ enum HomeCheck {
     enum Answer: Equatable, Sendable {
         /// `newDeviceID` is there when the home removed this iPhone before. It answers the new id
         /// as a new iPhone. The app takes that id and erases nothing.
-        case ready(newDeviceID: String?)
+        case ready(newDeviceID: String?, location: HomeLocation? = nil)
         case failed(Problem)
     }
-    private enum Reply { case answers, removed, failed(Problem) }
+    private enum Reply { case answers(HomeLocation?), removed, failed(Problem) }
 
     /// The home's host, with its port when the address names one.
     static func name(_ home: URL) -> String {
@@ -30,12 +30,12 @@ enum HomeCheck {
                     tunnelUp: @Sendable () -> Bool = { ConnectionTestHooks.tunnelUp ?? TailscaleTunnel.isUp() }) async -> Answer {
         guard let id = try? NativeClientIdentity.deviceID() else { return .failed(.unreachable) }
         switch await reply(from: home, id: id, session: session, tunnelUp: tunnelUp) {
-        case .answers: return .ready(newDeviceID: nil)
+        case .answers(let proof): return .ready(newDeviceID: nil, location: proof)
         case .failed(let problem): return .failed(problem)
         case .removed:
             let fresh = UUID().uuidString
             switch await reply(from: home, id: fresh, session: session, tunnelUp: tunnelUp) {
-            case .answers: return .ready(newDeviceID: fresh)
+            case .answers(let proof): return .ready(newDeviceID: fresh, location: proof)
             case .failed(let problem): return .failed(problem)
             case .removed: return .failed(.unreachable)
             }
@@ -48,14 +48,19 @@ enum HomeCheck {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             request.setValue(try NativeClientIdentity.header(id: id), forHTTPHeaderField: "X-Panels-Client")
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: DirectRequest.shared)
             if DeviceRemoval.isRefusal(response, data: data, from: home) { return .removed }
             // Only a home that the app opens keeps this for later. Here it is one answer about one home.
             if NativeBuildGate.isRefusal(response, data: data), DeviceRemoval.answered(by: home, response: response.url) { return .failed(.updateNeeded) }
             let status = (response as? HTTPURLResponse)?.statusCode
             if status == 401 || status == 403 { return .failed(.refused) }
             if status == 200, DeviceRemoval.answered(by: home, response: response.url),
-               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] { return .answers }
+               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] {
+                let proof = HomeLocation.Answer.header(response)?.active(at: home)
+                if (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-panels-server-location") != nil,
+                   proof == nil { return .failed(.unreachable) }
+                return .answers(proof)
+            }
             return .failed(.unreachable)
         } catch {
             if [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff].contains((error as? URLError)?.code) { return .failed(.offline) }

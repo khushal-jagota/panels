@@ -795,6 +795,31 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"], "The server keeps one of each")
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
     }
+    func testScanAfterRenameSendsTheWaitingMessageOnce() async throws {
+        let old = api.baseURL
+        let renamed = URL(string: "https://offline-test-renamed.invalid")!
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        let proof = HomeLocation(address: old, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: old, location: proof))
+        try store.outgoing.enqueue(message("rename"), server: server)
+        let header = Data(#"{"server_id":"fern","move_number":2,"state":"active"}"#.utf8).base64EncodedString()
+        HomesStub.answer { _ in .location(200, "{}", header) }
+        let app = AppStore(baseURL: old, session: HomesStub.session())
+        let change = await app.changeHome(to: renamed)
+        XCTAssertEqual(change, .changed)
+        XCTAssertEqual(SettingsServerAddress.selection()?.location?.address, renamed)
+        let outbox = relaunch()
+        let client = APIClient(baseURL: renamed, session: api.session)
+        await outbox.drain(api: client)
+        await outbox.drain(api: client)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["rename"])
+        XCTAssertEqual(OfflineProtocol.state.writes, ["rename"])
+    }
+
     func testOfflineUpgradeKeepsDraftFileMessageAndSkipThroughRenameAndAddressReuse() async throws {
         let suite = "homes-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -179,7 +179,7 @@ enum SettingsServerAddress {
         defaults.set(url.absoluteString, forKey: key)
     }
 
-    @MainActor static func select(_ home: SavedHome, in defaults: UserDefaults = .standard) throws {
+    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, in defaults: UserDefaults = .standard) throws {
         var next = book(in: defaults) ?? Book(selected: home)
         if let proof = home.location {
             let prior = next.homes[proof.id]
@@ -197,6 +197,16 @@ enum SettingsServerAddress {
 #if os(iOS)
         if defaults === UserDefaults.standard { try SharedServerAddress.publish(home) }
 #endif
+        if let newDeviceID {
+            do { try NativeClientIdentity.adopt(newDeviceID) }
+            catch {
+#if os(iOS)
+                if let old = selection(in: defaults) { try SharedServerAddress.publish(old) }
+                else { try SharedServerAddress.forget() }
+#endif
+                throw error
+            }
+        }
         if home.location?.needsUpdate == true { NativeBuildGate.requireUpdate(home.address) }
         defaults.set(data, forKey: key)
     }
