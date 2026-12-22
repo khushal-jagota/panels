@@ -215,30 +215,33 @@ describe('the ledger', () => {
       refusal_reason: 'backend_did_not_start', reason: `Reason for ${id}`, ...(missing ? { saved_session_missing: true as const } : {}) });
     const receipts = (...ids: string[]) => ids.map(id => ({ sender_message_id: id, fate: 'prompt_refused' as const }));
     const owned = new SentMessageLedger('receipts', { kind: 'chief', id: 'chief' });
-    const posted: string[] = [];
-    owned.useTransport(async body => { posted.push(body.sender_message_id!); return { fate: 'accepted', conversation_id: 'c' }; });
     for (const id of ['missing', 'ordinary', 'unread', 'arrived']) await owned.add(message({ kind: 'accepted' }, { messageId: id }));
-    let answerMissing!: () => void;
+    let answerEarlyRead!: () => void;
     const read = vi.mocked(readOwnerSend).mockImplementation(async (_owner, id) => {
       if (id === 'unread') throw new Error('unreachable');
-      if (id === 'missing') await new Promise<void>(resolve => { answerMissing = resolve; });
       return refusal(id, id === 'missing');
+    }).mockImplementationOnce(async (_owner, id) => {
+      await new Promise<void>(resolve => { answerEarlyRead = resolve; });
+      return { message_id: id, conversation_id: 'c', outcome: 'pending', refusal_reason: null, reason: null };
     });
+    // This read leaves home before the refusal, and its answer comes after the receipt.
+    void owned.check(['missing']);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
     await owned.takeReceipts([...receipts('missing', 'ordinary', 'unread', 'another-tab'), { sender_message_id: 'arrived', fate: 'prompt' }]);
     // Only this tab's refused messages are read.
     await vi.waitFor(() => expect(read.mock.calls.map(([, id]) => id)).toEqual(['missing', 'ordinary', 'unread']));
-    // A press during that read waits for the same answer, then stops.
+    // A press now does not take the early answer as its own. It asks again, then stops.
     const pressed = owned.checkBeforeSendingAgain('missing');
     await new Promise(resolve => setTimeout(resolve));
-    answerMissing();
+    answerEarlyRead();
     expect(await pressed).toBeNull();
-    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenCalledTimes(5);
     const known = { kind: 'refused', reason: expect.stringContaining("Reason for missing"), savedSessionMissing: true };
     expect(owned.find('missing')?.fate).toEqual(known);
     // A late copy of the receipt, or an answer that says less, asks nothing and erases nothing.
     await owned.takeReceipts(receipts('missing', 'ordinary'));
     await owned.apply({ kind: 'owner_send', messageId: 'missing', outcome: refusal('missing', false) });
-    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenCalledTimes(5);
     expect(owned.find('missing')?.fate).toEqual(known);
     expect(owned.find('ordinary')?.fate).toMatchObject({ reason: expect.stringContaining("Reason for ordinary") });
     // The ordinary refusal can still go again. A message home cannot be asked about cannot.
@@ -247,7 +250,6 @@ describe('the ledger', () => {
     // The cause can also arrive with the check itself.
     read.mockResolvedValue(refusal('unread', true));
     expect(await owned.checkBeforeSendingAgain('unread')).toBeNull();
-    expect(posted).toEqual([]);
   });
 
   /** A file of a sent message, and an upload service whose transfers the test answers. */

@@ -354,16 +354,18 @@ export class SentMessageLedger {
     await this.load();
     const asking = this.#state.messages.filter(message => !message.fromServer && message.request
       && !this.#posting.has(message.messageId)
-      && (ids ? ids.includes(message.messageId) : ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind)));
+      && (ids ? ids.includes(message.messageId)
+        : !this.#checking.has(message.messageId) && ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind)));
     const checked = await Promise.all(asking.map(message => this.#ask(owner, message.messageId)));
     return (!ids || ids.length === asking.length) && checked.every(Boolean);
   }
 
-  /** One read for one message. Whoever asks while it is on its way shares its answer. */
+  /** One read at a time for one message. A read already on its way may have left home before the
+   *  fact that raised this question, so it is waited for and never taken as the answer. */
   #ask(owner: SendOwner, messageId: string): Promise<boolean> {
-    const asked = this.#checking.get(messageId);
-    if (asked) return asked;
-    const read = (async () => {
+    const earlier = this.#checking.get(messageId);
+    const read: Promise<boolean> = (async () => {
+      await earlier;
       try {
         const outcome = await readOwnerSend(owner, messageId);
         // A request that went out again while home was asked answers for itself.
@@ -374,7 +376,7 @@ export class SentMessageLedger {
         // Unreachable: the next connection or a retry asks again.
         return false;
       }
-    })().finally(() => this.#checking.delete(messageId));
+    })().finally(() => { if (this.#checking.get(messageId) === read) this.#checking.delete(messageId); });
     this.#checking.set(messageId, read);
     return read;
   }
