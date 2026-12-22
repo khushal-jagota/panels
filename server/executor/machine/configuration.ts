@@ -9,6 +9,7 @@ import { resolve_path_sync } from '../../core/path_resolution.ts';
 import { safe_component } from './file_metadata.ts';
 import { ManagerWorkspaces } from './manager_workspaces.ts';
 import { STOP_SECONDS } from '../../worker_supervision/config.ts';
+import { UNIT_TIMEOUT_STOP_SECONDS } from '../../lifecycle/configuration.ts';
 import {
   default_executor_root,
   executor_socket_path,
@@ -120,6 +121,8 @@ export const MACHINE_DOWNLOAD_RETRY_INITIAL_SECONDS = 5;
 export const MACHINE_DOWNLOAD_RETRY_MAX_SECONDS = 300;
 export const MAC_HANDOVER_CLOSE_RETRY_MAX_SECONDS = 60;
 export const MACHINE_RUNTIME_READY_TIMEOUT_SECONDS = 60;
+/** The whole stop limit of the machine service, and then its end. */
+export const MACHINE_SERVICE_STOP_TIMEOUT_SECONDS = UNIT_TIMEOUT_STOP_SECONDS + 20;
 export const MACHINE_UPDATE_TERMINATE_SECONDS = 10;
 export const LINUX_UPDATE_TERMINATE_SECONDS = STOP_SECONDS + 10;
 export const MAX_MAC_RUNTIME_ARCHIVE_BYTES = 2 * 1024 ** 3;
