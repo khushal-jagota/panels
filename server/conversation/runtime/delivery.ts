@@ -1157,8 +1157,7 @@ async function deliver_and_record(
         );
         host.note_written(state, rows);
         if (session_missing && !session_returned) await tell_missing_session_once(host, state);
-        for (const message of batch)
-          if (!message.dispatch_note) host.hold_prompt(state, message);
+        for (const message of batch) if (!message.dispatch_note) host.hold_prompt(state, message);
         if (session_returned && !drain_continues) host.schedule_drain(state);
         return new PromptDeliveryQueued({ queue_position: 1 });
       });
@@ -1200,8 +1199,7 @@ async function deliver_and_record(
       if (queued) {
         state.child_is_quarantined = true;
         finish_sends(state, batch);
-        for (const message of batch)
-          if (!message.dispatch_note) host.hold_prompt(state, message);
+        for (const message of batch) if (!message.dispatch_note) host.hold_prompt(state, message);
       }
       host.abandon_reservation(state, reservation, 'idle');
     });
