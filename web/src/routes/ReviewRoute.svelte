@@ -50,12 +50,15 @@
     onTicket?: (id: string | null) => void;
   } = $props();
 
+  /** How long the next card's note is awaited after a decision made from the note. */
   const NOTE_FOLLOW_WAIT_MS = 3000;
   /** How many waiting cards are read before their turn. */
   const READ_AHEAD = 6;
 
+  // Single server-owned Review queue, kept live by the shared change signal and revision check.
   const reviewQueueQuery = createQuery(() => queries.reviewQueue());
 
+  // Cards skipped on this visit. They stay hidden until the next pass starts.
   let skippedInVisit = $state<Record<string, boolean>>({});
   // Which pass this is, and for the skipped pass, the cards it holds. The set stays as it was when the pass began.
   let pass = $state<'new' | 'skipped'>('new');
@@ -122,11 +125,13 @@
   const navigation = navigationApplication();
   const runningWorkerCount = $derived(navigationWorkingAgentCount(navigation?.selectors.effective));
 
+  // Query has finished its first read (whether available, empty, or unavailable).
   const queueLoaded = $derived(!reviewQueueQuery.isPending);
   // A cached queue keeps the open card and file in place, but cannot confirm the counts after a failed read.
   const queueAvailable = $derived(projected.available);
   const finalSummary = $derived<ReviewSummary | null>(reviewQueueQuery.isError ? null : projected.summary);
 
+  // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
   setContext(DECK_CONTEXT, deck);
   let finalPage = $state<HTMLElement | null>(null);
@@ -134,6 +139,7 @@
   let coverEpoch = $state(0);
   let layerOpening = $state(0);
 
+  /** Not part of this pass: skipped in this visit, or in the wrong pass. */
   function hidden(card: WebReviewCard): boolean {
     if (skippedInVisit[card.key]) return true;
     if (pass === 'skipped') return !passKeys.has(card.key);
@@ -160,6 +166,7 @@
       : [...messagesOf(item).map((message) => message.conversation_id), ...(item.review_item_type === 'ticket' && item.ask ? [item.ask.conversation_id] : [])];
   }
 
+  // Review opens on its summary. Only a pass selection starts the queue.
   let shown = $state.raw<ReviewShown>({ kind: 'end' });
   $effect(() => {
     void selection;
@@ -167,6 +174,7 @@
     returnError = null;
   });
   let heldFile = $state<ViewerTarget | null>(null);
+  // The card a file is fading back to, while it holds still (see afterTheFile).
   let landingCard = $state.raw<ReviewItem | null>(null);
   const landing = $derived(landingCard !== null);
 
@@ -256,6 +264,7 @@
     if (!sameShown(untrack(() => shown), next)) shown = next;
   });
 
+  /** Start a pass over the new cards or over the skipped ones. */
   async function startPass(next: 'new' | 'skipped'): Promise<void> {
     if (returning) return;
     returning = true;
@@ -277,7 +286,8 @@
       skippedInVisit = {};
       const waiting = fresh.cards.filter((card) => (next === 'skipped' ? passKeys.has(card.key) : !card.skipped));
       const first = chooseShown({ waiting, keyOf: (card) => card.key, lastWindow: true }, null);
-      // Read the first card before showing it, so it does not grow while it fades in.
+      // Every later card is read while the card before it shows. The first one is read here, so
+      // it too arrives with what it shows and does not grow while it fades in.
       const firstItem = first.kind === 'card' ? waiting.find((card) => card.key === first.key)?.item : undefined;
       if (firstItem) await readAhead(firstItem);
       if (selection !== selectedAt) return;
@@ -507,6 +517,8 @@
     return replacedUnderUser || reviewerOpen();
   }
 
+  // Review's keys (lib/keyboard/layer.svelte.ts): ⌘↩ approves (or sends a reply), ⇧⌘↩ sends it
+  // back, S skips and O opens the Ticket. The ⌘ keys work from inside the note.
   function decisionScope(): Element | null | undefined {
     return artifact.shown && artifact.revealed && layerElement
       ? layerElement
@@ -533,6 +545,7 @@
       const selector = kind === "sendBack" ? "[data-review-card] [data-send-back]" : proposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]";
       button = scope.querySelector<HTMLButtonElement>(selector);
     }
+    // While the stage picker is open, the keys are its own.
     if (scope.querySelector('[data-accept][aria-expanded="true"]')) return null;
     // The full-width viewer hides its decisions. A key must not activate a hidden button.
     if (artifact.shown && !button?.getClientRects().length) return null;
@@ -624,6 +637,7 @@
   {/key}
 {/snippet}
 
+<!-- The card's own controls, under an artifact opened from it. -->
 {#snippet reviewBar()}
   {#if barMessage}
     {@const message = barMessage}
@@ -686,6 +700,7 @@
                     {@const proposal = ticket.proposal}
                     <div data-deck-part out:deckPartOut={{ deck }}>{@render proposalCard(proposal, false)}</div>
                   {/if}
+                  <!-- A part that was read stays when a newer message waits: it reads again and shows it. -->
                   {#each ticket.messages as message (`${message.conversation_id}:${readMessages[message.conversation_id] ?? ""}`)}
                     <div data-deck-part out:deckPartOut={{ deck }}>
                       <ReviewMessageCard item={message} embedded onSkip={()=>skip(ticket)} onShown={through=>messageShown(message.conversation_id,through)}

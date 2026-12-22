@@ -16,7 +16,11 @@ The [Ticket rules](tickets.md) decide what qualifies. Done and backlogged Ticket
 
 ## How it works
 
+One server read supplies the queue to all devices and the command line. The navigation index identifies what waits and when. The server applies the owner's skips and counts new and skipped cards. The usual revision check keeps each screen current.
+
 Review opens on the summary. Review new and Review skipped each start a pass. The current card stays until the owner acts or the card leaves the queue. Review then chooses the oldest card left in that pass. The summary stays until the owner starts another pass.
+
+In the browser and desktop app, Skip and the three dots stay together at the right of every card’s top line. The dots open the actions from the Ticket, Manager or Chief page. On narrow panels, the pass switch and then Open move into that menu. Delete asks for confirmation. After deletion or backlog, Review advances to the next card or the summary.
 
 Decisions, replies, read marks and answers use the same commands as their own pages. Each clears only what the card showed. A card takes one snapshot of its messages when it appears. Later messages stay new after Mark read, a reply or Skip, even from the bar under a file.
 
@@ -25,6 +29,10 @@ In one browser tab, Review, workspace pages, and file previews share the words a
 The controls stay below an open artifact. Replies, notes, and typed answers accept the same files, including videos. Text entry never chooses a proposal decision. See [Skipped cards](#skipped-cards).
 
 Approve and Send back submit the complete note with the exact visible proposal. The successful decision saves one attributed instruction for the Worker. A stale proposal fails without a success message. Retries keep the same decision identity and cannot duplicate the decision or its instruction.
+
+The conversation system delivers that instruction as the start of the Worker's next opener. The opener records each decision: what was decided, on which field, by whom, and the note. The conversation shows each decision as its own row and folds the Worker brief after it. The owner's decisions with a note show in Focus and Full. Decisions by the Chief or a Manager, and decisions without a note, show in Full only. A busy Worker receives it through the existing queue. Queue admission does not prove receipt. Undelivered notes survive stage changes and restart. An uncertain delivery stops automatic replay. The existing explicit Worker Restart authorizes recovery, including another attempt when the previous delivery remains uncertain.
+
+Protected decision operations retain the exact command and its outcome with the Ticket transition. The receipt includes the submitted note. A lost response can be recovered without a second decision. A receipt proves the transition, not delivery of a note or guidance into a conversation. Send-back guidance and approval notes must fit the canonical limit before any receipt stores them. Receipt lookup reveals only the caller’s own operations. Unknown and other actors’ operations return the same supported absence. A new operation can change the Ticket, so submission refuses an unavailable identity without exposing its saved contents.
 
 The browser and iPhone use this same route. Both save a decision on the device before they send it. With no answer after 0.4 seconds, or with the connection down, the card moves on and the decision waits. The browser sends it when the live connection is ready again, when the app opens, and after a short wait when the server gave an error. The [outbox](#the-outbox) holds it. Each send first asks for the receipt of the saved operation. One lock per decision covers all tabs and windows, so a decision counts once. The Ticket page offers Undo while no send has started. The sidebar marks a Ticket whose decision waits with a clock, and the connection card names what waits, goes, went through or came back.
 
@@ -69,6 +77,10 @@ A skip remembers the proposal, the newest message in each conversation and the e
 
 A permission question can take priority over an earlier key request. If you skip the question, the unseen key request still appears as new when the turn ends.
 
+A skip also remembers whether it covered every card of its Ticket. The browser shows one card per Ticket, so its skips always do. The iPhone can skip one card of a Ticket and leave the others.
+
+The queue comes whole, with no windows and no tail reads, so the counts are exact however many cards are skipped. A skipped card that changed is new again on the next read, and the count moves with it.
+
 ## Where it shows up
 
 Review is a primary destination in the browser, with a count, and the root page on iPhone. The final page summarizes new and skipped items, shows active agents, and lets the owner message or open Chief and return to the new or the skipped cards. Its composer shares Chief’s draft. In the browser, replies use the same [send and queue behavior](conversations.md#how-a-send-works) as conversations: a review reply steers into the running turn, so a busy agent gets it at once. A model change, a backend that cannot steer, a refused steer or an offline machine can hold the reply. A reply with attachments follows the same file preparation and queue rules as a conversation send. A reply is done when home accepts it, held or not. It is not drawn on the card while it goes. The box keeps its words, greyed, and takes no keys until the send answers, so a stray key cannot hold the card. Its send button spins, then shows a green tick at acceptance, a red cross when it was refused, or an amber question mark when it may not have arrived, and a refused or uncertain reply returns to the box. If the browser cannot save the box with that reply in it, the reply stays above the box with **Edit** and **Remove**. A message card leaves about half a second after the tick, even while the turn runs. The reply then lives in the destination's sent-message ledger, as any other send does, until its row arrives. A failure after acceptance shows in the recipient's conversation, as a refused or uncertain message with Try again and Edit. Where the box stays on screen, such as the final page or the bar under an open file, it says "Queued. It goes when Chief finishes its turn." for as long as home holds the reply. Skip and Open conversation let the owner move on. Regular Staff checks for a lost response by message ID. Try Again stays tied to the original destination, and Edit returns a refused reply to the draft. An interrupted upload can return to the draft so the owner can attach the file again. The browser asks for Chief's current conversation at each send, so a message still reaches Chief after it starts a new conversation. The iPhone sends without a conversation ID, so the server delivers to Chief's current conversation, and a resend with the same ID lands once. Agents read the same queue with `panels review`. [Notifications](notifications.md) are a separate path. They tell the owner when a new item needs attention and link to the Ticket.
@@ -81,6 +93,12 @@ Each card is a whole page: its owner, its scroll and the count of cards left mov
 
 The Ticket page follows the same rule. A file linked from its proposal opens with the note and decisions in place of the conversation. A file linked from anywhere else keeps the conversation under it.
 
+## Decisions that shape it
+
+- **Review is derived, not stored.** It cannot drift from the proposals and messages it shows.
+- **Only what is addressed to the owner.** Supervisors handle what is addressed to them, so the owner's queue stays short. An ask is addressed to the owner because no agent can answer it.
+- **Fail closed.** An unknown queue is shown as unknown, never as empty.
+
 ## Code
 
 - `server/navigation/`: the index, Review membership (`views/review.ts`) and card order (`logic/review_cards.ts`). `views/review_cards.ts` builds the one Review queue read, with skips, marks and counts.
@@ -88,3 +106,5 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 - `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, and `sender.ts` says when both go. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
+
+_Last verified: 2026-12-22._
