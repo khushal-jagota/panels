@@ -5,7 +5,7 @@
  * with the same content. The server copies each kept file into a new upload, so any file
  * that went once can go again, and no bytes pass through this browser.
  */
-import type { MessagePiece } from "./wire";
+import type { MessagePiece, PromptDeliveryMode } from "./wire";
 import type { AttachmentUploadAdapter, PendingAttachment, UploadDestination } from "./attachmentUploads/contracts";
 import { attachmentUploadAdapter } from "./attachmentUploads/adapter";
 import { copyStoredFile } from "./attachmentUploads/copies";
@@ -60,6 +60,6 @@ export type ResendRecordedMessage = {
    *  refused bubble folds away once that prompt is recorded. */
   edit?(conversationId: string, content: readonly MessagePiece[]): Promise<boolean>;
   editLocal?(id: string): Promise<boolean>;
-  resend(conversationId: string, content: readonly MessagePiece[], refusedSequence?: number): Promise<boolean>;
+  resend(conversationId: string, content: readonly MessagePiece[], mode: PromptDeliveryMode, refusedSequence?: number): Promise<boolean>;
 };
 export const RESEND_RECORDED_MESSAGE = Symbol("conversation-resend-recorded-message");

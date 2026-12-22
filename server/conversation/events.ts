@@ -257,7 +257,10 @@ export class PromptDeliveryRefusedEventPayload {
   readonly kind = ConversationEventKind.prompt_delivery_refused;
   readonly content: MessageContent;
   readonly sender_label: string;
+  /** How the delivery was tried, which can differ from the sender's choice. */
   readonly mode: PromptDeliveryMode;
+  /** What the sender chose. Null on a refusal saved before this was kept. */
+  readonly requested_mode: PromptDeliveryMode | null;
   readonly refusal_reason: PromptDeliveryRefusalReason;
   readonly refusal_detail: string | null;
   readonly sender_message_id: string | null;
@@ -271,6 +274,7 @@ export class PromptDeliveryRefusedEventPayload {
     content: MessageContent;
     sender_label: string;
     mode: PromptDeliveryMode;
+    requested_mode?: PromptDeliveryMode | null;
     refusal_reason: PromptDeliveryRefusalReason;
     refusal_detail?: string | null;
     sender_message_id?: string | null;
@@ -283,6 +287,7 @@ export class PromptDeliveryRefusedEventPayload {
     this.content = values.content;
     this.sender_label = values.sender_label;
     this.mode = values.mode;
+    this.requested_mode = values.requested_mode ?? null;
     this.refusal_reason = values.refusal_reason;
     this.refusal_detail = values.refusal_detail === undefined ? null : values.refusal_detail;
     this.sender_message_id =

@@ -301,8 +301,7 @@
   const ledger = $derived<SentMessageLedger>(sendOwner
     ? sentMessageLedger(sentMessageLedgerKey(sendOwner), sendOwner) : sentMessageLedger(persistenceKey));
   // Resend on a message the conversation turned away: the same words and kept files, read
-  // back from the conversation, as a new message. Queued behind a running turn, started
-  // otherwise, as the composer would send it.
+  // back from the conversation, as a new message with the choice it was first sent with.
   setContext<MachineWaitingReason>(MACHINE_WAITING_REASON, () => view?.machine_waiting_reason ?? null);
   setContext<ResendRecordedMessage>(RESEND_RECORDED_MESSAGE, {
     available: () => !readOnly,
@@ -321,7 +320,7 @@
       if (!edited) errorNote = "Finish the current draft before editing this message.";
       return edited ?? false;
     },
-    resend: async (recordedIn, content, refusedSequence) => {
+    resend: async (recordedIn, content, mode, refusedSequence) => {
       if (readOnly || recordedIn !== openedId) return false;
       const destination = destinationNow(recordedIn);
       let uploads: PendingAttachment[];
@@ -332,7 +331,7 @@
         return false;
       }
       const sent = !readOnly && recordedIn === openedId && (await send(content.filter(piece => piece.piece === "text"),
-        running ? "queue" : "steer", composerSelection, undefined,
+        mode, composerSelection, undefined,
         { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads }, refusedSequence)) !== "refused";
       if (!sent) dropUploads(uploads);
       return sent;
