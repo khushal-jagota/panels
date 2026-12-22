@@ -40,16 +40,17 @@
       <SkeletonRegion shape="inline" loading={editor.loading} loadingText="Loading models…" />
       <UnifiedModelPicker
         view={editor.picker}
+        triggerView={editor.savedPicker}
         snapshots={editor.backends}
         models={editor.snapshot?.available_models ?? []}
         backendEffortOptions={editor.snapshot?.reasoning_effort_options ?? []}
         below
         disabled={editor.saving}
-        keepOpenWhenDisabled
         attributes={{ "data-launch-defaults-picker": "" }}
         onOpen={() => { original = saved; }}
         onRetry={() => editor.loadBackends()}
-        onChooseBackend={editor.chooseBackend}
+        onClose={editor.stopBrowsing}
+        onChooseBackend={editor.browseBackend}
         onChooseModel={editor.chooseModel}
       />
     </div>

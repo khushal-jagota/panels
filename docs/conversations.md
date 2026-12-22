@@ -32,7 +32,7 @@ Every chat uses one column for its transcript. Spinners, status dots, tool glyph
 ```
 The backend's own session id is internal and can be rebound without anything outside the system noticing.
 
-The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. The web and desktop pickers show all eligible agents even after a conversation starts. A different agent needs a new conversation. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates.
+The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. The web and desktop pickers show all eligible agents even after a conversation starts. A different agent needs a new conversation. In Settings and in a Ticket Brief, only the choice of a model saves. A click on another agent only lists its models, and the row keeps the saved model. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates.
 
 OpenCode manages its own connections and sign-in. The web picker shows the provider icon beside its name on the left. The compact pill pairs that icon with the selected model name.
 

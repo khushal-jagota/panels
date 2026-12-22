@@ -22,11 +22,11 @@
     readError = null,
     onRetry,
     view,
+    triggerView = view,
     snapshots = $bindable(),
     models,
     backendEffortOptions,
     disabled = false,
-    keepOpenWhenDisabled = false,
     showUsage = false,
     tonedMark = false,
     below = false,
@@ -35,6 +35,7 @@
     label = "Model",
     attributes = {},
     onOpen,
+    onClose,
     afterChoose,
     onChooseBackend,
     onChooseModel
@@ -43,12 +44,12 @@
     readError?: string | null;
     onRetry?: () => Promise<void>;
     view: ModelPickerView;
+    /** What the closed control shows, when it is not what the open panel lists. */
+    triggerView?: ModelPickerView;
     snapshots: readonly BackendSnapshot[];
     models: readonly BackendModel[];
     backendEffortOptions: readonly string[];
     disabled?: boolean;
-    /** Keep an open backend catalogue visible while a persisted selection saves. */
-    keepOpenWhenDisabled?: boolean;
     /** Which chevron the trigger draws. The composer asks for the drawn one so its rail
      *  matches the icons beside it; the setup screens keep the typed caret they had. */
     chevron?: "typed" | "drawn" | "none";
@@ -61,11 +62,9 @@
     label?: string;
     attributes?: Record<string, string | undefined>;
     onOpen?: () => void;
+    onClose?: () => void;
     afterChoose?: () => void;
-    onChooseBackend: (
-      backend: ConversationBackendKey,
-      defaults: { model: string | null; reasoningEffort: string | null }
-    ) => void;
+    onChooseBackend: (backend: ConversationBackendKey) => void;
     onChooseModel: (model: string, reasoningEffort: string | null) => void;
   } = $props();
 
@@ -82,13 +81,12 @@
   });
   let currentEffort = $derived(displayed.reasoningEffort);
   let activeBackendKey = $derived(displayed.backendKey);
-  let activeBackendName = $derived(view.backendName);
   let effortRows = $derived(view.offersReasoning && view.models.length
     ? effortOptionsFor(models, pendingModel ?? displayed.model ?? "", backendEffortOptions)
     : []);
   let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
   let chosenValue = $derived(showing === "models" ? displayed.model : currentEffort ?? "");
-  let triggerFace = $derived(view.face);
+  let triggerFace = $derived(triggerView.face);
   // The Usage page's refresh. It spins while this picker asked, or while any account it shows
   // is being checked by a refresh started anywhere.
   let usageChecking = $derived(showUsage && snapshots.some((snapshot) => snapshot.cached_usage?.checking === true));
@@ -151,7 +149,7 @@
       feedback = "Start a new conversation to use " + view.backends.find(row => row.key === key)?.name + ".";
       return;
     }
-    if (key !== activeBackendKey) onChooseBackend(key, {model: null, reasoningEffort: null});
+    if (key !== activeBackendKey) onChooseBackend(key);
     void tick().then(() => picker.setActiveValue(displayed.model));
   }
 
@@ -185,8 +183,7 @@
   selectedValue={chosenValue}
   {disabled}
   selectionDisabled={pickerBusy}
-  {keepOpenWhenDisabled}
-  label={`${label}: ${activeBackendName} ${triggerFace}`.trim()}
+  label={`${label}: ${triggerView.backendName} ${triggerFace}`.trim()}
   listLabel={showing === "models" ? "Models" : "Reasoning efforts"}
   kind="rail"
   {chevron}
@@ -203,6 +200,7 @@
     "data-conversation-picker-chosen": selected ? "true" : undefined
   })}
   onOpen={preparePanel}
+  {onClose}
   onChoose={(value) => {
     const choice = rows.find((row) => row.value === value);
     if (choice) take(choice as ModelPickerChoice);
@@ -211,9 +209,9 @@
   {#snippet triggerContent(open)}
     <!-- A face that comes after the composer drew (its page's read came later) fades in on the
          state timing. One that is known when the composer draws shows at once. -->
-    {#if view.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, timing: "state" }}>
-    {#if view.backendMark}<BackendMark mark={view.backendMark} toned={tonedMark} />{/if}
-    {#if triggerFace}<span class="model-picker-face">{view.modelFace}{#if view.effortFace}{" "}<span class="model-picker-effort">{view.effortFace}</span>{/if}</span>{/if}
+    {#if triggerView.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, timing: "state" }}>
+    {#if triggerView.backendMark}<BackendMark mark={triggerView.backendMark} toned={tonedMark} />{/if}
+    {#if triggerFace}<span class="model-picker-face">{triggerView.modelFace}{#if triggerView.effortFace}{" "}<span class="model-picker-effort">{triggerView.effortFace}</span>{/if}</span>{/if}
     </span>{/if}
   {/snippet}
   {#snippet beforeList()}
