@@ -1,8 +1,8 @@
 import { supervisor_of_agent_key } from '../managers/supervisors.ts';
 import {
+  holds_moved_messages,
   moved_messages,
   place_moved_messages,
-  take_waiting_messages,
   type MovedMessage,
 } from '../message_delivery/data/moved_messages.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
@@ -347,6 +347,9 @@ export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
 }
+export function conversation_message_files(database: Database): ConversationMessageFiles {
+  return new ConversationMessageFiles(context(database).db_path);
+}
 /** Their files go first, so the new conversation never holds a message without its files. */
 async function bring_moved_messages(
   database: Database,
@@ -356,11 +359,7 @@ async function bring_moved_messages(
   const messages = database.read((sql) => moved_messages(sql, recipient));
   for (const { moved_from, stored_file_ids } of messages)
     if (stored_file_ids.length > 0)
-      await new ConversationMessageFiles(context(database).db_path).copy(
-        moved_from,
-        conversation_id,
-        stored_file_ids,
-      );
+      await conversation_message_files(database).copy(moved_from, conversation_id, stored_file_ids);
   return messages;
 }
 function start_request(
@@ -446,6 +445,7 @@ interface MessageOptions {
   recipient?: Principal | null;
   recording_receipt?: NativeMessageOperation | null;
   step_decisions?: readonly StepDecision[];
+  quoted_messages?: SendOptions['quoted_messages'];
 }
 export interface TicketMessageOptions extends MessageOptions {
   record_refusal?: boolean;
@@ -469,6 +469,7 @@ function send_options(
     recipient: options.recipient,
     recording_receipt: options.recording_receipt,
     ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
+    ...(options.quoted_messages?.length ? { quoted_messages: options.quoted_messages } : {}),
     ...(options.recording_receipt?.in_admission !== undefined
       ? { record_refusal: true }
       : record_refusal === undefined
@@ -508,6 +509,8 @@ async function send_first_message(
     let_go: () => Promise<void>;
   },
 ): Promise<DeliveredMessage> {
+  // Moved messages wait in this conversation, where a person sees them.
+  const holds_moved = () => database.read((sql) => holds_moved_messages(sql, making));
   let fate: PromptDeliveryFate;
   try {
     fate = await observe_conversation_operation(
@@ -527,13 +530,14 @@ async function send_first_message(
     const accepted =
       is_shutdown_business_cancellation(error) &&
       database.read((sql) => conversation_has_open_messages(sql, making));
-    if (!accepted && !made.keeps_after_error(error)) await made.let_go();
+    if (!accepted && !holds_moved() && !made.keeps_after_error(error)) await made.let_go();
     throw error;
   }
   // A Stop ends this message only. The next one can already wait in the conversation.
   if (
     !(fate instanceof PromptDeliveryRefused) ||
     fate.refusal_reason === 'stopped_before_delivery' ||
+    holds_moved() ||
     made.keeps_after_refusal(fate)
   )
     return { conversation_id: making, fate };
@@ -551,10 +555,7 @@ async function let_go_ticket(
     reason: 'conversation_start_cleanup',
     subsystem: 'conversation_runtime',
   });
-  database.write((tx) => {
-    take_waiting_messages(tx, conversation_id, { kind: 'ticket', id }, { only_moved: true });
-    apply(tx, 'conversation_start_removed', id, { conversation_id, now });
-  });
+  database.write((tx) => apply(tx, 'conversation_start_removed', id, { conversation_id, now }));
 }
 export async function send_to_ticket_conversation(
   system: ConversationSystem,
@@ -706,8 +707,6 @@ function unlink_agent(
     const recipient = supervisor_of_agent_key(agent_key);
     if (recipient !== null && retirement_generation !== undefined)
       finish_recipient_lifecycle(tx, recipient, retirement_generation);
-    else if (recipient !== null)
-      take_waiting_messages(tx, conversation_id, recipient, { only_moved: true });
     return tx.run(
       'UPDATE agents SET conversation_id=NULL WHERE agent_key=? AND conversation_id=?',
       [agent_key, conversation_id],

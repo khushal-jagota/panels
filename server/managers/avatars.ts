@@ -10,9 +10,6 @@ import {
   next_default_avatar,
   type Avatar,
   type AvatarColour,
-  type ManagerColour,
-  NUMBERED_COLOURS,
-  AVATAR_COLOURS,
   current_colour,
   next_manager_colour,
 } from './logic/avatar.ts';
@@ -26,11 +23,11 @@ function stored_avatar(character: string | null, eyes: string | null): Avatar | 
 }
 
 /** The default a Manager created now stores, spread across the defaults already stored. */
-export function new_manager_default_avatar(sql: ReadSql): Avatar & { colour: ManagerColour } {
+export function new_manager_default_avatar(sql: ReadSql): Avatar & { colour: AvatarColour } {
   const rows = sql.all<{
     character: string | null;
     eyes: string | null;
-    colour: ManagerColour;
+    colour: AvatarColour;
     settled: number;
   }>(
     'SELECT avatar_default_character AS character, avatar_default_eyes AS eyes, COALESCE(colour, colour_default) AS colour, settled FROM ' +
@@ -86,9 +83,9 @@ export function set_chief_avatar(
 export function read_manager_avatar(
   sql: ReadSql,
   id: string,
-): { avatar: Avatar; colour: ManagerColour } {
+): { avatar: Avatar; colour: AvatarColour } {
   const { avatar, colour } = read_avatar(sql, id);
-  return { avatar, colour: colour as ManagerColour };
+  return { avatar, colour };
 }
 
 export function read_avatars(sql: ReadSql): AvatarsResponse {
