@@ -2642,6 +2642,26 @@ test('an unsupported attachment refusal keeps its reason across the executor and
   const content = [new MessageText({ text: 'look at this' }), refused_image];
   const f = await remote_fixture('normal', content);
   try {
+    const { OUTPUT_LINE_LIMIT_REASON, RESUME_OPTION_UNSUPPORTED_REASON } =
+      await import('../conversation/backends/safe_failures.ts');
+    const { failure_reason } = await import('./machine/runner/logic/failure_reason.ts');
+    const { BackendSpawnFailed, PromptWriteFailed } =
+      await import('../conversation/backends/contracts.ts');
+
+    // Safe failure classification recognizes only the exact fixed reasons and blocks arbitrary markers.
+    expect(failure_reason(new BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON))).toBe(
+      OUTPUT_LINE_LIMIT_REASON,
+    );
+    expect(failure_reason(new BackendSpawnFailed(RESUME_OPTION_UNSUPPORTED_REASON))).toBe(
+      RESUME_OPTION_UNSUPPORTED_REASON,
+    );
+    expect(failure_reason(new BackendSpawnFailed('SENSITIVE_MARKER_999 failed'))).toBe(
+      'Cause unknown',
+    );
+    expect(
+      failure_reason(new BackendSpawnFailed(`${OUTPUT_LINE_LIMIT_REASON} SENSITIVE_MARKER_999`)),
+    ).toBe('Cause unknown');
+
     const produced = error_outcome(
       f.command,
       new PromptAttachmentUnsupported('would ignore secret.pdf'),
@@ -2662,32 +2682,35 @@ test('an unsupported attachment refusal keeps its reason across the executor and
 
   // After a home restart the retained write_prompt is still pending. Its late native outcome must
   // resume through recovery, record the attachment reason once with no detail, and never resend.
-  const g = await remote_fixture('after_stop', content);
-  const envelope = {
-    command_id: g.command.command_id,
-    command_sequence: 1,
-    created_at_vps_ms: 1,
-    child_command: g.command,
+  const save_waiting_command = (h: Awaited<ReturnType<typeof remote_fixture>>) => {
+    const envelope = {
+      command_id: h.command.command_id,
+      command_sequence: 1,
+      created_at_vps_ms: 1,
+      child_command: h.command,
+    };
+    h.database.write((tx) => {
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id) VALUES(?,?,?,?,?,?,?,'waiting',1,?)",
+        [
+          h.command.command_id,
+          h.reference.executor_incarnation,
+          'write_prompt',
+          'core',
+          h.reference.child_id,
+          h.command.turn!.turn_number,
+          JSON.stringify(envelope),
+          ORIGINAL_MAC_MACHINE_ID,
+        ],
+      );
+      tx.run(
+        'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+        [h.command.command_id, 'core:sender'],
+      );
+    });
   };
-  g.database.write((tx) => {
-    tx.run(
-      "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id) VALUES(?,?,?,?,?,?,?,'waiting',1,?)",
-      [
-        g.command.command_id,
-        g.reference.executor_incarnation,
-        'write_prompt',
-        'core',
-        g.reference.child_id,
-        g.command.turn!.turn_number,
-        JSON.stringify(envelope),
-        ORIGINAL_MAC_MACHINE_ID,
-      ],
-    );
-    tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
-      [g.command.command_id, 'core:sender'],
-    );
-  });
+  const g = await remote_fixture('after_stop', content);
+  save_waiting_command(g);
   void g.sending.catch(() => {});
   g.offline();
   const restarted = g.restore();
@@ -2726,6 +2749,88 @@ test('an unsupported attachment refusal keeps its reason across the executor and
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await g.close();
+  }
+
+  // The same restart with a fixed cause, by the late native outcome and by the saved one. An unsent
+  // prompt stops the step, but a child that only asks to be replaced does not.
+  const { NeedsRebind, PromptWriteRefused } = await import('../conversation/backends/contracts.ts');
+  const { reconcile_recipient_message } = await import('../message_delivery/recovery.ts');
+  const { OUTPUT_LINE_LIMIT_REASON } = await import('../conversation/backends/safe_failures.ts');
+  for (const saved of [false, true])
+    for (const [ErrorType, refusal_reason] of [
+      [PromptWriteRefused, 'backend_did_not_start'],
+      [NeedsRebind, 'write_to_backend_failed'],
+    ] as const) {
+      const h = await remote_fixture('after_stop');
+      const late = error_outcome(h.command, new ErrorType(OUTPUT_LINE_LIMIT_REASON));
+      save_waiting_command(h);
+      void h.sending.catch(() => {});
+      h.offline();
+      if (saved)
+        h.database.write((tx) =>
+          tx.run("UPDATE executor_commands SET state='finished',finished_at_ms=2,outcome_json=?", [
+            JSON.stringify({ child_outcome: late }),
+          ]),
+        );
+      const again = h.restore();
+      try {
+        await h.proxy.detach();
+        await h.sending.catch(() => {});
+        if (saved) await reconcile_recipient_message(again.core, 'core', 'sender');
+        else await h.finish(late).catch(() => {});
+        await vi.waitFor(() =>
+          expect(again.store.sender_message_outcome('core', 'sender')?.payload).toMatchObject({
+            kind: 'prompt_delivery_refused',
+            refusal_reason,
+            refusal_detail: OUTPUT_LINE_LIMIT_REASON,
+          }),
+        );
+        expect(h.prompts).toHaveLength(1);
+      } finally {
+        await again.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+        await h.close();
+      }
+    }
+
+  // Uncertain remote outcome with recognized overflow keeps command ID on RemoteCommandUncertain,
+  // stores the fixed reason alone in failure_detail, and never resends. Negative control with a
+  // sensitive marker never leaks into failure_detail.
+  const { PromptWriteFailed } = await import('../conversation/backends/contracts.ts');
+  const u_safe = await remote_fixture();
+  try {
+    const outcome = error_outcome(u_safe.command, new PromptWriteFailed(OUTPUT_LINE_LIMIT_REASON));
+    expect(outcome.disposition).toBe('uncertain');
+    const fate = await u_safe.finish(outcome);
+    expect(fate.constructor.name).toBe('PromptDeliveryUncertain');
+    const uncertain_row = u_safe.store
+      .read_events_after('core', 0)
+      .find((event) => event.kind === 'prompt_delivery_uncertain');
+    expect((uncertain_row?.payload as { failure_detail: string | null }).failure_detail).toBe(
+      OUTPUT_LINE_LIMIT_REASON,
+    );
+    expect(u_safe.prompts).toHaveLength(1);
+  } finally {
+    await u_safe.close();
+  }
+
+  const u_sensitive = await remote_fixture();
+  try {
+    const outcome = error_outcome(
+      u_sensitive.command,
+      new PromptWriteFailed('provider fault SENSITIVE_MARKER_XYZ'),
+    );
+    expect(outcome.disposition).toBe('uncertain');
+    const fate = await u_sensitive.finish(outcome);
+    expect(fate.constructor.name).toBe('PromptDeliveryUncertain');
+    const rows = u_sensitive.store.read_events_after('core', 0);
+    for (const row of rows) expect(JSON.stringify(row)).not.toContain('SENSITIVE_MARKER_XYZ');
+    const uncertain_row = rows.find((event) => event.kind === 'prompt_delivery_uncertain');
+    expect((uncertain_row?.payload as { failure_detail: string | null }).failure_detail).toBe(
+      u_sensitive.command.command_id,
+    );
+    expect(u_sensitive.prompts).toHaveLength(1);
+  } finally {
+    await u_sensitive.close();
   }
 });
 

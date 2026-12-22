@@ -18,6 +18,7 @@ import {
   PromptAttachmentUnsupported,
   PromptWriteRefused,
   PromptWriteFailed,
+  RemoteCommandUncertain,
   SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
@@ -45,6 +46,7 @@ import { selection_change_from_wire } from '../logic/run_choice.ts';
 import type { BackendSelection } from '../../drivers/core/selection.ts';
 import { prefix_message_content_text, text_message_content } from '../message_content.ts';
 import { error_text, log_backend_failure } from '../backends/failure_summary.ts';
+import { read_safe_backend_failure } from '../backends/safe_failures.ts';
 import { recorded_failure_detail } from '../logic/backend_events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type { DeliveryAttempt, DeliveryServices, Message, ReservedTurn } from './contracts.ts';
@@ -545,20 +547,12 @@ export async function deliver_prompt(
       if (state.child !== child) throw new DeliveryCancelled();
       state.child_is_quarantined = true;
     });
-    if (!(await host.retire_child_for_rebind(state, child)))
-      return result({
-        refusal_reason: R.write_to_backend_failed,
-        refusal_detail: recorded_failure_detail(error.message),
-      });
+    if (!(await host.retire_child_for_rebind(state, child))) return unwritten_refusal(error);
     const ready = await state.lock.run(() => {
       owned(host, state, reservation);
       return state.child === null && !state.child_is_quarantined;
     });
-    if (!ready)
-      return result({
-        refusal_reason: R.write_to_backend_failed,
-        refusal_detail: recorded_failure_detail(error.message),
-      });
+    if (!ready) return unwritten_refusal(error);
     try {
       // The refused write advanced recipient attempts. The replacement start must
       // bind to those current attempts, not the pre-write async context.
@@ -603,6 +597,10 @@ export async function deliver_prompt(
       )
         replacement = state.child;
       if (replacement !== null) host.discard_child(state, replacement);
+      if (next instanceof NeedsRebind && read_safe_backend_failure(next.message) !== null) {
+        log_backend_failure(state.record.conversation_id, state.record.backend_key, next);
+        return unwritten_refusal(next);
+      }
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -626,6 +624,15 @@ export async function deliver_prompt(
       }
     }
   }
+}
+/** The agent ended before it took the prompt. A fixed cause stops a Worker step, so it is recorded. */
+function unwritten_refusal(error: Error): DeliveryAttempt {
+  const known = read_safe_backend_failure(error.message) !== null;
+  return result({
+    refusal_reason: known ? R.backend_did_not_start : R.write_to_backend_failed,
+    refusal_detail: recorded_failure_detail(error.message),
+    record_refusal: known,
+  });
 }
 /** A backend refusal keeps the backend's own text, redacted, as its detail, and is logged once here. */
 function backend_refusal(
@@ -654,8 +661,10 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
     return result({ refusal_reason: R.attachment_not_supported, record_refusal: false });
   }
   // A direct send's caller decides whether to record this refusal. The log keeps its text.
-  if (error instanceof PromptWriteRefused)
-    return backend_refusal(state, R.write_to_backend_failed, error, false);
+  if (error instanceof PromptWriteRefused) {
+    log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+    return unwritten_refusal(error);
+  }
   if (error instanceof BackendPromptRejected)
     return backend_refusal(state, R.backend_rejected_prompt, error, true);
   if (error instanceof SessionContinuityFailed)
@@ -1104,7 +1113,11 @@ async function deliver_and_record(
         reservation,
         attempted,
         batch,
-        error instanceof BackendAdapterError ? recorded_failure_detail(error.message) : null,
+        error instanceof RemoteCommandUncertain
+          ? (error.safe_failure_reason ?? recorded_failure_detail(error.message))
+          : error instanceof BackendAdapterError
+            ? recorded_failure_detail(error.message)
+            : null,
       );
       return new PromptDeliveryUncertain();
     }

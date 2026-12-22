@@ -27,6 +27,7 @@ import {
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
+  RemoteCommandUncertain,
   SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
@@ -81,6 +82,7 @@ import {
   missing_saved_session_identifier,
 } from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
+import { read_safe_backend_failure } from '../backends/safe_failures.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
 /** Undefined for a key with no live instance, such as a saved conversation on a removed driver. */
@@ -462,6 +464,7 @@ function resume_pending_admission(
       let accepted: Awaited<ReturnType<BackendChild['write_prompt']>> | null = null;
       let refused = false;
       let failure_reason: string | null = null;
+      let safe_event_detail: string | null = null;
       // Defaults to the plain write-refusal reason; a driver-declared attachment refusal overrides it.
       let refusal_reason: PromptDeliveryRefusalReason =
         PromptDeliveryRefusalReason.write_to_backend_failed;
@@ -484,7 +487,20 @@ function resume_pending_admission(
           refusal_reason = PromptDeliveryRefusalReason.attachment_not_supported;
           failure_reason = recovery_refusal(refusal_reason, null);
         } else {
-          const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
+          safe_event_detail =
+            read_safe_backend_failure(
+              error instanceof RemoteCommandUncertain
+                ? error.safe_failure_reason
+                : error instanceof Error
+                  ? error.message
+                  : null,
+            )?.sentence ?? null;
+          // A child that asks to be replaced has not failed to start. The next send replaces it.
+          if (refused && safe_event_detail !== null && !(error instanceof NeedsRebind))
+            refusal_reason = PromptDeliveryRefusalReason.backend_did_not_start;
+          const detail =
+            safe_event_detail ??
+            recorded_failure_detail(error instanceof Error ? error.message : null);
           failure_reason = refused
             ? recovery_refusal(refusal_reason, detail)
             : detail === null
@@ -573,8 +589,12 @@ function resume_pending_admission(
               accepted !== null
                 ? prompt_row(message, reservation.mode)
                 : refused
-                  ? refused_row(message, reservation.mode, refusal_reason)
-                  : uncertain_row(message, reservation.mode, 'delivery uncertain'),
+                  ? refused_row(message, reservation.mode, refusal_reason, safe_event_detail)
+                  : uncertain_row(
+                      message,
+                      reservation.mode,
+                      safe_event_detail ?? 'delivery uncertain',
+                    ),
             ]),
           );
           host.note_written(state, rows);

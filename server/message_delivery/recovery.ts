@@ -1,5 +1,6 @@
 import { user_queue_position } from '../conversation/logic/held_line.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
+import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** Recipient recovery uses durable command identity, never elapsed time or matching text. */
@@ -217,13 +218,28 @@ async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryR
         );
       if (never_arrived && evidence.every((item) => item.operation === 'steer'))
         return queue_refused_steer(host, row, message);
+      const safe = outcomes
+        .map((item) => read_safe_backend_failure(item.result?.result?.error_message))
+        .find((known) => known !== null);
+      const asked_for_new_child = outcomes.some(
+        (item) => item.result?.result?.error_type === 'NeedsRebind',
+      );
       return receipt(
         host,
         row,
         message,
         never_arrived
-          ? refused_row(message, message.requested_mode ?? 'queue', R.write_to_backend_failed)
-          : uncertain_row(message, message.requested_mode ?? 'queue', 'delivery uncertain'),
+          ? refused_row(
+              message,
+              message.requested_mode ?? 'queue',
+              safe && !asked_for_new_child ? R.backend_did_not_start : R.write_to_backend_failed,
+              safe?.sentence ?? null,
+            )
+          : uncertain_row(
+              message,
+              message.requested_mode ?? 'queue',
+              safe?.sentence ?? 'delivery uncertain',
+            ),
       );
     }
   }

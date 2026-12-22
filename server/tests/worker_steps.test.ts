@@ -950,6 +950,160 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       sql.all("SELECT 1 FROM needs WHERE ticket_id=? AND kind='error_alert'", [ticket.id]),
     ),
   ).toEqual([]);
+
+  // Safe fixed causes on initial start, paired resumed start, and uncertain delivery (zero feedback),
+  // plus negative controls with sensitive markers and no restart loop.
+  const { OUTPUT_LINE_LIMIT_REASON, RESUME_OPTION_UNSUPPORTED_REASON } =
+    await import('../conversation/backends/safe_failures.ts');
+  const { PromptDeliveryRefusedEventPayload } = await import('../conversation/events.ts');
+  const { ticket_detail } = await import('../tickets/views.ts');
+  const { workspace_ticket } = await import('../tickets/workspace/views.ts');
+  const { is_ready_for_worker_step } = await import('../runtime/worker_step_readiness.ts');
+  const OWNER = { kind: 'owner', id: 'owner' } as const;
+
+  const settle_case = (
+    ticket_id: string,
+    kind: 'refused' | 'uncertain',
+    detail: string | null,
+    options_case: { paired?: boolean; resume?: boolean; no_feedback?: boolean } = {},
+  ) => {
+    let opener_id = '';
+    const conv_id = `conv_${ticket_id}`;
+    const open = read(db, ticket_id).step_attempt!;
+    db.write((tx) => {
+      if (options_case.paired) {
+        const row = tx.get<{ stage: string; workflow_json: string }>(
+          'SELECT stage,workflow_json FROM tickets WHERE id=?',
+          [ticket_id],
+        )!;
+        const wf = JSON.parse(row.workflow_json) as {
+          stages: { id: string; ownership_mode: string }[];
+        };
+        for (const s of wf.stages) if (s.id === row.stage) s.ownership_mode = 'user';
+        tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [JSON.stringify(wf), ticket_id]);
+      }
+      if (options_case.no_feedback)
+        tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE attempt_id=?", [
+          open.attempt_id,
+        ]);
+      tx.run(
+        "INSERT OR IGNORE INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES(?,'codex','/','full',0)",
+        [conv_id],
+      );
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conv_id, ticket_id]);
+      if (options_case.resume)
+        tx.run(
+          "UPDATE ticket_step_attempts SET resume_count=1,resume_reason='interrupted' WHERE attempt_id=?",
+          [open.attempt_id],
+        );
+      const started = apply(tx, 'start_step', ticket_id, { readiness_check: () => true, now });
+      opener_id = started!.opener_message_id;
+      apply(tx, 'opener_dispatched', started!.attempt_id, now);
+      tx.run(
+        "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','dispatching','a1')",
+        [`${conv_id}:${opener_id}`, ticket_id, conv_id],
+      );
+      const event =
+        kind === 'refused'
+          ? new PromptDeliveryRefusedEventPayload({
+              ...message(opener_id),
+              refusal_reason: 'backend_did_not_start',
+              refusal_detail: detail,
+            })
+          : new PromptDeliveryUncertainEventPayload({
+              ...message(opener_id),
+              failure_detail: detail,
+            });
+      tx.run('INSERT INTO conversation_events VALUES(?,1,?,?,0)', [
+        conv_id,
+        event.kind,
+        JSON.stringify(event),
+      ]);
+      settle_recipient_event(tx, conv_id, event);
+    });
+    const current = read(db, ticket_id);
+    return db.read((sql) => ({
+      detail: ticket_detail(sql, ticket_id, now, OWNER),
+      workspace: workspace_ticket(sql, ticket_id, OWNER),
+      ready: is_ready_for_worker_step(sql, current, { worker_type_definition: current.workflow }),
+      alerts: sql.all<{ summary: string }>(
+        "SELECT summary FROM needs WHERE ticket_id=? AND kind='error_alert'",
+        [ticket_id],
+      ),
+    }));
+  };
+
+  // Initial start overflow and unsupported resume option surface fixed causes with no restart loop.
+  const t_overflow = create_ticket(db);
+  const r_overflow = settle_case(t_overflow.id, 'refused', OUTPUT_LINE_LIMIT_REASON);
+  expect(r_overflow.detail.worker_error_reason).toBe(
+    `could not start (output_line_limit): ${OUTPUT_LINE_LIMIT_REASON}`,
+  );
+  expect(r_overflow.detail.worker_error_detail).toBeUndefined();
+  expect(r_overflow.ready).toBe(false);
+
+  const t_unsupported = create_ticket(db);
+  const r_unsupported = settle_case(t_unsupported.id, 'refused', RESUME_OPTION_UNSUPPORTED_REASON);
+  expect(r_unsupported.detail.worker_error_reason).toBe(
+    `could not start (resume_option_unsupported): ${RESUME_OPTION_UNSUPPORTED_REASON}`,
+  );
+  expect(r_unsupported.ready).toBe(false);
+
+  // Negative control: unrelated start error with sensitive marker never leaks onto Ticket or alert.
+  const t_neg_start = create_ticket(db);
+  const r_neg_start = settle_case(t_neg_start.id, 'refused', 'raw crash SENSITIVE_START_MARKER');
+  expect(r_neg_start.detail.worker_error_reason).toBe('could not start (backend_did_not_start)');
+  expect(r_neg_start.detail.worker_error_detail).toBeUndefined();
+  expect(JSON.stringify(r_neg_start)).not.toContain('SENSITIVE_START_MARKER');
+
+  // Paired resumed start preserves recognized overflow and blocks sensitive marker.
+  const t_paired = create_ticket(db);
+  const r_paired = settle_case(t_paired.id, 'refused', OUTPUT_LINE_LIMIT_REASON, {
+    paired: true,
+    resume: true,
+  });
+  expect(r_paired.detail.worker_error_reason).toBe(
+    `the resume opener was refused (backend_did_not_start): ${OUTPUT_LINE_LIMIT_REASON}`,
+  );
+  expect(r_paired.ready).toBe(false);
+
+  const t_paired_neg = create_ticket(db);
+  const r_paired_neg = settle_case(t_paired_neg.id, 'refused', 'SENSITIVE_PAIRED_MARKER', {
+    paired: true,
+    resume: true,
+  });
+  expect(r_paired_neg.detail.worker_error_reason).toBe(
+    'the resume opener was refused (backend_did_not_start)',
+  );
+  expect(JSON.stringify(r_paired_neg)).not.toContain('SENSITIVE_PAIRED_MARKER');
+
+  // Uncertain delivery with ZERO decision feedback keeps exact "delivery uncertain" AND carries
+  // worker_error_detail ONLY when recognized.
+  const t_uncertain = create_ticket(db);
+  const r_uncertain = settle_case(t_uncertain.id, 'uncertain', OUTPUT_LINE_LIMIT_REASON, {
+    no_feedback: true,
+  });
+  expect(r_uncertain.detail.worker_error_reason).toBe('delivery uncertain');
+  expect(r_uncertain.detail.worker_error_detail).toBe(OUTPUT_LINE_LIMIT_REASON);
+  expect(r_uncertain.workspace).toMatchObject({
+    worker_error_reason: 'delivery uncertain',
+    worker_error_detail: OUTPUT_LINE_LIMIT_REASON,
+    unresolved_decision_feedback: [],
+  });
+  expect(r_uncertain.alerts[0]?.summary).toContain('delivery uncertain');
+  expect(r_uncertain.alerts[0]?.summary).toContain(OUTPUT_LINE_LIMIT_REASON);
+  expect(r_uncertain.ready).toBe(false);
+
+  const t_uncertain_neg = create_ticket(db);
+  const r_uncertain_neg = settle_case(
+    t_uncertain_neg.id,
+    'uncertain',
+    'SENSITIVE_UNCERTAIN_MARKER',
+  );
+  expect(r_uncertain_neg.detail.worker_error_reason).toBe('delivery uncertain');
+  expect(r_uncertain_neg.detail.worker_error_detail).toBeUndefined();
+  expect('worker_error_detail' in r_uncertain_neg.workspace).toBe(false);
+  expect(JSON.stringify(r_uncertain_neg)).not.toContain('SENSITIVE_UNCERTAIN_MARKER');
   void system;
 });
 

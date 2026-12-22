@@ -44,9 +44,15 @@ import {
   CodexAppServerClient,
   CodexAppServerError,
   CodexChildWouldNotStart,
+  CodexOutputLineLimitExceeded,
   CodexRequestRejected,
   CodexWireFailed,
 } from './client.ts';
+import {
+  OUTPUT_LINE_LIMIT_REASON,
+  RESUME_OPTION_UNSUPPORTED_REASON,
+  read_safe_backend_failure,
+} from '../../../conversation/backends/safe_failures.ts';
 import { child_environment } from './environment.ts';
 import { BackendCliIncompatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { codex_home, read_stored_codex_login, RememberedCodexLoginRejection } from './login.ts';
@@ -118,6 +124,7 @@ export type CodexClient = Pick<
   | 'standard_error_since'
   | 'settle_standard_error'
 > & {
+  readonly ended_by_output_line_limit?: boolean;
   confirm_cli_compatible?: CodexAppServerClient['confirm_cli_compatible'];
   local_child_identity?: () => Promise<LocalChildIdentity | null>;
   settled?: () => Promise<void>;
@@ -156,6 +163,23 @@ function same_generation(
 }
 function text(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+function rejected_exclude_turns(error: unknown): boolean {
+  if (!(error instanceof CodexRequestRejected) || error.method !== 'thread/resume') return false;
+  if (error.code !== -32600 && error.code !== -32602) return false;
+  // An error about another field can list excludeTurns among the names it expected.
+  return [error.rejection_message, error.data].some(
+    (detail) =>
+      typeof detail === 'string' &&
+      /\b(?:unknown|unrecognized|unsupported|unexpected) (?:field|parameter|option|argument|property|key):? ?[`'"]?excludeTurns\b/i.test(
+        detail,
+      ),
+  );
+}
+function prompt_write_error(error: CodexAppServerError): B.BackendAdapterError {
+  if (error instanceof CodexWireFailed && !error.request_may_have_been_written)
+    return new B.PromptWriteRefused(text(error), { cause: error });
+  return new B.PromptWriteFailed(text(error), { cause: error });
 }
 function wire(value: object): Record<string, unknown> {
   return Object.fromEntries(
@@ -298,6 +322,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         });
         await this.client.notify('initialized');
       } catch (error) {
+        if (error instanceof CodexOutputLineLimitExceeded)
+          throw new B.BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON, { cause: error });
         if (error instanceof CodexAppServerError)
           throw new B.BackendSpawnFailed(await this.with_standard_error(text(error)), {
             cause: error,
@@ -325,15 +351,17 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         },
       });
       const cursor = options.vendor_session_cursor;
+      if (cursor !== null && !/\S/.test(cursor))
+        throw new B.SessionLoadFailed('codex cannot resume a blank thread id');
       const method = cursor === null ? 'thread/start' : 'thread/resume';
       let response: P.ThreadStartResponse;
       try {
         const result = await this.client.request(
           method,
-          cursor === null ? parameters : { threadId: cursor, ...parameters },
+          cursor === null ? parameters : { threadId: cursor, excludeTurns: true, ...parameters },
         );
         try {
-          response = P.ThreadStartResponse.read(result);
+          response = P.ThreadResumeResponse.read(result);
         } catch (error) {
           throw new B.SessionLoadFailed(
             `codex answered ${method} with something this cannot read: ${text(error)}`,
@@ -341,6 +369,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           );
         }
       } catch (error) {
+        if (error instanceof CodexOutputLineLimitExceeded)
+          throw new B.BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON, { cause: error });
+        if (cursor !== null && rejected_exclude_turns(error))
+          throw new B.BackendSpawnFailed(RESUME_OPTION_UNSUPPORTED_REASON, { cause: error });
         if (error instanceof CodexAppServerError)
           throw new B.SessionLoadFailed(await this.with_standard_error(text(error)), {
             cause: error,
@@ -367,7 +399,12 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       options.notice?.delivered();
     } catch (error) {
       await this.coordinator.close();
-      await this.client.stop();
+      try {
+        await this.client.stop();
+      } catch (cleanup) {
+        // The caller stops a failed child again, so a fixed cause outranks this cleanup failure.
+        if (read_safe_backend_failure(text(error)) === null) throw cleanup;
+      }
       throw error;
     }
   }
@@ -384,9 +421,12 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     if (!this.client.is_alive) {
       // The client keeps only its failure text, so there is no error to pass as the cause.
       const reason = this.client.end_reason ?? 'the codex process ended';
-      throw new B.NeedsRebind(`this child's wire has already failed: ${reason}`, {
-        failed_child_recovery: true,
-      });
+      throw new B.NeedsRebind(
+        this.client.ended_by_output_line_limit
+          ? OUTPUT_LINE_LIMIT_REASON
+          : `this child's wire has already failed: ${reason}`,
+        { failed_child_recovery: true },
+      );
     }
     let thread_id: string;
     try {
@@ -456,7 +496,11 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         ? await this.start_native(thread_id, invocation!, turn)
         : await this.start_turn(parameters, turn, effort);
     } catch (error) {
-      if (error instanceof B.PromptWriteFailed || error instanceof B.BackendPromptRejected) {
+      if (
+        error instanceof B.PromptWriteFailed ||
+        error instanceof B.PromptWriteRefused ||
+        error instanceof B.BackendPromptRejected
+      ) {
         if (this.turn === turn) this.set_turn(null);
       }
       throw error;
@@ -783,8 +827,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           );
         throw new B.BackendPromptRejected(text(error), { cause: error });
       }
-      if (error instanceof CodexAppServerError)
-        throw new B.PromptWriteFailed(text(error), { cause: error });
+      if (error instanceof CodexAppServerError) throw prompt_write_error(error);
       throw error;
     }
     let id: string;
@@ -835,8 +878,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     try {
       answer = await this.client.begin_request(method, parameters);
     } catch (error) {
-      if (error instanceof CodexAppServerError)
-        throw new B.PromptWriteFailed(text(error), { cause: error });
+      if (error instanceof CodexAppServerError) throw prompt_write_error(error);
       throw error;
     }
     const accepted = this.client.finish_request(method, answer);
@@ -908,7 +950,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           ? 'Goal cleared.'
           : 'No goal was set.';
     } catch (error) {
-      if (error instanceof CodexAppServerError || error instanceof P.CodexProtocolError)
+      if (error instanceof CodexAppServerError) throw prompt_write_error(error);
+      if (error instanceof P.CodexProtocolError)
         throw new B.PromptWriteFailed(text(error), { cause: error });
       throw error;
     }
@@ -1431,15 +1474,18 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     turn.parked_asks.clear();
     turn.parked_user_inputs.clear();
     await this.complete_messages(turn);
+    const line_limit = this.client.ended_by_output_line_limit === true;
     await this.sink.report(
       turn.token,
       new B.TurnEnded({
         ending: E.failed,
-        error_summary: this.read_login_failure(
-          turn,
-          this.client.end_reason ?? 'the codex process ended while the turn was running',
-        ),
-        standard_error_tail: this.client.standard_error_tail(),
+        error_summary: line_limit
+          ? OUTPUT_LINE_LIMIT_REASON
+          : this.read_login_failure(
+              turn,
+              this.client.end_reason ?? 'the codex process ended while the turn was running',
+            ),
+        standard_error_tail: line_limit ? null : this.client.standard_error_tail(),
         child_disposition: 'broken',
       }),
     );

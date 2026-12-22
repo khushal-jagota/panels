@@ -3,6 +3,7 @@ import type { ExecutorCancellation } from '../conversation/cancellations.ts';
 /** VPS backend adapter. The Mac retains native process ownership; calls create mailbox rows. */
 import { randomUUID } from 'node:crypto';
 import * as backend from '../conversation/backends/contracts.ts';
+import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import { wire_selection_fields } from '../conversation/logic/run_choice.ts';
 import type {
   BackendChild,
@@ -65,8 +66,13 @@ export interface RemoteChildCommands {
   retire_child(child: ChildReference): void;
 }
 function raise_for(outcome: WireTypes['CommandOutcome']): void {
-  if (outcome.disposition === 'uncertain')
-    throw new backend.RemoteCommandUncertain(outcome.command_id);
+  if (outcome.disposition === 'uncertain') {
+    const safe = read_safe_backend_failure(outcome.result.error_message);
+    throw backend.RemoteCommandUncertain.with_safe_reason(
+      outcome.command_id,
+      safe?.sentence ?? null,
+    );
+  }
   if (outcome.disposition !== 'refused') return;
   const result = outcome.result;
   const error_name = String(

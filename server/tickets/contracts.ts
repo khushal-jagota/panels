@@ -63,6 +63,7 @@ export interface StepAttempt {
   stage: string;
   state: Exclude<StepAttemptState, 'closed'>;
   error_reason: string | null;
+  error_detail?: string | null;
 }
 export type TicketStatus = 'empty' | 'blocked' | 'agent_owned' | 'awaiting_approval' | 'errored';
 /** What a Ticket needs next, and from whom. The order is the list sort order. */

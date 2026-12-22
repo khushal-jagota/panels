@@ -2,6 +2,7 @@
 import { expect, test, vi } from 'vitest';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { setup } from './conversation_core_fixture.ts';
+import { OUTPUT_LINE_LIMIT_REASON } from '../conversation/backends/safe_failures.ts';
 import {
   ConversationLinkLock,
   configure_conversation_start,
@@ -263,6 +264,29 @@ test.each(['direct', 'queued', 'healthy'])(
       const recovered = f.children[1] as BackendChild & (typeof f.children)[number];
       if (path === 'healthy') {
         expect(await reset_agent_conversation(f.core, f.database, key)).toBe('core');
+        // A fixed cause that ends each agent before the prompt is refused as a failed start. A Worker
+        // step stops on that reason, where a plain write refusal opens the next attempt.
+        for (const [name, agents, retires] of [
+          ['NeedsRebind', 2, true],
+          ['NeedsRebind', 1, false],
+          ['PromptWriteRefused', 1, true],
+        ] as const) {
+          const g = setup({ behavior: { error: { name, message: OUTPUT_LINE_LIMIT_REASON } } });
+          if (!retires) vi.spyOn(g.core, 'retire_child_for_rebind').mockResolvedValueOnce(false);
+          try {
+            await g.start();
+            expect(await g.send('unsent', 'unsent')).toMatchObject({
+              refusal_reason: 'backend_did_not_start',
+            });
+            expect(g.store.sender_message_outcome('core', 'unsent')!.payload).toMatchObject({
+              kind: 'prompt_delivery_refused',
+              refusal_detail: OUTPUT_LINE_LIMIT_REASON,
+            });
+            expect(g.children).toHaveLength(agents);
+          } finally {
+            await g.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+          }
+        }
         return;
       }
       if (path === 'queued')
