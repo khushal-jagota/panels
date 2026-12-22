@@ -60,6 +60,8 @@ import XCTest
             ("> see [a\n> b](/c)\n>\n> ```\n> d_*\n> ```\n\nend", "end", "f", "> see [a\n> b](/c)\n>\n> ```\n> d_*\n> ```\n\nf"),
             ("9. a\n   - b\n\n     c\n", "a", "a\nn", "9. a\n10. n\n    - b\n\n      c\n"),
             ("Use x", "x", "https://*.a.com and https://*.b.com or https://$HOST/__init__/", "Use https://\\*.a.com and https://\\*.b.com or https://$HOST/\\_\\_init\\_\\_/"),
+            ("Use x", "x", "https://*.a.com https://*.b.com https://x.test/a_b", "Use https://\\*.a.com https://\\*.b.com https://x.test/a_b"),
+            ("See https://q.test/{id} now", "now", "then", "See https://q.test/{id} then"),
             ("See https://x.test/my now", "/my", "/my_page", "See https://x.test/my_page now"),
             ("See https://x.test/a  \nNext line", "line", "row", "See https://x.test/a  \nNext row"),
             ("Run `x\n<id> y` now", "now", "then", "Run `x <id> y` then"),
