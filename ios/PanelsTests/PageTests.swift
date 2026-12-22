@@ -342,7 +342,8 @@ import UIKit
         func measure(_ rows: [PageJSON]) async throws -> (viewport: CGSize, content: CGSize) {
             let block: PageJSON = .object(["id": .string("table"), "type": .string("table"), "columns": .array([.string("A"), .string("B")]), "rows": .array(rows)])
             let session = PageSession.holder(.chief, api: client())
-            let host = UIHostingController(rootView: ScrollView { PageBlocks(blocks: [block], session: session) })
+            let host = UIHostingController(rootView: ScrollView { PageBlocks(blocks: [block], session: session) }
+                .environment(AppStore(baseURL: URL(string: "https://pages-tests.example")!)))
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
             window.rootViewController = host
             window.makeKeyAndVisible()
