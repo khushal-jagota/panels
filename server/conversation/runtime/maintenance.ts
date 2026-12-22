@@ -1,4 +1,4 @@
-/** Local compaction, idle cleanup, and live-session task loss. Restart recovery stays separate. */
+/** Automatic compaction, idle cleanup, and live-session task loss. Restart recovery stays separate. */
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';

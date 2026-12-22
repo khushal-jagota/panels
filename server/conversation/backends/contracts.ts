@@ -14,9 +14,10 @@ import type { ExecutorCancellation } from '../cancellations.ts';
  *    `start_agent_turn` returns a core-owned token, or null when another turn owns the conversation.
  * 3. Live deltas (`AgentMessageDelta`, `ModelThinkingHappened`, `ToolCallProgress`) are never
  *    stored. Facts are stored.
- * 4. `TurnEnded.child_disposition` says whether the child can take another prompt. A driver says
- *    `broken` when its wire or process has ended, and refuses the next prompt with
- *    `NeedsRebind`. A `child_disposition` other than `'broken'` reads as `'reusable'`. The wire schema does
+ * 4. `TurnEnded.child_disposition` says whether the child can take another prompt. A driver must say
+ *    `broken` when its wire or process has ended, and refuse the next prompt with
+ *    `NeedsRebind`. The Letta, MastraCode, Pi and Muse drivers give a plain refusal instead,
+ *    so the core does not replace their dead agent. A `child_disposition` other than `'broken'` reads as `'reusable'`. The wire schema does
  *    not check this field.
  * 5. An ask is answerable only through the child that raised it.
  * 6. `ToolCallStarted.tool_kind` is one of `TOOL_KINDS`. The raw tool name stays in `title`.

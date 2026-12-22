@@ -218,7 +218,6 @@ export function mark_recipient_attempt(
   conversation_id: string,
   messages: readonly Message[],
   turn_number: number,
-  native_transport: 'local' | 'mailbox',
 ): readonly RecipientAttempt[] {
   return database.write((tx) =>
     messages.flatMap((message) => {
@@ -232,8 +231,8 @@ export function mark_recipient_attempt(
       require_recipient_target(tx, submission_id);
       const attempt_id = randomUUID();
       tx.run(
-        "UPDATE recipient_deliveries SET state='dispatching',native_transport=?,attempt_id=? WHERE submission_id=? AND attempt_id=?",
-        [native_transport, attempt_id, submission_id, row.attempt_id],
+        "UPDATE recipient_deliveries SET state='dispatching',native_transport='mailbox',attempt_id=? WHERE submission_id=? AND attempt_id=?",
+        [attempt_id, submission_id, row.attempt_id],
       );
       // Remote start acknowledges mailbox placement before the machine fetches it.
       // That preparation belongs to this input attempt; an older re-held attempt does not.

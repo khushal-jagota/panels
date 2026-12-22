@@ -5,7 +5,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
-/** Local process core. Registered as ConversationSystem after the turn-control slice lands. */
+/** The conversation core over the SQLite record. Machine code runs the agents. */
 import { performance } from 'node:perf_hooks';
 import type { BackendEventSink, BackendEventValue, TurnToken } from './backends/contracts.ts';
 import type { BackendChild, ChildReference } from './backends/contracts.ts';

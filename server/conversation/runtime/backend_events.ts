@@ -406,8 +406,8 @@ export async function take_backend_event_with_receipt(
         event instanceof ModelThinkingHappened ||
         event instanceof ToolCallProgress)
     )
-      // Durable transport receipts deduplicate replay. The frame remains transient,
-      // as it does for local children, and only the committed first intake emits it.
+      // Durable transport receipts deduplicate replay. The frame stays
+      // transient, and only the committed first intake emits it.
       publish_live(host, state, token, event);
     if (live && event instanceof VendorSessionCursorRebound) {
       state.record = new ConversationRecord({

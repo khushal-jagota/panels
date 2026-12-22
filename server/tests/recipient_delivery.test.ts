@@ -348,10 +348,13 @@ test('restart restores held prompts in order and delivers their real content onc
     );
     resume_recipient_deliveries(restarted.core);
     expect((await child.inspect()).delivered_text).toHaveLength(2);
-    // Simulate process loss after a local write started. Recovery cannot infer non-delivery.
+    // An older release saved a local write that started. Recovery cannot infer non-delivery.
     await complete_background_run(restarted, 'unknown');
     const state = restarted.core.conversations.get('core')!;
-    mark_recipient_attempt(f.database, 'core', state.held_prompts, 4, 'local');
+    mark_recipient_attempt(f.database, 'core', state.held_prompts, 4);
+    f.database.write((tx) =>
+      tx.run("UPDATE recipient_deliveries SET native_transport='local' WHERE state='dispatching'"),
+    );
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
@@ -750,7 +753,7 @@ test('a delayed queued result and an obsolete command cannot replace a newer att
         );
       }),
     );
-    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2, 'mailbox');
+    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2);
     finish_recipient_delivery(f.database, held, new PromptDeliveryQueued({ queue_position: 1 }));
     expect(
       f.database.read((sql) =>
@@ -774,7 +777,7 @@ test('a delayed queued result and an obsolete command cannot replace a newer att
       false,
     );
     expect(f.database.read((sql) => recipient_command_is_current(sql, 'old-attempt'))).toBe(false);
-    const [next] = mark_recipient_attempt(f.database, 'core', [message], 3, 'mailbox');
+    const [next] = mark_recipient_attempt(f.database, 'core', [message], 3);
     expect(next.attempt_id).not.toBe(dispatch.attempt_id);
     expect(f.database.read((sql) => recipient_command_is_current(sql, 'waiting-start'))).toBe(
       false,

@@ -53,7 +53,7 @@ test('a notice held in a Mac mailbox stays in flight until the ledger settles it
     )!;
     const message = f.database.read((sql) => decode_recipient_message(sql, 'core', held.payload));
     // Placed in a mailbox, then held again behind the turn: no outcome yet.
-    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2, 'mailbox');
+    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2);
     finish_recipient_delivery(f.database, held, new PromptDeliveryQueued({ queue_position: 1 }));
     expect(states(f.database).map((row) => row.state)).toEqual(['in_flight', 'in_flight']);
     // The machine cannot say whether it arrived. The notices are not sent again: the derived one
