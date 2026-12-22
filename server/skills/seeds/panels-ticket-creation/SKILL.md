@@ -5,8 +5,8 @@ description: "The shared Panels model for creating a coherent Ticket."
 
 ## Retired Worker catalog
 
-The supported catalog excludes `personal`, `planning-day`, `planning-midday-check`, and
-`planning-sprint`. Do not create, retype, restore, or schedule work with those types.
+The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
+work with that type.
 Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
 routines or replacement recurring reviews.
 
@@ -60,8 +60,8 @@ holder is whoever supervises it: you, the owner, or a Manager. Existing Project 
 
 Today and live Sprint placement are retired. Creation does not create a Day or Day
 membership. Workers continue through normal rules without Today. Do not use settlement
-as a replacement activation gate, and do not create the retired planning Worker types
-or replacement recurring reviews.
+as a replacement activation gate, and do not create
+replacement recurring reviews.
 
 ## Execution destination
 

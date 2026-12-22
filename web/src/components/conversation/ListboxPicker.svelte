@@ -480,7 +480,7 @@
     cursor: pointer; font: inherit; font-size: var(--type-sm); padding: var(--space-2) var(--space-3);
     text-align: left;
   }
-  .listbox-picker-option:hover { background-image: var(--interaction-hover); color: var(--text-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .listbox-picker-option:hover { background-image: var(--interaction-hover); color: var(--text-strong); } }
   .listbox-picker-option.cursor { background: var(--surface-recessed); color: var(--text-strong); }
   .listbox-picker-option.on { color: var(--text-strong); }
   .listbox-picker-tick { flex: none; font-family: var(--font-mono); font-size: var(--type-xs); }
@@ -508,7 +508,7 @@
     font-weight: var(--cv-weight-label);
     line-height: var(--cv-leading-control);
   }
-  :global([data-conversation-composer]) .compact .listbox-picker-option:hover { background: var(--cv-control); background-image: none; color: var(--cv-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global([data-conversation-composer]) .compact .listbox-picker-option:hover { background: var(--cv-control); background-image: none; color: var(--cv-ink); } }
   :global([data-conversation-composer]) .compact .listbox-picker-option.cursor { background: var(--cv-control); color: var(--cv-ink); }
   :global([data-conversation-composer]) .compact .listbox-picker-option.on { color: var(--cv-ink); }
   :global([data-conversation-composer]) .compact .listbox-picker-list:focus-visible .listbox-picker-option.cursor {

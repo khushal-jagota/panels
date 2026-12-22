@@ -571,7 +571,9 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   const card = await src.snapshot(backend);
   db.write((tx) => save_machine_model_list(tx, saved.ticket!.input.machine_id as string, card));
   expect.soft(() => change('Fruit', { title: 'Count fruit' })).not.toThrow();
-  expect(() => change('Fruit', { employee_launch_model: 'missing' })).toThrow('not offered');
+  // A named model that the list omits is saved. Only its tool can say that it does not exist.
+  change('Fruit', { employee_launch_model: 'missing' });
+  change('Fruit', { employee_launch_model: 'older-exact' });
   const due = saved.next_at!;
   const row = () => db.read((sql) => schedule(sql, CHIEF, 'Fruit'));
   const id = row().id;
@@ -595,7 +597,7 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
 
 // Gap: original-Mac comparisons cannot prove that runtime overrides use another
 // destination's complete catalogue. Reuse the ordinary Ticket database without a host.
-test('Worker model checks refresh the destination catalog but launch uses only saved data', async () => {
+test('only a switch-off refuses a model, and only a default asks the destination for its list', async () => {
   const db = fixture();
   await check_scheduled_model(db);
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
@@ -619,7 +621,7 @@ test('Worker model checks refresh the destination catalog but launch uses only s
       );
   });
   const options = { workspace_folder: '/synthetic' };
-  expect(() =>
+  expect(
     db.read((sql) =>
       require_usable_model(
         sql,
@@ -628,7 +630,7 @@ test('Worker model checks refresh the destination catalog but launch uses only s
         grant.machine_id,
       ),
     ),
-  ).toThrow('not offered by codex on Build host');
+  ).toBeUndefined();
   expect(
     worker_resolve(
       db,
@@ -639,7 +641,6 @@ test('Worker model checks refresh the destination catalog but launch uses only s
   ).toMatchObject({
     model: 'remote-model',
   });
-  // Explicit configuration checks still use the destination list. A start lets the tool decide.
   const system = new InMemoryConversationSystem();
   const unavailable = vi.fn(async () => {
     throw new Error('unexpected launch probe');
@@ -658,7 +659,7 @@ test('Worker model checks refresh the destination catalog but launch uses only s
   const picked = await send(ticket.id, 'original-model');
   expect(system.backend_model(picked.conversation_id!)).toBe('original-model');
   expect(unavailable).not.toHaveBeenCalled();
-  // A stale list must not reject a new choice before its destination answers.
+  // Only a default comes from the list. A named model needs no answer from the machine.
   const backend = parse_backend_instance_id('claude');
   const source = new TicketModelSnapshots();
   source.model = 'new-choice';
@@ -673,19 +674,18 @@ test('Worker model checks refresh the destination catalog but launch uses only s
   const target = grant.machine_id;
   expect(await discover_model(db, target, backend, '')).toBe('new-choice');
   expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
-  source.model = 'future-choice';
-  await discover_model(db, target, backend, source.model);
-  expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
-  const check = (name: string, saved = false) =>
-    db.read((sql) => require_usable_model(sql, backend, name, target, saved ? 'saved' : 'pick'));
-  check(source.model);
-  // Only the tool can resolve a previous explicit choice absent from its menu.
-  expect(() => check('previous')).toThrow('not offered');
-  check('previous', true);
+  refresh.mockClear();
+  expect(await discover_model(db, target, backend, 'future-choice')).toBe('future-choice');
+  expect(refresh).not.toHaveBeenCalled();
+  const check = (name: string) =>
+    db.read((sql) => require_usable_model(sql, backend, name, target));
+  check('previous');
   db.write((tx) =>
     tx.run('INSERT INTO backend_model_enablement VALUES(?,?,0)', ['claude', 'previous']),
   );
-  expect(() => check('previous', true)).toThrow('disabled');
+  // A list that omits the model must not undo its switch-off.
+  await refresh();
+  expect(() => check('previous')).toThrow('disabled');
 
   // A successful choice check does not prove that the first prompt can pass a stuck probe.
   const alias = 'opus';

@@ -139,11 +139,12 @@
 <style>
   .page-actions { display:inline-flex; -webkit-app-region:no-drag; }
   .page-actions :global(.page-actions-trigger) { width:var(--button-height); padding:0; color:var(--tone-tertiary); }
-  .page-actions :global(.page-actions-trigger:is(:hover, [aria-expanded="true"])) { background:var(--button-ghost-fill-hover); color:var(--tone-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .page-actions :global(.page-actions-trigger:is(:hover, [aria-expanded="true"])) { background:var(--button-ghost-fill-hover); color:var(--tone-strong); } }
   .page-actions :global(.page-actions-trigger svg) { width:var(--space-4); height:var(--space-4); }
   .page-actions-menu { width:264px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-1); overflow:auto; background:var(--surface-raised); border-radius:var(--radius-lg); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); -webkit-app-region:no-drag; }
   .item { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font:inherit; font-family:var(--font-ui); font-size:var(--type-row); text-align:left; cursor:pointer; }
-  .item:is(:hover, :focus-visible):not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; }
+  .item:focus-visible:not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .item:hover:not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; } }
   .destructive .label { color:var(--accent-error); }
   .item:disabled { color:var(--tone-faint); cursor:default; }
   .label { flex:none; }

@@ -5,8 +5,8 @@ description: "Top-level Panels agent for Managers, Workers, ideas, and owner dec
 
 ## Retired Worker catalog
 
-The supported catalog excludes `personal`, `planning-day`, `planning-midday-check`, and
-`planning-sprint`. Do not create, retype, restore, or schedule work with those types.
+The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
+work with that type.
 Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
 routines or replacement recurring reviews.
 

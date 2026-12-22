@@ -67,7 +67,6 @@ export function save_ticket(
   const input = ticket_input(changes, prior);
   admitCommand(sql, actor, 'POST', '/api/tickets', {}, input);
   const options = ticket_creation_options(sql, input, actor, now);
-  options.saved_model = reuses_saved_model(input, prior);
   if (!('worker_type' in changes) && !options.workflow)
     options.saved_preset = prior?.preset ?? prior?.workflow;
   const { context, workflow, preset, plan, m } = resolve_ticket_creation_context(sql, options);
