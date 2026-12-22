@@ -191,6 +191,9 @@ export class MachineCatalog {
     }
     return this.failure;
   }
+  launched(backend: string) {
+    if (!this.closed) this.dependencies.launched?.(backend);
+  }
   read_result(command_id: string, request: ModelListRequest): Promise<CanonicalCatalogResult> {
     if (this.closed)
       return Promise.reject(this.failure ?? new ServerLifecycleError('Mac catalog is stopped.'));

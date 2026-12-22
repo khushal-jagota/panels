@@ -18,10 +18,10 @@ export function backendStatus(
   check: { checksForUpdates: boolean; refreshing: boolean; refreshError: string | null }
 ): string {
   const parts = [snapshot?.machine_agent_name
-    ? `${snapshot.machine_agent_name} · Installed`
+    ? `${snapshot.machine_agent_name} · ${snapshot.version ?? "Installed"}`
     : snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];
   if (check.refreshing) parts.push("Checking…");
-  else if (check.checksForUpdates && snapshot?.installed) {
+  else if (snapshot?.installed && (check.checksForUpdates || snapshot.update_advisory)) {
     const advisory = snapshot.update_advisory;
     const latest = check.refreshError ? null : advisory?.latest_version ?? null;
     let status = latest === null ? "Latest version unavailable." : advisory?.update_available ? `${latest} available` : "Up to date";
