@@ -39,7 +39,7 @@ import {
   authenticate_launch_token,
   canonical_principal,
 } from '../agent_identity/data.ts';
-import { move_work, move_everything } from './service.ts';
+import { move_work } from './service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { work_move_status, unfinished_work } from './data.ts';
 import { awaited_home_request, write_awaited_home, type AwaitedHome } from './homes_data.ts';
@@ -640,7 +640,8 @@ test('bulk moves require a completed server move and preserve individual refusal
     ),
   );
   expect(database.read(work_move_status)).toEqual({ move_everything_machine_id: null });
-  await expect(move_everything(services, ORIGINAL_MAC_MACHINE_ID)).rejects.toThrow(
+  const { create_operation, read_operations, run_operation } = await import('./operations.ts');
+  expect(() => create_operation(services, ORIGINAL_MAC_MACHINE_ID)).toThrow(
     'after a successful server move',
   );
   database.write((tx) => {
@@ -655,25 +656,37 @@ test('bulk moves require a completed server move and preserve individual refusal
   expect(database.read(unfinished_work)).not.toContainEqual({ kind: 'ticket', id: done.id });
   expect(database.read(unfinished_work)).not.toContainEqual({ kind: 'manager', id: settled });
   registry.work_move_source.mockRejectedValue(new Error('Push source work first'));
-  const result = await move_everything(services, ORIGINAL_MAC_MACHINE_ID);
+  await run_operation(services, create_operation(services, ORIGINAL_MAC_MACHINE_ID));
   expect(
-    result.results.every(
-      (entry) => !entry.moved && entry.error?.startsWith('Push source work first'),
-    ),
+    database
+      .read(read_operations)[0]!
+      .items.every(
+        ({ result }) =>
+          result && !result.moved && result.error?.startsWith('Push source work first'),
+      ),
   ).toBe(true);
   expect(read(database, ticket.id).machine_id).toBe(HOME_MACHINE_ID);
   // Reuse this bulk fixture to prove partial background results persist independently.
-  const { create_operation, read_operations, run_operation } = await import('./operations.ts');
   registry.work_move_source.mockReset();
-  registry.work_move_source.mockRejectedValueOnce(new Error('Push source work first'));
+  registry.work_move_source.mockRejectedValueOnce(
+    new Error('unpushed work in private-folder\nprivate text'),
+  );
   registry.work_move_source.mockResolvedValue({ published_branch: null, published_revision: null });
   const operation = create_operation(services, ORIGINAL_MAC_MACHINE_ID);
-  await run_operation(services, operation);
-  const persisted = database.read(read_operations)[0]!;
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await run_operation(services, operation);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]![0]).toContain('unpushed work');
+    expect(log.mock.calls[0]![0]).not.toMatch(/private|\n/);
+  } finally {
+    log.mockRestore();
+  }
+  const persisted = database.read((sql) => read_operations(sql, operation.operation_id))[0]!;
   expect(persisted.finished_at_ms).not.toBeNull();
   expect(persisted.items[0]!.result).toMatchObject({
     moved: false,
-    error: expect.stringMatching(/^Push source work first\./),
+    error: expect.stringContaining('unpushed work in private-folder'),
   });
   expect(
     persisted.items.slice(1).every((item) => item.result?.error === null && item.result?.moved),
@@ -715,10 +728,20 @@ test('move authority follows a handoff, including work queued before it', async 
   try {
     const owner = { kind: 'ticket' as const, id: ticket.id };
     const payload = { owner, machine_id: ORIGINAL_MAC_MACHINE_ID };
-    const move = (url = '/work-moves') => app.inject({ method: 'POST', url, payload });
+    const move = async () => {
+      const accepted = await app.inject({ method: 'POST', url: '/work-moves/operations', payload });
+      expect(accepted.statusCode).toBe(202);
+      const { work_move_runtime } = await import('./operations.ts');
+      await work_move_runtime(database).settled();
+      return (
+        await app.inject('/work-moves/operations?operation_id=' + accepted.json().operation_id)
+      ).json().operations[0].items[0].result;
+    };
     const denied = async () => {
       for (const path of ['/work-moves', '/work-moves/operations'])
-        expect((await move(path)).json().error.code).toBe('agent_forbidden');
+        expect((await app.inject({ method: 'POST', url: path, payload })).json().error.code).toBe(
+          'agent_forbidden',
+        );
     };
     await denied();
     principal = first;
@@ -732,16 +755,16 @@ test('move authority follows a handoff, including work queued before it', async 
     expect(services.registry.work_move_source).not.toHaveBeenCalled();
     principal = next;
     expect((await app.inject('/work-moves/operations')).json().operations).toHaveLength(1);
-    expect((await move()).json()).toMatchObject({ moved: true, error: null });
+    expect(await move()).toMatchObject({ moved: true, error: null });
     database.write((tx) => apply(tx, 'files_arrived', ticket.id, { now }));
     for (principal of [CHIEF, OWNER]) {
-      expect((await move()).json()).toMatchObject({ moved: false, error: null });
+      expect(await move()).toMatchObject({ moved: false, error: null });
     }
     expect(
       (
         await app.inject({
           method: 'POST',
-          url: '/work-moves',
+          url: '/work-moves/operations',
           payload: { ...payload, override: true },
         })
       ).statusCode,
@@ -792,6 +815,11 @@ test('browser operation returns before the move, survives reread, rejects duplic
       owner: { kind: 'ticket', id: ticket.id },
       machine_id: ORIGINAL_MAC_MACHINE_ID,
     };
+    for (const url of ['/work-moves', '/work-moves/everything']) {
+      const old = await app.inject({ method: 'POST', url, payload });
+      expect(old.json().error.message).toContain('No move started');
+    }
+    expect(services.database.read(read_operations)).toEqual([]);
     const response = await app.inject({ method: 'POST', url: '/work-moves/operations', payload });
     expect(response.statusCode).toBe(202);
     const operation_id = response.json().operation_id;
@@ -803,9 +831,16 @@ test('browser operation returns before the move, survives reread, rejects duplic
       finished_at_ms: null,
       items: [{ phase: 'verifying', result: null }],
     });
-    expect(
-      (await app.inject({ method: 'POST', url: '/work-moves/operations', payload })).statusCode,
-    ).toBe(400);
+    const repeat = async (machine_id: string) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/work-moves/operations',
+          payload: { ...payload, machine_id },
+        })
+      ).json().error.detail;
+    expect(await repeat(payload.machine_id)).toEqual({ operation_id });
+    expect(await repeat(HOME_MACHINE_ID)).toEqual({});
     expect(() =>
       create_operation(
         services,

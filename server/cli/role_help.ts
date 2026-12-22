@@ -35,6 +35,7 @@ const STEER = [
   'ticket create',
   'ticket assign',
   'machine move-work',
+  'machine follow-move',
   'ticket edit',
   'ticket block',
   'ticket unblock',

@@ -13,7 +13,8 @@ import {
 } from '../managers/supervisors.ts';
 import { name_list } from '../files/logic/name_list.ts';
 import { requireAbove } from '../core/authority/service.ts';
-import { panels, workTarget } from '../core/authority/logic.ts';
+import { HttpError } from '../core/http/errors.ts';
+import { workTarget } from '../core/authority/logic.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -50,11 +51,10 @@ import type {
   WorkMoveOwner,
   WorkMoveRequest,
   WorkMoveResult,
-  WorkMoveBatchResult,
   WorkMovePhase,
   WorkMoveSource,
 } from './contracts.ts';
-import { read_work, write_work_destination, work_move_status, unfinished_work } from './data.ts';
+import { read_work, write_work_destination } from './data.ts';
 
 export interface WorkMoveServices {
   database: Database;
@@ -199,7 +199,7 @@ export async function move_work(
     delivery_pending?: boolean,
     note?: string,
   ) => void = () => {},
-): Promise<WorkMoveResult> {
+): Promise<WorkMoveResult & { failure_code?: string }> {
   const { database, system, registry, now } = services;
   const { owner, machine_id } = request;
   let title = owner.kind === 'chief' ? 'The Boss' : owner.id;
@@ -430,6 +430,14 @@ export async function move_work(
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'The move failed.';
     return {
+      failure_code:
+        error instanceof PlannerError
+          ? error.code
+          : error instanceof HttpError
+            ? 'HTTP ' + error.statusCode
+            : error instanceof TypeError
+              ? 'TypeError'
+              : 'Error',
       owner,
       title,
       machine_id,
@@ -461,21 +469,4 @@ export async function move_work(
       ?.end()
       .catch((error: unknown) => console.warn('Cannot remove the copy of a moved home', error));
   }
-}
-export async function move_everything(
-  services: WorkMoveServices,
-  machine_id: string,
-): Promise<WorkMoveBatchResult> {
-  const owners = services.database.read((sql) => {
-    requireAbove(sql, services.principal, panels);
-    if (work_move_status(sql).move_everything_machine_id !== machine_id)
-      throw new PlannerError(
-        'validation',
-        'Move everything is available on the new server machine after a successful server move.',
-      );
-    return unfinished_work(sql);
-  });
-  const results: WorkMoveResult[] = [];
-  for (const owner of owners) results.push(await move_work(services, { owner, machine_id }));
-  return { results };
 }

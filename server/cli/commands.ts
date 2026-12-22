@@ -442,6 +442,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     { audience: 'supervisor' },
   );
   command(
+    'machine follow-move',
+    'Follow a recorded move or read its final result.',
+    [argument('operation_id', '<MOVE_ID>', text, {}), json_output()],
+    { audience: 'supervisor' },
+  );
+  command(
     'machine register',
     'Register an extra machine and print its credential once.',
     [argument('name', '<NAME>', text, {}), json_output()],
