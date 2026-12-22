@@ -51,6 +51,18 @@ jobs:
           path: ${{ runner.temp }}/server-setup/evidence/
           retention-days: 14
 
+  server-setup-debian:
+    if: github.event_name == 'workflow_dispatch' && inputs.prove_server_setup
+    name: Install the home and git (debian-13)
+    permissions: {contents: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash desktop/scripts/prove_server_setup_debian.sh
+
   replay:
     if: github.event_name == 'workflow_dispatch' && (inputs.replay_from != '' || inputs.replay_to != '')
     permissions: {contents: read, actions: read}

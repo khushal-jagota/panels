@@ -35,6 +35,8 @@ import { usage_window } from '../conversation/backend_usage/logic/windows.ts';
 import { HomeBackendControlRelay } from '../executor/backend_control_relay.ts';
 import { Deferred } from '../core/deferred.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
+import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
+import { RecordedUsageResources } from '../conversation/usage/resource_versions.ts';
 import { AntigravityUsageAdapter } from '../drivers/antigravity/runtime/allowance_usage.ts';
 import { ClaudeUsageAdapter } from '../drivers/claude/runtime/allowance_usage.ts';
 const key = parse_backend_instance_id('codex');
@@ -856,11 +858,10 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
               backend_ids,
               backend_state: state,
               recorded_usage: {} as never,
-              allowance_refresh: {
-                backends: runtime,
-                run: (operation) => operation(),
-                announce: () => {},
-              },
+              recorded_windows: new RecordedUsageWindows(),
+              run: (operation) => operation(),
+              announce: () => {},
+              allowance_refresh: { backends: runtime },
             }),
           },
         ],
@@ -1057,7 +1058,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
 // Gap: allowance relay tests do not prove that a joined machine's recorded usage crosses the
 // relay under the wire schema, or that older machine code is refused before any command exists.
 // This reuses the SQL presence fixture and the real relay; the machine's scan is a stub.
-test('a joined machine answers its recorded usage summary through the backend relay', async () => {
+test('a joined machine answers its recorded usage through the backend relay into the merged totals', async () => {
   const database = fixture();
   database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID));
   // The presence service reads its record once, as each lease replaces it.
@@ -1129,46 +1130,101 @@ test('a joined machine answers its recorded usage summary through the backend re
       supports_backend_controls: (operation) => peer.supports_backend_controls(operation),
     },
   );
+  const recorded_windows = new RecordedUsageWindows();
+  const home_scan = vi.fn(async () => summary('vps-1') as never);
+  const running: Promise<void>[] = [];
   const app = await createApp(
     loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
     {
       database,
       areas: [
         {
+          prefix: '/api',
+          routes: createResourceRoutes([new RecordedUsageResources(recorded_windows)]),
+        },
+        {
           prefix: '/api/conversation/usage',
           routes: createUsageRoutes({
             conversation_runtime_available: true,
             backend_ids: [],
             backend_state: null,
-            recorded_usage: { readSummary: async () => summary('vps-1') } as never,
+            recorded_windows,
+            announce: () => {},
+            run: async (operation) => void running.push(operation()),
+            recorded_usage: {
+              readSummary: home_scan,
+              refreshRates: async () => {
+                throw new Error('prices unavailable');
+              },
+            } as never,
             machine_backends: (id) => (id === ORIGINAL_MAC_MACHINE_ID ? relay : null),
           }),
         },
       ],
     },
   );
-  const window = '/api/conversation/usage/summary?sinceDay=2026-11-20&untilDay=2026-11-26';
-  try {
-    const old_code = await app.inject({
-      url: `${window}&machine_id=${ORIGINAL_MAC_MACHINE_ID}`,
+  // Two apps can spell one window in two ways. The server holds it once, so nobody scans twice.
+  const window = '?untilDay=2026-11-26&sinceDay=2026-11-20&timeZone=Europe/Amsterdam';
+  const key =
+    '/api/conversation/usage/recorded?sinceDay=2026-11-20&untilDay=2026-11-26&timeZone=Europe%2FAmsterdam';
+  const body_url = `/api/resource-body?key=${encodeURIComponent(key)}`;
+  const versions_url = `/api/resource-versions?keys=${encodeURIComponent(JSON.stringify([key]))}`;
+  const mac = (response: { json(): any }) =>
+    response.json().body.machines.find((item: any) => item.machine_id === ORIGINAL_MAC_MACHINE_ID);
+  const ask = async (call: 'open' | 'refresh') => {
+    const answer = await app.inject({
+      method: 'POST',
+      url: `/api/conversation/usage/recorded/${call}${window}`,
     });
-    expect(old_code.statusCode).toBe(503);
-    expect(old_code.body).toContain('Update machine code before you read its recorded usage.');
+    await Promise.all(running);
+    return answer;
+  };
+  try {
+    // A window that no page opened, as after a restart, is a normal answer that says so. The
+    // iPhone reads a 404 or a missing revision as an old server. The read starts no scan.
+    const unheld = (await app.inject({ url: body_url })).json();
+    expect(unheld).toMatchObject({ key, body: { held: false, summary: null, machines: [] } });
+    expect((await app.inject({ url: versions_url })).json().resources).toEqual([
+      { key, revision: unheld.revision },
+    ]);
+    expect(home_scan).not.toHaveBeenCalled();
+
+    const opened = await ask('open');
+    expect(opened.statusCode).toBe(200);
+    expect(opened.json()).toMatchObject({ held: true, summary: null });
+    expect(opened.json().machines.map((item: any) => item.state)).toEqual(['reading', 'reading']);
+    const old_code = await app.inject({ url: body_url });
+    expect(mac(old_code)).toMatchObject({ state: 'missing', checking: false });
+    expect(mac(old_code).notice).toContain(
+      'is not in these totals. Update machine code before you read its recorded usage.',
+    );
     expect(admitted).toBeUndefined();
+
     peer = advertise(true);
-    const machine = await app.inject({ url: `${window}&machine_id=${ORIGINAL_MAC_MACHINE_ID}` });
-    expect(machine.statusCode).toBe(200);
-    expect(machine.json().sources[0].fingerprint.hostId).toBe('mac-1');
+    expect((await ask('refresh')).statusCode).toBe(200);
+    const merged = await app.inject({ url: body_url });
+    expect(merged.json().revision).not.toBe(old_code.json().revision);
+    expect(mac(merged)).toMatchObject({ state: 'included', notice: null });
+    expect(
+      merged
+        .json()
+        .body.summary.sources.map((source: any) => source.fingerprint.hostId)
+        .sort(),
+    ).toEqual(['mac-1', 'vps-1']);
     // A first scan builds the machine's cache, so it waits longer than other controls.
     expect(wait_seconds).toBe(110);
     expect(machine_scan).toHaveBeenCalledWith({
       sinceDay: '2026-11-20',
       untilDay: '2026-11-26',
-      timeZone: 'UTC',
+      timeZone: 'Europe/Amsterdam',
       resolution: 'day',
     });
-    const home = await app.inject({ url: window });
-    expect(home.json().sources[0].fingerprint.hostId).toBe('vps-1');
+    // Reads after a signal scan nothing.
+    expect(home_scan).toHaveBeenCalledTimes(2);
+    expect(machine_scan).toHaveBeenCalledTimes(1);
+    // The installed iPhone app reads the home's own totals here, in their old shape.
+    const home = await app.inject({ url: `/api/conversation/usage/summary${window}` });
+    expect(home.json()).toEqual(summary('vps-1'));
   } finally {
     await app.close();
   }
