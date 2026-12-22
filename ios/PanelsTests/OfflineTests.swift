@@ -198,6 +198,41 @@ import XCTest
         restored.stop()
     }
 
+    /// Risk: after a restart with no network, a Ticket or a Manager page says nothing about the files
+    /// that this phone can open (old fix 2e90ce41ff).
+    func testFileListsOpenOfflineAfterARestart() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = LocalStore(url: directory.appendingPathComponent("phone.store"))
+        let api = APIClient(baseURL: URL(string: "https://file-lists.invalid")!)
+        func page(_ path: String, _ folder: String) -> Data {
+            Data(#"{"revision":"1","directory":"\#(folder)","offset":0,"total":1,"entries":[{"key":"k","path":"\#(path)","label":"\#(path)","kind":"1","href":null,"directory":null,"child_count":0}]}"#.utf8)
+        }
+        let answers = ["/api/artifact-catalog/ticket/t?directory=&offset=0": page("ticket.md", ""),
+                       "/api/artifact-catalog/ticket/t?directory=my%20files&offset=0": page("folder.md", "my files"),
+                       "/api/artifact-catalog/manager/m?directory=&offset=0": page("manager.md", "")]
+        let lists = [ArtifactResources.page(.init(kind: .ticket, id: "t")), ArtifactResources.page(.init(kind: .ticket, id: "t"), directory: "my files"),
+                     ArtifactResources.page(.init(kind: .manager, id: "m"))]
+        let first = ResourceOwner(api: api, transport: ResourceTransport(versions: { _, _ in throw URLError(.badURL) }, read: { _, key, versioned in
+            guard !versioned, let data = answers[key] else { throw URLError(.badURL) }
+            return ResourceRead(data: data)
+        }), cacheStore: store)
+        for list in lists { _ = try await first.read(list) }
+        await store.flushCache(); first.stop()
+
+        let offline = ResourceOwner(api: api, transport: ResourceTransport(versions: { _, _ in throw URLError(.notConnectedToInternet) },
+            read: { _, _, _ in throw URLError(.notConnectedToInternet) }), cacheStore: store)
+        defer { offline.stop() }
+        var shown: [String] = []
+        for list in lists { shown += await offline.held(list)?.entries.map(\.path) ?? [] }
+        XCTAssertEqual(shown, ["ticket.md", "folder.md", "manager.md"])
+        let page = offline.handle(lists[0])
+        await page.refresh()
+        XCTAssertNil(page.error, "The connection banner explains the loss")
+        XCTAssertEqual(page.value?.total, 1, "The list stays after the read that failed")
+        let unread = await offline.held(ArtifactResources.page(.init(kind: .ticket, id: "other")))
+        XCTAssertNil(unread)
+    }
+
     func testReplaceableCacheQueueBoundsPendingBytesAndCoalescesExactServerKeys() {
         let pending = ResponseCacheWriter.Pending(entryLimit: 2, byteLimit: 4)
         func write(_ server: String, _ id: String, _ bytes: [UInt8]) -> ResponseCacheWriter.Write {

@@ -14,4 +14,11 @@ extension ResourceOwner {
         }
         return value
     }
+
+    /// What this phone holds, in memory or saved. It asks the server nothing.
+    @MainActor func held<Value: Decodable & Sendable>(_ registration: ResourceRegistration<Value>) async -> Value? {
+        let handle = handle(registration)
+        await handle.entry.restoring?.value
+        return handle.value
+    }
 }
