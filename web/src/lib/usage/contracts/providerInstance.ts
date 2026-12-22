@@ -1,4 +1,4 @@
-/** Mechanical type projection of T3 75e4ceb9. See T3-LICENSE and frontend-translation.md. */
+/** Mechanical type projection of T3 75e4ceb9. See T3-LICENSE. */
 
 // providerInstance.ts:82
 export type ProviderInstanceId = string & { readonly __brand: "ProviderInstanceId" };

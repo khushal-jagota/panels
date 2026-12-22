@@ -1,4 +1,4 @@
-/** Mechanical type projection of T3 75e4ceb9. See T3-LICENSE and frontend-translation.md. */
+/** Mechanical type projection of T3 75e4ceb9. See T3-LICENSE. */
 import type { NonNegativeInt, TrimmedNonEmptyString } from "./index";
 
 // usage.ts:35. A driver kind or a non-driver usage source; the server names them.

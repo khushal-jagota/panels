@@ -1,4 +1,4 @@
-/** Mechanical type projection of T3 75e4ceb9, with `role` from b79d277c. See T3-LICENSE and frontend-translation.md. */
+/** Mechanical type projection of T3 75e4ceb9, with `role` from b79d277c. See T3-LICENSE. */
 import type { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 // model.ts:125
