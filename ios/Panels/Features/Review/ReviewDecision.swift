@@ -100,6 +100,14 @@ struct DecisionGuidance: Sendable, Equatable {
         // APIClient.ticket always uses a network GET with reloadIgnoringLocalCacheData.
         return try? await api.ticket(ticket.id)
     }
+
+    /// After a lost answer: the home saved this move only if the proposal that was read still waits
+    /// at the same stage with the new Reviewer. A move gives the proposal a new number. The next
+    /// stage can have the same Reviewer without the move.
+    static func moved(_ ticket: TicketDetail, to holder: Principal, in fresh: TicketDetail) -> Bool {
+        guard let read = ticket.pendingProposal, let waiting = fresh.pendingProposal else { return false }
+        return fresh.stage == ticket.stage && fresh.currentReviewer == holder && waiting.sameContent(as: read)
+    }
 }
 
 /// A draft belongs to the exact proposal the person read, including its proposal id.

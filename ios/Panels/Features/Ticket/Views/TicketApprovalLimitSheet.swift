@@ -115,7 +115,7 @@ struct ReviewMoveSheet: View {
         let to = choice, words = note
         action.start(recorded: {
             let fresh = try await store.client.ticket(ticket.id)
-            guard fresh.currentReviewer == to else { return false }
+            guard DecisionScopeChange.moved(ticket, to: to, in: fresh) else { return false }
             finished()
             await found(fresh, to)
             return true
