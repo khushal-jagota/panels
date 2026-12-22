@@ -4790,6 +4790,54 @@ details:not([open]) > summary > .manager-workspace-chevron {
    its hue. */
 :root[data-theme="light"] img[data-mono-mark] { filter: invert(1) hue-rotate(180deg); }
 
+/* === Popovers: the one desktop container and the one row =====================
+ * Every popover on desktop carries `popover-panel`, and takes its fill, corner, shadow and rows from
+ * here. The values are the --popover-* tokens (tokens.css). lib/floatingPanel.ts places it and
+ * lib/motion/popover.ts opens and closes it. A look that a component gives its own popover is for the
+ * phone layout alone. A row is found by its role, so a new menu needs no list here.
+ *
+ * `:is(#popover, …)` matches no element by that id. The id gives this section more weight than any
+ * component's style. "The key" below comes after it and raises the row under the pointer. */
+@media (hover:hover) and (pointer:fine) and (min-width:721px) {
+  :is(#popover, .popover-panel) { animation:none; border:0; border-radius:var(--popover-radius); background:var(--popover-fill); box-shadow:var(--popover-shadow);
+    --rail-preview-well:var(--popover-well); --cv-well:var(--popover-well); }
+  /* In the desktop app these take their own clicks over the strip that drags the window. They exist only
+     while they are open. A hover preview stays open while it is hidden, and a chart pop-up stays in its
+     page, so neither has this: a hidden one would stop the whole strip from dragging. */
+  :is(#popover, .popover-panel):is([role="menu"], [role="dialog"], .listbox-picker-panel) { -webkit-app-region:no-drag; }
+  /* The backdrop is as large as the window, and it would take that from its popover. */
+  :is(#popover, .popover-panel)::backdrop { -webkit-app-region:initial; }
+  :is(#popover, .popover-panel):is([role="menu"], .compact) { padding:var(--popover-pad); }
+  :is(#popover, .popover-panel).rail :is(.listbox-picker-list, .picker-rail) { padding:var(--popover-pad); }
+  :is(#popover, .popover-panel).compact .listbox-picker-list { padding:0; }
+  :is(#popover, .popover-panel) :is(.picker-rail, .model-picker-tools) { background:none; border-color:var(--popover-line); }
+  :is(#popover, .popover-panel) hr { height:0; margin:var(--space-1) var(--popover-row-inset); border:0; border-top:var(--border-hairline) solid var(--popover-line); background:none; }
+  /* A field in a menu stands in the same recessed color as the recap in a preview. */
+  :is(#popover, .popover-panel) :is(form input, .model-picker-foot) { background:var(--popover-well); }
+  :is(#popover, .popover-panel) .recap .action:not(.waiting):hover { background:var(--surface-input-hover); }
+  :is(#popover, .popover-panel).chat-menu { bottom:calc(100% + var(--popover-gap)); }
+
+  /* The row. */
+  :is(#popover, .popover-panel) :is([role^="menuitem"]:not(input), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])) { display:flex; align-items:center; box-sizing:border-box; width:100%; min-height:32px; margin:0; padding:6px var(--popover-row-inset); border-radius:var(--popover-row-radius); background:none; outline:0; font-weight:var(--weight-small); font-size:var(--type-small); line-height:20px; text-align:start; }
+  :is(#popover, .popover-panel) :is([role^="menuitem"]:not(input), label:has(> [type="checkbox"])) { font-family:var(--font-ui); }
+  :is(#popover, .popover-panel) :is([role^="menuitem"]:not(input, :disabled), label:has(> [type="checkbox"])) { color:var(--tone-primary); }
+  /* One red for every row that deletes. */
+  :is(#popover, .popover-panel) :is(.is-danger, .destructive, .destructive .label):not(:disabled, :disabled *) { color:var(--cv-danger); }
+  /* The chosen row is held down. It does not rise. */
+  :is(#popover, .popover-panel) :is(.listbox-picker-option.on, .picker-rail-row.on, [role="menuitemradio"][aria-checked="true"]) { background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); }
+  /* One row is raised at a time: the one that the keyboard is on, or the one under the pointer
+     (`data-keys`, lib/floatingPanel.ts). Commands have one cursor for both. */
+  :is(#popover, .popover-panel)[data-keys] :is([role^="menuitem"]:not(input), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])):hover:not(:focus, .cursor, :focus-within) { box-shadow:none; translate:none; }
+  :is(#popover, .popover-panel)[data-keys] :is(.listbox-picker-option, .picker-rail-row).on:hover { box-shadow:var(--key-held-shadow); }
+  :is(#popover, .popover-panel)[data-keys] :is(:is([role^="menuitem"]:not(input), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])):is(:focus, :focus-within), .listbox-picker-list:focus > .cursor):not(.on, [aria-checked="true"]),
+  :is(#popover, .popover-panel) .chat-menu-item.on { background:none; box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow); color:var(--tone-strong); }
+  :is(#popover, .popover-panel)[data-keys] :is(:is(.listbox-picker-option, .picker-rail-row).on:focus, [role="menuitemradio"][aria-checked="true"]:focus, .listbox-picker-list:focus > .cursor.on) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:-2px; }
+  /* The row is the mark of the focus, so a check box in it draws no second one. */
+  :is(#popover, .popover-panel)[data-keys] label > [type="checkbox"]:focus-visible { outline:0; }
+  /* A quiet word on a raised row is one step stronger, so that it stays readable. */
+  :is(#popover, .popover-panel) :is([role^="menuitem"]:not(input), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])):is(:hover, :focus, .cursor, .on) :is(.value, .c2-catalog-argument, .chat-menu-desc, .picker-rail-row-detail, .holder-detail) { color:var(--tone-secondary); }
+}
+
 /* === The key: the one desktop hover ======================================
  * A thing that gets a fill under the pointer rises like a key, on its own box and with its own
  * corner. A press pushes it in. A selected thing, or one with its menu open, is held down: flat,
@@ -4808,7 +4856,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
     /* The gray keys. */
     :is(#key,
       /* sidebar */
-      .identity, .worker-row, .settled-row, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action],
+      .identity, .worker-row, .settled-row, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
       /* pages */
       .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .machine-swatches button, .sign-in-machine, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .usage-card-refresh, .clear[data-clear],
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
@@ -4819,7 +4867,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
       .cv-button:is(.cv-button--secondary, .cv-button--ghost, .cv-button--outline), .cv-btn:is(.cv-btn--secondary, .cv-btn--ghost),
       .chat-add-btn, .chat-voice-mic:not(.has-ask.is-compact *), .chat-foot .listbox-picker-trigger, .chat-att-x, .chat-qrow-act, .chat-qrow-more, .chat-qrow-x,
       /* menus */
-      .page-actions-menu .item, .choice-item, .chat-add-item, .chat-overflow-item, .cv-message-menu-item, .chat-qrow-item, .listbox-picker-option, .picker-rail-row, .stage-top-line-menu-item, .command-row.current
+      .popover-panel :is([role^="menuitem"]:not(input, .chat-menu-item), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])), .provider-filter-key, .chat-overflow-item, .command-row.current
     )& {
       transition:var(--key-motion);
       &:hover { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; translate:0 var(--key-lift); }
@@ -4843,18 +4891,16 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
 
   /* On a raised surface, or over a fill of its own, the step is smaller. */
-  :is(#key, .page-actions-menu .item, .choice-item, .chat-add-item, .chat-overflow-item, .cv-message-menu-item, .chat-qrow-item, .listbox-picker-option, .picker-rail-row, .stage-top-line-menu-item, .command-row,
+  :is(#key, .chat-overflow-item, .command-row,
     .button--secondary, .button--quiet, .button--outline, .cv-button--secondary, .cv-btn--secondary, .chat-foot .listbox-picker-trigger, .cv-ask-stop, .k-btn.second, .c2-failed-next > button) { --key-step:var(--key-step-raised); --key-step-press:var(--key-step-raised-press); }
   /* These stand on a picture, so they are the same in both themes. */
   :is(#key, .chat-att-x, .media-viewer-button) { --key-step:rgb(255 255 255 / 8%); --key-step-press:rgb(255 255 255 / 4%); --key-press-fill:transparent; }
   /* The keyboard's mark steps aside for the key while the pointer is on the same line. */
-  :is(#key, .listbox-picker-option.cursor, .choice-item, .command-row.current):hover { background:none; }
-  /* The chosen option does not move. Under the pointer it has a flat fill. */
-  :is(#key, .listbox-picker-option[aria-selected="true"], .choice-item[aria-checked="true"]):hover { background:var(--interaction-hover); }
+  :is(#key, .command-row.current):hover { background:none; }
 
   /* Selected, or its menu is open: held down. */
-  :is(#key, .settings-sections-item[aria-current], .picker-rail-row[aria-pressed="true"], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
-    .button[aria-haspopup][aria-expanded="true"]:not([data-accept]), :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more)[aria-expanded="true"]):not([data-key="down"]) {
+  :is(#key, .settings-sections-item[aria-current], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
+    .button[aria-haspopup][aria-expanded="true"]:not([data-accept]), :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
     background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); transition:var(--key-motion);
   }
   .rail-wash--item { background:var(--key-held); box-shadow:var(--key-held-shadow); }

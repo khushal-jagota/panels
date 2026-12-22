@@ -3,6 +3,7 @@
    *  in for the browser's own list where the choices have icons. */
   import type { Snippet } from "svelte";
   import { floatingPanel } from "../lib/floatingPanel";
+  import { popoverIn, popoverOut } from "../lib/motion/popover";
 
   let { label, options, value, icon, variant = "secondary", wide = false, disabled = false, onchange }: {
     /** What is being chosen, for a screen reader. */
@@ -49,7 +50,7 @@
   <svg class="choice-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
 </button>
 {#if open}
-  <div {id} class="choice-menu" role="menu" aria-label={label} tabindex="-1" popover="manual" bind:this={menu} onkeydown={key}
+  <div {id} class="choice-menu popover-panel" role="menu" aria-label={label} tabindex="-1" popover="manual" in:popoverIn out:popoverOut bind:this={menu} onkeydown={key}
     style:min-width={wide && trigger ? `${trigger.offsetWidth}px` : undefined}
     {@attach floatingPanel(trigger, wide ? "bottom-start" : "bottom-end", () => (items().find(item => item.ariaChecked === "true") ?? items()[0])?.focus({ preventScroll: true }))}>
     {#each options as option (option.value)}
@@ -71,6 +72,7 @@
   .choice-name { min-width:0; overflow:hidden; text-overflow:ellipsis; line-height:1.4; }
   .choice .choice-caret { width:12px; height:12px; margin-right:-2px; color:var(--tone-tertiary); }
   .choice :global(svg) { flex:none; }
+  /* On desktop the menu and its rows come from "Popovers" in app.css. The looks here are for the phone layout. */
   .choice-menu { min-width:200px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-1); overflow:auto; border:0; border-radius:var(--radius-lg); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .choice-item { display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-row); text-align:left; white-space:nowrap; cursor:pointer; }
   .choice-item:focus-visible { background:var(--state-step); color:var(--tone-strong); outline:0; }
