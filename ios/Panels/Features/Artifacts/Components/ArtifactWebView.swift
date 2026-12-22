@@ -108,7 +108,7 @@ struct ArtifactWebView: UIViewRepresentable {
         let baseURL: URL
         var reloadSignal = 0
         /// The navigation that loads the artifact's own page.
-        weak var pageNavigation: WKNavigation?
+        weak var pageNavigation: WKNavigation? { didSet { refusedPage = false } }
         /// The server refused the page, which was reported. WebKit then also reports the load as failed.
         private var refusedPage = false
         weak var mainView: WKWebView?
