@@ -135,6 +135,12 @@ export interface BrokenTicketProjection {
   worker_type: string;
   stage: string;
   ticket_status: "errored";
+  machine_id: string;
+  /** A broken Ticket does not say where it runs. */
+  locale?: undefined;
+  conversation_id: string | null;
+  manager_id: string | null;
+  is_backlogged: boolean;
   integrity_error: TicketIntegrityIssue;
 }
 
