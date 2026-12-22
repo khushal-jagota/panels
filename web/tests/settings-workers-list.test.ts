@@ -1,5 +1,5 @@
 import { render } from "svelte/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { WorkerTypeManifest, WorkerTypesResponse } from "../src/lib/lifecycle";
 import type { WorkersResponse } from "../src/lib/types";
 import ScheduleSettings from "../src/components/settings/ScheduleSettings.svelte";
@@ -47,38 +47,33 @@ beforeEach(() => {
   reads.set('["workers"]', { data: workers, error: null, isFetching: false });
 });
 
-describe("Settings Workers list", () => {
-  it("sorts by label, counts terminal stages, links each type and shows its model", () => {
-    setManifests({ worker_types: [manifest("coding", ["brief", "review", "done"]), manifest("research", ["done"])] });
-    const markup = list();
-    expect(markup.indexOf("Coding")).toBeLessThan(markup.indexOf("Research"));
-    expect(markup).toMatch(/3\s+stages/);
-    expect(markup).toMatch(/1\s+stage\b/);
-    expect(markup).toContain('href="#/settings/workers/coding"');
-    expect(markup).toContain('data-settings-row="workers:research"');
-    const text = markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    expect(text).toContain("Coding 3 stages North Star high");
-    expect(text).toContain("Research 1 stage North Star high");
-  });
+it("keeps Worker rows through each catalogue state and shows only known stage counts", () => {
+  setManifests(undefined, null, true);
+  const pending = list();
+  expect(pending).toContain('aria-busy="true"');
+  expect(pending).not.toContain("Stages unavailable");
+  expect(pending).not.toMatch(/0\s+stages/);
 
-  it("keeps the rows when the stage read fails, and does not invent a zero count", () => {
-    setManifests(undefined, { code: "network", message: "Stage catalogue could not be read." });
-    const markup = list();
-    expect(markup).toContain("Stage catalogue could not be read.");
-    expect(markup).toContain('href="#/settings/workers/coding"');
-    expect(markup).toContain("Stages unavailable");
-    expect(markup).not.toMatch(/0\s+stages/);
-  });
+  setManifests(undefined, { code: "network", message: "Stage catalogue could not be read." });
+  const failed = list();
+  expect(failed).toContain("Stage catalogue could not be read.");
+  expect(failed).toContain('href="#/settings/workers/coding"');
+  expect(failed).toContain("Stages unavailable");
+  expect(failed).not.toMatch(/0\s+stages/);
 
-  it("keeps counts already read during a failed refresh, and tells a first read from a failure", () => {
-    setManifests({ worker_types: [manifest("coding", ["brief", "done"])] }, new Error("Refresh refused"));
-    expect(list()).toMatch(/2\s+stages/);
-    setManifests(undefined, null, true);
-    const markup = list();
-    expect(markup).toContain('aria-busy="true"');
-    expect(markup).not.toContain("Stages unavailable");
-    expect(markup).not.toMatch(/0\s+stages/);
-  });
+  setManifests({ worker_types: [manifest("coding", ["brief", "review", "done"]), manifest("research", ["done"])] });
+  const loaded = list();
+  expect(loaded.indexOf("Coding")).toBeLessThan(loaded.indexOf("Research"));
+  expect(loaded).toMatch(/3\s+stages/);
+  expect(loaded).toMatch(/1\s+stage\b/);
+  expect(loaded).toContain('href="#/settings/workers/coding"');
+  expect(loaded).toContain('data-settings-row="workers:research"');
+  const text = loaded.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  expect(text).toContain("Coding 3 stages North Star high");
+  expect(text).toContain("Research 1 stage North Star high");
+
+  setManifests({ worker_types: [manifest("coding", ["brief", "done"])] }, new Error("Refresh refused"));
+  expect(list()).toMatch(/2\s+stages/);
 });
 
 it("shows schedule results, the empty list and a read error with retry", () => {
