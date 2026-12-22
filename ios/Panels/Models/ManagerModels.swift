@@ -10,7 +10,6 @@ struct ManagerDetail: Codable, Identifiable, Sendable {
     var recapRequestedAt: Double? = nil
     let conversationSignal: ConversationSignal?
     let settled: Bool?
-    /// Unix seconds, while the Manager is archived.
     var archivedAt: Double? = nil
     let manager: ManagerAgent
     let tickets: [ManagerTicket]
@@ -30,7 +29,6 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     let recapPreview: String
     var stage: String
     let ticketStatus: String
-    /// Where the server placed the Ticket.
     var group: String?
     let workerType: String?
     let isBacklogged: Bool

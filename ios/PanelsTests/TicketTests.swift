@@ -147,7 +147,6 @@ final class TicketTests: XCTestCase {
         try await client.editResult(ticket.id, field: "brief", value: "New brief", replacing: "First brief\n")
     }
 
-    // The saved note's state sits in a screen file, so its two tests need the iPhone build.
     #if os(iOS)
     @MainActor func testTicketNoteRestoresForExactProposalAndFreezesVisibleSnapshot() async throws {
         let ticket = try ticket()
@@ -172,7 +171,6 @@ final class TicketTests: XCTestCase {
         XCTAssertTrue(attached)
         let handoff = TicketProposal(field: proposal.field, body: proposal.body, proposedBy: proposal.proposedBy,
                                      createdAt: proposal.createdAt, proposalID: proposal.proposalID + 1)
-        // A different device changed the reviewer while both screens were closed.
         let reopened = TicketDecisionState()
         reopened.load(presentation: presentation, proposal: handoff, api: api)
         let transferredKey = try XCTUnwrap(reopened.noteDraftID)
@@ -191,8 +189,8 @@ final class TicketTests: XCTestCase {
         XCTAssertNil(state.capture(presentation: presentation, proposal: proposal, api: other).guidance)
     }
 
-    /// Risk: a Ticket-page approval drops the note's pictures and files, or leaves out the
-    /// note's draft identity when the note has no words, so an applied receipt cannot clear them.
+    /// Risk: a Ticket-page approval drops the note's pictures and files, or leaves out the note's
+    /// draft identity when the note has no words.
     @MainActor func testTicketApprovalCarriesNoteAttachmentsAndDraftIdentity() async throws {
         let ticket = try ticket()
         let proposal = try XCTUnwrap(ticket.pendingProposal)
@@ -224,7 +222,6 @@ final class TicketTests: XCTestCase {
         XCTAssertNil(command.message)
         XCTAssertTrue(state.pending)
 
-        // Send back uses a separate capture path. No text means there is no guidance snapshot.
         let revision = TicketProposal(field: proposal.field, body: "Revised", proposedBy: proposal.proposedBy,
                                       createdAt: proposal.createdAt + 1, proposalID: proposal.proposalID + 1)
         state.load(presentation: presentation, proposal: revision, api: api)

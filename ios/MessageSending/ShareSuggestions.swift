@@ -1,7 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// Names can change, and two homes can use the same Manager ID. Never put the home URL in an intent.
+/// Never put the home URL in an intent; names can change, and two homes can use the same Manager
+/// ID.
 enum ShareSuggestion {
     static func identifier(home: URL, owner: ConversationOwner) -> String {
         SHA256.hash(data: Data((home.absoluteString + "\n" + owner.path).utf8)).map { String(format: "%02x", $0) }.joined()
@@ -14,8 +15,8 @@ struct ShareManager: Codable, Hashable, Identifiable, Sendable {
     let project: String
 }
 
-/// The last Manager list that the share sheet saw, for one home. It lives beside the home's
-/// address in the keychain, because the app cannot erase what the extension keeps on its own.
+/// The Manager list lives beside the home's address in the keychain, because the app cannot erase
+/// what the extension keeps on its own.
 struct SavedShareManagers: Sendable {
     static let key = "Share managers"
     private struct Saved: Codable { let home: URL; let managers: [ShareManager] }
@@ -30,7 +31,6 @@ struct SavedShareManagers: Sendable {
         if let data = try? JSONEncoder().encode(Saved(home: home, managers: managers)) { store(data) }
     }
 
-    /// The list that the app and the share sheet both reach.
     static let shared = SavedShareManagers(
         read: { (try? SharedServerAddress.read(key)) ?? nil },
         store: { try? SharedServerAddress.store($0, for: key) })
@@ -67,8 +67,6 @@ import Intents
 import UIKit
 import os
 
-/// The app publishes the avatar choices. Both processes paint only the recipient
-/// of an accepted message, from the artwork in the containing app.
 struct SharePortrait: Codable, Equatable, Sendable {
     let name: String
     let look: AvatarLook
@@ -98,16 +96,12 @@ extension ShareSuggestion {
     static let portraitsKey = "Share portraits"
     private static let log = Logger(subsystem: "com.khushaljagota.panels", category: "Share suggestions")
 
-    /// After Remove: the Manager names and portraits that the share sheet kept leave the keychain.
-    /// Throws while one of them stays.
     static func forgetSaved() throws {
         let portraits = Result { try SharedServerAddress.remove(portraitsKey) }
         let managers = Result { try SharedServerAddress.remove(SavedShareManagers.key) }
         try portraits.get(); try managers.get()
     }
 
-    /// After a change of home: nothing here names the old home's Managers. The new home's list
-    /// writes its own.
     static func forgetHome() {
         do { try forgetSaved() } catch { log.error("Could not forget the old home's Managers: \(error.localizedDescription)") }
         Task { try? await INInteraction.deleteAll() }

@@ -1,6 +1,5 @@
 import Foundation
 
-// Wire projection of conversation/usage/contracts/usage.py (T3 contract v5).
 struct RecordedUsageSummary: Decodable, Sendable {
     // The server omits empty hours and does not echo the request bounds.
     var hourlyStart: Date? = nil
@@ -37,7 +36,6 @@ struct RecordedUsageSummary: Decodable, Sendable {
     }
     struct Pricing: Decodable, Sendable { let status: String; let source: String; let fetchedAt: String? }
 }
-// Presentation data for the existing native Tokens/Cost surfaces.
 struct UsageSummary: Sendable {
     let days: Int
     let timezone: String
@@ -117,7 +115,8 @@ struct UsageMetrics: Sendable {
         let creation = buckets.reduce(0) { $0 + $1.totals.cacheCreationTokens }
         let output = buckets.reduce(0) { $0 + $1.totals.outputTokens }
         inputTokens = input; cachedInputTokens = cached; cacheCreationTokens = creation; outputTokens = output
-        // Reasoning is already part of output; match the web without counting it twice.
+        // Reasoning tokens are already included in output tokens, so they must not be counted
+        // again.
         totalTokens = input + cached + creation + output
         costUsd = buckets.reduce(0) { $0 + $1.costUsd }
         estimatedCostUsd = buckets.filter { $0.costSource == "modelPriced" }.reduce(0) { $0 + $1.costUsd }
@@ -140,11 +139,8 @@ struct UsageSource: Sendable {
     let state: String
     let issues: [String]
 }
-/// `GET /api/conversation/usage/accounts`: usage by account, the same reading as the web page
-/// and the model popover. Machines never appear.
 struct UsageAccounts: Decodable, Sendable {
     let refresh: Refresh
-    /// The freshest figures of any account.
     let observedAt: String?
     let accounts: [Account]
     struct Refresh: Decodable, Sendable { let running: Bool; let accountsChecking: Int; let accountsInRun: Int }
@@ -154,12 +150,9 @@ struct UsageAccounts: Decodable, Sendable {
         let backendKey: String
         let accountLabel: String?
         let plan: String?
-        /// Nil: no figures yet.
         let observedAt: String?
         let windows: [Window]
-        /// A refresh is asking for this account now.
         let checking: Bool
-        /// Every machine's newest refresh for this account failed.
         let failure: Failure?
     }
     struct Window: Decodable, Sendable {
@@ -168,25 +161,21 @@ struct UsageAccounts: Decodable, Sendable {
         let usedPercent: Double
         let remainingPercent: Int?
         let resetsAt: String?
-        /// The model this limit covers, as "Fable"; nil for the account's own limits.
         let modelScope: String?
 
-        /// Older homes and saved responses carry only the percentage used.
+        /// Older homes and saved responses carry only the percentage used, so the fallback must
+        /// stay.
         var displayedPercentLeft: Int {
             remainingPercent ?? Int((100 - min(100, max(0, usedPercent))).rounded())
         }
     }
     struct Failure: Decodable, Sendable {
-        /// `unavailable`, `unauthenticated` or `failed`.
         let outcome: String
-        /// "not signed in".
         let reason: String
     }
 }
 
 extension APIClient {
-    /// The one refresh, as on the web: every machine and account. A second caller joins the run
-    /// under way. It answers as the run starts; the accounts read follows the run.
     func refreshUsageAccounts() async throws {
         let (data, response) = try await usageRefreshRequest("/api/conversation/usage/refresh")
         try Self.validate(response, data: data)
@@ -251,28 +240,22 @@ enum UsagePresentation {
         if minutes < 60 { return "\(minutes)m" }
         return minutes % 60 > 0 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes / 60)h"
     }
-    /// "just now", "12 min ago", "3 h ago", "2 d ago".
     static func ago(_ text: String, now: Date = .now) -> String {
         guard let date = date(text) else { return "" }
         return AgeText.ago(date, now: now)
     }
-    /// "Couldn’t refresh · figures from 3 h ago", or the reason when there are no figures.
     static func failureNote(_ account: UsageAccounts.Account, now: Date = .now) -> String? {
         guard let failure = account.failure else { return nil }
         return account.observedAt.map { "Couldn’t refresh · figures from \(ago($0, now: now))" } ?? "Couldn’t refresh · \(failure.reason)"
     }
-    /// The line above the ledger: progress while a refresh runs, else the one observed time.
     static func observedLine(_ value: UsageAccounts, now: Date = .now) -> String {
         if value.refresh.running { return "Checking \(value.refresh.accountsChecking) of \(value.refresh.accountsInRun) accounts…" }
         return value.observedAt.map { "Observed \(ago($0, now: now))" } ?? ""
     }
-    /// One model's limits in the Sidebar's Usage card, as on the desktop: the account's own
-    /// limits first, then each model under its heading. A row drops its " · Model" ending.
     struct WindowGroup {
         let modelScope: String?
         let rows: [(window: UsageAccounts.Window, label: String)]
     }
-    /// Groups in the server's order, the unscoped group first; rows keep the server's order.
     static func windowGroups(_ windows: [UsageAccounts.Window]) -> [WindowGroup] {
         var scopes: [String?] = [nil]
         var rows: [String?: [(window: UsageAccounts.Window, label: String)]] = [:]
@@ -284,7 +267,6 @@ enum UsagePresentation {
         }
         return scopes.compactMap { scope in rows[scope].map { WindowGroup(modelScope: scope, rows: $0) } }
     }
-    /// "#d97757" as a number. Nil for anything else.
     static func hexColor(_ hex: String?) -> UInt32? {
         guard let hex, hex.hasPrefix("#"), hex.count == 7 else { return nil }
         return UInt32(hex.dropFirst(), radix: 16)
@@ -319,11 +301,9 @@ enum UsagePresentation {
 }
 
 enum UsageResources {
-    /// Its revision covers the running refresh, so each account settles as its machines answer.
     static let accounts = ResourceRegistration<UsageAccounts>(key: "/api/conversation/usage/accounts")
-    /// The one refresh of the Usage page and the Sidebar. It answers as the run starts, and each
-    /// account then settles as its machines answer. The reasons it failed, or nil when the server
-    /// changed or the task ended meanwhile.
+    /// The refresh answers as the run starts, and each account then settles as its machines
+    /// answer.
     @MainActor static func refreshAccounts(using client: APIClient, in resources: ResourceOwner) async -> [String]? {
         let server = resources.server
         var failures: [String] = []
@@ -336,7 +316,7 @@ enum UsageResources {
         if let failure = read.error { failures.append(failure) }
         return failures
     }
-    // Only the current selection is retained. A local day can be 23 or 25 hours.
+    // A local day can be 23 or 25 hours.
     final class CachedSummary {
         let days: Int
         let timeZone: TimeZone

@@ -1,10 +1,9 @@
 import Foundation
 import Observation
 
-/// The edits of one Worker type, from the first letter until the home has them. It sends one
-/// save at a time, and each save starts from the record that the home holds.
+/// It sends one save at a time, and each save starts from the record that the home holds.
 @MainActor @Observable final class WorkerTypeEditor {
-    /// How a record is read and saved. The home refuses a save with 409 if it holds another record.
+    /// The home refuses a save with 409 if it holds another record.
     struct Home {
         var read: @MainActor () async throws -> WorkerTypeRecord
         var save: @MainActor (_ next: WorkerTypeRecord, _ editedFrom: WorkerTypeRecord) async throws -> WorkerTypeRecord
@@ -12,7 +11,6 @@ import Observation
     }
     enum Problem: Equatable {
         case failed(String)
-        /// The home has another text than the one that the person opened.
         case changed
         case removed
 
@@ -24,13 +22,10 @@ import Observation
             }
         }
     }
-    /// A choice that did not save goes back, and this says why.
     struct Notice: Equatable { let stage: String?, words: String }
     struct Removed: Equatable {
         let id: String, name: String, after: String?
-        /// Puts the stage back. `isNew` is a stage that the home did not have for sure.
         fileprivate let back: Edit, isNew: Bool
-        /// The edits of the stage that the home did not have.
         fileprivate let kept: [Edit]
     }
 
@@ -42,15 +37,11 @@ import Observation
         var after: String?
         var isTyping = false
         var problem: Problem?
-        /// The person looks at the text of the home, and can still save this one.
         var isAside = false
-        /// A removed stage: its edits that the home does not have, for when it comes back.
         var kept: [Edit] = []
-        /// A stage that this edit puts there: each version that went out, and the order before a move.
         var sent: [PageJSON] = []
         var movedFrom: PageJSON?
 
-        /// A text stays when it does not save. A choice goes back.
         var isKept: Bool {
             switch part {
             case .guidance, .questions: true
@@ -61,7 +52,6 @@ import Observation
     }
 
     static let undoSeconds = 8.0
-    /// The name of a new stage if a person goes on to its text first.
     static let newName = "New stage"
     private static let changedElsewhere = "Not saved · This changed somewhere else."
     private static let unknown = "The server did not answer. The change can still be saved."
@@ -69,7 +59,6 @@ import Observation
     private let home: Home
     private(set) var stored: WorkerTypeRecord?
     private var edits: [Edit] = []
-    /// Stages that went away at the home while a text for them is not saved.
     private var lost: [Edit] = []
     private(set) var notices: [Notice] = []
     private(set) var removed: Removed?
@@ -88,22 +77,18 @@ import Observation
 
     // MARK: What a page shows
 
-    /// The record of the home with each edit on it.
     var shown: WorkerTypeRecord? {
         guard var record = stored else { return nil }
         for edit in lost + edits where !edit.isAside { record.set(edit.part, to: edit.value, after: edit.after) }
         return record
     }
     func problem(_ part: WorkerTypePart) -> Problem? { edits.first { $0.part == part }?.problem }
-    /// `nil` as the stage is the text across the workflow.
     func hasProblem(stage: String?) -> Bool { edits.contains { $0.problem != nil && $0.part.stageID == stage && $0.part != .order } }
     var hasProblem: Bool { edits.contains { $0.problem != nil } }
-    /// A new stage is not saved before it has a name.
     func isUnnamed(_ id: String) -> Bool { index(.stage(id)).map { edits[$0].isTyping } ?? false }
 
     // MARK: Edits
 
-    /// The record of the home, from a read of the page.
     func received(_ record: WorkerTypeRecord) {
         guard task == nil, !isClosed, record != stored || mustRead else { return }
         mustRead = false
@@ -111,10 +96,8 @@ import Observation
         save()
     }
 
-    /// A text while a person writes it. It saves at `commit`.
     func type(_ part: WorkerTypePart, _ value: PageJSON) { change(part, to: value, typing: true) }
 
-    /// The person left the text.
     func commit(_ part: WorkerTypePart) {
         if let id = part.stageID, index(part) == nil, let at = foldingStage(part) {
             if part == .name(id) {
@@ -127,7 +110,6 @@ import Observation
         } else if let at = index(part), edits[at].isTyping {
             edits[at].isTyping = false
             if case .questions = part { edits[at].value = Self.tidy(edits[at].value) }
-            // The person typed and went back to the start. This asks nothing of the home.
             if edits[at].bases == [edits[at].value], edits[at].problem == nil { edits.remove(at: at); return save() }
             if case .name = part {
                 let name = Self.tidyName(edits[at].value.text)
@@ -139,17 +121,14 @@ import Observation
         save()
     }
 
-    /// Before the app goes to the background.
     func commitAll() {
         for edit in edits where edit.isTyping {
-            // A new stage waits for its name.
             if case .stage(let id) = edit.part { commit(.name(id)) } else { commit(edit.part) }
         }
     }
 
     func choose(ownership: String, of id: String) { change(.ownership(id), to: .string(ownership), typing: false); save() }
 
-    /// `place` counts in the stages as they are now, as a list does for a drop.
     func move(_ id: String, to place: Int) {
         guard let all = shown?.stages, let from = all.firstIndex(where: { $0.id == id }), all[from].canMove else { return }
         var rest = all
@@ -166,7 +145,6 @@ import Observation
         save()
     }
 
-    /// A new stage goes in last, above Done. It saves when it has a name.
     func add() -> String? {
         guard let record = shown else { return nil }
         // With the next free number, two people who add a stage at once give both the same ID.
@@ -179,7 +157,6 @@ import Observation
         return id
     }
 
-    /// The person left a new stage without a name.
     func dropUnnamed(_ id: String) { if isUnnamed(id) { edits.removeAll { $0.part.stageID == id } } }
 
     func remove(_ id: String) {
@@ -239,8 +216,6 @@ import Observation
         edits[at].problem = nil
         save()
     }
-    /// The text of the home shows. The typed one stays for "Save mine" until the person writes
-    /// here. A stage that is gone has no other text, so its text goes away.
     func showSaved(_ part: WorkerTypePart) {
         guard let at = index(part) else { return }
         if edits[at].problem == .changed { edits[at].isAside = true; return }
@@ -249,9 +224,7 @@ import Observation
         save()
     }
     func showsSaved(_ part: WorkerTypePart) -> Bool { index(part).map { edits[$0].isAside } ?? false }
-    /// The person left the page of a stage. A text that did not save shows again when they come back.
     func leave(stage: String?) { for at in edits.indices where edits[at].part.stageID == stage { edits[at].isAside = false } }
-    /// The typed text replaces the one that the home holds now.
     func saveMine(_ part: WorkerTypePart) {
         guard let at = index(part) else { return }
         if let now = stored?[part] { edits[at].bases.append(now) }
@@ -260,7 +233,6 @@ import Observation
         save()
     }
 
-    /// Ends when nothing is on its way to the home.
     func finish() async { while let task, !isClosed { await task.value } }
 
     /// The home of these edits is not the home of the app any more. Nothing goes out after this.
@@ -274,8 +246,8 @@ import Observation
 
     private func index(_ part: WorkerTypePart) -> Int? { edits.firstIndex { $0.part == part } }
 
-    /// What own saves put there, if the home can hold it and `stored` does not have it.
-    /// A stage that Undo brings back can carry a text of somebody else, so `isOwn` takes only edits of this part.
+    /// A stage that Undo brings back can carry a text of somebody else, so `isOwn` takes only
+    /// edits of this part.
     private func mine(_ part: WorkerTypePart, isOwn: Bool = false) -> [PageJSON] {
         guard let now = stored.map({ $0[part] ?? .null }) else { return [] }
         return (unsure + [outgoing].compactMap { $0 }).compactMap { sent in
@@ -285,8 +257,6 @@ import Observation
         }
     }
 
-    /// The edit that adds the stage of `part`, if the home does not have it yet. It takes the
-    /// other edits of that stage with it.
     private func foldingStage(_ part: WorkerTypePart) -> Int? {
         guard let id = part.stageID, part != .stage(id), sending != .stage(id), let at = index(.stage(id)), !edits[at].value.isNull else { return nil }
         return at
@@ -299,7 +269,6 @@ import Observation
             edits.remove(at: at)
         }
         if index(part) == nil, let at = foldingStage(part) {
-            // Another text of this stage can have its own edit, and that one stays out of it.
             var next = record
             next.set(edits[at].part, to: edits[at].value)
             next.set(part, to: value)
@@ -326,7 +295,6 @@ import Observation
         stored = next
     }
 
-    /// Compares each edit with the record of the home. An edit that is there is done.
     private func settle() {
         guard let stored else { return }
         let order = shown?[.order]
@@ -336,7 +304,6 @@ import Observation
             if edit.isTyping || namesNewStage(edit, in: left + line) { left.append(edit); continue }
             guard let now = stored[edit.part] else {
                 if (left + line).contains(where: { $0.part == edit.part.stageID.map(WorkerTypePart.stage) }) {
-                    // It waits for its stage.
                     if edit.problem == .removed { edit.problem = nil }
                     left.append(edit)
                 } else if edit.isKept {
@@ -366,8 +333,6 @@ import Observation
         lost.removeAll { edit in !left.contains { $0.part.stageID == edit.part.stageID } }
     }
 
-    /// The home has the stage that this edit puts there. What is left are the parts that the
-    /// person changed after that, without those that have an own edit already.
     private func unfolded(_ edit: Edit, beside all: [Edit], on stored: WorkerTypeRecord, order: PageJSON?) -> [Edit] {
         guard case .stage(let id) = edit.part, !edit.value.isNull, !edit.isTyping, stored.stage(id) != nil else { return [edit] }
         let next = WorkerTypeRecord.Stage(raw: edit.value["stage"]), sent = edit.sent.map { WorkerTypeRecord.Stage(raw: $0["stage"]) }
@@ -375,7 +340,6 @@ import Observation
         var parts: [Edit] = names.compactMap { part in
             let bases = sent.compactMap { $0[part] }
             guard let value = next[part], let now = stored[part], now != value, !all.contains(where: { $0.part == part }) else { return nil }
-            // If it never changed here, somebody else changed it there.
             return bases.contains(now) || value != bases.first ? .init(part: part, value: value, bases: bases) : nil
         }
         if let from = edit.movedFrom, let order, !all.contains(where: { $0.part == .order }) { parts.append(.init(part: .order, value: order, bases: [from])) }
@@ -386,14 +350,12 @@ import Observation
         return parts
     }
 
-    /// A choice goes back, with a line that says why. A removed stage comes back with its edits.
     private func goBack(_ edit: Edit, _ words: String) -> [Edit] {
         notices.append(.init(stage: edit.part == .order ? nil : edit.part.stageID, words: words))
         if case .stage(let id) = edit.part, removed?.id == id { removed = nil }
         return edit.kept
     }
 
-    /// The places of the stages that both orders have.
     private static func same(_ a: PageJSON, _ b: PageJSON, _ part: WorkerTypePart) -> Bool {
         guard part == .order else { return a == b }
         return a.array.filter { b.array.contains($0) } == b.array.filter { a.array.contains($0) }
@@ -427,7 +389,6 @@ import Observation
         }
     }
 
-    /// The next edit that can go out. An edit of a new stage waits for that stage.
     private var firstWaiting: Int? {
         edits.firstIndex { edit in
             !edit.isTyping && !edit.isAside && edit.problem == nil && !namesNewStage(edit, in: edits)
@@ -481,7 +442,6 @@ import Observation
         if edits[at].isKept { edits[at].problem = .failed(words) } else { edits.replaceSubrange(at...at, with: goBack(edits[at], words)) }
     }
 
-    /// Nobody knows what the home holds, so each edit stays or goes back with a line.
     private func failWaiting(_ sent: Edit?) {
         while let at = firstWaiting {
             let isSent = edits[at].part == sent?.part && edits[at].value == sent?.value
@@ -495,7 +455,6 @@ import Observation
     }
 }
 
-/// The editors of one home. A text that did not save stays here when its page closes.
 @MainActor final class WorkerTypeEditors {
     private var open: [String: WorkerTypeEditor] = [:]
 
@@ -505,7 +464,6 @@ import Observation
         open[type] = editor
         return editor
     }
-    /// Before the app goes to the background.
     func saveAll() async {
         for editor in open.values { editor.commitAll() }
         for editor in open.values { await editor.finish() }

@@ -12,7 +12,6 @@ final class WorkingCrewsTests: XCTestCase {
             ViewWorkingTicket(id: "t_2", parentKind: "chief", parentId: "chief", machineId: "mac_1", locale: "external"),
         ])
 
-        // A patch that omits working_tickets keeps the previous list.
         let unchangedPatch = try decodeFrame([
             "event": "patch",
             "previous_coverage": coverage("0"),
@@ -27,7 +26,6 @@ final class WorkingCrewsTests: XCTestCase {
         let afterUnchanged = try NavigationViewFrames.apply(initial, unchangedPatch).get()
         XCTAssertEqual(afterUnchanged.content.workingTickets?.map(\.id), ["t_1", "t_2"])
 
-        // A patch with working_tickets replaces the whole list.
         let replacedPatch = try decodeFrame([
             "event": "patch",
             "previous_coverage": coverage("1"),
@@ -45,7 +43,6 @@ final class WorkingCrewsTests: XCTestCase {
         let afterReplaced = try NavigationViewFrames.apply(afterUnchanged, replacedPatch).get()
         XCTAssertEqual(afterReplaced.content.workingTickets?.map(\.id), ["t_3"])
 
-        // Saved launch copies clear runtime working crews.
         XCTAssertNil(afterReplaced.savedDisplay.content.workingTickets)
 
         // Older homes that omit working_tickets decode cleanly with nil.
@@ -54,16 +51,13 @@ final class WorkingCrewsTests: XCTestCase {
     }
 
     func testMalformedWorkingTicketsStillDecodesNavigationViewWithNoCrew() throws {
-        // A bad entry inside working_tickets must not break snapshot decoding.
         let badEntry = try decodeSnapshotRaw(workingTickets: [["id": 123, "parent_kind": "manager"]])
         XCTAssertNil(badEntry.content.workingTickets)
         XCTAssertEqual(badEntry.content.counts.review, 0)
 
-        // A non-array working_tickets value must not break snapshot decoding.
         let wrongType = try decodeSnapshotRaw(workingTickets: "not-an-array")
         XCTAssertNil(wrongType.content.workingTickets)
 
-        // A malformed working_tickets in a patch must not break frame decoding.
         let badPatch = try decodeFrame([
             "event": "patch",
             "previous_coverage": coverage("0"),
@@ -107,7 +101,6 @@ final class WorkingCrewsTests: XCTestCase {
         XCTAssertEqual(WorkingCrewsResolver.crew(for: "m_2", in: resolved), ["t_prev"])
         XCTAssertEqual(WorkingCrewsResolver.crew(for: "chief", in: resolved), [])
 
-        // A lost connection keeps the last known crews even when health reads fail.
         let disconnected = WorkingCrewsResolver.resolve(
             tickets: tickets,
             connected: false,
@@ -117,7 +110,6 @@ final class WorkingCrewsTests: XCTestCase {
         XCTAssertEqual(WorkingCrewsResolver.crew(for: "m_1", in: disconnected), ["t_home", "t_mac_ok"])
         XCTAssertEqual(WorkingCrewsResolver.crew(for: "m_2", in: disconnected), ["t_prev"])
 
-        // Older home (nil list) returns nil for every card.
         let older = WorkingCrewsResolver.resolve(tickets: nil, connected: true, machineState: { _ in .present }, previous: previous)
         XCTAssertNil(WorkingCrewsResolver.crew(for: "m_1", in: older))
     }
@@ -127,15 +119,12 @@ final class WorkingCrewsTests: XCTestCase {
         seats = CrewSeats.apply(CrewSeats.changes(from: seats, to: ["a", "b", "c"]), to: seats)
         XCTAssertEqual(Array(seats.prefix(4)), ["a", "b", "c", nil])
 
-        // Only "b" leaves; "a" and "c" stay in their places.
         seats = CrewSeats.apply(CrewSeats.changes(from: seats, to: ["a", "c"]), to: seats)
         XCTAssertEqual(Array(seats.prefix(4)), ["a", nil, "c", nil])
 
-        // "d" takes the first free place (index 1).
         seats = CrewSeats.apply(CrewSeats.changes(from: seats, to: ["a", "c", "d"]), to: seats)
         XCTAssertEqual(Array(seats.prefix(4)), ["a", "d", "c", nil])
 
-        // At most 20 figures are seated.
         let many = (1...25).map { "t_\($0)" }
         let full = CrewSeats.apply(CrewSeats.changes(from: CrewSeats.empty(), to: many), to: CrewSeats.empty())
         XCTAssertEqual(full.compactMap { $0 }.count, CrewConfig.mostFigures)
@@ -169,14 +158,12 @@ final class WorkingCrewsTests: XCTestCase {
         XCTAssertEqual(stacked.places[7], CrewPlace(left: 98, bottom: 61, size: 19, depth: 2))
         XCTAssertEqual(stacked.places[19], CrewPlace(left: 201, bottom: 68, size: 15, depth: 1))
 
-        // 14 pt free fits one row of 14 pt.
         let oneRow = CrewLayout.places(
             for: CrewPlacement(width: 340, height: 96, nameHeight: 68, stacked: false, narrow: false),
             serial: serial
         )
         XCTAssertEqual(oneRow.places.first?.size, 14)
 
-        // 12 pt free (less than 14 pt) shows no crew at all.
         let twelveFree = CrewLayout.places(
             for: CrewPlacement(width: 340, height: 96, nameHeight: 72, stacked: false, narrow: false),
             serial: serial

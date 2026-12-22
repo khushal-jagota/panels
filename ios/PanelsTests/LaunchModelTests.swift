@@ -1,8 +1,8 @@
 import XCTest
 @testable import Panels
 
-/// The save of a launch model. A fault here replaces a choice that somebody else made, or says
-/// "Not saved" about a save that worked. Names are fictional.
+/// Risk: the save of a launch model replaces a choice that somebody else made, or says "Not
+/// saved" about a save that worked.
 @MainActor final class LaunchModelTests: XCTestCase {
     private func setup(_ model: String?, _ effort: String? = nil, _ backend: String = "claude") -> EmployeeConfiguration {
         .init(employeeBackend: backend, employeeLaunchModel: model, employeeLaunchReasoningEffort: effort)
@@ -19,15 +19,12 @@ import XCTest
 
     func testTheSheetSendsWhatThePersonSawAndPicked() throws {
         let card = try card()
-        // The list does not have this model. It stays, and it can be saved with no level.
         let unlisted = setup("family-9")
         XCTAssertEqual(LaunchModelSave(.boss, opened: unlisted).next(picks(unlisted, card), on: card), unlisted)
-        // The list has the saved model under a short name. A new level leaves the saved name alone.
         let long = setup("opus-long", "low")
         var level = picks(long, card)
         level.effort = "high"
         XCTAssertEqual(LaunchModelSave(.boss, opened: long).next(level, on: card), setup("opus-long", "high"))
-        // The home refuses a save without a model.
         XCTAssertEqual(LaunchModelSave(.manager, opened: setup(nil)).next(picks(setup(nil), card), on: card), setup("opus"))
     }
 
@@ -49,7 +46,6 @@ import XCTest
         try await save.send(new, using: client)
         XCTAssertEqual((LaunchModelStub.sent.last?["edited_from"] as? NSDictionary)?["employee_launch_model"] as? String, "family-9")
 
-        // The home refuses the repeat of a save that worked.
         LaunchModelStub.answer(409, stored: new)
         try await save.send(new, using: client)
 

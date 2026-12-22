@@ -103,15 +103,13 @@ extension APIClient {
     private var readStarted: ContinuousClock.Instant?
     func isCurrent(for item: ReviewItem) -> Bool { loaded && loadedMark == item.ownerReadThroughSequence }
     var through: Int { messages.last?.sequence ?? 0 }
-    /// Only the visible card records a presentation. Read-ahead and artifacts can load
-    /// messages that the owner has never seen.
+    /// Only the visible card records a presentation, because read-ahead and artifacts can load
+    /// messages the owner has never seen.
     private(set) var presentedThrough: Int?
     func present(through: Int) { presentedThrough = through }
-    /// Offline, before a read works, use the newest message to the owner when the
-    /// saved view was built. The card shows only its title and recap, and Mark read reads
-    /// through this bound, so a later message stays unread. A read run always wins.
+    /// Offline, before a read works, Mark read reads only through the newest message to the owner
+    /// when the saved view was built, so a later message stays unread. A read run always wins.
     private(set) var windowBound: Int?
-    /// What Mark read acknowledges: the displayed run, or the window's bound before any read.
     var markReadThrough: Int { presentedThrough ?? windowBound ?? 0 }
     /// What Skip covers: the run on screen, or the window's bound before any read. A message
     /// that arrives while the card is open stays new.
@@ -148,14 +146,9 @@ extension APIClient {
     }
     var accepted: Bool { acceptedReplyThrough != nil }
 
-    /// The queue supplies the address and whether it is still the
-    /// owner's current conversation, so the unread run is the only read. A read
-    /// already in flight is awaited rather than repeated.
-    ///
-    /// `shownAt` is when the card came on screen. A run read before then reads again,
-    /// because messages can join it after a read-ahead. The earlier run stays on screen
-    /// meanwhile. Mark read waits for the new read, and a reply uses the presentation
-    /// that was on screen at the tap.
+    /// A run read before the card came on screen reads again, because messages can join it after
+    /// a read-ahead. Mark read waits for the new read, and a reply uses the presentation that was
+    /// on screen at the tap.
     func load(item: ReviewItem, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
         await settled()
         guard !Task.isCancelled else { return }
@@ -182,7 +175,6 @@ extension APIClient {
         } catch {
             guard !Task.isCancelled else { return }
             loadedMark = nil
-            // The connection banner covers outages. A server fault stays beside the copy.
             note = ServerReadFailure.note(error)
             self.error = note
             if !messages.isEmpty { return }
@@ -226,7 +218,6 @@ extension APIClient {
         }
         loaded = true; readStarted = started; error = note
     }
-    /// Waits for a read in flight for subsequent reads and Mark read.
     private func settled() async {
         while loading {
             do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
@@ -259,8 +250,8 @@ extension APIClient {
                 catch is CancellationError { return false }
                 catch { sendError = error.localizedDescription; return false }
             }
-            // A retry of uncertain delivery sends the original, even if the person
-            // already typed a different draft. The card must leave those edits alone.
+            // A retry of uncertain delivery sends the original even if a different draft was
+            // typed, and the card must leave those edits alone.
             let current = (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + composer.attachments
             let revision = retryOriginal && refused?.message?.content != current ? nil : composer.composerRevision
             guard !Task.isCancelled, !historical, self.item?.conversationId == id, self.item?.owner == owner,
@@ -298,7 +289,6 @@ extension APIClient {
         composer.draft = message.content.compactMap(\.text).joined(separator: "\n")
         composer.attachments = message.content.filter { $0.piece != "text" }
     }
-    /// Saved in the outbox; the card moves on at once.
     func markRead(through: Int) async -> Bool {
         await settled()
         guard let api, let id = item?.conversationId, through > 0, !busy, !accepted else { return false }
@@ -315,9 +305,8 @@ extension APIClient {
     }
 }
 
-/// One screen's reply and Mark read on a message card. The card and an artifact opened from
-/// it each own one on the card's shared ReviewMessageDecision, so a covered card never
-/// finishes for the screen on top.
+/// The card and an artifact opened from it each own one on the card's shared
+/// ReviewMessageDecision, so a covered card never finishes for the screen on top.
 @MainActor @Observable final class ReviewMessageActions {
     var capturing = false
     private(set) var finished = false

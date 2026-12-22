@@ -1,8 +1,6 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// A validated original, retained while its viewer needs the file.
-/// A downloaded file disappears when neither presentation needs it. A saved folder copy stays.
 final class ConversationMediaFile: Sendable {
     let url: URL
     let owned: Bool
@@ -25,7 +23,6 @@ extension APIClient {
         return result
     }
 
-    /// The original URL keeps its normal authorization. The preview has its own representation.
     func chatMediaPreview(_ original: URL) async throws -> Data? {
         guard var url = URLComponents(url: original, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
         let path = url.percentEncodedPath

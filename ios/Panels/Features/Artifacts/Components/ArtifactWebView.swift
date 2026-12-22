@@ -1,14 +1,12 @@
 import SwiftUI
 import WebKit
 
-/// The page's own history, so the viewer's Back, Forward and edge swipe step through it.
 @MainActor @Observable final class ArtifactBrowser {
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     @ObservationIgnored private weak var webView: WKWebView?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
-    /// A rebuilt web view starts a new history.
     func attach(_ view: WKWebView) {
         webView = view
         canGoBack = view.canGoBack; canGoForward = view.canGoForward
@@ -25,38 +23,27 @@ import WebKit
     func goForward() { webView?.goForward() }
 }
 
-/// Loads managed HTML from its Panels URL with ordinary browser navigation. A page opened
-/// offline from its saved copy loads through its page source instead. Pages on the Panels
-/// server load here with Back; every other link leaves through `openExternal`.
 struct ArtifactWebView: UIViewRepresentable {
-    /// The artifact that was opened. Refresh returns to it, not to a page it moved to.
     let url: URL
     let baseURL: URL
     let browser: ArtifactBrowser
-    /// Serves the saved copy when the page opened from it offline.
     var source: ArtifactPageSource? = nil
     var desktopPreview = false
     var reloadSignal = 0
     let failed: (String) -> Void
-    /// The first bytes of a page are in, and WebKit can draw them.
     let arriving: () -> Void
-    /// The text and layout of a page are in. Its pictures can still be on their way.
     let textReady: () -> Void
     let ready: () -> Void
     let reload: () -> Void
     let navigated: (URL) -> Void
     let openExternal: (URL) -> Void
-    /// A swipe from the leading edge does what Back does. Hiding the system Back turns off the
-    /// system swipe, so the page carries its own.
+    /// Hiding the system Back button turns off the system edge swipe, so the page carries its
+    /// own.
     let edgeSwipe: () -> Void
-    /// The load of the artifact's own page failed, or the server refused the page.
-    /// Other navigations, such as a followed link, never report here.
+    /// Other navigations, such as a followed link, must never report here.
     var pageFailed: (any Error) -> Void = { _ in }
-    /// Another navigation of the page failed, such as a followed link or a download.
     var otherFailed: (any Error) -> Void = { _ in }
-    /// The system ended the web process of the page, and the page is blank.
     var processEnded: () -> Void = {}
-    /// A page finished: its address and the files it loaded (images, styles, scripts).
     var loaded: (URL, [URL]) -> Void = { _, _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(baseURL: baseURL, failed: failed, arriving: arriving, textReady: textReady, ready: ready, reload: reload, navigated: navigated, openExternal: openExternal, edgeSwipe: edgeSwipe, pageFailed: pageFailed, otherFailed: otherFailed, processEnded: processEnded, loaded: loaded) }
@@ -96,7 +83,6 @@ struct ArtifactWebView: UIViewRepresentable {
             context.coordinator.pageNavigation = container.webView.load(URLRequest(url: url))
         } else if context.coordinator.reloadSignal != reloadSignal {
             context.coordinator.reloadSignal = reloadSignal
-            // Refresh reloads the artifact that was opened, in the same view, so Back still works.
             let view = container.webView
             context.coordinator.pageNavigation = view.url == url ? view.reload() : view.load(URLRequest(url: url))
         }
@@ -107,7 +93,6 @@ struct ArtifactWebView: UIViewRepresentable {
         var url: URL?
         let baseURL: URL
         var reloadSignal = 0
-        /// The navigation that loads the artifact's own page.
         weak var pageNavigation: WKNavigation? { didSet { refusedPage = false } }
         /// The server refused the page, which was reported. WebKit then also reports the load as failed.
         private var refusedPage = false
@@ -141,8 +126,8 @@ struct ArtifactWebView: UIViewRepresentable {
             guard moved.x > abs(moved.y) else { return }
             if moved.x > 60 || speed.x > 500 { edgeSwipe() }
         }
-        /// The edge swipe starts only on a mostly sideways drag, and only while the page is
-        /// scrolled to its left edge. A wide or zoomed page scrolls sideways first.
+        /// The edge swipe starts only on a mostly sideways drag at the page's left edge, because
+        /// a wide page scrolls sideways first.
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let edge = gestureRecognizer as? UIScreenEdgePanGestureRecognizer, let view = edge.view else { return true }
             let speed = edge.velocity(in: view)
@@ -150,7 +135,6 @@ struct ArtifactWebView: UIViewRepresentable {
             guard let scroll = mainView?.scrollView else { return true }
             return scroll.contentOffset.x <= -scroll.adjustedContentInset.left + 1
         }
-        /// The page keeps its own scrolling and taps while the edge swipe watches.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
         init(baseURL: URL, failed: @escaping (String) -> Void, arriving: @escaping () -> Void, textReady: @escaping () -> Void, ready: @escaping () -> Void, reload: @escaping () -> Void, navigated: @escaping (URL) -> Void, openExternal: @escaping (URL) -> Void, edgeSwipe: @escaping () -> Void,
              pageFailed: @escaping (any Error) -> Void, otherFailed: @escaping (any Error) -> Void, processEnded: @escaping () -> Void, loaded: @escaping (URL, [URL]) -> Void) {
@@ -172,7 +156,6 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
-            // The server's refusal of the artifact's own page is its error text, not a page to show.
             if navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse,
                http.statusCode >= 400, http.statusCode != 426, http.url?.path == url?.path {
                 refusedPage = true
@@ -216,8 +199,6 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            // A new window follows the same rule as a link: a Panels page loads here, with Back.
-            // A blank, data or blob window has no page to load, so the artifact stays.
             guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
             switch ArtifactLink.route(url, baseURL: baseURL, inPage: true, tapped: navigationAction.navigationType == .linkActivated) {
             case .outside: openExternal(url)
@@ -273,7 +254,6 @@ struct ArtifactWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if webView === mainView, let url = webView.url {
                 navigated(url)
-                // Fetches and beacons are the page's own requests, never files to keep.
                 let script = "performance.getEntriesByType('resource').filter(e => !['fetch', 'xmlhttprequest', 'beacon'].includes(e.initiatorType)).map(e => e.name)"
                 webView.evaluateJavaScript(script) { [weak self] result, _ in
                     let files = (result as? [String] ?? []).compactMap(URL.init(string:))

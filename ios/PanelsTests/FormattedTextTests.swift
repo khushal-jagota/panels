@@ -1,7 +1,7 @@
 import XCTest
 @testable import Panels
 
-/// A fault here changes the text of a person without a word. Texts are fictional.
+/// A fault here changes the text of a person without a word.
 @MainActor final class FormattedTextTests: XCTestCase {
     private let guidance = """
     **Describe the change before you build it.** The reviewer
@@ -190,7 +190,6 @@ import XCTest
     #endif
 }
 
-/// Stands in for the text view: letters arrive bare, as UIKit delivers them.
 @MainActor private final class Page {
     let document: FormattedTextDocument, shown: NSMutableAttributedString
     private(set) var caret = NSRange(location: 0, length: 0)

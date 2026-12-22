@@ -1,11 +1,6 @@
 import XCTest
 
-/// Real shell routes, Review controls and exact-history navigation need the app.
 final class ReviewMessagesTests: XCTestCase {
-    /// Act on a Review item and return to skipped work. One Ticket holds a proposal and an
-    /// unread message: each is its own card, Skip is per card, an artifact opened from a
-    /// card docks the card's reply and returns to it. Review new leaves skipped cards out, and
-    /// Review skipped, on the summary or in a card's top bar, brings them back.
     @MainActor func testSplitCardsSkipAndReturn() async throws {
         // Its writes change the fixture, so it runs alone on a fresh stub. The runner sets the
         // split gate when this method is selected alone; a shared run fails here, never skips.
@@ -51,15 +46,12 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert Review tap must end editing")
         let skip = app.buttons["review.skip"]
         skip.tap()
-        // The Ticket's message card, with its reply composer and Mark read. Its top bar
-        // offers the skipped pass with its count.
         XCTAssertTrue(message.waitForExistence(timeout: 12))
         XCTAssertFalse(approve.exists)
         let otherPass = app.buttons["review.otherPass"]
         XCTAssertTrue(otherPass.waitForExistence(timeout: 5))
         XCTAssertEqual(otherPass.label, "Review skipped (1)")
         capture(app, "review-top-bar-skipped-pass")
-        // Review new leaves the skipped proposal out.
         app.openDestination("sidebar-review")
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         back.tap()
@@ -71,8 +63,6 @@ final class ReviewMessagesTests: XCTestCase {
         tapReviewGutter(app)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         capture(app, "review-message-card")
-        // An artifact pushed from the card docks the card's own reply and Mark read, with
-        // the card's draft, and Back returns to the same card.
         let artifact = app.links.matching(NSPredicate(format: "label CONTAINS %@", "proof.html")).firstMatch
         XCTAssertTrue(artifact.waitForExistence(timeout: 5))
         artifact.tap()
@@ -88,7 +78,6 @@ final class ReviewMessagesTests: XCTestCase {
         let historical = app.readableText("Historical message")
         XCTAssertTrue(historical.waitForExistence(timeout: 8))
         skip.tap()
-        // Every card skipped: the summary offers the skipped pass.
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
         XCTAssertEqual(summary.readableContent, "3 skipped.")
         XCTAssertEqual(app.readableText("review.summary.detail").readableContent, "Nothing new.")
@@ -104,7 +93,6 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertFalse(otherPass.exists, "Nothing new: the skipped pass offers no other pass")
         capture(app, "review-skipped-pass")
         approve.tap()
-        // The fixture advances to Done, so Approve resolves in one tap; the next card follows.
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         XCTAssertFalse(approve.exists)
         let markRead = app.buttons["review.markRead"]
@@ -137,11 +125,9 @@ final class ReviewMessagesTests: XCTestCase {
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 5)); line.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
-        // The keyboard passes to the full page's composer, so the push keeps it still.
         XCTAssertTrue(app.keyboards.firstMatch.exists, "The keyboard must stay up across the push")
         let focusedInput = app.textViews.matching(NSPredicate(format: "identifier == 'conversation-input' AND hasKeyboardFocus == true")).firstMatch
         XCTAssertTrue(focusedInput.waitForExistence(timeout: 5), "The page's composer must hold the keyboard")
-        // Closed on the page, it stays closed after Back: the parent's earlier focus is not restored.
         app.collectionViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert chat tap must end editing")
         back.tap()
@@ -162,7 +148,6 @@ final class ReviewMessagesTests: XCTestCase {
         app.buttons["Send message"].tap()
         let retry = app.buttons["Retry reply"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8))
-        // The refused card comes back with its words; type after them.
         XCTAssertEqual(input.value as? String, "Reply kept after refusal")
         input.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         input.typeText(" corrected")
@@ -177,7 +162,6 @@ final class ReviewMessagesTests: XCTestCase {
         openConversation.tap()
         XCTAssertTrue(app.readableText("Historical transcript").waitForExistence(timeout: 8))
         XCTAssertTrue(app.readableText("Historical conversation · read only").waitForExistence(timeout: 8))
-        // The conversation opens on top of Review, so Back returns to the card.
         back.tap()
         XCTAssertTrue(app.readableText("Historical message").waitForExistence(timeout: 8))
         let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/writes")!)

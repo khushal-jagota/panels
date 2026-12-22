@@ -1,6 +1,5 @@
 import Foundation
 
-/// The native projection of the shared update view contract. The server builds the card's words.
 struct PanelsUpdateStatus: Decodable, Sendable {
     let state: String
     let allowedActions: [String]
@@ -12,7 +11,7 @@ struct PanelsUpdateStatus: Decodable, Sendable {
     let writePauseReason: String?
     let interruption: Interruption?
     let machines: [Machine]
-    /// A server older than the card sends none. The screen then keeps its buttons and a plain title.
+    /// A server older than the card sends none, so the legacy fallback must stay.
     let card: Card?
 
     struct Interruption: Decodable, Sendable { let stopsAgents: Bool }
@@ -43,7 +42,6 @@ struct PanelsUpdateStatus: Decodable, Sendable {
         let changed: Bool?
         let buildId: String?
         let targetBuildId: String?
-        /// The server's words for this row. Only card rows carry them.
         let label: String?
         var id: String { machineId }
     }

@@ -104,7 +104,6 @@ private struct BackendMachineList: View {
         let card = own(key)
         let updating = model.updating.contains(key), missing = card?.installed == false && !updating
         let lastInstall = missing ? card?.installFailure.map { "The last install failed. " + $0 } : nil
-        // The machine's own reason is newer than the result that this page saw.
         let result = lastInstall == nil ? model.results[key] : nil
         let actions = BackendRowActions(machines(key, .signIn), signsOut: store.drivers?.driver(key)?.signsOut == true, chosen: machine.machineId)
         let status = BackendWords.status(card, checksForUpdates: backend.checksForUpdates, refreshing: model.refreshing, checkFailed: model.checkError != nil)

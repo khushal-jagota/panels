@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// Where a page finds its owner's move: the server's record, and what this phone still shows.
 @MainActor private struct WorkMoveLookup {
     let store: AppStore
     let owner: WorkMoveOwner
     var accepted: WorkMoveOperation? = nil
     var resource: ResourceHandle<WorkMoveOperations> { store.resources.handle(WorkMoveResources.operations) }
 
-    /// A running move always shows. A finished one shows until its sheet closes.
     var progress: WorkMoveProgress? {
         let saved = resource.value?.operations ?? []
         let started = accepted.map { move in saved.contains { $0.operationId == move.operationId } ? [] : [move] } ?? []
@@ -20,7 +18,6 @@ import SwiftUI
     }
 }
 
-/// Reads the moves, and remembers the owner's move while it runs.
 private struct WorkMoveWatch: ViewModifier {
     let lookup: WorkMoveLookup
     let currentMachineID: String?
@@ -38,23 +35,18 @@ private struct WorkMoveWatch: ViewModifier {
     }
 }
 
-/// Moves one Ticket, Manager or The Boss to another machine, and shows a move that runs.
-/// The server runs the move, so the sheet can close at any time.
 struct WorkMoveSheet: View {
     let owner: WorkMoveOwner
     let currentMachineID: String?
     var targetMachineID: String? = nil
-    /// The server accepted a move.
     var started: () -> Void = {}
     @Environment(AppStore.self) private var store
     @State private var action = SheetAction()
     @State private var destination: String?
     @State private var accepted: WorkMoveOperation?
-    /// The move that ran while this sheet was open. Its end shows here.
     @State private var followed: String?
 
     private var lookup: WorkMoveLookup { WorkMoveLookup(store: store, owner: owner, accepted: accepted) }
-    /// A move that ended well before this sheet saw it needs no answer, so the choice of a machine shows.
     private var shown: WorkMoveProgress? {
         guard let progress = lookup.progress else { return nil }
         return progress.active || progress.error != nil || progress.operation.operationId == followed ? progress : nil
@@ -122,7 +114,6 @@ struct WorkMoveSheet: View {
 
     private func name(_ machineID: String?) -> String? { store.machines.first { $0.machineId == machineID }?.name }
 
-    /// Only the phone that saw the move start knows the machine it left.
     private func source(_ progress: WorkMoveProgress) -> String? {
         WorkMoveMemory.shared.source(progress.operation.operationId)
             ?? (currentMachineID == progress.operation.machineId ? nil : currentMachineID)
@@ -179,8 +170,6 @@ private struct WorkMoveStepRow: View {
     }
 }
 
-/// One line on the owner's page while a move runs or needs attention. The page also applies
-/// `WorkMoveHost`, which reads the moves and holds the sheet that a tap opens.
 struct WorkMoveLine: View {
     let owner: WorkMoveOwner
     let open: () -> Void

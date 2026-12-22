@@ -10,8 +10,8 @@ import UIKit
     private func page() throws -> PageJSON { try json(Self.pageWire) }
     static let pageWire = #"{"kind":"headroom.page","version":1,"title":"Release","summary":"","blocks":[{"type":"section","id":"section","title":"Steps","views":[{"id":"a","label":"Plan","blocks":[{"type":"checklist","id":"chosen","items":[{"id":"one","label":"First","state":"open"}]}]}]}],"headline":{"block_id":"chosen","deadline":"2026-11-04"}}"#
 
-    // The table layout test never sorts. Numeric comparison of digit runs loses signs,
-    // thousands separators and the fixed position of missing values.
+    // Numeric comparison of digit runs loses signs, thousands separators and the fixed position
+    // of missing values.
     func testTableOrderMatchesWebInBothDirections() throws {
         let rows = try json(#"[["$1,200"],["$300"],["-2.5"],["-10%"],[" "],["—"],[],["300"],["–"]]"#).array
         XCTAssertEqual(PagePresentation.sortedRows(rows, column: 0, ascending: true).map { $0.0 },
@@ -22,8 +22,6 @@ import UIKit
         XCTAssertEqual(PagePresentation.sortedRows(mixed, column: 0, ascending: true).map { $0.0 }, [1, 2, 0, 3])
     }
 
-    /// One corpus proof covers the cross-language presentation boundary using the
-    /// current web's functions, not copied expectations or another browser host.
     func testCurrentWebCatalogueAndCurveParity() throws {
         guard let path = ProcessInfo.processInfo.environment["PANELS_PAGE_PARITY_PATH"] else { throw XCTSkip("Run ios/scripts/test-offline.sh for the web oracle") }
         let corpus = try JSONDecoder().decode(PageJSON.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
@@ -103,8 +101,6 @@ import UIKit
         XCTAssertEqual(PageChartPresentation.data(expectation, values: [], range: "week", projection: projection).count, 1)
         XCTAssertEqual(PageChartPresentation.tone(expectation, headline: .init(value: 20, target: 10)), "neutral")
     }
-    /// A chart split by project takes the shared series colours by order, as web does: grouped bars by
-    /// their place, series by theirs. Nothing reads a project colour, which the server no longer sends.
     func testChartsSplitByProjectTakeSeriesColoursInOrder() throws {
         let block = try json(#"{"type":"chart","id":"p","kind":"bar","placement":"primary","binding":{"kind":"dataset","dataset_id":"d"},"aggregate":"sum"}"#)
         let point = { (key: String) in #"{"key":"\#(key)","label":"\#(key)","date":null,"actual":{"status":"value","value":1}}"# }
@@ -132,8 +128,6 @@ import UIKit
         XCTAssertEqual(inspected.value, 9)
         XCTAssertEqual(inspected.figureLabel, "Week of Oct 26")
     }
-    /// Each chart offers what it can draw. A weekly dataset has no Daily, a chart opens on its
-    /// smallest unit, and a Monthly bar is named by its month.
     func testChartUnitsOfferEachChartsOwnChoices() throws {
         let stacked = try json(#"{"type":"chart","id":"s","kind":"bar","stacked":true,"placement":"primary","binding":{"kind":"dataset","dataset_id":"d"}}"#)
         let weekly = try json(#"{"kind":"category","range_choices":["weekly","monthly"],"ranges":[{"id":"monthly","label":"Monthly","axis":"date","series":[{"key":"a","label":"A","points":[{"key":"2026-10-01","label":"2026-10-01","date":"2026-10-01","actual":{"status":"value","value":9}}]}],"summary":{"actual":{"status":"value","value":9},"comparison":null,"difference":null,"meets_expectation":null,"date":null},"point_summaries":[]}]}"#)
@@ -155,7 +149,6 @@ import UIKit
         XCTAssertEqual(order(["2026-10-05", "2026-10-01"], ["2026-10-02"]), ["2026-10-01", "2026-10-02", "2026-10-05"])
     }
 
-    /// The highest value, target included, stays inside the scale.
     func testScaleFitsSmallReadingsAndKeepsTheTargetInside() {
         func scale(_ readings: [Double], target: Double? = nil) -> [Double] {
             let data = readings.enumerated().map { at, reading in
@@ -188,8 +181,6 @@ import UIKit
         XCTAssertEqual(PageChartPresentation.format(PageChartPresentation.manualDisplayBlock(chart, value: 400), 400), "400")
         XCTAssertEqual(PageChartPresentation.manualLiteral(chart, value: 1e-25), "1e-25")
     }
-    /// Replaceable child views ask their parent route for the same edit owner.
-    /// Holder acquisition and server isolation survive child recreation.
     func testRouteOwnerReusesHolderEditsAcrossChildRecreation() async throws {
         PageProtocol.state.reset(try page())
         let api = client(), resources = ResourceOwner(api: client()), route = PageSessionRoute()
@@ -201,7 +192,7 @@ import UIKit
         await editor.write(delta: 7)
         await child?.updateBlock("chosen", revision: 3, update: Self.tickFirst)
         XCTAssertTrue(child?.hasPendingEdit == true, "The holder page is at revision 4, so this save is refused")
-        child = nil // The old page view and its local state disappear.
+        child = nil
         let replacement = route.holder(.manager("holder-test"), api: api, resources: resources)
         XCTAssertTrue(replacement === retained)
         XCTAssertTrue(replacement.hasPendingEdit)
@@ -218,12 +209,11 @@ import UIKit
         _ = route.holder(.chief, api: api, resources: resources)
         XCTAssertEqual(route.retainedCount, 1, "Clean inactive sessions do not accumulate")
     }
-    /// The checklist tick PageChecklist sends: the first item becomes done.
     nonisolated private static func tickFirst(_ block: PageJSON) -> PageJSON {
         block.setting("items", .array(block["items"].array.map { $0.id == "one" ? $0.setting("state", .string("done")) : $0 }))
     }
-    /// Holder readings are unversioned, so a good read leaves the resource flagged stale.
-    /// The page must still show them as current, and show the note only for a lag or a failure.
+    /// Holder readings are unversioned, so a good read leaves the resource flagged stale, yet the
+    /// page must show them as current.
     func testHolderReadingsAreStaleOnlyWhenBehindOrFailed() async throws {
         PageProtocol.state.reset(try page())
         let api = client()
@@ -254,7 +244,6 @@ import UIKit
         XCTAssertEqual(week.bars, 8)
         XCTAssertEqual(week.series, 2)
     }
-    /// A held column's popup lists only shown parts with a reading other than 0, in order.
     func testHeldColumnPopupLeavesOutZeroMissingAndHiddenParts() {
         let keys = ["atlas", "beacon", "cobalt", "dune", "target"]
         let values = ["atlas": 3.0, "beacon": 0, "dune": -2, "target": 5]
@@ -341,7 +330,6 @@ import UIKit
     }
 
     /// The server test replays this same fixture through the repaired transactions.
-    /// Existing stubs alone cannot prove that native request shape reaches that door.
     func testNativeDocumentRequestsMatchRepairedTransactionFixtureAndKeepCapturedRevision() async throws {
 #if SWIFT_PACKAGE
         let fixtureURL = try XCTUnwrap(Bundle.module.url(forResource: "document-revision-requests", withExtension: "json", subdirectory: "Fixtures"))
@@ -372,8 +360,8 @@ import UIKit
             XCTAssertEqual(PageProtocol.state.writes(), [expected, expected, expected], "A failed retry never rebases the captured edit")
             for bytes in PageProtocol.state.wireWrites() {
                 let wire = String(decoding: bytes, as: UTF8.self)
-                // The repaired server rejects 5.0. This checks emitted protocol bytes,
-                // rather than JSON numeric equality, which conflates 5 and 5.0.
+                // The server rejects expected_revision sent as 5.0, and JSON numeric equality
+                // conflates 5 with 5.0.
                 let integerToken = #""expected_revision"\s*:\s*"# + String(Int(captured)) + #"(?=\s*[,}])"#
                 XCTAssertNotNil(wire.range(of: integerToken, options: .regularExpression))
             }
@@ -415,8 +403,6 @@ import UIKit
         XCTAssertEqual(value.value(at: 0.375), 0)
     }
 
-    /// The prior header-only scroller excluded body width and height. One native
-    /// host proves row containment without a server or another screen journey.
     func testTableScrollContainsWideRowsAndEveryRowHeight() async throws {
         let row: PageJSON = .array([.string("A long body value that exceeds the short column header"), .string("Another long body value for the second column")])
         func measure(_ rows: [PageJSON]) async throws -> (viewport: CGSize, content: CGSize) {
@@ -517,7 +503,6 @@ private final class PageProtocolState: @unchecked Sendable {
         recordedRequests.append(request)
         if path == "/api/server-link" { return (200, Data(Self.identity.utf8)) }
         if request.httpMethod == "PATCH", failPatch { failPatch = false; throw URLError(.cannotConnectToHost) }
-        // This domain fixture exercises the ordinary endpoints. It does not serve envelopes.
         if path == "/api/resource-body" { return (404, Data(#"{"error":{"message":"Resource endpoint unavailable"}}"#.utf8)) }
         if path == "/api/chief/conversation" { return (200, Data(#"{"conversation_id":"chief-current"}"#.utf8)) }
         if path == "/api/managers/holder-test/workspace" {

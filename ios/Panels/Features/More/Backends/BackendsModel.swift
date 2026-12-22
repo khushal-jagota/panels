@@ -56,7 +56,6 @@ struct BackendCardRequests: Sendable {
         repeat {
             readAgain = false
             do {
-                // The cards show first. The newest versions follow, because that read is slower.
                 for refresh in [false, true] {
                     show(try await requests.cards(machineID, refresh), on: machineID, refreshed: refresh)
                     if !readAgain { followQueued() }
@@ -157,7 +156,6 @@ struct BackendCardRequests: Sendable {
         if result.outcome != "cancelled" { await refresh() }
     }
 
-    /// The page went away. When it comes back, the cards name each update that still waits.
     func close() {
         for (key, task) in queues { task.cancel(); updating.remove(key) }
         queues = [:]

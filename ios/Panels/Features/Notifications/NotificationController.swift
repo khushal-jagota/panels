@@ -13,10 +13,9 @@ import UserNotifications
     var routingError: String?
     var registrationMessage = "Server delivery is not connected yet."
     var requestingPermission = false
-    /// The person turned notifications off on this iPhone. It is the phone's own choice, not one
-    /// home's: it holds after a new start, an update of the app and a change of home.
+    /// Turned off is the phone's own choice, not one home's: it holds after a new start, an
+    /// update of the app and a change of home.
     private(set) var turnedOff: Bool
-    /// Turn on or Turn off waits for its answer.
     private(set) var changing = false
     private var deviceToken: String?
     private var registeredDevice: NativePushRegistration?
@@ -25,9 +24,7 @@ import UserNotifications
     /// A stop finished while a registration was on its way. The home can handle the two in
     /// either order, so one more registration follows.
     private var registerAgain = false
-    /// The home in use did not take the stop after Turn off, so a notification can still arrive.
     private(set) var homeStillNotifies = false
-    /// A home that this iPhone left and that did not answer, for one message to the person.
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
     private let defaults: UserDefaults
@@ -91,7 +88,6 @@ import UserNotifications
         return false
     }
 
-    /// iOS lets notifications through, and the person did not turn them off here.
     private var wantsDelivery: Bool { permissionAllowsDelivery && !turnedOff }
 
     func turnOff() async {
@@ -144,7 +140,6 @@ import UserNotifications
         refreshInventory?(observedGeneration)
         defer { Task { await stopLeftHomes() } }
         authorization = await notificationAuthorization()
-        // `stopLeftHomes` asks this home to stop too while notifications are off here.
         if turnedOff { return }
         if permissionAllowsDelivery {
 #if canImport(UIKit)
@@ -168,8 +163,8 @@ import UserNotifications
 
     // MARK: Homes this iPhone left
 
-    /// Every home that can hold this iPhone's token. It is saved before the token leaves the
-    /// phone, so a lost answer or the end of the app cannot hide a registration.
+    /// It is saved before the token leaves the phone, so a lost answer or the end of the app
+    /// cannot hide a registration.
     private var registrations: [HomePushRegistration] {
         get {
             let saved = defaults.data(forKey: Self.registrationsKey).flatMap { try? JSONDecoder().decode([HomePushRegistration].self, from: $0) } ?? []
@@ -189,9 +184,7 @@ import UserNotifications
         registrations = registrations.filter { !Self.same($0.home, registration.home) } + [registration]
     }
 
-    /// Asks each home that this iPhone left to stop its notifications. A home that does not
-    /// answer stays on the list. `refresh` asks it again at each start and each return to the app.
-    /// While notifications are off on this iPhone, the home in use gets the same request. A
+    /// While notifications are off on this iPhone, the home in use gets the stop request too. A
     /// registration that is under way there gets it when it ends, so the stop comes last.
     private func stopLeftHomes() async {
         guard registrationEnabled, let client, !NativeBuildGate.requiresUpdate(client.baseURL) else { return }
@@ -242,8 +235,8 @@ import UserNotifications
         } catch { registrationMessage = error.localizedDescription }
     }
 
-    /// A launch with no scene, such as the one a push-to-start causes, has no foreground refresh.
-    /// Register the device against the selected server, as a notification reply reaches it.
+    /// A push-to-start launch has no scene and no foreground refresh, so the device must register
+    /// itself against the selected server.
     func resumeWithoutScene() async {
         guard registrationEnabled, client == nil, let selected = selectedServer() else { return }
         client = APIClient(baseURL: selected)
@@ -253,7 +246,6 @@ import UserNotifications
 #endif
     }
 
-    /// The Review Live Activity's tokens changed. They reach the server once this device is registered.
     func liveActivityTokensChanged(_ tokens: LiveActivityTokens) {
         liveActivityTokens = tokens
         observedGeneration = max(observedGeneration, max(tokens.observedGeneration, tokens.activities.compactMap(\.generation).max() ?? 0))
@@ -298,8 +290,6 @@ import UserNotifications
         Task { await registerTokenIfPossible() }
     }
 
-    /// After Remove: the home already dropped this phone's token. The phone forgets it too,
-    /// stops asking Apple for one, and clears what it showed.
     func forget() {
         forgetHomes()
 #if canImport(UIKit)
@@ -309,8 +299,8 @@ import UserNotifications
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 
-    /// Nothing about a home stays on this phone. Each other home that has the token gets one
-    /// request to stop, from memory, and the erase does not wait for it.
+    /// Each other home that has the token gets one request to stop, from memory, and the erase
+    /// does not wait for it.
     func forgetHomes() {
         let others = registrations.filter { !Self.same($0.home, client?.baseURL) }
         let session = client?.session ?? .shared
@@ -352,8 +342,8 @@ import UserNotifications
             await reportUnsentReply("This notification cannot receive a reply. Open the conversation in Regular Staff.", notificationID: notificationID)
             return
         }
-        // A text response launches the app without requiring a SwiftUI scene.
-        // Read the same selected server that an ordinary launch uses.
+        // A text reply can launch the app without a SwiftUI scene, so it must read the selected
+        // server itself.
         guard let selected = selectedServer() else {
             await reportUnsentReply("Connect to your Regular Staff home before you reply.", notificationID: notificationID)
             return
@@ -393,8 +383,8 @@ import UserNotifications
         }
         guard !NativeBuildGate.requiresUpdate(address) else { return }
         let api = client.flatMap { $0.baseURL == address ? $0 : nil } ?? APIClient(baseURL: address, session: session)
-        // Persist first. iOS grants a short action-handling window, not a
-        // repeating background worker. The foreground drainer resumes leftovers.
+        // Persist first: iOS grants a short action-handling window, not a repeating background
+        // worker.
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.replyOutbox.deliverNotificationReply(replyID, api: api) }
             group.addTask { try? await Task.sleep(for: .seconds(NotificationActions.backgroundAttemptSeconds)) }
@@ -412,7 +402,6 @@ import UserNotifications
     enum ReplyFailure {
         case refused, unconfirmed, notSaved
 
-        // Enable unconfirmed alerts when the chat can show that state.
         var enabled: Bool { self != .unconfirmed }
     }
 
@@ -448,7 +437,7 @@ import UserNotifications
                   let owner = work.owner, let name = work.notificationName,
                   work.state.rawValue == row.state, work.completed == row.completed, posting.insert(row.id).inserted else { continue }
             defer { posting.remove(row.id) }
-            if !turnedOff && !showingConversation(conversation) {
+            if !row.refusalHasPush && !turnedOff && !showingConversation(conversation) {
                 let reply = NotificationReply(serverURL: url, conversationID: conversation, messageID: row.id, owner: owner, name: name)
                 let request = Self.replyAlert(failure, id: row.id, server: url, reply: reply)
                 let identifier = request.identifier
@@ -543,7 +532,6 @@ import UserNotifications
             await reportLiveActivityIfPossible()
         } catch {
             registering = false
-            // The shared words for a loss say it all. Another failure names what did not work.
             let words = ServerActionFailure.message(error)
             registrationMessage = words == error.localizedDescription ? "Could not register this device: " + words : words
         }
@@ -560,7 +548,6 @@ import UserNotifications
     private func stopIfLeft(_ registration: HomePushRegistration) async {
         guard let client, turnedOff || !Self.same(registration.home, client.baseURL) else { return }
         var next = registration
-        // The person hears once about a home that is off, also when this registration lands late.
         next.told = registrations.first { Self.same($0.home, registration.home) }?.told ?? registration.told
         remember(next)
         await stopLeftHomes()
@@ -603,9 +590,8 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let isDefaultTap = response.actionIdentifier == UNNotificationDefaultActionIdentifier
-        // Decode before crossing actors; UNNotificationResponse stays on its
-        // callback executor. UIKit's response completion must run on main too:
-        // the async protocol bridge completed off-main and crashed on resume.
+        // UIKit's notification response completion must run on the main thread; completing
+        // off-main crashed on resume.
         let userInfo = response.notification.request.content.userInfo
         let open = isDefaultTap ? NotificationRouting.parse(userInfo) : nil
         let text = response.actionIdentifier == NotificationActions.reply ? (response as? UNTextInputNotificationResponse)?.userText : nil

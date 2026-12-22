@@ -2,10 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 import WebKit
 
-/// Serves an HTML artifact's saved copy to its web view, only while the page opened from
-/// that copy offline. It serves the page and the files saved with it, and forwards nothing:
-/// any other request fails quietly. Each server has its own host, so pages from different
-/// servers never share storage.
+/// Each server has its own host, so pages from different servers never share storage.
 @MainActor final class ArtifactPageSource: NSObject, WKURLSchemeHandler {
     static let scheme = "panels-artifact"
     private let client: APIClient
@@ -27,7 +24,6 @@ import WebKit
         return parts.url!
     }
 
-    /// The server address of a page URL, for Copy link and Share.
     func remote(_ url: URL) -> URL {
         guard url.scheme == Self.scheme, let local = URLComponents(url: url, resolvingAgainstBaseURL: false),
               var remote = URLComponents(url: client.baseURL, resolvingAgainstBaseURL: false) else { return url }
@@ -45,7 +41,6 @@ import WebKit
         running.insert(id)
         Task { @MainActor in
             defer { running.remove(id) }
-            // The copy store reads the file on its own executor, never on the main thread.
             let data = await ArtifactCopies.shared.data(server: server, id: target.id, path: url.path)
             guard running.contains(id) else { return }
             guard let data else { task.didFailWithError(URLError(.notConnectedToInternet)); return }

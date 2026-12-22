@@ -2,8 +2,6 @@ import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
-/// HTML of an agent or an author on a card, with its wait, its full screen and its note when it
-/// does not run. `SealedPage` says what the HTML can reach.
 struct SealedHTMLView<Instead: View>: View {
     let frame: SealedFrame
     let title: String
@@ -11,7 +9,6 @@ struct SealedHTMLView<Instead: View>: View {
     var files: Set<String> = []
     @Binding var isFull: Bool
     let read: (SealedPage.Theme) async throws -> String
-    /// Shown under the note in place of HTML that does not run.
     @ViewBuilder let instead: Instead
     /// The web view stands in the full screen until that has closed.
     @State private var inFull = false
@@ -23,7 +20,6 @@ struct SealedHTMLView<Instead: View>: View {
     @Environment(\.reviewWebTouch) private var webTouch
     @Environment(\.cardStrip) private var inStrip
 
-    /// A part is cut at this height. One that is only a little taller stays whole.
     private static var partHeight: CGFloat { 640 }
     private var height: CGFloat { max(frame.height ?? 120, 1) }
     private var cut: Bool { holds == .part && !whole && height > Self.partHeight * 1.25 }
@@ -87,7 +83,6 @@ struct SealedHTMLView<Instead: View>: View {
         .buttonStyle(.plain)
     }
 
-    /// The card asks who has this drag. The HTML says so at the start of each touch.
     private var swipeRegion: some View {
         GeometryReader { proxy in
             Color.clear.preference(key: ReviewSwipeRegions.self, value: [.web(proxy.frame(in: .named("review-card")), answer: webTouch.flatMap { touch in
@@ -98,16 +93,13 @@ struct SealedHTMLView<Instead: View>: View {
 }
 
 extension EnvironmentValues {
-    /// True in a row that scrolls sideways. The row has every sideways drag then.
     @Entry var cardStrip = false
 }
 
-/// Holds the web view while `holds` is true. The web view moves to the full screen and back, so its
-/// page keeps its state.
+/// The web view moves to the full screen and back, so its page keeps its state.
 private struct SealedWebHost: UIViewRepresentable {
     let web: WKWebView
     let holds: Bool
-    /// The height of the page, which can be more than the height of its place. Nil fills the place.
     var height: CGFloat? = nil
     var fades = false
     let touched: () -> Void
@@ -123,7 +115,6 @@ private struct SealedWebHost: UIViewRepresentable {
         view.setNeedsLayout()
     }
 
-    /// Cuts what is under its place, also for a touch.
     final class Host: UIView {
         var height: CGFloat?
         var fades = false
@@ -146,7 +137,6 @@ private struct SealedWebHost: UIViewRepresentable {
         }
     }
 
-    /// Hears each touch and takes none.
     private final class TouchDown: UIGestureRecognizer {
         private let touched: () -> Void
         init(_ touched: @escaping () -> Void) {
@@ -159,7 +149,6 @@ private struct SealedWebHost: UIViewRepresentable {
 }
 
 extension SealedPage {
-    /// The app carries the web card's own files.
     static let bundled = SealedPage(baseCSS: resource("insideFrame", "css"), script: resource("insideFrame", "js"))
     static let cardCSS = resource("card", "css")
     private static func resource(_ name: String, _ kind: String) -> String {

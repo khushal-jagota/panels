@@ -1,7 +1,6 @@
 import Foundation
 
 extension ConversationDelivery {
-    /// What a refused recap request says. Any other fate reached the server and says nothing.
     var recapNote: String? { fate == "refused" ? "Not delivered · " + Self.refusalText(refusalReason) : nil }
 }
 
@@ -35,7 +34,6 @@ extension APIClient {
 }
 
 enum ManagerResources {
-    // The broader workspace has no provider. Its active fallback stays explicit.
     static func detail(_ id: String) -> ResourceRegistration<ManagerDetail> {
         ResourceRegistration(key: "/api/managers/\(id)/workspace", versioned: false)
     }

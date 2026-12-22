@@ -13,10 +13,8 @@ enum MachineLook {
 struct ServerMove: Codable, Sendable, Equatable {
     let targetMachineId: String
     let serverUrl: String
-    /// `preparing`, `copying`, `paused`, `committing`, `moved` or `failed`.
     let phase: String
     let failure: String?
-    /// What the person must still do after the move.
     var note: String? = nil
 
     var active: Bool { ["preparing", "copying", "paused", "committing"].contains(phase) }
@@ -40,7 +38,7 @@ enum MachineResources {
     static let workMoves = ResourceRegistration<WorkMoveTarget>(key: "/api/work-moves", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
 }
 
-/// What the "…" menu of a machine offers. Each item has the conditions of its button on the web.
+/// Each item has the conditions of its button on the web.
 enum MachineAction: Equatable, CaseIterable {
     case edit, moveServer, moveEverything, moveBoss
 

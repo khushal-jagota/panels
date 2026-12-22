@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// UIScrollView supplies native pinch, pan, accessibility zoom and motion cancellation.
 struct ArtifactImageView: UIViewRepresentable {
     let image: UIImage
     func makeUIView(context: Context) -> ZoomImageScrollView { ZoomImageScrollView(image: image) }

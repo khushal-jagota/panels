@@ -1,12 +1,10 @@
 import Foundation
 
-/// A part in its standard look as HTML, for an author's design. It has the elements and names that
-/// `card.css` draws, as `web/src/components/proposalCard/StillPart.svelte` makes them.
+/// It has the elements and names that `card.css` draws, as
+/// `web/src/components/proposalCard/StillPart.svelte` makes them.
 struct CardPartHTML {
-    /// After an edit of the text, the HTML parts are from before it.
     let edited: Bool
     let picture: (String) -> String
-    /// The whole sealed page of an HTML part.
     let page: (String) -> String
     static let editedNote = "This part is from before the edit."
 
@@ -77,7 +75,7 @@ struct CardPartHTML {
     }
 }
 
-/// Markdown as HTML, from the app's own Markdown reader. Text never becomes a tag.
+/// Text never becomes a tag.
 enum CardMarkdownHTML {
     static func blocks(_ source: String) -> String {
         var html = "", list: String?

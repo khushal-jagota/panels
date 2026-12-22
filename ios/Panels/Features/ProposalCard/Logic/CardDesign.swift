@@ -1,12 +1,8 @@
 import Foundation
 
-/// Fills the HTML that an author wrote for a card, as `web/src/lib/proposalCard/design.ts` does.
-/// Its marks are the names of the parts: `{{reason}}`, `{{#risk}}…{{/risk}}`, `{{^risk}}…{{/risk}}`
-/// and `<part name="demo"></part>`.
+/// Fills the HTML of a card as `web/src/lib/proposalCard/design.ts` does, with the same marks.
 struct CardDesign {
-    /// The picture at an address, in a form that a sealed page can show.
     let picture: (String) -> String
-    /// A part in its standard look, as HTML.
     let part: (ProposalPart, PageJSON) -> String
 
     func fill(_ html: String, card: ProposalCard) -> String {

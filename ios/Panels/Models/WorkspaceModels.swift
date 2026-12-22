@@ -8,11 +8,8 @@ enum UserAttentionLabel {
     static let input = "Needs User input"
 }
 
-/// What a conversation's agent is doing now. The server decides it; a screen only picks
-/// words and marks for it.
 enum ConversationActivity: String, Codable, Sendable {
     case starting, working, waitingForYou = "waiting_for_you", background, idle, failed
-    /// The agent holds work: a screen shows it as busy.
     var holdsWork: Bool { self != .idle && self != .failed }
 }
 /// A conversation's mark: what its agent is doing, and whether a message waits for the owner.
@@ -69,7 +66,6 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     let workerType: String?
     var stage: String
     let ticketStatus: String
-    /// Where the server placed the Ticket.
     var group: String?
     let isBacklogged: Bool
     let blocked: Bool?
@@ -89,7 +85,6 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     var conversationSignal: ConversationSignal?
     enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, workerType, stage, ticketStatus, group, isBacklogged, blocked, recapPreview, activityAt, projectId, project, manager, managerId, managerTitle, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, assigned, agentState, conversationSignal }
 }
-/// A detail read's worker row whose working and unread marks the navigation view keeps current.
 protocol LiveMarkedWorker {
     var stage: String { get set }
     var awaitingApproval: Bool { get set }
@@ -115,7 +110,7 @@ struct ManagerSummary: Codable, Identifiable, Sendable {
     let conversationSignal: ConversationSignal?
 }
 
-// Read projection of /api/executor/health and the web's ticketMachines rules.
+// These executor health rules mirror the web's ticketMachines and must change together with it.
 struct ExecutorHealth: Codable, Sendable {
     struct Identity: Codable, Sendable {
         let executorIncarnation: String
@@ -138,7 +133,6 @@ struct ExecutorHealth: Codable, Sendable {
             let spoolFormatVersion: Int
             var text: String { "\(applicationRevision.prefix(12)) · protocol \(protocolVersion) · outbox \(spoolFormatVersion)" }
         }
-        /// Completes a sentence that starts with the machine's name, such as "needs an update".
         let reason: String
         let peerIdentity: Version?
         let serverIdentity: Version
@@ -164,7 +158,6 @@ struct MachineCatalog: Decodable, Sendable {
         var available: Bool? = nil
         var isHome: Bool? = nil
         var color: String? = nil
-        /// Nil: the home cannot tell.
         var runningWorkers: Int? = nil
         var waitingTickets: Int? = nil
     }
@@ -172,13 +165,12 @@ struct MachineCatalog: Decodable, Sendable {
 }
 
 enum TicketMachine {
-    /// A Ticket on an external machine. An older home still sends `macos` for it.
+    /// Older homes still send 'macos' for external machines, so both values must count.
     static func isExternal(_ locale: String?) -> Bool { locale == "external" || locale == "macos" }
     static func name(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
         if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) { return machine.name }
         switch locale { case "external", "macos": return "Remote machine"; case "vps": return "Home"; default: return "Machine" }
     }
-    /** The SF Symbol for the machine's own icon. A machine not yet read shows the neutral server. */
     static func symbol(machineId: String?, machines: [MachineCatalog.Machine] = []) -> String {
         symbol(icon: machines.first(where: { $0.machineId == machineId })?.icon)
     }
@@ -202,10 +194,10 @@ enum TicketMachine {
         return activityUnknown(locale, health: health())
     }
     enum DockActivity: Equatable { case known, unknown, notReadYet }
-    /// What the conversation dock may say about activity. "Unknown" is only for a failed
-    /// read, a machine out of contact, or a status still missing when the wait has ended.
-    /// A status or machine the phone has not read yet leaves the line blank, also for as long
-    /// as the connection is lost. `statusKnown` stays true through a drop: the last words stay.
+    /// "Unknown" is only for a failed read, a machine out of contact, or a status still missing
+    /// when the wait has ended. A status or machine not yet read leaves the line blank, also
+    /// while the connection is lost. `statusKnown` stays true through a drop, so the last words
+    /// stay.
     static func dockActivity(owner: ConversationOwner, statusKnown: Bool, readFailed: Bool, connectionLost: Bool,
                              locale: String?, health: ExecutorHealth?, waitEnded: Bool) -> DockActivity {
         // During a loss the error belongs to an action, such as Stop.
@@ -231,7 +223,6 @@ enum TicketMachine {
         return title + machine + (activityUnknown(locale, health: health) ? ", " + activity : "")
     }
     static func signal(_ signal: ConversationSignal?, locale: String?, health: ExecutorHealth?, completed: Bool = false) -> ConversationSignal? {
-        // A completed Ticket, or a machine whose activity is unknown, never shows as busy.
         signal.map { signal in
             let masked = signal.working && (completed || activityUnknown(locale, health: health))
             return ConversationSignal(activity: masked ? .idle : signal.activity, messageForOwner: signal.messageForOwner)

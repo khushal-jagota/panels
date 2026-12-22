@@ -1,10 +1,9 @@
 import XCTest
 @testable import Panels
 
-/// The edits of a Worker type. A fault here loses the text of a person, replaces the text of
-/// somebody else, or drops a part of the record that the app does not know. Names are fictional.
+/// A fault here loses the text of a person, replaces the text of somebody else, or drops a part
+/// of the record that the app does not know.
 @MainActor final class WorkerTypeTests: XCTestCase {
-    /// `structure` and `profile` are parts that the app does not show.
     private let json = #"""
     {"worker_type":"demo","label":"Demo","guidance":"All","profile":{"specialist_skill":"demo-skill","default_model":null},"stages":[
     {"id":"needs_brief","label":"Brief","gating_field":"brief","is_terminal":false,"ownership_mode":"worker","instructions":"One"},
@@ -15,14 +14,12 @@ import XCTest
     """#
     private func record() throws -> WorkerTypeRecord { try APIClient.decoder().decode(WorkerTypeRecord.self, from: Data(json.utf8)) }
 
-    /// A home that keeps one record, as the server does.
     @MainActor private final class Home {
         enum Answer { case normal, lost(saved: Bool), refused }
         var record: WorkerTypeRecord
         var answers: [Answer] = []
         var failedReads = 0
         var sent: [(next: WorkerTypeRecord, from: WorkerTypeRecord)] = []
-        /// Runs while a save is on its way.
         var onSave: () -> Void = {}
         init(_ record: WorkerTypeRecord) { self.record = record }
         func editor() -> WorkerTypeEditor {
@@ -51,7 +48,6 @@ import XCTest
 
     func testAnEditKeepsThePartsThatTheAppDoesNotKnow() throws {
         let start = try record()
-        // The coders that the read, the save and the shared cache use.
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
         for coder in [JSONEncoder(), encoder] {
             XCTAssertEqual(try JSONSerialization.jsonObject(with: coder.encode(start)) as? NSDictionary, try JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary)
@@ -90,14 +86,12 @@ import XCTest
 
     func testOnlySaveMineReplacesANewerText() async throws {
         let part = WorkerTypePart.guidance("needs_plan"), home = Home(try record()), editor = home.editor()
-        // Another part changed there: the edit goes on the new record, and nobody sees it.
         editor.type(part, .string("Mine")); home.change(.guidance(nil), .string("New")); editor.commit(part); await editor.finish()
         XCTAssertEqual(text(home.record), "Mine"); XCTAssertEqual(home.record.guidance, "New"); XCTAssertFalse(editor.hasProblem)
 
         editor.type(part, .string("Mine 2")); home.change(part, .string("Theirs")); editor.commit(part); await editor.finish()
         XCTAssertEqual(text(home.record), "Theirs"); XCTAssertEqual(text(editor.shown), "Mine 2")
         XCTAssertEqual(editor.problem(part), .changed)
-        // More words and a new read are not a yes.
         editor.type(part, .string("Mine 3")); editor.commit(part); editor.received(home.record); await editor.finish()
         XCTAssertEqual(text(home.record), "Theirs"); XCTAssertEqual(editor.problem(part), .changed)
         editor.showSaved(part)
@@ -107,7 +101,6 @@ import XCTest
         editor.saveMine(part); await editor.finish()
         XCTAssertEqual(text(home.record), "Mine 3"); XCTAssertFalse(editor.hasProblem)
 
-        // The stage went away there. Its text stays until the person lets it go.
         editor.type(part, .string("Mine 4")); home.change(.stage("needs_plan"), .null); editor.commit(part); await editor.finish()
         XCTAssertEqual(editor.problem(part), .removed); XCTAssertEqual(text(editor.shown), "Mine 4")
         XCTAssertEqual(names(editor.shown), ["Brief", "Plan", "Run", "Done"])
@@ -126,7 +119,6 @@ import XCTest
         editor.choose(ownership: "user", of: "needs_plan"); await editor.finish()
         XCTAssertEqual(editor.notices, [.init(stage: "needs_plan", words: "Not saved · Refused.")])
         XCTAssertEqual(editor.shown, home.record)
-        // A removed stage comes back, and the text that was not saved goes out.
         editor.type(part, .string("Mine 2")); editor.remove("needs_plan"); await editor.finish()
         XCTAssertEqual(text(editor.shown), "Mine 2"); XCTAssertEqual(editor.removed, nil)
         XCTAssertEqual(text(home.record), "Mine 2")
@@ -174,13 +166,11 @@ import XCTest
         editor.showSaved(part); home.change(.stage("needs_plan"), .null); editor.received(home.record)
         XCTAssertEqual(text(editor.shown), "Mine"); XCTAssertEqual(editor.problem(part), .removed)
 
-        // Undo brings the stage back with the text of somebody else. That does not make it an own one.
         editor.type(new, .string("Mine")); home.change(new, .string("Theirs")); editor.commit(new); await editor.finish()
         editor.remove(id); await editor.finish(); editor.undoRemove(); await editor.finish()
         XCTAssertEqual(text(home.record, id), "Theirs"); XCTAssertEqual(text(editor.shown, id), "Mine"); XCTAssertEqual(editor.problem(new), .changed)
         editor.saveMine(new); await editor.finish(); XCTAssertEqual(text(home.record, id), "Mine")
 
-        // A move while the first save of a new stage fails.
         let other = try XCTUnwrap(editor.add())
         home.answers = [.refused]; home.onSave = { editor.move(other, to: 1) }
         editor.type(.name(other), .string("Early")); editor.commit(.name(other)); await editor.finish()
@@ -248,7 +238,6 @@ import XCTest
         XCTAssertEqual(HomesStub.requests.filter { $0.httpMethod == "POST" }.map { $0.url?.host }, [new.host])
     }
 
-    /// The store closes the editors when the home changes and at Remove.
     func testNoTextGoesToAnotherHome() async throws {
         let first = Home(try record()), second = Home(try record()), editors = WorkerTypeEditors()
         func home(_ home: Home) -> WorkerTypeEditor.Home {

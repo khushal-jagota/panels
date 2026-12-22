@@ -86,7 +86,11 @@ and on its retry timer. During the 15-second action, only the pending reply gets
 repeat reads. A read has its own slot so both send slots stay available.
 Reads stop at a final result, HTTP 404 or one day. A withdrawal without a reason
 ends quietly. A discard with a reason offers retry. If the app
-is suspended, a late refusal waits until the next run.
+is suspended, home sends the refusal as a push. For this the reply carries
+`notification_name`, the name on the alert that it answers. The push has the
+words, tap and identifier of the alert below. The result says `refusal_has_push`
+when home has a push for this iPhone, and then the app posts no alert of its own.
+With an older home, a late refusal waits until the next run.
 A refusal shows “Reply not delivered” with the original sender name or “Regular Staff”.
 The alert contains no reply text or reason. Its identifier is `reply-failed-<message>`.
 A tap opens the full original conversation. A replaced conversation opens as history.

@@ -1,18 +1,14 @@
 import Foundation
 import Observation
 
-/// One share: what came in, where it goes, and the send.
 @MainActor @Observable final class ShareModel {
     enum Destination: Hashable { case choose, chief, manager(ShareManager) }
-    /// `waiting` is a pressed Send that waits for a photo or video to finish preparing.
     enum Phase: Equatable { case ready, waiting, sending, failed(String) }
 
     let client: ShareClient?
     var items: [ShareItem] = []
     var message = "" { didSet { if message != oldValue { resetDelivery() } } }
-    /// The last list the sheet saw for this home, until the fresh one arrives.
     private(set) var managers: [ShareManager] = []
-    /// Why the list is missing or stale, when the sheet must say so.
     private(set) var managersNote: String?
     private var pendingSuggestion: String?
     var destination: Destination = .chief {
@@ -26,7 +22,7 @@ import Observation
     /// One identity for this message at this destination, so Try Again cannot send it twice.
     private var senderMessageID = UUID().uuidString
     private var sentAt = Date()
-    /// The uploads of this message by file, reserved or finished, kept through a failed transfer.
+    /// Uploads are kept through a failed transfer.
     private var uploads: [String: String] = [:]
     /// Try Again reuses the first POST body, because the server can already hold the message.
     private var frozenBody: ConversationSendBody?
@@ -36,7 +32,6 @@ import Observation
     @ObservationIgnored private let saved: SavedShareManagers
     @ObservationIgnored private let finish: () -> Void
 
-    /// No client means the app has not published a home address yet.
     init(client: ShareClient?, suggestion: String? = nil, saved: SavedShareManagers = .shared, finish: @escaping () -> Void) {
         self.client = client
         self.saved = saved
@@ -62,9 +57,7 @@ import Observation
         case .manager(let manager): InlineMarkdown.label(manager.title)
         }
     }
-    /// Sending, or waiting to send: the note and the destinations hold still.
     var isBusy: Bool { phase == .waiting || phase == .sending }
-    /// The kind of the first item still preparing, which a waiting Send names.
     var preparingKind: ShareItem.Kind? { items.first { $0.preparing }?.kind }
 
     var canSend: Bool {
@@ -72,8 +65,6 @@ import Observation
         return !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || items.contains { $0.error == nil }
     }
 
-    /// Shows every shared item at once, then prepares them while the Manager list refreshes.
-    /// Neither holds Send.
     func load(_ providers: [NSItemProvider], titles: [String?] = []) async {
         guard let client else { return }
         let placeholders = ShareItems.placeholders(providers)
@@ -195,7 +186,6 @@ import Observation
         }
     }
 
-    /// A refused message, or one with new text or another destination, is a new message.
     private func resetDelivery() {
         senderMessageID = UUID().uuidString
         sentAt = Date()

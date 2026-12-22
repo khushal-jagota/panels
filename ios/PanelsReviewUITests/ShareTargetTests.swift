@@ -1,15 +1,9 @@
 import XCTest
 
-/// One-off review: share a photo from Photos to a Manager, a video from Photos to the Chief,
-/// and a link from Safari to the Chief, through the Panels share sheet. It needs a real
-/// server at PANELS_SHARE_SERVER_URL with the Manager "Launch plan", a photo and a video in
-/// the Simulator library, and an ad hoc signed build, so that the app and the extension
-/// get their shared keychain group. The server's records prove what arrived.
 final class ShareTargetTests: XCTestCase {
     @MainActor func testShareAPhotoAVideoAndALink() throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_SHARE_SERVER_URL"])
-        // The app saves this address and publishes it for the share sheet.
         let panels = XCUIApplication()
         panels.launchArguments = ["--conversation-stub", base]
         panels.launch()
@@ -38,7 +32,6 @@ final class ShareTargetTests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
         safari.open(URL(string: base + "/api/meta")!)
-        // Safari keeps Share in its page menu.
         let menu = safari.buttons["MoreMenuButton"]
         XCTAssertTrue(menu.waitForExistence(timeout: 15), safari.debugDescription)
         menu.tap()
@@ -54,8 +47,6 @@ final class ShareTargetTests: XCTestCase {
 
     @MainActor private func shareFromPhotos(_ photos: XCUIApplication, item prefix: String) {
         photos.launch()
-        // A fresh Simulator shows What's New in Photos once, and Photos reopens on the
-        // photo it last showed.
         let welcome = photos.buttons["Continue"]
         if welcome.waitForExistence(timeout: 3) { welcome.tap() }
         let back = photos.navigationBars.buttons["Back"]
@@ -77,7 +68,6 @@ final class ShareTargetTests: XCTestCase {
     }
 
     @MainActor private func send(from host: XCUIApplication) {
-        // Send is ready at once; a send pressed while an item prepares waits for it.
         let send = host.buttons["share.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), host.debugDescription)
         XCTAssertTrue(send.isEnabled, host.debugDescription)
@@ -85,7 +75,7 @@ final class ShareTargetTests: XCTestCase {
         XCTAssertTrue(host.navigationBars["Regular Staff"].waitForNonExistence(timeout: 60), host.debugDescription)
     }
 
-    /// Picks Regular Staff in the system share sheet; its icon can sit past the first few apps.
+    /// The Regular Staff icon can sit past the first few apps in the share sheet.
     @MainActor private func openPanels(in host: XCUIApplication) {
         let target = host.cells.matching(NSPredicate(format: "label == 'Regular Staff'")).firstMatch
         let row = host.collectionViews.firstMatch

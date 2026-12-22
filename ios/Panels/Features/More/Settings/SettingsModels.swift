@@ -14,7 +14,6 @@ struct SettingsWorker: Decodable, Sendable, Identifiable {
     let launchDefaults: EmployeeConfiguration
 }
 struct SettingsSkills: Decodable, Sendable { let skills: [ManagedSkill] }
-/// The Worker types that this home can start, for the number of stages of each.
 struct SettingsWorkerTypes: Decodable, Sendable {
     struct Manifest: Decodable, Sendable {
         struct Stage: Decodable, Sendable {}
@@ -23,8 +22,6 @@ struct SettingsWorkerTypes: Decodable, Sendable {
     }
     let workerTypes: [Manifest]
 }
-/// What a launch uses, in words: the model, or its backend when none is set, and the reasoning
-/// level. Nothing stands in for a level that is not set, or that the model does not have.
 struct SettingsModelWords: Equatable {
     let model: String
     let effort: String?
@@ -59,7 +56,6 @@ struct SettingsNotifications: Codable, Sendable {
     }
     let subjects: [Subject]
 }
-/// The owner's Dangerous mode switch. Only the owner can change it.
 struct SettingsDangerousMode: Codable, Sendable { let enabled: Bool }
 extension APIClient {
     func settingsWorkers() async throws -> SettingsWorkers { try await get("/api/workers") }
@@ -256,13 +252,12 @@ enum SettingsServerAddress {
         return proof.address
     }
 
-    /// After Remove: the app opens at first launch.
     static func forget(in defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key)
     }
 
-    /// What a person typed, pasted or scanned. A bare name means HTTPS, as a Tailscale address
-    /// is. The saved server keeps its saved spelling, and a new one gets one spelling.
+    /// A bare name means HTTPS, as a Tailscale address is. The saved server keeps its saved
+    /// spelling, and a new one gets one spelling.
     static func typed(_ text: String, in defaults: UserDefaults = .standard) -> URL? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = validated(text.contains("://") ? text : "https://" + text) else { return nil }
@@ -307,7 +302,6 @@ enum SettingsResources {
     static let dangerousMode = ResourceRegistration<SettingsDangerousMode>(key: "/api/dangerous-mode", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
 }
 
-/// Whose model a launch model sheet changes.
 enum LaunchModelOwner: Hashable, Sendable {
     case boss, manager, workerType(String)
 
@@ -318,7 +312,6 @@ enum LaunchModelOwner: Hashable, Sendable {
         case .workerType(let type): ["workers", type, "launch-defaults"]
         }
     }
-    /// What the home holds now. Nil when the Worker type is gone.
     func stored(_ client: APIClient) async throws -> EmployeeConfiguration? {
         switch self {
         case .boss: try await client.settingsWorkers().chiefOfStaff.launchDefaults
@@ -332,8 +325,8 @@ enum LaunchModelOwner: Hashable, Sendable {
     }
 }
 
-/// The save of one open launch model sheet. It keeps the setup from when the sheet opened, so
-/// that a choice made somewhere else in the meantime is not lost.
+/// The save keeps the setup from when the sheet opened, so that a choice made somewhere else in
+/// the meantime is not lost.
 @MainActor final class LaunchModelSave {
     enum Refusal: LocalizedError {
         case changedElsewhere, refused
@@ -345,8 +338,8 @@ enum LaunchModelOwner: Hashable, Sendable {
 
     init(_ owner: LaunchModelOwner, opened: EmployeeConfiguration) { self.owner = owner; self.opened = opened }
 
-    /// The picks as the home stores them. An edit of the level alone keeps the saved model's own
-    /// ID. The home needs a named model, so one that was never set goes with its name.
+    /// An edit of the level alone keeps the saved model's own ID. The home needs a named model,
+    /// so one that was never set goes with its name.
     func next(_ picks: ModelChoice, on card: TicketBackend) -> EmployeeConfiguration? {
         guard let row = picks.picked(in: card) else { return nil }
         let saved = card.id == opened.employeeBackend ? opened.employeeLaunchModel : nil
@@ -354,7 +347,6 @@ enum LaunchModelOwner: Hashable, Sendable {
         return .init(employeeBackend: card.id, employeeLaunchModel: model, employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort)
     }
 
-    /// After a lost answer: true when the home already holds `next`.
     func isStored(_ next: EmployeeConfiguration, using client: APIClient) async throws -> Bool {
         let stored = try await owner.stored(client)
         // The answer was lost, but the save arrived. The next one starts from it.
@@ -376,8 +368,6 @@ enum LaunchModelOwner: Hashable, Sendable {
     }
 }
 
-/// The Dangerous mode switch keeps the confirmed value until the server accepts a change.
-/// `error` is the reason the last change failed; the switch's row shows it.
 @MainActor @Observable final class DangerousModeEditor {
     private(set) var isSaving = false
     private(set) var error: String?
@@ -409,8 +399,6 @@ enum LaunchModelOwner: Hashable, Sendable {
     func resetError() { error = nil; failedChange = nil }
 }
 
-/// Preference writes retain the confirmed catalogue until the server accepts a change.
-/// `error` is the reason the last change failed; `failure(subjectKey:type:)` gives it to that switch's row.
 @MainActor @Observable final class NotificationPreferenceEditor {
     private struct Change {
         let subjectKey: String

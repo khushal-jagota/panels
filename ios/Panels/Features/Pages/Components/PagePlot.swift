@@ -9,7 +9,6 @@ private struct PlotVector: VectorArithmetic {
     var magnitudeSquared: Double { values.reduce(0) { $0 + $1 * $1 } }
 }
 
-/// All ranges share sampled x coordinates, so changes morph from the drawn line.
 private struct PlotLine: Shape {
     var samples: PlotVector
     var valid: [Bool]
@@ -32,8 +31,8 @@ private struct PlotLine: Shape {
     }
 }
 
-/// Touch inspection must coexist with the enclosing page's vertical pan. A
-/// zero-duration press observes the finger without claiming the scroll gesture.
+/// A zero-duration press observes the finger without claiming the scroll gesture, so inspection
+/// coexists with the page's vertical pan.
 struct PageLineInspection: UIViewRepresentable {
     let changed: (CGPoint) -> Void
     let ended: (Bool) -> Void
@@ -88,10 +87,8 @@ struct PagePlot: View {
     @Binding var active: String?
     var integerTicks = false
     var manual = false
-    /// A chart split by project shows no legend: a press names each project.
     var showsLegend = true
     var select: ((String) -> Void)? = nil
-    /// The value scale, worked out once per drawing: every bar segment and grid line reads it.
     private let bounds: (Double, Double, [Double])
     init(block: PageJSON, data: [PageChartDatum], series: [PageJSON], range: String, active: Binding<String?>, integerTicks: Bool = false, manual: Bool = false, showsLegend: Bool = true, select: ((String) -> Void)? = nil) {
         self.block = block; self.data = data; self.series = series; self.range = range; _active = active
@@ -142,12 +139,10 @@ struct PagePlot: View {
     private var lineSeries: [PageLineSeries] {
         keys.enumerated().map { index, key in
             let label = key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : (block["series"].array.first?["name"].string ?? (manual ? "Reading" : "Current"))
-            // A manual reading line keeps the accent as its own colour; comparisons colour only the stroke.
             return PageLineSeries(key: key, label: label, color: manual && key != "target" ? PanelsTheme.PageKit.chartPrimary : key == "target" && manual ? PanelsTheme.faint : color(key, index: index), stops: lineStops(key, index: index), dashed: key == "target", area: index == 0 && key != "target",
                                   smooth: key != "target" || block["expectation"].isNull, values: data.map { $0.values[key] }, breaks: data.map { key == "target" && $0.breakBefore })
         }
     }
-    /// Stroke colours along x: compared against the target sample by sample, or by each dated comparison.
     private func lineStops(_ key: String, index: Int) -> [Gradient.Stop]? {
         guard key != "target", index == 0, block["binding"].isNull, data.contains(where: { $0.values["target"] != nil }) || manual else { return nil }
         let positions = data.enumerated().map { $0.element.position ?? Double($0.offset) / Double(max(1, data.count - 1)) }
@@ -193,7 +188,7 @@ struct PagePlot: View {
                 }
                 if let index = data.firstIndex(where: { $0.id == active }) {
                     PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) {
-                        // Only the place moves on the shared curve. The rows swap at once, so old and new never overlap.
+                        // The rows swap at once, so old and new never overlap.
                         inspection(data[index]).transaction { $0.animation = nil }
                     }
                         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: active)
@@ -203,7 +198,6 @@ struct PagePlot: View {
             }
             .padding(.trailing, 32).padding(.bottom, 22)
             .contentShape(Rectangle())
-            // Under the popup, which can reach down over them.
             .background(alignment: .bottom) { axisLabels.padding(.trailing, 32) }
         }.frame(height: CGFloat(block["plot_height"].number ?? Double(PanelsTheme.PageKit.plotHeight)))
             .accessibilityElement(children: .contain).accessibilityLabel(block["title"].string ?? "Reading chart")
@@ -239,7 +233,6 @@ struct PagePlot: View {
         GeometryReader { geometry in
             let gaps = PageChartPresentation.barGaps(width: geometry.size.width, count: data.count)
             let labels = columnLabels.labels(data, names: keys.map(name), format: block["format"], hidden: hidden, read: barLabel)
-            // A stacked column's corners: at most 6 pt, and a quarter of its width, so a thin column stays a bar.
             let radius = min(6, (geometry.size.width - gaps.bars * CGFloat(max(0, data.count - 1))) / CGFloat(max(1, data.count)) / 4)
             HStack(alignment: .bottom, spacing: gaps.bars) {
                 ForEach(data) { datum in
@@ -280,14 +273,12 @@ struct PagePlot: View {
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
                 .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: data)
                 .overlay {
-                    // Press and hold a column to read it; slide to move across columns; release to clear.
                     PageColumnHold(count: data.count) { index in
                         active = index.flatMap { data.indices.contains($0) ? data[$0].id : nil }
                     }
                 }
         }
     }
-    /// What VoiceOver reads for a column: its label, then the rows its popup shows.
     private func barLabel(_ datum: PageChartDatum) -> String {
         let rows = PageChartPresentation.inspectionKeys(keys, values: datum.values, hidden: hidden)
         let parts = rows.map { name($0) + " " + PageChartPresentation.format(block, datum.values[$0]) }
@@ -297,9 +288,7 @@ struct PagePlot: View {
         let index = keys.firstIndex(of: key) ?? 0
         return key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current"
     }
-    /// One side of a stacked column, from the zero line out. Each piece reaches from the zero line to
-    /// its far edge and the farthest is painted first, so neighbours meet on one edge and no seam
-    /// shows between them. A hidden series adds nothing.
+    /// The farthest piece is painted first, so no seam shows between neighbours.
     private func stack(_ parts: [(offset: Int, element: String)], datum: PageChartDatum, in plot: CGFloat) -> [StackPiece] {
         var reach: CGFloat = 0
         return parts.map { part in
@@ -309,8 +298,6 @@ struct PagePlot: View {
     }
     private struct StackPiece: Identifiable { let id: String; let index: Int; let reach: CGFloat }
     private func height(_ value: Double?, in height: CGFloat) -> CGFloat { max(0, abs(value ?? 0) / (bounds.1 - bounds.0) * height) }
-    /// The held column's popup, in the line chart's popup style. It is as wide as what it
-    /// holds, and lists only the parts with a reading other than 0.
     private func inspection(_ datum: PageChartDatum) -> some View {
         let rows = PageChartPresentation.inspectionKeys(keys, values: datum.values, hidden: hidden)
         return VStack(alignment: .leading, spacing: 4) {
@@ -356,8 +343,8 @@ struct PagePlot: View {
     }
 }
 
-/// What VoiceOver reads for each bar column, kept until the readings change. A press or slide
-/// moves only the held column, so its steps format none of them again.
+/// VoiceOver labels are cached so that a press or slide, which moves only the held column, does
+/// not format them all again.
 @MainActor private final class PageColumnLabels {
     private var source: (data: [PageChartDatum], names: [String], format: PageJSON, hidden: Set<String>)?
     private var labels: [String: String] = [:]
@@ -369,14 +356,11 @@ struct PagePlot: View {
     }
 }
 
-/// Chart.js starts a bar it has not drawn before at the baseline.
 private struct PageBarGrowth: ViewModifier {
     let fraction: Double
     func body(content: Content) -> some View { content.scaleEffect(x: 1, y: fraction, anchor: .bottom) }
 }
 
-/// Places the popup at its natural width, at most 220 points and never wider than the plot,
-/// centred on the held column and kept inside the plot. The centre moves on the shared curve.
 private struct PageTipPlacement: Layout, Animatable {
     var center: Double
     var animatableData: Double { get { center } set { center = newValue } }
@@ -392,9 +376,7 @@ private struct PageTipPlacement: Layout, Animatable {
     }
 }
 
-/// Press and hold over a bar plot. The hold begins after a short still press, so a swipe
-/// still scrolls the page; once it begins, the page stops scrolling and a sideways slide
-/// moves between columns. Reports the held column, or nil when the finger lifts.
+/// The hold begins after a short still press, so a swipe still scrolls the page.
 struct PageColumnHold: UIViewRepresentable {
     let count: Int
     let changed: (Int?) -> Void
@@ -407,7 +389,6 @@ struct PageColumnHold: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: UIView, context: Context) { context.coordinator.owner = self }
-    /// A plot removed during a hold clears its column, as a release does.
     static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
         guard coordinator.holding else { return }
         let changed = coordinator.owner.changed
@@ -417,7 +398,6 @@ struct PageColumnHold: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var owner: PageColumnHold
         private var held: Int?
-        /// The page's scroll pans that saw this touch. A hold that begins cancels them.
         private var pans: [WeakPan] = []
         init(_ owner: PageColumnHold) { self.owner = owner }
         var holding: Bool { held != nil }
@@ -442,12 +422,12 @@ struct PageColumnHold: UIViewRepresentable {
             }
         }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            // A new touch starts a fresh list; a touch that became a scroll never reaches `.ended`.
+            // A new touch starts a fresh list, because a touch that became a scroll never reaches
+            // `.ended`.
             if gestureRecognizer.state == .possible { pans = [] }
             Haptics.prepare(.snap)
             return true
         }
-        /// The page keeps scrolling until the hold begins.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             if let pan = other as? UIPanGestureRecognizer, !pans.contains(where: { $0.pan === pan }) { pans.append(WeakPan(pan: pan)) }
             return true

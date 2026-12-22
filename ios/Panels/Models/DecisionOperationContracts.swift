@@ -1,4 +1,5 @@
-// Maintained by hand. It mirrors the decision operations in server/tickets/contracts.ts.
+// This file is maintained by hand and must mirror the decision operations in
+// server/tickets/contracts.ts.
 import Foundation
 
 struct DecisionHolder: Codable, Sendable, Equatable {
@@ -40,12 +41,10 @@ struct DecisionCommand: Codable, Sendable, Equatable {
     let nextCeiling: String?
     let nextHolder: DecisionHolder?
     let message: String?
-    /// Pictures and files sent with the note, in the pieces a conversation message uses.
     let attachments: [ConversationSend.Piece]?
 
     private enum CodingKeys: String, CodingKey {
         case decision, field, expectedStageReviewers, nextCeiling, nextHolder, message, attachments, expectedProposalRevision
-        /// The snake-case strategies read and write this key as `proposal_id`.
         case proposalID = "proposalId"
     }
 
@@ -262,7 +261,6 @@ struct DecisionOperationResponse: Codable, Sendable, Equatable {
     }
 }
 
-// Error detail retains its structured JSON rather than only its message.
 indirect enum DecisionJSONValue: Codable, Sendable, Equatable {
     case null, bool(Bool), integer(Int64), number(Double), string(String)
     case array([DecisionJSONValue]), object([String: DecisionJSONValue])

@@ -4,8 +4,6 @@ import UIKit
 import XCTest
 @testable import Panels
 
-/// The thread list in a real window, with plain rows of known heights. Each test holds one place
-/// on screen while the rows change around it, as the chat does.
 @MainActor final class ConversationThreadListTests: XCTestCase {
     fileprivate struct Row: Identifiable, Equatable {
         let id: String
@@ -19,19 +17,12 @@ import XCTest
     @MainActor @Observable fileprivate final class Rows {
         var rows: [Row] = []
         var animates = false
-        /// The User's sends. Each returns the thread to Latest, as the chat does.
         var sends = 0
-        /// Space under the list, as the composer takes it.
         var composer: CGFloat = 0
-        /// Rows opened in place: they grow by 100 points inside the row, as a tapped step does.
         var opened: Set<String> = []
-        /// The text size: every row draws at this multiple of its height.
         var scale: CGFloat = 1
-        /// Rows keep their area when the width changes, as wrapped text does.
         var wraps = false
-        /// Another page covers the thread.
         var covered: [Int] = []
-        /// The rows on screen that the model was told about.
         var reported: Set<String> = []
     }
 
@@ -46,7 +37,6 @@ import XCTest
                 else { Color.gray.frame(height: height) }
             })
         }
-        /// A key card: its field, then the space where its buttons are. Opened, it has one more line.
         private var card: some View {
             VStack(spacing: 0) {
                 Color.gray.frame(height: 40)
@@ -81,12 +71,10 @@ import XCTest
         let view: UICollectionView
         var layout: ConversationThreadListLayout { view.collectionViewLayout as! ConversationThreadListLayout }
 
-        /// A row's top on screen, as drawn: the presented scroll place, not only its target.
         func top(_ id: String, presented: Bool = false) -> CGFloat {
             let offset = presented ? (view.layer.presentation()?.bounds.origin.y ?? view.contentOffset.y) : view.contentOffset.y
             return layout.frame(of: id)!.minY - offset - view.adjustedContentInset.top
         }
-        /// Where the row's cell is drawn, as UIKit placed it.
         @MainActor func drawnTop(_ id: String) -> CGFloat? {
             guard let item = rows.rows.firstIndex(where: { $0.id == id }),
                   let cell = view.cellForItem(at: IndexPath(item: item, section: 0)) else { return nil }
@@ -131,7 +119,6 @@ import XCTest
         return view.subviews.lazy.compactMap(find).first
     }
 
-    /// SwiftUI updates the list, then every row is measured and placed.
     private func settle(_ view: UIView, frames: Int = 6) async throws {
         for _ in 0..<frames {
             try await Task.sleep(for: .milliseconds(16))
@@ -143,7 +130,6 @@ import XCTest
         (0..<count).map { Row(id: "\(prefix)\($0)", height: height) }
     }
 
-    /// The reader leaves the newest line, as a drag does.
     private func read(_ thread: Thread, at id: String, top: CGFloat) async throws {
         thread.scroll.update { $0.beginGesture() }
         thread.view.contentOffset.y = thread.layout.frame(of: id)!.minY - top - thread.view.adjustedContentInset.top
@@ -151,7 +137,6 @@ import XCTest
         XCTAssertEqual(thread.top(id), top, accuracy: 0.5)
     }
 
-    // Replaces testHeldScrollAddsMovesUntilItLandsAndForgetsAClampedTarget.
     // Risk: rows that change above the reader while a finger holds the thread move the row under
     // the finger, or the correction waits until the finger lifts.
     func testRowsChangingAboveAHeldRowKeepItUnderTheFinger() async throws {
@@ -159,15 +144,13 @@ import XCTest
         try await read(thread, at: "r20", top: 100)
         thread.layout.held = { true }
         var next = thread.rows.rows
-        next.removeFirst(6)                       // a trim at the top
-        next[4].height = 200                      // a row above grows
+        next.removeFirst(6)
+        next[4].height = 200
         next.insert(Row(id: "late", height: 64), at: 8)
         thread.rows.rows = next
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r20"), 100, accuracy: 0.5, "The held row stays under the finger")
 
-        // Held past the top edge, as a pull does, while the top row leaves: the next row keeps
-        // its place, not clamped to the content.
         thread.view.contentOffset.y = thread.layout.frame(of: "r6")!.minY - 300 - thread.view.adjustedContentInset.top
         let held = thread.top("r7")
         XCTAssertGreaterThan(thread.top("r6"), 0, "Past the top edge")
@@ -176,7 +159,6 @@ import XCTest
         XCTAssertEqual(thread.top("r7"), held, accuracy: 0.5)
     }
 
-    // Replaces testPageInsertionSeeksAnEvictedRowAndRestoresAgainstTheInsetViewport.
     // Risk: an Earlier page arrives above the reader and moves the message the reader was on,
     // including when the first message gains the gap it lacked as the top row.
     func testEarlierPageKeepsTheReadersMessageInPlace() async throws {
@@ -193,7 +175,6 @@ import XCTest
         XCTAssertGreaterThan(thread.top("p14"), -200)
     }
 
-    // Replaces testVisibleRowsAfterLongJumpDiscardStaleFramesButWaitForPendingHold.
     // Risk: after a long jump to Latest, the rows reported on screen are the ones the jump left,
     // or rows passed during the motion. The read marks and trims use this set.
     func testRowsOnScreenAfterAJumpToLatestAreTheNewestRows() async throws {
@@ -211,7 +192,6 @@ import XCTest
         XCTAssertEqual(thread.scroll.visibleRowIDs, expected)
     }
 
-    // Replaces testFocusMotionCountsOnlyChangedRowsEvenWhenHistoryIsMeasuredWithAReply.
     // Risk: rows measured after they were placed at an estimate move the thread: the newest line
     // while the reader follows, or the reader's row while they read.
     func testRowsMeasuredLateMoveNeitherTheNewestLineNorTheReader() async throws {
@@ -223,8 +203,6 @@ import XCTest
         try await settle(thread.view)
         XCTAssertEqual(thread.top("reply") + 140, thread.visibleBottom, accuracy: 0.5, "The newest line stays at the bottom")
 
-        // Reading upward: rows above are measured for the first time as they come into view.
-        // The first row on screen stays where the scroll put it while they are measured.
         try await read(thread, at: "r50", top: 120)
         for _ in 0..<8 {
             thread.view.contentOffset.y -= 300
@@ -235,8 +213,6 @@ import XCTest
             XCTAssertEqual(thread.top(reader), top, accuracy: 0.5, "Rows measured above did not move \(reader)")
         }
 
-        // A row whose top is above the screen opens in place, as a tap on it does, or gets new
-        // content: it grows below its top.
         try await read(thread, at: "r35", top: -200)
         thread.rows.opened.insert("r35")
         try await settle(thread.view)
@@ -246,8 +222,8 @@ import XCTest
         XCTAssertEqual(thread.top("r35"), -200, accuracy: 0.5, "New content in the row grows below its top")
     }
 
-    // Added for the collection view. Risk: the thread works out its distance from the newest line
-    // only when it scrolls, so a still reader whom output pushes far from it never sees Latest.
+    // Risk: the thread works out its distance from the newest line only when it scrolls, so a
+    // still reader whom output pushes far from it never sees Latest.
     func testLatestAppearsWhenRowsGrowBelowAStillReader() async throws {
         let thread = try await thread(rows("r", 40))
         let bottom = thread.view.contentOffset.y
@@ -261,8 +237,8 @@ import XCTest
         XCTAssertTrue(thread.scroll.showLatest, "Latest appears once the newest line is far below")
     }
 
-    // Added for the collection view. Risk: content shorter than the screen rests on the composer
-    // through space the layout adds, so a keyboard or composer change leaves it under the composer.
+    // Risk: content shorter than the screen rests on the composer through space the layout adds,
+    // so a keyboard or composer change leaves it under the composer.
     func testShortContentRestsOnTheComposerWhenItsHeightChanges() async throws {
         let thread = try await thread(rows("r", 3), bottomAligned: true)
         XCTAssertEqual(try XCTUnwrap(thread.drawnTop("r2")) + 80, thread.visibleBottom, accuracy: 0.5)
@@ -274,8 +250,7 @@ import XCTest
         XCTAssertEqual(try XCTUnwrap(thread.drawnTop("r2")) + 80, thread.visibleBottom, accuracy: 0.5, "and on the shorter one")
     }
 
-    // F8 of "Find iPhone regressions and faults". Risk: the User's own send while reading history
-    // leaves the sent row out of sight. The thread returns to Latest as the row arrives.
+    // Risk: the User's own send while reading history leaves the sent row out of sight.
     func testOwnSendWhileReadingHistoryReachesTheEnd() async throws {
         let thread = try await thread(rows("r", 60))
         try await read(thread, at: "r20", top: 100)
@@ -288,27 +263,26 @@ import XCTest
         XCTAssertTrue(thread.scroll.policy.shouldFollowContent, "and the thread follows again")
     }
 
-    // F8 of "Find iPhone regressions and faults". Risk: a tap on a step stops following, so the
-    // keyboard opening covers the newest line, or the end of the step the tap opened. A reader in
-    // history still keeps their row.
+    // Risk: a tap on a step stops following, so the keyboard opening covers the newest line, or
+    // the end of the step the tap opened.
     func testKeyboardAfterATapCoversNothingAtTheBottom() async throws {
         let thread = try await thread(rows("r", 60))
         XCTAssertEqual(thread.top("r59") + 80, thread.visibleBottom, accuracy: 0.5)
         thread.scroll.tap()
         try await settle(thread.view)
-        thread.rows.composer = 300                        // the keyboard opens
+        thread.rows.composer = 300
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r59") + 80, thread.visibleBottom, accuracy: 0.5, "The keyboard keeps the newest line in sight")
-        thread.rows.composer = 0                          // and closes
+        thread.rows.composer = 0
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r59") + 80, thread.visibleBottom, accuracy: 0.5, "and so does closing it")
 
-        thread.scroll.tap()                               // a step near the bottom opens below its top
+        thread.scroll.tap()
         thread.rows.opened.insert("r58")
         try await settle(thread.view)
         let opened = thread.top("r58")
         XCTAssertEqual(opened, thread.visibleBottom - 160, accuracy: 0.5, "The tapped step keeps its top and opens below")
-        let below = opened + 180 - thread.visibleBottom   // the opened step's end, 20 points below the bottom
+        let below = opened + 180 - thread.visibleBottom
         thread.rows.composer = 300
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r58") + 180 - thread.visibleBottom, below, accuracy: 0.5,
@@ -342,22 +316,21 @@ import XCTest
             let field = try XCTUnwrap(Self.fields(cell).first)
             XCTAssertTrue(field.becomeFirstResponder())
             try await settle(thread.view)
-            thread.rows.composer = 300                    // the keyboard opens
+            thread.rows.composer = 300
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card") + 160, thread.visibleBottom, accuracy: 0.5, "The card's end stands on the keyboard")
             XCTAssertTrue(thread.scroll.editsField, "and Latest does not lie over the card's buttons")
-            thread.rows.opened.insert("card")             // typing adds a line
+            thread.rows.opened.insert("card")
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card") + 180, thread.visibleBottom, accuracy: 0.5, "and stays there when the card grows")
             thread.rows.opened.remove("card")
             field.resignFirstResponder()
-            thread.rows.composer = 0                      // and closes
+            thread.rows.composer = 0
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card"), before, accuracy: 0.5, "The place comes back")
             XCTAssertFalse(thread.scroll.editsField, "and Latest can show again")
             XCTAssertEqual(thread.scroll.policy.shouldFollowContent, follows)
 
-            // A drag that leaves the keyboard open ends the way back, but Latest still stays away.
             let again = try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: card, section: 0)))
             XCTAssertTrue(try XCTUnwrap(Self.fields(again).first).becomeFirstResponder())
             thread.rows.composer = 300
@@ -372,9 +345,8 @@ import XCTest
         }
     }
 
-    // Manager review of #2062, item 2. Risk: a status bar tap moves the thread without a drag, so
-    // the policy still follows. Rows measured on the way, or a new row, pull the reader back down,
-    // and Latest never shows.
+    // Risk: a status bar tap moves the thread without a drag, so the policy still follows. Rows
+    // measured on the way, or a new row, pull the reader back down, and Latest never shows.
     func testStatusBarTapLeavesLatestLikeADrag() async throws {
         let thread = try await thread(rows("r", 60))
         let view = thread.view
@@ -388,13 +360,11 @@ import XCTest
         XCTAssertEqual(thread.top("r0"), 0, accuracy: 0.5, "A new row does not pull the reader back down")
         XCTAssertTrue(thread.scroll.policy.showLatest, "and Latest shows")
 
-        // Content shorter than the screen is at its top already: a tap does not stop following.
         let short = try await self.thread(rows("s", 2))
         _ = short.view.delegate?.scrollViewShouldScrollToTop?(short.view)
         XCTAssertTrue(short.scroll.policy.shouldFollowContent)
     }
 
-    // Replaces testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives.
     // Risk: after Send, the thread passes its new place and comes back, or drops before it rises,
     // when the composer empties with the sent row or a moment after it.
     func testSendMovesTheThreadUpOnceAndStopsAtItsPlace() async throws {
@@ -403,17 +373,17 @@ import XCTest
 
     private func sendMovesTheThreadUpOnce(composerEmptiesAt empties: Int) async throws {
         let thread = try await thread(rows("r", 20, height: 70).map { var row = $0; row.gap = 12; return row }, bottomAligned: true)
-        thread.rows.composer = 66                         // a composer with two lines of text
+        thread.rows.composer = 66
         try await settle(thread.view)
         thread.rows.animates = true
         try await settle(thread.view)
         var tops: [CGFloat] = [thread.top("r19", presented: true)]
-        thread.rows.rows.append(Row(id: "sent", height: 64, gap: 12, own: true))   // the two lines, sent
+        thread.rows.rows.append(Row(id: "sent", height: 64, gap: 12, own: true))
         thread.rows.sends += 1
         if empties == 0 { thread.rows.composer = 44 }
         for frame in 0..<45 {
             try await Task.sleep(for: .milliseconds(16))
-            if frame == empties { thread.rows.composer = 44 }     // the composer empties to one line
+            if frame == empties { thread.rows.composer = 44 }
             if frame == 12 { thread.rows.rows.append(Row(id: "clock", height: 48, gap: 12)) }
             tops.append(thread.top("r19", presented: true))
         }
@@ -447,13 +417,12 @@ import XCTest
         XCTAssertEqual(ends.last!, 0, accuracy: 0.5)
     }
 
-    // Item 4 of "Fix iPhone chat thread faults". Risk: a row that was measured at another text size
-    // or width comes back from above the screen, and its new height moves what the reader reads.
+    // Risk: a row that was measured at another text size or width comes back from above the
+    // screen, and its new height moves what the reader reads.
     func testRowsMeasuredBeforeAChangeOfTextSizeOrWidthDoNotMoveTheReader() async throws {
         let thread = try await thread((0..<60).map { Row(id: "r\($0)", height: $0 % 3 == 0 ? 900 : 80) })
         thread.rows.wraps = true
-        for id in 5...40 { try await read(thread, at: "r\(id)", top: 0) }   // every row there has a height
-        // A fast scroll: each step is long enough that a row first shows across the top edge.
+        for id in 5...40 { try await read(thread, at: "r\(id)", top: 0) }
         func readUp(_ change: String) async throws {
             for _ in 0..<8 {
                 thread.view.contentOffset.y -= 650
@@ -471,8 +440,8 @@ import XCTest
         try await readUp("width")
     }
 
-    // Item 5. Risk: VoiceOver and Page Up scroll with no drag, so the thread still follows. A new
-    // row then pulls the reader back down, and Latest never shows.
+    // Risk: VoiceOver and Page Up scroll with no drag, so the thread still follows. A new row
+    // then pulls the reader back down, and Latest never shows.
     func testAScrollWithNoDragLeavesLatest() async throws {
         let thread = try await thread(rows("r", 60))
         thread.view.setContentOffset(CGPoint(x: 0, y: thread.view.contentOffset.y - 500), animated: true)
@@ -491,9 +460,8 @@ import XCTest
         XCTAssertEqual(thread.top("newer") + 80, thread.visibleBottom, accuracy: 0.5, "Back at the end, it follows again")
     }
 
-    // Item 6. Risk: the composer empties during the animated return after a send from history. The
-    // thread jumps to the end and back, or never reports rest, and Earlier messages waits for it.
-    // A message that the phone queues adds no row. Any other message arrives during the return.
+    // Risk: the composer empties during the animated return after a send from history. The thread
+    // jumps to the end and back, or never reports rest, and Earlier messages waits for it.
     func testComposerThatShrinksDuringAReturnNeitherJumpsNorLeavesTheThreadMoving() async throws {
         let heights: [CGFloat] = [40, 260, 56, 180]
         for queued in [true, false] {
@@ -509,9 +477,9 @@ import XCTest
             let start = thread.view.contentOffset.y
             thread.scroll.returnToLatest(animated: true)
             for _ in 0..<200 where thread.view.contentOffset.y < start + 200 { try await Task.sleep(for: .milliseconds(2)) }
-            // The thread's own place: a row further on moves while the rows before it are measured.
+            // The thread's own place is read, because a row further on moves while the rows
+            // before it are measured.
             var places = [thread.view.contentOffset.y]
-            // The list gets the room of the composer between two frames of the return.
             thread.view.frame.size.height += 76
             thread.view.layoutIfNeeded()
             places.append(thread.view.contentOffset.y)
@@ -533,8 +501,8 @@ import XCTest
         }
     }
 
-    // Item 10. Risk: a page over the thread clears the rows on screen, and Back does not give them
-    // again. Old fix for a switch of view: c695de039.
+    // Risk: a page over the thread clears the rows on screen, and Back does not give them again.
+    // Old fix for a switch of view: c695de039.
     func testRowsOnScreenAreKnownAgainAfterBack() async throws {
         struct Covered: View {
             let rows: Rows
@@ -606,13 +574,12 @@ import XCTest
         return try await mount(ConversationThread(model: model, owner: .chief, scrolledFromTop: .constant(0), openedRows: openedRows).environment(store)).1
     }
 
-    /// Where the words are drawn on screen, whatever row or cell holds them.
     private func textTop(_ words: String, in view: UICollectionView) throws -> CGFloat {
         let text = try XCTUnwrap(Self.texts(view).first { $0.text == words && $0.window != nil }, "\(words) is not drawn")
         return text.convert(text.bounds, to: view).minY - view.contentOffset.y
     }
 
-    // Item 1. Risk: a long chat in Focus first holds only Earlier messages while its replies are
+    // Risk: a long chat in Focus first holds only Earlier messages while its replies are
     // measured, and then its whole history fades and slides in. Old fix: 8da73cc15.
     func testALongChatOpensAtRestAtTheNewestLine() async throws {
         let model = try Self.chat(try (0..<40).map { try Self.message("m\($0)", "Harbor report \($0)") }, lens: .focus)
@@ -657,8 +624,8 @@ import XCTest
         }
     }
 
-    // Item 2. Risk: an earlier page puts the short divider above the former first message, inside
-    // its row, and the words the reader reads move down 22 points. Old fix: 037ec9951.
+    // Risk: an earlier page puts the short divider above the former first message, inside its
+    // row, and the words the reader reads move down 22 points. Old fix: 037ec9951.
     func testEarlierPageThatAddsADividerKeepsTheWordsInPlace() async throws {
         for lens in [ConversationLens.team, .full] {
             let model = try Self.chat(try (0..<20).map { try Self.message("m\($0)", "Harbor report \($0)") }, lens: lens)
@@ -674,12 +641,11 @@ import XCTest
             try await settle(view, frames: 20)
             XCTAssertEqual(try textTop("Harbor report 0", in: view), top, accuracy: 0.5, "\(lens)")
             XCTAssertEqual(try textTop("Harbor report 1", in: view), next, accuracy: 0.5, "\(lens)")
-            // The divider's look: the same distance between two replies as between any two.
             XCTAssertEqual(try textTop("Harbor report 0", in: view) - textTop("Pier report 7", in: view), next - top, accuracy: 0.5)
         }
     }
 
-    // Item 3. Risk: a row that leaves the screen loses its cell. An opened row then comes back closed,
+    // Risk: a row that leaves the screen loses its cell. An opened row then comes back closed,
     // and a key request that the User closed comes back open.
     func testARowComesBackFromOffScreenAsTheReaderLeftIt() async throws {
         let reply = try Self.item(["kind": "row", "key": "reply", "body": ["kind": "inline", "value":
@@ -696,7 +662,7 @@ import XCTest
             func height() -> CGFloat { layout.frame(of: row.id)?.height ?? 0 }
             func scroll(to anchor: ConversationThreadListLayout.Anchor) async throws {
                 view.delegate?.scrollViewWillBeginDragging?(view)
-                for _ in 0..<2 {   // the second time with the heights that the first one measured
+                for _ in 0..<2 {
                     view.contentOffset.y = layout.offset(for: anchor)
                     try await settle(view, frames: 10)
                 }
@@ -731,8 +697,8 @@ import XCTest
         XCTAssertEqual(openedRows.fullOutputs.keys.sorted(), [1], "Within the limit, the newest stays")
     }
 
-    // Item 7. Risk: the reply that takes over the timer's bubble starts clear, so the bubble is gone
-    // for a moment. Old fix: ab536afc3.
+    // Risk: the reply that takes over the timer's bubble starts clear, so the bubble is gone for
+    // a moment. Old fix: ab536afc3.
     func testTheReplyTakesTheTimersBubbleWithNoFade() async throws {
         func turn(settled: Bool) throws -> ConversationItem {
             var value: [String: Any] = ["kind": "turn", "key": "turn", "settled": settled, "started_at_unix_milliseconds": 1]
@@ -757,7 +723,7 @@ import XCTest
         XCTAssertEqual(seen.min(), 1, "The bubble never fades: \(seen)")
     }
 
-    // Item 9. Risk: the tray has a fixed height for each message, so the largest text sizes cut it.
+    // Risk: the tray has a fixed height for each message, so the largest text sizes cut it.
     func testTheTrayHoldsAWholeLineAtTheLargestTextSize() async throws {
         let model = ConversationModel()
         let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"a","text":"Check the pier"},{"held_prompt_id":"b","text":"Then the lamps"}]}"#
@@ -772,8 +738,8 @@ import XCTest
         XCTAssertEqual(height(.large, .large).tray, 96, "Two rows of 44 points at the usual size")
         let largest = height(.accessibility5, .accessibilityExtraExtraExtraLarge)
         XCTAssertGreaterThanOrEqual(largest.tray, 2 * largest.line + 8)
-        // Item 8. Risk: the row of a delivered message arrives before the next read of the queue,
-        // and the message shows in the tray and in the thread.
+        // Risk: the row of a delivered message arrives before the next read of the queue, and the
+        // message shows in the tray and in the thread.
         model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(
             #"{"kind":"row","key":"row-1","sender_message_id":"a","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Check the pier"}]}}}"#.utf8))]
         XCTAssertEqual(model.rows.count, 1)

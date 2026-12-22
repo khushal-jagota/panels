@@ -1,7 +1,6 @@
 import SwiftUI
 import WidgetKit
 
-/// The colours of the approved design: the web tones, and the accent as the summary uses it.
 enum ReviewActivityTone {
     static let strong = Color(red: 0xec / 255, green: 0xec / 255, blue: 0xec / 255)
     static let secondary = Color(red: 0xa7 / 255, green: 0xa7 / 255, blue: 0xa7 / 255)
@@ -13,7 +12,6 @@ enum ReviewActivityTone {
     static let card = Color(red: 16 / 255, green: 16 / 255, blue: 16 / 255).opacity(0.86)
 }
 
-/// The count rolls when it changes. Nothing else on the card moves.
 private struct RollingCount: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let count: Int
@@ -24,11 +22,9 @@ private struct RollingCount: View {
     }
 }
 
-/// Two lines, as the Review summary writes them: the lead, then the detail beneath it.
 struct ReviewHero: View {
     let state: ReviewActivityAttributes.ContentState
     let size: CGFloat
-    /// The expanded Island may carry the card that just arrived. The Lock Screen never does.
     var showsArrival = false
     var onPaper = false
 
@@ -57,7 +53,6 @@ struct ReviewHero: View {
     }
 }
 
-/// The Lock Screen card: two lines at about 31pt in the system appearance, with no app icon.
 struct ReviewLockScreenView: View {
     let state: ReviewActivityAttributes.ContentState
     @Environment(\.colorScheme) private var scheme
@@ -69,8 +64,6 @@ struct ReviewLockScreenView: View {
     }
 }
 
-/// What sits at the trailing edge of the compact Island, and alone in the minimal one: the
-/// new cards in the accent, or, when only skipped cards wait, those in the quiet tone.
 struct ReviewIslandCount: View {
     let state: ReviewActivityAttributes.ContentState
     var body: some View {
@@ -96,7 +89,6 @@ struct ReviewIslandLabel: View {
     }
 }
 
-/// The expanded Island, at 26pt. A new card puts its title on the second line.
 struct ReviewIslandExpanded: View {
     let state: ReviewActivityAttributes.ContentState
     var body: some View {

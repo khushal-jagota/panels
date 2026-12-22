@@ -2,15 +2,9 @@ import AVFoundation
 import SwiftUI
 import VisionKit
 
-/// The first screen before any home is saved: the scanner, then Connecting, then the waiting
-/// step with its reason when the home cannot be used yet. "Type an address instead" stays in reach on the
-/// scanner, for a technical person or a phone without camera access. A scanned code goes to
-/// `scanned`, which asks before it connects. A typed address connects at once.
 struct FirstConnectionView: View {
     let connection: FirstConnection
-    /// True when the person is asked about the home.
     let scanned: (URL) -> Bool
-    /// The address form, empty from the scanner or holding the address being tried.
     @State private var typing: TypedAddress?
 
     private struct TypedAddress: Identifiable {
@@ -56,14 +50,12 @@ private struct ScanCodeScreen: View {
             .padding(.horizontal, 24)
             .padding(.top, 32)
 
-            // A square for the camera. A message with large text makes it taller.
             ZStack {
                 Color.black.aspectRatio(1, contentMode: .fit).overlay {
                     if camera == .ready {
                         CodeScanner(read: { text in
                             if let home = ConnectLink.homeAddress(fromScanned: text) {
                                 notACode = false
-                                // Only a scan that opens the question plays the success haptic.
                                 if found(home) { Haptics.play(.success) }
                             } else {
                                 notACode = true
@@ -142,8 +134,6 @@ private struct ConnectingScreen: View {
     }
 }
 
-/// The waiting step, with what stops the connection. For Tailscale it is the same step as on the
-/// Mac: one button, and a plain line that the app carries on by itself.
 private struct WaitingScreen: View {
     let home: URL
     let problem: HomeCheck.Problem
@@ -176,7 +166,6 @@ private struct WaitingScreen: View {
                 Text(detail)
                     .foregroundStyle(PanelsTheme.muted)
             }
-            // An update opens a new launch, so nothing waits here.
             if problem != .updateNeeded {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -214,7 +203,6 @@ private struct WaitingScreen: View {
                     .font(.footnote)
                     .foregroundStyle(PanelsTheme.muted)
             }
-            // Side by side, or one below the other when the text is large.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 24) { otherWays }
                 VStack(spacing: 8) { otherWays }
@@ -237,12 +225,10 @@ private struct WaitingScreen: View {
         .frame(minHeight: 44)
     }
 
-    /// The App Store page shows Open when Tailscale is already installed, so one button serves both.
     static let appStore = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
 }
 
 extension View {
-    /// Fills the screen, and scrolls when large text makes the content taller than it.
     func scrollsWhenTall() -> some View {
         GeometryReader { space in
             ScrollView { frame(maxWidth: .infinity, minHeight: space.size.height) }
@@ -269,10 +255,8 @@ private enum CameraAccess: Equatable {
     }
 }
 
-/// VisionKit's live scanner, reading QR codes only. It reports a code each time it comes into view.
 private struct CodeScanner: UIViewControllerRepresentable {
     let read: (String) -> Void
-    /// The scanner could not start, so the screen offers typing instead of a black square.
     let failed: () -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -285,8 +269,8 @@ private struct CodeScanner: UIViewControllerRepresentable {
         return scanner
     }
 
-    /// The scanner starts once it is in the view tree. A start before the view is on screen
-    /// can fail, so it tries once more on the next pass before it offers typing.
+    /// A start of the scanner before its view is on screen can fail, so it tries once more on the
+    /// next pass before it offers typing.
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
         context.coordinator.read = read
         Self.start(scanner, retry: true, failed: failed)
@@ -310,8 +294,8 @@ private struct CodeScanner: UIViewControllerRepresentable {
 
     @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         var read: (String) -> Void
-        /// Codes in view now. A code reports once while it stays in view, and again after it
-        /// leaves and comes back, so Cancel does not block a second try.
+        /// A code reports once while it stays in view, and again after it leaves and comes back,
+        /// so Cancel does not block a second try.
         private var inView: Set<String> = []
 
         init(read: @escaping (String) -> Void) { self.read = read }

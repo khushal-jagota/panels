@@ -6,7 +6,6 @@ struct FeltAvatarView: View {
     let owner: AvatarOwner
     let size: CGFloat
     let role: FeltPainter.Role
-    /// In the sidebar, the step its felt shadows take.
     var markStep: FeltPainter.MarkStep? = nil
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<AvatarsResponse> { store.resources.handle(AvatarResources.all) }
@@ -23,8 +22,6 @@ struct FeltAvatarView: View {
     }
 }
 
-/// One look painted at one size. A look painted before shows at once; a new one paints off
-/// the main thread, and the last painting stays until it is ready.
 struct FeltImage: View {
     let look: FeltPainter.Look
     let size: CGFloat

@@ -17,8 +17,6 @@ struct VPSView: View {
 
     var body: some View {
         List {
-            // A failed refresh keeps the readings with no note: the status line already says
-            // "No feed". A first read that fails says why in the spinner's place.
             if let latest {
                 Section { heading(latest) }.listRowBackground(Color.clear).listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0)).listRowSeparator(.hidden)
                 if let sample = latest.sample {
@@ -71,7 +69,6 @@ struct VPSView: View {
                 }
                 if let sample = latest.sample { MoreSelectableText(VPSPresentation.machine(sample), style: .footnote, color: PanelsTheme.muted) }
             }
-            // The round corner of the row cuts text at its edge.
             .padding(.horizontal, PanelsTheme.Space.lg)
         }.padding(.bottom, PanelsTheme.Space.sm)
     }
@@ -231,7 +228,6 @@ private struct VPSInstrumentCard: View {
     }
 }
 
-/// The pieces of a trend in the space that it gets. A piece with one sample is a dot.
 private struct VPSTrendShape: Shape {
     let pieces: [[VPSTrend.Point]]
     let top: Double

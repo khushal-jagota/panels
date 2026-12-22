@@ -46,14 +46,13 @@ enum VPSWindow: String, CaseIterable {
     var seconds: Double { switch self { case .minutes: 300; case .day: 86400; case .month: 2592000 } }
     var resolution: String { switch self { case .minutes: "raw"; case .day: "minute"; case .month: "coarse" } }
     var refreshSeconds: Double { switch self { case .minutes: 0; case .day: 60; case .month: 900 } }
-    /// A longer space between two points is a missing sample, so no line crosses it.
     var gapSeconds: Double { self == .minutes ? 30 : refreshSeconds * 1.5 }
     /// The home answers at most this much time in one read.
     var chunkSeconds: Double { self == .month ? 1_296_000 : seconds }
 }
 extension APIClient {
     func vpsLatest() async throws -> VPSLatest { try await get("/api/vps-metrics/latest") }
-    /// Every process of one sample. The first page finds the sample and the next pages stay on it.
+    /// The first page finds the sample and the next pages stay on it.
     func vpsProcesses() async throws -> VPSProcesses {
         var rows: [VPSProcess] = [], offset = 0, sequence: Int?
         while true {
@@ -100,8 +99,6 @@ extension APIClient {
     }
 }
 
-/// The lines of one instrument over the chosen period, ready to draw. Across, 0 is the start of the
-/// period and 1 its end. Up is the reading itself, because its ceiling can change with a sample.
 struct VPSTrend: Sendable, Equatable {
     struct Point: Sendable, Equatable { let x: Double; let value: Double }
     let primary: [[Point]]
@@ -149,7 +146,7 @@ struct VPSTrends: Sendable {
     }
 }
 
-/// One of the six readings of the machine, with the words and the limits of the web page.
+/// The words and the limits of the web page.
 struct VPSInstrument: Identifiable, Sendable {
     enum Kind: String, CaseIterable, Sendable { case cpu = "CPU", memory = "Memory", load = "Load", io = "Disk I/O", network = "Network", disk = "Disk" }
     enum Severity: Sendable { case normal, raised, wrong }
@@ -237,8 +234,8 @@ struct VPSProcessGroup: Identifiable, Sendable, Equatable {
     let memory: Double?
     let partial: Bool
 
-    /// The busiest `top` names come first. Among them, a name that already shows keeps its place,
-    /// so rows do not jump at each sample.
+    /// A name that already shows keeps its place among the busiest, so rows do not jump at each
+    /// sample.
     static func all(_ processes: [VPSProcess], cores: Int, shown: [String] = [], top: Int) -> [VPSProcessGroup] {
         let place = Dictionary(shown.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         func busier(_ a: VPSProcessGroup, _ b: VPSProcessGroup) -> Bool {
@@ -260,7 +257,6 @@ struct VPSProcessGroup: Identifiable, Sendable, Equatable {
 }
 
 enum VPSPresentation {
-    /// The time between two reads of an open page.
     static let readSeconds: Double = 15
     static func bytes(_ value: Double?) -> String {
         guard let value, value.isFinite else { return "—" }
@@ -295,7 +291,6 @@ enum VPSPresentation {
         let age = max(0, seconds - at)
         return (true, (age < 60 ? "\(Int(age)) s ago" : AgeText.ago(Date(timeIntervalSince1970: at), now: now)) + " · No feed")
     }
-    // Process/service CPU is one core; the machine figure is already total capacity.
     static func cpuShare(_ percent: Double?, cores: Int) -> Double? {
         guard let percent, cores > 0 else { return nil }
         return percent / Double(cores)

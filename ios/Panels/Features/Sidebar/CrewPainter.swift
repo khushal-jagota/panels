@@ -1,9 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// Paints full-color crew figures from the bundled Felt 2 artwork using the desktop's OKLab
-/// lightness transforms (dark ink at 84 px; light paper at exact screen pixels with 2x unsharp
-/// mask and bright-edge cap at 0.70). Shared bounded LRU cache across all sidebar cards.
 final class CrewPainter: @unchecked Sendable {
     static let shared = CrewPainter()
 
@@ -73,7 +70,7 @@ final class CrewPainter: @unchecked Sendable {
         return rendered
     }
 
-    /// Loads a figure bitmap off the main thread, sharing one in-flight task per picture key.
+    /// Loads off the main thread, sharing one in-flight task per picture key.
     func loadImage(character: String, colour: String, eyes: String, dark: Bool, points: CGFloat, scale: CGFloat) async -> CGImage? {
         let pixels = Self.pixelSize(points: points, scale: scale, dark: dark)
         let key = Key(character: character, colour: colour, eyes: eyes, dark: dark, pixels: pixels)
@@ -93,7 +90,6 @@ final class CrewPainter: @unchecked Sendable {
         return await task.value
     }
 
-    /// Cancels any unfinished background figure painting when the sidebar closes.
     func cancelPending() {
         let tasks = lock.withLock { () -> [Task<CGImage?, Never>] in
             let current = Array(inFlight.values)
@@ -198,7 +194,6 @@ final class CrewPainter: @unchecked Sendable {
         )
     }
 
-    /// Reads straight (unpremultiplied) RGBA bytes from `source` drawn at `size x size`.
     private static func readRGBA(_ source: CGImage, size: Int) -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: size * size * 4)
         bytes.withUnsafeMutableBytes { raw in
@@ -226,7 +221,6 @@ final class CrewPainter: @unchecked Sendable {
         return bytes
     }
 
-    /// Creates a CGImage from straight (unpremultiplied) RGBA bytes.
     private static func makeImage(straightRGBA bytes: [UInt8], size: Int) -> CGImage {
         var premul = bytes
         for i in stride(from: 0, to: premul.count, by: 4) {
@@ -271,7 +265,6 @@ final class CrewPainter: @unchecked Sendable {
         return ctx.makeImage()!
     }
 
-    /// Dark mode: full-color figure at 84 px (desktop's lit OKLab lightness range 0.16...0.95).
     private func renderOnDark(character: String, colour: String, eyes: String) throws -> CGImage {
         let size = 84
         let source = try cutout(character: character, colour: colour, eyes: eyes, pixels: size)
@@ -287,7 +280,6 @@ final class CrewPainter: @unchecked Sendable {
         return Self.makeImage(straightRGBA: d, size: size)
     }
 
-    /// Light mode: exact screen pixels with 2x oversampling, 5x5 sharpening, and bright edges capped at 0.70.
     private func renderOnPaper(character: String, colour: String, eyes: String, pixels: Int) throws -> CGImage {
         let source = try cutout(character: character, colour: colour, eyes: eyes, pixels: 336)
         let wide = pixels * 2
@@ -309,7 +301,6 @@ final class CrewPainter: @unchecked Sendable {
             bsLab[i] = b
         }
 
-        // 5x5 solid-neighbor sums, computed separably along rows then columns.
         var rowSums = [Double](repeating: 0, count: area)
         var rowSolids = [UInt8](repeating: 0, count: area)
         for y in 0..<wide {

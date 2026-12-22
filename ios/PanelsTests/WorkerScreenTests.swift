@@ -69,8 +69,6 @@ final class WorkerScreenTests: XCTestCase {
 
     func testPageSectionsAndAttentionPriorityMatchWeb() throws {
         XCTAssertEqual(try worker(["machine_id": "mac-exact"]).machineId, "mac-exact", "Manager rows preserve the machine ID for the shared label")
-        // The server places every Ticket in one group (server/navigation/views/logic.test.ts).
-        // The iPhone names the group it was sent, and nothing else decides it.
         let named: [(String, WorkerGroup)] = [
             ("awaiting_approval", .approval), ("awaiting_answer", .answer), ("assigned", .yours),
             ("errored", .errored), ("status_awaiting_approval", .agentApproval), ("agent", .agent),
@@ -82,8 +80,7 @@ final class WorkerScreenTests: XCTestCase {
         }
     }
 
-    // A Ticket parked for an agent while its turn still runs: the iPhone used to say Agent owned
-    // while the sidebar said Awaiting an agent's approval. It now shows the server's group.
+    // Risk: the iPhone says Agent owned while the sidebar says Awaiting an agent's approval.
     func testAgentProposalDuringATurnReadsAsAwaitingTheAgent() throws {
         let parked = try worker(["group": "status_awaiting_approval", "ticket_status": "awaiting_approval", "agent_state": "working",
                                  "awaiting_agent_approval": true])
@@ -127,7 +124,6 @@ final class WorkerScreenTests: XCTestCase {
         let newer = try worker(["id": "newer", "title": "Z", "activity_at": 2, "conversation_signal": ["working": true, "message_for_owner": true]])
         XCTAssertEqual(WorkerGroup.ordered([older, newer]).map(\.id), ["newer", "older"])
         XCTAssertTrue(try XCTUnwrap(newer.conversationSignal).messageForOwner)
-        // An older server sends only the signal; a current one sends the activity beside it.
         XCTAssertEqual(newer.conversationSignal?.activity, .working)
         let waiting = try worker(["conversation_signal": ["working": true, "message_for_owner": false], "conversation_activity": "waiting_for_you"])
         XCTAssertEqual(waiting.conversationSignal?.activity, .waitingForYou)
@@ -171,7 +167,6 @@ final class WorkerScreenTests: XCTestCase {
 
 }
 
-/// An in-process transport only: any unexpected URL, verb, body or scope fails.
 private final class WorkerScreenMockProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

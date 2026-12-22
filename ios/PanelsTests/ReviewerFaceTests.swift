@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import Panels
 
-/// Plain checks for the User character, Reviewer face mapping, single-line header fit,
-/// moved Reviewer identity, and Reviewer control spoken names.
 final class ReviewerFaceTests: XCTestCase {
     /// Risk: light and dark palettes render identical pixels, or the small drawing fails to paint.
     func testUserPainterDrawsDistinctLightAndDarkImages() throws {
@@ -22,7 +20,6 @@ final class ReviewerFaceTests: XCTestCase {
         XCTAssertTrue(darkPixels.contains { $0 != 0 })
         XCTAssertNotEqual(lightPixels, darkPixels)
 
-        // The User stays out of the staff avatar editor.
         XCTAssertFalse(AvatarCatalog.characters.contains("user"))
         XCTAssertFalse(AvatarCatalog.characters.contains("owner"))
     }

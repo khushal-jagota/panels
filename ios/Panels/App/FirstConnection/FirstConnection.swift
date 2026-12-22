@@ -1,12 +1,8 @@
 import Foundation
 import Observation
 
-/// First launch: scan the code, check that the home answers, and wait with the reason if it does not.
-///
-/// The address is saved only once the home answers, so the app never opens on a home it
-/// cannot reach. A phone cannot tell "Tailscale is off" from "Tailscale is missing", so one
-/// reason covers both. The home being tried stays on disk, apart from the saved home,
-/// so the step carries on after iOS ends the app.
+/// The address is saved only once the home answers, so the app never opens on a home it cannot
+/// reach. The home being tried stays on disk, so the step carries on after iOS ends the app.
 @MainActor @Observable final class FirstConnection {
     enum Phase: Equatable {
         case scanning
@@ -15,7 +11,6 @@ import Observation
     }
 
     private(set) var phase: Phase = .scanning
-    /// The home that answered. The app saves it and opens on it.
     private(set) var connectedHome: URL?
     private var attempt: Task<Void, Never>?
     private let check: @Sendable (URL) async -> HomeCheck.Answer
@@ -35,7 +30,6 @@ import Observation
         else if let text = defaults.string(forKey: Self.pendingKey), let home = SettingsServerAddress.validated(text) { connect(to: home) }
     }
 
-    /// The home being tried, if any.
     var pendingHome: URL? {
         switch phase {
         // A home that needs a newer app is not tried again by itself, so its link asks again.

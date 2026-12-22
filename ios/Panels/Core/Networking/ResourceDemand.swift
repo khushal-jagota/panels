@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension View {
-    /// The SwiftUI task owns demand. Cancellation releases it when the route leaves.
     func resourceDemand<Value: Decodable & Sendable>(_ handle: ResourceHandle<Value>, active: Bool = true) -> some View {
         task(id: handle.entry.server + "|" + handle.key + "|" + String(active)) {
             guard active else { return }

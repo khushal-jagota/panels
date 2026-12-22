@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Follow the same saved names and portraits as the sidebar, even while it is closed.
 struct SharePortraits: ViewModifier {
     @Environment(AppStore.self) private var store
 
