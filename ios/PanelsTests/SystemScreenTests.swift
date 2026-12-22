@@ -75,6 +75,8 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(window.request.key, next.key)
         XCTAssertEqual(window.summary(nil, server: "home")?.totals.totalTokens, 45)
         XCTAssertNil(window.summary(nil, server: "other"))
+        window.select(7, current: value, server: "home", now: later, timeZone: zone)
+        XCTAssertNil(window.summary(nil, server: "home"), "A different period must wait for its own figures")
         XCTAssertEqual(periods.count, 24)
         XCTAssertNotEqual(periods[1].start, periods[2].start)
         XCTAssertEqual(periods[0].label, "Oct 25, 00:37")

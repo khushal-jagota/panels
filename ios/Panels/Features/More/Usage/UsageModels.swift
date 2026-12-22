@@ -325,7 +325,8 @@ enum UsagePresentation {
                          now: Date = .now, timeZone: TimeZone = .current) {
         let next = UsageResources.summary(days: days, now: now, timeZone: timeZone)
         guard next.key != request.key else { return }
-        if let current { previous = (server, UsageSummary(current, days: self.days)) }
+        if days != self.days { previous = nil }
+        else if let current { previous = (server, UsageSummary(current, days: days)) }
         self.days = days
         request = next
     }
