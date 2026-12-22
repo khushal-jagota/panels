@@ -21,6 +21,7 @@ writeFileSync(folder + '/request.json', JSON.stringify(request));
 console.log('Starting the server.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
 if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
+else console.log('Installed Regular Staff at ' + request.root + '.\\nNext steps: see ops/mac-home/installation.md, After the install.');
 `;
 
 function fixture(t) {
@@ -72,15 +73,18 @@ function fixture(t) {
       manifest: { app_sha: sha, runtime_contract: { system: 'darwin', architecture: 'arm64', version: 2, role: 'home' } },
     },
   };
-  let requests = 0;
+  const requested = [];
+  const fixed = 'https://github.com/khushal-jagota/panels/releases/download/';
+  const fixedAnswers = {};
   let answer = null;
   let store = 'https://store.example/mac-home.zip';
   const setup = new ThisMacSetup({
     localAddress: () => 'http://127.0.0.1:45678',
     answers: async () => false,
     fetch: async (url) => {
-      requests++;
-      if (answer) return answer;
+      requested.push(url);
+      if (answer) return typeof answer === 'function' ? answer() : answer;
+      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)]?.() ?? new Response('', { status: 404 });
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
       if (url.endsWith('assets/42')) return new Response(null, { status: 302, headers: { location: store } });
@@ -91,7 +95,12 @@ function fixture(t) {
   });
   return {
     root, setup, sha,
-    requests: () => requests,
+    requests: () => requested.length,
+    requested,
+    /** What GitHub gives at the fixed addresses, by the path after `releases/download/`. */
+    fixedAnswers,
+    publication,
+    zip: () => new Response(readFileSync(zip)),
     githubAnswers: (response) => { answer = response; },
     storeAt: (address) => { store = address; },
     refuse: (text) => writeFileSync(join(folder, 'refusal'), text),
@@ -130,7 +139,7 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
     for (let press = 0; press < 2; press++) {
       const view = await mac.setup.start();
       assert.equal(view.phase, 'failed');
-      assert.equal(view.problem, `Regular Staff is already installed at ${mac.root}, but it does not answer at http://127.0.0.1:45678.`);
+      assert.equal(view.problem, 'Regular Staff is already installed on this Mac, but it does not answer.');
     }
   }
   assert.equal(mac.requests(), 0, 'nothing is downloaded');
@@ -183,4 +192,46 @@ test('a panels command that is already there stays, and setup says so', async (t
     assert.equal(mac.installed().skip_command_link, true);
     assert.equal(readFileSync(command, 'utf8'), "the person's own command");
   }
+});
+
+// GitHub refuses its list to a busy network. Setup must not need it, and must not use it to get
+// past a file that fails a check.
+test('setup needs no release list, and asks it only when GitHub gives nothing at the fixed address', async (t) => {
+  const mac = fixture(t);
+  const file = 'installation-files/newest.json';
+  const packageFile = `server-${mac.sha}-123-1/mac-home.zip`;
+  const asked = () => mac.requested.splice(0).map((url) => new URL(url).hostname);
+  mac.fixedAnswers[file] = () => Response.json(mac.publication);
+  mac.fixedAnswers[packageFile] = mac.zip;
+  assert.equal((await mac.setup.start()).phase, 'done');
+  assert.deepEqual(asked(), ['github.com', 'github.com']);
+
+  for (const refuse of [() => new Response('', { status: 429 }), () => { throw new TypeError('fetch failed'); }]) {
+    mac.fixedAnswers[packageFile] = refuse;
+    assert.equal((await mac.setup.start()).phase, 'done');
+    assert(asked().includes('api.github.com'), 'the list replaces a package that GitHub does not give');
+  }
+
+  mac.fixedAnswers[packageFile] = mac.zip;
+  const wrongHash = { ...mac.publication, mac_home: { ...mac.publication.mac_home, archive_sha256: 'd'.repeat(64) } };
+  for (const [answer, problem] of [
+    [() => Response.json(wrongHash), /checksum differs/],
+    [() => new Response('{'), /failed its trust check/],
+    [() => new Response(null, { status: 302, headers: { location: 'http://store.example/newest.json' } }), /must use HTTPS/],
+  ]) {
+    mac.fixedAnswers[file] = answer;
+    const refused = await mac.setup.start();
+    assert.equal(refused.phase, 'failed');
+    assert.match(refused.problem, problem);
+    assert(!asked().includes('api.github.com'), 'a refused file or package never leads to the list');
+  }
+
+  // The network ends before GitHub answers, and in the middle of the small file.
+  const offline = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); };
+  const cutOff = () => new Response(new ReadableStream({ pull: (stream) => stream.error(new TypeError('terminated')) }));
+  mac.githubAnswers(offline);
+  assert.equal((await mac.setup.start()).problem, 'The download stopped, because this Mac is offline.');
+  let first = true;
+  mac.githubAnswers(() => { if (!first) return offline(); first = false; return cutOff(); });
+  assert.equal((await mac.setup.start()).problem, 'The download stopped, because this Mac is offline.');
 });

@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +25,9 @@ export function newDesktopUserData(): string {
 
 export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopApp> {
   const userData = launch.userData ?? newDesktopUserData();
+  // Tailscale is on, and names no account: setup asks for nothing, finds no home and offers the address.
+  const tailscale = join(userData, 'tailscale');
+  writeFileSync(tailscale, `#!/bin/sh\necho '{"BackendState":"Running"}'\n`, { mode: 0o755 });
   const hook = process.env.PANELS_DESKTOP_MAIN_HOOK;
   const executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string;
   const app = await _electron.launch({
@@ -35,6 +38,7 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
       ...process.env,
       PANELS_DESKTOP_USER_DATA: userData,
       PANELS_LOCAL_SERVER_ADDRESS: launch.localServerAddress,
+      PANELS_TAILSCALE_CLI: tailscale,
     },
     timeout: WAIT_MS * 3,
   });
@@ -52,6 +56,25 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
     userData,
     openedOutside: () => app.evaluate(() => [...((globalThis as { openedOutside?: string[] }).openedOutside ?? [])]),
   };
+}
+
+/** An app that has no server yet says hello first. */
+export async function leaveHello(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+}
+
+/** First launch always requires the person's explicit choice. This Mac finds the server that already answers. */
+export async function connectThisMac(page: Page): Promise<void> {
+  await leaveHello(page);
+  await page.getByRole('button', { name: /^This Mac/ }).click();
+  await page.getByRole('button', { name: 'Connect to it', exact: true }).click();
+}
+
+/** The typed address is the way on when Tailscale shows no home. */
+export async function openAddressForm(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'I already use Regular Staff on another computer' }).click();
+  await page.getByRole('button', { name: 'Enter an address' }).click();
+  await page.waitForSelector('#address-form', { timeout: WAIT_MS });
 }
 
 export async function waitForScreens(window: Page, readySelector: string): Promise<void> {

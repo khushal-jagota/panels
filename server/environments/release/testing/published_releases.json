@@ -1,5 +1,5 @@
 {
-  "about": "Fictional releases. The server, scripts/panels_install.py and the Mac app must give the same answer to each case. '@sha' is the release number 40 times. '@run' is its run ID, as text. '@nX' is the release number and then the digit X: as a whole value it is a number. An answer is the ID of the chosen package, 'none' or 'refused'. A list entry's 'release' and 'publication' change only the named fields. 'padding' puts that many desktop releases first, 100 on a page.",
+  "about": "Fictional releases. The server, scripts/panels_install.py and the Mac app must give the same answer to each case. '@sha' is the release number 40 times. '@run' is its run ID, as text. '@nX' is the release number and then the digit X: as a whole value it is a number. An answer is the ID of the chosen package, 'none' or 'refused'. A list entry's 'release' and 'publication' change only the named fields. 'padding' puts that many desktop releases first, 100 on a page. 'fixed_address_cases' are for a first install in the script and the Mac app: 'file' is the publication that GitHub gives at the fixed address, null when it gives none, or a text that is no publication. The answer 'list' means that the install asks the release list.",
   "release": {
     "tag_name": "server-@sha-@n9-1",
     "target_commitish": "@sha",
@@ -157,7 +157,7 @@
       }
     },
     {
-      "name": "a draft, a test release, another product and a release without a publication do not count",
+      "name": "a draft, a test release, the files for first installs, another product and a release without a publication do not count",
       "releases": [
         {
           "number": 3,
@@ -171,6 +171,20 @@
           "published_at": "2026-12-25T00:00:00Z",
           "release": {
             "prerelease": true
+          }
+        },
+        {
+          "number": 7,
+          "published_at": "2026-12-25T00:00:00Z",
+          "release": {
+            "tag_name": "installation-files",
+            "prerelease": true,
+            "assets": [
+              {
+                "id": 70,
+                "name": "newest.json"
+              }
+            ]
           }
         },
         {
@@ -640,6 +654,158 @@
         "darwin_home": "refused",
         "darwin_executor": 13,
         "linux_executor": 14
+      }
+    }
+  ],
+  "fixed_address_cases": [
+    {
+      "name": "the file names a package for each system",
+      "file": {
+        "number": 1
+      },
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "GitHub gives no file",
+      "file": null,
+      "answers": {
+        "linux_home": "list",
+        "darwin_home": "list",
+        "darwin_executor": "list",
+        "linux_executor": "list"
+      }
+    },
+    {
+      "name": "the file is cut off",
+      "file": "{\"manifest\":",
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file is no publication",
+      "file": "[]",
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file has a text in place of a package",
+      "file": {
+        "number": 1,
+        "publication": {
+          "mac_home": "app.zip"
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file is for the asked version",
+      "revision": "1111111111111111111111111111111111111111",
+      "file": {
+        "number": 1
+      },
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "the file is for another version than the asked one",
+      "revision": "2222222222222222222222222222222222222222",
+      "file": {
+        "number": 1
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file is from a run outside main",
+      "file": {
+        "number": 1,
+        "publication": {
+          "source_run": {
+            "ref": "refs/heads/staging"
+          }
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the package is built from another commit than its run",
+      "file": {
+        "number": 1,
+        "publication": {
+          "manifest": {
+            "app_sha": "dddddddddddddddddddddddddddddddddddddddd"
+          }
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file has no hash for one package",
+      "file": {
+        "number": 1,
+        "publication": {
+          "mac": {
+            "archive_sha256": null
+          }
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file has no package for some systems",
+      "file": {
+        "number": 1,
+        "publication": {
+          "mac_home": null,
+          "linux_executor": null
+        }
+      },
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": "list",
+        "darwin_executor": 13,
+        "linux_executor": "list"
       }
     }
   ]

@@ -14,6 +14,7 @@ import {
   seed_active_histories,
   check_committed_views,
 } from './large_conversation.ts';
+import { finish_home_setup } from './finish_home_setup.ts';
 import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
 import { installed_update_labels } from './installed_update_labels.ts';
 import { published_mac_home_fault } from './mac_home_machine_fault.ts';
@@ -158,6 +159,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   );
   const readJournal = async () =>
     JSON.parse(await readFile(join(o.base, 'installed/data/update-attempt.json'), 'utf8'));
+  // The previous release only. The updated home must not open in the setup again.
+  await finish_home_setup(url);
   const browser = await chromium.launch();
   const qualify_service = process.env.QUALIFY_MACHINE_SERVICE === '1';
   const joined_label =
@@ -617,6 +620,14 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         'The account must keep the Claude Code that the predecessor carried',
       );
     await verify_smoke_history(url, preserved);
+    const home_setup = await fetch(url + '/api/home-setup', {
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.deepEqual(
+      await home_setup.json(),
+      { unfinished_step: null },
+      'The updated home must not open in the setup',
+    );
     phase = 'reopening the update screen';
     const rail = page.getByRole('region', { name: 'Workspace', exact: true });
     const reopen = async (alreadyQuiet = false) => {

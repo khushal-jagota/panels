@@ -198,17 +198,23 @@ export function update_chief_launch_defaults(
   const d = validate_launch_defaults(payload);
   return database.write((tx) => {
     check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
-    tx.run(
-      'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
-      [
-        d.employee_backend,
-        d.employee_launch_model,
-        d.employee_launch_reasoning_effort,
-        CHIEF_SETTINGS_KEY,
-      ],
-    );
+    write_chief_launch_defaults(tx, d);
     return read_chief_settings(tx);
   });
+}
+export function write_chief_launch_defaults(
+  tx: TransactionSql,
+  defaults: ManagedWorkerLaunchDefaults,
+): void {
+  tx.run(
+    'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
+    [
+      defaults.employee_backend,
+      defaults.employee_launch_model,
+      defaults.employee_launch_reasoning_effort,
+      CHIEF_SETTINGS_KEY,
+    ],
+  );
 }
 export function save_worker_type_definition(
   database: Database,

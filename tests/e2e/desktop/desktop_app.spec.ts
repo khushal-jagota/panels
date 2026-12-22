@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
 import { REPO_ROOT, WAIT_MS, api, decide, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
 import type { ServerHandle } from '../support/server.ts';
-import { launchDesktopApp, waitForScreens, type DesktopApp } from '../support/desktop.ts';
+import { connectThisMac, launchDesktopApp, leaveHello, openAddressForm, waitForScreens, type DesktopApp } from '../support/desktop.ts';
 import { createTicketConversation, post } from '../support/conversation.ts';
 import { createVideoFixture } from '../support/video.ts';
 
@@ -48,16 +48,6 @@ async function closedAddress(): Promise<string> {
   const { port } = listener.address() as { port: number };
   await new Promise<void>((done) => listener.close(() => done()));
   return `http://127.0.0.1:${port}`;
-}
-
-/** First launch always requires the person's explicit choice. */
-async function connectLocal(page: Page, address: string): Promise<void> {
-  await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.fill('#address', address);
-  await page.click('#connect');
 }
 
 function newTicket(title: string) {
@@ -150,7 +140,7 @@ async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
     const saved = JSON.stringify({ version: 1, ticketId: id, operationId: 'old-decision',
       command: { decision: 'approve', field: 'brief', proposal_id: 7 },
       reason: { code: 'validation', message: 'The visible proposal changed.' } });
-    const places = [`panels:decision-operation:v1:${identity}`, `panels:decision-returned:v1:${identity}`];
+    const places = [`panels:outbox:decisions:old:${identity}`, `panels:outbox:decisions-returned:old:${identity}`];
     for (const place of places) localStorage.setItem(place, saved);
     const putBack = `panels:decision-put-back:${identity}`;
     sessionStorage.setItem(putBack, saved);
@@ -213,7 +203,7 @@ test('the screens reach the server through the app, and links leave it', async (
   const desktop = await launchDesktopApp({ localServerAddress: server.base });
   try {
     const page = desktop.window;
-    await connectLocal(page, server.base);
+    await connectThisMac(page);
     await waitForScreens(page, WORKSPACE);
 
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
@@ -379,6 +369,12 @@ test('the screens reach the server through the app, and links leave it', async (
       (parent as unknown as { panels: { useServerAddress(address: string): Promise<unknown> } }).panels
         .useServerAddress(address).then(() => 'answered', (error: Error) => error.message), server.base);
     expect(bridgeAnswer).toContain('Only the address page can change the server address.');
+    // A server setup takes a password and reports its progress, so only the setup page can reach it.
+    const reachSetup = () => Promise.all((['setUpServer', 'serverSetup', 'cancelServerSetup', 'openServerSetupPage', 'serverSetupCommand', 'findNewServer'])
+      .map((method) => (parent as unknown as { panels: Record<string, (value: unknown) => Promise<unknown>> }).panels[method]!({ address: '127.0.0.1', password: '' })
+        .then(() => 'answered', (error: Error) => error.message)));
+    for (const answers of [await page.frame({ name: 'artifact' })!.evaluate(reachSetup), await page.evaluate(reachSetup)])
+      for (const answer of answers) expect(answer).toContain('Only setup can');
     // The explicit authorization error proves refusal before validation, storage and navigation.
     expect(await page.evaluate(() => (window as unknown as { panels: { storedServerAddress(): Promise<string> } }).panels.storedServerAddress())).toBe(server.base);
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
@@ -547,7 +543,7 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 7, device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 8, device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
       // The bridge hands the page the same address and identity, for its own WebSocket.
       expect(await page.evaluate(() => (window as unknown as { panels: { liveConnection(): Promise<unknown> } }).panels.liveConnection()))
@@ -586,7 +582,7 @@ test('a link in a message opens in the browser, and a page of the connected serv
   const desktop = await launchDesktopApp({ localServerAddress: server.base });
   try {
     const page = desktop.window;
-    await connectLocal(page, server.base);
+    await connectThisMac(page);
     await waitForScreens(page, WORKSPACE);
     await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     await page.locator('[data-conversation-expand]').dispatchEvent('click');
@@ -648,12 +644,9 @@ test('setup works offline, and the app keeps an address and window place', async
   const place = { x: 120, y: 80, width: 1000, height: 700 };
   try {
     const page = first.window;
-    await expect(page.getByRole('heading', { name: 'Where does Regular Staff run?' })).toBeVisible({ timeout: WAIT_MS });
-    await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.waitForSelector('#address-form', { timeout: WAIT_MS * 2 });
+    await leaveHello(page);
+    await expect(page.getByRole('heading', { name: 'Where should Regular Staff live?' })).toBeVisible({ timeout: WAIT_MS });
+    await openAddressForm(page);
     expect(await pageUrl(page)).toBe('panels://setup/');
 
     await page.fill('#address', nothing);
@@ -706,7 +699,7 @@ test('the native side shows a notification from the server, and a click opens it
         shown.push(this);
       };
     });
-    await connectLocal(page, server.base);
+    await connectThisMac(page);
     await waitForScreens(page, WORKSPACE);
 
     // In the app, Settings says that the Mac gets the notifications, not that Web Push is missing.
@@ -755,7 +748,7 @@ test('the app reopens with the last session, marks it until the server replaces 
 
   const first = await launchDesktopApp({ localServerAddress: server.base });
   try {
-    await connectLocal(first.window, server.base);
+    await connectThisMac(first.window);
     await waitForScreens(first.window, WORKSPACE);
     await first.window.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     await expect(title(first.window)).toHaveText('Saved ticket before the change', { timeout: WAIT_MS });
@@ -861,11 +854,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await captureSuccess(page, 'desktop-cannot-reach-server.png');
     await page.getByRole('link', { name: 'Change server…', exact: true }).click();
     await expect.poll(() => pageUrl(page)).toBe('panels://setup/');
-    await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.waitForSelector('#address-form', { timeout: WAIT_MS });
+    await openAddressForm(page);
     await page.fill('#address', other.base);
     const identity = appFile(third, 'client-identity.json').device_id;
     expect(appFile(third, 'connection-events.json')).toHaveLength(1);
@@ -953,7 +942,10 @@ test('the app reopens with the last session, marks it until the server replaces 
 
     // With no window open, as on a Mac after its window closes, only the notification stream hears Remove.
     await third.app.evaluate(async ({ BrowserWindow }) => { await BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'); });
-    await connectLocal(page, other.base);
+    await leaveHello(page);
+    await openAddressForm(page);
+    await page.fill('#address', other.base);
+    await page.click('#connect');
     await waitForScreens(page, WORKSPACE);
     const next = appFile(third, 'client-identity.json').device_id;
     await third.app.evaluate(({ app, BrowserWindow }) => {

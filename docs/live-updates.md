@@ -6,7 +6,7 @@ An open Regular Staff screen moves when the record moves, without a manual refre
 
 Three channels bring data to the screen, and the live ones share one WebSocket. Each one fits a different shape of data.
 
-- **Ordinary reads.** Ticket pages, settings, the server-owned Review queue (`/api/review/queue`), and Chief and Manager pages. The app asks for a body and keeps it in a cache. A body and its revision enter the cache together, from one read.
+- **Ordinary reads.** Ticket pages, settings, the server-owned Review queue (`/api/review/queue`), and Chief and Manager pages. The app asks for a body and keeps it in a cache. A body and its revision enter the cache together, from one read. An open Ticket has one read and one cache entry, which the Ticket page, Review, the sidebar menu and the machine status share. It holds the facts of the page, with the state that the sidebar row shows. The page names the long text that it holds (`held`), and the server leaves out that text while it is current. Until the server answers a visit, the page takes its title and state from the sidebar. After that, a changed sidebar row makes the page read at once.
 - **The navigation index.** The rail, Review badge count (`counts.review`), attention marks, and masthead signals are a derived index with its own feed. Each write updates the affected records. A Manager recap leaves child Tickets alone. A Ticket decision keeps the counts unless membership changes. A start updates only what changed while the server was down. It builds the index again from nothing only when the navigation code or the database schema changed. The app requests the scope that it shows and follows the snapshots and changes for it. The sidebar asks for Ticket rows from every Manager on the rail, so offscreen cards retain their rows. Each Ticket goes out with its group and flags, which the server decides from the Ticket and its conversation in the same read. Screens show them as sent. When the live link drops, a screen keeps the last group that the server sent.
 - **The conversation tail.** Each open conversation pane has its own feed of the running turn's text and new rows.
 
@@ -93,7 +93,7 @@ The cache limits inactive responses. When a phone screen opens, it checks saved 
 - All ordinary browser writes go through one door, so the rules for a write are stated once.
 - Message text comes from the conversation when a card or pane opens. The index stays small enough to keep honest without loading every conversation.
 - The browser uses server messages directly. TypeScript describes those messages during development without runtime description tables.
-- The Ticket screen displays loaded detail and Worker configuration. The server decides whether saves and approvals are valid.
+- The Ticket screen displays its one read. The server decides whether saves and approvals are valid.
 
 ## Code
 

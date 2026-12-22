@@ -128,7 +128,7 @@ export function send_message(
   ctx: RequestContext,
   recipient: Principal,
   message: string | ConversationMessageContent,
-  mode: PromptDeliveryMode = 'queue',
+  mode: PromptDeliveryMode | undefined = undefined,
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   return own_recipient_delivery(conversations, () =>
@@ -142,7 +142,7 @@ async function send_message_owned(
   ctx: RequestContext,
   recipient: Principal,
   message: string | ConversationMessageContent,
-  mode: PromptDeliveryMode = 'queue',
+  mode: PromptDeliveryMode | undefined = undefined,
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   const caller = ctx.principal;

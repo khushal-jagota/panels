@@ -57,9 +57,8 @@ async function deliver_automatic_compaction(
   reservation: ReservedTurn,
 ): Promise<void> {
   const message: Message = {
-    held_prompt_id: '',
     system_generated: true,
-    snapshot_sent_at_unix_milliseconds: 0,
+    accepted_at_unix_milliseconds: 0,
     queue_reason: PromptQueueReason.requested,
     selection_change: null,
     sender_message_id: null,
@@ -72,7 +71,6 @@ async function deliver_automatic_compaction(
     sender_label: AUTOMATIC_COMPACTION_SENDER_LABEL,
     acknowledge_owner_on_failure: true,
     recording_receipt: null,
-    delivery_uncertain: false,
   };
   try {
     await host.deliver_and_finalize(state, reservation, [message], false, false);
@@ -286,9 +284,8 @@ function server_notice(
     internal_task_notice: true,
     system_generated: true,
     sender_message_id: `${identity}:${state.record.conversation_id}:${randomUUID()}`,
-    held_prompt_id: `held_${randomUUID().replaceAll('-', '')}`,
     requested_mode: PromptDeliveryMode.queue,
-    snapshot_sent_at_unix_milliseconds: Math.floor(host.unix_time_now() * 1000),
+    accepted_at_unix_milliseconds: Math.floor(host.unix_time_now() * 1000),
     queue_reason: PromptQueueReason.requested,
     selection_change: null,
     sent_at_unix_milliseconds: null,
@@ -298,7 +295,6 @@ function server_notice(
     owner_read_through_sequence: null,
     acknowledge_owner_on_failure: true,
     recording_receipt: null,
-    delivery_uncertain: false,
   };
 }
 

@@ -64,7 +64,7 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
       proposal_id: first,
       message,
       attachment_count: 1,
-      delivery: 'dispatching',
+      delivery: 'sending',
     });
     expect((await world.worker(ticket).propose(ticket, 'Receipt still pending.')).status).toBe(400);
     expect((await world.ticket(ticket)).pending_proposal).toBeNull();
@@ -212,7 +212,7 @@ test('an agent that takes no steer reads a waiting note in the refusal, and its 
   ] as const) {
     expect((await decide(note)).status).toBe(200);
     await world.settle();
-    expect(await world.show_decision(ticket)).toMatchObject({ message: note, delivery: 'held' });
+    expect(await world.show_decision(ticket)).toMatchObject({ message: note, delivery: 'waiting' });
     const refused = await propose();
     expect(refused).toMatchObject({ status: 400 });
     expect(refused.body.error.message).toContain(`:\n  ${note}\n`);

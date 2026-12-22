@@ -1,9 +1,7 @@
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
-import { settle_recipient_event } from '../../../message_delivery/data/recipient_deliveries.ts';
+import { settle_message } from '../../../message_delivery/data/messages.ts';
 import { apply } from '../../../tickets/core/apply.ts';
-import { settle_held_prompt } from '../held_prompts.ts';
-import { clear_owner_send_payload } from '../owner_send_receipts.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
 import { home_machine_id } from '../../../machines/home.ts';
 import { conversation_machine_id } from '../../../machines/conversation_machine.ts';
@@ -83,7 +81,8 @@ import {
   conversation_event_kinds_need_the_change_signal,
   PromptDiscardedEventPayload,
 } from '../../events.ts';
-import type { ConversationEventPayload } from '../../events.ts';
+import { PromptDeliveryRefusedEventPayload, type ConversationEventPayload } from '../../events.ts';
+import { isDeepStrictEqual } from 'node:util';
 
 interface ConversationRow extends Omit<
   ConversationRecordValues,
@@ -401,6 +400,27 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
+  /** Nothing reached the agent since an equal refusal of the same words from Panels. */
+  repeats_last_refusal(
+    conversation_id: string,
+    refusal: PromptDeliveryRefusedEventPayload,
+  ): boolean {
+    const last = this.database.read((sql) =>
+      sql.get<EventRow>(
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? ` +
+          "AND kind IN ('prompt','prompt_delivery_refused') ORDER BY sequence DESC LIMIT 1",
+        [conversation_id],
+      ),
+    );
+    const payload = last && stored_event(last).payload;
+    return (
+      payload instanceof PromptDeliveryRefusedEventPayload &&
+      payload.sender === null &&
+      payload.refusal_reason === refusal.refusal_reason &&
+      payload.refusal_detail === refusal.refusal_detail &&
+      isDeepStrictEqual(payload.content, refusal.content)
+    );
+  }
   withdrew_for_edit(conversation_id: string, edit_request: string): boolean {
     return this.database.read(
       (sql) =>
@@ -679,9 +699,7 @@ export class ConversationStore
           created_at,
         ],
       );
-      clear_owner_send_payload(tx, conversation_id, payload);
-      settle_held_prompt(tx, conversation_id, payload);
-      settle_recipient_event(tx, conversation_id, payload);
+      settle_message(tx, conversation_id, payload);
       for (const operation of operations) {
         if (
           'sender_message_id' in payload &&

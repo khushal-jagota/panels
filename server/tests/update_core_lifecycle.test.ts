@@ -298,6 +298,7 @@ async function owned_server(
       post('/api/chief/conversation/send', {
         content: [{ piece: 'text', text }],
         sender_label: 'Owner',
+        mode: 'queue',
         sender_message_id: text,
       });
     // A send answers at acceptance. Its stored outcome reports the delivery.

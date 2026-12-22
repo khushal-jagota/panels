@@ -7,6 +7,7 @@ export const kimi_code_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('kimi_code'),
   client: {
     label: 'Kimi Code CLI',
+    account_name: 'Kimi',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#3979fb',
   },

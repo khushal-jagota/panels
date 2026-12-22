@@ -14,9 +14,9 @@ import { now_ms } from '../clock.ts';
 import { is_revoked } from './agent_revocation.ts';
 import { current_agent_owner } from './child_custody.ts';
 import {
-  read_agent_message,
-  replay_agent_message,
-} from '../../message_delivery/data/agent_acceptances.ts';
+  has_agent_receipt,
+  repeated_agent_receipt,
+} from '../../message_delivery/data/agent_receipts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { is_record as is_json_object } from '../../core/records.ts';
 import { manager_agent_key } from '../../managers/data.ts';
@@ -233,7 +233,7 @@ export class InboxStore {
         return InboxStore.receipt(previous);
       }
     }
-    if (read_agent_message(sql, envelope.submission_id) !== null) {
+    if (has_agent_receipt(sql, envelope.submission_id)) {
       const child = decode_value(reference, 'ChildReference');
       // Its first receipt was lost, and a delete took its rights since. An error is sent again and
       // again, and the proof of its stop waits behind it. A refusal lets the queue go on.
@@ -252,7 +252,7 @@ export class InboxStore {
           accepted_at_vps_ms: now_ms(),
         };
       const source = current_agent_owner(sql, child) as Principal;
-      return replay_agent_message(sql, envelope, this.machine_id, source)!.receipt;
+      return repeated_agent_receipt(sql, envelope, this.machine_id, source);
     }
     const previous = sql.get<InboxPosition>(
       'SELECT CAST(sequence AS TEXT) AS sequence,result_json,machine_id,disposition FROM machine_inbox_positions WHERE sender_id=? AND conversation_id=?',
