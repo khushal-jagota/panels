@@ -838,12 +838,14 @@
      Controls lie over growing words until there is a row for each, so they cover them. */
   .chat-box[data-moving="top"]:not(.is-compact) > :is(.chat-ta, .chat-voice-line) { margin-block-end: calc(var(--cv-s1) + 32px); }
   .chat-box[data-moving="top"]:not(.is-compact) > .chat-foot { position: absolute; inset: auto var(--cv-s1) var(--cv-s1); width: auto; }
-  .chat-box[data-moving="top"].has-ask:not(.is-compact) > .chat-ta { margin-block-end: calc(var(--cv-s2) + 32px); }
+  .chat-box[data-moving="top"].has-ask:not(.is-compact) > :is(.chat-ta, .chat-voice-line) { margin-block-end: calc(var(--cv-s2) + 32px); }
   .chat-box[data-moving="top"].has-ask:not(.is-compact) > .chat-foot { inset: auto var(--cv-s2) var(--cv-s2); }
   .chat-box[data-moving="top"]:not(.is-compact) > .chat-foot > :global(:is(.chat-add, .chat-submit, .chat-voice-x, .chat-voice-go, [data-conversation-model-picker])) { background: var(--cv-surface); box-shadow: 0 0 0 var(--cv-s1) var(--cv-surface); }
-  .chat-box[data-moving].is-compact:not(.has-ask) { align-items: flex-end; }
-  .chat-box[data-moving].is-compact:not(.has-ask) > .chat-ta { margin-block: var(--cv-s1); }
+  .chat-box[data-moving].is-compact:not(.has-ask, [data-composer-held]) { align-items: flex-end; }
+  .chat-box[data-moving].is-compact:not(.has-ask, [data-composer-held]) > .chat-ta { margin-block: var(--cv-s1); }
   .chat-box[data-moving="top"].is-compact.has-ask { align-content: space-between; }
+  /* The catalog opens over the box, and the box clips while it moves. */
+  .chat-box[data-moving] :global(.chat-menu) { visibility: hidden; }
   .chat-box[data-moving="bottom"] { align-content: flex-end; justify-content: flex-end; }
 
   /* --- popovers -------------------------------------------------------------------------------- */

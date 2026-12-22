@@ -41,6 +41,10 @@ describe("where a placed thread belongs", () => {
     thread.measureQuestion(false, 90, 650, 0, "presenting");
     expect(thread.question).toBeNull();
     expect(thread.layout(false)).toBe("newest");
+    thread.open(true);
+    thread.send("steer from history");
+    thread.measureQuestion(false, 90, 650, 0, "presenting");
+    expect(thread.question?.phase).toBe("sliding");
   });
   it("restores only a deliberate history position after a view switch", () => {
     const thread = new ThreadController(() => false);
