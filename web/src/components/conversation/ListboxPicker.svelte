@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { floatingPanel, type FloatingPanelPlacement } from "../../lib/floatingPanel";
-  import { arrive, leave, POP_AWAY } from "../../lib/motion/presence";
+  import { POP_AWAY } from "../../lib/motion/presence";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
 
   export type ListboxPickerItem = {
     value: string;
@@ -31,7 +32,6 @@
     selectedValue,
     disabled = false,
     selectionDisabled = disabled,
-    keepOpenWhenDisabled = false,
     label,
     listLabel = label,
     kind = "compact",
@@ -61,7 +61,6 @@
     selectedValue: string | null;
     disabled?: boolean;
     selectionDisabled?: boolean;
-    keepOpenWhenDisabled?: boolean;
     label: string;
     listLabel?: string;
     kind?: "rail" | "compact";
@@ -169,7 +168,7 @@
 
   // Hold focus on the picker until its disabled trigger can receive it again.
   $effect.pre(() => {
-    if (disabled && open && !keepOpenWhenDisabled) {
+    if (disabled && open) {
       open = false;
       returnFocusWhenEnabled = true;
       root?.focus();
@@ -198,10 +197,16 @@
     return () => document.removeEventListener("mousemove", trackPointer, true);
   });
 
+  /** The press is on the button that it stands at, which closes it with its own click. Safari gives a
+   *  pressed button no focus, so there the focus only leaves the list, and that must not close it first. */
+  let openerPressed = false;
   $effect(() => {
     if (!open) return;
+    openerPressed = false;
     function closeOutside(event: PointerEvent): void {
-      if (event.target instanceof Node && root !== null && !root.contains(event.target)) close(false);
+      if (!(event.target instanceof Node) || root === null) return;
+      openerPressed = Boolean(trigger?.contains(event.target) || anchor?.contains(event.target));
+      if (!openerPressed && !root.contains(event.target)) close(false);
     }
     document.addEventListener("pointerdown", closeOutside, true);
     return () => document.removeEventListener("pointerdown", closeOutside, true);
@@ -371,17 +376,18 @@
 
   {#if open}
     <div
-      class="listbox-picker-panel"
+      class="listbox-picker-panel popover-panel"
       class:rail={kind === "rail"}
       class:compact={kind === "compact"}
       popover="manual"
       {@attach floatingPanel(anchor ?? trigger, placement, revealActive)}
-      in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}
+      in:popoverIn={{ phone: { from: POP_AWAY, timing: "state" } }} out:popoverOut={{ phone: POP_AWAY }}
       aria-busy={panelBusy}
       role="presentation"
       onkeydown={onPanelKeydown}
       onfocusout={(event) => {
-        if (!(event.relatedTarget instanceof Node) || !root?.contains(event.relatedTarget)) close(false);
+        if (openerPressed) return;
+        if (!(event.relatedTarget instanceof Node) || !root?.contains(event.relatedTarget) && !anchor?.contains(event.relatedTarget)) close(false);
       }}
       {...panelAttributes}
     >

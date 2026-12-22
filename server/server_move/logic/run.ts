@@ -11,6 +11,10 @@ import type {
   ServerMoveRequest,
   ServerMoveView,
 } from '../contracts.ts';
+import {
+  SERVER_MOVE_AWAKE_STEP_SECONDS,
+  SERVER_MOVE_SILENCE_LIMIT_SECONDS,
+} from '../configuration.ts';
 import { SERVER_MOVE_ACTIVE_PHASES, SERVER_MOVE_PAUSE_LIMIT_SECONDS } from '../contracts.ts';
 
 /** The phases a failure can still end: everything before the point of no return. */
@@ -29,14 +33,20 @@ export const SERVER_MOVE_HOLDING_PHASES: ReadonlySet<ServerMovePhase> = new Set(
 export const RESTARTED_DURING_MOVE =
   'Regular Staff restarted during the move, so the move stopped and nothing changed.';
 export const PAUSE_TOO_LONG = `The pause got older than ${SERVER_MOVE_PAUSE_LIMIT_SECONDS} seconds before the switch.`;
+export const TARGET_SILENT = `The new machine did not answer for ${SERVER_MOVE_SILENCE_LIMIT_SECONDS / 60} minutes, so the move stopped and nothing changed.`;
 export const MOVE_BLOCKS_UPDATE = 'A server move is running. Update after it ends.';
+
+/** The person wrote this command, so the move leaves it as it is. */
+export function old_command_note(command: string): string {
+  return `The command ${command} on this machine still opens the old server.`;
+}
 
 /** What the old server knows when the owner asks for a move. */
 export interface ServerMoveStartFacts {
   readonly update_running: boolean;
   readonly move_running: boolean;
   readonly target_known: boolean;
-  /** The target is the home identity or the machine marked as the server's own. */
+  /** The target has the home mark. */
   readonly target_runs_server: boolean;
   readonly target_present: boolean;
   /** The application revision of the target's last lease, or null without one. */
@@ -124,6 +134,7 @@ export function new_attempt(input: {
     port: input.request.port,
     phase: 'preparing',
     failure: null,
+    note: null,
     started_at_ms: input.now_ms,
     updated_at_ms: input.now_ms,
     platform: input.platform,
@@ -171,6 +182,7 @@ export function view_of(attempt: ServerMoveAttempt): ServerMoveView {
     port: attempt.port,
     phase: attempt.phase,
     failure: attempt.failure,
+    note: null,
     started_at_ms: attempt.started_at_ms,
     updated_at_ms: attempt.updated_at_ms,
   };
@@ -212,6 +224,22 @@ export function pause_expired(attempt: ServerMoveAttempt, now_ms: number): boole
     attempt.paused_at_ms !== null &&
     now_ms - attempt.paused_at_ms >= SERVER_MOVE_PAUSE_LIMIT_SECONDS * 1000
   );
+}
+
+/** Before the pause, a target that asks for nothing and takes no byte has stopped. */
+export function target_silent(attempt: ServerMoveAttempt, silent_ms: number): boolean {
+  return (
+    SERVER_MOVE_FAILABLE_PHASES.has(attempt.phase) &&
+    attempt.paused_at_ms === null &&
+    silent_ms >= SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000
+  );
+}
+/**
+ * The time awake since the last check. A longer step is a sleep of this home, in which it heard
+ * nobody. A clock that went back adds nothing.
+ */
+export function awake_ms(last_check_ms: number, now_ms: number): number {
+  return Math.min(Math.max(0, now_ms - last_check_ms), SERVER_MOVE_AWAKE_STEP_SECONDS * 1000);
 }
 
 /**

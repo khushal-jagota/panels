@@ -99,9 +99,17 @@ const INTENTS = {
     now,
   })),
   move: intent(data.move_ticket, ticket_and_options),
+  /** The server moved, so another machine is the home now. */
+  home_moved: intent(data.relabel_ticket_after_home_move, ticket_and_options),
   delete: intent(data.delete_ticket, ticket_and_options),
   /** The Manager is archived or deleted, so its Tickets go to another holder. */
   manager_tickets_handed_over: intent(data.hand_over_tickets, ([ticket_ids, o]) => ({
+    ticket_ids,
+    now: o.now,
+    actor: o.principal,
+  })),
+  /** A Manager that goes still reviewed Tickets of another holder. */
+  outside_reviews_returned: intent(data.return_reviews_to_supervisor, ([ticket_ids, o]) => ({
     ticket_ids,
     now: o.now,
     actor: o.principal,

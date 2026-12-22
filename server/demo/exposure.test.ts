@@ -283,7 +283,8 @@ test('live connections and subscriptions stop at sixteen', async () => {
   const address = server.address.replace('http:', 'ws:') + '/api/live';
   try {
     for (let count = 0; count <= 16; count++) {
-      const socket = new WebSocket(address);
+      // The demo is public, so it answers to a name that it does not know.
+      const socket = new WebSocket(address, { headers: { Host: 'demo.example.test' } });
       sockets.push(socket);
       const status = await new Promise<number | undefined>((resolve, reject) => {
         socket.once('error', reject);

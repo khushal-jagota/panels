@@ -7,13 +7,14 @@ import { createDemoExposure } from './exposure.ts';
 import { seedDemo } from './seed.ts';
 
 export function demoConfig(instance: string, port: number, revision: string) {
-  return loadConfig(join(instance, 'config.yaml'), {
+  const config = loadConfig(join(instance, 'config.yaml'), {
     PLAN_DB_PATH: join(instance, 'planning.db'),
     PLAN_PORT: String(port),
     PLAN_APP_SHA: revision,
     PLAN_DISPATCH_ENABLED: '0',
     PLAN_NOTIFICATIONS_ENABLED: '0',
   });
+  return { ...config, answers_to_any_name: true };
 }
 
 export function startDemoHome(

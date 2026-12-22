@@ -27,7 +27,8 @@ import { LIVE_SOCKET_PATH } from './live_updates/contracts.ts';
 import { registerArea } from './core/authority/register.ts';
 import { create_executor_routes } from './executor/app_transport.ts';
 import type { HomeExecutorRegistry } from './executor/registry.ts';
-import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from './execution_identity.ts';
+import { home_machine_id } from './machines/home.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from './execution_identity.ts';
 import { PlannerError } from './core/contracts.ts';
 import type { Area } from './core/authority/register.ts';
 import type { ConversationSystem } from './conversation/contracts.ts';
@@ -156,7 +157,10 @@ export async function createApp(config: Config, services: AppServices): Promise<
       ORIGINAL_MAC_MACHINE_ID;
     const endpoint = services.executor?.get(machine_id);
     if (!endpoint) {
-      if (machine_id !== HOME_MACHINE_ID && machine_id !== ORIGINAL_MAC_MACHINE_ID)
+      if (
+        machine_id !== ORIGINAL_MAC_MACHINE_ID &&
+        machine_id !== services.database.read(home_machine_id)
+      )
         throw new PlannerError('not_found', 'Unknown executor destination');
       return { mode: 'local', connection_state: 'disconnected' };
     }
