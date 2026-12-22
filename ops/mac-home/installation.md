@@ -41,6 +41,7 @@ The command uses the official public releases. Anyone can download them without 
 It selects the latest server release by publication time and checks that it came from the trusted release workflow on `main`.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port.
+It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, holds a server that moved back to this machine.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
 It starts only the new server and machine code.

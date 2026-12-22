@@ -21,6 +21,7 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import {
   ADDRESS_PAGE_HOST,
   ADDRESS_PAGE_URL,
@@ -35,21 +36,21 @@ import {
   registerAppScheme,
 } from './app_scheme';
 import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, SCROLL_END_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type HomeSharingPurpose, type HomeSharingResult, type ServerAddressResult, type ThisMacSetupView } from './bridge';
-import { ThisMacSetup } from './this_mac/setup';
+import { SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { ownerAnswer, sharedAddress } from './home_api';
-import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
+import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, saidRemovedAt, serverLost, switchServer, type ServerChangeHost } from './server_change';
 import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
-import { checkServer, checkServerAddress, isLoopbackAddress, loadStoredServerAddress, localServerAddress, serverAddress } from './server_address';
+import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { ConfirmedSave } from './updates/failures';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
-import { updateStore } from './updates/store';
+import { forgetOtherUpdates, updateStore } from './updates/store';
 import { updateModal } from './updates/modal';
 import { desktopUpdateRun } from './updates/run';
 import { desktopUpdateServer } from './updates/server';
@@ -60,6 +61,7 @@ import { readTailscaleStatus, tailscaleIsOn, TAILSCALE_APP } from './tailscale';
 import { findTailscaleHomes } from './tailscale_homes';
 import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
+import { pageMayUse } from './page_permissions';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
@@ -127,7 +129,7 @@ const updateRun = desktopUpdateRun({
 // Setting up Regular Staff on this Mac. Setup shows each change of its state.
 const thisMac = new ThisMacSetup({
   localAddress: localServerAddress,
-  answers: async (address) => (await checkServerAddress(address)).ok,
+  answers: offersServer,
   // Node's fetch hands back each redirect, so setup can keep every hop on HTTPS. Electron's refuses them.
   fetch: (url, init) => fetch(url, init),
   changed: (view) => {
@@ -143,7 +145,9 @@ let thisMacRun: Promise<ThisMacSetupView> | null = null;
 function setUpThisMac(): Promise<ThisMacSetupView> {
   thisMacRun ??= (async () => {
     const view = await thisMac.start();
-    if (view.phase !== 'done' || !view.address) return view;
+    // After a problem, setup looks again before it connects. This press already answers the text about Remove.
+    const connects = view.phase === 'done' || (view.phase === 'found' && saidRemovedAt(view.address));
+    if (!connects || !view.address) return view;
     if (updateRun.current())
       return { ...view, phase: 'failed' as const, problem: `Regular Staff runs at ${view.address}. Finish the update, then connect to it.` };
     const result = await switchServer(view.address, serverChangeHost);
@@ -407,8 +411,6 @@ function returnFromUpdate(updated = false): void {
 async function eraseIfRemoved(): Promise<boolean> {
   const address = serverAddress();
   if (!address || !(await homeRemovedThisMac(address))) return false;
-  // The answer is about the server that was asked. A change to another one clears the same data.
-  if (changingServer() || serverAddress() !== address) return false;
   const removedPage = `${ADDRESS_PAGE_URL}#removed`;
   countServerChange(1, serverChangeHost);
   try {
@@ -455,6 +457,7 @@ const serverChangeHost: ServerChangeHost = {
     selectFailureLog();
     holdNotificationStream(openRoute);
     updateRun.stop();
+    forgetOtherUpdates(serverAddress());
     shellUpdates?.serverChanged();
   },
   reopen: () => { void openScreensWindow(lastScreenUrl, true); },
@@ -535,15 +538,32 @@ function openLink(window: BrowserWindow, link: string): void {
  * A frame inside the page, such as an artifact, that navigates to a scheme the browser cannot
  * show asks Electron to open it outside, and Electron asks this permission first. The same
  * rule answers it, so a page script cannot open an app or a refused scheme that way either.
- * Every other permission keeps Electron's default, which grants it.
+ * page_permissions.ts answers every other permission. Electron grants what no handler refuses, and
+ * some features only check, so both handlers are necessary.
  */
 function answerPermissionRequests(): void {
+  const justActed = (contents: WebContents | null) =>
+    contents !== null && userJustActed(lastUserAction.get(contents) ?? 0, Date.now());
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (permission !== 'openExternal') return callback(true);
+    if (permission !== 'openExternal')
+      return callback(pageMayUse({
+        permission,
+        mainFrame: details.isMainFrame,
+        url: details.requestingUrl,
+        mediaTypes: ('mediaTypes' in details ? details.mediaTypes : undefined) ?? [],
+        userJustActed: justActed(contents),
+      }));
     const link = 'externalURL' in details ? details.externalURL : undefined;
     const route = link ? linkRoute(contents, link) : null;
     callback(route?.kind === 'browser' || route?.kind === 'app');
   });
+  session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => pageMayUse({
+    permission,
+    mainFrame: details.isMainFrame,
+    url: details.requestingUrl ?? origin,
+    mediaTypes: details.mediaType ? [details.mediaType] : [],
+    userJustActed: justActed(contents),
+  }));
 }
 
 /** The click had no result the person could see, so say why. */
@@ -633,7 +653,7 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('findTailscaleHomes'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can look for a home on Tailscale.');
-    return findTailscaleHomes(await readTailscaleStatus(), async (address) => (await checkServer(address)).ok);
+    return findTailscaleHomes(await readTailscaleStatus(), offersServer);
   });
   ipcMain.handle(bridgeChannel('openTailscaleApp'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can open Tailscale.');
@@ -861,11 +881,16 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
+let setupStopped = false;
 app.on('before-quit', (event) => {
-  // The installer removes what it made before it exits. Quit after that.
-  if (thisMac.busy) {
+  // The installer removes what it made before it exits. If it hangs, quit anyway: it can finish
+  // alone, and its mark tells the next setup what is left.
+  if (thisMac.busy && !setupStopped) {
     event.preventDefault();
-    void thisMac.stop().finally(() => app.quit());
+    void Promise.race([thisMac.stop(), pause(SETUP_STOP_LIMIT_MS)]).finally(() => {
+      setupStopped = true;
+      app.quit();
+    });
     return;
   }
   if (shellUpdates?.interceptQuit()) {

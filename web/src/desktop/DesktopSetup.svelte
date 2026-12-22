@@ -159,8 +159,9 @@
     const continueSharing = canContinueSharing;
     clearProblem();
     try {
-      if (place === "remote" && !/^https:\/\//i.test(address.trim())) {
-        problem = "Enter the Tailscale HTTPS address, including https://.";
+      // The app reads an address without a scheme as HTTPS.
+      if (place === "remote" && /^(?!https:)[a-z][a-z0-9+.-]*:\/\//i.test(address.trim())) {
+        problem = "Enter the Tailscale HTTPS address, such as machine.tailnet.ts.net.";
       } else {
         const result = await desktopBridge().useServerAddress(address, continueSharing);
         if (!result.ok) {

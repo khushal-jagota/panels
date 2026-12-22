@@ -5,6 +5,7 @@ import os
 import copy
 import zipfile
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -94,6 +95,20 @@ class ServerWithoutHostNode(unittest.TestCase):
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
+                # A server that moved away and back can be the only one left, in a numbered folder.
+                # A folder that only has such a name is no server.
+                (home / "new-old").mkdir()
+                (home / "new-11").mkdir()
+                for target in ("linux", "darwin"):
+                    panels_install.preflight(args, target)
+                for number in (2, 10):
+                    (home / f"new-{number}/data").mkdir(parents=True)
+                    (home / f"new-{number}/data/planner.db").touch()
+                for target in ("linux", "darwin"):
+                    with self.assertRaisesRegex(ValueError, "already has a Regular Staff server: .*/new-10[.].*another name"):
+                        panels_install.preflight(args, target)
+                for number in (2, 10):
+                    shutil.rmtree(home / f"new-{number}")
                 # The home opt-out must pass this outer preflight too. The sealed
                 # installer test covers its writes and rollback.
                 command = home / ".local/bin/panels"

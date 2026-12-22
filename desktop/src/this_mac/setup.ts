@@ -6,7 +6,7 @@
 // home under launchd. The home keeps running when the app quits.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, lstatSync, readFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { access, constants, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { homedir, release as kernelRelease, tmpdir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -27,6 +27,8 @@ const MAX_REDIRECTS = 5;
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
 const LOGIN_SHELL_SECONDS = 10;
+/** How long a quit waits for the installer to stop. */
+export const SETUP_STOP_LIMIT_MS = 15_000;
 /** macOS holds a Unix socket path in 104 bytes, its end byte included. */
 const SOCKET_PATH_BYTES = 104;
 
@@ -44,7 +46,7 @@ export function installFolderPathTooLong(root: string): string | null {
 export interface ThisMacSetupHost {
   /** The local server address, such as http://127.0.0.1:8767. Its port is the home's port. */
   localAddress(): string;
-  /** True when a Regular Staff server answers at the address. */
+  /** True when a Regular Staff server answers at the address, also one that removed this Mac. */
   answers(address: string): Promise<boolean>;
   fetch(url: string, init: RequestInit): Promise<Response>;
   /** Each change of the view. */
@@ -124,6 +126,9 @@ export class ThisMacSetup {
       // Two machine codes in one account would both claim the agents' account skill links.
       if (!target.test && present(JOINED_MACHINE_ROOT))
         throw new Error('This Mac already does work for another Regular Staff home. One macOS account can serve one home. Use another macOS account for this one.');
+      const moved = numberedServerFolder(target.root);
+      if (moved)
+        throw new Error(`This Mac already has a Regular Staff server at ${moved}, but it does not answer at ${address}. Setup does not install a second one next to it.`);
       const unfinished = holdsUnfinishedSetup(target.root);
       if (unfinished && installerRuns(target.root))
         throw new Error('The last setup is still running. Wait for it to finish, then try again.');
@@ -258,9 +263,32 @@ export class ThisMacSetup {
   }
 }
 
-/** True for a real folder with the installer's own mark in it. No link counts as either. */
+/**
+ * The newest folder that a server got when it moved back to this Mac: PanelsHome-2 or a higher
+ * number. The real server can be there while PanelsHome is gone. `scripts/panels_install.py` has the
+ * same rule.
+ */
+function numberedServerFolder(root: string): string | null {
+  let names: string[];
+  try { names = readdirSync(dirname(root)); } catch { return null; }
+  const prefix = `${basename(root)}-`;
+  const numbers = names
+    .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+    .filter((name) => present(join(dirname(root), name, 'data/planner.db')))
+    .map((name) => Number(name.slice(prefix.length)));
+  return numbers.length > 0 ? `${root}-${Math.max(...numbers)}` : null;
+}
+
+/**
+ * True for a real folder with the installer's own mark in it, or with nothing yet: a power loss can
+ * come before the mark. No link counts as either. `server/installation/unfinished.ts` checks again.
+ */
 function holdsUnfinishedSetup(root: string): boolean {
-  try { return lstatSync(root).isDirectory() && lstatSync(join(root, UNFINISHED_FILE)).isFile(); } catch { return false; }
+  try {
+    if (!lstatSync(root).isDirectory()) return false;
+    if (readdirSync(root).every((name) => name === `${UNFINISHED_FILE}.new` || name === '.DS_Store')) return true;
+    return lstatSync(join(root, UNFINISHED_FILE)).isFile();
+  } catch { return false; }
 }
 
 /**

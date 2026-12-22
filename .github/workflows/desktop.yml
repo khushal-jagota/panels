@@ -5,7 +5,7 @@ name: Desktop app
 # publishes it as a GitHub Release. A manual run makes three private proof builds.
 on:
   pull_request:
-    branches: [staging, feature/server-and-machine-code]
+    branches: [staging, feature/server-and-machine-code, feature/mac-fixes]
     paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
   push:
     branches: [staging, main]
@@ -58,6 +58,7 @@ jobs:
           npm --prefix desktop run test:this-mac
           npm --prefix desktop run test:server-setup
           npm --prefix desktop run test:removal
+          npm --prefix desktop run test:notifications
           npm --prefix desktop run test:last-session
           npm --prefix desktop run test:home-sharing
           npm --prefix tests/e2e run check

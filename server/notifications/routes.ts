@@ -69,6 +69,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/notifications/desktop', { config: { uncompressed: true } }, async (request, reply) => {
     const stream = new Readable({ read() {} });
     stream.push(STREAM_RETRY_FRAME);
+    // The Mac app counts the stream as lost after 2.5 of these.
+    stream.push(`data: ${JSON.stringify({ heartbeat_ms: LIVE_HEARTBEAT_MS })}\n\n`);
     // Remove on another device ends an open stream before its next notification or keep-alive.
     // The Mac app's reconnect is then refused as removed, and the app erases itself.
     const client = declared_client(request.headers['x-panels-client']);

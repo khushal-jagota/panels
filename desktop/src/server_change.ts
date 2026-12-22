@@ -5,6 +5,7 @@ import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home
 import type { SharingPlan } from './home_sharing';
 import { forgetHomeSharing, rememberHomeSharing, sharingFromThisMac } from './home_sharing_mac';
 import { lastSessionIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, noteLastSessionServer, storeNextServer } from './last_session';
+import { forgetDesktopIdentity } from './client_identity';
 import { checkServerAddress, isLoopbackAddress, serverAddress } from './server_address';
 import type { ServerAddressResult } from './bridge';
 
@@ -70,6 +71,25 @@ async function addressThatSaves(address: string): Promise<AddressThatSaves> {
   return { ok: false, problem: 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.' };
 }
 
+/** The address that last refused this Mac as removed. The next try there is the person's answer to it. */
+let removedAt: string | null = null;
+
+/** Whether the last try was at this address, and the person read there that this Mac was removed. */
+export function saidRemovedAt(address: string | null): boolean {
+  return address !== null && removedAt === address;
+}
+
+/** Check a typed address. A second try where this Mac was removed uses a new identity. */
+async function checkTypedAddress(typed: string): Promise<ServerAddressResult> {
+  const answered = await checkServerAddress(typed);
+  const removed = !answered.ok && answered.removed === true;
+  const asked = removedAt === typed;
+  removedAt = removed && !asked ? typed : null;
+  if (!removed || !asked) return answered;
+  forgetDesktopIdentity();
+  return checkServerAddress(typed);
+}
+
 /**
  * Use a typed address. A different server's session is deleted before the address is stored. With
  * `continueSharing`, take a home whose sharing did not finish, and keep a plan to finish it.
@@ -79,7 +99,7 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     return { ok: false, problem: 'Sharing is still running. Wait for it to finish, then change the server.' };
   countServerChange(1, host);
   try {
-    const answered = await checkServerAddress(typed);
+    const answered = await checkTypedAddress(typed);
     if (!answered.ok) return answered;
     const found = await addressThatSaves(answered.address);
     const plan = found.ok ? undefined : found.plan;

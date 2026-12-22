@@ -768,6 +768,15 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       rmSync(join(root, 'data/planner.db'));
       mkdirSync(join(root, 'data/planner.db'));
     }, /unfinished setup holds work/);
+    // The power went before the mark. A look in the Finder adds a file of its own.
+    for (const names of [[], [UNFINISHED_FILE + '.new', '.DS_Store']]) {
+      rmSync(request.root, { recursive: true, force: true });
+      mkdirSync(request.root);
+      for (const name of names) writeFileSync(join(request.root, name), '');
+      await assert.rejects(install_home(request, deps), /already exists/);
+      await install_home(again, deps);
+      for (const path of [command, start_file]) rmSync(path);
+    }
     // A link in place of the folder is not followed.
     restore();
     const elsewhere = join(f.base, 'elsewhere');
@@ -778,6 +787,8 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     rmSync(request.root);
 
     restore();
+    file('.DS_Store')(request.root);
+    file('data/.DS_Store')(request.root);
     const on_disk: unknown[] = [];
     disk.forced = () =>
       on_disk.push({

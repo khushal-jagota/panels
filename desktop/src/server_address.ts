@@ -2,7 +2,7 @@
 import { net } from 'electron';
 import { desktopIdentityHeaders } from './client_identity';
 import { readJson, removeJson, writeJson } from './stored_json';
-import type { ServerAddressResult } from './bridge';
+import { DEVICE_REMOVED_CODE } from './removal_check';
 
 /** A Panels server on this Mac listens here unless its owner chose another port. */
 const DEFAULT_LOCAL_SERVER_ADDRESS = 'http://127.0.0.1:8767';
@@ -66,8 +66,11 @@ function normalize(typed: string): string | null {
   }
 }
 
+/** `removed`: the owner removed this Mac there, and the server refuses its identity for good. */
+type CheckedAddress = { ok: true; address: string } | { ok: false; problem: string; removed?: true };
+
 /** Ask the address for `/api/meta`. A Panels server answers with its release in `app_sha`. */
-export async function checkServer(address: string): Promise<ServerAddressResult> {
+async function checkServer(address: string): Promise<CheckedAddress> {
   try {
     const response = await net.fetch(`${address}/api/meta`, {
       // Chromium can keep a 410, so after Remove a stored answer refuses this Mac's new identity too.
@@ -75,8 +78,10 @@ export async function checkServer(address: string): Promise<ServerAddressResult>
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
       headers: desktopIdentityHeaders(),
     });
-    if (!response.ok) return { ok: false, problem: `The address answered ${response.status}.` };
     const body: unknown = await response.json().catch(() => null);
+    if (response.status === 410 && (body as { error?: { code?: unknown } } | null)?.error?.code === DEVICE_REMOVED_CODE)
+      return { ok: false, removed: true, problem: 'This Mac was removed from this Regular Staff. Connect again to add it as a new device.' };
+    if (!response.ok) return { ok: false, problem: `The address answered ${response.status}.` };
     if (typeof body !== 'object' || body === null || !('app_sha' in body))
       return { ok: false, problem: 'The address answered, but not as a Regular Staff server.' };
     return { ok: true, address };
@@ -86,8 +91,14 @@ export async function checkServer(address: string): Promise<ServerAddressResult>
 }
 
 /** Check that a Panels server answers at a typed address. The caller stores it. */
-export async function checkServerAddress(typed: string): Promise<ServerAddressResult> {
+export async function checkServerAddress(typed: string): Promise<CheckedAddress> {
   const address = normalize(typed);
   if (!address) return { ok: false, problem: 'Enter an address such as https://panels.example.ts.net.' };
   return checkServer(address);
+}
+
+/** Whether setup offers the Regular Staff at an address. One that removed this Mac counts: Connect says so. */
+export async function offersServer(address: string): Promise<boolean> {
+  const checked = await checkServerAddress(address);
+  return checked.ok || checked.removed === true;
 }
