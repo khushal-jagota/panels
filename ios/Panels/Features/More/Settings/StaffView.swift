@@ -165,6 +165,7 @@ struct SettingsSkillView: View {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.lg) {
                     InlineProse(skill.description).font(.title3.weight(.medium)).textSelection(.enabled)
                     PanelsMarkdown(source: skill.markdownBody, baseURL: store.baseURL, textSize: .reading, lazy: true)
+                        .padding(PanelsTheme.Space.lg).background(PanelsTheme.well, in: .rect(cornerRadius: PanelsTheme.wellRadius))
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
             }
         }

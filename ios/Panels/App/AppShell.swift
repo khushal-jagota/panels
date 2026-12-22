@@ -119,7 +119,10 @@ struct AppShell: View {
         }
         .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { reviewSession.leaveApp(session: store.connectionSession) }
+            if phase == .background {
+                reviewSession.leaveApp(session: store.connectionSession)
+                saveWorkerTypes()
+            }
         }
         // Owner override: a destination change selects; pushes and back navigation give a light impact.
         .onChange(of: destination) { _, _ in Haptics.play(.selection) }
@@ -169,6 +172,15 @@ struct AppShell: View {
             let content = UNMutableNotificationContent()
             content.body = "\(name) is back."
             try? await center.add(UNNotificationRequest(identifier: NotificationActions.homeBack, content: content, trigger: nil))
+        }
+    }
+
+    /// A text of a Worker type saves when the person leaves it, and that includes the app.
+    private func saveWorkerTypes() {
+        let time = UIApplication.shared.beginBackgroundTask()
+        Task {
+            await store.saveWorkerTypes()
+            UIApplication.shared.endBackgroundTask(time)
         }
     }
 

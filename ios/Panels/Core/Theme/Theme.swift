@@ -30,6 +30,9 @@ extension PanelsTheme {
         hex == 0xe6e6e6 || hex == 0xffffff ? Color(dark: Color(hex: hex), light: Color(hex: 0x1f1e1c)) : Color(hex: hex)
     }
     static let raised = Color(dark: 0x1c1c1c, light: 0xfefaf5)
+    /// --stage-ground: a text that a person edits in place.
+    static let well = Color(dark: 0x090909, light: 0xe5e0d6)
+    static let wellRadius: CGFloat = 22
     static let recessed = Color(dark: 0x111111, light: 0xf1e4d4)
     static let strong = Color(dark: 0xf2f2f2, light: 0x1a1611)
     static let text = Color(dark: 0xd8d8d8, light: 0x312c25)

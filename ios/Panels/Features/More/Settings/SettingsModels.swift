@@ -105,6 +105,23 @@ extension APIClient {
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
     }
+    func workerType(_ type: String) async throws -> WorkerTypeRecord {
+        let (data, _) = try await responseData(SettingsResources.workerType(type).key)
+        return try Self.decoder().decode(WorkerTypeRecord.self, from: data)
+    }
+    /// The home refuses the save if it holds another record than `editedFrom`.
+    func saveWorkerType(_ next: WorkerTypeRecord, editedFrom: WorkerTypeRecord) async throws -> WorkerTypeRecord {
+        guard case .object(var body) = next.raw else { throw URLError(.cannotParseResponse) }
+        body["edited_from"] = editedFrom.raw
+        var request = try self.request(try url("/api/worker-types"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 25
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(PageJSON.object(body))
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+        return try Self.decoder().decode(WorkerTypeRecord.self, from: data)
+    }
     func setDangerousMode(enabled: Bool) async throws -> SettingsDangerousMode {
         struct Body: Encodable { let enabled: Bool }
         var request = try self.request(try url("/api/dangerous-mode"))
@@ -174,6 +191,10 @@ enum SettingsServerAddress {
 enum SettingsResources {
     static let workers = ResourceRegistration<SettingsWorkers>(key: "/api/workers")
     static let workerTypes = ResourceRegistration<SettingsWorkerTypes>(key: "/api/worker-types?supported=true")
+    static func workerType(_ type: String) -> ResourceRegistration<WorkerTypeRecord> {
+        .init(key: "/api/worker-types/" + (type.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(["_", "-"])) ?? type),
+              versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    }
     static let managerDefaults = ResourceRegistration<EmployeeConfiguration>(key: "/api/managers/launch-defaults", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let skills = ResourceRegistration<SettingsSkills>(key: "/api/skills")
     static let notifications = ResourceRegistration<SettingsNotifications>(key: "/api/notifications/settings", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
