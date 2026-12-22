@@ -21,6 +21,8 @@ const DEFAULT_SERVICE = 'com.panels.home';
 /** Machine code that a join installed for another home. */
 const JOINED_MACHINE_ROOT = join(homedir(), 'Library/Application Support/Panels/executor-typescript');
 const COMMAND_LINK = join(homedir(), '.local/bin/panels');
+/** The mark that `server/installation/unfinished.ts` keeps in a folder until its home can start. */
+const UNFINISHED_FILE = 'installation-unfinished.json';
 const MAX_REDIRECTS = 5;
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
@@ -65,6 +67,8 @@ export class ThisMacSetup {
   private running: Promise<void> | null = null;
   private abort: AbortController | null = null;
   private installer: ChildProcess | null = null;
+  /** The person has read that the next try removes what an unfinished setup left. */
+  private removalOffered = false;
 
   constructor(private readonly host: ThisMacSetupHost) {}
 
@@ -117,7 +121,12 @@ export class ThisMacSetup {
       // Two machine codes in one account would both claim the agents' account skill links.
       if (!target.test && present(JOINED_MACHINE_ROOT))
         throw new Error('This Mac already does work for another Regular Staff home. One macOS account can serve one home. Use another macOS account for this one.');
-      if (present(target.root))
+      const unfinished = holdsUnfinishedSetup(target.root);
+      if (unfinished && !this.removalOffered) {
+        this.removalOffered = true;
+        throw new Error('The last setup did not finish. Try again to remove what it left and start again.');
+      }
+      if (present(target.root) && !unfinished)
         throw new Error(`Regular Staff is already installed at ${target.root}, but it does not answer at ${address}.`);
       // The installer resolves the folder's parent, so measure the path it will use.
       const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
@@ -150,6 +159,8 @@ export class ThisMacSetup {
         archive,
         archive_sha256: release.archiveSha256,
         revision: release.revision,
+        // The installer checks the folder again, and keeps one that holds work.
+        ...(unfinished && { remove_unfinished: true }),
       }, environment, work);
       this.set({ phase: 'done', address });
     } catch (error) {
@@ -240,6 +251,11 @@ export class ThisMacSetup {
       child.stdin.end(JSON.stringify(request));
     });
   }
+}
+
+/** True for a real folder with the installer's own mark in it. No link counts as either. */
+function holdsUnfinishedSetup(root: string): boolean {
+  try { return lstatSync(root).isDirectory() && lstatSync(join(root, UNFINISHED_FILE)).isFile(); } catch { return false; }
 }
 
 /** True for any entry at the path, a broken link included. */
