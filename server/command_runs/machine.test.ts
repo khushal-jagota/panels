@@ -413,14 +413,23 @@ test(
       'output.md',
     );
     while (!existsSync(started)) await new Promise((resolve) => setTimeout(resolve, 20));
-    // The first kill cannot be sent. The run repeats it, and its record belongs to it meanwhile.
-    const stop = vi
-      .spyOn(WorkerSupervisor.prototype, 'stop')
-      .mockResolvedValueOnce({ complete: false, reason: 'cgroup refused the kill', scope: '' });
+    // The kill cannot be sent at first. The run repeats it and says so.
+    const unsent = { complete: false, reason: 'cgroup refused the kill', scope: '' };
+    const real_stop = WorkerSupervisor.prototype.stop;
+    let refuses = true;
+    const stop = vi.spyOn(WorkerSupervisor.prototype, 'stop').mockImplementation(async function (
+      this: WorkerSupervisor,
+      ...input
+    ) {
+      return refuses ? unsent : real_stop.apply(this, input);
+    });
+    expect(runs.unkilled()).toEqual([]);
     runs.stop({ attempt_id: 'a_stop', ticket_id: 'another-ticket' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: ticket });
-    await vi.waitFor(() => expect(stop).toHaveBeenCalled());
-    expect(runs.record_ids()).toContain(stopped.run_id);
+    await vi.waitFor(() =>
+      expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+    );
+    refuses = false;
     expect(await ended('a_slow')).toMatchObject({
       ending: 'timed_out',
       exit_status: null,
@@ -431,7 +440,7 @@ test(
       exit_status: null,
       detail: null,
     });
-    expect(stop).toHaveBeenCalledTimes(3);
+    expect(runs.unkilled()).toEqual([]);
     // A folder that cannot be prepared fails the run. A rerun would meet the same fault.
     const missing = { repository_url: join(root, 'no-repository.git'), default_branch: 'main' };
     const broken = request('a_broken', 'true', { workspace_repository: missing });
@@ -455,6 +464,22 @@ test(
       ending: 'not_started',
       detail: 'Machine code is stopping.',
     });
+    // Risk: a finished command waits for a cleanup proof that can never come, as on a machine
+    // without cgroups. Its result says what is not proven.
+    for (const [id, lasting] of [
+      ['a_unproven', async () => unsent],
+      ['a_unread', () => Promise.reject(new Error('unreadable record'))],
+    ] as const) {
+      stop.mockImplementation(lasting);
+      runs.begin(runs.admit(`cmd-${id}`, request(id, 'echo good'))!);
+      expect(await ended(id)).toMatchObject({
+        ending: 'exited',
+        exit_status: 0,
+        output: 'good\n',
+        detail: expect.stringMatching(/^Process cleanup is not proven: /),
+      });
+    }
+    stop.mockRestore();
     const run = runs.admit('cmd-done', request('a_done', 'echo kept'))!;
     runs.begin(run);
     const first = await ended('a_done');

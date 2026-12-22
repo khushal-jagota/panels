@@ -89,6 +89,8 @@ interface LiveRun {
   /** Why this process stopped the command, when it did. */
   halted: 'stopped' | 'timed_out' | 'sealed' | null;
   readonly halt: Deferred<void>;
+  /** Why the last stop could not kill this command. The stop repeats until it can. */
+  unkilled?: string;
   task: Promise<void> | null;
 }
 interface RunRecord {
@@ -273,7 +275,7 @@ export class MachineCommandRuns {
     const run: LiveRun = {
       command_id,
       request,
-      run_id: `command-run-${safe_component(request.attempt_id)}`,
+      run_id: command_run_stream(safe_component(request.attempt_id)),
       capability: randomBytes(32).toString('base64url'),
       secrets: new RunSecrets(),
       halted: null,
@@ -382,6 +384,12 @@ export class MachineCommandRuns {
   /** The process records that belong to the runs of this process. */
   record_ids(): readonly string[] {
     return [...this.live.values()].map((run) => run.run_id);
+  }
+  /** Runs that must end, but whose kill could not be sent. */
+  unkilled(): readonly { readonly run_id: string; readonly reason: string }[] {
+    return [...this.live.values()].flatMap(({ run_id, unkilled }) =>
+      unkilled === undefined ? [] : [{ run_id, reason: unkilled }],
+    );
   }
   /** Runs that this process holds. */
   running(): number {
@@ -610,17 +618,26 @@ export class MachineCommandRuns {
     let scratch: WorkerScratch | null = null;
     let owned: OwnedProcess | null = null;
     let registration: Promise<void> = Promise.resolve();
-    const stop = async (): Promise<string | null> => {
+    // A command that still runs must end, so its stop repeats until the kill is sent. A command
+    // that ended has its result. The supervision repeats what is left of its cleanup.
+    const stop = async (ended: () => boolean): Promise<string | null> => {
       let unproven: string | null = null;
-      // The Ticket goes on when the system accepted the kill, as after a stop of an agent.
-      await repeat_until_killed(async () => {
-        const result = await supervisor.stop(async () => {
-          await owned?.stop();
-        });
-        unproven = result.complete ? null : `Process cleanup is not proven: ${result.reason}`;
-        if (unproven !== null) throw new Error(unproven);
-      }, this.closing.signal).catch((error: unknown) => {
-        if (unproven === null) throw error;
+      await repeat_until_killed(
+        async () => {
+          const result = await supervisor.stop(async () => {
+            await owned?.stop();
+          });
+          if (!result.complete) throw new Error(result.reason);
+          delete run.unkilled;
+        },
+        this.closing.signal,
+        (error) => {
+          if (ended()) return true;
+          run.unkilled = message(error);
+          return false;
+        },
+      ).catch((error: unknown) => {
+        unproven = `Process cleanup is not proven: ${message(error)}`;
       });
       await scratch?.close();
       return unproven;
@@ -652,7 +669,12 @@ export class MachineCommandRuns {
       if (owned.child.pid === undefined) throw new Error('The command process has no PID.');
       await supervisor.started(owned.child.pid);
     } catch (error) {
-      const cleanup = await stop().catch((failure: unknown) => message(failure));
+      const cleanup = await stop(() => {
+        const process = owned?.child;
+        return (
+          process?.pid === undefined || process.exitCode !== null || process.signalCode !== null
+        );
+      }).catch((failure: unknown) => message(failure));
       throw new Error(cleanup ? `${message(error)} ${cleanup}` : message(error));
     }
     const command = owned;
@@ -670,7 +692,7 @@ export class MachineCommandRuns {
     if (halted_by === null)
       await observe_promise(child_lifetime(command.child).closed, OUTPUT_DRAIN_SECONDS * 1000);
     // Stops the command after a halt, and any process it left behind after an exit.
-    const cleanup = await stop();
+    const cleanup = await stop(() => halted_by === null);
     return [command.child.exitCode, command.child.signalCode, cleanup, halted_by];
   }
   private environment(run: LiveRun, context_file: string): Record<string, string> {

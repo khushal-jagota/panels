@@ -83,6 +83,7 @@ export class MachineRunner implements MachineRunnerContract {
       register_workspace: options.register_workspace,
       report_worker_setup: options.report_worker_setup,
       event_sink: (reference) => events.event_sink(reference),
+      finish_stop: (child) => this.finish_stop(child),
       on_failure: failure,
       worker_cleanup: {
         refresh: (ticket_id) => this.refresh_worker_cleanup({ ticket_id }),
@@ -146,6 +147,7 @@ export class MachineRunner implements MachineRunnerContract {
       retirement,
       outbox: options.outbox,
       command_runs,
+      finish_stop: (child) => this.finish_stop(child),
       permanently_stopped: () => lifetime.permanently_stopped,
     });
     lifetime = new MachineRunnerLifetime({
@@ -259,8 +261,34 @@ export class MachineRunner implements MachineRunnerContract {
     this.assert_admission();
     return this.retirement.stop_and_publish(command, this.commands);
   }
+  /** Stops a child that the home did not stop, and tells the home when it is stopped. */
+  private finish_stop(child: ChildReference): void {
+    if (this.lifetime.permanently_stopped) return;
+    void this.stop_and_publish({
+      command_id: 'machine_stop_' + child.child_id,
+      child,
+      operation: 'stop',
+      turn: null,
+      arguments: { kind: 'stop' },
+    }).then(
+      (result) => {
+        // Another stop of this child can be under way. That one tells the home.
+        if (result.disposition === 'uncertain')
+          console.warn(`The home did not hear of a stop: child=${child.child_id}`, result.result);
+      },
+      (error: unknown) => {
+        if (!this.lifetime.permanently_stopped)
+          console.warn(`The home did not hear of a stop: child=${child.child_id}`, error);
+      },
+    );
+  }
   get cleanup_uncertainties(): WorkerCleanupUncertainty[] {
-    const unkilled = this.native_children.unkilled_children();
+    const unkilled = [
+      ...this.native_children.unkilled_children(),
+      ...this.command_runs
+        .unkilled()
+        .map(({ run_id, reason }) => ({ ticket_id: '', conversation_id: run_id, reason })),
+    ];
     const known = new Set(unkilled.map((item) => item.conversation_id));
     return [...unkilled, ...this.uncertainties.filter((item) => !known.has(item.conversation_id))];
   }

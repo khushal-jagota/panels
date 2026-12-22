@@ -15,6 +15,7 @@ import {
 } from '../../../conversation/backends/contracts.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { BACKEND_START_RETRY_DELAY_SECONDS } from './configuration.ts';
+import { UNSENT_KILL_REPEAT_SECONDS } from '../../../worker_supervision/config.ts';
 import { repeat_until_killed } from '../../../worker_supervision/repeat_stop.ts';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
@@ -457,14 +458,23 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
   }
   /** The start has its answer. Its process still holds this owner until the kill is sent. */
   private stop_failed_start(entry: Entry): void {
-    const task = this.stop_until_killed(() => this.stop_locked(entry)).then(() => {
-      if (this.entries.get(entry.reference.child_id) === entry)
-        this.entries.delete(entry.reference.child_id);
-    });
+    // The first stop failed just now. A pause also lets the waiting prompt read why the start failed.
+    const task = pause(UNSENT_KILL_REPEAT_SECONDS * 1000, undefined, {
+      signal: this.closing.signal,
+    })
+      .catch(() => {})
+      .then(() => this.stop_until_killed(() => this.stop_locked(entry)));
     entry.stop = task;
-    void task.catch(() => {
-      if (entry.stop === task) entry.stop = undefined;
-    });
+    void task.then(
+      () => {
+        // Without this, the home keeps the dead agent and refuses the next message too.
+        if (this.entries.get(entry.reference.child_id) === entry)
+          this.options.finish_stop(entry.reference);
+      },
+      () => {
+        if (entry.stop === task) entry.stop = undefined;
+      },
+    );
   }
   /** Outside the workspace lock, so large files of one Ticket do not hold the other starts. */
   private async bring_ticket_files(

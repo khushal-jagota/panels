@@ -92,6 +92,8 @@ export interface MachineNativeChildrenOptions {
   };
   /** True once the system accepted the kill of this child's processes. */
   readonly kill_accepted?: (child_id: string) => boolean;
+  /** Tells the home that a child is stopped, although the home sent no stop. */
+  readonly finish_stop: (child: ChildReference) => void;
   readonly on_failure: (error: Error) => void;
 }
 export interface MachineNativeChildrenContract {

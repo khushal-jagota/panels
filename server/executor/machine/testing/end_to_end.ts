@@ -122,6 +122,7 @@ const opened = (gate: Promise<void>, signal?: AbortSignal) =>
 let final_event_on_stop = false;
 /** Conversations whose agent process cannot get its kill. */
 let ignored_stops: string[] = [];
+let failed_starts: string[] = [];
 const catalog_observed = { calls: 0, cancelled: 0 };
 const calls = {
   starts: 0,
@@ -281,6 +282,7 @@ const bindings: MachineHostBindings = {
                 calls.held_starts.push(resolved.conversation_id);
                 await held_start;
               }
+              if (failed_starts.includes(resolved.conversation_id)) throw new Error('No session');
               calls.starts++;
               calls.starts_details.push({
                 conversation_id: resolved.conversation_id,
@@ -762,6 +764,7 @@ try {
         if ('catalog_models' in command) catalog_models = command.catalog_models;
         if ('catalog_complete' in command) catalog_complete = command.catalog_complete;
         if ('ignored_stops' in command) ignored_stops = command.ignored_stops;
+        if ('failed_starts' in command) failed_starts = command.failed_starts;
         if ('final_event_on_stop' in command) final_event_on_stop = command.final_event_on_stop;
         if ('hold_start' in command) {
           if (command.hold_start)

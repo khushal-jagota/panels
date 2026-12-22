@@ -74,6 +74,7 @@ export interface MachineRunnerOptions {
     | 'register_workspace'
     | 'report_worker_setup'
     | 'worker_cleanup'
+    | 'finish_stop'
   >;
   readonly workspace_git: NonNullable<WorkspaceOptions['git_execution']>;
   readonly register_workspace: (
