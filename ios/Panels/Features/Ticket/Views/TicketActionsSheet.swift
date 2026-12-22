@@ -29,15 +29,16 @@ struct TicketActionsSheet: View {
             Section {
                 if state.showsChanges {
                     row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
-                        .disabled(!state.enabled)
+                        .disabled(state.disabled(.change))
                 }
                 ForEach(PageAction.ticket(canChange: state.showsChanges, backlogged: ticket?.isBacklogged ?? live?.isBacklogged ?? false).flatMap { $0 }) { item in
                     if item == .backlog || item == .resume {
                         row(item.title, systemImage: item.systemImage, id: "backlog", work: setBacklog)
-                    } else { pageAction(item) }
+                            .disabled(state.disabled(.change))
+                    } else { pageAction(item).disabled(state.disabled(item == .moveMachine ? .change : .maintenance)) }
                 }
-                .disabled(!state.enabled)
                 Button { copyLink() } label: { Label(PageAction.copyLink.title, systemImage: PageAction.copyLink.systemImage) }
+                    .disabled(state.disabled(.copyLink))
                     .foregroundStyle(.primary).accessibilityIdentifier("ticket-action-copy-link")
             } footer: {
                 if let reason = state.reason(store.serverConnection.loss, server: ServerConnectionBanner.serverName(store.baseURL)) {
@@ -61,7 +62,7 @@ struct TicketActionsSheet: View {
                 }
                 .tint(PanelsTheme.error)
                 .foregroundStyle(PanelsTheme.error)
-                .disabled(!state.enabled)
+                .disabled(state.disabled(.maintenance))
                 .accessibilityIdentifier("ticket-action-delete")
             }
         }
