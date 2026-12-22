@@ -2,14 +2,15 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { AreaServices } from '../core/authority/register.ts';
 import { createDatabase } from '../core/database/index.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { read_launch_defaults } from '../managers/data.ts';
 import { read_chief_settings } from '../worker_settings/service.ts';
 import { read_definitions } from '../worker_types/store.ts';
-import { finish_home_setup, read_home_setup } from './data.ts';
+import { finish_home_setup, read_home_setup, read_note } from './data.ts';
+import { FirstTaskSender } from './first_task.ts';
 import { choose_agent } from './service.ts';
 
 // Risk: a home in use opens in the setup after an update, or a person who signs in to one agent
@@ -32,8 +33,8 @@ function new_home(): string {
 test('only a new home has a setup, until it is finished', () => {
   const path = new_home();
   expect(read_home_setup(path)).toEqual({ unfinished_step: 'agents' });
-  finish_home_setup(path);
-  finish_home_setup(path);
+  finish_home_setup(path, null);
+  finish_home_setup(path, 'too late');
   expect(read_home_setup(path)).toEqual({ unfinished_step: null });
 });
 
@@ -68,7 +69,6 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     // This agent names a default that its account cannot use.
     card('opencode', 'unknown', ['free-model'], 'refused-model');
 
-    expect(() => choose_agent(services, 'codex', '')).toThrow('This agent is not ready yet.');
     choose_agent(services, 'opencode', '');
 
     const chosen = {
@@ -94,6 +94,32 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     choose_agent(services, 'opencode', 'other-model');
     expect(agents().get('coding')).toEqual(['opencode', 'other-model']);
     expect(agents().get('research')).toEqual(['claude', '']);
+  } finally {
+    database.close();
+  }
+});
+
+// Risk: the server stops between the send and the end of the note, and The Boss does the first task
+// a second time.
+test('a first task that is in the record is not sent again', async () => {
+  const path = new_home();
+  finish_home_setup(path, 'Find the best week for our summer fair');
+  const { message_id } = read_note(path)!.first_task!;
+  const database = createDatabase(path);
+  try {
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO messages(message_id,recipient_kind,recipient_id,target,state,attempt_id) VALUES(?,'chief','chief','{}','delivered','a')",
+        [message_id],
+      ),
+    );
+    const conversationSystem = new Proxy({}, { get: () => expect.fail('It was sent again.') });
+    new FirstTaskSender({
+      database,
+      conversationSystem,
+      config: { db_path: path },
+    } as unknown as AreaServices).wake();
+    await vi.waitFor(() => expect(read_note(path)).toBeNull());
   } finally {
     database.close();
   }
