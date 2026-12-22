@@ -196,6 +196,7 @@ export function native_wire_fixtures(): WireTypes {
   return {
     AgentTurnStarted: { reason: 'Background task finished' },
     WorkMoveSourceRequest: { owner_kind: 'ticket', owner_id: 't_01234567' },
+    TicketFileListLine: { unsent: { relative_path: 'artifacts/a.txt', reason: 'unreadable' } },
     WorkMoveProof: { published_branch: 'ticket/work', published_revision: 'a'.repeat(40) },
     WorkMoveSourceResult: { proof: null, error: 'Unpushed work' },
     PreviewRequest: { ticket_id: 't_01234567', generation: 'a'.repeat(32), port: 5173 },

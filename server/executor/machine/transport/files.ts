@@ -1,6 +1,6 @@
 import { counter } from '../../logic/counters.ts';
 /** Streaming HTTP never reopens a transfer path after its worker retains the inode. */
-import type { FileManifest } from '../../wire.generated.ts';
+import type { FileManifest, UnsentTicketFile } from '../../wire.generated.ts';
 import { decode_bounded, encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import type { FilesService } from '../files.ts';
 import type { TransferHandle } from '../file_worker_contracts.ts';
@@ -16,6 +16,11 @@ import type { MachineHttpClient } from './http.ts';
 const sha256 = /^[0-9a-f]{64}$/;
 function file_description(manifest: FileManifest): string {
   return Buffer.from(encode_bounded(manifest, 'FileManifest')).toString('base64url');
+}
+export interface TicketFileList {
+  readonly files: readonly FileManifest[];
+  /** The files that the home holds and cannot send. */
+  readonly unsent: readonly UnsentTicketFile[];
 }
 export class MachineFileTransport {
   private readonly client: MachineHttpClient;
@@ -45,8 +50,8 @@ export class MachineFileTransport {
       }
     }
   }
-  /** Each file that the home serves for a Ticket that runs here. A list that breaks off fails. */
-  async list_ticket_files(ticket_id: string, signal?: AbortSignal): Promise<FileManifest[]> {
+  /** What the home serves for a Ticket that runs here. A list that breaks off fails. */
+  async list_ticket_files(ticket_id: string, signal?: AbortSignal): Promise<TicketFileList> {
     return this.client.sessions.request(
       {
         loop: 'downloads',
@@ -60,17 +65,20 @@ export class MachineFileTransport {
         if (response.statusCode !== 200)
           throw http_error(response.statusCode!, await read_bounded(response, MAX_ENVELOPE_BYTES));
         const files: FileManifest[] = [];
+        const unsent: UnsentTicketFile[] = [];
         let rest = Buffer.alloc(0);
         for await (const raw of response) {
           signal?.throwIfAborted();
           rest = Buffer.concat([rest, raw as Uint8Array]);
           for (let end = rest.indexOf(10); end >= 0; end = rest.indexOf(10)) {
-            files.push(decode_bounded(rest.subarray(0, end), 'FileManifest'));
+            const line = decode_bounded(rest.subarray(0, end), 'TicketFileListLine');
+            if (line.file) files.push(line.file);
+            if (line.unsent) unsent.push(line.unsent);
             rest = rest.subarray(end + 1);
           }
         }
         if (rest.length) throw new ExecutorValidationError('the file list is short');
-        return files;
+        return { files, unsent };
       },
     );
   }
@@ -127,6 +135,8 @@ export class MachineFileTransport {
     manifest: FileManifest,
     source: string,
     signal?: AbortSignal,
+    /** Runs when an earlier part of the file left this machine. */
+    moved: () => void = () => {},
   ): Promise<void> {
     const count = manifest.byte_count;
     if (!sha256.test(manifest.sha256) || count < 0)
@@ -137,6 +147,7 @@ export class MachineFileTransport {
       let sent = 0;
       for (;;) {
         signal?.throwIfAborted();
+        if (sent > 0) moved();
         const remaining = count - sent;
         const bytes = await files.read_transfer(
           file,

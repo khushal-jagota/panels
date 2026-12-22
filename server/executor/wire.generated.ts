@@ -511,6 +511,7 @@ export type Steer = {
 };
 export type StopRun = { kind?: 'stop' };
 export type SystemNoticeReported = { notice_text: string };
+export type TicketFileListLine = { file?: FileManifest; unsent?: UnsentTicketFile };
 export type TokenUsageReported = {
   cached_input_tokens?: number | null;
   cost_usd?: number | null;
@@ -542,6 +543,10 @@ export type UnconfirmedCliResult = {
   publication: 'unknown' | 'preparing' | 'queued';
   request_id: string;
   submission_id: string;
+};
+export type UnsentTicketFile = {
+  reason: 'unreadable' | 'not_a_file' | 'name';
+  relative_path: string;
 };
 export type UpdateMode = 'now' | 'idle';
 export type UsageSummaryRequest = {
@@ -707,6 +712,7 @@ export interface WireTypes {
   StartRun: StartRun;
   Steer: Steer;
   StopRun: StopRun;
+  TicketFileListLine: TicketFileListLine;
   TokenUsageReported: TokenUsageReported;
   ToolCallFinished: ToolCallFinished;
   ToolCallProgress: ToolCallProgress;

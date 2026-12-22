@@ -47,12 +47,9 @@ export async function read_checkout_record(
   if (!entry) return null;
   if (!entry.isFile()) throw new Error('Invalid Ticket checkout record');
   const record = await json<CheckoutRecord>(path);
-  if (
-    record.ticket_id !== marker.ticket_id ||
-    record.machine_id !== marker.machine_id ||
-    !record.branch ||
-    !record.revision
-  )
+  // Older machine code sent its own record to the home with the logs. It says nothing here.
+  if (record.ticket_id === marker.ticket_id && record.machine_id !== marker.machine_id) return null;
+  if (record.ticket_id !== marker.ticket_id || !record.branch || !record.revision)
     throw new Error('Ticket checkout record does not match this workspace');
   return record;
 }

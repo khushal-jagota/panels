@@ -1,7 +1,8 @@
 /** Owns the home's file hashing thread. A failed thread rejects its waiters and restarts on demand. */
 import { Worker } from 'node:worker_threads';
 
-type Reply = { id: number; sha256: string; byte_count: number } | { id: number; error: string };
+type Reply =
+  { id: number; sha256: string; byte_count: number } | { id: number; error: string; code?: string };
 interface Waiter {
   resolve(value: readonly [string, number]): void;
   reject(error: Error): void;
@@ -38,7 +39,8 @@ export class FileHasher {
     worker.on('message', (reply: Reply) => {
       const waiter = this.waiting.get(reply.id);
       this.waiting.delete(reply.id);
-      if ('error' in reply) waiter?.reject(new Error(reply.error));
+      if ('error' in reply)
+        waiter?.reject(Object.assign(new Error(reply.error), { code: reply.code }));
       else waiter?.resolve([reply.sha256, reply.byte_count]);
     });
     worker.on('error', ended);

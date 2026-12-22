@@ -12,6 +12,8 @@ export interface WorkMoveProof {
 export interface WorkMoveSource extends WorkMoveProof {
   /** The files that the home refused. They stay on the source machine. */
   files_refused?: readonly string[];
+  /** The files that the home holds and cannot send to another machine. */
+  files_unsent?: readonly string[];
 }
 export interface WorkMoveResult {
   owner: WorkMoveOwner;

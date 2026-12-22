@@ -1,6 +1,6 @@
 /** Verified transfer custody. The served tree is published later by the inbox. */
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readdir } from 'node:fs/promises';
+import { access, constants, lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -49,6 +49,7 @@ import {
 } from './files.ts';
 import { command_input_file_ids } from './input_files.ts';
 import { FileHasher } from './file_hasher.ts';
+import type { UnsentTicketFile } from './wire.generated.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { file_manifest_key } from './file_manifest.ts';
 function aborted(signal: AbortSignal): unknown {
@@ -71,6 +72,15 @@ function has_code(error: unknown, code: string): boolean {
 }
 function missing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
+}
+type UnsentReason = UnsentTicketFile['reason'];
+/** The home's own rights or disk stop it. Another try gives the same answer. */
+function unreadable(error: unknown): boolean {
+  return ['EACCES', 'EPERM', 'EIO'].some((code) => has_code(error, code));
+}
+function unsent_reason(error: unknown): UnsentReason | null {
+  if (unreadable(error)) return 'unreadable';
+  return error instanceof ExecutorValidationError ? 'name' : null;
 }
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -407,42 +417,79 @@ export class HomeFiles {
       })(),
     );
   }
-  /** The version of each file that the home serves in a Ticket's `artifacts/` and `logs/` folders. */
+  /** What the home holds in a Ticket's `artifacts/` and `logs/` folders, without reading a file. */
+  private async *ticket_entries(
+    ticket_id: string,
+    signal: AbortSignal,
+  ): AsyncGenerator<{ relative_path: string; path: string; reason: UnsentReason | null }> {
+    const root = ticket_folder(this.tickets, safe_component(ticket_id));
+    const waiting = [LOGS_DIRECTORY, ARTIFACTS_DIRECTORY];
+    while (waiting.length) {
+      check(signal);
+      const relative_path = waiting.pop()!;
+      if (relative_path === CHECKOUT_RECORD) continue;
+      const path = join(root, relative_path);
+      try {
+        const info = await lstat(path);
+        if (info.isDirectory())
+          for (const name of (await readdir(path)).sort().reverse())
+            waiting.push(`${relative_path}/${name}`);
+        else yield { relative_path, path, reason: info.isFile() ? null : 'not_a_file' };
+      } catch (error) {
+        if (missing(error)) continue;
+        if (!unreadable(error)) throw error;
+        yield { relative_path, path, reason: 'unreadable' };
+      }
+    }
+  }
+  /**
+   * The version of each file that the home serves in a Ticket's `artifacts/` and `logs/` folders.
+   * One that it cannot send is named, so it never holds back the others.
+   */
   async *ticket_files(
     ticket_id: string,
     options: FileOperationOptions = {},
-  ): AsyncGenerator<WireValue<'FileManifest'>> {
+  ): AsyncGenerator<WireValue<'TicketFileListLine'>> {
     const signal = this.admit(options);
-    const root = ticket_folder(this.tickets, safe_component(ticket_id));
-    const folders = [LOGS_DIRECTORY, ARTIFACTS_DIRECTORY];
-    while (folders.length) {
-      const folder = folders.pop()!;
-      let names: string[];
+    for await (const { relative_path, path, reason } of this.ticket_entries(ticket_id, signal)) {
+      if (reason !== null) {
+        yield { unsent: { relative_path, reason } };
+        continue;
+      }
+      let version: readonly [string, number];
       try {
-        if (!(await lstat(join(root, folder))).isDirectory()) continue;
-        names = (await readdir(join(root, folder))).sort();
+        version = await this.retain(
+          with_regular_descriptor(path, (served) => this.hasher.digest(served.fd)),
+        );
       } catch (error) {
-        if (missing(error)) continue;
-        throw error;
-      }
-      for (const name of names) {
         check(signal);
-        const relative_path = `${folder}/${name}`;
-        if (relative_path === CHECKOUT_RECORD) continue;
-        const path = join(root, relative_path);
-        try {
-          const info = await lstat(path);
-          if (info.isDirectory()) folders.push(relative_path);
-          if (!info.isFile()) continue;
-          const [sha256, byte_count] = await this.retain(
-            with_regular_descriptor(path, (served) => this.hasher.digest(served.fd)),
-          );
-          yield { scope: 'ticket', owner_id: ticket_id, relative_path, sha256, byte_count };
-        } catch (error) {
-          if (!missing(error)) throw error;
-        }
+        if (missing(error)) continue;
+        const refused = unsent_reason(error);
+        if (refused === null) throw error;
+        yield { unsent: { relative_path, reason: refused } };
+        continue;
       }
+      const [sha256, byte_count] = version;
+      yield { file: { scope: 'ticket', owner_id: ticket_id, relative_path, sha256, byte_count } };
     }
+  }
+  /** The files that a machine cannot get from the home, for the person who moves the Ticket. */
+  async unsent_ticket_files(ticket_id: string): Promise<string[]> {
+    const signal = this.admit({});
+    const unsent: string[] = [];
+    for await (const { relative_path, path, reason } of this.ticket_entries(ticket_id, signal)) {
+      if (reason === null)
+        try {
+          await contained_path(this.tickets, `${ticket_id}/${relative_path}`);
+          await access(path, constants.R_OK);
+          continue;
+        } catch (error) {
+          if (missing(error)) continue;
+          if (unsent_reason(error) === null) throw error;
+        }
+      unsent.push(relative_path);
+    }
+    return unsent;
   }
   /** One served Ticket file for the machine where the Ticket runs. The machine checks its bytes. */
   async ticket_file(

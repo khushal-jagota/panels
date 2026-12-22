@@ -29,6 +29,7 @@ import type {
   WorkMoveResult,
   WorkMoveBatchResult,
   WorkMovePhase,
+  WorkMoveSource,
 } from './contracts.ts';
 import {
   read_work,
@@ -45,13 +46,25 @@ export interface WorkMoveServices {
   now: () => number;
   principal: Principal;
 }
-function refused_files_note(files: readonly string[], machine: string): string {
-  const names = files.map((file) => `"${file}"`).join(', ');
-  return (
-    `${files.length === 1 ? 'This file' : 'These files'} did not reach the home and ` +
-    `${files.length === 1 ? 'stays' : 'stay'} only in the Ticket folder on ${machine}: ${names}. ` +
-    'If the work needs one, add a smaller copy, or a copy with a simple name, to the Ticket.'
-  );
+function files_note(source: WorkMoveSource, machine: string): string | undefined {
+  const names = (files: readonly string[]) => files.map((file) => `"${file}"`).join(', ');
+  const refused = source.files_refused ?? [];
+  const unsent = source.files_unsent ?? [];
+  if (!refused.length && !unsent.length) return undefined;
+  return [
+    ...(refused.length
+      ? [
+          `Not sent to the home, so only in the Ticket folder on ${machine}: ${names(refused)}. ` +
+            'If the work needs one, add a smaller copy, or a copy with a simple name, to the Ticket.',
+        ]
+      : []),
+    ...(unsent.length
+      ? [
+          `Only at the home, because it cannot send them to another machine: ${names(unsent)}. ` +
+            'If the work needs one, let the home read it, or add an ordinary copy to the Ticket.',
+        ]
+      : []),
+  ].join(' ');
 }
 export async function move_work(
   services: WorkMoveServices,
@@ -125,11 +138,10 @@ export async function move_work(
             });
           progress('verifying');
           const source = await registry.work_move_source(previous.machine_id, owner);
-          if (source.files_refused?.length)
-            note = refused_files_note(
-              source.files_refused,
-              database.read((sql) => read_machine(sql, previous.machine_id).name),
-            );
+          note = files_note(
+            source,
+            database.read((sql) => read_machine(sql, previous.machine_id).name),
+          );
           progress('recording', undefined, undefined, note);
           database.write((tx) => {
             requireAbove(tx, services.principal, workTarget(owner));

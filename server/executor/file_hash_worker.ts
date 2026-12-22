@@ -17,6 +17,10 @@ parentPort!.on('message', ({ id, fd }: { id: number; fd: number }) => {
     }
     parentPort!.postMessage({ id, sha256: hash.digest('hex'), byte_count });
   } catch (error) {
-    parentPort!.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
+    parentPort!.postMessage({
+      id,
+      error: error instanceof Error ? error.message : String(error),
+      code: (error as NodeJS.ErrnoException).code,
+    });
   }
 });

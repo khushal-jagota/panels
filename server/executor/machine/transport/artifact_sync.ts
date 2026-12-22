@@ -21,6 +21,7 @@ import {
 } from '../configuration.ts';
 import { contained_path, error_code } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
+import { CHECKOUT_RECORD } from '../../../ticket_workspaces/filesystem/checkout_record.ts';
 import type { OutboxStore, SyncedFileScope } from '../storage/outbox.ts';
 import { ArtifactUploadSlots } from './artifact_upload_slots.ts';
 import { ExecutorHttpError } from './errors.ts';
@@ -74,7 +75,7 @@ export interface MoveFilesAnswer {
   readonly problem: string | null;
   /** The files still arrive at the home, so the same question again can succeed. */
   readonly sending?: boolean;
-  /** The files that the home refused. They stay only on this machine. */
+  /** The files that the home refused or that never go to it. They stay only on this machine. */
   readonly refused?: readonly string[];
 }
 /** `path` is null when a whole pass failed, and not one file. */
@@ -149,7 +150,7 @@ export class MachineArtifactSync {
   private readonly passes = new Map<string, Promise<void>>();
   /** File versions that the home refused. They are not hashed or sent again until they change. */
   private readonly refusals = new Map<string, string>();
-  /** The refused files that an owner's last whole pass found. */
+  /** What an owner's last pass found and the home did not get. */
   private readonly refused_files = new Map<string, readonly string[]>();
   /** A pass and an arrival never work on one owner's folder at the same time. */
   private readonly folder_locks = new Map<string, FifoLock>();
@@ -313,11 +314,17 @@ export class MachineArtifactSync {
       this.again.delete(owner_id);
     }
   }
-  /** Lists the regular files. `whole` is false when a folder was absent or unreadable. */
-  private async scan(owner_id: string): Promise<{ found: FoundFile[]; whole: boolean }> {
+  /**
+   * Lists the regular files. `whole` is false when a folder was absent or unreadable. `unsent`
+   * names what never goes to the home, for the person who moves the Ticket.
+   */
+  private async scan(
+    owner_id: string,
+  ): Promise<{ found: FoundFile[]; unsent: string[]; whole: boolean }> {
     const root =
       this.options.home_for_owner?.(owner_id) ?? join(this.options.owners_root, owner_id);
     const found: FoundFile[] = [];
+    const unsent: string[] = [];
     let whole = true;
     const folders = [...SYNCED_FOLDERS[this.options.scope]];
     while (folders.length) {
@@ -328,10 +335,12 @@ export class MachineArtifactSync {
       } catch (error) {
         if (!absent(error) && !unreadable(error) && error_code(error) !== undefined) throw error;
         whole = false;
+        if (!absent(error)) unsent.push(folder);
         continue;
       }
       for (const name of names) {
         const relative_path = `${folder}/${name}`;
+        if (relative_path === CHECKOUT_RECORD) continue;
         try {
           const source = contained_path(root, relative_path);
           const info = await lstat(source, { bigint: true });
@@ -343,15 +352,17 @@ export class MachineArtifactSync {
               byte_count: Number(info.size),
               modified_ns: info.mtimeNs,
             });
+          else unsent.push(relative_path);
         } catch (error) {
           // A symlink or an unsafe name never transfers. A vanished entry is seen next pass.
           if (!absent(error) && !unreadable(error) && error_code(error) !== undefined) throw error;
           // An entry that cannot be read is not proof that its file was deleted.
           if (unreadable(error)) whole = false;
+          if (!absent(error)) unsent.push(relative_path);
         }
       }
     }
-    return { found, whole };
+    return { found, unsent, whole };
   }
   /** Returns false when a file changed under the pass, so another pass must follow. */
   private async pass(
@@ -362,7 +373,7 @@ export class MachineArtifactSync {
     const { scope, store, files, transfer, warn } = this.options;
     const inventory_owner = this.options.inventory_owner?.(owner_id) ?? owner_id;
     const checked_ns = this.options.now_ns();
-    const { found, whole } = await this.scan(owner_id);
+    const { found, unsent, whole } = await this.scan(owner_id);
     const held = new Map(
       store
         .home_files(scope, inventory_owner)
@@ -419,11 +430,11 @@ export class MachineArtifactSync {
         const listed = await this.list_slots.run(owner_id, signal, () =>
           transfer.list_ticket_files(owner_id, signal),
         );
-        for (const file of listed) at_home.set(file.relative_path, file.sha256);
+        for (const file of listed.files) at_home.set(file.relative_path, file.sha256);
       } catch (error) {
-        // An older home has no list. For work on another machine, each upload gets the answer.
-        if (!(error instanceof ExecutorHttpError) || ![403, 404].includes(error.status))
-          throw error;
+        // The list only saves uploads. Without it, as with an older home, each file goes.
+        signal.throwIfAborted();
+        warn(`No list of the home's files ${scope}=${owner_id}: ${describe(error)}`);
       }
     const pending = changed.values();
     const upload = async (file: FoundFile) => {
@@ -441,6 +452,8 @@ export class MachineArtifactSync {
             { scope, owner_id, relative_path, sha256, byte_count },
             file.source,
             signal,
+            // Bytes move, so an earlier failure is not what a waiting move meets now.
+            () => this.problems.delete(owner_id),
           );
         store.record_home_file(scope, {
           owner_id: inventory_owner,
@@ -480,14 +493,14 @@ export class MachineArtifactSync {
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
-    this.refused_files.set(
-      owner_id,
-      found
+    this.refused_files.set(owner_id, [
+      ...found
         .filter(
           (file) => this.refusals.get(`${owner_id}/${file.relative_path}`) === file_version(file),
         )
         .map((file) => file.relative_path),
-    );
+      ...unsent,
+    ]);
     return settled;
   }
   stop(options: StopOptions): Promise<void> {

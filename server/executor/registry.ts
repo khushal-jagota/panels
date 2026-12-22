@@ -150,11 +150,20 @@ export class HomeExecutorRegistry {
       files_only: true,
     });
   }
-  work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveSource> {
-    return this.ask_work_move_source(machine_id, {
+  async work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveSource> {
+    const source = await this.ask_work_move_source(machine_id, {
       owner_kind: owner.kind,
       owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
     });
+    if (owner.kind !== 'ticket') return source;
+    // This names files for a person. It never decides about the move.
+    const files_unsent = await this.get(machine_id)!
+      .unsent_ticket_files(owner.id)
+      .catch((error: unknown) => {
+        console.warn(`Cannot check which files of ${owner.id} the home can send`, error);
+        return [];
+      });
+    return { ...source, files_unsent };
   }
   private async ask_work_move_source(
     machine_id: string,

@@ -49,8 +49,10 @@
   const unseen = $derived(finished && operation !== null && !seenWorkMoves.has(operation.operation_id) && finishedAt >= PAGE_STARTED_AT_MS);
   const summary = $derived(workMoveSummary(items));
   const settling = $derived(now - finishedAt < WORK_MOVE_SETTLE_MS);
-  // A finished move shows until it is seen: a problem until the dialog closes, a success for a moment.
-  const shown = $derived(active || (unseen && (!summary.ok || dialogOpen || settling)));
+  // A finished move shows until it is seen: a problem or a note until the dialog closes, any other
+  // success for a moment.
+  const mustBeRead = $derived(!summary.ok || items.some(item => item.note));
+  const shown = $derived(active || (unseen && (mustBeRead || dialogOpen || settling)));
   const busy = $derived(active || sending);
   const single = $derived(everything ? null : items[0] ?? null);
   const destinationId = $derived(shown && operation ? operation.machine_id : destination);
@@ -99,7 +101,7 @@
   });
   // A success that settled while the dialog was closed has been seen, so the dialog opens idle.
   $effect(() => {
-    if (operation && unseen && summary.ok && !dialogOpen && !settling) seenWorkMoves.add(operation.operation_id);
+    if (operation && unseen && !mustBeRead && !dialogOpen && !settling) seenWorkMoves.add(operation.operation_id);
   });
   // Move everything scrolls to the running row, then to the first failure.
   $effect(() => {

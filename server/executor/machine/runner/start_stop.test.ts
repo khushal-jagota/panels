@@ -343,6 +343,18 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
         throw error;
       },
     });
+    // After Done, a reopen and a move here, the logs can hold the checkout record of another
+    // machine, which older machine code sent to the home. It is not about this workspace.
+    mkdirSync(join(paths.ticket_folders, 't_one/logs'), { recursive: true });
+    writeFileSync(
+      join(paths.ticket_folders, 't_one/logs/.panels-checkout.json'),
+      JSON.stringify({
+        ticket_id: 't_one',
+        machine_id: 'another-machine',
+        branch: 'ticket/t_one-work',
+        revision: 'a'.repeat(40),
+      }),
+    );
     const localized = await localize_start(
       {
         canonical_skill_snapshot: { required_skill_names: [], sources: [] },

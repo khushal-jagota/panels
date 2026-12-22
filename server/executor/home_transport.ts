@@ -558,10 +558,14 @@ export class HomeExecutor {
   ticket_files(
     identity: ExecutorIdentity,
     ticket_id: string,
-  ): AsyncGenerator<WireValue<'FileManifest'>> {
+  ): AsyncGenerator<WireValue<'TicketFileListLine'>> {
     this.admit();
     this.ticket_read_authority(identity, ticket_id)();
     return this.files.ticket_files(ticket_id);
+  }
+  unsent_ticket_files(ticket_id: string): Promise<string[]> {
+    this.admit();
+    return this.files.unsent_ticket_files(ticket_id);
   }
   ticket_file(identity: ExecutorIdentity, manifest: WireValue<'FileManifest'>): Promise<InputFile> {
     this.admit();

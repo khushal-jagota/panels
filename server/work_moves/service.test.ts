@@ -231,10 +231,11 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     published_branch: null,
     published_revision: null,
     files_refused: ['artifacts/large.bin'],
+    files_unsent: ['artifacts/private'],
   });
   const move = () => move_work(services, { owner: target, machine_id: ORIGINAL_MAC_MACHINE_ID });
   // The person and the new Worker hear the name of a file that stays behind.
-  const note = expect.stringContaining('"artifacts/large.bin"');
+  const note = expect.stringMatching(/"artifacts\/large\.bin".*"artifacts\/private"/);
   expect(await move()).toMatchObject({ moved: true, error: null, note });
   const { conversation_id } = read(database, ticket.id);
   const prompts = () => system.observations(conversation_id!).filter(({ text }) => text);

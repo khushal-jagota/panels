@@ -47,6 +47,7 @@ import type { WireInput, WireRootName, WireTypes } from './protocol.ts';
 import type { InputFile } from './contracts.ts';
 import {
   FILE_TRANSFER_STALL_SECONDS,
+  TICKET_FILE_LIST_SIGN_SECONDS,
   TRANSFER_CHUNK_BYTES,
   MAX_ENVELOPE_BYTES,
   MAX_WORKSPACE_STATES_BYTES,
@@ -297,13 +298,20 @@ async function send_chunk(response: ServerResponse, chunk: Uint8Array | null): P
     }
   });
 }
+/** A streamed answer keeps the reply's own headers. A machine refuses one without the server's
+ * identity. */
+function open_stream(reply: FastifyReply, headers: Record<string, string>): ServerResponse {
+  const response = reply.raw;
+  for (const [name, value] of Object.entries(reply.getHeaders()))
+    if (value !== undefined) response.setHeader(name, value);
+  response.writeHead(200, headers);
+  return response;
+}
 async function input_response(reply: FastifyReply, file: InputFile): Promise<void> {
   reply.hijack();
   const response = reply.raw;
   try {
-    for (const [name, value] of Object.entries(reply.getHeaders()))
-      if (value !== undefined) response.setHeader(name, value);
-    response.writeHead(200, {
+    open_stream(reply, {
       'content-type': 'application/octet-stream',
       'content-length': String(file.byte_count),
       'x-panels-file-sha256': file.sha256,
@@ -715,7 +723,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.code(204).send();
       }),
     );
-    // One JSON line for each file, so hashing many large files never looks like a silent connection.
+    // One JSON line for each file. An empty line says that the home still reads a large one.
     app.get(
       '/api/executor/tickets/:ticket_id/files',
       { config: { uncompressed: true } },
@@ -724,17 +732,22 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           { ticket_id } = request.params as { ticket_id: string };
         const files = endpoint.ticket_files(identity, ticket_id);
         reply.hijack();
+        const line = (value: WireInput<'TicketFileListLine'>) =>
+          Buffer.concat([encode_bounded(value, 'TicketFileListLine'), Buffer.from('\n')]);
+        let sign: ReturnType<typeof setInterval> | undefined;
         try {
-          reply.raw.writeHead(200, { 'content-type': 'application/x-ndjson' });
-          for await (const file of files)
-            await send_chunk(
-              reply.raw,
-              Buffer.concat([encode_bounded(file, 'FileManifest'), Buffer.from('\n')]),
-            );
-          await send_chunk(reply.raw, null);
+          const response = open_stream(reply, { 'content-type': 'application/x-ndjson' });
+          sign = setInterval(() => {
+            if (!response.destroyed) response.write(line({}));
+          }, TICKET_FILE_LIST_SIGN_SECONDS * 1000);
+          for await (const file of files) await send_chunk(response, line(file));
+          clearInterval(sign);
+          await send_chunk(response, null);
         } catch (error) {
           // A list that breaks off is never complete at the machine.
           reply.raw.destroy(error instanceof Error ? error : new Error(String(error)));
+        } finally {
+          clearInterval(sign);
         }
         return reply;
       }),

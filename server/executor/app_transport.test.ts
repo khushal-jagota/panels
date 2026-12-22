@@ -15,10 +15,15 @@ import {
   readFileSync,
   mkdirSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MachineServerLink } from '../server_link/machine.ts';
+import { FILE_TRANSFER_STALL_SECONDS } from './configuration.ts';
+import { write_credential } from './credential_file.ts';
+import { FilesService } from './machine/files.ts';
+import { MachineFileTransport } from './machine/transport/files.ts';
 import { request } from 'node:http';
 import { once } from 'node:events';
 import WebSocket from 'ws';
@@ -497,46 +502,90 @@ test('a machine reports work and saves files for its own Tickets only', async ()
       expect((await request(method, own.id, 'artifacts/report.txt')).statusCode).toBe(403);
     expect(readFileSync(served(own.id), 'utf8')).toBe('newer file');
     // The machine reads the files of its own Ticket only, and says when it has them.
-    const address = await app.listen({ host: '127.0.0.1', port: 0 });
-    const get = (url: string, extra: object = {}) =>
-      fetch(`${address}/api/executor/${url}`, { headers: { ...headers, ...extra } });
     // One machine's checkout record never goes to another machine.
-    const logs = join(dirname(served(own.id)), '../logs');
-    mkdirSync(logs);
-    writeFileSync(join(logs, '.panels-checkout.json'), 'one machine');
-    const arrived = (ticket_id: string) =>
-      app.inject({
-        method: 'POST',
-        url: `/api/executor/tickets/${ticket_id}/files/arrived`,
-        remoteAddress: '127.0.0.1',
-        headers,
-      });
-    expect((await get(`tickets/${foreign.id}/files`)).status).toBe(403);
-    expect((await arrived(foreign.id)).statusCode).toBe(403);
-    const list = await get(`tickets/${own.id}/files`);
-    expect(list.status).toBe(200);
-    const listed = (await list.text())
-      .trimEnd()
-      .split('\n')
-      .map((line) => JSON.parse(line));
-    const newer = Buffer.from('newer file');
-    expect(listed).toEqual([
-      {
-        scope: 'ticket',
+    const folder = dirname(served(own.id));
+    mkdirSync(join(folder, '../logs'));
+    writeFileSync(join(folder, '../logs/.panels-checkout.json'), 'one machine');
+    // What the home cannot send is named, and the other files still go.
+    writeFileSync(join(folder, 'private.txt'), 'closed');
+    chmodSync(join(folder, 'private.txt'), 0o000);
+    mkdirSync(join(folder, 'closed'), { mode: 0o000 });
+    symlinkSync('/nowhere', join(folder, 'link'));
+    const files_unsent = ['artifacts/closed', 'artifacts/link', 'artifacts/private.txt'];
+    // The real client of a machine, which refuses an answer without the server's identity.
+    const socket_path = executor_link_socket_path(path);
+    const link = await open_executor_link(app.server, socket_path);
+    const machine_root = join(dirname(path), 'reading-machine');
+    mkdirSync(machine_root);
+    const client = new MachineHttpClient(socket_path, 'test-executor', identity, {
+      server_link: new MachineServerLink(machine_root, socket_path),
+    });
+    const credential = join(machine_root, 'credential.json');
+    await write_credential(credential, grant.credential);
+    await client.ensure_credential(credential);
+    const machine_files = new FilesService();
+    const transport = new MachineFileTransport(client, machine_files);
+    try {
+      const forbidden = { status: 403 };
+      await expect(transport.list_ticket_files(foreign.id)).rejects.toMatchObject(forbidden);
+      await expect(transport.confirm_ticket_files(foreign.id)).rejects.toMatchObject(forbidden);
+      const newer = Buffer.from('newer file');
+      const listed = await transport.list_ticket_files(own.id);
+      const file = {
+        scope: 'ticket' as const,
         owner_id: own.id,
         relative_path: 'artifacts/report.txt',
         sha256: createHash('sha256').update(newer).digest('hex'),
         byte_count: newer.byteLength,
-      },
-    ]);
-    const download = (file: object) =>
-      get(`ticket-files/${listed[0].sha256}`, {
-        'X-Panels-File-Upload': Buffer.from(JSON.stringify(file)).toString('base64url'),
+      };
+      expect(listed).toEqual({
+        files: [file],
+        unsent: [
+          { relative_path: 'artifacts/closed', reason: 'unreadable' },
+          { relative_path: 'artifacts/link', reason: 'not_a_file' },
+          { relative_path: 'artifacts/private.txt', reason: 'unreadable' },
+        ],
       });
-    expect(Buffer.from(await (await download(listed[0])).arrayBuffer())).toEqual(newer);
-    expect((await download({ ...listed[0], byte_count: 1 })).status).toBe(503);
-    expect((await download({ ...listed[0], owner_id: foreign.id })).status).toBe(403);
-    expect((await arrived(own.id)).statusCode).toBe(204);
+      // The home hashes a very large file in silence. The list says that it still works.
+      const hashed = Promise.withResolvers<void>();
+      vi.spyOn(registry.get(ORIGINAL_MAC_MACHINE_ID)!, 'ticket_files').mockImplementationOnce(
+        async function* () {
+          await hashed.promise;
+          yield { file };
+        },
+      );
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      let lines = '';
+      const slow = client.sessions.request(
+        { loop: 'downloads', method: 'GET', path: `/api/executor/tickets/${own.id}/files` },
+        client.headers,
+        async (response) => {
+          for await (const part of response) lines += part;
+        },
+      );
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+      vi.advanceTimersByTime(FILE_TRANSFER_STALL_SECONDS * 1000 - 1);
+      await vi.waitFor(() => expect(lines).toMatch(/^({}\n){3,}$/));
+      hashed.resolve();
+      await slow;
+      vi.useRealTimers();
+      expect(JSON.parse(lines.replaceAll('{}\n', ''))).toEqual({ file });
+      const target = join(machine_root, 'report.txt');
+      await expect(
+        transport.download_ticket_file({ ...file, byte_count: 1 }, target),
+      ).rejects.toMatchObject({ status: 503 });
+      await expect(
+        transport.download_ticket_file({ ...file, owner_id: foreign.id }, target),
+      ).rejects.toMatchObject(forbidden);
+      await transport.download_ticket_file(file, target);
+      expect(readFileSync(target)).toEqual(newer);
+      await transport.confirm_ticket_files(own.id);
+    } finally {
+      const stop = { deadline: performance.now() / 1000 + 5 };
+      await client.stop(stop);
+      await machine_files.stop(stop);
+      await link!.close();
+    }
     // Large files can take longer than one answer of the old machine. The same question goes again.
     expect((await lease(PROTOCOL_VERSION, { supports_work_moves: true })).statusCode).toBe(200);
     const { mailbox } = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
@@ -554,7 +603,9 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     expect(await registry.work_move_source(ORIGINAL_MAC_MACHINE_ID, source)).toEqual({
       ...proof,
       files_refused: ['artifacts/large.bin'],
+      files_unsent,
     });
+    chmodSync(join(folder, 'closed'), 0o700);
     await expect(registry.work_move_source(ORIGINAL_MAC_MACHINE_ID, source)).rejects.toThrow(
       'home is away',
     );

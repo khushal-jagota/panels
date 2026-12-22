@@ -1,6 +1,7 @@
 /** Real spool rows and the real file worker. Only the two home requests are scripted. */
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -9,6 +10,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -29,6 +31,17 @@ import {
   TICKET_FILES_MAX_ATTEMPTS,
 } from '../configuration.ts';
 import { read_arrival_notice } from './ticket_file_arrival.ts';
+
+/** Null reads the real disk. */
+const disk = vi.hoisted((): { free: number | null } => ({ free: null }));
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  return {
+    ...real,
+    statfs: async (path: string) =>
+      disk.free === null ? real.statfs(path) : { bavail: disk.free, bsize: 1 },
+  };
+});
 
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
 const clock = {
@@ -162,10 +175,20 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   renameSync(join(f.ticket, 'moved'), join(f.ticket, 'artifacts'));
   f.write('artifacts/a.txt', 'late write of an old process');
   f.write('artifacts/only-here.txt', 'never sent');
+  f.write('artifacts/large.bin', 'a large file that both have');
   f.write('logs/.panels-checkout.json', 'this checkout');
+  // A container of the Worker can leave files that this user cannot read or remove.
+  for (const folder of ['fixed', 'closed']) {
+    mkdirSync(join(f.ticket, 'artifacts', folder));
+    f.write(`artifacts/${folder}/out.txt`, 'from a container');
+  }
+  chmodSync(join(f.ticket, 'artifacts/fixed'), 0o555);
+  chmodSync(join(f.ticket, 'artifacts/closed'), 0o000);
   const own = (path: string) => readFileSync(join(f.ticket, path), 'utf8');
   const home = new Map([
     ['artifacts/a.txt', 'newer plan'],
+    ['artifacts/fixed/out.txt', 'from a container'],
+    ['artifacts/large.bin', 'a large file that both have'],
     ['artifacts/new/c.txt', 'picture'],
     ['logs/tools.md', '- a problem'],
   ]);
@@ -176,16 +199,22 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
     sha256,
     byte_count,
   });
+  const served = () =>
+    [...home].map(([path, text]) => listed(path, sha(text), Buffer.byteLength(text)));
   const long_name = `artifacts/${'n'.repeat(300)}.txt`;
   let offline = true;
+  let unconfirmed = 0;
   let downloads: string[] = [];
   const confirmed: string[] = [];
   Object.assign(f.transfer, {
-    list_ticket_files: async () => [
-      ...[...home].map(([path, text]) => listed(path, sha(text), Buffer.byteLength(text))),
-      listed('artifacts/huge.bin', sha('huge'), Number.MAX_SAFE_INTEGER),
-      listed(long_name, sha('long'), 4),
-    ],
+    list_ticket_files: async () => ({
+      files: [
+        ...served(),
+        listed('artifacts/huge.bin', sha('huge'), Number.MAX_SAFE_INTEGER),
+        listed(long_name, sha('long'), 4),
+      ],
+      unsent: [{ relative_path: 'artifacts/private', reason: 'unreadable' }],
+    }),
     download_ticket_file: async (manifest: FileManifest, target: string) => {
       downloads.push(manifest.relative_path);
       if (offline && manifest.relative_path === 'artifacts/a.txt') throw new Error('home is away');
@@ -193,75 +222,118 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
     },
     confirm_ticket_files: async (ticket_id: string) => {
       confirmed.push(ticket_id);
+      if (confirmed.length <= unconfirmed) throw new Error('the answer was lost');
     },
   } satisfies Partial<ArtifactSyncOptions['transfer']>);
   const bring = () => f.sync.bring_before_start('ticket', new AbortController().signal);
+  /** Runs each pause between two tries at once. */
+  const with_pauses = async (tries: () => number, count: number) => {
+    for (let done = 1; done < count; done++) {
+      await vi.waitFor(() => expect(tries()).toBe(done), { timeout: 5000 });
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+  };
   const old_uploads = f.uploads.length;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const failed = expect(bring()).rejects.toThrow('"artifacts/a.txt": home is away');
-  for (let tries = 1; tries < TICKET_FILES_MAX_ATTEMPTS; tries++) {
-    await vi.waitFor(() => expect(downloads).toHaveLength(tries + 1), { timeout: 5000 });
-    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
-    await vi.advanceTimersByTimeAsync(60_000);
-  }
+  await with_pauses(
+    () => downloads.filter((path) => path === 'artifacts/a.txt').length,
+    TICKET_FILES_MAX_ATTEMPTS,
+  );
   await failed;
-  vi.useRealTimers();
   // A failure leaves the old folders whole, and nobody hears that the files arrived.
   expect(own('artifacts/a.txt')).toBe('late write of an old process');
   expect(existsSync(join(f.ticket, 'artifacts/new'))).toBe(false);
   expect(confirmed).toEqual([]);
 
-  // The next start brings only what is still missing. Two files can never be here.
+  // The next start brings only what is still missing. The swap succeeds, then the home's answer
+  // is lost, and the next tries add no second copy of the earlier files.
   offline = false;
   downloads = [];
-  await bring();
+  unconfirmed = 2;
+  const brought = bring();
+  await with_pauses(() => confirmed.length, unconfirmed + 1);
+  await brought;
+  vi.useRealTimers();
   expect(downloads).toEqual(['artifacts/a.txt']);
-  expect(confirmed).toEqual(['ticket']);
+  expect(confirmed).toHaveLength(unconfirmed + 1);
   for (const [path, text] of home) expect(own(path)).toBe(text);
   expect(own('logs/.panels-checkout.json')).toBe('this checkout');
   const [date, ...more] = readdirSync(join(f.ticket, 'earlier-files'));
   expect(more).toEqual([]);
-  expect(readdirSync(join(f.ticket, 'earlier-files', date))).toEqual(['artifacts']);
-  expect(readdirSync(join(f.ticket, 'earlier-files', date, 'artifacts')).sort()).toEqual([
+  const earlier = join(f.ticket, 'earlier-files', date);
+  expect(readdirSync(earlier)).toEqual(['artifacts']);
+  // What cannot be checked or removed stays, and it does not stop the start.
+  expect(readdirSync(join(earlier, 'artifacts')).sort()).toEqual([
     'a.txt',
+    'closed',
+    'fixed',
     'link',
     'only-here.txt',
   ]);
+  // The Worker's own write changes one file.
+  expect(statSync(join(f.ticket, 'artifacts/large.bin')).nlink).toBe(1);
   const notice = (await read_arrival_notice(f.ticket))!;
   expect(notice.text).toContain(join(f.ticket, 'earlier-files'));
   expect(notice.text).toContain('"artifacts/huge.bin" did not come to this machine, because it is');
   expect(notice.text).toContain(`"${long_name}" did not come to this machine`);
+  expect(notice.text).toContain('"artifacts/private" did not come to this machine, because the ');
   // The brought files do not go back, and a file that is not here is not removed at the home.
   const removals = f.removals.length;
   f.store.note_ticket_activity('ticket');
   await f.sync.settled();
-  expect(f.uploads.slice(old_uploads).map((line) => line.split(' ')[0])).toEqual([
-    'logs/.panels-checkout.json',
-  ]);
+  expect(f.uploads).toHaveLength(old_uploads);
   expect(f.removals).toHaveLength(removals);
 
-  // A return with nothing left over has no message.
+  // A return with nothing left over has no message. A full disk stops no file that is here.
+  for (const folder of ['fixed', 'closed']) chmodSync(join(earlier, 'artifacts', folder), 0o755);
   rmSync(join(f.ticket, 'earlier-files'), { recursive: true });
   Object.assign(f.transfer, {
-    list_ticket_files: async () =>
-      [...home].map(([path, text]) => listed(path, sha(text), Buffer.byteLength(text))),
+    list_ticket_files: async () => ({ files: served(), unsent: [] }),
   });
+  disk.free = 0;
+  downloads = [];
   await bring();
+  disk.free = null;
+  expect(downloads).toEqual([]);
+  expect(own('artifacts/large.bin')).toBe('a large file that both have');
   expect(existsSync(join(f.ticket, 'earlier-files'))).toBe(false);
   expect(await read_arrival_notice(f.ticket)).toBeNull();
 
-  // After a server move this machine sent nothing yet. The home already has the same files.
-  for (const row of f.store.home_files('ticket', 'ticket'))
-    f.store.forget_home_file('ticket', 'ticket', row.relative_path);
+  // After a server move this machine sent nothing yet. The home already has the same files. The
+  // person hears the names that never go to the home, but not the record of this checkout.
+  const forget = () => {
+    for (const row of f.store.home_files('ticket', 'ticket'))
+      f.store.forget_home_file('ticket', 'ticket', row.relative_path);
+  };
+  const sent_by = async (work: () => Promise<unknown>) => {
+    const before = f.uploads.length;
+    await work();
+    return f.uploads.slice(before).map((line) => line.split(' ')[0]);
+  };
+  forget();
   f.write('artifacts/only-now.txt', 'new');
-  const before = f.uploads.length;
-  expect((await f.sync.send_before_move('ticket')).problem).toBeNull();
+  f.write('artifacts/a%2Fb.html', 'no plain name');
+  symlinkSync(join(f.root, 'foreign'), join(f.ticket, 'artifacts/link'), 'dir');
   expect(
-    f.uploads
-      .slice(before)
-      .map((line) => line.split(' ')[0])
-      .sort(),
-  ).toEqual(['artifacts/only-now.txt', 'logs/.panels-checkout.json']);
+    await sent_by(async () =>
+      expect(await f.sync.send_before_move('ticket')).toEqual({
+        problem: null,
+        refused: ['artifacts/a%2Fb.html', 'artifacts/link'],
+      }),
+    ),
+  ).toEqual(['artifacts/only-now.txt']);
+  // The list only saves uploads. Without it, each file still goes.
+  forget();
+  Object.assign(f.transfer, {
+    list_ticket_files: async () => {
+      throw new Error('The server did not return its identity.');
+    },
+  });
+  expect(
+    (await sent_by(async () => (await f.sync.send_before_move('ticket')).problem)).sort(),
+  ).toEqual([...home.keys(), 'artifacts/only-now.txt'].sort());
 });
 
 test('an item is queued while an upload still runs, and a failed or refused file delays nothing', async () => {
@@ -294,6 +366,7 @@ test('an item is queued while an upload still runs, and a failed or refused file
       }
     },
   });
+  const scripted = f.transfer.upload_ticket_file;
   f.write('artifacts/large.bin', 'slow bytes');
   f.write('artifacts/refused.txt', 'never accepted');
   f.sync.start();
@@ -360,6 +433,20 @@ test('an item is queued while an upload still runs, and a failed or refused file
   expect((await refused_move).problem).toMatch(
     /could not send "artifacts\/late\.txt".*home is offline/,
   );
+  // The next try moves bytes for longer than one answer. The old failure is over.
+  const slow = Promise.withResolvers<void>();
+  let uploading = false;
+  f.transfer.upload_ticket_file = async (_manifest, _source, _signal, moved) => {
+    moved?.();
+    uploading = true;
+    await slow.promise;
+  };
+  const moving = f.sync.send_before_move('ticket');
+  await vi.waitFor(() => expect(uploading).toBe(true));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await moving).toMatchObject({ sending: true });
+  f.transfer.upload_ticket_file = scripted;
+  slow.reject(new Error('home is offline'));
   // Nothing moves the timers now, so only the new request can end the pause.
   await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
   offline = false;
