@@ -151,10 +151,12 @@ final class OutgoingStore {
     private var context: ModelContext { transactionContext ?? Self.makeContext(container) }
     private let beforeSave: (() throws -> Void)?
     private let onPayloadDecode: (() -> Void)?
-    private let changed: (String) -> Void
+    private let changed: (String, [String]) -> Void
+    /// The drafts whose words the current transaction took over.
+    private var takenDrafts: [String] = []
     private let failed: (Error) -> Void
     init(container: ModelContainer, writes: NSLock, beforeSave: (() throws -> Void)? = nil,
-         onPayloadDecode: (() -> Void)? = nil, changed: @escaping (String) -> Void = { _ in },
+         onPayloadDecode: (() -> Void)? = nil, changed: @escaping (String, [String]) -> Void = { _, _ in },
          failed: @escaping (Error) -> Void = { _ in }) {
         self.container = container; self.writes = writes; self.beforeSave = beforeSave
         self.onPayloadDecode = onPayloadDecode; self.changed = changed; self.failed = failed
@@ -187,18 +189,19 @@ final class OutgoingStore {
     @discardableResult
     private func transaction<T>(_ server: String, _ body: () throws -> T) throws -> T {
         do {
-            let (result, saved) = try writes.withLock {
+            let (result, saved, taken) = try writes.withLock {
                 let context = Self.makeContext(container)
                 transactionContext = context
+                takenDrafts = []
                 defer { transactionContext = nil }
                 do {
                     let result = try body()
                     let saved = context.hasChanges
                     if saved { try beforeSave?(); try context.save() }
-                    return (result, saved)
+                    return (result, saved, takenDrafts)
                 } catch { context.rollback(); throw error }
             }
-            if saved { changed(server) }
+            if saved { changed(server, taken) }
             return result
         } catch {
             if !(error is StoreError) { failed(error) }
@@ -369,6 +372,7 @@ final class OutgoingStore {
         if let capturedDraft {
             let capturedStillCurrent = try captureDraft(server: server, id: capturedDraft.id) == capturedDraft
             try clearCaptured(capturedDraft, server: server)
+            takenDrafts.append(capturedDraft.id)
             if capturedStillCurrent, work.kind == .message {
                 let cleared = try captureDraft(server: server, id: capturedDraft.id)
                 // Only versions that were cleared by this transaction can be restored.
@@ -428,6 +432,10 @@ final class OutgoingStore {
             }
         }
         context.insert(row); context.insert(metadata)
+        // A decision holds its note and an answer its words. A recording only adds to its draft.
+        if work.kind != .voice {
+            takenDrafts += ([work.draftID] + (work.askAnswer?.questions.map(\.draftID) ?? [])).compactMap { $0 }
+        }
         return metadata
     }
     private static func expiry(_ row: OutgoingMetadata, state: PendingWork.State, completed: Date) -> Date? {

@@ -1,7 +1,6 @@
 import Foundation
 import SwiftData
 import Observation
-import SQLite3
 import os
 import XCTest
 @testable import Panels
@@ -118,43 +117,56 @@ import XCTest
     }
 
     /// Risk: the next key press in another chat removes the warning, and words that are only in
-    /// memory look saved. A refused row stands in for storage that fails.
+    /// memory look saved.
     func testAFailedSaveWarnsUntilItWorksOrItsRecordLeaves() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("phone.store")
-        let store = LocalStore(url: url)
-        func sql(_ text: String) throws {
-            var database: OpaquePointer?
-            defer { sqlite3_close(database) }
-            guard sqlite3_open(url.path, &database) == SQLITE_OK, sqlite3_exec(database, text, nil, nil, nil) == SQLITE_OK else {
-                throw NSError(domain: String(cString: sqlite3_errmsg(database)), code: 1)
-            }
+        var refuses = false
+        let store = LocalStore(url: url, beforeSave: { if refuses { throw CocoaError(.fileWriteUnknown) } })
+        func failDraft(_ id: String) {
+            refuses = true; defer { refuses = false }
+            store.saveDraft("Words", server: "a", id: id)
         }
-        func refuse() throws {
-            try sql("CREATE TRIGGER refused BEFORE INSERT ON ZLOCALRECORD WHEN NEW.ZKEY LIKE '%refused' BEGIN SELECT RAISE(ABORT, 'refused'); END")
-        }
-        try refuse()
-        store.saveDraft("Words", server: "a", id: "refused")
+        failDraft("one")
         XCTAssertNotNil(store.saveError)
         store.saveDraft("Other words", server: "a", id: "other")
         XCTAssertEqual(store.draft(server: "a", id: "other"), "Other words")
         XCTAssertNotNil(store.saveError, "Another draft does not save the first one")
         try store.outgoing.enqueue(pending("sent", conversation: "c"), server: "a")
-        XCTAssertNotNil(store.saveError, "A message does not save it either")
+        XCTAssertNotNil(store.saveError, "A message with other words does not save it either")
         XCTAssertNil(LocalStore(url: url).saveError, "A restart brings back no old warning")
-
-        try sql("DROP TRIGGER refused")
-        store.saveDraft("Words", server: "a", id: "refused")
-        XCTAssertEqual(store.draft(server: "a", id: "refused"), "Words")
+        store.saveDraft("Words", server: "a", id: "one")
         XCTAssertNil(store.saveError)
 
-        try store.remove(server: "a", kind: "draft", id: "refused")
-        try refuse()
-        store.saveDraft("Words", server: "a", id: "refused")
+        failDraft("one")
         XCTAssertNotNil(store.saveError)
-        try store.remove(server: "a", kind: "draft", id: "refused")
+        try store.remove(server: "a", kind: "draft", id: "one")
         XCTAssertNil(store.saveError, "Nothing is left to save")
+    }
+
+    /// Risk: Send or a decision saves the words in the outbox, and the warning stays with nothing left to save.
+    func testAnOutboxSaveThatTakesTheWordsEndsTheirWarning() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var refuses = false
+        let store = LocalStore(url: directory.appendingPathComponent("phone.store"),
+                               beforeSave: { if refuses { throw CocoaError(.fileWriteUnknown) } })
+        func fail(_ id: String) {
+            refuses = true; defer { refuses = false }
+            store.saveDraft("Words", server: "a", id: id)
+            try? store.put(server: "a", kind: "attachments", id: id, data: Data("[]".utf8))
+            XCTAssertNotNil(store.saveError)
+        }
+        fail("chat")
+        try store.outgoing.enqueue(pending("sent", conversation: "c"), server: "a",
+                                   capturedDraft: store.outgoing.captureDraft(server: "a", id: "chat"))
+        XCTAssertNil(store.saveError)
+
+        fail("note")
+        let approval = PendingWork(id: "approval", created: .now, kind: .approval, ticketID: "ticket", draftID: "note")
+        try await store.writeOutgoing(server: "a") { try $0.enqueue(approval, server: "a") }
+        XCTAssertNil(store.saveError)
     }
 
     func testRestoredResourceEnvelopeIsStaleAndFailedLookupCannotReturnOldContent() async throws {
@@ -589,14 +601,14 @@ import XCTest
         failSave = true
         XCTAssertThrowsError(try outgoing.enqueue(work, server: "a", capturedDraft: capture))
         XCTAssertNotNil(store.outgoingError)
-        store.saveDraft("Other words", server: "a", id: "other")
-        XCTAssertNotNil(store.outgoingError, "Another draft does not save the message")
         for inspected in [store, LocalStore(url: url)] {
             XCTAssertEqual(inspected.draft(server: "a", id: "draft"), "Unsent")
             XCTAssertEqual(try inspected.record(server: "a", kind: "attachments", id: "draft")?.payload, attachments)
             XCTAssertNil(try inspected.outgoing.summary(server: "a", id: work.id))
         }
         failSave = false
+        store.saveDraft("Other words", server: "a", id: "other")
+        XCTAssertNotNil(store.outgoingError, "Another draft does not save the message")
         try outgoing.enqueue(work, server: "a", capturedDraft: capture)
         XCTAssertNil(store.outgoingError)
         let reopened = LocalStore(url: url)

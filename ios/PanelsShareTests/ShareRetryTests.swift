@@ -75,7 +75,7 @@ import XCTest
         let folder = ShareFiles.directory.appendingPathComponent("videos", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("clip.mp4"))
-        try await writeClip(to: folder.appendingPathComponent("clip.mp4"), width: 64, height: 48)
+        try await Self.writeClip(to: folder.appendingPathComponent("clip.mp4"), width: 64, height: 48)
         let video = SavedVideo(id: "video", fileName: "clip.mp4", filePath: "videos/clip.mp4", byteCount: 4)
         model.items = [ShareItem(kind: .video, name: "clip.mp4",
             piece: .init(piece: "attachment_upload", mediaType: "video/mp4", fileName: "clip.mp4", localVideo: video))]
@@ -95,7 +95,7 @@ import XCTest
     }
 
     /// One black frame.
-    private func writeClip(to url: URL, width: Int, height: Int) async throws {
+    private nonisolated static func writeClip(to url: URL, width: Int, height: Int) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height])
@@ -135,6 +135,19 @@ import XCTest
         let new = await words(after: .notConnectedToInternet)
         XCTAssertEqual(new, "Not sent. Your home could not be reached.", "New text is a new message")
 
+        // The check before the send gets no answer, so the message did not leave.
+        let guarded = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session,
+                                                     homeCompatibility: HomeCompatibility(minimum: 2)),
+                                 saved: .memory()) { XCTFail("Nothing was delivered") }
+        await guarded.load([])
+        guarded.message = "Look at this"
+        let sends = ShareRequestStub.sends.count
+        ShareRequestStub.loseCheck = true
+        await guarded.send()
+        guard case .failed(let unchecked) = guarded.phase else { return XCTFail("A lost check must show a failure") }
+        XCTAssertEqual(unchecked, "Not sent. Your home could not be reached.")
+        XCTAssertEqual(ShareRequestStub.sends.count, sends)
+
         // A lost upload never carried the message.
         let video = SavedVideo(id: "video", fileName: "clip.mp4", filePath: "videos/clip.mp4", byteCount: 4)
         model.items = [ShareItem(kind: .video, name: "clip.mp4",
@@ -173,9 +186,10 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var sends: [Data] = []
     nonisolated(unsafe) static var nextSendFailure: URLError.Code?
     nonisolated(unsafe) static var loseUploads = false
+    nonisolated(unsafe) static var loseCheck = false
     nonisolated(unsafe) static var reservations = 0
     nonisolated(unsafe) static var active: [ShareManager] = []
-    static func reset() { active = []; sends = []; nextSendFailure = nil; loseUploads = false; reservations = 0 }
+    static func reset() { active = []; sends = []; nextSendFailure = nil; loseUploads = false; loseCheck = false; reservations = 0 }
 
     private static func upload(_ id: String, state: String) -> Data {
         Data("""
@@ -189,6 +203,10 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let path = request.url?.path ?? ""
         let body: Data
+        if path == "/api/meta", Self.loseCheck {
+            client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+            return
+        }
         if path == "/api/chief/conversation/send" {
             Self.sends.append(Self.body(of: request))
             if let failure = Self.nextSendFailure {
