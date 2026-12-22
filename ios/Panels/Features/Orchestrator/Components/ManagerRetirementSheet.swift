@@ -150,7 +150,7 @@ struct ManagerRetirementQuestion: View {
             }
             Spacer(minLength: 0)
             Picker("Who takes the Tickets", selection: Binding(get: { model.holder }, set: { holder in choose { model.move(to: holder) } })) {
-                Text("The Boss").tag("chief")
+                Text(RoleName.boss).tag("chief")
                 ForEach(facts.others) { Text(InlineMarkdown.label($0.title)).tag($0.id) }
             }.pickerStyle(.menu).labelsHidden().tint(PanelsTheme.muted).accessibilityIdentifier("manager-retirement-holder")
             if let selected {

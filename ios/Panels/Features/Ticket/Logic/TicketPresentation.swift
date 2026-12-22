@@ -36,12 +36,7 @@ extension TicketDetail {
     }
     var reviewerRole: String { reviewerRole(ceilingHolder) }
     func reviewerRole(_ principal: Principal) -> String {
-        switch principal.kind {
-        case "owner": "User"
-        case "chief": "The Boss"
-        case "manager": "Manager"
-        default: "Worker"
-        }
+        RoleName.title(principal.kind, fallback: RoleName.worker)
     }
     /// The Reviewer of the current stage.
     var currentReviewer: Principal { (stageReviewers?[stage] ?? nil) ?? ceilingHolder }
@@ -134,8 +129,8 @@ struct WorkerErrorPresentation {
         guard feedback.count == 1 else { return "\(feedback.count) decisions" }
         guard let decision = first.decision, let field = first.fieldLabel else { return "The latest decision" }
         let who = switch first.decidedBy?.kind {
-        case "chief": "The Boss"
-        case "owner": "User"
+        case "chief": RoleName.boss
+        case "owner": RoleName.user
         default: first.decidedByLabel ?? "A staff member"
         }
         return "\(who)'s \(decision == "approve" ? "approval" : "send-back") of \(field)"

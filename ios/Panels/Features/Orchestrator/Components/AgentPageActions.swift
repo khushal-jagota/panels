@@ -38,7 +38,7 @@ struct AgentActionsSheet: View {
     private var machineID: String? { target.kind == "chief" ? store.chief?.machineId : content?.value?.machineId }
 
     var body: some View {
-        SheetForm(title: target.kind == "chief" ? "The Boss" : "Manager", action: action, page: question) {
+        SheetForm(title: target.kind == "chief" ? RoleName.boss : RoleName.manager, action: action, page: question) {
             let groups = PageAction.agent(settled: settled, archived: archived)
             Section {
                 if !archived { row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap) }

@@ -96,7 +96,7 @@ struct AgentAskForm: View {
         switch decision.owner {
         case .ticket: "the Worker"
         case .manager: "the Manager"
-        default: "The Boss"
+        default: RoleName.boss
         }
     }
 
