@@ -182,7 +182,7 @@ test('background history survives task removal and completion wakes only a drive
     await expect
       .poll(async () => (await child.inspect()).delivered_text.at(-1))
       .toContain(
-        '"run sweep" timed out. Panels stopped it after six hours without reported progress.',
+        '"run sweep" timed out. Regular Staff stopped it after six hours without reported progress.',
       );
     expect(f.store.conversation_ids_with_live_background_tasks().has('core')).toBe(false);
     expect(

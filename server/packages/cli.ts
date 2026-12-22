@@ -83,7 +83,7 @@ export async function run_package_command(inv: Invocation): Promise<CommandResul
       return emit(
         data,
         v.as_json,
-        `Draft ${scalar_text(data.draft_revision)} saved: "${draft.title}", with ${draft.instructions.length} instructions and ${draft.ticket_types.length} types of Ticket. Only this Panels has it. The User can read it and publish it.`,
+        `Draft ${scalar_text(data.draft_revision)} saved: "${draft.title}", with ${draft.instructions.length} instructions and ${draft.ticket_types.length} types of Ticket. Only this Regular Staff installation has it. The User can read it and publish it.`,
       );
     }
   }
