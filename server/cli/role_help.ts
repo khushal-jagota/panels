@@ -18,6 +18,7 @@ const READS: Card[number] = [
     'agent list',
     'ticket list',
     'ticket show',
+    'ticket preview',
     'ticket history',
     'conversation search',
     'manager list',
@@ -25,6 +26,10 @@ const READS: Card[number] = [
   ],
 ];
 const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
+const STRUCTURES: Card[number] = [
+  'Proposals with parts',
+  ['structure schema', 'structure preview', 'structure save'],
+];
 const STEER = [
   'ticket schema',
   'ticket create',
@@ -46,6 +51,7 @@ const MANAGER_CARD: Card = [
   READS,
   DECIDE,
   ['Create and steer', STEER],
+  STRUCTURES,
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
   ['Turn yourself into a package', ['package guide', 'package draft']],
   ['Talk', ['send-message', 'message status', 'file get']],
@@ -72,6 +78,7 @@ const CHIEF_CARD: Card = [
       'manager delete',
     ],
   ],
+  STRUCTURES,
   ['Your own record', ['recap', 'page show', 'page edit']],
   [
     'Publish a Ticket preview',
