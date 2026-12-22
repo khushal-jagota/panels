@@ -30,7 +30,7 @@ export function serverUpdateNotice(result: PromiseSettledResult<DesktopServerSta
   const status = result.value;
   switch (status?.state) {
     case 'up_to_date': return null;
-    case 'check_unavailable': return 'The server could not check for updates.';
+    case 'check_unavailable': return ['The server could not check for updates.', status.detail].join(' ').trim();
     case 'updating': return 'The server update is in progress.';
     case 'failed': return ['The server update failed.', status.card?.detail ?? status.detail].join(' ').trim();
     case 'available': return status.card?.title ?? 'A server update is available.';
