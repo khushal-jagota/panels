@@ -663,6 +663,8 @@ export function file_current_proposal(
     now: number;
     /** Refuse the proposal when the Ticket is not at this Stage. Takes the Stage or its field. */
     expected_stage?: string | null;
+    /** The last decision note that the agent read, by its proposal. Missing from an older CLI. */
+    read_note?: number | null;
     /** The files that the text names, when the sender could send them. */
     files?: SentFiles | null;
     /** The command run whose output this is. A Worker's own proposal has none. */
@@ -671,27 +673,40 @@ export function file_current_proposal(
 ): { ticket: Ticket; parts: FiledParts | null } {
   requireAbove(tx, o.principal, proposalTarget(id));
   const t = load_ticket_for_write(tx, id);
-  if (
+  const wrong_stage =
     o.expected_stage != null &&
     o.expected_stage !== t.stage &&
     (o.expected_stage !== gating_field(t.workflow, t.stage) ||
-      t.workflow.stages.some((stage) => stage.id === o.expected_stage))
-  )
-    throw new PlannerError(
-      'validation',
-      `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
-      { stage: t.stage, expected_stage: o.expected_stage },
-    );
-  const revision = step_attempts.current_send_back(tx, t);
+      t.workflow.stages.some((stage) => stage.id === o.expected_stage));
   // A command reads its notes from its run, so nobody who files for it can lack a message.
   const command_stage =
     stage_ownership_mode(t.stage, { worker_type_definition: t.workflow }) === 'command';
-  if (revision !== null && revision.delivery !== 'delivered' && !command_stage)
+  let unread = command_stage ? [] : step_attempts.unread_decisions(tx, t);
+  const names_last_note =
+    unread.at(-1)?.proposal_id === o.read_note &&
+    unread.every((note) => note.delivery === 'delivered' || note.attachment_count === 0);
+  // An older CLI cannot name a note, and Panels does not start its step again after the turn. So a
+  // delivered note counts. Remove this when no joined machine runs a release from before this one.
+  const older_cli = o.read_note === undefined;
+  if (names_last_note) unread = [];
+  else if (older_cli) unread = unread.filter((note) => note.delivery !== 'delivered');
+  if (wrong_stage || unread.length)
     throw new PlannerError(
       'validation',
-      'Delivery of the send-back reason is unconfirmed. Read it with panels ticket show --send-back.',
-      { proposal_id: revision.proposal_id, delivery: revision.delivery },
+      decision_messages.not_filed_text({
+        ticket_id: id,
+        wrong_stage: wrong_stage
+          ? `The Ticket is at Stage ${t.stage}, not ${o.expected_stage}.`
+          : null,
+        unread,
+        names_notes: !older_cli,
+      }),
+      {
+        ...(wrong_stage ? { stage: t.stage, expected_stage: o.expected_stage } : {}),
+        ...(unread.length ? { proposal_id: unread.at(-1)!.proposal_id } : {}),
+      },
     );
+  if (!command_stage) step_attempts.all_notes_read(tx, id);
   // The Ticket keeps the plain text of the parts, so every reader of a proposal finds it there.
   const structure = stage_structure(t.workflow, t.stage);
   const filed =
@@ -809,6 +824,7 @@ export function accept_proposal(
     field,
     principal: o.principal,
     message: o.message ?? null,
+    proposal_id: o.proposal_id,
   });
   _apply_decision(tx, t, d, o.now, { title: o.kickoff_title });
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
@@ -848,6 +864,7 @@ export function reject_proposal(
   const d = decisions.decide_reject(t, {
     principal: o.principal,
     worker_type_definition: t.workflow,
+    has_attachments: o.has_attachments,
   });
   const note = decision_messages.note_text(tx, t, {
     action: 'sent back',
@@ -898,7 +915,13 @@ function with_changed_stages(
 ): { planned: Ticket; rest: TicketEdit } {
   check_expected_reviews(t.stage_reviewers, edit.expected_stage_reviewers);
   const changed = change_stages(t, edit, supervisor);
-  const workflow = keep_stage_designs(tx, changed.workflow);
+  // Only new stages. An edit does not check the saved design of another stage again.
+  const given = changed.workflow.stages.filter((s) => !t.workflow.stages.includes(s));
+  const kept = new Map(keep_stage_designs(tx, { stages: given }).stages.map((s) => [s.id, s]));
+  const workflow = {
+    ...changed.workflow,
+    stages: changed.workflow.stages.map((s) => kept.get(s.id) ?? s),
+  };
   const { expected_stage_reviewers: _checked, stage_reviewers, ...rest } = edit;
   // The review of a removed stage already moved, so a Reviewer for that stage has no effect.
   const removed = (stage: string) =>
@@ -956,7 +979,8 @@ function write_ticket_edit(
     );
   if (review_moved) changes.workflow_json = workflow_after_review(planned, edit.review_note);
   else if (planned !== t) changes.workflow_json = workflow_to_json(planned.workflow);
-  if (!equal(plan.stage_reviewers, t.stage_reviewers)) {
+  // A stage that only moves can change which review is next.
+  if (!equal(plan.stage_reviewers, t.stage_reviewers) || plan.ceiling !== t.ceiling) {
     changes.stage_reviewers = JSON.stringify(plan.stage_reviewers);
     changes.ceiling = plan.ceiling;
     changes.ceiling_holder = principal_to_json(plan.ceiling_holder);
@@ -1263,7 +1287,7 @@ export function clear_ticket_conversation_link(
 /**
  * Delivery proved that the old Worker stopped. The open attempt closes whatever its state, the
  * old conversation link goes, and a queued attempt opens for the mover to start. It carries the
- * notes whose opener never reached the agent.
+ * notes that the agent may not have read.
  */
 export function restart_worker_step(
   tx: TransactionSql,
@@ -1271,22 +1295,19 @@ export function restart_worker_step(
   o: { killed_conversation_id: string | null; rerun_by_worker?: boolean; now: number },
 ): void {
   const ticket = load_ticket_for_write(tx, id);
-  const revision = step_attempts.current_send_back(tx, ticket);
-  step_attempts.open_next_attempt(tx, id, o.now, {
-    retry_uncertain: revision?.delivery !== 'unknown',
-    rerun_by_worker: o.rerun_by_worker,
-  });
+  const decision = step_attempts.current_decision(tx, ticket);
+  step_attempts.open_next_attempt(tx, id, o.now, { rerun_by_worker: o.rerun_by_worker });
   // An older schema could drop the attempt's note while keeping the decision. A restart is
   // explicit authority to recover the reason when the old delivery no longer has evidence.
-  if (revision?.delivery === 'unknown')
+  if (decision?.delivery === 'unknown')
     step_attempts.add_decision_note(tx, id, {
-      operation_id: revision.operation_id,
+      operation_id: decision.operation_id,
       text: decision_messages.note_text(tx, ticket, {
-        action: 'sent back',
-        field: revision.field,
-        principal: revision.actor,
-        message: revision.message,
-        proposal_id: revision.proposal_id,
+        action: decision.decision === 'approve' ? 'approved' : 'sent back',
+        field: decision.field,
+        principal: decision.actor,
+        message: decision.message,
+        proposal_id: decision.proposal_id,
       }),
     });
   if (o.killed_conversation_id !== null)

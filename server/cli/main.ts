@@ -34,6 +34,8 @@ export async function run(
       case 'serve':
       case 'restart':
         return await (await import('./operator_commands.ts')).run_operator_command(invocation);
+      case 'structure':
+        return await (await import('../tickets/card_cli/index.ts')).run_card_command(invocation);
       case 'page':
         return await (await import('../managers/page_cli/index.ts')).run_page_command(invocation);
       case 'credential':

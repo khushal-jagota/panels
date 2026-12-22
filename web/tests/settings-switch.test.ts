@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PlannerFetchError } from "../src/lib/api";
 import { createOptimisticSwitch, toggleOptimistically } from "../src/lib/settings/optimisticSwitch";
 
 describe("a switch that saves at once", () => {
@@ -14,10 +15,16 @@ describe("a switch that saves at once", () => {
     expect(state).toMatchObject({ shown: true, error: null });
   });
 
-  it("moves back and says why when the save fails", async () => {
+  // Risk: Dangerous mode says that it did not change, when the save landed and only its answer got lost.
+  it("moves back, and says that nothing changed only when the server refused", async () => {
     const state = createOptimisticSwitch(true);
-    await toggleOptimistically(state, false, () => Promise.reject(new Error("offline")), failure, () => true);
-    expect(state).toMatchObject({ shown: true, error: `${failure} offline` });
+    const failWith = (error: Error) => toggleOptimistically(state, false, () => Promise.reject(error), failure, () => true);
+    await failWith(new PlannerFetchError("Not allowed.", "validation", { status: 422 }));
+    expect(state).toMatchObject({ shown: true, error: `${failure} Not allowed.` });
+    for (const lost of [new PlannerFetchError("network error", "network"), new PlannerFetchError("HTTP 502", "http_error", { status: 502 })]) {
+      await failWith(lost);
+      expect(state).toMatchObject({ shown: true, error: "The server did not answer. The change can still be saved." });
+    }
     await toggleOptimistically(state, false, () => Promise.resolve(), failure, () => true);
     expect(state).toMatchObject({ shown: false, error: null });
   });

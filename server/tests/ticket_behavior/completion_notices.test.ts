@@ -27,7 +27,8 @@ test('the Manager hears one batch of outside approvals, with a deleted Ticket re
   world.stop_steering();
   world.take();
 
-  expect((await world.owner.approve(owner_approved)).status).toBe(200);
+  const note = 'The empty state does not fit.\nSee the second picture.';
+  expect((await world.owner.approve(owner_approved, { note })).status).toBe(200);
   expect((await world.chief().approve(chief_approved)).status).toBe(200);
   expect((await world.owner.approve(deleted)).status).toBe(200);
   await world.settle({ busy_supervisors: true });
@@ -39,7 +40,9 @@ test('the Manager hears one batch of outside approvals, with a deleted Ticket re
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
   expect(notices[0]!.text).toContain(
-    `Ticket \`${owner_approved}\` (Owner approval) reached Done. The User approved. Work landed.`,
+    `- A note from the User on finished work. Ticket \`${owner_approved}\` (Owner approval) is Done, ` +
+      'and no Worker gets this note. You decide what to do with it: start new work, tell another agent, ' +
+      'or do nothing. The note:\n  The empty state does not fit.\n  See the second picture.\n',
   );
   expect(notices[0]!.text).toContain(
     `Ticket \`${chief_approved}\` (Chief approval) reached Done. The Boss approved. Work landed.`,
@@ -48,19 +51,20 @@ test('the Manager hears one batch of outside approvals, with a deleted Ticket re
   expect(notices[0]!.text).not.toContain('Extra details.');
 });
 
-test('the Manager hears about automatic acceptance but never receives its own approval', async () => {
+test('the Manager hears about automatic acceptance but never its own approval, and The Boss gets a note that it can no longer hear', async () => {
   const world = await open_world();
   const manager = await world.create_manager();
   const supervisor = { manager };
   const options = { supervisor, ceiling: 'needs_consequences', holder: supervisor } as const;
   const self = await world.create(options);
   const automatic = await world.create(options);
-  await open_final_stage(world, [self, automatic]);
+  const unheard = await world.create(options);
+  await open_final_stage(world, [self, automatic, unheard]);
 
   await world.work(self, 'Manager reviewed the work.');
   await world.settle();
   world.take();
-  expect((await world.manager(manager).approve(self)).status).toBe(200);
+  expect((await world.manager(manager).approve(self, { note: 'Good.' })).status).toBe(200);
   await world.settle();
   expect(await world.ticket(self)).toMatchObject({ stage: 'done' });
   expect(world.take()).toEqual([]);
@@ -72,6 +76,19 @@ test('the Manager hears about automatic acceptance but never receives its own ap
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket: automatic }]);
   expect(notices[0]!.text).toContain('Panels accepted automatically. Automatic result.');
+
+  // The note waits behind the Manager's turn when the Manager is archived.
+  await world.work(unheard, 'Landed.');
+  await world.settle();
+  world.stop_steering();
+  expect((await world.owner.message(supervisor, 'Hold this turn open.')).status).toBe(200);
+  expect((await world.owner.approve(unheard, { note: 'Start a second part.' })).status).toBe(200);
+  await world.settle({ busy_supervisors: true });
+  world.take();
+  expect((await world.archive_manager(manager)).status).toBe(200);
+  await world.settle();
+  const heard = world.take().filter((delivery) => delivery.text.includes('Start a second part.'));
+  expect(heard).toMatchObject([{ to: 'chief', kind: 'notice' }]);
 });
 
 test('final approval during a pause marks the Ticket Done and notifies the Chief', async () => {

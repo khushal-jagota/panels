@@ -15,7 +15,10 @@ import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/co
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
 import { problem_lines } from '../tickets/logic/proposal_parts/filing.ts';
-import { read_stage_settings } from '../tickets/logic/proposal_parts/settings.ts';
+import {
+  read_stage_settings,
+  type StageSettings,
+} from '../tickets/logic/proposal_parts/settings.ts';
 import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -114,20 +117,27 @@ function stage(raw: unknown): StageDefinition {
     ...(questions.length ? { review_questions: questions } : {}),
   };
 }
-/** A new stage of a custom workflow. An author can give it a structure and a design. */
+/** One refusal names every mistake in the structure and the design. */
+export function check_stage_settings(
+  { id, label }: Pick<StageDefinition, 'id' | 'label'>,
+  raw: { readonly structure?: unknown; readonly design?: unknown },
+): StageSettings {
+  const { settings, problems } = read_stage_settings(raw);
+  if (problems.length)
+    fail(`The stage "${label}" is not right yet:\n${problem_lines(problems)}\nNothing was saved.`, {
+      stage: id,
+    });
+  return settings;
+}
+/** A stage from an author, who can give it a structure and a design. */
 export function new_stage(raw: unknown): StageDefinition {
   if (!record(raw)) return stage(raw);
   const { structure, design, ...rest } = raw;
   const parsed = stage(rest);
   if (structure === undefined && design === undefined) return parsed;
-  const { settings, problems } = read_stage_settings({ structure, design });
   if (parsed.gating_field === null)
     return fail(`"${parsed.label}" has no proposal, so it cannot have a structure.`);
-  if (problems.length)
-    return fail(
-      `The stage "${parsed.label}" is not right yet:\n${problem_lines(problems)}\nNothing was saved.`,
-      { stage: parsed.id },
-    );
+  const settings = check_stage_settings(parsed, { structure, design });
   return {
     ...parsed,
     ...(settings.structure && { structure: settings.structure }),
@@ -225,7 +235,7 @@ export function definition_from_json(raw: string, saved = true): WorkerTypeDefin
   return {
     worker_type: text(p.worker_type, 'worker type id'),
     label: text(p.label, 'label'),
-    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage(s))),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : new_stage(s))),
     fields: p.fields.map(field),
     worker_profile: profile(p.profile),
     guidance: p.guidance,

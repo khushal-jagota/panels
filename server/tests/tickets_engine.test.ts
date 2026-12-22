@@ -367,6 +367,32 @@ test('a36_onward_scope', () => {
     add_stages: [{ before: 'done', id: 'needs_checks', ownership_mode: 'worker' }],
   });
   expect(moved.workflow.stages.at(-2)).not.toHaveProperty('command');
+  // A move that changes which review is next. The field name of a stage names the same stage.
+  const turned = edit(
+    db,
+    make({
+      ...plan,
+      needs_what_changes: null,
+      needs_implementation: OWNER,
+      needs_consequences: boss,
+    }),
+    {
+      remove_stages: ['implementation'],
+      add_stages: [{ before: 'done', id: 'implementation' }],
+    },
+  );
+  expect(turned).toMatchObject({
+    ceiling: 'needs_consequences',
+    ceiling_holder: boss,
+    stage_reviewers: { needs_consequences: boss, needs_implementation: OWNER },
+  });
+  expect(stages(turned)).toBe('brief what_changes consequences implementation done');
+  // The same label is the same stage, so it is not emptied.
+  const relabeled = edit(db, turned, {
+    remove_stages: ['needs_implementation'],
+    add_stages: [{ before: 'needs_consequences', label: 'Implementation' }],
+  });
+  expect(relabeled.workflow.stages[2]).toEqual(turned.workflow.stages[3]);
   // A second change while the note is on its way stays untold.
   db.write((tx) => {
     tx.run(

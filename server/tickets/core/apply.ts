@@ -26,6 +26,7 @@ import { capture_ticket_attention } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
 import * as step_attempts from '../data/step_attempts.ts';
+import { has_note, latest_decision, note_after_done_text } from '../data/decision_messages.ts';
 import * as worker_setups from '../data/worker_setups.ts';
 import { receive_command_result } from '../data/command_results.ts';
 import { collect_changed_tickets } from '../data/changed_tickets.ts';
@@ -168,6 +169,11 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
+  // A turn completed while the attempt held unread notes.
+  notes_after_turn: intent(step_attempts.settle_notes_after_turn, ([attempt_id, now], sql) => ({
+    ticket_ids: attempt_ticket(sql, attempt_id),
+    now,
+  })),
   attempt_failed: intent(step_attempts.attempt_failed, ([attempt_id, , , now], sql) => ({
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
@@ -271,7 +277,9 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
     if (!end?.is_terminal) continue;
     const field = updated.workflow.stages.find((stage) => stage.id === before.stage)?.gating_field;
     if (field == null) continue;
+    const decision = latest_decision(tx, updated);
     write_completion_notice(tx, {
+      note: has_note(decision) ? note_after_done_text(updated, decision) : null,
       ticket_id: updated.id,
       title: updated.title,
       stage: end.label,

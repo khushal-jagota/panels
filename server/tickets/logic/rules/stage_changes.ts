@@ -24,13 +24,20 @@ const words = (error: unknown): string => {
   return error.message + detail;
 };
 
-/** What the author gave for a stage, on top of the stage that it replaces. */
-function stage_input(given: Record<string, unknown>, replaced: StageDefinition | undefined) {
-  const slug = String(given.label ?? '')
+/** The id that a stage gets from its label. */
+const named_id = (label: unknown) =>
+  'needs_' +
+  String(label ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '');
-  const id = given.id ?? replaced?.id ?? `needs_${slug}`;
+
+/** What the author gave for a stage, on top of the stage that it replaces. */
+function stage_input(
+  id: unknown,
+  given: Record<string, unknown>,
+  replaced: StageDefinition | undefined,
+) {
   const { review_note: _note, ...kept } = replaced ?? {
     gating_field: String(id).replace(/^needs_/, ''),
     is_terminal: false,
@@ -108,10 +115,12 @@ export function change_stages(
       problem('label is missing.');
       continue;
     }
-    const old = find(given.id);
+    const id = given.id ?? named_id(given.label);
+    const same = find(id);
+    const old = same && gone.has(same) ? same : undefined;
     let stage: StageDefinition;
     try {
-      stage = new_stage(stage_input(given, old && gone.has(old) ? old : undefined));
+      stage = new_stage(stage_input(old?.id ?? id, given, old));
     } catch (error) {
       problem(words(error));
       continue;
