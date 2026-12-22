@@ -41,7 +41,9 @@ Screen trust stays with the selected server and its connection, as for the owner
 
 ## The server address
 
-First launch uses a step-by-step assistant that asks where the server lives: on this Mac or on another machine. The app never connects to a local server without that choice. The local path offers the default loopback address. The remote path asks for a Tailscale HTTPS address. Both paths ask whether Regular Staff is installed. On the remote path, "No" shows the official install command and the complete installation and first-setup guide, which ships offline from `ops/mac-home/installation.md`. Remote access requires Tailscale.
+First launch uses a step-by-step assistant that asks where the server lives: on this Mac or on another machine. The app never connects to a local server without that choice. The local path offers the default loopback address. The remote path asks for a Tailscale HTTPS address. Both paths ask whether Regular Staff is installed. On the remote path, "No" shows the official install command and the complete installation and first-setup guide, which ships offline from `ops/mac-home/installation.md`.
+
+Remote access requires Tailscale, so the remote path checks it first. The native side counts Tailscale as on when the CLI inside the Tailscale app reports `BackendState` `Running`, or when a network interface holds a Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48). If it is on, setup says nothing about it. If not, setup shows one "Get Tailscale" screen: a button to Tailscale's Mac App Store page, a line that the app is waiting, and a closed three-step guide. The screen checks again every two seconds and carries on by itself. `desktop/src/tailscale.ts` holds the check, and `web/src/desktop/TailscaleStep.svelte` is the screen. An app without the check, before bridge version 4, skips the screen.
 
 ### Set up on this Mac
 
@@ -137,7 +139,7 @@ The native side holds a live stream to the server, `/api/notifications/desktop`,
 
 ## Artifacts and the bridge
 
-Artifact HTML runs at the screens' own origin, so a script in an artifact can reach the bridge. The address read and `liveConnection` are available in the app and setup. The identity that `liveConnection` returns holds version facts, not authority, and an artifact's own requests already carry it. All calls that can change the server answer only a top-level page at `panels://setup`. A frame check alone does not protect them: an artifact can call `parent.panels` in the app’s top frame. The separate setup origin protects the calls. The bundled Update page uses its own top-level origin, with no server or artifact content. That page alone can confirm or retry a native update.
+Artifact HTML runs at the screens' own origin, so a script in an artifact can reach the bridge. The address read and `liveConnection` are available in the app and setup. The identity that `liveConnection` returns holds version facts, not authority, and an artifact's own requests already carry it. All calls that can change the server, and the Tailscale check, answer only a top-level page at `panels://setup`. A frame check alone does not protect them: an artifact can call `parent.panels` in the app’s top frame. The separate setup origin protects the calls. The bundled Update page uses its own top-level origin, with no server or artifact content. That page alone can confirm or retry a native update.
 
 ## Where the code lives
 
