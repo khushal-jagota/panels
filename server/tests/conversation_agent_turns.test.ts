@@ -34,6 +34,21 @@ test('an agent-started turn owns usage, steer, queue, and send now', async () =>
     await f.core.take_backend_event(original, new TurnEnded({ ending: 'completed' }), {
       conversation_id: 'core',
     });
+    // A start that is cancelled while it waits for the lock makes no late turn.
+    const cancelled = new AbortController();
+    let waiting!: Promise<unknown>;
+    await state.lock.run(async () => {
+      waiting = f.core
+        .take_backend_event(null, new AgentTurnStarted({ reason: 'Too late' }), {
+          conversation_id: 'core',
+          signal: cancelled.signal,
+        })
+        .catch(() => {});
+      await new Promise((resolve) => setImmediate(resolve));
+      cancelled.abort();
+    });
+    await waiting;
+    expect(state.running_turn).toBeNull();
     await start_agent_turn(f, 'Sub-agent finished');
     const token = state.running_turn!.token;
     expect(token).toEqual({ conversation_id: 'core', turn_number: 2 });
