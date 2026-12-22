@@ -45,7 +45,7 @@ describe("the motion module", () => {
     let nextFrame = () => {};
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { nextFrame = callback; });
     const element = () => ({ animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => {
-      const animation: { startTime?: number } & object = { finished: new Promise(() => undefined), cancel() {} };
+      const animation: { startTime?: number; finished: Promise<unknown>; cancel: () => void } = { finished: new Promise(() => undefined), cancel() {} };
       plays.push({ frames, duration: Number(options.duration), animation });
       return animation;
     } } as unknown as Element);
