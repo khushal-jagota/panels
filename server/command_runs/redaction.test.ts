@@ -2,6 +2,8 @@
 // key can contain or overlap another, such as a username inside its password. The real-process
 // case in `machine.test.ts` cannot choose where a pipe splits its output.
 import { expect, test } from 'vitest';
+import { MAX_COMMAND_OUTPUT_BYTES } from './contracts.ts';
+import { carried_output } from './machine.ts';
 import { RedactedStream, RunSecrets } from './redaction.ts';
 
 function redacted(values: Record<string, string>, chunks: string[]): string {
@@ -15,7 +17,7 @@ function redacted(values: Record<string, string>, chunks: string[]): string {
   return Buffer.concat(written).toString();
 }
 
-test('a key is replaced whole, however its chunks split and whatever other key it overlaps', () => {
+test('command output hides each key whole, however its chunks split, and keeps its first part when it is too large', () => {
   const cases: [string, Record<string, string>, string[], string][] = [
     [
       'split across chunks',
@@ -46,4 +48,21 @@ test('a key is replaced whole, however its chunks split and whatever other key i
   ];
   for (const [name, values, chunks, expected] of cases)
     expect(redacted(values, chunks), name).toBe(expected);
+
+  // Risk: an output too large to carry reaches the home empty, or over the result's limit, so its
+  // stage cannot file the first part. JSON escapes make text longer than its bytes, and a cut can
+  // fall inside a character that takes two code units.
+  expect(carried_output('All checks pass.\n'), 'output that fits').toEqual({
+    text: 'All checks pass.\n',
+    cut: false,
+  });
+  const quotes = carried_output('"'.repeat(MAX_COMMAND_OUTPUT_BYTES));
+  expect(quotes.cut, 'quotes').toBe(true);
+  expect(quotes.text.length, 'quotes').toBeGreaterThan(MAX_COMMAND_OUTPUT_BYTES / 4);
+  expect(Buffer.byteLength(JSON.stringify(quotes.text)), 'quotes').toBeLessThanOrEqual(
+    MAX_COMMAND_OUTPUT_BYTES,
+  );
+  const emoji = carried_output('😀'.repeat(MAX_COMMAND_OUTPUT_BYTES));
+  expect(emoji.cut, 'emoji').toBe(true);
+  expect(emoji.text, 'emoji').toBe('😀'.repeat(emoji.text.length / 2));
 });

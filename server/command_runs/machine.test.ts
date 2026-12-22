@@ -31,8 +31,7 @@ import * as records from '../worker_supervision/records.ts';
 import { AgentGateway } from '../executor/machine/ipc/gateway.ts';
 import type { GatewayOptions } from '../executor/machine/ipc/contracts.ts';
 import type { CommandRunCredentialRead, CommandRunEnded, CommandRunRequest } from './contracts.ts';
-import { MAX_COMMAND_OUTPUT_BYTES } from './contracts.ts';
-import { carried_output, MachineCommandRuns } from './machine.ts';
+import { MachineCommandRuns } from './machine.ts';
 
 const ticket = 't_cmdrun01';
 let root: string;
@@ -260,7 +259,7 @@ test(
 
 // Risk: a command that runs too long or is stopped must end, and say why, without an exit status.
 test(
-  'a time limit, a stop and the command identity',
+  'a time limit, a stop and a replay after a restart each report why the run ended',
   async () => {
     const slow = runs.admit('cmd-slow', request('a_slow', 'sleep 30', { time_limit_seconds: 1 }))!;
     const stopped = runs.admit('cmd-stop', request('a_stop', 'sleep 30'))!;
@@ -300,14 +299,8 @@ test(
       detail: expect.stringMatching(/^The command could not run: /),
     });
     expect(runs.identify(stopped.run_id, stopped.capability)).toBeNull();
-  },
-  TIMEOUT_MS,
-);
 
-// Risk: the journal owes a result for a run that machine code lost in a restart.
-test(
-  'a replay reports a lost run as interrupted, and a finished run with its recorded result',
-  async () => {
+    // Risk: the journal owes a result for a run that machine code lost in a restart.
     await runs.replay('cmd-lost', request('a_lost', 'true'));
     expect(await ended('a_lost')).toMatchObject({
       ending: 'interrupted',
@@ -418,19 +411,3 @@ test(
   },
   TIMEOUT_MS,
 );
-
-// Risk: an output too large to carry reaches the home empty, or over the result's limit, so its
-// stage cannot file the first part. JSON escapes make text longer than its bytes, and a cut can
-// fall inside a character that takes two code units.
-test('an output too large to carry keeps its first part, within the limit', () => {
-  expect(carried_output('All checks pass.\n')).toEqual({ text: 'All checks pass.\n', cut: false });
-  const quotes = carried_output('"'.repeat(MAX_COMMAND_OUTPUT_BYTES));
-  expect(quotes.cut).toBe(true);
-  expect(quotes.text.length).toBeGreaterThan(MAX_COMMAND_OUTPUT_BYTES / 4);
-  expect(Buffer.byteLength(JSON.stringify(quotes.text))).toBeLessThanOrEqual(
-    MAX_COMMAND_OUTPUT_BYTES,
-  );
-  const emoji = carried_output('😀'.repeat(MAX_COMMAND_OUTPUT_BYTES));
-  expect(emoji.cut).toBe(true);
-  expect(emoji.text).toBe('😀'.repeat(emoji.text.length / 2));
-});
