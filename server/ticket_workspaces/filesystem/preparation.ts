@@ -397,21 +397,39 @@ export async function prepare_workspace(
           args.push('--', repository_url, temporary);
           return git(root, args, options);
         };
-        const cloned = await with_mirror(repository_url, options, async (mirror) => {
-          const result = await clone(mirror);
-          if (mirror === null || result.returncode) return result;
-          try {
-            await link_mirror_packs(mirror, temporary, options);
-            return result;
-          } catch (error) {
-            options.signal?.throwIfAborted();
-            // Without the links the clone still borrows from the mirror. Clone again from origin
-            // alone: a slim partial clone that needs no mirror.
-            console.warn('Ticket clone cannot link the Project mirror; cloning from origin', error);
-            await rm(temporary, { recursive: true, force: true });
-            return clone(null);
+        const clone_through_mirror = () =>
+          with_mirror(repository_url, options, async (mirror) => {
+            const result = await clone(mirror);
+            if (mirror === null || result.returncode) return result;
+            try {
+              await link_mirror_packs(mirror, temporary, options);
+              return result;
+            } catch (error) {
+              options.signal?.throwIfAborted();
+              // Without the links the clone still borrows from the mirror. Clone again from origin
+              // alone: a slim partial clone that needs no mirror.
+              console.warn(
+                'Ticket clone cannot link the Project mirror; cloning from origin',
+                error,
+              );
+              await rm(temporary, { recursive: true, force: true });
+              return clone(null);
+            }
+          });
+        let cloned = await clone_through_mirror();
+        if (cloned.returncode) {
+          let explained = await options.git_execution?.explain_refused_clone?.(
+            repository_url,
+            cloned.stderr,
+          );
+          if (explained === 'retry') {
+            cloned = await clone_through_mirror();
+            explained = cloned.returncode
+              ? await options.git_execution?.explain_refused_clone?.(repository_url, cloned.stderr)
+              : null;
           }
-        });
+          if (explained != null && explained !== 'retry') throw new Error(explained.sentence);
+        }
         if (cloned.returncode) {
           const detail = cloned.stderr.trim();
           const target =

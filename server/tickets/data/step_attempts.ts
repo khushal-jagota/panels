@@ -11,7 +11,9 @@
  * travel with the next attempt if they still apply.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { read_machine } from '../../machines/data.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
+import { read_start_failure } from '../../ticket_workspaces/start_failures.ts';
 import type { StepAttempt, StepAttemptState, Ticket } from '../contracts.ts';
 import { record_changed_ticket } from './changed_tickets.ts';
 import { is_blocked } from './blocks.ts';
@@ -478,7 +480,7 @@ export function settle_opener(
   }
   if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now);
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
-    return fail(tx, row, `could not start (${outcome.reason})`, now);
+    return fail(tx, row, start_failure(tx, row, outcome.reason!), now);
   // Cut-off work that the conversation will not take back needs a person, not another opener.
   if (outcome.kind === 'refused' && resume_count(tx, attempt_id) > 0)
     return fail(
@@ -488,6 +490,23 @@ export function settle_opener(
       now,
     );
   open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
+}
+
+function start_failure(sql: ReadSql, row: AttemptRow, reason: string): string {
+  const code = `could not start (${reason})`;
+  if (reason !== 'backend_did_not_start') return code;
+  const refused = sql.get<{ detail: string | null; machine_id: string }>(
+    "SELECT json_extract(e.payload,'$.refusal_detail') AS detail,t.machine_id " +
+      'FROM tickets t JOIN conversation_events e ON e.conversation_id=t.conversation_id ' +
+      "WHERE t.id=? AND e.kind='prompt_delivery_refused' " +
+      "AND json_extract(e.payload,'$.sender_message_id')=? ORDER BY e.sequence DESC LIMIT 1",
+    [row.ticket_id, row.opener_message_id],
+  );
+  if (!refused?.detail) return code;
+  const known = read_start_failure(refused.detail, read_machine(sql, refused.machine_id).name);
+  return known === null
+    ? `${code}: ${refused.detail}`
+    : `could not start (${known.cause}): ${known.sentence}`;
 }
 
 /** The opener was never handed to the conversation. The step is due again. */

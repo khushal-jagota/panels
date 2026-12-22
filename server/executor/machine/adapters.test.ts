@@ -176,7 +176,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   );
   expect(child_env).toMatchObject({
     HOME: home,
-    PATH: '/synthetic/bin',
+    PATH: '/synthetic/bin:/synthetic/owner/.local/share/panels/backends/gh/current/bin',
     GEMINI_HOME: join(home, '.gemini'),
     BROWSER: 'false',
     PLAN_SERVER_URL: 'http://127.0.0.1:9',
