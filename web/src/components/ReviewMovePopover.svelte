@@ -16,6 +16,7 @@
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
   import { fold } from "../lib/motion/fold";
   import { arrive, leave, SHEET_AWAY } from "../lib/motion/presence";
+  import { popoverIn, popoverOut } from "../lib/motion/popover";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
@@ -148,8 +149,8 @@
     in:arrive={{ from: { opacity: 0, y: 14 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -14 } }}>{shownName}</span>{/key}</span></button>
 
 {#if open}
-  <div {id} class="review-move" role="dialog" aria-modal="true" aria-label={`Reviewer of ${stageLabel}`} tabindex="-1" popover="manual"
-    data-ceiling-picker-panel bind:this={panel} {onkeydown} in:arrive={{ from: { ...SHEET_AWAY, scale: 0.96 } }} out:leave={{ to: SHEET_AWAY }}
+  <div {id} class="review-move popover-panel" role="dialog" aria-modal="true" aria-label={`Reviewer of ${stageLabel}`} tabindex="-1" popover="manual"
+    data-ceiling-picker-panel bind:this={panel} {onkeydown} in:popoverIn={{ phone: { from: { ...SHEET_AWAY, scale: 0.96 } } }} out:popoverOut={{ phone: SHEET_AWAY }}
     {@attach floatingPanel(key, "bottom-end", () => panel?.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true }))}>
     <div class="choice" role="radiogroup" aria-label="Reviewer" class:second={choice !== "owner"}>
       <!-- No key: a changed Manager keeps the radio, and the focus with it. -->
