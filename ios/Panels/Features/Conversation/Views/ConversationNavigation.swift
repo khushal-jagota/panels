@@ -503,8 +503,8 @@ private struct ConversationSurface: View {
         .animation((reduceMotion ? PanelsTiming.state : .move).animation, value: archivedAt != nil)
         .onChange(of: archivedAt != nil) { _, archived in
             guard archived else { return }
-            // The composer keeps its draft. A recording has no composer to go to.
-            speech.cancel()
+            // The words so far go into the draft, which comes back after Restore.
+            speech.finish()
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         // Both composers sit a fixed distance from the bottom of the screen, inside the home

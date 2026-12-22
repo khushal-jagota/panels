@@ -397,6 +397,18 @@ import UniformTypeIdentifiers
         XCTAssertNil(capture.finish(generation: current))
     }
 
+    /// An archive takes the composer away while the person records. The recorder then finishes.
+    func testWordsHeardBeforeTheComposerLeavesReachTheDraft() throws {
+        let model = ConversationModel()
+        model.draft = "Water"
+        let prefix = model.draft
+        var capture = ConversationSpeechDraft()
+        let recording = capture.begin()
+        capture.receive("the beds tonight", generation: recording)
+        model.updateSpeechTranscript(try XCTUnwrap(capture.finish(generation: recording)), prefix: prefix)
+        XCTAssertEqual(model.draft, "Water the beds tonight")
+    }
+
     func testSpeechTranscriptDoesNotLeaveAnEmptyLastLine() {
         let model = ConversationModel()
         model.updateSpeechTranscript("First line\nSecond line\n", prefix: "")

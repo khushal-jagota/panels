@@ -35,12 +35,13 @@ struct ManagerRetirementQuestion: View {
             .navigationBarBackButtonHidden(model.busy || closes)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if closes { Button(model.phase == .gone ? "Close" : "Cancel", action: close).disabled(model.busy) }
+                    if closes { Button(asks ? "Cancel" : "Close", action: close).disabled(model.busy) }
                     // The system's Back cannot be disabled, so this one holds its place.
                     else if model.busy { Button("Back", systemImage: "chevron.left") {}.disabled(true) }
                 }
             }
             .task { await model.open() }
+            .onDisappear { model.left() }
             .onChange(of: model.phase) { _, phase in
                 switch phase {
                 case .finished: Haptics.play(.success); close()
@@ -51,8 +52,15 @@ struct ManagerRetirementQuestion: View {
             }
     }
 
-    /// A question that has no way back to the menu.
-    private var closes: Bool { !pushed || model.phase == .unknown }
+    /// Cancel promises that nothing happens, so it stays with the question.
+    private var asks: Bool {
+        switch model.phase {
+        case .unavailable, .gone, .unknown: false
+        default: true
+        }
+    }
+    /// A page that has no way back to the menu.
+    private var closes: Bool { !pushed || model.phase == .unknown || model.phase == .gone }
 
     @ViewBuilder private var content: some View {
         if model.phase == .reading {

@@ -57,9 +57,29 @@ import os
             XCTAssertEqual(model.phase, .unknown, "No answer is no proof")
             home.state.withLock { $0.offline = false; $0.exists = false }
             await model.checkAgain()
-            XCTAssertEqual(model.phase, .finished(.init(deleted: true)))
+            XCTAssertEqual(model.phase, .finished(.init(deleted: true)), "Its Tickets moved, so their pages stay")
             XCTAssertEqual(home.writes, ["DELETE /api/managers/garden?tickets_to=chief"], "One press, one delete")
         }
+    }
+
+    func testALostDeleteOfTheTicketsAlsoClosesTheirPages() async throws {
+        home.state.withLock { $0.answer = .droppedButDone; $0.ticketsGo = true }
+        let model = model(.delete)
+        await model.open()
+        model.deletesTickets = true
+        await model.submit()
+        XCTAssertEqual(model.phase, .finished(.init(deleted: true, ticketIDs: ["t1", "t2", "t3"])))
+    }
+
+    func testAManagerThatWentBeforeTheQuestionLeavesWhenTheSheetCloses() async throws {
+        home.state.withLock { $0.exists = false }
+        var outcomes: [ManagerRetirementModel.Outcome] = []
+        let model = ManagerRetirementModel(.delete, managerID: "garden", client: api, finish: { outcomes.append($0) })
+        await model.open()
+        XCTAssertEqual(model.phase, .gone)
+        XCTAssertEqual(outcomes, [], "The sheet stays, with its text")
+        model.left()
+        XCTAssertEqual(outcomes, [.init(deleted: true)])
     }
 
     func testAnErrorShowsOnlyAfterTheManagerWasReadAgain() async throws {
@@ -150,6 +170,8 @@ private final class ManagerHome: Sendable {
         var exists = true, archived = false, offline = false
         /// A delete from elsewhere ends while the preview waits for it.
         var goesDuringPreview = false
+        /// The delete takes the Tickets with it. Otherwise they moved.
+        var ticketsGo = false
         var open = 2, done = 1
         var code = "code-1"
         var answer = Answer.works
@@ -172,11 +194,15 @@ private final class ManagerHome: Sendable {
                                                ["id": "orchard", "title": "Orchard", "settled": false],
                                                ["id": "shed", "title": "Tool shed", "settled": true]]])
                 }
+                if url.path == "/api/tickets" {
+                    return state.ticketsGo && !state.exists ? error(404, "not_found", "ticket not found") : (200, ["id": query["id"] ?? ""])
+                }
                 guard state.exists else { return error(404, "not_found", "manager not found") }
                 if url.path == "/api/managers/garden/deletion" {
                     if state.goesDuringPreview { state.exists = false; return error(404, "not_found", "manager not found") }
                     return (200, ["title": "Garden beds", "open": state.open, "done": state.done, "blocks": [["id": "b", "title": "Paint"]], "confirmation": state.code] as [String: Any])
                 }
+                if url.path == "/api/managers/garden/workspace" { return (200, ["tickets": ["t1", "t2", "t3"].map { ["id": $0] }]) }
                 guard query["id"] == "garden", query["detail"] == "full" else { throw URLError(.badURL) }
                 return (200, ["id": "garden", "title": "Garden beds", "archived_at": state.archived ? 1.0 as Any : NSNull(),
                               "ticket_needs": ["working": state.open, "done": state.done]] as [String: Any])
