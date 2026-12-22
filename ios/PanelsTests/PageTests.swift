@@ -134,6 +134,35 @@ import UIKit
         let authored = try json(#"{"type":"chart","id":"h","kind":"bar","placement":"primary","series":[{"name":"A","points":[]}]}"#)
         XCTAssertTrue(PageChartPresentation.rangeChoices(authored, projection: .null).isEmpty)
     }
+    func testAuthoredLabelsKeepOneOrderAcrossSeries() throws {
+        func order(_ series: [String]...) -> [String] {
+            let lines = series.map { labels in PageJSON.object(["name": .string("S"), "points": .array(labels.map { .object(["label": .string($0), "value": .number(1)]) })]) }
+            return PageChartPresentation.data(.object(["type": .string("chart"), "kind": .string("line"), "series": .array(lines)]), values: [], range: "all").map(\.id)
+        }
+        XCTAssertEqual(order(["A", "C"], ["A", "B", "C", "D"]), ["A", "B", "C", "D"])
+        XCTAssertEqual(order(["A", "B"], ["B", "A", "X"]), ["A", "B", "X"])
+        XCTAssertEqual(order(["2026-10-05", "2026-10-01"], ["2026-10-02"]), ["2026-10-01", "2026-10-02", "2026-10-05"])
+    }
+
+    /// The highest value, target included, stays inside the scale.
+    func testScaleFitsSmallReadingsAndKeepsTheTargetInside() {
+        func scale(_ readings: [Double], target: Double? = nil) -> [Double] {
+            let data = readings.enumerated().map { at, reading in
+                PageChartDatum(id: "\(at)", label: "", values: ["actual": reading].merging(target.map { ["target": $0] } ?? [:]) { a, _ in a })
+            }
+            let shown = data.flatMap { $0.values.values }
+            let scale = PageLineGeometry.scale(low: shown.min()!, high: shown.max()!, whole: PageChartPresentation.hasWholeReadings(data))
+            return [scale.0, scale.1]
+        }
+        XCTAssertEqual(scale([0.02, 0.04]), [0, 0.04])
+        XCTAssertEqual(scale([0, 0]), [0, 1])
+        XCTAssertEqual(scale([0, 0], target: 0.5), [0, 1])
+        XCTAssertEqual(scale([0.04]), [0, 0.04])
+        XCTAssertEqual(scale([5]), [0, 6])
+        XCTAssertEqual(scale([0.02, 0.04], target: 0.08), [0, 0.08])
+        XCTAssertEqual(scale([0, 0], target: 3), [0, 3])
+    }
+
     func testReferenceInterpolationAndCompositionDoNotInventMissingMembers() throws {
         let chart = try json(#"{"type":"chart","id":"x","kind":"allocation","placement":"supporting","series":[{"name":"Build","points":[{"label":"2026-11-01","value":5},{"label":"2026-11-03","value":7}]},{"name":"Read","points":[{"label":"2026-11-01","value":3},{"label":"2026-11-03","value":null}]}],"reference":[{"date":"2026-11-01","value":10},{"date":"2026-11-03","value":20}]}"#)
         XCTAssertEqual(PageChartPresentation.reference(chart, date: "2026-11-02"), 15)

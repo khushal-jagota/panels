@@ -92,11 +92,11 @@ struct PagePlot: View {
     var showsLegend = true
     var select: ((String) -> Void)? = nil
     /// The value scale, worked out once per drawing: every bar segment and grid line reads it.
-    private let bounds: (Double, Double)
+    private let bounds: (Double, Double, [Double])
     init(block: PageJSON, data: [PageChartDatum], series: [PageJSON], range: String, active: Binding<String?>, integerTicks: Bool = false, manual: Bool = false, showsLegend: Bool = true, select: ((String) -> Void)? = nil) {
         self.block = block; self.data = data; self.series = series; self.range = range; _active = active
         self.integerTicks = integerTicks; self.manual = manual; self.showsLegend = showsLegend; self.select = select
-        bounds = Self.bounds(block, data: data, range: range)
+        bounds = Self.bounds(block, data: data, range: range, integerTicks: integerTicks)
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealed = false
@@ -108,9 +108,9 @@ struct PagePlot: View {
         if data.contains(where: { $0.values["target"] != nil }) { result.append("target") }
         return result
     }
-    private static func bounds(_ block: PageJSON, data: [PageChartDatum], range: String) -> (Double, Double) {
+    private static func bounds(_ block: PageJSON, data: [PageChartDatum], range: String, integerTicks: Bool) -> (Double, Double, [Double]) {
         let explicit = PageChartPresentation.domain(block, range: range)
-        if explicit.count == 2, explicit[1] > explicit[0] { return (explicit[0], explicit[1]) }
+        if explicit.count == 2, explicit[1] > explicit[0] { return (explicit[0], explicit[1], (0...4).map { explicit[0] + (explicit[1] - explicit[0]) * Double($0) / 4 }) }
         var values = data.flatMap { $0.values.values }
         if block["stacked"].bool == true {
             values += data.flatMap { datum -> [Double] in
@@ -118,15 +118,9 @@ struct PagePlot: View {
                 return [parts.filter { $0 > 0 }.reduce(0, +), parts.filter { $0 < 0 }.reduce(0, +)]
             }
         }
-        let scale = PageLineGeometry.scale(low: values.min() ?? 0, high: values.max() ?? 1)
-        return (scale.0, scale.1)
+        return PageLineGeometry.scale(low: values.min() ?? 0, high: values.max() ?? 1, whole: integerTicks || PageChartPresentation.hasWholeReadings(data))
     }
-    private var ticks: [Double] { allTicks.filter { !integerTicks || abs($0.rounded() - $0) < 1e-8 } }
-    private var allTicks: [Double] {
-        let explicit = PageChartPresentation.domain(block, range: range)
-        if explicit.count == 2, explicit[1] > explicit[0] { return (0...4).map { explicit[0] + (explicit[1] - explicit[0]) * Double($0) / 4 } }
-        return PageLineGeometry.scale(low: bounds.0, high: bounds.1).2
-    }
+    private var ticks: [Double] { bounds.2.filter { !integerTicks || abs($0.rounded() - $0) < 1e-8 } }
     private func color(_ key: String, index: Int, datum: PageChartDatum? = nil) -> Color {
         if key == "target" { return PanelsTheme.PageKit.reference }
         if let slot = datum?.seriesSlot { return PanelsTheme.PageKit.seriesColor(nil, index: slot, composed: true) }

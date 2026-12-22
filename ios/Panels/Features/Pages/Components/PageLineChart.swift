@@ -207,8 +207,8 @@ struct PageLineChart: View {
     private var steady: (Double, Double, [Double]) {
         if let domain, domain.count == 2 { return (domain[0], domain[1], (0...4).map { clean(domain[0] + (domain[1] - domain[0]) * Double($0) / 4) }) }
         let numbers = visible.flatMap { $0.values.compactMap { $0 } }.filter(\.isFinite)
-        guard let low = numbers.min(), let high = numbers.max() else { return PageLineGeometry.scale(low: 0, high: 100) }
-        return PageLineGeometry.scale(low: low, high: high)
+        guard let low = numbers.min(), let high = numbers.max() else { return PageLineGeometry.scale(low: 0, high: 100, whole: true) }
+        return PageLineGeometry.scale(low: low, high: high, whole: integerTicks || PageChartPresentation.hasWholeReadings(data))
     }
     private func clean(_ value: Double) -> Double { Double(String(format: "%.12g", value)) ?? value }
     private var tickValues: [Double] { steady.2.filter { !integerTicks || $0 == $0.rounded() } }
@@ -324,6 +324,7 @@ struct PageLineChart: View {
                         var stroke = Path()
                         for run in runs where !run.isEmpty { stroke.addLines(run.count == 1 ? [run[0], CGPoint(x: run[0].x + 0.01, y: run[0].y)] : run) }
                         let shading: GraphicsContext.Shading = line.stops.map { .linearGradient(Gradient(stops: $0), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)) } ?? .color(line.color)
+                        if line.dashed { layer.opacity = p * 0.65 } // The web's strength for a target line.
                         layer.stroke(stroke, with: shading, style: line.dashed ? StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round, dash: [4, 5]) : StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     }
                     for (line, cy) in dots {
