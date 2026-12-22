@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyToClipboard } from "../../lib/clipboard";
   import ConversationItem from "./items/ConversationItem.svelte";
   import StepDecisionItem from "./items/StepDecisionItem.svelte";
   import MessageWords from "./items/MessageWords.svelte";
@@ -18,7 +19,7 @@
     : null);
   async function copyError(): Promise<void> {
     if (!failure) return;
-    try { await navigator.clipboard.writeText(failure.detail ?? `${failure.outcome}: ${failure.reason}`); } catch {}
+    await copyToClipboard(failure.detail ?? `${failure.outcome}: ${failure.reason}`);
   }
   const brief = $derived(opener.brief.trim());
   const preview = $derived(brief.split("\n", 1)[0] ?? "");

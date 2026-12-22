@@ -2,7 +2,8 @@ import { recipient_delivery_settlements } from '../../message_delivery/lifetime.
 /** Native operation tracking, quiescence, and conversation core shutdown. */
 import { observe_shutdown, is_shutdown_business_cancellation } from '../shutdown.ts';
 import { detach_children } from './maintenance.ts';
-import { cancel_no_turn_fallback } from './state.ts';
+import { cancel_no_turn_fallback, type ConversationState } from './state.ts';
+import type { BackendChild } from '../backends/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export function native_operation<T>(
@@ -96,9 +97,9 @@ function begin_shutdown(
     state.backend_event_pump ? [state.backend_event_pump] : [],
   );
   // A child can already exist while its native start still awaits a response.
+  const preparing: { child: BackendChild; state: ConversationState }[] = [];
   for (const state of states) {
-    if (state.child !== null) host.child_stop_ownership.set(state.child, state);
-    if (state.preparing_child !== null) host.child_stop_ownership.set(state.preparing_child, state);
+    if (state.preparing_child !== null) preparing.push({ child: state.preparing_child, state });
     if (state.child === null && state.preparing_child !== null) state.child = state.preparing_child;
     state.closing = true;
     state.child_event_sink = null;
@@ -106,8 +107,7 @@ function begin_shutdown(
     cancel_no_turn_fallback(state);
     state.backend_events.length = 0;
     state.backend_event_pump = null;
-    state.late_steer_generation += 1;
-    state.late_steers.clear();
+    state.unread_answers.clear();
     for (const barrier of state.steer_settlements) barrier.resolve();
     state.steer_settlements.clear();
     state.phase_settled.resolve();
@@ -117,18 +117,7 @@ function begin_shutdown(
   host.native_waiters.clear();
   host.shutdown_controller.abort();
   // Detach every child before waiting for a raw call. Exit can settle that call.
-  const detaching = detach_children(
-    host,
-    states,
-    [...host.child_stop_ownership].map(([child, state]) => ({ child, state })),
-    options,
-    async (state, child) => {
-      if (child.stop_outside_lock) return;
-      state.local_child_retirement_proven = true;
-    },
-  ).then(() => {
-    host.child_stop_ownership.clear();
-  });
+  const detaching = detach_children(host, states, preparing, options);
   const janitor = host.idle_janitor?.stop();
   void (async () => {
     const [cleanup, business] = await Promise.all([

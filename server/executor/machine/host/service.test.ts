@@ -7,6 +7,7 @@ import { text_message_content } from '../../../conversation/message_content.ts';
 import { load_claude_sdk } from '../../../drivers/claude/runtime/sdk.ts';
 import * as compatibility from '../../../conversation/backends/cli_compatibility.ts';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as supervision from '../../../worker_supervision/composition.ts';
@@ -15,6 +16,7 @@ import { MachineHostService } from './service.ts';
 import { production_bindings } from './entry.ts';
 import type { MachineHostBindings, MachineHostContext, MachineInvocation } from './contracts.ts';
 import { MachineHttpClient } from '../transport/http.ts';
+import { executor_link_server_folders } from '../transport/executor_link.ts';
 import { create_machine_catalog } from '../catalog/production.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { create_machine_adapter_host, load_executor_drivers } from '../adapters.ts';
@@ -183,6 +185,9 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     catalog_entered = new Deferred<void>(),
     credential_entered = new Deferred<void>(),
     credential_release = new Deferred<void>();
+  const manager_questions: (readonly string[])[] = [];
+  const own_folder = join(configuration.paths.managers, 'm_gone');
+  await mkdir(own_folder, { recursive: true });
   let catalog_outcome: unknown;
   let http_closed = false,
     catalog_cancelled = false,
@@ -207,6 +212,10 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
         },
         'LeaseReply',
       );
+    }
+    override async deleted_manager_ids(ids: readonly string[]) {
+      manager_questions.push(ids);
+      return ids;
     }
     override async workspace_states() {
       assert.equal(http_closed, false);
@@ -241,7 +250,9 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
       }
     }
   }
+  const exiting = vi.fn();
   const bindings: MachineHostBindings = {
+    exiting,
     client: (url, executor, who, options) =>
       new ScriptedClient(url, executor, parse_identity(who), options),
     adapters(owners) {
@@ -348,6 +359,9 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
       options(),
       'Catalog login probe did not start.',
     );
+    // The home is on another machine here, so this machine removes its own folder.
+    await vi.waitFor(() => expect(existsSync(own_folder)).toBe(false));
+    expect(manager_questions).toEqual([['m_gone'], ['m_gone']]);
     await check_probe_isolation(service, root);
     expect(catalog_cancelled).toBe(false);
     const quiescence = await request(
@@ -370,6 +384,9 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     );
     const stop = service.stop({ deadline: performance.now() / 1000 });
     expect(service.one_shot_children.signal.aborted).toBe(true);
+    // The program learns of its end at once. It must not depend on a cleanup that hangs.
+    service.request_exit(4);
+    expect(exiting).toHaveBeenCalledExactlyOnceWith(4);
     await Promise.all([
       expect(stop).rejects.toBeInstanceOf(ShutdownDeadlineExceeded),
       expect(cleanup).resolves.toMatchObject({ exit_code: 0 }),
@@ -381,6 +398,25 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     const replacement = await MachineHostService.open(service.configuration, bindings, options());
     await replacement.stop(options());
     await replacement.settled();
+
+    // On the local link of the home, the same folders are the home's own.
+    const link = join(root, 'server/data/executor-link/server.sock');
+    const served = new ExecutorPaths(configuration.paths.root, executor_link_server_folders(link));
+    const served_folder = join(served.managers, 'm_gone');
+    await mkdir(served_folder, { recursive: true });
+    const on_link = await MachineHostService.open(
+      { ...configuration, paths: served, panels_server_url: link },
+      bindings,
+      options(),
+    );
+    try {
+      await on_link.lease['options'].deleted_manager_folders.cleanup(new AbortController().signal);
+      expect(manager_questions).toHaveLength(2);
+      expect(existsSync(served_folder)).toBe(true);
+    } finally {
+      await on_link.stop(options());
+      await on_link.settled();
+    }
   } finally {
     runtime.mockRestore();
     credential_release.resolve();

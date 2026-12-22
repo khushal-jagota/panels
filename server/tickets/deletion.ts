@@ -39,7 +39,7 @@ function inspect(
     )
     .digest('hex');
   if (expected !== null && confirmation !== expected)
-    throw new PlannerError('revision_conflict', 'The Ticket changed. Check the deletion again.');
+    throw new PlannerError('revision_conflict', 'The Worker changed. Check the deletion again.');
   return { ticket, blocks, confirmation };
 }
 

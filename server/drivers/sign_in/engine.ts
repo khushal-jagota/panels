@@ -474,6 +474,14 @@ export class SignInEngine implements DriverSignInController {
       return this.settle(session, 'ended', 'The sign-in was cancelled.');
     });
   }
+  /** Ends a sign-in that still waits, and shows none from now on. */
+  forget(detail: string): Promise<void> {
+    return this.with_lock(async () => {
+      if (this.session !== null && this.waiting(this.session))
+        await this.settle(this.session, 'ended', detail);
+      this.session = null;
+    });
+  }
   submit_return_url(session_id: string, text: string): Promise<SignInSession> {
     return this.with_lock(async () => {
       const session = this.in_force(session_id);

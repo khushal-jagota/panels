@@ -1,16 +1,6 @@
-<script module lang="ts">
-  import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  /**
-   * A card and the bar under its artifact are two copies of one message, so both show a failed
-   * Mark read, whichever of them pressed it.
-   */
-  const markingReadConversations = new SvelteSet<string>();
-  const markReadFailures = new SvelteMap<string, unknown>();
-</script>
-
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
-  import { isPastUnreachable, NOT_DONE_UNREACHABLE, reachPanels, shownConnection } from "../lib/connectionSign";
+  import { isPastUnreachable, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
@@ -18,10 +8,9 @@
   import { createQuery } from '@tanstack/svelte-query';
   import type { ReviewMessageItem } from '../lib/types';
   import { queries } from '../lib/queryCatalogue';
-  import { selectedRecap } from '../lib/navigation/views/recap.svelte';
   import { queryClient } from '../lib/queryClient';
   import { reviewMessages } from '../lib/review/prepare';
-  import { advanceOwnerRead, messageContentOf } from '../lib/conversation/wire';
+  import { messageContentOf } from '../lib/conversation/wire';
   import ReviewReplyInput from './ReviewReplyInput.svelte';
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
@@ -42,7 +31,9 @@
     /** The bar's bound: the newest message the card showed. The bar reads nothing itself, so
      *  Mark read and a reply from under a file never cover a message the card did not show. */
     shownThrough?:number;
-    item:ReviewMessageItem; onSkip:()=>void; onResolved:(through:number)=>void;
+    item:ReviewMessageItem; onSkip:()=>void;
+    /** `marked`: Mark read was pressed, and the server does not have it yet. */
+    onResolved:(through:number, marked?:boolean)=>void;
     onBusy?:(busy:boolean,conversationId:string)=>void; footer?:Snippet;
   } = $props();
   // The route keys this component by conversation, never by changing attention facts.
@@ -61,22 +52,19 @@
   let events = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
   const pending = $derived(!loaded && !error);
-  let markingRead = $derived(markingReadConversations.has(conversationId));
-  let markReadFailure = $derived(markReadFailures.get(conversationId) ?? null);
   // A Mark read that Panels was out of reach for does not hide a later problem once that drop is over.
-  const shownProblem = $derived([error, markReadFailure, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
+  const shownProblem = $derived([error, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
   let leaving = $state(false);
   let destroyed = false;
   let voiceActive = $state(false);
   let root = $state<HTMLElement>();
   let reply = $state<ReviewReplyInput>();
-  let busy = $derived(markingRead || composer.submitting);
+  let busy = $derived(composer.submitting);
   let intakeBusy = $derived(composer.intakeBusy);
   let ownerReadThrough = $state<number | null>(null);
   let through = $derived(replyOnly ? shownThrough ?? 0 : events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
-  const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
-  let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : recapBody.body ?? item.recap);
+  let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : item.recap);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
     untrack(() => onBusy?.(active, conversationId));
@@ -106,7 +94,7 @@
   onMount(() => {
     const unmount = composer.mount();
     if (!replyOnly) { onShown?.(null); void load(); }
-    return () => { destroyed = true; unmount(); if (!markingReadConversations.has(conversationId) && !composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
+    return () => { destroyed = true; unmount(); if (!composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
   });
 
   function resolve(bound: number): void {
@@ -115,17 +103,10 @@
     onResolved(bound);
   }
 
-  async function markRead(): Promise<void> {
-    if (busy || !loaded || !through || voiceActive) return;
-    markingReadConversations.add(conversationId);
-    markReadFailures.delete(conversationId);
-    try {
-      const bound = through;
-      await reachPanels(NOT_DONE_UNREACHABLE);
-      await advanceOwnerRead(conversationId, bound);
-      if (!leaving) { leaving = true; onResolved(bound); }
-    } catch (problem) { markReadFailures.set(conversationId, problem); }
-    finally { markingReadConversations.delete(conversationId); }
+  function markRead(): void {
+    if (busy || leaving || !loaded || !through || voiceActive) return;
+    leaving = true;
+    onResolved(through, true);
   }
 </script>
 
@@ -156,12 +137,12 @@
           {#each events as event (event.sequence)}<div class="review-message-said" data-review-message-sequence={event.sequence}><MessagePieces content={messageContentOf(event.payload)} {conversationId}/></div>{/each}
         </div>{/if}
         <ReviewSentLine {composer} />
-        <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} uploadDestination={composer.uploadDestination}
+        <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
-          bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady || markingRead}
-          sendDisabled={markingRead || !composer.ready || !through}
+          bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
+          sendDisabled={!composer.ready || !through}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
-        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
+        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={markRead}>Mark read</Button></div>
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}

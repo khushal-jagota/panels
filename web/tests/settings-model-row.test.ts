@@ -2,7 +2,9 @@
 import { flushSync, mount, tick, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import SettingsModelRow from "../src/components/settings/SettingsModelRow.svelte";
+import { PlannerFetchError } from "../src/lib/api";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
+import { CHANGED_ELSEWHERE } from "../src/lib/settings/saveFailure";
 import { queries } from "../src/lib/queryCatalogue";
 import { queryClient } from "../src/lib/queryClient";
 import type { EmployeeConfigurationSnapshot } from "../src/lib/types";
@@ -16,7 +18,8 @@ function card(backend_key: string, models: string[]): BackendSnapshot {
   };
 }
 
-// Risk: the row names a model that nobody saved, or a look at another backend saves by itself.
+// Risk: the row names a model that nobody saved, a look at another backend saves by itself, or a
+// refused choice hides the newer model.
 // The saved model is in no list, because a list decides only what the picker offers.
 it("saves only a chosen model, and shows the saved one after a look elsewhere or a failed save", async () => {
   // happy-dom has no popover, and its animations reject when they are cancelled.
@@ -31,12 +34,13 @@ it("saves only a chosen model, and shows the saved one after a look elsewhere or
     epoch: "e", revision: "1", decodedBytes: 0
   });
   let refuse = true;
+  const newer: EmployeeConfigurationSnapshot = { employee_backend: "claude", employee_launch_model: "newer-model", employee_launch_reasoning_effort: null };
   const onSave = vi.fn(async (next: EmployeeConfigurationSnapshot) => {
-    if (refuse) throw new Error("Someone else changed this model.");
+    if (refuse) throw new PlannerFetchError("Someone else changed this model.", "revision_conflict", { status: 409 });
     return next;
   });
   const app = mount(SettingsModelRow, { target: document.body, props: {
-    rowId: "model", onSave,
+    rowId: "model", door: { save: onSave, read: async () => newer },
     value: { employee_backend: "claude", employee_launch_model: "unlisted-model", employee_launch_reasoning_effort: null }
   } });
   const press = async (selector: string) => {
@@ -61,19 +65,19 @@ it("saves only a chosen model, and shows the saved one after a look elsewhere or
   expect(document.querySelector("[data-conversation-backend-showing]")!.getAttribute("data-conversation-backend")).toBe("claude");
   expect(onSave).not.toHaveBeenCalled();
 
-  // A refused save returns to the saved model, not to the backend that was open.
+  // A refused save shows the newer model, not the backend that was open.
   await press(backend("codex"));
   await press('[data-conversation-picker-choice="codex-other"]');
-  expect(row()).toBe(saved);
-  expect(document.body.textContent).toContain("Someone else changed this model.");
+  expect(row()).toContain("Newer Model");
+  expect(document.body.textContent).toContain(CHANGED_ELSEWHERE);
 
   refuse = false;
   await press(trigger);
   await press(backend("codex"));
   await press('[data-conversation-picker-choice="codex-other"]');
-  expect(row()).not.toBe(saved);
+  expect(row()).not.toContain("Newer Model");
   expect(onSave).toHaveBeenLastCalledWith(
-    { employee_backend: "codex", employee_launch_model: "codex-other", employee_launch_reasoning_effort: null }, expect.anything());
+    { employee_backend: "codex", employee_launch_model: "codex-other", employee_launch_reasoning_effort: null }, newer);
 
   // A backend chosen before in this session is no different.
   await press(trigger);

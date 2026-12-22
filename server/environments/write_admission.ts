@@ -73,6 +73,7 @@ export class WriteAdmission {
   private workspace_leases = 0;
   private machine_leases = 0;
   private waiters = new Set<() => void>();
+  private readonly open_listeners: (() => void)[] = [];
   private readonly send_scope = new AsyncLocalStorage<{ active: boolean }>();
   constructor(path: string | null) {
     this.path = path;
@@ -131,7 +132,25 @@ export class WriteAdmission {
     this._state = 'open';
     this._reason = null;
     this.move_id = null;
-    return ++this.current_generation;
+    const generation = ++this.current_generation;
+    this.announce_open();
+    return generation;
+  }
+  /** Runs now if work is admitted, and again after each pause. */
+  on_open(listener: () => void): void {
+    this.open_listeners.push(listener);
+    if (this.writes_admitted) listener();
+  }
+  private announce_open(): void {
+    // The caller finishes its own state first.
+    for (const listener of this.open_listeners)
+      queueMicrotask(() => {
+        try {
+          if (this.writes_admitted) listener();
+        } catch (error) {
+          console.error('Work did not resume after a pause', error);
+        }
+      });
   }
   reopen_if_current(generation: number): number | null {
     return generation === this.current_generation ? this.reopen('update') : null;
@@ -194,6 +213,7 @@ export class WriteAdmission {
     } else if (this._reason === 'update') {
       this._state = 'open';
       this._reason = null;
+      this.announce_open();
     }
   }
   private marker_path(): string {

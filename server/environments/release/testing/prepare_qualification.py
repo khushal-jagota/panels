@@ -1,7 +1,7 @@
 """Fetch the immediately preceding public home and the exact candidate Actions artifacts.
 
 The installed previous client reads a local catalog with the normal release schema. Only the
-catalog IDs and test repository are synthetic. Both revisions' archives stay byte-for-byte intact.
+catalog IDs are synthetic. Both revisions' archives stay byte-for-byte intact.
 """
 import base64
 import hashlib
@@ -47,7 +47,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def public_predecessor():
+def public_predecessor(tag=None):
     releases = []
     page = 1
     while True:
@@ -57,6 +57,8 @@ def public_predecessor():
         if len(batch) < 100:
             break
         page += 1
+    if tag is not None:
+        releases = [item for item in releases if item["tag_name"] == tag]
     predecessor = max(releases, key=lambda item: item["published_at"])
     ids = {item["name"]: item["id"] for item in predecessor["assets"]}
     receipt = github(f"releases/assets/{ids['publication.json']}")
@@ -96,7 +98,7 @@ def run_artifacts(run_id):
         raise ValueError("A native release workflow run ID is required")
     run = github(f"actions/runs/{run_id}")
     if (run["path"] != PUBLISH_WORKFLOW or run["head_repository"]["full_name"] != REPO
-            or run["event"] not in ("pull_request", "push")):
+            or run["event"] not in ("pull_request", "push", "workflow_dispatch")):
         raise ValueError("Manual replay requires a build from this repository's release workflow")
     artifacts = github(f"actions/runs/{run_id}/artifacts?per_page=100")["artifacts"]
     names = (["panels-mac-home", "panels-mac-home-build", "panels-mac-runtime"]
@@ -136,12 +138,15 @@ def main():
     manual = bool(os.environ.get("REPLAY_TO"))
     if (manual or os.environ.get("REPLAY_FROM")) and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
         raise ValueError("Only an explicit manual rehearsal can reuse another build")
-    if os.environ.get("REPLAY_FROM"):
+    replay_from = os.environ.get("REPLAY_FROM", "")
+    if replay_from.startswith("server-"):
+        old_sha, prior_evidence = public_predecessor(replay_from)
+    elif replay_from:
         if not manual:
             raise ValueError("A manual starting build requires a candidate run")
         baseline = ROOT / "baseline"
         baseline.mkdir()
-        prior_ids, prior = run_artifacts(os.environ["REPLAY_FROM"])
+        prior_ids, prior = run_artifacts(replay_from)
         manifest, home_digest, machine, _ = actions_build(prior_ids, baseline)
         old_sha = manifest["app_sha"]
         verify_run_commit(prior, old_sha)
@@ -184,9 +189,9 @@ def main():
     app = {"manifest": manifest, "archive_sha256": home_digest, "artifact_id": 2,
            "artifact_source": "github-release"}
     source = {"workflow_path": PUBLISH_WORKFLOW, "event": "push", "ref": "refs/heads/main",
-              "repository": "qualification/panels", "source_sha": sha,
+              "repository": "khushal-jagota/panels", "source_sha": sha,
               "run_id": os.environ["GITHUB_RUN_ID"], "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"]}
-    source["workflow_ref"] = "qualification/panels/" + source["workflow_path"] + "@refs/heads/main"
+    source["workflow_ref"] = source["repository"] + "/" + source["workflow_path"] + "@refs/heads/main"
     policy = json.loads(subprocess.check_output([
         "node", "--input-type=module", "-e",
         "import {CLIENT_COMPATIBILITY} from './server/client_versions/policy.ts';"

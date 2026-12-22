@@ -1,6 +1,6 @@
 import { setup as core_setup } from './conversation_core_fixture.ts';
 import { send_message } from '../message_delivery/service.ts';
-import { settle_recipient_event } from '../message_delivery/data/recipient_deliveries.ts';
+import { settle_message } from '../message_delivery/data/messages.ts';
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
 import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
 import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts';
@@ -9,7 +9,8 @@ import {
   PromptDiscardedEventPayload,
   PromptEventPayload,
 } from '../conversation/events.ts';
-import { pre_dispatch_validate } from '../needs/data.ts';
+import { pre_dispatch_validate, settle_submission } from '../needs/data.ts';
+import { worker_step_message_id_for_attempt } from '../runtime/worker_memory.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
  */
@@ -43,6 +44,7 @@ import {
   PromptDeliveryUncertain,
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
+import { read_machine } from '../machines/data.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { Mover, type MoverOptions } from '../needs/mover.ts';
 import { prepare_background_loops } from '../core/loops.ts';
@@ -53,7 +55,7 @@ import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
 import { acquireLock } from '../core/locks/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
-import { AutomaticStartAdmission, explicit_start } from '../conversation/start_admission/index.ts';
+import { AutomaticStartAdmission } from '../conversation/start_admission/index.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import * as readiness from '../runtime/worker_step_readiness.ts';
 afterEach(() => vi.restoreAllMocks());
@@ -302,7 +304,7 @@ test('restart refuses a Mac ticket while the Mac is away without changing it', a
     }),
   ).rejects.toMatchObject({
     code: 'validation',
-    message: 'Waiting for Mac: restart this Ticket once it is back',
+    message: 'Waiting for Mac: restart this Worker once it is back',
     detail: { ticket_id: ticket.id },
   });
   expect(kill).not.toHaveBeenCalled();
@@ -345,12 +347,34 @@ test.each([
       opener_message_id: sent.sender_message_id,
       opener_dispatch: 'dispatch_started',
     });
+    // The conversation saves a refused start with the machine's own text before it answers.
+    if (_name === 'backend_did_not_start')
+      db.write((tx) =>
+        tx.run(
+          "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) SELECT ?,COALESCE(MAX(sequence),0)+1,'prompt_delivery_refused',?,? FROM conversation_events WHERE conversation_id=?",
+          [
+            _id,
+            JSON.stringify({
+              sender_message_id: sent.sender_message_id,
+              refusal_detail: 'Ticket worktree unavailable: Git is missing on this machine.',
+            }),
+            now,
+            _id,
+          ],
+        ),
+      );
     return fate();
   });
   const result = await start_ready_worker_step(ticket.id, options);
   expect(result.started).toBe(false);
   expect(read(db, ticket.id).step_attempt?.state).toBe(expected_state);
-  if (_name === 'backend_did_not_start') expect(read(db, ticket.id).conversation_id).not.toBeNull();
+  if (_name === 'backend_did_not_start') {
+    expect(read(db, ticket.id).conversation_id).not.toBeNull();
+    const { name } = db.read((sql) => read_machine(sql, ticket.machine_id));
+    expect(read(db, ticket.id).step_attempt?.error_reason).toBe(
+      `could not start (git_missing): Git is missing on ${name}.`,
+    );
+  }
 });
 // The 30 Nov Vibestack case: an opener queued behind a running turn arrived after the Worker
 // had moved on. Delivery now drops a held opener whose attempt ended, so a busy conversation
@@ -419,7 +443,7 @@ test('a step that cannot start waits longer each time, and one that can starts a
     refused.mockResolvedValue(new PromptDeliveryStarted());
     db.write((tx) =>
       tx.run(
-        "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES ('c:m','ticket',?,'c','1','{}','delivered','a')",
+        "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES ('m','ticket',?,'c','1','{}','delivered','a')",
         [failing.id],
       ),
     );
@@ -466,7 +490,7 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   expect(system.backend_prompt_writes(id)[0]).toMatchObject({
     content: expect.arrayContaining([
       expect.objectContaining({
-        text: expect.stringContaining('User approved the Brief proposal.'),
+        text: expect.stringMatching(/User approved the Brief proposal #\d+\./),
       }),
     ]),
   });
@@ -490,11 +514,10 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
     ).receipt?.outcome,
   ).toBe('applied');
   expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+    'Not filed. The User sent back the What Changes proposal #',
   );
   const starts = new AutomaticStartAdmission({ clock: () => 0 });
   Object.assign(system, { start_admission: starts });
-  const register = vi.spyOn(starts, 'register_queued');
   // The opener is admitted and written, but its outcome is not known.
   const send = system.send.bind(system);
   vi.spyOn(system, 'send').mockImplementationOnce(async (...args) => {
@@ -510,23 +533,30 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
         [ticket.id],
       )!.opener_message_id,
   );
-  expect(register).toHaveBeenCalledWith({
-    identity: opener,
-    work_class: 'worker',
-    destination: HOME_MACHINE_ID,
-  });
   // The ledger holds the opener's outcome. Uncertain is never resent automatically.
   db.write((tx) =>
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','uncertain','attempt')",
-      [`${id}:${opener}`, ticket.id, id],
+      "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','uncertain','attempt')",
+      [opener, ticket.id, id],
     ),
   );
   expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   expect(() => propose(db, read(db, ticket.id), 'Receipt is uncertain.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+    `Ask your supervisor for panels ticket restart-worker ${ticket.id}. It brings the note again.`,
   );
+  // An agent that names the note had it. The write is undone, because the restart is next.
+  expect(() =>
+    db.write((tx) => {
+      const { ticket: filed } = apply(tx, 'propose', ticket.id, {
+        body: 'Named.',
+        principal: { kind: 'ticket', id: ticket.id },
+        now,
+        read_note: proposed.proposal_id,
+      });
+      throw new Error(filed.pending_proposal!.body);
+    }),
+  ).toThrow('Named.');
   expect(system.backend_prompt_writes(id)).toHaveLength(2);
   const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   expect(result.revision_restarted_in_fresh_conversation).toBe(true);
@@ -562,12 +592,22 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
     tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
   });
   const awaiting = read(db, ticket.id);
-  expect(db.read((sql) => step_attempts.current_send_back(sql, awaiting))).toMatchObject({
+  expect(db.read((sql) => step_attempts.current_decision(sql, awaiting))).toMatchObject({
     delivery: 'unknown',
     message: command.message,
   });
-  expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+  // No attempt holds the note, so only a restart brings its picture. The number alone does not.
+  expect(() =>
+    db.write((tx) =>
+      apply(tx, 'propose', ticket.id, {
+        body: 'Too early.',
+        principal: { kind: 'ticket', id: ticket.id },
+        now,
+        read_note: proposed.proposal_id,
+      }),
+    ),
+  ).toThrow(
+    `The note has 1 file. Its message did not arrive. Ask your supervisor for panels ticket restart-worker ${ticket.id}. It brings the note again.`,
   );
   // The running turn holds the opener, which has no note to give.
   expect((await start_ready_worker_step(ticket.id, files)).delivery_fate).toBe('queued');
@@ -638,12 +678,35 @@ test('a later send-back carries stranded feedback in order and Done gets no wake
   expect(writes).toHaveLength(2);
   expect(writes[1]!.text).toContain(pending.map((note) => note.text).join('\n\n'));
   system.complete_running_turn(id);
-  advance(db, read(db, ticket.id));
+  const last = propose(db, advance(db, read(db, ticket.id), 'needs_consequences'), 'Landed.');
+  db.write((tx) =>
+    apply(
+      tx,
+      'decide',
+      ticket.id,
+      'last-note',
+      {
+        decision: 'approve',
+        field: 'consequences',
+        proposal_id: last.proposal_id,
+        message: 'Last reason.',
+      },
+      OWNER,
+      now,
+    ),
+  );
   await start_ready_worker_step(ticket.id, options);
   expect(system.backend_prompt_writes(id)).toHaveLength(2);
-  // The approvals that reached Done opened no attempt, so their notes went nowhere.
+  // Done opens no attempt, so the supervisor gets the last note.
   expect(read(db, ticket.id).step_attempt).toBeNull();
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
+  expect(
+    db.read((sql) =>
+      sql.all("SELECT recipient_kind,summary FROM needs WHERE kind='completion_notice'"),
+    ),
+  ).toEqual([
+    { recipient_kind: 'chief', summary: expect.stringContaining('The note:\nLast reason.') },
+  ]);
 });
 test('poll hook, in-flight deduplication, and shutdown share one loop owner', async () => {
   const { db, system, options } = setup();
@@ -661,8 +724,8 @@ test('poll hook, in-flight deduplication, and shutdown share one loop owner', as
 });
 
 // The engine proof does not establish that readiness transfers its preparation
-// reservation or that explicit starts bypass this automatic caller.
-test('automatic preparation transfers the claim identity, refunds refusal, and exempts an explicit retry', async () => {
+// reservation or that a decision of the User bypasses this automatic caller.
+test('automatic preparation transfers the claim identity, and only a present User decision skips the line', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
   const starts = new AutomaticStartAdmission({ clock: () => 0 });
@@ -675,19 +738,45 @@ test('automatic preparation transfers the claim identity, refunds refusal, and e
     return new PromptDeliveryRefused({ refusal_reason: 'session_did_not_load' });
   });
   expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('refused');
-  expect(prepare).toHaveBeenCalledWith({
-    identity: `worker-preparation:${ticket.id}`,
-    work_class: 'worker',
-    destination: HOME_MACHINE_ID,
-  });
+  expect(prepare).toHaveBeenCalledWith(
+    {
+      identity: `worker-preparation:${ticket.id}`,
+      work_class: 'worker',
+      destination: HOME_MACHINE_ID,
+    },
+    undefined,
+  );
   expect(starts.snapshots()).toEqual([]);
   expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe(null);
   expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
   vi.mocked(system.send).mockResolvedValue(new PromptDeliveryStarted());
-  expect((await explicit_start(() => start_ready_worker_step(ticket.id, options))).started).toBe(
-    true,
+  // The start above still closes the line. The decision of a Manager waits in it.
+  db.write((tx) => {
+    tx.run(
+      "INSERT INTO api_operations(ticket_id,operation_id,actor_kind,actor_id,command_json,receipt_json,created_at) VALUES (?,'decision','manager','m_one','{}','{}',?)",
+      [ticket.id, now],
+    );
+    step_attempts.add_decision_note(tx, ticket.id, { operation_id: 'decision', text: 'Go.' });
+  });
+  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
+  db.write((tx) =>
+    tx.run(
+      "UPDATE api_operations SET actor_kind='owner',actor_id='owner' WHERE operation_id='decision'",
+    ),
   );
-  expect(prepare).toHaveBeenCalledTimes(2);
+  const machine_present_since = (at_ms: number) =>
+    db.write((tx) =>
+      tx.run(
+        'INSERT INTO machine_presence(machine_id,continuous_since_ms) VALUES (?,?) ON CONFLICT(machine_id) DO UPDATE SET continuous_since_ms=excluded.continuous_since_ms',
+        [read(db, ticket.id).machine_id, at_ms],
+      ),
+    );
+  // The machine was away when he decided. Its return can start much at once, so this waits.
+  machine_present_since(now * 1000 + 1);
+  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
+  machine_present_since(now * 1000 - 1);
+  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
+  expect(prepare).toHaveBeenCalledTimes(5);
 });
 
 // Existing start cases do not hold a hand-over open across polls. Reuse their in-memory
@@ -906,12 +995,12 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       [conversation_id],
     );
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','dispatching','taken')",
-      [`${conversation_id}:${opener}`, ticket.id, conversation_id],
+      "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','sending','taken')",
+      [opener, ticket.id, conversation_id],
     );
-    settle_recipient_event(tx, conversation_id, new PromptEventPayload(message(opener)));
+    settle_message(tx, conversation_id, new PromptEventPayload(message(opener)));
     apply(tx, 'attempt_started', attempt_id, 1, now);
-    settle_recipient_event(
+    settle_message(
       tx,
       conversation_id,
       new PromptDeliveryUncertainEventPayload({ ...message(opener), failure_detail: null }),
@@ -928,7 +1017,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   advance(db, opened);
   expect(read(db, ticket.id).stage).toBe('done');
   db.write((tx) =>
-    settle_recipient_event(
+    settle_message(
       tx,
       opened.conversation_id!,
       new PromptDiscardedEventPayload({
@@ -951,6 +1040,25 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
     ),
   ).toEqual([]);
   void system;
+
+  // A Stop refused the opener before a machine fetched it. The step waits, as after a Stop of its
+  // turn, and Panels does not send it again.
+  const stopped = create_ticket(db);
+  await start_ready_worker_step(stopped.id, options);
+  const attempt = read(db, stopped.id).step_attempt!;
+  db.write((tx) =>
+    settle_submission(
+      tx,
+      worker_step_message_id_for_attempt(stopped.id, attempt.attempt_id),
+      'refused',
+      now,
+      'stopped_before_delivery',
+    ),
+  );
+  expect(read(db, stopped.id).step_attempt).toMatchObject({
+    attempt_id: attempt.attempt_id,
+    state: 'waiting',
+  });
 });
 
 // Gap: a saved upload token is not delivery. This reuses the existing Worker prompt fixture,
@@ -1098,9 +1206,7 @@ test('a kickoff racing a steer shares admission order without releasing its clai
     expect(
       f.database
         .read((sql) =>
-          sql.all<{ payload: string }>(
-            'SELECT payload FROM recipient_deliveries ORDER BY delivery_order',
-          ),
+          sql.all<{ payload: string }>('SELECT payload FROM messages ORDER BY message_order'),
         )
         .map((row) => JSON.parse(row.payload).sender_message_id),
     ).toEqual([expect.stringMatching(/^worker_step_message_/), 'correction']);
@@ -1144,6 +1250,7 @@ test('a message to a Done Ticket resumes its existing Worker session', async () 
     await child.finish();
     await vi.waitFor(async () => expect(await f.core.is_running(id)).toBe(false));
     await f.core.sweep_idle_children();
+    await f.core.wait_until_quiescent();
 
     db.write((tx) => {
       tx.run(

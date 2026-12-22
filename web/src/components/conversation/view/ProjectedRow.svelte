@@ -119,7 +119,7 @@
   <ConversationCredentialRequestCard request={row.request}/>
 {:else if row!==null}
   {#key presentationAttempt}
-  <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} {taskDetails} {nested} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
+  <ConversationTranscript {activityUncertain} {destinationName} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} {taskDetails} {nested} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
   {/key}
 {:else}
   {#if error}<SystemLine mark="info" role="status">{error}</SystemLine>{:else}<div aria-busy="true" role="status"></div>{/if}

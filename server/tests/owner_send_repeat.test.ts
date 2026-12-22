@@ -1,4 +1,8 @@
-import { BackgroundTaskStarted, BackgroundTaskEnded } from '../conversation/backends/contracts.ts';
+import {
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
+  VendorSessionCursorRebound,
+} from '../conversation/backends/contracts.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
@@ -91,28 +95,30 @@ test('a repeated first message reaches each owner once and the repeat is answere
             environment: new RecordingBackendProbeEnvironment(),
           }),
         createConversationCore(context) {
-          return new SqliteProcessConversationSystem({
-            store: context.record.store,
-            execution_refusal: (id) =>
-              context.database.read((sql) =>
-                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-              ),
-            delivery_model_refusal: (backend, model, ticket_id) =>
-              new BackendStateStore(context.database).delivery_model_refusal(
-                backend,
-                model,
-                ticket_id,
-              ),
-            backend_registry: registry.registry,
-            message_files: new ConversationMessageFiles(context.config.db_path),
-            require_runtime_ownership: context.require_runtime_ownership,
-            require_signal_current: () => context.publication.current_read(),
-            save_attempt: context.publication.save_attempt,
-            publish_event: (event) => context.record.live_tail.publish_event(event),
-            publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-            publish_status_changed: (id) =>
-              context.record.live_tail.views.publish_status_changed(id),
-          });
+          return registry.attach_core(
+            new SqliteProcessConversationSystem({
+              store: context.record.store,
+              execution_refusal: (id) =>
+                context.database.read((sql) =>
+                  conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+                ),
+              delivery_model_refusal: (backend, model, ticket_id) =>
+                new BackendStateStore(context.database).delivery_model_refusal(
+                  backend,
+                  model,
+                  ticket_id,
+                ),
+              backend_registry: registry.registry,
+              message_files: new ConversationMessageFiles(context.config.db_path),
+              require_runtime_ownership: context.require_runtime_ownership,
+              require_signal_current: () => context.publication.current_read(),
+              save_attempt: context.publication.save_attempt,
+              publish_event: (event) => context.record.live_tail.publish_event(event),
+              publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
+              publish_status_changed: (id) =>
+                context.record.live_tail.views.publish_status_changed(id),
+            }),
+          );
         },
       });
     server = await start();
@@ -354,7 +360,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
           socket.send(JSON.stringify({ op: 'request', id: 1, path: '/api' + route, body }));
           const receipts = () =>
             database.read((sql) =>
-              sql.all('SELECT message_id FROM owner_send_receipts WHERE message_id=?', [retry_id]),
+              sql.all('SELECT message_id FROM messages WHERE message_id=?', [retry_id]),
             );
           await vi.waitFor(() => expect(receipts()).toHaveLength(1));
           const fallback = await call('POST', route, body);
@@ -388,8 +394,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // and the same private host so the compatibility check exercises actual HTTP and queue output.
     const held_notices = (id: string) =>
       database.read((sql) =>
-        sql.all<{ held_prompt_id: string; text: string; dispatching: number }>(
-          "SELECT held_prompt_id, json_extract(payload,'$.text') AS text, dispatching FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position",
+        sql.all<{ held_prompt_id: string; state: string; text: string }>(
+          "SELECT message_id AS held_prompt_id, state, json_extract(payload,'$.text') AS text FROM messages WHERE conversation_id=? AND state IN ('waiting','sending') ORDER BY queue_order",
           [id],
         ),
       );
@@ -492,8 +498,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
           await child.flush_events();
           await vi.waitFor(() =>
             expect(held_notices(conversation_id)).toMatchObject([
-              { dispatching: 1, text },
-              { dispatching: 0, text: expect.stringContaining(late.task_description) },
+              { state: 'sending', text },
+              { state: 'waiting', text: expect.stringContaining(late.task_description) },
             ]),
           );
           const dispatch = await phone.read();
@@ -592,12 +598,20 @@ test('a repeated first message reaches each owner once and the repeat is answere
         reason: null,
       },
     });
+    // A real agent reports its session before a restart needs it.
+    const holder = registry.child(target);
+    await holder.emit(
+      new VendorSessionCursorRebound({ vendor_session_cursor: 'manager-session' }),
+      null,
+    );
+    await holder.flush_events();
+    await registry.machine.core!.wait_until_quiescent();
     // A held message has no final answer yet, so none is stored.
     expect(
       database.read((sql) =>
-        sql.get('SELECT response FROM owner_send_receipts WHERE message_id=?', [queued_id]),
+        sql.get('SELECT outcome FROM messages WHERE message_id=?', [queued_id]),
       ),
-    ).toEqual({ response: null });
+    ).toEqual({ outcome: null });
     await server.close({ deadline: performance.now() / 1000 + 30 });
     server = undefined;
     server = await start();
@@ -638,8 +652,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
     });
     expect(
       database.read((sql) =>
-        sql.get('SELECT 1 AS held FROM recipient_deliveries WHERE submission_id=?', [
-          `${target}:named-send`,
+        sql.get('SELECT 1 AS held FROM messages WHERE conversation_id=? AND message_id=?', [
+          target,
+          'named-send',
         ]),
       ),
     ).toEqual({ held: 1 });

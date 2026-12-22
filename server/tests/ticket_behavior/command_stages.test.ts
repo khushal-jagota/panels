@@ -139,7 +139,7 @@ test('a command starts while the Worker is in a turn, and its output is the prop
   const [opener] = world.take().filter((delivery) => delivery.kind === 'step_opener');
   expect(opener).toMatchObject({ to: `ticket:${ticket}`, stage: 'needs_review' });
   expect(opener!.text).toContain(
-    `The Stage before this one, 'Checks', was a command that Panels ran. ` +
+    `The Stage before this one, 'Checks', was a command that Regular Staff ran. ` +
       `Its run record is in your Ticket folder at artifacts/command-runs/${attempt}/`,
   );
   expect(opener!.text).toContain('The checkout changed during that run.');
@@ -235,6 +235,46 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
       body: `Line 1 of many.\n\n*The output was cut here. The run record keeps the rest, up to 16 MB: ${record(4, 'output.md')}*\n`,
     },
   });
+
+  // Risk: a stage with parts keeps an output that does not fill them, so its card has no words. The
+  // output passes the check of a Worker's proposal, or the run fails and says why.
+  world.set_structure(ticket, 'needs_checks', [
+    { id: 'verdict', kind: 'text', label: 'Verdict', guidance: 'One line.', max_characters: 20 },
+    { id: 'slow', kind: 'text', label: 'Slow checks', guidance: 'If any.', optional: true },
+  ]);
+  const checks = world.manager(manager);
+  expect((await checks.send_back(ticket, 'Fill the parts.')).status).toBe(200);
+  await world.settle();
+  const both = '=== verdict\nAll pass.\n=== slow\nThe build.\n';
+  for (const [ended, why] of [
+    [{ output: 'All checks pass.\n' }, 'the proposal check refused the output'],
+    [{ output: '' }, 'the proposal check refused the output'],
+    [{ output: both.replace('All', 'x'.repeat(20)) }, 'The limit is 20'],
+    [{ output: both, output_too_large: true }, 'parts of it are missing'],
+  ] as const) {
+    world.take();
+    world.end_command(ticket, ended);
+    await world.settle();
+    expect(await world.ticket(ticket), why).toMatchObject({
+      ticket_status: 'errored',
+      pending_proposal: null,
+    });
+    expect(world.take().map(({ text }) => text)).toEqual([expect.stringContaining(why)]);
+    expect((await checks.rerun(ticket)).status).toBe(200);
+    await world.settle();
+  }
+  world.end_command(ticket, { output: both });
+  await world.settle();
+  expect((await world.ticket(ticket)).pending_proposal).toMatchObject({
+    body: '### Verdict\n\nAll pass.\n\n### Slow checks\n\nThe build.',
+    proposed_by: 'command',
+  });
+  // Each run prints the whole proposal, so a part that it leaves out is gone.
+  expect((await checks.send_back(ticket, 'Run it again.')).status).toBe(200);
+  await world.settle();
+  world.end_command(ticket, { output: '=== verdict\nAll fast.\n' });
+  await world.settle();
+  expect((await world.ticket(ticket)).pending_proposal.body).toBe('### Verdict\n\nAll fast.');
 });
 
 // Risk: the run's late result replaces the proposal, or lands on the next stage, or the next
@@ -393,6 +433,22 @@ test('a send back runs the command again with its note, and a restart, a send ba
   world.end_command(ticket);
   await world.settle();
   world.take();
+  // A command stage refuses a send back with files, with or without text, and keeps the proposal.
+  const picture = {
+    piece: 'image' as const,
+    file_name: 'error.png',
+    media_type: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  };
+  for (const note of [null, 'Look at this screenshot.']) {
+    expect(await world.manager(manager).send_back(ticket, note, [picture])).toMatchObject({
+      status: 400,
+      body: { error: { code: 'validation', message: 'A command gets only the text, not files.' } },
+    });
+  }
+  await world.settle();
+  expect(world.command_runs).toHaveLength(1);
+  expect((await world.ticket(ticket)).pending_proposal).not.toBeNull();
   expect((await world.manager(manager).send_back(ticket, 'Run the slow suite too.')).status).toBe(
     200,
   );
@@ -482,10 +538,23 @@ test('an approval note before a command reaches the command and then the next ag
   world.end_command(ticket);
   await world.settle();
   world.take();
-  expect((await world.manager(manager).approve(ticket)).status).toBe(200);
+  const { proposal_id } = (await world.ticket(ticket)).pending_proposal;
+  expect((await world.manager(manager).approve(ticket, { note: 'Keep it short.' })).status).toBe(
+    200,
+  );
+  const early = await world.worker(ticket).propose(ticket, 'Review.');
+  expect(early.body.error.message).toMatch(
+    new RegExp(
+      '^Not filed\\. This proposal does not name the last of these notes\\. Read them:\n' +
+        'Manager .* approved the .* proposal #1 with a note:\n  Skip the flaky suite\\.\n' +
+        `Manager .* approved the .* proposal #${proposal_id} with a note:\n  Keep it short\\.\n` +
+        `Change your work .* file again with --read-note ${proposal_id}\\.$`,
+    ),
+  );
   await world.settle();
   const [opener] = world.take().filter((delivery) => delivery.to === `ticket:${ticket}`);
   expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_review' });
+  expect(opener!.text).toContain('Keep it short.');
   expect(opener!.text).toContain('Skip the flaky suite.');
   expect(opener!.text).not.toContain('Run it once more.');
 });

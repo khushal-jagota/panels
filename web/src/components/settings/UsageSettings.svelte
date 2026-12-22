@@ -4,8 +4,8 @@
   import { onMount, tick, untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { shownReadError } from "../../lib/connectionSign";
-  import SkeletonRegion from "../SkeletonRegion.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import SettingsRead from "./SettingsRead.svelte";
   import UsageHeader from "../usage/UsageHeader.svelte";
   import UsageActions from "../usage/UsageActions.svelte";
   import RecordedUsage from "../usage/RecordedUsage.svelte";
@@ -21,7 +21,11 @@
   // for it. A failed list falls back to each key's own name and the neutral colour.
   const drivers = $derived(driversQuery.data?.drivers ?? (driversQuery.isError ? [] : undefined));
   let days = $state<UsageDays>(1);
-  let windowSelection = $state.raw(makeWindow(1, new Date(), "hour"));
+  const newWindow = () => makeWindow(days, new Date(), days === 1 ? "hour" : "day");
+  let windowSelection = $state.raw(untrack(newWindow));
+  /** The server holds the totals of a window this long. An older window gives old totals. */
+  const WINDOW_LASTS_MS = 5 * 60_000;
+  let windowMadeAt = Date.now();
   let providerSelection = $state<string[] | null>(null);
   // Tokens and Cost show every machine's recorded usage, which the server merges. The page asks
   // for a window, and then follows it as each machine answers. `shown` alone holds the totals on
@@ -46,6 +50,7 @@
     machine.notice === null || (shown === null && machine.state === "reading") ? []
       : [{ ...machine, notice: kept && machine.state === "reading" ? `${machine.name} is not in these totals.` : machine.notice }]));
   let asking = $state(false);
+  let openProblem = $state.raw<unknown>(null);
   let asks = 0;
   /** Ask the server for a window, then follow it. Only the newest ask counts. */
   async function ask(call: (input: UsageSummaryInput) => Promise<unknown>, input: UsageSummaryInput) {
@@ -61,9 +66,21 @@
       if (turn === asks) throw problem;
     } finally { if (turn === asks) asking = false; }
   }
-  // A window that does not open shows that usage is unavailable. Refresh asks again.
-  const openWindow = () => void ask(openRecordedUsage, windowSelection).catch(() => undefined);
-  $effect(() => { if (recordedTab) untrack(openWindow); });
+  function setWindow(): void { windowSelection = newWindow(); windowMadeAt = Date.now(); }
+  async function openWindow(): Promise<void> {
+    openProblem = null;
+    try { await ask(openRecordedUsage, windowSelection); } catch (problem) { openProblem = problem; }
+  }
+  $effect(() => {
+    if (!recordedTab) return;
+    untrack(() => {
+      if (Date.now() - windowMadeAt >= WINDOW_LASTS_MS) setWindow();
+      void openWindow();
+    });
+  });
+  $effect(() => { void tab; refreshError = null; });
+  const unavailable = $derived(summary || asking || machines.length ? null
+    : openProblem ?? recorded.error ?? new Error("The server has no totals for this period."));
   // Limits belong to provider accounts, not machines: the server reads them by account.
   const limits = createQuery(() => ({ ...queries.usageAccounts(), enabled: tab === "limits" }));
   const providerKeys = $derived([...new Set(summary?.sources.map(source => source.fingerprint.provider) ?? [])]);
@@ -75,11 +92,12 @@
     days = value;
     shown = null;
     refreshError = null;
-    windowSelection = makeWindow(value, new Date(), value === 1 ? "hour" : "day");
-    openWindow();
+    setWindow();
+    void openWindow();
   }
   async function refresh() {
     refreshError = null;
+    const from = tab;
     try {
       if (tab === "limits") {
         if (refreshing) return;
@@ -90,17 +108,18 @@
           await limits.refetch();
         } finally { refreshing = false; }
       } else {
-        await ask(refreshRecordedUsage, makeWindow(days, new Date(), days === 1 ? "hour" : "day"));
+        await ask(refreshRecordedUsage, newWindow());
+        windowMadeAt = Date.now();
       }
       now = Date.now();
     } catch (problem) {
-      refreshError = problem instanceof Error ? problem.message : "Usage could not refresh.";
+      if (tab === from) refreshError = problem instanceof Error ? problem.message : "Usage could not refresh.";
     }
   }
   onMount(() => { const timer = setInterval(() => now = Date.now(), 60_000); return () => clearInterval(timer); });
 </script>
 <SettingsPage title="Usage">
-  {#snippet lineControls()}
+  {#snippet actions()}
     <UsageActions {tab} {providerKeys} {selectedProviders} busy={tab === "limits" ? refreshing || limits.data?.refresh.running === true : asking || home?.checking === true} {drivers}
       onProviders={value => providerSelection = value} onRefresh={() => void refresh()} />
   {/snippet}
@@ -108,25 +127,28 @@
 <section class="usage-settings" data-screen="usage">
     {#if refreshError}<p class="error" role="alert">{refreshError}</p>{/if}
     {#if tab === "limits"}
-      {#if shownReadError(limits.error, limits.data !== undefined)}<p class="error" role="alert">Could not read limits. {limits.data ? "Showing the last figures." : ""}</p>{/if}
-      <p class="observed" aria-live="polite" title={limits.data?.observed_at && !limits.data.refresh.running ? new Date(limits.data.observed_at).toLocaleString() : undefined}>{limits.data ? observedLine(limits.data, now) : ""}</p>
-      <SkeletonRegion shape="rows" loading={drivers === undefined || (limits.isPending && !limits.error)} loadingText="Reading subscription limits…">
-        {#if drivers !== undefined && limits.data}<UsageLedger accounts={limits.data.accounts} {drivers} {now} />{/if}
-      </SkeletonRegion>
+      <SettingsRead error={limits.error} hasData={drivers !== undefined && limits.data !== undefined} onRetry={() => limits.refetch()} loadingText="Reading subscription limits…"
+        failure={limits.data ? "Could not read limits. Showing the last figures." : "Could not read limits."}>
+        {#if drivers !== undefined && limits.data}
+          <p class="observed" aria-live="polite" title={limits.data.observed_at && !limits.data.refresh.running ? new Date(limits.data.observed_at).toLocaleString() : undefined}>{observedLine(limits.data, now)}</p>
+          <UsageLedger accounts={limits.data.accounts} {drivers} {now} />
+        {/if}
+      </SettingsRead>
     {:else}
       {#if homeFailure}<p class="error" role="alert">Usage could not refresh. {homeFailure}</p>{/if}
-      {#if !summary && !asking && !machines.length}<p class="error" role="alert">Usage unavailable</p>{/if}
       {#each machineNotices as machine (machine.machine_id)}
         {#if machine.state === "reading"}<p class="observed" aria-live="polite">{machine.notice}</p>
         {:else}<p class="error" role="alert">{machine.notice}</p>{/if}
       {/each}
-      <SkeletonRegion shape="rows" loading={drivers === undefined || (!summary && (asking || machines.some(machine => machine.state === "reading")))} loadingText="Scanning provider transcripts…">
+      <SettingsRead error={unavailable} hasData={drivers !== undefined && (summary !== null || (!asking && machines.length > 0 && !machines.some(machine => machine.state === "reading")))}
+        onRetry={openWindow} loadingText="Scanning provider transcripts…" failure="Usage unavailable">
         {#if summary && drivers !== undefined}<RecordedUsage {summary} input={shown?.window ?? windowSelection} providers={selectedProviders} metric={tab} {drivers} />{/if}
-      </SkeletonRegion>
+      </SettingsRead>
     {/if}
 </section>
 </SettingsPage>
 <style>
-  .observed { margin:0 0 var(--space-3); min-height:1.4em; color:var(--tone-tertiary); font-size:var(--type-small); font-variant-numeric:tabular-nums; }
+  .observed { margin:0 0 var(--space-3); color:var(--tone-tertiary); font-size:var(--type-small); font-variant-numeric:tabular-nums; }
+  .observed:empty { margin:0; }
   .error { color:var(--accent-error); font-size:var(--type-body); }
 </style>

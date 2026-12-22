@@ -52,24 +52,21 @@
 }
 
 :root {
+  /* The office behind the setup steps. Its words stand on the wall of the picture. */
+  --office-layer: 60;
+  --office-wall: #08090d;
+  --office-strong: #ececec;
+  --office-secondary: #a7a7a7;
+  --office-tertiary: #8c8c8c;
+  --office-card-secondary: #a7a7a7;
+  --office-error: #c97c77;
+  --office-dark: rgb(5 6 10 / 64%);
   --setup-column-width: 560px;
-  --setup-bar-height: 76px;
   --setup-top-max: 72px;
   --setup-button-min-width: 96px;
-  --setup-icon-size: var(--desktop-icon-size);
-  --setup-icon-radius: var(--desktop-icon-radius);
-  --setup-icon-shadow: var(--desktop-icon-ring), var(--desktop-icon-shadow);
   --setup-tile-height: 156px;
-  --setup-glyph-size: 28px;
   --setup-tick-size: 18px;
-  --setup-tick-glyph-size: 11px;
-  --setup-problem-height: 20px;
-  --setup-field-focus-width: 1.5px;
-  --setup-command-pad: 84px;
-  --setup-copy-inset: 6px;
-  --setup-guide-height: 340px;
   --setup-inset-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
-  --setup-flash-duration: 1.6s;
 
   /* Desktop assistant and shell update page, from the approved desktop design. */
   --desktop-icon-size: 64px;
@@ -658,6 +655,14 @@
   --popover-row-radius: var(--radius-md); /* the outside corner less the space around the rows */
   --popover-row-inset: 10px;
   --popover-well: var(--surface-1);      /* a recap in a preview, a field, a shortcut in a tooltip */
+  /* The small object that a link preview draws (web/src/lib/linkPreview/objects.ts). */
+  --link-object-face: #484848;
+  --link-object-face-hover: #7c7c7c;
+  --link-object-fold: #7c7c7c;
+  --link-object-rule: rgb(255 255 255 / 34%);
+  --link-object-soft: rgb(255 255 255 / 13%);
+  --link-object-shadow: drop-shadow(0 1px 0 rgb(0 0 0 / 35%)) drop-shadow(0 2px 3px rgb(0 0 0 / 35%));
+  --link-picture-edge: inset 0 0 0 1px rgb(255 255 255 / 8%);
   --tooltip-radius: var(--radius-md);
   --tooltip-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 11%), 0 6px 16px -2px rgb(0 0 0 / 60%);
   --tooltip-width: 260px;                /* WIDEST in lib/tooltip.ts */
@@ -850,9 +855,6 @@
   --page-card-lift: none;
   --page-card-radius: 12px;
   --page-card-pad: 20px;
-  /* A page list row: the rail's row at body size. Its fill reaches this far past the
-   * column on both sides, so the words stay on the column's edge. */
-  --page-row-outset: 8px;
   /* A checklist's progress is staging's ring: 40px, a 3px stroke in staging's strong tone
    * (#f2f2f2) on staging's 10% track. Its checks are 14px circles. */
   --page-ring-size: 40px;
@@ -1205,6 +1207,13 @@
   --page-swipe-shade: rgb(var(--lift-rgb) / 12%);
   --page-swipe-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 10%), 0 0 32px rgb(var(--lift-rgb) / 16%);
   --setup-inset-shadow: inset 0 1px 3px rgb(var(--lift-rgb) / 14%);
+  --office-wall: #cca38a;
+  --office-strong: #201a13;
+  --office-secondary: #45331f;
+  --office-tertiary: #4a3826;
+  --office-card-secondary: #61584d;
+  --office-error: #6b170c;
+  --office-dark: rgb(34 22 14 / 60%);
   --desktop-icon-ring: inset 0 0 0 1px rgb(var(--lift-rgb) / 8%);
   --desktop-icon-shadow: 0 8px 24px rgb(var(--lift-rgb) / 14%);
 
@@ -1218,6 +1227,13 @@
   --popover-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 12%), 0 10px 28px -4px rgb(var(--lift-rgb) / 24%);
   --popover-line: rgb(var(--lift-rgb) / 10%);
   --popover-well: var(--surface-recessed);
+  --link-object-face: #fbf4ea;
+  --link-object-face-hover: #fffdf9;
+  --link-object-fold: #dccdb8;
+  --link-object-rule: rgb(40 32 20 / 26%);
+  --link-object-soft: rgb(40 32 20 / 12%);
+  --link-object-shadow: drop-shadow(0 0 .5px rgb(40 32 20 / 45%)) drop-shadow(0 1.5px 2px rgb(40 32 20 / 18%));
+  --link-picture-edge: inset 0 0 0 1px rgb(40 32 20 / 12%);
   --tooltip-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 6px 16px -2px rgb(var(--lift-rgb) / 24%);
 
   /* The key on paper: a cream step, a warm press and softer shadows. */

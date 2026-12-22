@@ -170,7 +170,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
       tx.run('UPDATE tickets SET integrity_error_reason=? WHERE id=?', [reason, paths]),
     );
   damage('unreadable');
-  await expect(archive(OWNER, CHIEF_TARGET)).rejects.toThrow('Ticket "Paths" is damaged');
+  await expect(archive(OWNER, CHIEF_TARGET)).rejects.toThrow('Worker "Paths" is damaged');
   damage(null);
   expect(await f.core.is_running(conversation)).toBe(true);
 

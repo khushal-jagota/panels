@@ -1,0 +1,812 @@
+{
+  "about": "Fictional releases. The server, scripts/panels_install.py and the Mac app must give the same answer to each case. '@sha' is the release number 40 times. '@run' is its run ID, as text. '@nX' is the release number and then the digit X: as a whole value it is a number. An answer is the ID of the chosen package, 'none' or 'refused'. A list entry's 'release' and 'publication' change only the named fields. 'padding' puts that many desktop releases first, 100 on a page. 'fixed_address_cases' are for a first install in the script and the Mac app: 'file' is the publication that GitHub gives at the fixed address, null when it gives none, or a text that is no publication. The answer 'list' means that the install asks the release list.",
+  "release": {
+    "tag_name": "server-@sha-@n9-1",
+    "target_commitish": "@sha",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "id": "@n0",
+        "name": "publication.json"
+      },
+      {
+        "id": "@n1",
+        "name": "app.zip"
+      },
+      {
+        "id": "@n2",
+        "name": "mac-home.zip"
+      },
+      {
+        "id": "@n3",
+        "name": "mac.zip"
+      },
+      {
+        "id": "@n4",
+        "name": "linux-executor.zip"
+      }
+    ]
+  },
+  "publication": {
+    "artifact_source": "github-release",
+    "artifact_id": "@n1",
+    "archive_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "publication_run_id": "@n9",
+    "expires_at": null,
+    "schema_floor": "base",
+    "source_run": {
+      "repository": "khushal-jagota/panels",
+      "event": "push",
+      "ref": "refs/heads/main",
+      "workflow_path": ".github/workflows/publish-typescript-release.yml",
+      "workflow_ref": "khushal-jagota/panels/.github/workflows/publish-typescript-release.yml@refs/heads/main",
+      "source_sha": "@sha",
+      "run_id": "@run",
+      "run_attempt": "1"
+    },
+    "manifest": {
+      "app_sha": "@sha",
+      "source_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "artifact_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "runtime_contract": {
+        "version": 2,
+        "system": "linux",
+        "architecture": "x86_64",
+        "node_major": 22,
+        "minimum_node_version": "22.18.0",
+        "inventory_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "external_libraries": [],
+        "platforms": [],
+        "cpu_features": [],
+        "external_executables": []
+      }
+    },
+    "mac_home": {
+      "artifact_source": "github-release",
+      "artifact_id": "@n2",
+      "archive_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "manifest": {
+        "app_sha": "@sha",
+        "source_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "artifact_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "runtime_contract": {
+          "version": 2,
+          "system": "darwin",
+          "architecture": "arm64",
+          "node_major": 22,
+          "minimum_node_version": "22.18.0",
+          "inventory_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "external_libraries": [],
+          "role": "home",
+          "minimum_os": "15.0"
+        }
+      }
+    },
+    "mac": {
+      "artifact_source": "github-release",
+      "artifact_id": "@n3",
+      "archive_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "archive_size": 7
+    },
+    "linux_executor": {
+      "artifact_source": "github-release",
+      "artifact_id": "@n4",
+      "archive_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "archive_size": 7
+    },
+    "parts": {
+      "server": {
+        "app_sha": "@sha",
+        "artifact_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "screens": {
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "machines": {}
+    }
+  },
+  "cases": [
+    {
+      "name": "no release exists",
+      "releases": [],
+      "answers": {
+        "linux_home": "none",
+        "darwin_home": "none",
+        "darwin_executor": "none",
+        "linux_executor": "none"
+      }
+    },
+    {
+      "name": "the newest date wins, not the list order",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z"
+        },
+        {
+          "number": 2,
+          "published_at": "2026-12-21T00:00:00Z"
+        }
+      ],
+      "answers": {
+        "linux_home": 21,
+        "darwin_home": 22,
+        "darwin_executor": 23,
+        "linux_executor": 24
+      }
+    },
+    {
+      "name": "the newest release is on the second page",
+      "padding": 99,
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z"
+        },
+        {
+          "number": 2,
+          "published_at": "2026-12-21T00:00:00Z"
+        }
+      ],
+      "answers": {
+        "linux_home": 21,
+        "darwin_home": 22,
+        "darwin_executor": 23,
+        "linux_executor": 24
+      }
+    },
+    {
+      "name": "a draft, a test release, the files for first installs, another product and a release without a publication do not count",
+      "releases": [
+        {
+          "number": 3,
+          "published_at": "2026-12-25T00:00:00Z",
+          "release": {
+            "draft": true
+          }
+        },
+        {
+          "number": 4,
+          "published_at": "2026-12-25T00:00:00Z",
+          "release": {
+            "prerelease": true
+          }
+        },
+        {
+          "number": 7,
+          "published_at": "2026-12-25T00:00:00Z",
+          "release": {
+            "tag_name": "installation-files",
+            "prerelease": true,
+            "assets": [
+              {
+                "id": 70,
+                "name": "newest.json"
+              }
+            ]
+          }
+        },
+        {
+          "number": 5,
+          "published_at": "2026-12-25T00:00:00Z",
+          "release": {
+            "tag_name": "desktop-v1.0.0"
+          }
+        },
+        {
+          "number": 6,
+          "published_at": "2026-12-25T00:00:00Z",
+          "release": {
+            "assets": []
+          }
+        },
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z"
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "each system gets the newest release that has its package",
+      "releases": [
+        {
+          "number": 2,
+          "published_at": "2026-12-21T00:00:00Z",
+          "publication": {
+            "mac_home": null,
+            "linux_executor": null,
+            "manifest": {
+              "runtime_contract": null
+            }
+          }
+        },
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z"
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 23,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "an exact revision is found past a full page of later releases",
+      "revision": "1111111111111111111111111111111111111111",
+      "padding": 100,
+      "releases": [
+        {
+          "number": 2,
+          "published_at": "2026-12-21T00:00:00Z"
+        },
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z"
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "an exact revision that no release has",
+      "revision": "2222222222222222222222222222222222222222",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z"
+        }
+      ],
+      "answers": {
+        "linux_home": "none",
+        "darwin_home": "none",
+        "darwin_executor": "none",
+        "linux_executor": "none"
+      }
+    },
+    {
+      "name": "a broken newest release stops the choice, although an older one is good",
+      "releases": [
+        {
+          "number": 2,
+          "published_at": "2026-12-21T00:00:00Z",
+          "publication": {
+            "source_run": {
+              "ref": "refs/heads/staging"
+            }
+          }
+        },
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z"
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the old repository name",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "source_run": {
+              "repository": "khushal-jagota/headroom",
+              "workflow_ref": "khushal-jagota/headroom/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a foreign repository",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "source_run": {
+              "repository": "someone/panels",
+              "workflow_ref": "someone/panels/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a workflow reference from another repository",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "source_run": {
+              "workflow_ref": "someone/panels/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "another workflow",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "source_run": {
+              "workflow_path": ".github/workflows/other.yml"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a run that no push started",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "source_run": {
+              "event": "pull_request"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a tag from another run",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "release": {
+            "tag_name": "server-1111111111111111111111111111111111111111-77-1"
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a tag on another commit",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "release": {
+            "target_commitish": "dddddddddddddddddddddddddddddddddddddddd"
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a publication from another run",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "publication_run_id": 77
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a publication that expires",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "expires_at": "2027-01-01T00:00:00Z"
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a package of another revision",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "manifest": {
+              "app_sha": "dddddddddddddddddddddddddddddddddddddddd"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a server package that names another file",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "artifact_id": 13
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a Mac package that is not on the release",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "mac_home": {
+              "artifact_id": 99
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a package with no valid digest",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "mac": {
+              "archive_sha256": "none"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a package from a build that is not permanent",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "linux_executor": {
+              "artifact_source": "actions"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a release with no valid date",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "yesterday"
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a server package for the other system",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "manifest": {
+              "runtime_contract": {
+                "system": "darwin",
+                "architecture": "arm64"
+              }
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "a Mac package that is not a home",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "mac_home": {
+              "manifest": {
+                "runtime_contract": {
+                  "role": "executor"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": "refused",
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "a Mac package of another revision",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "mac_home": {
+              "manifest": {
+                "app_sha": "dddddddddddddddddddddddddddddddddddddddd"
+              }
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": "refused",
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    }
+  ],
+  "fixed_address_cases": [
+    {
+      "name": "the file names a package for each system",
+      "file": {
+        "number": 1
+      },
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "GitHub gives no file",
+      "file": null,
+      "answers": {
+        "linux_home": "list",
+        "darwin_home": "list",
+        "darwin_executor": "list",
+        "linux_executor": "list"
+      }
+    },
+    {
+      "name": "the file is cut off",
+      "file": "{\"manifest\":",
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file is no publication",
+      "file": "[]",
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file has a text in place of a package",
+      "file": {
+        "number": 1,
+        "publication": {
+          "mac_home": "app.zip"
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file is for the asked version",
+      "revision": "1111111111111111111111111111111111111111",
+      "file": {
+        "number": 1
+      },
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "the file is for another version than the asked one",
+      "revision": "2222222222222222222222222222222222222222",
+      "file": {
+        "number": 1
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file is from a run outside main",
+      "file": {
+        "number": 1,
+        "publication": {
+          "source_run": {
+            "ref": "refs/heads/staging"
+          }
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the package is built from another commit than its run",
+      "file": {
+        "number": 1,
+        "publication": {
+          "manifest": {
+            "app_sha": "dddddddddddddddddddddddddddddddddddddddd"
+          }
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file has no hash for one package",
+      "file": {
+        "number": 1,
+        "publication": {
+          "mac": {
+            "archive_sha256": null
+          }
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "the file has no package for some systems",
+      "file": {
+        "number": 1,
+        "publication": {
+          "mac_home": null,
+          "linux_executor": null
+        }
+      },
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": "list",
+        "darwin_executor": 13,
+        "linux_executor": "list"
+      }
+    }
+  ]
+}

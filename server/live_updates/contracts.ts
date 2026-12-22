@@ -78,6 +78,7 @@ export interface LiveSubscribeRequest {
   id: string;
   conversation_id: string | null;
   params: Record<string, string>;
+  client: ClientIdentity;
 }
 export interface LiveSubscriptionHandle {
   close(): void;

@@ -99,7 +99,7 @@ function is_archived_manager(sql: ReadSql, id: string): boolean {
 }
 export function responsibility(sql: TransactionSql, p: Principal): void {
   if (!['chief', 'manager', 'ticket'].includes(p.kind) || (p.kind === 'chief' && p.id !== 'chief'))
-    throw new PlannerError('validation', 'a source needs a Chief, Manager or Ticket');
+    throw new PlannerError('validation', 'a source needs The Boss, a Manager or a Ticket');
   if (p.kind === 'manager' && !sql.get('SELECT 1 FROM managers WHERE id=?', [p.id]))
     throw new PlannerError('validation', 'responsible Manager does not exist');
   if (p.kind === 'manager' && is_archived_manager(sql, p.id))

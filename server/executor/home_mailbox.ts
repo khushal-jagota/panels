@@ -1,6 +1,5 @@
 /** Durable rows own commands. This owner supplies only waits and commit announcements. */
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -12,8 +11,6 @@ import type {
   MailboxRow,
   MailboxSettlements,
   MailboxSettledListener,
-  PromptWrittenAgain,
-  LateSteerAfterRestart,
   WireValue,
 } from './contracts.ts';
 import { now_ms } from './clock.ts';
@@ -147,10 +144,10 @@ export class SqliteCommandMailbox {
   private readonly database: Database;
   readonly machine_id: string;
 
-  constructor(database: Database, options: { clock?: () => number; machine_id?: string } = {}) {
+  constructor(database: Database, options: { clock?: () => number; machine_id: string }) {
     this.database = database;
     this.clock = options.clock ?? now_ms;
-    this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = options.machine_id;
     // Retain the raw rejection even when a bounded stop observer already expired.
     void this.resource_join.promise.catch(() => {});
   }
@@ -251,6 +248,12 @@ export class SqliteCommandMailbox {
       false,
       options,
     );
+  }
+  async repeat_stop(
+    child: WireValue<'ChildReference'>,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    await this.put((tx, now) => data.repeat_stop(tx, child, now, this.machine_id), false, options);
   }
   async put_model_list_request(
     request: WireValue<'ModelListRequest'>,
@@ -386,41 +389,39 @@ export class SqliteCommandMailbox {
         const wake = deferred<string | undefined>();
         this.poll_waits.add(wake);
         try {
-          const rows = this.database.write(
-            (sql) =>
-              data.read_fetch_rows(sql, identity.executor_incarnation, cursor, this.machine_id),
-            { changeSignal: 'silent' },
+          const rows = this.database.read((sql) =>
+            data.read_fetch_rows(sql, identity.executor_incarnation, cursor, this.machine_id),
           );
-          if (this.closed) break;
-          check_aborted(options.signal);
-          prepared = await data.prepare_fetch(rows, prepared?.held);
-          if (this.closed) break;
-          check_aborted(options.signal);
-          let result;
-          try {
-            const ready = prepared;
-            result = this.database.write(
-              (tx) => {
-                const now = this.clock();
-                const fetched = data.fetch(
-                  tx,
-                  identity.executor_incarnation,
-                  cursor,
-                  now,
-                  arrived,
-                  ready,
-                  this.machine_id,
-                  this.start_admission,
-                );
-                if (fetched !== null) this.end_withdrawn_runs(tx, fetched.settled, now);
-                return fetched;
-              },
-              { changeSignal: 'silent' },
-            );
-          } catch (error) {
-            if (!(error instanceof data.MailboxPreparationRequired)) throw error;
-            await data.prepare_held_fetch(prepared, error);
-            continue;
+          let result = data.idle_fetch(rows, this.clock(), arrived);
+          if (result === null) {
+            prepared = await data.prepare_fetch(rows, prepared?.held);
+            if (this.closed) break;
+            check_aborted(options.signal);
+            try {
+              const ready = prepared;
+              result = this.database.write(
+                (tx) => {
+                  const now = this.clock();
+                  const fetched = data.fetch(
+                    tx,
+                    identity.executor_incarnation,
+                    cursor,
+                    now,
+                    arrived,
+                    ready,
+                    this.machine_id,
+                    this.start_admission,
+                  );
+                  if (fetched !== null) this.end_withdrawn_runs(tx, fetched.settled, now);
+                  return fetched;
+                },
+                { changeSignal: 'silent' },
+              );
+            } catch (error) {
+              if (!(error instanceof data.MailboxPreparationRequired)) throw error;
+              await data.prepare_held_fetch(prepared, error);
+              continue;
+            }
           }
           if (result === null) continue;
           if (result.high_sequence !== undefined)
@@ -610,18 +611,6 @@ export class SqliteCommandMailbox {
   }
   open_command_ids_of(child: WireValue<'ChildReference'>): readonly string[] {
     return this.read((sql) => data.open_command_ids_of(sql, child));
-  }
-  prompt_withdrawn_at_replacement(
-    child: WireValue<'ChildReference'>,
-    turn: MailboxCounter,
-  ): WireValue<'WritePrompt'> | null {
-    return this.read((sql) => data.prompt_withdrawn_at_replacement(sql, child, turn));
-  }
-  prompts_written_again(): readonly PromptWrittenAgain[] {
-    return this.read((sql) => data.prompts_written_again(sql, this.machine_id));
-  }
-  late_steers_left_by_a_restart(): readonly LateSteerAfterRestart[] {
-    return this.read((sql) => data.late_steers_left_by_a_restart(sql, this.machine_id));
   }
   start_of(child: WireValue<'ChildReference'>): WireValue<'ResolvedConversationStart'> | null {
     const command = this.start_command(child);

@@ -1,6 +1,6 @@
 import { is_record as object } from '../core/records.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { supervisor_of_agent_key } from '../managers/supervisors.ts';
 import { destination } from './contracts.ts';
 import type { AttentionEvent, Destination, Evidence, GateInterval } from './contracts.ts';
 const key = (kind: string, id: string): string => JSON.stringify([kind, id]);
@@ -32,10 +32,7 @@ function destinations(sql: ReadSql): Map<string, Destination> {
     title: string;
     project_id: string | null;
     manager_id: string | null;
-  }>(
-    `SELECT t.id,t.title,CASE WHEN t.manager_kind='manager' THEN m.project_id ELSE t.project_id END project_id,t.manager_id
-    FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id`,
-  ))
+  }>('SELECT id,title,project_id,manager_id FROM tickets'))
     add(
       destination('ticket', row.id, row.title, `/#/workspace/${row.id}`, {
         project_id: row.project_id,
@@ -115,12 +112,9 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
   for (const row of sql.all<{ agent_key: string; conversation_id: string }>(
     'SELECT agent_key,conversation_id FROM agents WHERE conversation_id IS NOT NULL',
   )) {
-    let identity: [string, string] | null = null;
-    if (row.agent_key === CHIEF_SETTINGS_KEY) identity = ['chief', 'chief'];
-    if (row.agent_key.startsWith('manager_'))
-      identity = ['manager', row.agent_key.slice('manager_'.length)];
-    if (identity !== null && !by_conversation.has(row.conversation_id))
-      by_conversation.set(row.conversation_id, identity);
+    const supervisor = supervisor_of_agent_key(row.agent_key);
+    if (supervisor !== null && !by_conversation.has(row.conversation_id))
+      by_conversation.set(row.conversation_id, [supervisor.kind, supervisor.id]);
   }
   const events: AttentionEvent[] = [],
     missing_senders: number[] = [];

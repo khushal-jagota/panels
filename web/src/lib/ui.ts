@@ -27,11 +27,6 @@ export type TicketStageVisualInput = {
   fieldHasProposal?: boolean;
 };
 
-export function formatUnix(seconds: unknown): string {
-  if (seconds === null || seconds === undefined) return "";
-  return new Date(Number(seconds) * 1000).toLocaleString();
-}
-
 export function errorCode(error: unknown): string {
   return error && typeof error === "object" && "code" in error
     ? String((error as { code?: unknown }).code || "error")

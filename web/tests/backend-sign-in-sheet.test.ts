@@ -9,7 +9,7 @@ import { expect, it, vi } from "vitest";
 
 import { BackendSignInSheet, type SheetPorts, type SheetState } from "../src/lib/conversation/backendSignInSheet";
 import { installAgent } from "../src/lib/conversation/agentInstall";
-import { ConversationWireError, type BackendSignIn } from "../src/lib/conversation/wire";
+import { installBackend, ConversationWireError, type BackendSignIn } from "../src/lib/conversation/wire";
 
 function signIn(machineId: string, overrides: Partial<BackendSignIn> = {}): BackendSignIn {
   return {
@@ -305,7 +305,8 @@ it("a start that got no answer cancels the sign-in it began, and never one that 
 });
 
 // Risk: the sign-in starts before the agent is there, or a machine whose install failed gets a
-// sign-in that cannot work and hides the reason.
+// sign-in that cannot work and hides the reason. Or the person closes the sheet at the sign-in, and
+// the row still says "Not installed".
 it("a machine without the agent gets it first, then the sign-in, and a failed install says why", async () => {
   const { calls, timers, ports } = bench(new Set());
   const seen: string[] = [];
@@ -320,6 +321,14 @@ it("a machine without the agent gets it first, then the sign-in, and a failed in
   expect(calls).toEqual(["install mac", "reload mac", "install vps", "read vps", "start vps", "read vps", "reload vps"]);
   expect(last!.steps[0]!.detail).toBe("Not installed. Install git on this machine, then try again.");
   expect([...new Set(seen)]).toEqual(["installing queued", "failed queued", "failed installing", "failed signing_in", "failed done"]);
+
+  calls.length = 0;
+  const closed = new BackendSignInSheet("claude", "Claude Code", "sign_in",
+    [{ machineId: "vps", name: "VPS 1", install: true }], ports, () => {});
+  void closed.run();
+  await expect.poll(() => timers.length).toBe(1);
+  closed.leave();
+  expect(calls).toEqual(["install vps", "read vps", "start vps", "reload vps"]);
 });
 
 // Risk: a phone locks or the home restarts while an agent installs. The page says "Not installed"
@@ -338,7 +347,7 @@ it("an install outlives every lost answer, is one install however often it is as
       asked.push(`${init?.method} ${new URL(String(input), "http://home.test").pathname.split("/").slice(4).join("/")} ${String(init?.body)}`);
       return answers.length > 0 ? answers.shift()!() : dead();
     });
-    const outcome = await installAgent("claude", "vps", "i1", async () => { clock += turn; }, () => false)
+    const outcome = await installAgent(() => installBackend("claude", "vps", "i1"), () => false, async () => { clock += turn; })
       .then(() => "installed", (problem: Error) => problem.message);
     vi.unstubAllGlobals();
     return { asked, outcome };

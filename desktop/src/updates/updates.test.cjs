@@ -82,6 +82,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   let restartCount = 0;
   let active = false;
   let confirming = false;
+  let settingUp = false;
   let floor = 1;
   let release = initialRelease;
   let failFeed = false;
@@ -121,7 +122,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   try {
     delete require.cache[indexPath];
     const { startShellUpdates } = require(indexPath);
-    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming);
+    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp);
   } finally {
     Module._load = originalLoad;
   }
@@ -133,6 +134,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
     },
     feedFails: (fails) => { failFeed = fails; },
     openConfirmation: () => { confirming = true; },
+    setUp: (running) => { settingUp = running; },
     activate: () => { active = true; },
     floor: (version) => { floor = version; return updater.requireBridgeVersion(version); },
     restarts: () => restartCount,
@@ -157,6 +159,27 @@ test('a confirmed Mac install checks again and hands macOS only the verified rep
     await harness.updater.installForUpdate();
     assert.strictEqual(harness.requests[0], harness.candidates[1]);
     assert.equal(harness.requests[0].version, '0.0.3');
+    assert.equal(harness.restarts(), 1);
+  } finally {
+    harness.updater.stop();
+  }
+});
+
+test('setup or sharing on this Mac holds every restart until it ends', async () => {
+  const harness = nativeHarness();
+  try {
+    await settle();
+    harness.setUp(true);
+    assert.equal(harness.updater.interceptQuit(), false, 'a quit installs nothing');
+    assert.equal(await harness.floor(2), false);
+    assert.equal(harness.prompts.length, 0, 'no prompt offers a restart');
+    harness.activate();
+    await assert.rejects(harness.updater.installForUpdate(), /Setup is still running/);
+    assert.deepEqual(harness.requests, []);
+    assert.equal(harness.restarts(), 0);
+    harness.setUp(false);
+    harness.releases('0.0.3', 2);
+    await harness.updater.installForUpdate();
     assert.equal(harness.restarts(), 1);
   } finally {
     harness.updater.stop();
@@ -1091,4 +1114,33 @@ test('a signed restart after commit still requires the selected machine and its 
   assert.equal(native.restarts(), 1, 'a machine retry cannot restart the app twice');
   assert.equal(store.load(home), null);
   run.stop();
+});
+
+test('the update feed refuses a desktop release whose link is outside the official repository', async () => {
+  const Module = require('node:module');
+  const feedPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/feed.js');
+  const originalLoad = Module._load;
+  let repository = 'khushal-jagota/panels';
+  Module._load = function(request, parent, ...rest) {
+    if (parent?.filename === feedPath) {
+      if (request === 'electron') return {
+        app: { getAppPath: () => '/fictional' },
+        net: { fetch: async (url) => {
+          assert.equal(url, 'https://api.github.com/repositories/1308911820/releases?per_page=100&page=1');
+          return Response.json([{ tag_name: 'desktop-v1.2.3', draft: false, prerelease: false,
+            html_url: `https://github.com/${repository}/releases/tag/desktop-v1.2.3` }]);
+        } },
+      };
+      if (request === 'node:fs/promises') return { readFile: async () => '{}' };
+    }
+    return originalLoad.call(this, request, parent, ...rest);
+  };
+  try {
+    const { updateFeed } = require(feedPath);
+    assert.equal(await updateFeed(), 'https://github.com/khushal-jagota/panels/releases/download/desktop-v1.2.3/');
+    for (repository of ['khushal-jagota/headroom', 'someone/panels'])
+      await assert.rejects(updateFeed(), /differs from the official repository/);
+  } finally {
+    Module._load = originalLoad;
+  }
 });

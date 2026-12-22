@@ -1,4 +1,5 @@
 import { clientFetch, type RequestTransport } from "./clientIdentity";
+import { utf8ByteLength } from "./encoding";
 import { mutationHeaders } from "./releaseMonitor";
 import { RequestLimitError } from "./requestLimit/limit";
 
@@ -20,6 +21,10 @@ export type FetchOptions = {
   headers?: Record<string, string>;
   limitMs?: number;
   transport?: RequestTransport;
+  /** The request goes on when its page closes. Its body can be 64 KB at most. */
+  keepalive?: boolean;
+  /** The outbox holds this write and sends it again. An update keeps no second copy. */
+  keptInOutbox?: boolean;
   responseMetadata?: { decodedBytes?: number };
 };
 
@@ -35,6 +40,11 @@ export class PlannerFetchError extends Error {
     this.code = code;
     Object.assign(this, extra);
   }
+}
+
+/** Only a 4xx answer proves that a write changed nothing. */
+export function serverRefused(error: unknown): boolean {
+  return error instanceof PlannerFetchError && error.status !== undefined && error.status >= 400 && error.status < 500;
 }
 
 function makePlannerError(envelope: JsonObject, status: number): PlannerFetchError {
@@ -65,7 +75,8 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     method: options.method || "GET",
     headers,
     cache: options.cache,
-    signal: options.signal
+    signal: options.signal,
+    keepalive: options.keepalive
   };
   if (options.body !== undefined && options.body !== null) {
     init.body = JSON.stringify(options.body);
@@ -75,14 +86,14 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(path, init, options.limitMs, options.transport);
+    response = await clientFetch(path, init, options.limitMs, options.transport, options.keptInOutbox);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw noAnswer(method);
     throw new PlannerFetchError("network error", "network");
   }
   if (options.responseMetadata) {
-    options.responseMetadata.decodedBytes = new TextEncoder().encode(raw).byteLength;
+    options.responseMetadata.decodedBytes = utf8ByteLength(raw);
   }
   if (response.ok) {
     try {
@@ -116,14 +127,4 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     "http_error",
     { status: response.status }
   );
-}
-
-export async function fetchText(path: string): Promise<string> {
-  const response = await clientFetch(path);
-  if (!response.ok) {
-    throw new PlannerFetchError(`HTTP ${response.status}`, "http_error", {
-      status: response.status
-    });
-  }
-  return response.text();
 }

@@ -17,28 +17,15 @@ The configured control socket is `0600` inside its owned real `0700` parent. Res
 | Exact Worker-unit force ceiling | 55 | Existing 45 plus 10-second control attempt |
 | Supervisor APP fallback | 60 | First-stop anchored timer |
 | Managed stop client | 80 | Derived 60 plus two 10-second exchanges |
-| Rendered outer unit phase | 90 | Derived 60 plus 30 margin, per systemd phase |
+| Outer service stop | 90 | Derived 60 plus 30 margin, for systemd and launchd |
 
-Repeated stop signals and application restart reuse the same first APP stop flight. At 60 seconds the supervisor logs, attempts SIGKILL only on its still-unreaped APP group and exits 1. It never signals a reaped or replacement PID. APP nonzero completion remains a failure after a requested stop. JavaScript timers cannot preempt synchronous work. Independent Worker services are outside the Regular Staff cgroup, so external fallback cannot prove them gone if APP never delivered its own force request.
+Repeated stop signals and application restart reuse the same first APP stop flight. At 60 seconds the supervisor logs, attempts SIGKILL only on its still-unreaped APP group and exits 1. It never signals a reaped or replacement PID. APP nonzero completion remains a failure after a requested stop. JavaScript timers cannot preempt synchronous work.
 
 The fixed foreground/managed/stop entries share one config/control/lease resolver. It loads a copy of the environment, so APP retains the consumed refusal switch. The managed runtime directory stays private. The stop entry anchors its original 80-second deadline before asynchronous setup. Existing APP completion, owner seal, and shutdown deadlines remain unchanged.
 
-The unit renderers return the new `panels-typescript` templates and environment-file contents through async bundles. Callers must write those files. Managed units require explicit socket and lease paths outside `/tmp` and `/var/tmp`, including resolved aliases. Environment files force the config, refusal and address inputs through the shared encoder. Both actions remove Node loader variables and every exported `LD_*` input before Node starts.
-
-Start rejects a symlinked application root, holds its physical working directory and classifies that checked tree before execution. It uses the Node launcher. Stop uses the running supervisor's capability record and `/proc/$MAINPID/cwd`, so a rollback cannot redirect it to replacement application files. The existing authenticated pidfd client retains signal authority. Classification remains structural routing, not runtime admission.
-
-Systemd's 90-second value applies separately to each stop command and the later service-stop phase.
+`server/installation/service_definition.ts` describes every service that the operating system starts. It gives the home, its machine code and a joined machine 90 seconds to stop. systemd applies that value to each stop phase, and launchd to the whole stop. The update installer waits 120 seconds, so the operating system ends the rest before that.
 
 ## Isolated trial settings
-
-`PLAN_WORKER_UNIT_PREFIX=panels-trial-` gives Worker services a separate namespace
-and uses `panels-trial-workers.slice`. Install that slice with CPUWeight at most 10.
-The process owner rejects cleanup handles from another namespace. The default stays
-`panels-worker-` and `panels-workers.slice`.
-
-`PLAN_WORKER_READ_ONLY_PATHS` is a colon-separated list of absolute paths mounted
-read-only in each Worker unit. The original trial protects the incumbent Linux deployment's installed tree.
-The server's own unit needs the same protection for Manager and Chief children.
 
 `PLAN_NOTIFICATIONS_ENABLED=true` keeps notification delivery active when
 `PLAN_DISPATCH_ENABLED=false` disables automatic work. Notification delivery still

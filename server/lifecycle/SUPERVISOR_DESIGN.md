@@ -108,5 +108,5 @@ The Manager must accept that policy before any Mac service adopts this guard.
 - `server/lifecycle/stop_main.ts`: the stop command that `ExecStop` runs.
 - `server/lifecycle/logic/shutdown.ts`: guarded admission and ordinary foreground policy.
 - `server/lifecycle/supervisor.ts`: refusal diagnostics, child ownership, and restart socket.
-- `ops/panels-environments/panels-live.service`: existing unit, read from the repository only.
+- `server/installation/service_definition.ts`: the units and jobs that run the supervisor.
 - Panels worker skill: the two historical incidents. No incident frequency estimate comes from runtime telemetry.

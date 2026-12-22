@@ -1,3 +1,4 @@
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import type { ConversationAttention } from '../conversation/contracts.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
 import { conversation_awaiting_answer } from '../conversation/publication/coordinator.ts';
@@ -168,7 +169,7 @@ export function agent_attention_flags(
 ) {
   const open_question = !!attention?.open_questions.length;
   const awaiting_answer =
-    agent_key === 'chief_of_staff' && conversation_id !== null
+    agent_key === CHIEF_AGENT_KEY && conversation_id !== null
       ? conversation_awaiting_answer(sql, conversation_id, open_question)
       : open_question;
   return [
@@ -194,9 +195,9 @@ export function capture_conversation_attention(
     `SELECT a.agent_key, CASE WHEN i.id IS NULL THEN 'agent' ELSE 'manager' END subject_kind,
        COALESCE(i.id,a.agent_key) subject_id FROM agents a
      LEFT JOIN managers i ON a.agent_key='manager_' || i.id
-     WHERE a.conversation_id=? AND (a.agent_key='chief_of_staff' OR i.id IS NOT NULL)
+     WHERE a.conversation_id=? AND (a.agent_key=? OR i.id IS NOT NULL)
      ORDER BY subject_kind,subject_id`,
-    [conversation_id],
+    [conversation_id, CHIEF_AGENT_KEY],
   )) {
     for (const [kind, active] of agent_attention_flags(
       sql,

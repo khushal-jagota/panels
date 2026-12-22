@@ -22,9 +22,11 @@ export function acquire_server_lifecycle_lease(path: string, port: number): Life
   if (error !== 0) {
     closeSync(descriptor);
     if ([11, 13, 35].includes(error))
-      throw new ServerLifecycleAlreadyOwnedError(`Port ${port} already has a Panels supervisor.`);
+      throw new ServerLifecycleAlreadyOwnedError(
+        `Port ${port} already has a Regular Staff supervisor.`,
+      );
     throw new ServerLifecycleError(
-      `Could not acquire Panels lifecycle lease: ${getSystemErrorMessage(-Math.abs(error))}`,
+      `Could not acquire Regular Staff lifecycle lease: ${getSystemErrorMessage(-Math.abs(error))}`,
     );
   }
   let closed = false;

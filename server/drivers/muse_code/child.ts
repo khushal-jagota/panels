@@ -90,7 +90,6 @@ interface Turn {
 
 export class MuseChild implements BackendChild {
   default_model_ids?: string[];
-  readonly stop_outside_lock = false;
   private readonly host: Host;
   private readonly options: Options;
   private readonly environment: Record<string, string>;

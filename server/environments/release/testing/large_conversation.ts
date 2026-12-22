@@ -1,3 +1,4 @@
+import { supervisor_agent_key, supervisor_with_id } from '../../../managers/supervisors.ts';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
@@ -214,7 +215,7 @@ function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHis
   } else {
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-      [principal.kind === 'chief' ? 'chief_of_staff' : 'manager_' + principal.id, conversation],
+      [supervisor_agent_key(supervisor_with_id(principal.id)), conversation],
     );
   }
   assert.deepEqual(canonical_principal(tx, conversation), principal);

@@ -221,8 +221,8 @@ export class Selection {
         else if (
           uncertain &&
           this.sql.get(
-            "SELECT 1 FROM recipient_deliveries WHERE submission_id=? AND state IN ('held','pending','dispatching')",
-            [`${this.id}:${effect.sender_message_id}`],
+            "SELECT 1 FROM messages WHERE conversation_id=? AND message_id=? AND state IN ('waiting','sending')",
+            [this.id, effect.sender_message_id],
           )
         )
           fact.removed = true;

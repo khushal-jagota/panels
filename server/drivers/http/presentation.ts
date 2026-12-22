@@ -41,6 +41,10 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
     driver_kind: driver.driver_kind,
     label: driver.client.label,
     ...(driver.client.machine_named ? { machine_named: true } : {}),
+    ...(driver.client.account_name ? { account_name: driver.client.account_name } : {}),
+    ...(driver.client.installed_by_person
+      ? { installed_by_person: driver.client.installed_by_person }
+      : {}),
     icon: {
       url: `/api/drivers/${encodeURIComponent(driver.driver_kind)}/icon?v=${icon.version}`,
       media_type: icon.media_type,

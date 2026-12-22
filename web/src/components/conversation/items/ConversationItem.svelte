@@ -1,5 +1,6 @@
 <script lang="ts">
   import LinkedText from "../../LinkedText.svelte";
+  import { copyToClipboard } from "../../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../../lib/copiedMark";
   import { linkLabels } from "../../../lib/markdownLinks";
   import { untrack, type Snippet } from "svelte";
@@ -64,13 +65,10 @@
 
   async function copy(event: MouseEvent): Promise<void> {
     event.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(copyText?.() ?? "");
-      copied = true;
+    copied = await copyToClipboard(copyText?.() ?? "");
+    if (copied) {
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => (copied = false), COPIED_MARK_MS);
-    } catch {
-      copied = false;
     }
   }
 </script>

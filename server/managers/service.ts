@@ -26,6 +26,7 @@ import {
   quarantine_manager_files,
   restore_quarantined_files,
   purge_quarantined_files,
+  remove_moving_home,
 } from '../files/lifecycle.ts';
 class LifecycleLock {
   private tail: Promise<void> = Promise.resolve();
@@ -124,7 +125,7 @@ export function delete_manager(
       if (tickets.confirmation != null && tickets.confirmation !== confirmation)
         throw new PlannerError(
           'revision_conflict',
-          "The Manager's Tickets changed, so nothing was deleted. Check the new numbers and try again.",
+          "The Manager's Workers changed, so nothing was deleted. Check the new numbers and try again.",
           { manager_id: id },
         );
       return [
@@ -179,8 +180,10 @@ export function delete_manager(
       );
     } finally {
       // The save decides, also when a later step fails.
-      if (saved) purge_quarantined_files(quarantined);
-      else restore_quarantined_files(quarantined);
+      if (saved) {
+        purge_quarantined_files(quarantined);
+        remove_moving_home(db_path, id);
+      } else restore_quarantined_files(quarantined);
     }
   });
 }
