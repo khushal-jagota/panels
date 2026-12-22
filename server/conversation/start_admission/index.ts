@@ -275,9 +275,13 @@ export class AutomaticStartAdmission {
       entry.waited_for_machine = false;
     }
   }
-  /** Take a turn in the line now, before the others of this pass ask. */
+  /**
+   * Take a turn in the line now, before the others of this pass ask. Only once: from then on the
+   * start asks for itself, so one that cannot go holds up nobody.
+   */
   join_line(request: StartRequest, decision: UserDecisionStart): void {
-    const entry = this.#requests.get(request.identity) ?? this.#put(reservation(request));
+    if (this.#requests.has(request.identity)) return;
+    const entry = this.#put(reservation(request));
     this.#set_decision(request.identity, decision);
     entry.asked = ++this.#ask_sequence;
     entry.asked_at = this.#clock();
@@ -303,7 +307,7 @@ export class AutomaticStartAdmission {
       throw new Error('One start group cannot span destinations');
     this.#refresh(destination);
     const members = this.#members(destination);
-    if (!entries.every((entry) => this.#reachable(entry.request.destination))) return false;
+    // An ask while the machine is away counts too, so the order is known when it returns.
     const last_ask = Math.max(...entries.map((entry) => entry.asked));
     const ask = ++this.#ask_sequence;
     for (const entry of entries) {
@@ -312,6 +316,7 @@ export class AutomaticStartAdmission {
       entry.asked_at = this.#clock();
       if (!entry.active) this.#mark_eligible(entry);
     }
+    if (!entries.every((entry) => this.#reachable(entry.request.destination))) return false;
     let permit = entries.find((entry) => entry.active)?.permit;
     if (permit === undefined) {
       // A decision of the User does not wait, but it counts, so automatic starts wait for it.

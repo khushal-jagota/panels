@@ -1260,12 +1260,17 @@ test('after an absence, starts with a turn go first, then his decisions, then au
       database.read((sql) =>
         sql.all("SELECT 1 FROM executor_commands WHERE state='waiting' AND operation='start'"),
       ).length;
-    // One pass of the mover for each second.
+    // One pass of the mover for each second. A start that got no place answers before the next
+    // pass, so the order does not depend on the speed of the test machine.
+    const asking = () =>
+      [...(mover as unknown as { in_flight: Map<string, unknown> }).in_flight.keys()].filter(
+        (key) => read(database, key.replace('ticket:', '')).step_attempt?.state === 'queued',
+      );
     const passes = async (count: number) => {
       for (let pass = 0; pass < count; pass++) {
         mac.pass_line_time(1);
         await mover.poll_once();
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await vi.waitFor(() => expect(asking()).toEqual([]), 10_000);
       }
     };
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -104,6 +104,13 @@ test('the line keeps its order, its priorities and the last slot while a waiting
   b.finish('decision');
   expect(b.try_start(q('second worker', 'away'))).toBe(false);
   expect(b.try_start(q('waited', 'away'), { waited_for_machine: true })).toBe(true);
+  // A decision that joined the line but never asks holds up the others for a moment only.
+  b.finish('waited');
+  for (const held of [true, false]) {
+    b.join_line(q('stuck', 'away'), { waited_for_machine: true });
+    expect(b.try_start(q('second worker', 'away'))).toBe(!held);
+    later(5);
+  }
   // An agent that moves while its machine is away starts on its new machine.
   reachable = false;
   expect(b.try_start(q('moves', 'away'))).toBe(false);
