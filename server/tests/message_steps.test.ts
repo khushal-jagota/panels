@@ -458,6 +458,11 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
       await refused('mine 2', b.home.send('mine 2', 'queue', 'Go on')),
     ];
     expect(shown).toEqual([true, false, true, true, true, true]);
+    // The first answer holds also for the refusal that the chat does not show.
+    expect(await b.home.notice('notice 2', 'Review this')).toEqual({
+      refusal_reason: 'backend_rejected_prompt',
+    });
+    expect(b.machine.received.filter((text) => text === 'Review this')).toHaveLength(3);
   },
   async 'a repeat of a send gets the first answer'(b) {
     const answers = await Promise.all([b.home.send('two'), b.home.send('two')]);

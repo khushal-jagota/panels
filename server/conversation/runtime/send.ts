@@ -234,9 +234,17 @@ function known_fate(
     conversation_id,
     message.sender_message_id!,
   );
-  if (outcome === null) return null;
-  same(outcome.payload);
-  return outcome_fate(outcome.payload);
+  if (outcome !== null) {
+    same(outcome.payload);
+    return outcome_fate(outcome.payload);
+  }
+  // Its refusal or its drop wrote no row in the chat.
+  if (row === undefined || !['refused', 'discarded'].includes(row.state)) return null;
+  if (row.saved) same(row.saved, true);
+  const { refusal_reason, reason } = JSON.parse(row.outcome!);
+  return row.state === 'refused'
+    ? new PromptDeliveryRefused({ refusal_reason: refusal_reason ?? R.write_to_backend_failed })
+    : new PromptDeliverySuppressed({ reason });
 }
 
 /**
