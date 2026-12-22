@@ -18,6 +18,7 @@ import { assert_installer_path } from './configuration.ts';
 import { install } from './install.ts';
 import { InstallationRecord } from './record.ts';
 import { pin_existing } from './selection.ts';
+import { saved_attempt } from '../testing/attempt.ts';
 import type { InstallerRequest } from './contracts.ts';
 
 it('keeps actual-test boundaries and stops before rename after a warning abort', async () => {
@@ -180,13 +181,7 @@ it('stores the install decision before opening writes', async () => {
       pin_existing(current, from);
       writeFileSync(
         join(data, 'update-attempt.json'),
-        JSON.stringify({
-          attempt_id: 'terminal',
-          state: 'installing',
-          from_sha: from,
-          to_sha: to,
-          steps: {},
-        }),
+        JSON.stringify(saved_attempt({ attempt_id: 'terminal', from_sha: from, to_sha: to })),
       );
       const barrier = new WriteAdmission(join(data, 'update-barrier.json'));
       barrier.freeze('terminal');

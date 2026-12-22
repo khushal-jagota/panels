@@ -38,18 +38,9 @@ import {
 import { recover_interrupted_install } from './interrupted_install.ts';
 import { UpdateService } from './service.ts';
 import type { UpdateServiceOptions } from './service.ts';
+import { saved_attempt } from './testing/attempt.ts';
 
 const ENTRY = fileURLToPath(new URL('./installer/testing/killed_install_main.ts', import.meta.url));
-const RELEASE = {
-  artifact_source: 'github-release',
-  publication_run_id: 1,
-  artifact_id: 2,
-  proof_artifact_id: 3,
-  manifest: { app_sha: TO, source_digest: '', artifact_digest: '', runtime_contract: null },
-  archive_sha256: '',
-  schema_floor: '',
-  expires_at: null,
-};
 const marker = (root: string) => join(root, 'data/update-barrier.json');
 const database = (root: string) => join(root, 'data/planner.db');
 const record = (root: string) => JSON.parse(readFileSync(attempt_path(join(root, 'data')), 'utf8'));
@@ -77,18 +68,16 @@ async function killed_install(point: string): Promise<string> {
   const now = new Date().toISOString();
   writeFileSync(
     attempt_path(data),
-    JSON.stringify({
-      attempt_id: KILLED_ATTEMPT,
-      state: 'installing',
-      from_sha: FROM,
-      to_sha: TO,
-      created_at: now,
-      updated_at: now,
-      release: RELEASE,
-      backup: null,
-      snapshot_required: true,
-      steps: { installing: now, coordinator_registered: now },
-    }),
+    JSON.stringify(
+      saved_attempt({
+        attempt_id: KILLED_ATTEMPT,
+        from_sha: FROM,
+        to_sha: TO,
+        backup: null,
+        snapshot_required: true,
+        steps: { installing: now, coordinator_registered: now },
+      }),
+    ),
   );
   new WriteAdmission(marker(root)).freeze(KILLED_ATTEMPT);
   const owner = new ChildProcesses();
@@ -144,7 +133,8 @@ function running_home(root: string) {
   } as unknown as UpdateServiceOptions);
   const recover = async () => {
     const released = await service.recover_orphaned_attempt(
-      record(root).attempt_id,
+      // As runtime.ts asks: a record that the home cannot read names no attempt.
+      service.attempts.read()?.attempt_id ?? '',
       admission.generation,
     );
     if (released !== null) admission.remove(released);
@@ -204,6 +194,13 @@ async function repair_by_installer(root: string, point: string, events: string[]
     new AbortController().signal,
   );
   assert(new WriteAdmission(marker(root)).writes_admitted, point);
+}
+async function assert_reopens(root: string): Promise<void> {
+  assert.equal(await start_app(root), 'none');
+  const { admission, recover } = running_home(root);
+  await recover();
+  assert(admission.writes_admitted);
+  assert.equal(record(root).state, 'failed');
 }
 async function each_of_four(items: readonly string[], work: (item: string) => Promise<void>) {
   const queue = [...items];
@@ -298,7 +295,24 @@ it('a repair undoes moved folders, waits for a live installer and never repairs 
     await recover();
     assert.equal(admission.reason, 'move');
     assert.equal(admission.state, 'sealed');
+    assert.equal(readFileSync(marker(root), 'utf8').trim(), KILLED_ATTEMPT);
+
+    // The record is valid JSON, but the running home cannot read it, so it can save no result.
+    // Open writes here would leave an update without an end, and the next start would refuse.
+    const { release } = record(root);
+    change_record(root, { state: 'installing', steps: {}, release: undefined });
+    const damaged = running_home(root);
+    await damaged.recover();
+    assert(damaged.admission.writes_closed);
+    assert(existsSync(marker(root)));
+    assert.equal(read_home_trial(damaged.admission, FROM), null);
+    await assert.rejects(start_app(root), /update record is unreadable/);
+    change_record(root, { release });
+    await assert_reopens(root);
+    // Damage in the record of an update that ended long ago does not stop a home.
+    change_record(root, { release: undefined });
+    assert.equal(await start_app(root), 'none');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, 60_000);

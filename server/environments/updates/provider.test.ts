@@ -144,6 +144,7 @@ test.each([false, true])(
     expect(parse_release(JSON.parse(JSON.stringify(release)))).toEqual(release);
     expect(release?.mac?.artifact_source).toBe('github-release');
     expect(release?.parts?.machines.darwin?.build_id).toBeNull();
+    expect(() => parse_release({ ...release, artifact_source: undefined })).toThrow('no expiry');
     expect(release?.compatibility).toEqual(publication().compatibility);
     validate_release(release!);
     await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'), undefined);

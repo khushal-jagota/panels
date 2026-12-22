@@ -14,6 +14,7 @@ import {
 import { fixture, fixture_path } from '../../tests/ticket_fixture.ts';
 import { WriteAdmission } from '../write_admission.ts';
 import { attempt_path } from './attempts.ts';
+import { saved_attempt } from './testing/attempt.ts';
 
 it.each(['upgrade', 'rollback'])(
   'requires the home machine before accepting the %s trial',
@@ -30,16 +31,17 @@ it.each(['upgrade', 'rollback'])(
     writeFileSync(barrier, attempt_id);
     writeFileSync(
       attempt_path(root),
-      JSON.stringify({
-        attempt_id,
-        from_sha: previous,
-        to_sha: candidate,
-        state: 'installing',
-        steps: {
-          installer_started: new Date().toISOString(),
-          ...(direction === 'rollback' && { rollback_app_restored: new Date().toISOString() }),
-        },
-      }),
+      JSON.stringify(
+        saved_attempt({
+          attempt_id,
+          from_sha: previous,
+          to_sha: candidate,
+          steps: {
+            installer_started: new Date().toISOString(),
+            ...(direction === 'rollback' && { rollback_app_restored: new Date().toISOString() }),
+          },
+        }),
+      ),
     );
     const app = await createApp(
       loadConfig(undefined, {

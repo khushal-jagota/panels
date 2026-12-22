@@ -2,7 +2,7 @@
 import { readFileSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { attempt_path, missing, read_record_json } from './attempts.ts';
-import { is_object } from './codec.ts';
+import { is_object, parse_attempt } from './codec.ts';
 import { STAGED_APP_PREFIX } from './configuration.ts';
 import { assert_installer_path } from './installer/configuration.ts';
 import type { InstallationRecord } from './installer/record.ts';
@@ -24,6 +24,15 @@ function read_record(data_directory: string): RecoveryFacts['record'] {
     throw error;
   }
 }
+function readable(record: RecoveryFacts['record']): boolean {
+  if (record === null) return true;
+  try {
+    parse_attempt(record);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function read_marker(data_directory: string): string | null {
   try {
     return readFileSync(join(data_directory, 'update-barrier.json'), 'utf8').trim();
@@ -41,7 +50,11 @@ export function read_update_files(
   data_directory: string,
 ): Pick<RecoveryFacts, 'record' | 'marker'> {
   assert_installer_path(data_directory);
-  return { record: read_record(data_directory), marker: read_marker(data_directory) };
+  const record = read_record(data_directory),
+    marker = read_marker(data_directory);
+  // Behind a marker, the repair must save a result, and only a record that the home reads can
+  // take one. Without a marker, damage in the record of an ended update stops nothing.
+  return { record: marker !== null && !readable(record) ? 'unreadable' : record, marker };
 }
 
 /**

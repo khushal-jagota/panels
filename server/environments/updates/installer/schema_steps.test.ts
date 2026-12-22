@@ -60,6 +60,7 @@ import {
 } from './commands.ts';
 import { install } from './install.ts';
 import { InstallationRecord } from './record.ts';
+import { saved_attempt } from '../testing/attempt.ts';
 import { move_served_folder } from './folder_moves.ts';
 import { pin_existing, release_path } from './selection.ts';
 import type { InstallerEffects, InstallerRequest } from './contracts.ts';
@@ -90,15 +91,15 @@ function installation(prefix: string, backup: string | null, pinned = true) {
   const attempt = (snapshot: string | null, snapshot_required = false) =>
     writeFileSync(
       join(data, 'update-attempt.json'),
-      JSON.stringify({
-        attempt_id: 'schema-steps',
-        state: 'installing',
-        from_sha: FROM,
-        to_sha: TO,
-        backup: snapshot,
-        snapshot_required,
-        steps: {},
-      }),
+      JSON.stringify(
+        saved_attempt({
+          attempt_id: 'schema-steps',
+          from_sha: FROM,
+          to_sha: TO,
+          backup: snapshot,
+          snapshot_required,
+        }),
+      ),
     );
   attempt(backup);
   // The serving home pins its release and writes the marker before it launches the installer.
