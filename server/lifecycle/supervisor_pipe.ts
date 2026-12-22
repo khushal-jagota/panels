@@ -21,7 +21,7 @@ export function follow_supervisor_lifetime(): void {
     if (gone) return;
     gone = true;
     try {
-      writeSync(2, 'Panels supervisor is gone; the application stops.\n');
+      writeSync(2, 'Regular Staff supervisor is gone; the application stops.\n');
     } catch {
       /* A dead supervisor can take APP's stderr reader with it. The stop still runs. */
     }

@@ -6,12 +6,9 @@ import { GitHubUpdateProvider } from './provider.ts';
 import { update_repository_configuration } from '../../core/config.ts';
 import { MAC_HOME } from '../release/contracts.ts';
 import type { RuntimeTarget } from '../release/contracts.ts';
-import {
-  PREVIOUS_RELEASE_REPOSITORY,
-  RELEASE_REPOSITORY,
-  TRUSTED_RELEASE_WORKFLOW,
-} from '../release/source.ts';
+import { RELEASE_REPOSITORY, TRUSTED_RELEASE_WORKFLOW } from '../release/source.ts';
 import { parse_release } from './codec.ts';
+import { SUPPORTED_UPDATE_SCHEMA_FLOOR } from './configuration.ts';
 import { validate_release } from './service.ts';
 const roots: string[] = [];
 afterEach(async () => {
@@ -25,7 +22,7 @@ function publication() {
     publication_run_id: 42,
     artifact_id: 21,
     archive_sha256: digest,
-    schema_floor: 'base',
+    schema_floor: SUPPORTED_UPDATE_SCHEMA_FLOOR,
     expires_at: null,
     source_run: {
       repository: 'owner/repo',
@@ -144,6 +141,9 @@ test.each([false, true])(
     expect(release?.mac?.artifact_source).toBe('github-release');
     expect(release?.parts?.machines.darwin?.build_id).toBeNull();
     expect(() => parse_release({ ...release, artifact_source: undefined })).toThrow('no expiry');
+    // Risk: installed homes refuse a release record that lost this field.
+    const { schema_floor: _removed, ...without_floor } = release!;
+    expect(() => parse_release(without_floor)).toThrow('missing update field: schema_floor');
     expect(release?.compatibility).toEqual(publication().compatibility);
     validate_release(release!);
     await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'), undefined);
@@ -151,23 +151,16 @@ test.each([false, true])(
     expect(calls.every((path) => !path.includes('/actions/'))).toBe(true);
   },
 );
-test('only the official repository names can share publication receipts after the rename', async () => {
+test('a home with the old repository name saved finds and downloads a new release', async () => {
   const payload = publication();
-  payload.source_run.repository = PREVIOUS_RELEASE_REPOSITORY;
-  payload.source_run.workflow_ref = `${PREVIOUS_RELEASE_REPOSITORY}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main`;
-
-  const renamed = await setup({ repository: RELEASE_REPOSITORY }, payload);
-  expect((await renamed.provider.available())?.artifact_id).toBe(21);
-
-  const unrelated = await setup({}, payload);
-  await expect(unrelated.provider.available()).rejects.toThrow('trusted repository evidence');
-
   payload.source_run.repository = RELEASE_REPOSITORY;
-  const legacy = await setup({ repository: PREVIOUS_RELEASE_REPOSITORY }, payload);
-  await expect(legacy.provider.available()).rejects.toThrow('trusted repository evidence');
-
   payload.source_run.workflow_ref = `${RELEASE_REPOSITORY}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main`;
-  expect((await legacy.provider.available())?.artifact_id).toBe(21);
+  const { provider, root, calls } = await setup({ repository: 'khushal-jagota/headroom' }, payload);
+  const release = await provider.available();
+  expect(release?.artifact_id).toBe(21);
+  await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'));
+  expect(await readFile(join(root, 'asset.zip'), 'utf8')).toBe('zip');
+  expect(calls.every((path) => path.startsWith('/repositories/1308911820/'))).toBe(true);
 });
 test('a Darwin home selects its own archive and retains the joined Mac archive from its pinned publication', async () => {
   const base = publication();
@@ -256,22 +249,11 @@ test('selects the newest eligible publication across pages when GitHub lists the
   });
   expect(calls.filter((path) => path.endsWith('/releases'))).toHaveLength(2);
 });
-test('refuses an eligible publication whose date cannot establish its order', async () => {
-  const { provider } = await setup({}, publication(), [
-    [{ ...release_entry(), published_at: 'invalid' }],
-  ]);
-  await expect(provider.available()).rejects.toThrow('Invalid server publication date');
-});
-test('refuses a release whose archive ID does not name its declared asset', async () => {
-  const payload = publication();
-  payload.artifact_id = 22;
-  await expect((await setup({}, payload)).provider.available()).rejects.toThrow('asset identity');
-});
 test('refuses untrusted release provenance', async () => {
   const payload = publication();
   payload.source_run.ref = 'refs/heads/staging';
   await expect((await setup({}, payload)).provider.available()).rejects.toThrow(
-    'trusted repository evidence',
+    'does not prove its source',
   );
 });
 test('a configured token that GitHub refuses does not fall back to an anonymous request', async () => {

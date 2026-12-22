@@ -1,5 +1,5 @@
 [Unit]
-Description=Panels stall watchdog: alarm on stalled work and on a stopped stall checker
+Description=Regular Staff stall watchdog: alarm on stalled work and on a stopped stall checker
 
 [Service]
 Type=oneshot

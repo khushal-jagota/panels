@@ -19,7 +19,7 @@ export interface FailureSource {
   client_kind: 'machine' | 'desktop';
   device_id: string;
   name: string;
-  contact: 'present' | 'asleep' | 'not_heard_from' | 'refused' | 'never' | null;
+  contact: 'present' | 'not_heard_from' | 'refused' | 'never' | null;
   last_contact_at_ms: number | null;
   supported: boolean | null;
 }

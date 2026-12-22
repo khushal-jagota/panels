@@ -10,13 +10,14 @@ import { join_command, require_released_revision } from '../installation/join_co
 import { request_control } from '../lifecycle/control.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
 import { add_work_attention } from '../work_attention.ts';
+import { server_address_command } from './address_command.ts';
 import type { MachineView } from './contracts.ts';
 import { edit_machine, list_machines } from './data.ts';
 import { home_address_settings, write_home_address } from './home_sharing.ts';
 import { register_machine, replace_credential } from './executor_credentials.ts';
 
 async function machine_views(services: AreaServices): Promise<{ machines: MachineView[] }> {
-  const { records, present, tickets } = services.database.read((sql) => {
+  const { records, present, tickets, platforms } = services.database.read((sql) => {
     const records = list_machines(sql);
     const present = new Set(
       records
@@ -30,7 +31,14 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
       "SELECT t.id,t.machine_id,json_extract(n.value,'$.ticket_status') AS ticket_status FROM tickets t CROSS JOIN navigation_records n ON n.kind='ticket' AND n.id=t.id " +
         "WHERE (t.stage<'done' OR t.stage>'done') AND t.is_backlogged=0",
     );
-    return { records, present, tickets };
+    const platforms = new Map(
+      sql
+        .all<{ machine_id: string; platform: string }>(
+          'SELECT machine_id,platform FROM machine_executor_credentials',
+        )
+        .map((row) => [row.machine_id, row.platform]),
+    );
+    return { records, present, tickets, platforms };
   });
   await add_work_attention(services.database, tickets);
   const by_destination = new Map<string, Record<string, unknown>[]>();
@@ -40,8 +48,10 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
     rows.push(ticket);
     by_destination.set(machine_id, rows);
   }
+  const home_address = services.config.trusted_ingress_canonical_origin;
   return {
     machines: records.map((machine) => {
+      const platform = platforms.get(machine.machine_id);
       const available = present.has(machine.machine_id);
       const rows = by_destination.get(machine.machine_id) ?? [];
       // A Worker that is setting up already holds the machine.
@@ -53,6 +63,10 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
         available,
         running_workers: available ? running : null,
         waiting_tickets: available ? 0 : rows.filter((row) => row.group === 'agent').length,
+        server_address_command:
+          !available && !machine.is_home && platform && home_address
+            ? server_address_command(platform, home_address)
+            : null,
       };
     }),
   };

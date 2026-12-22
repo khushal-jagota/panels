@@ -643,6 +643,12 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270204_proposal_messages() {
+    return {
+      read: (sql) => sql.all('SELECT * FROM proposal_messages'),
+      expected: [],
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);

@@ -57,7 +57,7 @@ export function installCompatibility(app: FastifyInstance): void {
     return true;
   };
   app.addHook('preParsing', async (request, reply, payload) => {
-    if (!rejectUnmatched(request, reply)) return payload;
+    return rejectUnmatched(request, reply) ? reply : payload;
   });
   app.setNotFoundHandler(async (request, reply) => {
     if (!rejectUnmatched(request, reply)) reply.code(404).send({ detail: 'Not Found' });

@@ -1,4 +1,7 @@
 import type { StageOwnershipMode, WorkerTypeRecord, WorkerTypeRecordStage } from "../types";
+import { applyPatch, same, typedPath, valuesAt, type ProposalPatch, type StageProposal } from "./proposalEdits";
+
+export { same };
 
 /* The edits of a Worker type's workflow. Each one changes one part of the stored record, so it
    can go on top of a newer record when that part did not change there. */
@@ -10,6 +13,7 @@ export type WorkflowChange =
   | { kind: "text"; stage: string; value: string }
   | { kind: "questions"; stage: string; value: string[] }
   | { kind: "name"; stage: string; value: string }
+  | { kind: "proposal"; stage: string; patch: ProposalPatch }
   | { kind: "owner"; stage: string; value: StageOwnershipMode }
   /** `before` names the stage that it goes in front of. */
   | { kind: "move"; stage: string; before: string }
@@ -19,15 +23,8 @@ export type WorkflowChange =
 export const stageOf = (record: WorkerTypeRecord, id: string): WorkerTypeRecordStage | undefined =>
   record.stages.find((stage) => stage.id === id);
 
-export function same(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
-  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) return false;
-  if (Array.isArray(left) !== Array.isArray(right)) return false;
-  const keys = (value: object) => Object.keys(value).filter((key) => (value as Record<string, unknown>)[key] !== undefined);
-  const names = keys(left);
-  return names.length === keys(right).length
-    && names.every((key) => same((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
-}
+export const proposalOf = ({ structure, design }: Pick<WorkerTypeRecordStage, "structure" | "design">): StageProposal =>
+  ({ ...(structure && { structure }), ...(design && { design }) });
 
 function withStages(record: WorkerTypeRecord, stages: WorkerTypeRecordStage[], fields = record.fields): WorkerTypeRecord {
   return {
@@ -61,6 +58,12 @@ export function applyChange(record: WorkerTypeRecord, change: WorkflowChange): W
       return (stage.instructions ?? "") === change.value ? record : put({ ...stage, instructions: change.value });
     case "questions":
       return same(stage.review_questions ?? [], change.value) ? record : put({ ...stage, review_questions: change.value });
+    case "proposal": {
+      const was = proposalOf(stage), next = applyPatch(was, change.patch);
+      if (next === was) return record;
+      const { structure: _structure, design: _design, ...rest } = stage;
+      return put({ ...rest, ...next });
+    }
     case "owner":
       return stage.ownership_mode === change.value ? record : put({ ...stage, ownership_mode: change.value });
     case "name": {
@@ -77,8 +80,8 @@ export function applyChange(record: WorkerTypeRecord, change: WorkflowChange): W
 }
 
 /** The part of the record that the change replaces, to see whether it changed somewhere else.
- *  `undefined` means that its stage is not there. */
-export function partOf(record: WorkerTypeRecord, change: Pick<WorkflowChange, "kind" | "stage">): unknown {
+ *  `undefined` means that its stage is not there, or the part of its proposal. */
+export function partOf(record: WorkerTypeRecord, change: WorkflowChange | { kind: Exclude<WorkflowChange["kind"], "proposal">; stage: string }): unknown {
   if (change.kind === "add") return null;
   if (change.stage === EVERY_STAGE) return record.guidance ?? "";
   const stage = stageOf(record, change.stage);
@@ -87,6 +90,7 @@ export function partOf(record: WorkerTypeRecord, change: Pick<WorkflowChange, "k
     case "text": return stage.instructions ?? "";
     case "questions": return stage.review_questions ?? [];
     case "owner": return stage.ownership_mode;
+    case "proposal": return valuesAt(proposalOf(stage), change.patch);
     case "name": return stage.label;
     case "move": return record.stages.map((item) => item.id);
     case "remove": return stage;
@@ -95,4 +99,4 @@ export function partOf(record: WorkerTypeRecord, change: Pick<WorkflowChange, "k
 
 /** Whether a person typed it. Typed text stays on the page when it does not save. */
 export const isTyped = (change: WorkflowChange): boolean =>
-  change.kind === "text" || change.kind === "questions" || change.kind === "name";
+  change.kind === "text" || change.kind === "questions" || change.kind === "name" || (change.kind === "proposal" && typedPath(change.patch) !== null);
