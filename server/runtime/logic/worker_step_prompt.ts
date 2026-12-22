@@ -20,15 +20,15 @@ export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Read the full guide again with panels ticket show workflow if needed.';
 /** Part of the guide: a Worker cannot change its stages, and its Ticket can pass the place for one. */
 export function new_stage_request(ticket: Ticket): string {
-  const [supervisor, command] =
+  const [supervisor, recipient] =
     ticket.manager_kind === 'manager'
       ? ['your Manager', `--manager ${ticket.manager_id}`]
       : ['The Boss', '--chief'];
   return (
     'If the User asks you for a check or other work before or after a stage, that is a new stage. ' +
-    `You cannot add or remove stages. Send the request to ${supervisor} with \`panels send-message ${command}\`, ` +
-    'tell the User, and do not do that work inside your stage. ' +
-    `Do not run \`panels ticket propose\` until ${ticket.manager_kind === 'manager' ? 'your Manager' : 'The Boss'} answers.`
+    `Only ${supervisor} can add it. Ask for it with \`panels send-message ${recipient}\`, and tell the User. ` +
+    `Then stop. Do not do that work yourself, and do not run \`panels ticket propose\` before ${supervisor} answers. ` +
+    'If you file first, the Ticket passes the place for the new stage.'
   );
 }
 /** How to file a stage that takes parts. After Send back, Panels still has the last text. */

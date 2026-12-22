@@ -1075,11 +1075,15 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     TICKET_ID(),
     json_output(),
   ]);
-  command('ticket edit', 'Change Ticket fields from a JSON object.', [
-    argument('ticket_id', '[TICKET_ID]', text, { description: 'Default: your own Ticket.' }),
-    json_input(),
-    json_output(),
-  ]);
+  command(
+    'ticket edit',
+    'Change Ticket fields, or add and remove stages ahead, from a JSON object. Keys: panels ticket schema edit.',
+    [
+      argument('ticket_id', '[TICKET_ID]', text, { description: 'Default: your own Ticket.' }),
+      json_input(),
+      json_output(),
+    ],
+  );
   command(
     'ticket history',
     "Read the messages in a Ticket's Worker conversation.",

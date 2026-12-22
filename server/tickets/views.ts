@@ -139,6 +139,7 @@ export function stage_change_receipt(before: Ticket, after: Ticket): string {
   const had = new Map(before.workflow.stages.map((s) => [s.id, s]));
   const has = new Set(after.workflow.stages.map((s) => s.id));
   const reviewer = (id: string) => reviewer_name(after.stage_reviewers[id], after);
+  let reviews_moved = false;
   const lines = [
     `Before: ${stage_line(before.workflow, before.stage)}`,
     `After: ${stage_line(after.workflow, after.stage)}`,
@@ -149,14 +150,27 @@ export function stage_change_receipt(before: Ticket, after: Ticket): string {
       lines.push(
         `${old ? 'Changed' : 'Added'}: ${s.label} (${s.id}). ${stage_owner_label(s.ownership_mode)}. Reviewer: ${reviewer(s.id)}.`,
       );
-    else if (!isDeepStrictEqual(before.stage_reviewers[s.id], after.stage_reviewers[s.id]))
+    else if (!isDeepStrictEqual(before.stage_reviewers[s.id], after.stage_reviewers[s.id])) {
+      reviews_moved = true;
       lines.push(
         `Reviewer of ${s.label}: ${reviewer(s.id)}. Before: ${reviewer_name(before.stage_reviewers[s.id], before)}.`,
       );
+    }
   }
   for (const s of had.values()) if (!has.has(s.id)) lines.push(`Removed: ${s.label} (${s.id}).`);
+  lines.push(
+    // An agent that sees the ceiling move can think that a later review is lost.
+    `Reviewers now: ${after.workflow.stages
+      .filter((s) => s.id in after.stage_reviewers)
+      .map((s) => `${s.label} ${reviewer(s.id)}`)
+      .join(
+        ', ',
+      )}.${reviews_moved ? '' : ' All other reviews are as before.'} The ceiling is only the first stage with a Reviewer.`,
+  );
   if (after.conversation_id)
-    lines.push('The Worker gets the change with the message that starts its next turn.');
+    lines.push(
+      'The Worker gets the change with the message that starts its next turn. If it waits for your answer, send it a message.',
+    );
   return lines.join('\n');
 }
 export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number): Json {

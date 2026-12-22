@@ -52,7 +52,7 @@ const EDIT: Record<TicketEditKey, string> = {
   replaced_filed_texts:
     'Required with filed_texts: the editable_text each field held when you read it, {"FIELD_ID": "text"}.',
   add_stages:
-    'Stages to add ahead of the current one, on this Ticket only: [{"before","label","instructions"}]. before is the id of the stage that follows, or done. instructions tell the Worker what to do and what its result holds. Optional: reviewer (a principal, or null for None. Default: the supervisor of the Ticket) and any key that a stage takes at creation, such as ownership_mode, command, structure, design and review_questions. To change or move a stage ahead, remove it and add it with the same id in one edit. It keeps its Reviewer and every key that you do not give. null drops a key.',
+    'Stages to add ahead of the current one, on this Ticket only: [{"before","label","instructions"}]. before is the id of the stage that follows, or done. instructions tell the Worker what to do and what its result holds. Optional: reviewer (a principal, or null for None. Default: the supervisor of the Ticket) and any key that a stage of a workflow takes at creation (panels ticket schema create), such as ownership_mode, command, structure, design and review_questions. To change or move a stage ahead, remove it and add it with the same id in one edit. It keeps its Reviewer and every key that you do not give. null drops a key.',
   remove_stages:
     'Ids of stages to remove, ahead of the current one. If a removed stage has a review, it moves to the next stage, or to a new stage in its place.',
   stage_reviewers:
