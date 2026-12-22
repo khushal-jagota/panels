@@ -39,8 +39,9 @@ export function desktopIdentity(): DesktopClientIdentity {
   return {
     kind: 'desktop',
     device_id: deviceId,
-    name: computerName(),
+    // The server stores the identity with its fields in this order.
     version: app.getVersion(),
+    name: computerName(),
     bridge_version: DESKTOP_BRIDGE_VERSION,
   };
 }
