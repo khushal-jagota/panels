@@ -162,12 +162,13 @@ async function send_owned(
     await host.settle_automatic_ids(state, [message_id]);
     return new PromptDeliveryRefused({ refusal_reason: R.model_resolution_failed });
   }
-  message.recording_receipt?.admitted?.();
-  // A reader lists the accepted message until its conversation places it.
-  host.publish_held_prompts_changed(state);
-  release_admission_leases();
-  host.start_admission.handoff(message_id);
-  return deliver_accepted(host, state, message);
+  return deliver_accepted(host, state, message, () => {
+    message.recording_receipt?.admitted?.();
+    // A reader lists the accepted message until its conversation places it.
+    host.publish_held_prompts_changed(state);
+    release_admission_leases();
+    host.start_admission.handoff(message_id);
+  });
 }
 
 /** The fate of a message that home knows already, from its record or from the chat. */
@@ -183,10 +184,17 @@ function known_fate(
   };
   const row = host.options.store.start_admission_database.read((sql) => {
     const found = message_row(sql, conversation_id, message.sender_message_id);
-    return found && { ...found, saved: found.payload && decode_message(sql, conversation_id, found.payload) };
+    return (
+      found && {
+        ...found,
+        saved: found.payload && decode_message(sql, conversation_id, found.payload),
+      }
+    );
   });
   if (row !== undefined && ['waiting', 'sending'].includes(row.state)) {
     same(row.saved as Message, true);
+    // Home holds it, but its first try was cut off. This repeat is that try again.
+    if (row.state === 'waiting' && row.queue_order === null) return null;
     return queued_fate(state, message);
   }
   const outcome = host.options.store.sender_message_outcome(
@@ -289,16 +297,18 @@ export async function resume_accepted(
   });
 }
 /** The first try of an accepted message. */
-export async function deliver_accepted(
+async function deliver_accepted(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   message: Message,
+  announce_acceptance: () => void = () => {},
 ): Promise<PromptDeliveryFate> {
   const { conversation_id } = state.record;
   const message_id = message.sender_message_id!;
   const mode = message.requested_mode ?? DEFAULT_DELIVERY_MODE;
   const database = host.options.store.start_admission_database;
   try {
+    announce_acceptance();
     // No turn can run while the machine is away, so any mode waits in order for its return.
     const fate =
       host.execution_refusal(conversation_id) !== null
@@ -352,7 +362,10 @@ export async function deliver_accepted(
     await host.persist(state, () => host.start_admission.failed_sender(database, message_id));
     if (!is_shutdown_business_cancellation(error)) {
       const saved = database.read((sql) => message_row(sql, conversation_id, message_id));
-      if (saved?.state === 'sending' || (saved?.state === 'waiting' && saved.queue_order === null)) {
+      if (
+        saved?.state === 'sending' ||
+        (saved?.state === 'waiting' && saved.queue_order === null)
+      ) {
         const rows = await host.persist(state, () =>
           host.options.store.append_events(
             conversation_id,

@@ -199,6 +199,7 @@ export function accept_message(
   message: Message,
   queue_reason?: PromptQueueReason,
 ): void {
+  if (message_row(tx, conversation_id, message.sender_message_id) !== undefined) return;
   const recipient = message.recipient ?? conversation_recipient(tx, conversation_id);
   require_recipient_available(tx, recipient);
   insert_message(tx, conversation_id, message, recipient);

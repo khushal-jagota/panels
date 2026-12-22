@@ -6,7 +6,10 @@ import {
   settle_cleanup_cancellation,
 } from './cancellations.ts';
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
-import { messages_of_command, return_undispatched_messages } from '../../message_delivery/data/messages.ts';
+import {
+  messages_of_command,
+  return_undispatched_messages,
+} from '../../message_delivery/data/messages.ts';
 import { prompt_row, refused_row, uncertain_row } from './messages.ts';
 import { selection_change_from_wire } from '../logic/run_choice.ts';
 import { PromptDeliveryRefusalReason } from '../contracts.ts';

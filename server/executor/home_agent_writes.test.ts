@@ -600,10 +600,9 @@ test('recipient custody releases the sender before a native receipt and survives
     await vi.waitFor(() =>
       expect(
         w.database.read((sql) =>
-          sql.get<{ state: string }>(
-            'SELECT state FROM recipient_deliveries WHERE submission_id=?',
-            ['core:' + first.submission_id],
-          ),
+          sql.get<{ state: string }>('SELECT state FROM messages WHERE message_id=?', [
+            first.submission_id,
+          ]),
         )?.state,
       ).toBe('delivered'),
     );
@@ -680,7 +679,11 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     await holder;
     await lock.run(async () => {});
     expect(
-      w.database.read((sql) => sql.all('SELECT submission_id FROM recipient_deliveries')),
+      w.database.read((sql) =>
+        sql.all(
+          "SELECT message_id FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+        ),
+      ),
     ).toEqual([]);
     const fresh = await accept({ ...first, sequence: 3, submission_id: 'fresh-send' });
     expect(fresh).toMatchObject({ stop: null, receipts: [{ disposition: 'accepted' }] });
@@ -688,8 +691,12 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     expect(await accept({ ...first, sequence: 3, submission_id: 'fresh-send' })).toEqual(fresh);
     await vi.waitFor(() =>
       expect(
-        w.database.read((sql) => sql.all('SELECT submission_id, state FROM recipient_deliveries')),
-      ).toEqual([{ submission_id: 'core:fresh-send', state: 'delivered' }]),
+        w.database.read((sql) =>
+          sql.all(
+            "SELECT message_id, state FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+          ),
+        ),
+      ).toEqual([{ message_id: 'fresh-send', state: 'delivered' }]),
     );
   } finally {
     held.resolve();
@@ -730,7 +737,11 @@ test('an expired pre-custody send cannot enter the recipient journal later', asy
     release.resolve();
     await fenced;
     expect(
-      w.database.read((sql) => sql.all('SELECT submission_id FROM recipient_deliveries')),
+      w.database.read((sql) =>
+        sql.all(
+          "SELECT message_id FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+        ),
+      ),
     ).toEqual([]);
   } finally {
     release.resolve();

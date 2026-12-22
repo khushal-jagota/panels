@@ -1539,7 +1539,7 @@ test('a retained admission after Stop releases the next queued message without r
       ],
     );
     tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE conversation_id||':'||message_id=?",
       [f.command.command_id, 'core:sender'],
     );
   });
@@ -1594,9 +1594,10 @@ test('a retained admission after Stop releases the next queued message without r
     expect(f.prompts).toHaveLength(1);
     expect(
       f.database.read((sql) =>
-        sql.get<{ state: string }>('SELECT state FROM recipient_deliveries WHERE submission_id=?', [
-          'core:sender',
-        ]),
+        sql.get<{ state: string }>(
+          "SELECT state FROM messages WHERE conversation_id||':'||message_id=?",
+          ['core:sender'],
+        ),
       )?.state,
     ).toBe('delivered');
     const { TurnEnded } = await import('../conversation/backends/contracts.ts');
@@ -1662,6 +1663,7 @@ async function home_with_a_replay(
   const before = f.restore(false);
   const send = (text: string) =>
     before.core.send('core', text_message_content(text), {
+      mode: 'queue',
       sender_label: 'Owner',
       sender_message_id: text,
       ...(text === 'never ran' ? selection_change : {}),
@@ -1683,7 +1685,7 @@ async function home_with_a_replay(
   );
   f.database.write((tx) => {
     tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE conversation_id||':'||message_id=?",
       [withdrawn.command_id, 'core:never ran'],
     );
     const executor_process_current = path === 'replay starts';
@@ -1935,6 +1937,7 @@ async function queue_behind_first_prompt(options: { delivered: boolean } = { del
     expect(
       (
         await f.core.send('core', text_message_content(text), {
+          mode: 'queue',
           sender_label: 'Owner',
           sender_message_id: id,
         })
@@ -1997,7 +2000,7 @@ test('messages queued behind a failed first launch go out once and in order afte
   });
   f.database.write((tx) =>
     tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE conversation_id||':'||message_id=?",
       [f.command.command_id, 'core:sender'],
     ),
   );
@@ -2078,9 +2081,6 @@ test('a restart leaves an uncertain message out of the queue and sends the next 
   const { uncertain_row } = await import('../conversation/runtime/messages.ts');
   const f = await queue_behind_first_prompt();
   f.store.append_events('core', [uncertain_row(f.state.held_prompts[0], 'queue')]);
-  f.database.write((tx) =>
-    tx.run('UPDATE conversation_held_prompts SET dispatching=1 WHERE position=0'),
-  );
   const restarted = f.restore(false);
   try {
     resume_recipient_deliveries(restarted.core);
@@ -2122,6 +2122,7 @@ test('a queue waits for a missing saved session with one notice, and its words s
   resume_recipient_deliveries(first.core);
   await vi.waitFor(() => expect(notices(first)).toHaveLength(1));
   await first.core.send('core', text_message_content('one more'), {
+    mode: 'queue',
     sender_label: 'Owner',
     sender_message_id: 'third-queued',
   });
@@ -2227,8 +2228,7 @@ test.each(['queued', 'direct'])(
 // A steer can outlive the Home observer without a pending first-prompt reservation.
 // Its exact command link must settle the original input after reconstruction.
 test('a retained prompt observer preserves the terminal refusal already recorded by recovery', async () => {
-  const { decode_recipient_message } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
+  const { decode_message } = await import('../message_delivery/data/messages.ts');
   const { refused_row } = await import('../conversation/runtime/messages.ts');
   const { PromptDeliveryRefusalReason } = await import('../conversation/contracts.ts');
   const f = await remote_fixture('after_stop');
@@ -2253,7 +2253,7 @@ test('a retained prompt observer preserves the terminal refusal already recorded
       ],
     );
     tx.run(
-      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE conversation_id||':'||message_id=?",
       [f.command.command_id, 'core:sender'],
     );
   });
@@ -2265,14 +2265,14 @@ test('a retained prompt observer preserves the terminal refusal already recorded
     await f.sending.catch(() => {});
     const payload = f.database.read((sql) =>
       sql.get<{ payload: string }>(
-        'SELECT payload FROM recipient_deliveries WHERE submission_id=?',
+        "SELECT payload FROM messages WHERE conversation_id||':'||message_id=?",
         ['core:sender'],
       ),
     )!.payload;
     // Recovery wins the local receipt race before the retained native observer writes.
     restarted.store.append_events('core', [
       refused_row(
-        f.database.read((sql) => decode_recipient_message(sql, 'core', payload)),
+        f.database.read((sql) => decode_message(sql, 'core', payload)),
         'queue',
         PromptDeliveryRefusalReason.write_to_backend_failed,
       ),
@@ -2306,8 +2306,7 @@ test('a retained prompt observer preserves the terminal refusal already recorded
 
 test('a recovered steer settles from its exact late native result without resending', async () => {
   const { LateSteer } = await import('./home_remote_child.ts');
-  const { link_recipient_command } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
+  const { link_message_command } = await import('../message_delivery/data/messages.ts');
   const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
   const { text_message_content } = await import('../conversation/message_content.ts');
   const f = await remote_fixture();
@@ -2343,7 +2342,7 @@ test('a recovered steer settles from its exact late native result without resend
           ORIGINAL_MAC_MACHINE_ID,
         ],
       );
-      link_recipient_command(tx, command.command_id, 'steer');
+      link_message_command(tx, command.command_id, 'steer');
     });
     return new LateSteer(new Promise(() => {}));
   });
@@ -2399,8 +2398,7 @@ test('a recovered steer settles from its exact late native result without resend
 });
 
 test('an interrupt returns each steer that the agent did not read, one time and in order', async () => {
-  const { link_recipient_command } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
+  const { link_message_command } = await import('../message_delivery/data/messages.ts');
   const { text_message_content, message_content_text } =
     await import('../conversation/message_content.ts');
   const { AgentMessageCompleted, ToolCallFinished, ToolCallStarted, TurnEnded } =
@@ -2431,7 +2429,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
           ORIGINAL_MAC_MACHINE_ID,
         ],
       );
-      link_recipient_command(tx, command.command_id, 'steer');
+      link_message_command(tx, command.command_id, 'steer');
     });
     steers.set(message_content_text((command.arguments as never)['content']), command.command_id);
     return accepted(command);

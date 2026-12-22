@@ -1,6 +1,6 @@
 import { setup as core_setup } from './conversation_core_fixture.ts';
 import { send_message } from '../message_delivery/service.ts';
-import { settle_recipient_event } from '../message_delivery/data/recipient_deliveries.ts';
+import { settle_message } from '../message_delivery/data/messages.ts';
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
 import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
 import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts';
@@ -419,7 +419,7 @@ test('a step that cannot start waits longer each time, and one that can starts a
     refused.mockResolvedValue(new PromptDeliveryStarted());
     db.write((tx) =>
       tx.run(
-        "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES ('c:m','ticket',?,'c','1','{}','delivered','a')",
+        "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES ('m','ticket',?,'c','1','{}','delivered','a')",
         [failing.id],
       ),
     );
@@ -518,8 +518,8 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   // The ledger holds the opener's outcome. Uncertain is never resent automatically.
   db.write((tx) =>
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','uncertain','attempt')",
-      [`${id}:${opener}`, ticket.id, id],
+      "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','uncertain','attempt')",
+      [opener, ticket.id, id],
     ),
   );
   expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
@@ -906,12 +906,12 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       [conversation_id],
     );
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','dispatching','taken')",
-      [`${conversation_id}:${opener}`, ticket.id, conversation_id],
+      "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','sending','taken')",
+      [opener, ticket.id, conversation_id],
     );
-    settle_recipient_event(tx, conversation_id, new PromptEventPayload(message(opener)));
+    settle_message(tx, conversation_id, new PromptEventPayload(message(opener)));
     apply(tx, 'attempt_started', attempt_id, 1, now);
-    settle_recipient_event(
+    settle_message(
       tx,
       conversation_id,
       new PromptDeliveryUncertainEventPayload({ ...message(opener), failure_detail: null }),
@@ -928,7 +928,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   advance(db, opened);
   expect(read(db, ticket.id).stage).toBe('done');
   db.write((tx) =>
-    settle_recipient_event(
+    settle_message(
       tx,
       opened.conversation_id!,
       new PromptDiscardedEventPayload({
@@ -1098,9 +1098,7 @@ test('a kickoff racing a steer shares admission order without releasing its clai
     expect(
       f.database
         .read((sql) =>
-          sql.all<{ payload: string }>(
-            'SELECT payload FROM recipient_deliveries ORDER BY delivery_order',
-          ),
+          sql.all<{ payload: string }>('SELECT payload FROM messages ORDER BY message_order'),
         )
         .map((row) => JSON.parse(row.payload).sender_message_id),
     ).toEqual([expect.stringMatching(/^worker_step_message_/), 'correction']);

@@ -24,7 +24,10 @@ import { HttpError } from '../core/http/errors.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
 import { ConversationStartAborted } from '../runtime/abort.ts';
-import { agent_request_digest, repeated_agent_receipt } from '../message_delivery/data/agent_receipts.ts';
+import {
+  agent_request_digest,
+  repeated_agent_receipt,
+} from '../message_delivery/data/agent_receipts.ts';
 import {
   require_room_for_agent_message,
   save_request,
@@ -413,9 +416,7 @@ export class AgentWrites {
     const previous = this.store.preflight(envelope, { identity });
     if (previous !== null) return previous;
     const message = message_text(body.message);
-    const mode = Object.hasOwn(body, 'mode')
-      ? message_delivery_mode(body.mode)
-      : message_delivery_mode();
+    const mode = message_delivery_mode(body);
     this.store.database.read((sql) => {
       require_same_agent_owner(sql, write.child, principal);
       admitCommand(sql, principal, 'POST', '/api/messages/send', {}, body);
@@ -567,9 +568,7 @@ export class AgentWrites {
       throw new PlannerError('validation', 'message body must be an object');
     const recipient = message_principal(body.target);
     const message = message_text(body.message);
-    const mode = Object.hasOwn(body, 'mode')
-      ? message_delivery_mode(body.mode)
-      : message_delivery_mode();
+    const mode = message_delivery_mode(body);
     const operation: NativeMessageOperation = {
       sender_id: envelope.sender_id,
       submission_id: envelope.submission_id,

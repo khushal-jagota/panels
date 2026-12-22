@@ -119,15 +119,13 @@ test('the mailbox withdraws obsolete delivery and retains the exact cancellation
       incarnation,
     ]);
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES('submission','conversation','core','core','{}','{}','dispatching','new-attempt')",
+      "INSERT INTO messages(message_order,message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES(1,'submission','conversation','core','core','{}','{}','sending','new-attempt')",
     );
     tx.run(
       "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id) VALUES('stale-command',?,'write_prompt','core','child',1,?,'waiting',1,?)",
       [incarnation, JSON.stringify(command), ORIGINAL_MAC_MACHINE_ID],
     );
-    tx.run(
-      "INSERT INTO recipient_delivery_commands VALUES('stale-command','submission','old-attempt')",
-    );
+    tx.run("INSERT INTO message_commands VALUES('stale-command',1,'old-attempt')");
   });
   const prepared = await prepare_fetch(
     database.read((sql) => read_fetch_rows(sql, incarnation, 0)),

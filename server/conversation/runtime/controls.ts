@@ -980,13 +980,7 @@ export async function promote_held_prompt(
           } catch (error) {
             await state.lock.run(() => {
               if (state.restart_retired || state.closing) finish_sends(state, [message!]);
-              else
-                keep_refused_promotion(
-                  host,
-                  state,
-                  message!,
-                  R.remote_steer_not_delivered,
-                );
+              else keep_refused_promotion(host, state, message!, R.remote_steer_not_delivered);
             });
             host.schedule_drain(state);
             throw error;
@@ -1001,12 +995,7 @@ export async function promote_held_prompt(
             }
           }
           if (files.kind === 'unavailable')
-            immediate = keep_refused_promotion(
-              host,
-              state,
-              message,
-              R.remote_steer_not_delivered,
-            );
+            immediate = keep_refused_promotion(host, state, message, R.remote_steer_not_delivered);
         }
         if (immediate === null) {
           await host.persist(state, () =>
@@ -1108,27 +1097,22 @@ export async function await_late_steer(
     )
   )
     return;
-  watch_late_steer(
-    host,
-    state,
-    not_delivered,
-    {
-      requested_mode: payload.mode,
-      content: payload.content,
-      sender_label: payload.sender_label,
-      selection_change: null,
-      sender_message_id: payload.sender_message_id,
-      sent_at_unix_milliseconds: payload.sent_at_unix_milliseconds,
-      accepted_at_unix_milliseconds: 0,
-      sender: payload.sender,
-      recipient: payload.recipient,
-      queue_reason: PromptQueueReason.steer_refused,
-      owner_read_through_sequence: null,
-      acknowledge_owner_on_failure: false,
-      recovery_references: payload.recovery_references,
-      recording_receipt: null,
-      system_generated: payload.sender === null,
-      step_decisions: payload.step_decisions,
-    },
-  );
+  watch_late_steer(host, state, not_delivered, {
+    requested_mode: payload.mode,
+    content: payload.content,
+    sender_label: payload.sender_label,
+    selection_change: null,
+    sender_message_id: payload.sender_message_id,
+    sent_at_unix_milliseconds: payload.sent_at_unix_milliseconds,
+    accepted_at_unix_milliseconds: 0,
+    sender: payload.sender,
+    recipient: payload.recipient,
+    queue_reason: PromptQueueReason.steer_refused,
+    owner_read_through_sequence: null,
+    acknowledge_owner_on_failure: false,
+    recovery_references: payload.recovery_references,
+    recording_receipt: null,
+    system_generated: payload.sender === null,
+    step_decisions: payload.step_decisions,
+  });
 }

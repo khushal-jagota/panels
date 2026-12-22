@@ -139,7 +139,11 @@ export function run_owner_send(
         submission_id: message_id,
         in_admission: (tx, conversation_id) =>
           save_request(tx, conversation_id, message_id, digest),
-        accepted: (conversation_id): Delivery => ({ conversation_id, fate: 'accepted', message_id }),
+        accepted: (conversation_id): Delivery => ({
+          conversation_id,
+          fate: 'accepted',
+          message_id,
+        }),
         before_acceptance: (delivered) => delivered,
         failure_label: 'accepted owner send failed',
       });

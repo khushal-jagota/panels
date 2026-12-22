@@ -6,7 +6,7 @@ import { dictionaryBody } from '../list_reads/http.ts';
 import { conversation_message_content, delivery_fate_json } from '../conversation/http.ts';
 import type { SentPiece } from '../conversation/http.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
-import type { PromptDeliveryMode } from '../conversation/contracts.ts';
+import { DEFAULT_DELIVERY_MODE, type PromptDeliveryMode } from '../conversation/contracts.ts';
 import { MessageAcceptedForDelivery, MessageRecordedToOwner } from './contracts.ts';
 import type { MessageDeliveryResult } from './contracts.ts';
 import { send_message, type SendMessageOptions } from './service.ts';
@@ -38,8 +38,8 @@ export function message_text(raw: unknown): string {
     throw new PlannerError('validation', 'message must not be empty');
   return raw;
 }
-export function message_delivery_mode(...values: [] | [unknown]): PromptDeliveryMode {
-  const mode = values.length === 0 ? 'steer' : values[0];
+export function message_delivery_mode(body: Record<string, unknown>): PromptDeliveryMode {
+  const mode = 'mode' in body ? body.mode : DEFAULT_DELIVERY_MODE;
   if (typeof mode !== 'string' || !['queue', 'steer', 'send_now'].includes(mode))
     throw new PlannerError('validation', 'mode must be queue, steer, or send_now', { mode });
   return mode as PromptDeliveryMode;
@@ -80,8 +80,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(request.body, reply)) return;
     const recipient = principal(request.body.target);
     const message = message_text(request.body.message);
-    const mode =
-      'mode' in request.body ? message_delivery_mode(request.body.mode) : message_delivery_mode();
+    const mode = message_delivery_mode(request.body);
     if (!services.conversationSystem) throw new Error('conversation system is unavailable');
     const files = message_files(request.body.files);
     const context = services.identity(request);

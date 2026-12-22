@@ -20,6 +20,7 @@ import {
   validated_file_media_type,
 } from './file_validation.ts';
 import {
+  DEFAULT_DELIVERY_MODE,
   PromptDeliveryStarted,
   PromptDeliveryQueued,
   PromptDeliveryInjected,
@@ -292,7 +293,7 @@ export function parse_owner_send_body(
       }
     }
   const sender_label = text(raw, 'sender_label', [], false, true);
-  const mode = 'mode' in raw ? raw.mode : 'queue';
+  const mode = 'mode' in raw ? raw.mode : DEFAULT_DELIVERY_MODE;
   if (!['queue', 'send_now', 'steer'].includes(String(mode)))
     add('enum', ['mode'], "Input should be 'queue', 'send_now' or 'steer'", mode, {
       expected: "'queue', 'send_now' or 'steer'",

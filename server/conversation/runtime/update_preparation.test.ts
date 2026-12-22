@@ -5,9 +5,12 @@ import type { SqliteProcessConversationSystem } from '../system.ts';
 import { update_interrupted_work } from './update_preparation.ts';
 
 test('interruption filters active and background work by the stored destination', () => {
-  const changed = new ConversationState({ backend_key: 'codex' } as ConversationRecord);
-  const unchanged = new ConversationState({ backend_key: 'codex' } as ConversationRecord);
-  const background = new ConversationState({ backend_key: 'codex' } as ConversationRecord);
+  const changed = new ConversationState({ backend_key: 'codex' } as ConversationRecord, () => []);
+  const unchanged = new ConversationState({ backend_key: 'codex' } as ConversationRecord, () => []);
+  const background = new ConversationState(
+    { backend_key: 'codex' } as ConversationRecord,
+    () => [],
+  );
   changed.phase = 'starting';
   unchanged.phase = 'starting';
   const conversations = new Map([

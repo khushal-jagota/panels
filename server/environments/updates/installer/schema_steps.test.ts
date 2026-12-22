@@ -582,7 +582,9 @@ it(
           check_saved_files(database, before.goals, true);
         }, seed);
       } catch (cause) {
-        failures.push(revision + (with_folders ? '' : ' (direct)') + ': ' + String(cause));
+        failures.push(
+          revision + (with_folders ? '' : ' (direct)') + ': ' + String((cause as Error).stack),
+        );
       }
     }
     if (failures.length) throw new Error('Failed release upgrades\n' + failures.join('\n'));

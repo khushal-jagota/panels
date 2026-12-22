@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { SchemaStepBody } from './contracts.ts';
 
+/** A message without an ID of its own had a delivery ID without its conversation. */
+const MESSAGE_ID = `iif(substr(r.submission_id,1,length(r.conversation_id)+1)=r.conversation_id||':',
+  substr(r.submission_id,length(r.conversation_id)+2),r.submission_id)`;
 const EVENT_KINDS =
   "('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')";
 const last_event = (value: string, conversation: string, message: string) =>
@@ -80,7 +83,7 @@ export const messages_step: SchemaStepBody = {
         ON r.submission_id=h.conversation_id||':'||json_extract(h.payload,'$.sender_message_id')`);
     tx.run(`INSERT INTO messages(message_order,message_id,conversation_id,recipient_kind,recipient_id,sender_kind,
         sender_id,target,state,queue_order,attempt_id,payload,outcome,settled_at)
-      SELECT r.delivery_order,substr(r.submission_id,length(r.conversation_id)+2),r.conversation_id,r.recipient_kind,
+      SELECT r.delivery_order,${MESSAGE_ID},r.conversation_id,r.recipient_kind,
         r.recipient_id,json_extract(r.payload,'$.sender.kind'),json_extract(r.payload,'$.sender.id'),r.generation,
         CASE WHEN r.state='pending' THEN 'waiting' WHEN r.state='dispatching' THEN 'sending'
           WHEN r.state='held' THEN iif(q.uncertain=0,'waiting','uncertain')
@@ -95,7 +98,7 @@ export const messages_step: SchemaStepBody = {
             WHEN 'discarded' THEN 'suppressed' ELSE r.state END)),
             iif(r.state IN ('refused','discarded'),
               json_object('reason',COALESCE(json_extract(r.outcome,'$.reason'),
-                ${last_event(EVENT_REASON, 'r.conversation_id', "substr(r.submission_id,length(r.conversation_id)+2)")})),'{}')) END,
+                ${last_event(EVENT_REASON, 'r.conversation_id', MESSAGE_ID)})),'{}')) END,
         r.settled_at
       FROM recipient_deliveries r LEFT JOIN queued q USING(delivery_order)`);
     tx.run('DROP TABLE queued');
@@ -166,7 +169,9 @@ export const messages_step: SchemaStepBody = {
       attempt_id TEXT NOT NULL,
       PRIMARY KEY(command_id,message_order)
     )`);
-    tx.run('CREATE INDEX message_commands_of_attempt ON message_commands(message_order,attempt_id)');
+    tx.run(
+      'CREATE INDEX message_commands_of_attempt ON message_commands(message_order,attempt_id)',
+    );
     tx.run(`INSERT INTO message_commands SELECT c.command_id,r.delivery_order,c.attempt_id
       FROM recipient_delivery_commands c JOIN recipient_deliveries r USING(submission_id)`);
     for (const table of [
