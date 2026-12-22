@@ -14,6 +14,7 @@ test('current accepts matching leased content across revisions and rejects unlea
   const children = new ChildProcesses();
   const service = new MachineUpdateService({
     root,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     machines: () => [],
     attempts: new FileUpdateAttemptStore(join(root, 'attempt.json'), () => {}),
     provider: null,
@@ -147,6 +148,7 @@ function machine_fixture(platform = 'darwin') {
   const attempts = new FileUpdateAttemptStore(join(root, 'attempt.json'), () => {});
   const context = {
     root,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     attempts,
     provider: {
       available: async () => null,
