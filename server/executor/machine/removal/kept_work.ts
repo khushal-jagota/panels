@@ -1,6 +1,5 @@
 /** Work that nobody else has. A removal must never delete it. */
-import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import {
   ARTIFACTS_DIRECTORY,
@@ -11,14 +10,20 @@ import {
 import { executor_link_socket_path } from '../../../core/http/executor_link.ts';
 import { executor_link_server_folders } from '../transport/executor_link.ts';
 import type { MachineServerRecord } from '../../../server_link/contracts.ts';
-import { OWNERSHIP_FILE, TICKET_ID_PATTERN } from '../../../ticket_workspaces/contracts.ts';
+import { OWNERSHIP_FILE } from '../../../ticket_workspaces/contracts.ts';
 import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
 import { checkouts, entry_stat } from '../../../ticket_workspaces/filesystem/shared.ts';
 import type { KeptWork, KeptWorkItem } from '../../wire.generated.ts';
 import type { ExecutorPaths } from '../configuration.ts';
-import { error_code } from '../file_metadata.ts';
-import { old_servers, read_old_server_location } from '../server_move/old_servers.ts';
+import { old_servers } from '../server_move/old_servers.ts';
 import { CHIEF_OWNER } from '../transport/artifact_sync.ts';
+import {
+  MANAGER_FOLDER,
+  is_old_server_of,
+  names_in,
+  own_scratch_folders,
+  ticket_of_folder,
+} from './owned.ts';
 import { checkout_only_here, is_rebuilt } from './checkout.ts';
 import type { MachineArtifactSync } from '../transport/artifact_sync.ts';
 import type { HomeDepartures } from '../transport/home_departure.ts';
@@ -27,7 +32,6 @@ import { ARRIVAL_NAMES, EARLIER_FILES } from '../../logic/arrival_names.ts';
 const SHOWN_ITEMS = 200;
 /** Each folder can ask origin, so a few go at one time. */
 const SEARCHES = 4;
-const MANAGER_FOLDER = /^(?:si|m)_[0-9a-z]+$/;
 /** What Regular Staff puts in a Ticket folder. Its artifacts and logs have a check of their own. */
 const TICKET_ENTRIES = new Set<string>([
   OWNERSHIP_FILE,
@@ -51,14 +55,6 @@ export interface KeptWorkOptions {
   readonly git: WorkspaceOptions['git_execution'];
   readonly server: () => MachineServerRecord;
 }
-async function names_in(folder: string): Promise<string[]> {
-  try {
-    return (await readdir(folder)).sort();
-  } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes(error_code(error) ?? '')) return [];
-    throw error;
-  }
-}
 /** Claude leaves its own lock in the folder of a Ticket. */
 async function only_agent_lock(folder: string): Promise<boolean> {
   return (await names_in(join(folder, '.claude'))).every((name) => name.endsWith('.lock'));
@@ -79,7 +75,7 @@ export class KeptWorkSearch {
     const searches: (() => Promise<void>)[] = [];
     const add_tickets = async (root: string, own: boolean) => {
       for (const name of await names_in(root)) {
-        const id = new RegExp(`^(${TICKET_ID_PATTERN})(?:-|$)`).exec(name)?.[1];
+        const id = ticket_of_folder(name);
         if (id) searches.push(() => this.ticket(id, join(root, name), own, signal));
         else if (!is_rebuilt(name)) this.keep('', join(root, name), 'a folder beside the Tickets');
       }
@@ -111,6 +107,10 @@ export class KeptWorkSearch {
           searches.push(() => this.home(name, join(folders.managers, name), false, signal));
       searches.push(() => this.home(CHIEF_OWNER, folders.chief, false, signal));
     }
+    for (const folder of await own_scratch_folders(paths, home))
+      searches.push(() =>
+        this.checkouts_in(basename(folder).replace(/(?:_run)?-[0-9a-f]{6}$/, ''), folder, signal),
+      );
     const queue = searches.values();
     await Promise.all(
       Array.from({ length: SEARCHES }, async () => {
@@ -125,13 +125,7 @@ export class KeptWorkSearch {
   }
   /** Only a server that this machine's present server took over can go. */
   private old_server(root: string): void {
-    const location = read_old_server_location(join(root, 'data'));
-    const { server_id, highest_move_number } = this.options.server();
-    if (
-      location?.state !== 'moved' ||
-      location.server_id !== server_id ||
-      location.move_number >= highest_move_number
-    )
+    if (!is_old_server_of(root, this.options.server()))
       this.keep('', root, 'a server that did not move to your present home');
   }
   /** `own` is false for the folders of an old server that this machine does not work in. */
