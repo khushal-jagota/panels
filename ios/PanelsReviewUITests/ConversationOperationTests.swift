@@ -279,6 +279,10 @@ final class ConversationOperationTests: XCTestCase {
 
         let cards = app.descendants(matching: .any).matching(identifier: "credential-card")
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5), "A pending key request draws no card in Chat")
+        // The chat opens at its end, so the first of the three cards is above the screen.
+        let firstCard = app.readableText("Read pull request counts for the Chief page charts.")
+        for _ in 0..<5 where !(firstCard.exists && firstCard.isHittable) { app.collectionViews["conversation-thread"].swipeDown() }
+        XCTAssertTrue(firstCard.isHittable, "The first key card does not come into view")
         let secret = app.secureTextFields["credential-secret"].firstMatch
         XCTAssertTrue(secret.waitForExistence(timeout: 5))
         let save = app.buttons["credential-save"].firstMatch
