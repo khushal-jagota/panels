@@ -28,7 +28,11 @@ import {
 import { with_stored_selection_change } from '../../conversation/record/data/run_choice.ts';
 import type { Message } from '../../conversation/runtime/contracts.ts';
 import { outcome_fate } from '../../conversation/runtime/messages.ts';
-import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
+import {
+  notice_excerpt,
+  settle_submission,
+  write_delivery_failure_notice,
+} from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import { MAX_PENDING_AGENT_MESSAGES, MAX_PENDING_AGENT_MESSAGE_BYTES } from '../configuration.ts';
 import { RecipientDeliveryStale, type MessageAttempt } from '../contracts.ts';
@@ -630,14 +634,14 @@ function tell_the_sender_it_failed(
       : row.recipient_kind === 'manager'
         ? `Manager ${title('managers') ?? row.recipient_id}`
         : row.recipient_kind === 'chief'
-          ? 'the Chief'
+          ? 'The Boss'
           : 'its recipient';
   const why =
     reason !== null && reason in TURN_REFUSAL_TEXT
       ? `the Ticket ${TURN_REFUSAL_TEXT[reason as TurnRefusal]}`
       : (reason ?? (state === 'refused' ? 'its backend refused it' : 'it was dropped'));
   const text = message_content_text(message_content_from_stored(JSON.parse(row.payload))).trim();
-  const excerpt = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  const excerpt = notice_excerpt(text);
   write_delivery_failure_notice(tx, {
     submission_id: `${row.conversation_id}:${row.message_id}`,
     sender: { kind: row.sender_kind, id: row.sender_id } as Principal,

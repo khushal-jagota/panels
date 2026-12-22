@@ -451,6 +451,10 @@ function source_notice_is_current(sql: ReadSql, row: NeedRow): boolean {
   );
 }
 
+export function notice_excerpt(text: string): string {
+  const characters = Array.from(text);
+  return characters.length > 160 ? characters.slice(0, 159).join('').trimEnd() + '…' : text;
+}
 /**
  * An agent's message did not arrive: its sender hears once. A notice to a Ticket's Worker waits
  * while that Ticket is backlogged or blocked, and a Done Ticket's goes unsent.
@@ -474,7 +478,7 @@ export function write_delivery_failure_notice(
 
 /** How a notice names a principal. */
 function principal_name(sql: ReadSql, principal: Principal): string {
-  if (principal.kind === 'owner') return 'The User';
+  if (principal.kind === 'owner') return 'User';
   if (principal.kind === 'chief') return 'The Boss';
   const table = principal.kind === 'manager' ? 'managers' : 'tickets';
   const title = sql.get<{ title: string }>(`SELECT title FROM ${table} WHERE id=?`, [
@@ -505,10 +509,7 @@ function write_former_review_notice(
   if (same_principal(actor, previous)) return;
   const review = `the ${stage_label} review of Ticket \`${ticket_id}\` (${title})`;
   const by = review_holder_name(tx, actor);
-  const to =
-    next.kind === 'owner' || next.kind === 'chief'
-      ? review_holder_name(tx, next).replace(/^The /, 'the ')
-      : review_holder_name(tx, next);
+  const to = review_holder_name(tx, next);
   const move = same_principal(actor, next)
     ? `${by} took over ${review}.`
     : `${by} moved ${review} to ${to}.`;
@@ -544,7 +545,7 @@ export function write_assignment_notice(
   const title = tx.get<{ title: string }>('SELECT title FROM tickets WHERE id=?', [
     move.ticket_id,
   ])?.title;
-  const by = move.actor === null ? 'Panels' : principal_name(tx, move.actor);
+  const by = move.actor === null ? 'Regular Staff' : principal_name(tx, move.actor);
   insert(
     tx,
     {
@@ -552,7 +553,7 @@ export function write_assignment_notice(
       kind: 'assignment_notice',
       ticket_id: move.ticket_id,
       recipient: move.to,
-      summary: `${by} moved Ticket \`${move.ticket_id}\` (${title}) to you from ${principal_name(tx, move.from).replace(/^The /, 'the ')}.`,
+      summary: `${by} moved Ticket \`${move.ticket_id}\` (${title}) to you from ${principal_name(tx, move.from)}.`,
     },
     move.now,
   );
@@ -576,9 +577,11 @@ export function write_completion_notice(
   const { ticket_id, title, stage, recipient, actor, body, note, now } = completion;
   if (actor?.kind === recipient.kind && actor.id === recipient.id) return;
   const decision =
-    actor === null ? 'Panels accepted automatically' : `${principal_name(tx, actor)} approved`;
+    actor === null
+      ? 'Regular Staff accepted automatically'
+      : `${principal_name(tx, actor)} approved`;
   const line = body.trim().split(/\r?\n/, 1)[0]!;
-  const excerpt = line.length > 160 ? line.slice(0, 159).trimEnd() + '…' : line;
+  const excerpt = notice_excerpt(line);
   insert(
     tx,
     {

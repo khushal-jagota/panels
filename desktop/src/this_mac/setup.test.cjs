@@ -1,0 +1,148 @@
+// Setup of this Mac, end to end but for the real release: fictional GitHub answers, a small ZIP
+// with a stand-in installer, and a folder of the test. What is left in an existing folder is the
+// person's, so setup must not touch it unless the installer's own mark says otherwise.
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { createHash } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } = require('node:fs');
+const os = require('node:os');
+const { join } = require('node:path');
+
+const { ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/setup.js'));
+const MARK = 'installation-unfinished.json';
+
+/** The installer stand-in records its request and answers as the test asks. */
+const INSTALLER = `
+import { readFileSync, writeFileSync } from 'node:fs';
+const request = JSON.parse(readFileSync(0, 'utf8'));
+const folder = process.env.PANELS_TEST_SETUP_FOLDER;
+writeFileSync(folder + '/request.json', JSON.stringify(request));
+console.log('Starting the server.');
+const refusal = readFileSync(folder + '/refusal', 'utf8');
+if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
+`;
+
+function fixture(t) {
+  const folder = realpathSync(mkdtempSync(join(os.tmpdir(), 'this-mac-')));
+  const payload = join(folder, 'payload');
+  mkdirSync(join(payload, 'node/bin'), { recursive: true });
+  mkdirSync(join(payload, 'server/installation'), { recursive: true });
+  writeFileSync(join(payload, 'node/bin/node'), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
+  chmodSync(join(payload, 'node/bin/node'), 0o755);
+  writeFileSync(join(payload, 'server/package.json'), '{"type":"module"}');
+  writeFileSync(join(payload, 'server/installation/home_main.ts'), INSTALLER);
+  const archive = join(folder, 'home.tar.gz');
+  execFileSync('/usr/bin/tar', ['-czf', archive, '-C', payload, '.']);
+  const zip = join(folder, 'mac-home.zip');
+  execFileSync('python3', ['-c', 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").write(sys.argv[2], "home.tar.gz")', zip, archive]);
+  writeFileSync(join(folder, 'refusal'), '');
+
+  const root = join(folder, 'PanelsHome');
+  const changed = {
+    PANELS_THIS_MAC_TEST_ROOT: root, PANELS_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
+    PANELS_TEST_SETUP_FOLDER: folder, SHELL: '',
+  };
+  const before = Object.fromEntries(Object.keys(changed).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, changed);
+  t.mock.method(os, 'release', () => '24.0.0');
+  t.after(() => {
+    for (const [name, value] of Object.entries(before))
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  const sha = 'a'.repeat(40);
+  const workflow = '.github/workflows/publish-typescript-release.yml';
+  const release = {
+    tag_name: `server-${sha}-123-1`, target_commitish: sha, draft: false, prerelease: false,
+    published_at: '2026-01-01T00:00:00Z',
+    assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }],
+  };
+  const publication = {
+    source_run: {
+      repository: 'khushal-jagota/panels', event: 'push', ref: 'refs/heads/main', workflow_path: workflow,
+      workflow_ref: `khushal-jagota/panels/${workflow}@refs/heads/main`, source_sha: sha, run_id: '123', run_attempt: '1',
+    },
+    publication_run_id: 123, artifact_source: 'github-release', expires_at: null,
+    mac_home: {
+      artifact_source: 'github-release', artifact_id: 42,
+      archive_sha256: createHash('sha256').update(readFileSync(archive)).digest('hex'),
+      manifest: { app_sha: sha, runtime_contract: { system: 'darwin', architecture: 'arm64', version: 2, role: 'home' } },
+    },
+  };
+  let requests = 0;
+  const setup = new ThisMacSetup({
+    localAddress: () => 'http://127.0.0.1:45678',
+    answers: async () => false,
+    fetch: async (url) => {
+      requests++;
+      if (url.includes('releases?')) return Response.json([release]);
+      if (url.endsWith('assets/7')) return Response.json(publication);
+      assert(url.endsWith('assets/42'), url);
+      return new Response(readFileSync(zip));
+    },
+    changed: () => {},
+  });
+  return {
+    root, setup, sha,
+    requests: () => requests,
+    refuse: (text) => writeFileSync(join(folder, 'refusal'), text),
+    installed: () => existsSync(join(folder, 'request.json')) ? JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8')) : null,
+  };
+}
+
+test('setup hands the checked release to its installer, and shows what the installer refuses', async (t) => {
+  const mac = fixture(t);
+  assert.deepEqual(await mac.setup.start(), {
+    ...mac.setup.view(), phase: 'done', address: 'http://127.0.0.1:45678', detail: 'Starting the server.', problem: null,
+  });
+  const request = mac.installed();
+  assert.equal(request.root, mac.root);
+  assert.equal(request.revision, mac.sha);
+  assert.equal(request.port, 45678);
+  assert(!request.remove_unfinished, 'a first setup asks for no removal');
+  mac.refuse('Port 45678 is busy or unavailable.');
+  const refused = await mac.setup.start();
+  assert.equal(refused.phase, 'failed');
+  assert.equal(refused.problem, 'Port 45678 is busy or unavailable.');
+});
+
+test('setup offers to remove only a folder with the mark of an unfinished setup, and only after a new press', async (t) => {
+  const mac = fixture(t);
+  mkdirSync(mac.root);
+  writeFileSync(join(mac.root, 'work'), 'kept');
+  // A home from before the mark, and one with a link in place of the mark.
+  const refusals = [() => {}, () => symlinkSync(join(mac.root, 'work'), join(mac.root, MARK))];
+  for (const change of refusals) {
+    change();
+    for (let press = 0; press < 2; press++) {
+      const view = await mac.setup.start();
+      assert.equal(view.phase, 'failed');
+      assert.equal(view.problem, `Regular Staff is already installed at ${mac.root}, but it does not answer at http://127.0.0.1:45678.`);
+    }
+  }
+  assert.equal(mac.requests(), 0, 'nothing is downloaded');
+  assert.equal(readFileSync(join(mac.root, 'work'), 'utf8'), 'kept');
+
+  rmSync(join(mac.root, MARK));
+  writeFileSync(join(mac.root, MARK), '{}');
+  const offer = await mac.setup.start();
+  assert.equal(offer.phase, 'failed');
+  assert.equal(offer.problem, 'The last setup did not finish. Try again to remove what it left and start again.');
+  assert.equal(mac.requests(), 0, 'the first press only says so');
+  const work = `The unfinished setup holds work, so the app did not remove it: ${mac.root}`;
+  mac.refuse(work);
+  assert.equal((await mac.setup.start()).problem, work);
+  assert.equal(mac.installed().remove_unfinished, true, 'the installer decides and removes');
+  // The offer was for that press only.
+  assert.equal((await mac.setup.start()).problem, offer.problem);
+
+  // The app was closed while its installer went on: there is nothing to remove yet.
+  writeFileSync(join(mac.root, MARK), JSON.stringify({ installer_pid: process.pid }));
+  const before = mac.requests();
+  for (let press = 0; press < 2; press++)
+    assert.equal((await mac.setup.start()).problem, 'The last setup is still running. Wait for it to finish, then try again.');
+  assert.equal(mac.requests(), before);
+  assert.deepEqual(readdirSync(mac.root).sort(), [MARK, 'work'].sort(), 'the app itself removes nothing');
+});

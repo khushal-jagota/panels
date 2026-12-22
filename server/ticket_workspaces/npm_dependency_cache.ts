@@ -251,13 +251,13 @@ export async function run_npm_ci(
     key = await npm_ci_key(request, environment, npm_runtime(real_npm, environment));
     if (key !== null && (await link_cached_tree(cache_root, key, request.directory))) {
       process.stderr.write(
-        `Panels linked ${join(request.directory, 'node_modules')} from the shared npm dependency cache. ` +
+        `Regular Staff linked ${join(request.directory, 'node_modules')} from the shared npm dependency cache. ` +
           'Its files are read-only and shared with other checkouts.\n',
       );
       return 0;
     }
   } catch (error) {
-    process.stderr.write(`Panels npm dependency cache skipped: ${String(error)}\n`);
+    process.stderr.write(`Regular Staff npm dependency cache skipped: ${String(error)}\n`);
   }
   const status = run_real();
   if (status !== 0 || key === null) return status;
@@ -265,7 +265,7 @@ export async function run_npm_ci(
     await publish_tree(cache_root, key, request.directory);
   } catch (error) {
     process.stderr.write(
-      `Panels could not add node_modules to the npm dependency cache: ${String(error)}\n`,
+      `Regular Staff could not add node_modules to the npm dependency cache: ${String(error)}\n`,
     );
   }
   return status;

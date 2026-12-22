@@ -455,7 +455,7 @@ export async function deliver_prompt(
           {
             ...message,
             content: text_message_content(note.text),
-            sender_label: 'Panels',
+            sender_label: 'Regular Staff',
             sender_message_id: note.sender_message_id,
             sent_at_unix_milliseconds: null,
             sender: null,

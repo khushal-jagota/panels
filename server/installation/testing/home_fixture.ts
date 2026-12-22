@@ -93,8 +93,9 @@ export async function home_install_fixture() {
     },
     async initialize_database(app, path) {
       assert.equal(app, join(request.root, 'app'));
-      assert.equal(path, join(request.root, 'data/planner.db'));
+      assert.equal(dirname(path), join(request.root, 'data'));
       assert(existsSync(dirname(path)));
+      writeFileSync(path, 'new database');
       events.push('initialize');
     },
     async prepare_machine() {},

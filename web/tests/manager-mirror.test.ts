@@ -101,7 +101,7 @@ function boardItem(rows: ManagerWorkspaceTicket[]): BoardManager {
 
 describe("the shared Item and Ticket presentation", () => {
   it("places each row in the group the server sent, in the shared order", () => {
-    const keys = ["done", "blocked", "empty", "status_awaiting_approval", "agent", "backlog", "errored",
+    const keys = ["done", "backlog", "blocked", "empty", "agent", "status_awaiting_approval", "errored",
       "assigned", "awaiting_answer", "awaiting_approval"] as const;
     const rows = keys.map((group) => ticket(group, { group }));
     const original = rows.map((row) => ({ ...row }));

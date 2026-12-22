@@ -15,6 +15,7 @@ import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_mo
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
+import { ticket_json } from '../tickets/views.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import {
   compose_worker_step_prompt,
@@ -220,7 +221,7 @@ test('a07_closeout_routing', () => {
   expect(t3.ceiling).toBe('done');
   expect(
     compose_worker_step_prompt(t3, { worker_type_definition: t3.workflow }).model_text,
-  ).toContain('Panels accepts the proposal automatically.');
+  ).toContain('Regular Staff accepts the proposal automatically.');
   t3 = propose(db, t3, 'c');
   expect(t3.stage).toBe('done');
   expect(t3.pending_proposal).toBeNull();
@@ -523,6 +524,19 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
   expect(Object.values(t.field_approvals).every((a) => a.method === 'unknown')).toBe(true);
   db.write((tx) => tx.run("UPDATE tickets SET field_approvals='{}' WHERE id=?", [t.id]));
   const old = read(db, t.id);
+  const receipts = JSON.stringify({
+    brief: { method: 'explicit_accept', principal: OWNER, display_label: 'Approved by Owner' },
+    what_changes: {
+      method: 'explicit_accept',
+      principal: CHIEF,
+      display_label: 'Approved by Chief',
+    },
+  });
+  db.write((tx) => tx.run('UPDATE tickets SET field_approvals=? WHERE id=?', [receipts, t.id]));
+  expect(ticket_json(read(db, t.id)).field_approvals).toMatchObject({
+    brief: { display_label: 'Approved by User' },
+    what_changes: { display_label: 'Approved by The Boss' },
+  });
   expect(Object.keys(old.field_approvals).sort()).toEqual(Object.keys(old.field_values).sort());
   expect(
     Object.values(old.field_approvals).every(

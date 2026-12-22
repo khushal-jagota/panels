@@ -23,9 +23,9 @@
   let menuState = $state<boolean | MenuPoint>(false);
   const kind = $derived(item.review_item_type === "ticket" ? "ticket" : item.owner_kind);
   const id = $derived(item.review_item_type === "ticket" ? item.ticket_id : item.owner_id);
-  const ticket = createQuery(() => item.review_item_type === "ticket" && item.proposal
-    ? { ...queries.reviewProposal(item.proposal), enabled: false }
-    : { ...queries.workspaceTicket(id), enabled: menuState && kind === "ticket" });
+  // A proposal's card already reads its Ticket.
+  const ticket = createQuery(() => ({ ...queries.workspaceTicket(id),
+    enabled: menuState && kind === "ticket" && !(item.review_item_type === "ticket" && item.proposal) }));
 
   const manager = createQuery(() => ({ ...queries.managerWorkspaceContent(id), enabled: menuState && kind === "manager" }));
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: menuState && kind === "chief" }));

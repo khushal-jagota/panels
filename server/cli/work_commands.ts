@@ -378,10 +378,10 @@ async function ticket_parts(
 function decision_line(decision: Body | null, show: string): string {
   if (decision === null) return 'none yet';
   if (decision.decision === 'accepted_automatically')
-    return `Panels accepted the ${decision.field_label} without a review.`;
+    return `Regular Staff accepted the ${decision.field_label} without a review.`;
   // A decision from before Panels kept them. Only the approval is known.
   if (decision.proposal_id === null)
-    return `${decision.actor_label}: the ${decision.field_label}. Panels has no record of a note.`;
+    return `${decision.actor_label}: the ${decision.field_label}. Regular Staff has no record of a note.`;
   const verb = decision.decision === 'approve' ? 'approved' : 'sent back';
   return (
     `${decision.actor_label} ${verb} the ${decision.field_label} proposal #${scalar(decision.proposal_id)}, ` +

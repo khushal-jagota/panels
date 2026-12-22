@@ -55,7 +55,14 @@ test('the full inventory covers the five state classes and verifies the same byt
   ])
     await f.put(excluded);
   await f.put('files/tickets/example/artifacts/back\\slash.txt', 'backslash filename');
-  const manifest = await server_state_manifest(f.paths);
+  // A link among the served files stays on the machine, and the caller hears of it.
+  await mkdir(join(f.root, 'files/chief'));
+  await symlink('CLAUDE.md', join(f.root, 'files/chief/AGENTS.md'));
+  const left_out: string[] = [];
+  const manifest = await server_state_manifest(f.paths, {
+    leave_out: (path) => left_out.push(path),
+  });
+  expect(left_out).toEqual(['files/chief/AGENTS.md']);
   expect(Object.keys(manifest)).toEqual([
     'credential-secrets/key',
     'files/tickets/example/artifacts/back\\slash.txt',
