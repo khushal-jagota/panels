@@ -704,6 +704,7 @@ export class HomeExecutor {
   stop(options: StopOptions): Promise<void> {
     if (this.actual_stop === null) {
       this.closed = true;
+      this.inbox.begin_stop();
       this.actual_stop = this.actual_settlement;
       const pending = [...this.owned];
       const drain = (async () => {

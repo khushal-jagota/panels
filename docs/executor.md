@@ -87,7 +87,7 @@ The machine compacts each command after the home acknowledges its result and req
 
 When a backend's initialization times out on a machine, the executor keeps the waiting prompt in order and makes a bounded attempt to start a fresh child. It first proves the failed child has stopped. If startup still fails, or cleanup is uncertain, it reports the failure instead of risking a second child. It never retries a prompt that may have reached an agent.
 
-The outbox saves each durable event before delivery. Each conversation sends its numbered items in order. The home commits each item and its receipt together. A duplicate receives the stored receipt. The home checks each sender against its own machine, including message delivery and duplicate receipts.
+The outbox saves each durable event before delivery. Each conversation sends its numbered items in order. The home commits each item and its receipt together. It lets other work run between the items of one batch. When the server stops, it starts no further item, returns the receipts of the saved ones, and the machine sends the rest again. A duplicate receives the stored receipt. The home checks each sender against its own machine, including message delivery and duplicate receipts.
 
 For a machine’s send to Chief, the home allows 15 seconds to take custody. If this wait expires, the sender receives a saved refusal and can send again. The expired attempt cannot enter Chief’s conversation. The sender’s next item can proceed, and a replay receives the saved result.
 
