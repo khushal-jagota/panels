@@ -1,6 +1,7 @@
 import type { PageReads } from "./pageReads";
 
-function token(name: string): number {
+/** A duration from tokens.css, in milliseconds. */
+export function token(name: string): number {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return Math.max(0, parseFloat(value) || 0) * (value.endsWith("ms") || !value ? 1 : 1000);
 }

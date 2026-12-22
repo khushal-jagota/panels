@@ -2,6 +2,8 @@
   import type { BackendSnapshot } from "../../lib/conversation/wire";
   /** One machine the sheet can act on. An away machine is listed but not ticked. */
   export type SheetChoice = { machineId: string; name: string; available: boolean; snapshot: BackendSnapshot };
+  /** What a read before the sign-in found: the machine to sign in, or why nobody can sign in. */
+  export type SheetReading = { choice: SheetChoice } | { problem: string; canTryAgain: boolean };
 </script>
 
 <script lang="ts">
@@ -13,6 +15,7 @@
   import Button from "../Button.svelte";
   import BackendSignInBlock from "../conversation/BackendSignInBlock.svelte";
   import { openDialog, closeDialog, POP_AWAY } from "../../lib/motion/presence";
+  import { replacingScreens } from "../../lib/updates/handoff";
   import { signInIsPending } from "../../lib/conversation/backendSignIn";
   import {
     BackendSignInSheet,
@@ -32,19 +35,48 @@
   let ticked = $state<Record<string, boolean>>({});
   let progress = $state<SheetState | null>(null);
   let sheet: BackendSignInSheet | null = null;
+  /** Set while the sheet reads its machine, and when that read found nothing to sign in. */
+  let reading = $state<{ problem: string | null; tryAgain: (() => void) | null } | null>(null);
+  let readings = 0;
 
   /** `tick` names the machines ticked at first. Without it, every available machine is. */
   export function open(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction, nextChoices: SheetChoice[],
     tick?: ReadonlySet<string>): void {
     if (dialog.open) return;
+    show(next, nextAction);
+    offer(nextChoices, tick);
+  }
+
+  /** Opens at once for a sign-in whose machine is not read yet, and says what the read finds. */
+  export function openAfterReading(next: { key: ConversationBackendKey; label: string }, read: (again: boolean) => Promise<SheetReading>): void {
+    if (dialog.open) return;
+    show(next, "sign_in");
+    void readFirst(read, false);
+  }
+
+  async function readFirst(read: (again: boolean) => Promise<SheetReading>, again: boolean): Promise<void> {
+    const mine = ++readings;
+    reading = { problem: null, tryAgain: null };
+    const found = await read(again);
+    // The sheet closed, or opened again, before the answer.
+    if (mine !== readings) return;
+    if ("choice" in found) offer([found.choice]);
+    else reading = { problem: found.problem, tryAgain: found.canTryAgain ? () => void readFirst(read, true) : null };
+  }
+
+  function show(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction): void {
     stop();
     backend = next;
     action = nextAction;
+    progress = null;
+    openDialog(dialog, { away: POP_AWAY });
+  }
+
+  function offer(nextChoices: SheetChoice[], tick?: ReadonlySet<string>): void {
+    reading = null;
     choices = nextChoices;
     ticked = Object.fromEntries(nextChoices.map(choice =>
       [choice.machineId, choice.available && (tick === undefined || tick.has(choice.machineId))]));
-    progress = null;
-    openDialog(dialog, { away: POP_AWAY });
   }
 
   function start(): void {
@@ -57,9 +89,22 @@
   }
 
   function stop(pageGone = false): void {
+    approving = false;
+    readings += 1;
     sheet?.leave(pageGone);
     sheet = null;
   }
+  /** From the press on "Open sign-in page" until the person is back on this page. */
+  let approving = false;
+  function cameBack(): void { approving = false; }
+  /** A page that can come back keeps its sign-in. So does one that goes away while the person
+   *  approves: a browser can open the sign-in page in this tab, or drop this tab behind it. */
+  function pageHides(event: PageTransitionEvent): void {
+    if (!event.persisted && !approving) sheet?.pageCloses();
+  }
+  // An app update reloads the page and saves the writes it holds first. A cancel sent during the
+  // reload itself is too late for that, so it goes to be saved as the update takes over the page.
+  onDestroy(replacingScreens.subscribe(replacing => { if (replacing && !approving) sheet?.pageCloses(); }));
   // Back in the browser and a change of page remove the sheet without a press on Close.
   onDestroy(() => stop(true));
 
@@ -80,32 +125,41 @@
   }
 </script>
 
+<svelte:window onpagehide={pageHides} onfocus={cameBack} />
+<svelte:document onvisibilitychange={() => { if (document.visibilityState === "visible") cameBack(); }} />
+
 <dialog bind:this={dialog} aria-labelledby={heading} oncancel={event => { event.preventDefault(); close(); }}
   onclose={event => { if (!event.currentTarget.open) stop(); }} data-backend-sign-in-sheet>
   <h2 id={heading}>{title}</h2>
-  {#if progress === null}
+  {#if reading !== null}
+    {#if reading.problem === null}
+      <p role="status">Checking the machine…</p>
+    {:else}
+      <p role="alert" data-backend-sign-in-problem>{reading.problem}</p>
+    {/if}
+    <footer>
+      <Button onclick={close}>{reading.problem === null ? "Cancel" : "Close"}</Button>
+      {#if reading.tryAgain}<Button variant="primary" onclick={reading.tryAgain} data-backend-sign-in-try-again>Try again</Button>{/if}
+    </footer>
+  {:else if progress === null}
     <p>
       {action === "sign_out" ? "Signs out on each ticked machine."
         : action === "switch" ? "Signs out, then signs in again on each ticked machine. Choose the new account on the sign-in page."
         : choices.length === 1 ? `Signs in on ${choices[0]!.name}.`
         : "Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn."}
     </p>
-    {#if choices.length === 0}
-      <p>No machine runs {backend?.label} with a sign-in Regular Staff can drive.</p>
-    {:else}
-      <ul class="machines">
-        {#each choices as choice (choice.machineId)}
-          <li>
-            <label>
-              <input type="checkbox" bind:checked={ticked[choice.machineId]} disabled={!choice.available}
-                data-backend-sign-in-machine={choice.machineId} />
-              <span>{choice.name}</span>
-              {#if !choice.available}<span class="note">away</span>{/if}
-            </label>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+    <ul class="machines">
+      {#each choices as choice (choice.machineId)}
+        <li>
+          <label>
+            <input type="checkbox" bind:checked={ticked[choice.machineId]} disabled={!choice.available}
+              data-backend-sign-in-machine={choice.machineId} />
+            <span>{choice.name}</span>
+            {#if !choice.available}<span class="note">away</span>{/if}
+          </label>
+        </li>
+      {/each}
+    </ul>
     <footer>
       <Button onclick={close}>Cancel</Button>
       <Button variant="primary" disabled={!anyTicked} onclick={start} data-backend-sign-in-sheet-start>Start</Button>
@@ -119,8 +173,8 @@
           <span class="step-line" class:failed={step.status === "failed"}>{stepLine(step)}</span>
           {#if progress.current === index && choice}
             {#if signInIsPending(progress.signIn.signIn)}
-              <BackendSignInBlock label={backend?.label ?? ""} backendKey={choice.snapshot.backend_key} state={progress.signIn}
-                onCancel={() => sheet?.cancelSignIn()} onSubmit={text => sheet?.submit(text)} />
+              <BackendSignInBlock backendKey={choice.snapshot.backend_key} state={progress.signIn}
+                onOpenPage={() => { approving = true; }} onCancel={() => sheet?.cancelSignIn()} onSubmit={text => sheet?.submit(text)} />
             {:else}
               <span class="step-line" role="status">Starting on {step.name}…</span>
             {/if}

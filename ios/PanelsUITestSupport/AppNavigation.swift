@@ -66,3 +66,17 @@ extension XCUIElement {
 
     var readableContent: String { label.isEmpty ? (value as? String ?? "") : label }
 }
+
+/// Fakes the phone's network or Tailscale tunnel in an app launched with
+/// `--connection-test-hooks` against a loopback stub. The names match `ConnectionTestHooks`.
+enum ConnectionHook: String {
+    case networkOff = "app.panels.test.network.off"
+    case networkOn = "app.panels.test.network.on"
+    case tailscaleOff = "app.panels.test.tailscale.off"
+    case tailscaleOn = "app.panels.test.tailscale.on"
+
+    func post() {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(rawValue as CFString), nil, nil, true)
+    }
+}
