@@ -58,6 +58,7 @@ jobs:
           npm --prefix desktop run test:this-mac
           npm --prefix desktop run test:server-setup
           npm --prefix desktop run test:removal
+          npm --prefix desktop run test:notifications
           npm --prefix desktop run test:last-session
           npm --prefix desktop run test:home-sharing
           npm --prefix tests/e2e run check
