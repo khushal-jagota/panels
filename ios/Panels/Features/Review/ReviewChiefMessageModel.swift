@@ -26,7 +26,7 @@ import Observation
 
     init(outbox: Outbox = .shared) {
         self.outbox = outbox
-        composer = ConversationModel(outgoingStore: outbox.store)
+        composer = ConversationModel(outbox: outbox)
     }
 
     func restore(api: APIClient) {
@@ -87,8 +87,7 @@ import Observation
         busy = true; error = nil
         defer { if generation == self.generation { busy = false } }
         do {
-            let outgoing = try outbox.store.outgoing
-            let draft = try outgoing.captureDraft(server: server, id: Self.chiefDraftID)
+            let draft = try outbox.store.outgoing.captureDraft(server: server, id: Self.chiefDraftID)
             let content = try await composer.preparedContent(updateDraft: false)
             guard generation == self.generation, !content.isEmpty else { return false }
             refreshAttempt()
@@ -101,10 +100,9 @@ import Observation
                 ownerReadThroughSequence: 0)
             let work = PendingWork(id: id, created: created, kind: .message, owner: .chief,
                 message: message, draftID: Self.attemptDraftID)
-            try outgoing.enqueue(work, server: server, capturedDraft: draft)
+            try outbox.enqueue(work, api: api, capturedDraft: draft)
             composer.reloadDraft()
             refreshAttempt()
-            Task { await outbox.drain(api: api) }
             return true
         } catch is CancellationError { return false }
         catch { if generation == self.generation { self.error = error.localizedDescription }; return false }

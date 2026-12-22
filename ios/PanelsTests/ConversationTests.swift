@@ -1873,7 +1873,7 @@ import UniformTypeIdentifiers
             let message = ConversationSend(conversationId: "old", content: [.init(text: "Already recorded")],
                 senderMessageId: "original", sentAtUnixMilliseconds: 123)
             try store.outgoing.enqueue(PendingWork(id: "original", created: .now, kind: .message, owner: owner, message: message), server: server)
-            let model = ConversationModel(outgoingStore: store)
+            let model = ConversationModel(outbox: Outbox(store: store))
             model.selectConversation("old")
             model.restore(owner: owner, api: api, recoverConversationID: false)
             model.draft = "Keep these unsent words"

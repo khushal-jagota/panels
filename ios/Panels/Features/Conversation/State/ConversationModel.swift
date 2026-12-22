@@ -7,12 +7,13 @@ import UniformTypeIdentifiers
 }
 
 @MainActor @Observable final class ConversationModel {
-    @ObservationIgnored private let outgoingStore: LocalStore
+    @ObservationIgnored private let outbox: Outbox
+    private var store: LocalStore { outbox.store }
     @ObservationIgnored private let imageWorkStarted: @Sendable () -> Void
     /// Values typed into credential request cards. Memory only, never saved with the conversation.
     @ObservationIgnored let credentialDrafts = CredentialRequestDrafts()
-    init(outgoingStore: LocalStore = .shared, imageWorkStarted: @escaping @Sendable () -> Void = {}) {
-        self.outgoingStore = outgoingStore
+    init(outbox: Outbox = .shared, imageWorkStarted: @escaping @Sendable () -> Void = {}) {
+        self.outbox = outbox
         self.imageWorkStarted = imageWorkStarted
     }
     var machineLocale: String?
@@ -48,7 +49,7 @@ import UniformTypeIdentifiers
     private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.path ?? "") }
     private func saveDraft() {
         guard !restoring, let api = persistenceAPI else { return }
-        outgoingStore.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
+        store.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
     }
     func restore(owner: ConversationOwner, api: APIClient, draftID: String? = nil, savedWork: [PendingWork]? = nil, recoverConversationID: Bool = true) {
         recoversConversationIDFromOutbox = recoverConversationID
@@ -65,9 +66,9 @@ import UniformTypeIdentifiers
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
         visibleRows = []; liveRow = nil; liveReference = nil; liveTurnKey = nil; transcriptReadFailed = false
         displayByteSizes = [:]; attachments = []; lastDisplaySave = .distantPast; hasNewerHistory = false
-        settledMessageIDs = Self.readSettled(outgoingStore, server: LocalStore.server(api.baseURL))
-        draft = outgoingStore.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
-        if let data = try? outgoingStore.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
+        settledMessageIDs = Self.readSettled(store, server: LocalStore.server(api.baseURL))
+        draft = store.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
+        if let data = try? store.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
             attachments = (try? JSONDecoder().decode([ConversationSend.Piece].self, from: data)) ?? []
         }
         invalidateReader()
@@ -92,8 +93,8 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         // Assign only what changed: each assignment counts as a composer edit, and a
         // pending message refusal restores its draft only while no edit happened.
-        let storedDraft = outgoingStore.draft(server: server, id: draftKey) ?? ""
-        let storedAttachments = (try? outgoingStore.record(server: server, kind: "attachments", id: draftKey))
+        let storedDraft = store.draft(server: server, id: draftKey) ?? ""
+        let storedAttachments = (try? store.record(server: server, kind: "attachments", id: draftKey))
             .flatMap { try? JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
         if draft != storedDraft { draft = storedDraft }
         if attachments != storedAttachments { attachments = storedAttachments }
@@ -364,7 +365,7 @@ import UniformTypeIdentifiers
         }
     }
     private func savedDisplay(_ id: String, api: APIClient) -> ConversationDisplaySnapshot? {
-        guard let data = try? LocalStore.shared.record(server: LocalStore.server(api.baseURL), kind: "cache", id: displayID(id))?.payload,
+        guard let data = try? store.record(server: LocalStore.server(api.baseURL), kind: "cache", id: displayID(id))?.payload,
               let saved = try? JSONDecoder().decode(ConversationDisplaySnapshot.self, from: data),
               saved.schema == 1, saved.conversationID == id, saved.lens == lens.rawValue else { return nil }
         return saved
@@ -389,7 +390,7 @@ import UniformTypeIdentifiers
     #if DEBUG
     func finishDisplayWrites() async {
         while let task = displayEncodingTask { await task.value }
-        await LocalStore.shared.flushCache()
+        await store.flushCache()
     }
     #endif
 
@@ -399,7 +400,7 @@ import UniformTypeIdentifiers
         displayEncodingTask = Task {
             let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
             if let data, write.generation == self.readerGeneration {
-                LocalStore.shared.enqueueCacheResponse(server: write.server, id: write.id, data: data)
+                store.enqueueCacheResponse(server: write.server, id: write.id, data: data)
             }
             self.displayEncodingTask = nil
             if let pending = self.pendingDisplayWrite {
@@ -412,7 +413,7 @@ import UniformTypeIdentifiers
     private func refreshRejectedMessageDrafts(api: APIClient) {
         let server = LocalStore.server(api.baseURL)
         for (id, cleared) in clearedMessageDrafts {
-            guard let fact = try? outgoingStore.outgoing.summary(server: server, id: id) else { continue }
+            guard let fact = try? store.outgoing.summary(server: server, id: id) else { continue }
             if fact.state == "failed" {
                 if cleared.draftKey == draftKey {
                     if composerRevision == cleared.revision { reloadDraft() }
@@ -433,9 +434,9 @@ import UniformTypeIdentifiers
         defer {
             if outgoingPreparationID == identity { outgoingPreparationID = nil; preparingOutgoingID = nil }
         }
-        guard let next = await Outbox.shared.retry(id, api: api, reconcilesSequence: refusedSequences[id], imageWorkStarted: imageWorkStarted),
+        guard let next = await outbox.retry(id, api: api, reconcilesSequence: refusedSequences[id], imageWorkStarted: imageWorkStarted),
               generation == composerConfigurationGeneration,
-              let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: next),
+              let work = outbox.work(LocalStore.server(api.baseURL), id: next),
               work.rejectedPhotoDraft?.id == draftKey else { return }
         clearedMessageDrafts.removeValue(forKey: id)
         if composerRevision == revision { reloadDraft() }
@@ -445,11 +446,11 @@ import UniformTypeIdentifiers
     /// outbox. A video whose file is gone stays out. The composer keeps what it held.
     func editFailed(_ id: String) {
         guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
-              let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
+              let work = outbox.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
         composerError = nil
         // A refused message already put its draft back in this composer.
         if let recovery = work.rejectedPhotoDraft, recovery.id == draftKey,
-           (try? LocalStore.shared.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
+           (try? store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
             removeFailed(id); return
         }
         let text = message.content.compactMap(\.text).joined(separator: "\n")
@@ -462,7 +463,7 @@ import UniformTypeIdentifiers
     func removeFailed(_ id: String) {
         guard let api = persistenceAPI else { return }
         composerError = nil
-        do { try Outbox.shared.removeFailed(id, server: LocalStore.server(api.baseURL)) }
+        do { try outbox.removeFailed(id, server: LocalStore.server(api.baseURL)) }
         catch { composerError = "The message could not be removed: \(error.localizedDescription)" }
         syncOutbox()
     }
@@ -499,12 +500,12 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         let now = Date()
         // Another conversation on this server can have settled messages since this one read the list.
-        var merged = Self.readSettled(outgoingStore, server: server, now: now)
+        var merged = Self.readSettled(store, server: server, now: now)
         merged.merge(settledMessageIDs.filter { now.timeIntervalSince($0.value) <= Self.settledMessageLifetime }) { stored, _ in stored }
         for id in added { merged[id] = now }
         settledMessageIDs = merged
         if let data = try? JSONEncoder().encode(merged.mapValues(\.timeIntervalSince1970)) {
-            try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
+            try? store.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
         }
         // A settled message keeps its bubble until its server row arrives. A receipt can come
         // before the row, and the bubble then left the thread for a moment. reconcileItems
@@ -540,7 +541,7 @@ import UniformTypeIdentifiers
             row.savedFailure = failed
             // A message whose send went out and never settled may already be on the server.
             // Only Try Again keeps its identity, so Edit, which sends it as new, stays off.
-            let fact = try? outgoingStore.outgoing.summary(server: LocalStore.server(api.baseURL), id: row.id)
+            let fact = try? store.outgoing.summary(server: LocalStore.server(api.baseURL), id: row.id)
             row.editable = failed && !(fact?.gaveUp == true && fact?.attempted == true)
             return row
         }
@@ -556,8 +557,8 @@ import UniformTypeIdentifiers
             return
         }
         let server = LocalStore.server(api.baseURL)
-        if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? outgoingStore.outgoing.latestConversationID(server: server, owner: owner) }
-        let selected = (try? outgoingStore.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
+        if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? store.outgoing.latestConversationID(server: server, owner: owner) }
+        let selected = (try? store.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
         // A sent message whose prompt row arrived before the outbox loaded settles now.
         settle(selected.filter { $0.state == "sent" && delivered.contains($0.id) }.map(\.id))
         outgoing = selected.compactMap { fact -> Outgoing? in
@@ -565,7 +566,7 @@ import UniformTypeIdentifiers
             // Intent bytes are immutable. Keep only the already-rendered content;
             // delivery updates replace metadata without decoding it again.
             if let row = previous[fact.id] { return marked(row, state: fact.state, note: fact.note) }
-            guard let work = try? outgoingStore.outgoing.work(server: server, id: fact.id), work.owner == owner else { return nil }
+            guard let work = try? store.outgoing.work(server: server, id: fact.id), work.owner == owner else { return nil }
             return marked(rendered(work), state: fact.state, note: fact.note)
         }.filter { !supersededIDs.contains($0.id) }
     }
@@ -731,7 +732,7 @@ import UniformTypeIdentifiers
             composerRevision += 1
             guard !restoring, let api = persistenceAPI else { return }
             do {
-                try outgoingStore.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
+                try store.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
             }
             catch { composerError = "Attachments could not be saved: \(error.localizedDescription)" }
         }
@@ -793,14 +794,14 @@ import UniformTypeIdentifiers
     /// A picker belongs to the draft that opened it, even if navigation changes during intake.
     private func retainAttachment(_ piece: ConversationSend.Piece, originServer: String?, originDraft: String) throws {
         // A reviewer change can carry a note to a new draft while its file is prepared.
-        let originDraft = originServer.map { LocalStore.shared.attachmentsDraft(server: $0, id: originDraft) } ?? originDraft
+        let originDraft = originServer.map { store.attachmentsDraft(server: $0, id: originDraft) } ?? originDraft
         if originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey {
             attachments.append(piece)
         } else if let originServer {
-            let saved = try LocalStore.shared.record(server: originServer, kind: "attachments", id: originDraft)
+            let saved = try store.record(server: originServer, kind: "attachments", id: originDraft)
             var pieces = try saved.map { try JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
             pieces.append(piece)
-            try LocalStore.shared.put(server: originServer, kind: "attachments", id: originDraft, data: JSONEncoder().encode(pieces))
+            try store.put(server: originServer, kind: "attachments", id: originDraft, data: JSONEncoder().encode(pieces))
         } else {
             // An unconfigured composer has no other durable destination to restore.
             attachments.append(piece)
@@ -1211,7 +1212,7 @@ import UniformTypeIdentifiers
             // The read point moves on screen at once. The outbox carries it to the server.
             let generation = readerGeneration
             do {
-                try await Outbox.shared.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
+                try await outbox.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
                 guard generation == readerGeneration, conversationID == boundary.conversationID else { return }
                 advanceReadPoint(boundary.throughSequence)
             } catch { self.error = error.localizedDescription }
@@ -1704,7 +1705,7 @@ import UniformTypeIdentifiers
     private func refusalsFolded(_ senderIDs: [String]) {
         guard let api = persistenceAPI, !senderIDs.isEmpty else { return }
         let server = LocalStore.server(api.baseURL)
-        let dropped = senderIDs.filter { (try? outgoingStore.outgoing.dropFoldedRefusal(server: server, id: $0)) == true }
+        let dropped = senderIDs.filter { (try? store.outgoing.dropFoldedRefusal(server: server, id: $0)) == true }
         guard !dropped.isEmpty else { return }
         supersededIDs.formUnion(dropped)
         syncOutbox()
@@ -1715,10 +1716,10 @@ import UniformTypeIdentifiers
         if let sequence { refusedSequences[senderID] = sequence }
         guard let api = persistenceAPI else { return }
         let server = LocalStore.server(api.baseURL)
-        guard (try? outgoingStore.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true else { return }
-        if let work = try? outgoingStore.outgoing.work(server: server, id: senderID),
+        guard (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true else { return }
+        if let work = try? store.outgoing.work(server: server, id: senderID),
            work.rejectedPhotoDraft?.id == draftKey,
-           (try? outgoingStore.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
+           (try? store.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
             reloadDraft()
             composerError = note
         }
@@ -1884,14 +1885,12 @@ import UniformTypeIdentifiers
             configureIntent(&message)
             let work = PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message)
             do {
-                let server = LocalStore.server(api.baseURL)
-                let capture = try LocalStore.shared.outgoing.captureDraft(server: server, id: draftKey)
-                try LocalStore.shared.outgoing.enqueue(work, server: server, capturedDraft: capture)
+                let capture = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey)
+                try outbox.enqueue(work, api: api, capturedDraft: capture)
                 restoring = true; draft = ""; attachments = []; restoring = false
                 clearedMessageDrafts[id] = (composerRevision, draftKey)
                 syncOutbox()
                 ownSends += 1
-                Task { await Outbox.shared.drain(api: api); syncOutbox() }
                 return true
             } catch { composerError = "Message is still in the composer: \(error.localizedDescription)"; return false }
         }
