@@ -63,7 +63,7 @@ it("keeps the exact conversation when review opens a historical message", () => 
 });
 
 it("retains a Chief artifact and selected conversation through reload and close", () => {
-  const file = {kind:"ticket-file" as const,ticketId:"t_artifact",path:"artifacts/report.html"};
+  const file = {kind:"ticket-file" as const,ticketId:"t_artfact0",path:"artifacts/report.html"};
   const href = workspaceAddress({kind:"chief"}, "tickets", file, "chief-history");
   const address = parseWorkspaceAddress(href)!;
   expect(address.openFile).toEqual(file);

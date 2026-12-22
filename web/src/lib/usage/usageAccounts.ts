@@ -3,6 +3,7 @@
  * and the iPhone read the same server reading and start the same refresh.
  */
 import { fetchJson } from "../api";
+import { ageText } from "../age";
 
 export type UsageAccountFailure = {
   readonly outcome: "unavailable" | "unauthenticated" | "failed";
@@ -66,25 +67,16 @@ export function resetsIn(resetsAt: string | null, now: number): string {
   if (minutes < 60) return `${minutes}m`;
   return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
 }
-/** "just now", "12 min ago", "3 h ago", "2 d ago". */
-export function ago(at: string, now: number): string {
-  const minutes = Math.round((now - Date.parse(at)) / MINUTE);
-  if (Number.isNaN(minutes)) return "";
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
-}
 /** The header line of an account whose refresh failed. */
 export function failureNote(account: Pick<UsageAccount, "failure" | "observed_at">, now: number): string | null {
   if (account.failure === null) return null;
   return account.observed_at === null
     ? `Couldn’t refresh · ${account.failure.reason}`
-    : `Couldn’t refresh · figures from ${ago(account.observed_at, now)}`;
+    : `Couldn’t refresh · figures from ${ageText(Date.parse(account.observed_at), now)}`;
 }
 /** The line above the ledger: progress while a refresh runs, else the one observed time. */
 export function observedLine(value: UsageAccounts, now: number): string {
   if (value.refresh.running)
     return `Checking ${value.refresh.accounts_checking} of ${value.refresh.accounts_in_run} accounts…`;
-  return value.observed_at === null ? "" : `Observed ${ago(value.observed_at, now)}`;
+  return value.observed_at === null ? "" : `Observed ${ageText(Date.parse(value.observed_at), now)}`;
 }
