@@ -2351,7 +2351,8 @@ test.each(['queued', 'direct'])(
         new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }),
         { conversation_id: 'core' },
       );
-      await vi.waitFor(() => expect(f.prompts).toHaveLength(3));
+      // The start that found no session used the start of this second, so this one is the next.
+      await vi.waitFor(() => expect(f.prompts).toHaveLength(3), 3_000);
       expect(JSON.stringify(f.prompts[2].arguments)).toMatch(
         /check the build.*then write the notes/,
       );

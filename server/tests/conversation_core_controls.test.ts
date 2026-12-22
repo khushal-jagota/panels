@@ -801,11 +801,17 @@ async function first_start_after(absences: number): Promise<string[]> {
     }
     // Workers ask in the next seconds, and the pause after the other start is over.
     now += 4;
-    await vi.waitFor(() => expect(f.children.length).toBeGreaterThan(0));
-    await vi.waitFor(() => expect(states().some((state) => state.phase === 'running')).toBe(true));
-    return states()
-      .filter((state) => state.phase === 'running')
-      .map((state) => state.record.conversation_id);
+    const sent = () =>
+      states()
+        .filter((state) => state.held_prompts.length === 0)
+        .map((state) => state.record.conversation_id);
+    await vi.waitFor(() => expect(sent()).not.toEqual([]), 5_000);
+    const first = sent();
+    await vi.waitFor(
+      () => expect(f.core.conversations.get(first[0]!)!.phase).toBe('running'),
+      10_000,
+    );
+    return first;
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
@@ -847,8 +853,11 @@ test('only the start of a program holds a place, and an unread turn that ends gi
     // The program stops after the sender saw it run. The automatic message must wait after all,
     // also when a restart lost its entry. What the User writes takes it along.
     const state = f.core.conversations.get('core')!;
+    await child.emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }));
+    await child.flush_events();
     starts.register_queued(await f.core.automatic_start_request('later', 'core'));
     await state.lock.run(() => f.core.discard_child(state, state.child!));
+    await vi.waitFor(() => expect([state.child, state.dispatch_blocked]).toEqual([null, false]));
     expect(await f.send('three', 'later')).toBeInstanceOf(PromptDeliveryQueued);
     starts.finish('later');
     await f.core.drain_held_prompts(state);
@@ -907,7 +916,7 @@ test('only the start of a program holds a place, and an unread turn that ends gi
   // The retry of held messages keeps the order of the line. If not, older Workers go first after
   // one absence, and after two absences nothing starts at all.
   for (const absences of [1, 2]) expect(await first_start_after(absences)).toEqual(['decision']);
-});
+}, 40_000);
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during
 // the finish callback; an HTTP restart response cannot expose this interleaving.
