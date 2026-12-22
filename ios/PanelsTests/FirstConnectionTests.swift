@@ -181,33 +181,42 @@ final class FirstConnectionTests: XCTestCase {
 /// as a new phone, or writes over what it could not read.
 @MainActor final class StartBeforeUnlockTests: XCTestCase {
     func testTheAppWaitsWhileIOSRefusesItsSavedData() throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("start-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: file) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("start-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = directory.appendingPathComponent("store"), settings = directory.appendingPathComponent("settings")
+        func allow(_ file: URL, _ allowed: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: allowed ? 0o600 : 0], ofItemAtPath: file.path)
+        }
         var events: [String] = []
         func start() -> AppStart<String> {
             events = []
-            return AppStart(canRead: { SavedDataAccess.canRead(file) }, restoreSettings: { events.append("settings") },
+            return AppStart(canRead: { SavedDataAccess.canRead([store, settings]) }, restoreSettings: { events.append("settings") },
                             open: { events.append("open"); return "home" })
         }
 
-        XCTAssertEqual(start().opened, "home", "A new installation has no file and does not wait")
-        try Data("saved".utf8).write(to: file)
+        XCTAssertEqual(start().opened, "home", "A new installation has neither file and does not wait")
+        try Data("saved".utf8).write(to: settings)
+        try allow(settings, false)
+        XCTAssertNil(start().opened, "After an update there can be a saved home and no store yet")
+        try allow(settings, true)
+        try Data("saved".utf8).write(to: store)
         XCTAssertEqual(start().opened, "home")
         XCTAssertEqual(events, ["open"], "An ordinary start leaves the settings alone")
 
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        try allow(store, false)
         let early = start()
         early.whenOpen { _ in events.append("tap") }
         early.openIfReadable(unlocked: false)
         XCTAssertNil(early.opened)
         XCTAssertEqual(events, [], "Nothing is read or made while the app waits")
 
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        try allow(store, true)
         early.openIfReadable(unlocked: false)
         early.openIfReadable(unlocked: true)
         XCTAssertEqual(events, ["settings", "open", "tap"], "It opens once, and the tap is kept")
 
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        try allow(store, false)
         let refused = start()
         refused.openIfReadable(unlocked: true)
         XCTAssertEqual(refused.opened, "home", "An unlocked phone never waits")
@@ -223,21 +232,17 @@ final class FirstConnectionTests: XCTestCase {
         }
         let home = "https://fern-home.example.ts.net"
 
-        try write(["panels.appearance": "dark"])
+        // The first connection still waited, so the file has no home.
+        try write([FirstConnection.pendingKey: home])
         SavedDataAccess.restoreSettings(from: file, to: defaults)
-        XCTAssertNil(defaults.object(forKey: "panels.appearance"), "Without a home in the file, nothing changes")
+        XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home)
 
-        try write([SettingsServerAddress.key: home, "panels.appearance": "dark", "kept": "old"])
+        try write(["panels.baseURL": home, "panels.appearance": "dark", "kept": "old"])
         defaults.set("new", forKey: "kept")
         SavedDataAccess.restoreSettings(from: file, to: defaults)
         XCTAssertEqual(SettingsServerAddress.saved(in: defaults)?.absoluteString, home)
         XCTAssertEqual(defaults.string(forKey: "panels.appearance"), "dark")
-        XCTAssertEqual(defaults.string(forKey: "kept"), "new")
-
-        try write([SettingsServerAddress.key: "https://oak-home.example.ts.net", "later": "value"])
-        SavedDataAccess.restoreSettings(from: file, to: defaults)
-        XCTAssertEqual(SettingsServerAddress.saved(in: defaults)?.absoluteString, home, "A home that is there stays")
-        XCTAssertNil(defaults.object(forKey: "later"))
+        XCTAssertEqual(defaults.string(forKey: "kept"), "new", "A value that is there stays")
     }
 }
 

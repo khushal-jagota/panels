@@ -146,11 +146,11 @@ The store has one schema, in the `PanelsPhoneStore` folder. At launch the app
 deletes the older `PanelsPhone` folder with its store and recordings, so drafts and
 unsent work from builds before this one are dropped once.
 
-After a restart, iOS can start the app before the first unlock, for example for the Review
-Live Activity. The settings and the store cannot be read then, and they look empty. So
-`AppStart` first tries to open the store file. While iOS refuses it, the app makes nothing
-that reads or writes saved data, and shows only the plain background. It opens as usual at
-the unlock, or when it comes to the screen.
+After a restart, iOS can start the app before the first unlock, for example for the
+Review Live Activity. The settings and the store cannot be read then, and they look
+empty. So `AppStart` first tries to open the store file and the settings file. While
+iOS refuses one, the app makes nothing that reads or writes saved data, and shows only
+the plain background. It opens as usual at the unlock, or when it comes to the screen.
 
 Conversation text and Review notes are saved as
 they change. A Review draft belongs to the exact ticket, field, proposal time and
