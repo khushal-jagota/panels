@@ -19,7 +19,7 @@ export async function automatic_start_request(
   return host.options.store.automatic_start_request(identity, conversation_id);
 }
 
-function brings_user_decision(message: Message): boolean {
+export function brings_user_decision(message: Message): boolean {
   return message.step_decisions?.some((decision) => decision.decided_by.kind === 'owner') === true;
 }
 
@@ -117,10 +117,7 @@ export async function start_conversation(
     // The record is the first effect, before an in-memory identity can exist.
     const record = host.options.store.create_conversation(resolved, request.machine_id);
     if (!host.conversations.has(record.conversation_id)) {
-      const state = new ConversationState(record);
-      state.local_child_retirement_proven = true;
-      state.custody_ready = Promise.resolve();
-      host.conversations.set(record.conversation_id, state);
+      host.conversations.set(record.conversation_id, new ConversationState(record));
     }
   });
 }

@@ -1,5 +1,5 @@
 import { read_cancellations } from '../conversation/cancellations.ts';
-import { CHIEF, OWNER } from '../core/contracts.ts';
+import { CHIEF, OWNER, PlannerError } from '../core/contracts.ts';
 /** Ordered ownership risks that HTTP lists cannot pause at internal receipt barriers. */
 import { spawn } from 'node:child_process';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
@@ -14,11 +14,14 @@ import {
   PromptDeliveryStarted,
   PromptDeliveryUncertain,
 } from '../conversation/contracts.ts';
-import { AgentMessageDelta, TurnEnded } from '../conversation/backends/contracts.ts';
+import {
+  AgentMessageDelta,
+  TurnEnded,
+  VendorSessionCursorRebound,
+} from '../conversation/backends/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { ConversationRoleMaterials, ConversationStartRequest } from '../conversation/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
-import { save_attempt } from '../conversation/runtime/save_attempt.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { native_wire_fixtures } from '../executor/testing/native_protocol_fixtures.ts';
@@ -71,14 +74,10 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
     );
   save(lease);
   expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
-  // Machine code registers its workspace, and every conversation has a custody row. Such a
-  // conversation holds no local process, so the recheck must not inspect it as one.
+  // Machine code registers its workspace.
   f.database.write((tx) => {
     tx.run(
       "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('machine-run','codex','/','full',0)",
-    );
-    tx.run(
-      "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES('machine-run','never-started','retired')",
     );
     tx.run(
       "INSERT INTO ticket_workspace_conversations VALUES('machine-run',?,'machine-folder','workspace')",
@@ -89,38 +88,11 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
       [lease.identity.executor_incarnation, ticket.id],
     );
   });
-  // Its turn runs on the machine. Inspected as a local process, it would block the recheck
-  // or have its idle Worker stopped.
+  // Its turn runs on the machine, so an open turn does not block the recheck.
   const machine_run = f.core.conversation_state('machine-run')!;
   machine_run.running_turn = {} as typeof machine_run.running_turn;
   expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
   machine_run.running_turn = null;
-  // A conversation that the server ran before the switch and machine code resumed keeps its
-  // old record. The recheck must prove that record retired.
-  f.database.write((tx) => {
-    tx.run(
-      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('resumed-run','codex','/','full',0)",
-    );
-    tx.run(
-      "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES('resumed-run','supervised-before-switch','started')",
-    );
-    tx.run(
-      "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,'resumed-child','resumed-run','ticket',?,0)",
-      [lease.identity.executor_incarnation, ticket.id],
-    );
-    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', ['resumed-run', ticket.id]);
-  });
-  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject({
-    complete: false,
-    reason: 'The server started a Worker here before the switch, and its end is not proven',
-  });
-  f.database.write((tx) => {
-    tx.run(
-      "UPDATE conversation_child_custody SET state='retired' WHERE conversation_id='resumed-run'",
-    );
-    tx.run('UPDATE tickets SET conversation_id=NULL WHERE id=?', [ticket.id]);
-  });
-  expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
   const { cleanup_uncertainties: _evidence, ...missing } = lease;
   save(missing);
   expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject({
@@ -238,6 +210,7 @@ test('a send during native kill cancellation runs after the kill', async () => {
   await f.start();
   await f.send();
   const child = await f.child;
+  await child.emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }), null);
   await child.configure('cancel_running_turn', { barrier: 'cancel' });
   const turn = f.core.runtime_turn('core')!.token;
   const killed = f.core.kill('core', { reason: 'explicit_kill', principal: OWNER });
@@ -254,7 +227,7 @@ test('a send during native kill cancellation runs after the kill', async () => {
   expect(await f.send('after kill', 'later')).toBeInstanceOf(PromptDeliveryQueued);
   await child.release('cancel');
   await killed;
-  expect(records()).toEqual([expect.objectContaining({ id: intent.id, outcome: 'succeeded' })]);
+  expect(records()).toEqual([expect.objectContaining({ id: intent.id })]);
   await f.core.wait_until_quiescent();
   expect(f.children).toHaveLength(2);
   expect((await f.children[1].inspect()).delivered_text).toEqual(['after kill']);
@@ -291,7 +264,6 @@ test('two promotions of one held id have one winner', async () => {
       turn_number: original_turn.turn_number,
       reason: 'held_prompt_promotion',
       principal_kind: results[0] instanceof PromptDeliveryStarted ? 'chief' : 'owner',
-      outcome: 'succeeded',
     }),
   ]);
   expect(
@@ -767,6 +739,78 @@ test('a backend that cannot steer holds a steer and refuses its promotion until 
   }
 });
 
+/** The approval of the User, as the opener of a step brings it. */
+const user_decision = {
+  decision: 'approve' as const,
+  field_label: 'Plan',
+  proposal_id: 1,
+  decided_by: OWNER,
+  decided_by_label: 'User',
+  note: null,
+  attachment_count: 0,
+  worker_text: 'Go on.',
+};
+/**
+ * Held messages in six conversations, more than can ask in one retry. The last one brings a
+ * decision of the User. It asks once after each absence and gets no place, then the line opens.
+ */
+async function first_start_after(absences: number): Promise<string[]> {
+  let now = 0;
+  let away = true;
+  const f = setup({
+    core: {
+      monotonic_now: () => now,
+      execution_refusal: () => (away ? new PlannerError('retry_later', 'away') : null),
+    },
+  });
+  const starts = f.core.start_admission;
+  starts.configure_destinations(() => !away);
+  vi.spyOn(starts, 'poll_delay').mockReturnValue(0.005);
+  const request = (identity: string) => ({
+    identity,
+    work_class: 'worker' as const,
+    destination: HOME_MACHINE_ID,
+  });
+  const ids = ['worker 1', 'worker 2', 'worker 3', 'worker 4', 'worker 5', 'decision'];
+  const states = () => ids.map((id) => f.core.conversations.get(id)!);
+  try {
+    for (const id of ids) {
+      await f.core.start_conversation(
+        new ConversationStartRequest({
+          conversation_id: id,
+          model: 'model',
+          workspace_folder: '/w',
+        }),
+      );
+      starts.register_queued(request(`step ${id}`));
+      await f.core.send(id, text_message_content('Go on.'), {
+        sender_label: 'loop',
+        sender_message_id: `step ${id}`,
+        ...(id === 'decision' ? { step_decisions: [user_decision] } : {}),
+      });
+    }
+    for (let absence = 1; absence <= absences; absence++) {
+      now += 8 * 60 * 60;
+      away = false;
+      // Another start takes the only one of this second, so each message is refused.
+      expect(starts.try_start(request(`other ${absence}`))).toBe(true);
+      starts.finish(`other ${absence}`);
+      await Promise.all(states().map((state) => f.core.drain_held_prompts(state)));
+      expect(f.children).toHaveLength(0);
+      if (absence < absences) away = true;
+    }
+    // Workers ask in the next seconds, and the pause after the other start is over.
+    now += 4;
+    await vi.waitFor(() => expect(f.children.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(states().some((state) => state.phase === 'running')).toBe(true));
+    return states()
+      .filter((state) => state.phase === 'running')
+      .map((state) => state.record.conversation_id);
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  }
+}
+
 // Risk: on 22 December two turns that a Send now ended before their first activity kept their
 // start places, and messages to idle agents waited in the line of new agents.
 test('only the start of a program holds a place, and an unread turn that ends gives it back', async () => {
@@ -822,18 +866,7 @@ test('only the start of a program holds a place, and an unread turn that ends gi
     await f.core.send('core', text_message_content('Go on.'), {
       sender_label: 'loop',
       sender_message_id: 'decision',
-      step_decisions: [
-        {
-          decision: 'approve',
-          field_label: 'Plan',
-          proposal_id: 1,
-          decided_by: OWNER,
-          decided_by_label: 'User',
-          note: null,
-          attachment_count: 0,
-          worker_text: 'Go on.',
-        },
-      ],
+      step_decisions: [user_decision],
     });
     starts.configure_destinations(() => true);
     await f.core.drain_held_prompts(state);
@@ -844,9 +877,36 @@ test('only the start of a program holds a place, and an unread turn that ends gi
     expect(f.children).toHaveLength(2);
     // The program that his message started counts for both messages that it took along.
     expect(places()).toBe(2);
+    expect(
+      f.store
+        .read_events_after('core', 0)
+        .filter(
+          (row) =>
+            'sender_message_id' in row.payload &&
+            row.payload.sender_message_id === 'later' &&
+            ['prompt', 'prompt_delivery_refused'].includes(row.kind),
+        )
+        .map((row) => row.kind),
+    ).toEqual(['prompt']);
+    const cancelled = f.core.runtime_turn('core')!.token;
+    await f.core.send('core', text_message_content('private replacement prompt'), {
+      sender: CHIEF,
+      sender_label: 'Untrusted caption',
+      mode: 'send_now',
+    });
+    const [record] = f.database.read((sql) => read_cancellations(sql, 'core', 10, 0));
+    expect(record).toMatchObject({
+      turn_number: cancelled.turn_number,
+      principal_kind: 'chief',
+      reason: 'send_now',
+    });
+    expect(JSON.stringify(record)).not.toMatch(/private replacement prompt|Untrusted caption/);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
+  // The retry of held messages keeps the order of the line. If not, older Workers go first after
+  // one absence, and after two absences nothing starts at all.
+  for (const absences of [1, 2]) expect(await first_start_after(absences)).toEqual(['decision']);
 });
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during
@@ -881,7 +941,6 @@ test('restart holds source proof through unlink and fences the old prompt queue'
     expect.objectContaining({
       principal_kind: 'chief',
       reason: 'worker_restart',
-      outcome: 'succeeded',
     }),
   ]);
   const late = f.send('must not run', 'late').then(
@@ -1038,11 +1097,8 @@ test('an unusable database fails the conversation at once and refuses new work',
   ).rejects.toMatchObject({ code: 'conversation_save_failed' });
   await f.core.wait_until_quiescent();
   expect(f.core.conversations.get('core')!.phase).toBe('idle');
-  // The child process stopped, but the unusable database cannot record that, so shutdown fails.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
-  await expect(
-    f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS }),
-  ).rejects.toThrow('did not shut down cleanly');
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
 // Send now cancels the running turn, then its turn reservation save gives up. The promoted

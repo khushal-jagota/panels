@@ -5,6 +5,7 @@ import {
   AUTOMATIC_START_INTERVAL_SECONDS,
   LONG_PLACE_HOLD_SECONDS,
   MAX_AUTOMATIC_STARTS,
+  SLOWEST_PACE_SECONDS,
   STILL_ASKS_SECONDS,
 } from './config.ts';
 import type {
@@ -60,6 +61,11 @@ function reservation(request: StartRequest): Reservation {
     long_hold_logged: false,
   };
 }
+/** Each saved start with the start command of its own program, while the machine did not finish it. */
+const BOUND_OPEN_STARTS =
+  'automatic_start_bindings b JOIN executor_commands c ON c.conversation_id=b.conversation_id ' +
+  'AND c.executor_incarnation=b.executor_incarnation AND c.child_id=b.child_id ' +
+  "AND c.state IN ('waiting','delivered') AND c.operation='start'";
 /** The state of a start command that the machine did not finish, or null. */
 export function open_start_command(sql: ReadSql, conversation_id: string): string | null {
   return (
@@ -311,7 +317,8 @@ export class AutomaticStartAdmission {
     const last_ask = Math.max(...entries.map((entry) => entry.asked));
     const ask = ++this.#ask_sequence;
     for (const entry of entries) {
-      if (entry.asked) entry.asks_each = this.#clock() - entry.asked_at;
+      if (entry.asked)
+        entry.asks_each = Math.min(this.#clock() - entry.asked_at, SLOWEST_PACE_SECONDS);
       entry.asked = ask;
       entry.asked_at = this.#clock();
       if (!entry.active) this.#mark_eligible(entry);
@@ -418,13 +425,14 @@ export class AutomaticStartAdmission {
     this.mark_eligible(keys);
     return this.#admit_group(keys);
   }
+  /** The same order as the line, for callers that let only some of their starts ask at once. */
   priority(identities: Iterable<string | null>): readonly [number, number] {
     const entries = this.#entries(identities);
     const orders = entries.flatMap((entry) =>
       entry.eligible_order === null ? [] : [entry.eligible_order],
     );
     return [
-      !entries.length || entries.some((entry) => entry.request.work_class === 'supervisor') ? 0 : 1,
+      entries.length ? Math.min(...entries.map(rank)) : 0,
       orders.length ? Math.min(...orders) : this.#eligibility_sequence + 1,
     ];
   }
@@ -547,8 +555,7 @@ export class AutomaticStartAdmission {
    */
   restore_open_starts(sql: ReadSql): void {
     for (const turn of sql.all<TurnToken>(
-      'SELECT DISTINCT b.conversation_id,b.turn_number FROM automatic_start_bindings b JOIN executor_commands c ' +
-        "ON c.conversation_id=b.conversation_id AND c.state IN ('waiting','delivered') AND c.operation='start'",
+      `SELECT DISTINCT b.conversation_id,b.turn_number FROM ${BOUND_OPEN_STARTS}`,
     ))
       this.restore_bindings(sql, turn);
   }
@@ -557,7 +564,11 @@ export class AutomaticStartAdmission {
       'SELECT identity,work_class,destination FROM automatic_start_bindings WHERE conversation_id=? AND turn_number=?',
       [turn.conversation_id, turn.turn_number],
     );
-    const start = open_start_command(sql, turn.conversation_id);
+    const start =
+      sql.get<{ state: string }>(
+        `SELECT c.state FROM ${BOUND_OPEN_STARTS} WHERE b.conversation_id=? AND b.turn_number=?`,
+        [turn.conversation_id, turn.turn_number],
+      )?.state ?? null;
     for (const request of requests)
       if (!this.#requests.has(request.identity))
         this.#put({

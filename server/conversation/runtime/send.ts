@@ -9,7 +9,7 @@ import { release_admission_leases } from '../../runtime/admission_locks.ts';
 import { save_held_prompt } from '../record/held_prompts.ts';
 /** Sends, held prompts, and the drain that delivers them. */
 import { ConversationState, own_settlement, set_phase } from './state.ts';
-import { admit_messages, register_held_automatic } from './start.ts';
+import { admit_messages, brings_user_decision, register_held_automatic } from './start.ts';
 import {
   HeldPromptsChangedFrame,
   MessageToAgentEventPayload,
@@ -198,7 +198,6 @@ async function send_owned(
     host.publish_held_prompts_changed(state);
     release_admission_leases();
     host.start_admission.handoff(message.sender_message_id);
-    await host.ensure_local_custody(state);
     // No turn can run while the machine is away, so any mode waits in order for its return.
     const fate =
       host.execution_refusal(state.record.conversation_id) !== null
@@ -446,6 +445,9 @@ export function hold_prompt(
     state.held_prompts.map((held) => held.held_prompt_id),
   );
   host.start_admission.queue(message.sender_message_id);
+  // The line must know a decision before it asks, because only a few conversations ask at once.
+  if (brings_user_decision(message))
+    host.start_admission.user_decided(message.sender_message_id, { waited_for_machine: false });
   state.held_prompts.splice(position, 0, held);
   host.mark_eligible_held(state);
   host.publish_held_prompts_changed(state);
@@ -561,8 +563,6 @@ export async function drain_held_prompts(
   state: ConversationState,
 ): Promise<void> {
   if (host.shutting_down || state.restart_retired) return;
-  await host.ensure_local_custody(state);
-  if (host.options.store.blocked_local_conversations.has(state.record.conversation_id)) return;
   host.require_runtime_ownership();
   if (host.execution_refusal(state.record.conversation_id) !== null) {
     deprioritize_held(host, state);

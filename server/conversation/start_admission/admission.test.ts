@@ -73,15 +73,24 @@ test('the line keeps its order, its priorities and the last slot while a waiting
     wait();
   }
   expect(c.try_start(p('slow'))).toBe(false);
-  wait(60);
+  wait(4);
   expect(c.try_start(p('slow'))).toBe(false);
-  for (let second = 0; second < 5; second++) {
-    wait(10);
+  for (let second = 0; second < 6; second++) {
+    wait();
     expect(c.try_start(p('fast'))).toBe(false);
   }
   c.finish('holder 1');
   expect(c.try_start(p('fast'))).toBe(false);
   expect(c.try_start(p('slow'))).toBe(true);
+  // A gap of hours is no pace. One that stops asking after it holds up nobody for long.
+  c.finish('fast');
+  expect(c.try_start(p('asked before and after an absence'))).toBe(false);
+  wait(8 * 60 * 60);
+  expect(c.try_start(p('asked before and after an absence'))).toBe(false);
+  c.finish('holder 2');
+  wait(11);
+  expect(c.try_start(p('newest'))).toBe(false);
+  expect(c.try_start(p('newest'))).toBe(true);
 
   // Each machine keeps its last slot for a supervisor.
   const { admission: b, request: q, tick: later } = setup(2);
