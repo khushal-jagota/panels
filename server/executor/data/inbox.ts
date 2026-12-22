@@ -21,7 +21,9 @@ import {
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
 } from '../home_presence_store.ts';
-import { open_child_assignment, current_agent_owner } from './child_custody.ts';
+import { now_ms } from '../clock.ts';
+import { is_revoked } from './agent_revocation.ts';
+import { acting_child_owner, current_agent_owner } from './child_custody.ts';
 import {
   read_agent_message,
   replay_agent_message,
@@ -301,6 +303,22 @@ export class InboxStore {
     }
     if (read_agent_message(sql, envelope.submission_id) !== null) {
       const child = decode_value(reference, 'ChildReference');
+      // Its first receipt was lost, and a delete took its rights since. An error is sent again and
+      // again, and the proof of its stop waits behind it. A refusal lets the queue go on.
+      if (is_revoked(sql, child))
+        return {
+          sender_id: envelope.sender_id,
+          submission_id: envelope.submission_id,
+          disposition: 'refused',
+          result: {
+            error: {
+              code: 'agent_forbidden',
+              message: 'child has no VPS assignment',
+              detail: {},
+            },
+          },
+          accepted_at_vps_ms: now_ms(),
+        };
       const source = current_agent_owner(sql, child) as Principal;
       return replay_agent_message(sql, envelope, this.machine_id, source)!.receipt;
     }
@@ -345,7 +363,7 @@ export class InboxStore {
     const ask = envelope.payload.ask;
     const child = is_json_object(direct) ? direct : is_json_object(ask) ? ask.child : null;
     const reference = decode_value(child, 'ChildReference');
-    const assignment = open_child_assignment(sql, reference);
+    const assignment = acting_child_owner(sql, reference);
     if (assignment === null && ['backend_event', 'cli_write'].includes(envelope.kind))
       throw new PlannerError('agent_forbidden', 'child has no VPS assignment', {});
     for (const manifest of envelope.file_dependencies)

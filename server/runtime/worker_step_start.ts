@@ -441,7 +441,8 @@ export async function tell_a_worker_it_lost_its_memory(
       const conversation_id = ticket.conversation_id;
       if (
         conversation_id === null ||
-        !database.read((sql) => can_execute_machine(ticket.machine_id, sql))
+        !database.read((sql) => can_execute_machine(ticket.machine_id, sql)) ||
+        database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
       )
         return false;
       if (

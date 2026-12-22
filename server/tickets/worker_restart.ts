@@ -190,6 +190,8 @@ export async function restart_worker(
         await finish(null);
       }
     } catch (error) {
+      // A delete does not wait for a restart. Then the Ticket is gone, and there is nothing to write.
+      database.read((sql) => tickets_data.read_deletion_subject(sql, ticket_id));
       // A failed restart must not close message admission indefinitely. Keep the
       // old source and an errored claim so cleanup still gates its replacement.
       database.write((sql) => {

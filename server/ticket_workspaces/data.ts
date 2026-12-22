@@ -48,10 +48,7 @@ export function register_workspace(
  * One activity read per batch, including work on another machine's copy of the files. A command
  * run counts until its machine reports the end, also after its step or its Ticket is gone.
  */
-export function busy_workspace_tickets(
-  sql: ReadSql,
-  { include_step_attempts = true } = {},
-): Set<string> {
+export function busy_workspace_tickets(sql: ReadSql): Set<string> {
   const rows = sql.all<{ ticket_id: string }>(
     `WITH busy AS (
       SELECT conversation_id FROM conversation_lifecycle_facts
@@ -61,15 +58,14 @@ export function busy_workspace_tickets(
       UNION SELECT conversation_id FROM conversation_background_tasks
     )
     SELECT ticket_id FROM ticket_worker_setups
-    UNION ALL SELECT ticket_id FROM ticket_step_attempts WHERE state='active' AND ?
-    UNION ALL SELECT ticket_id FROM command_runs WHERE ended_at_ms IS NULL AND ?
+    UNION ALL SELECT ticket_id FROM ticket_step_attempts WHERE state='active'
+    UNION ALL SELECT ticket_id FROM command_runs WHERE ended_at_ms IS NULL
     UNION ALL SELECT ticket_id FROM ticket_workspace_conversations WHERE conversation_id IN busy
     UNION ALL SELECT ticket_id FROM ticket_conversations WHERE conversation_id IN busy
     UNION ALL SELECT id FROM tickets WHERE conversation_id IN busy
     UNION ALL SELECT json_extract(owner.value,'$[1]') FROM conversations c
     JOIN json_each(c.identity_environment_variables) owner ON json_extract(owner.value,'$[0]')='PLAN_TICKET_ID'
     WHERE c.conversation_id IN busy`,
-    [include_step_attempts ? 1 : 0, include_step_attempts ? 1 : 0],
   );
   return new Set(rows.map((row) => row.ticket_id));
 }
