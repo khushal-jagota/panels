@@ -538,6 +538,26 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270120_ticket_files_await_machine(tx) {
+    // A Ticket from before the update keeps its machine, which already holds its files.
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,machine_id)
+      VALUES ('alder','Alder','codex','needs_brief','none','{}',1,30,
+      '{"stages":[{"id":"needs_brief","gating_field":"brief"},{"id":"done"}]}','${HOME_MACHINE_ID}')`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT title,machine_id,updated_at,files_await_machine,move_id,move_note FROM tickets WHERE id='alder'",
+        ),
+      expected: {
+        title: 'Alder',
+        machine_id: HOME_MACHINE_ID,
+        updated_at: 30,
+        files_await_machine: 0,
+        move_id: null,
+        move_note: null,
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);

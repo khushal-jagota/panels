@@ -14,10 +14,14 @@ interface CheckoutRecord extends RecoveredMove {
   machine_id: string;
 }
 
+/** It names one machine's checkout, so it never goes to another machine with the Ticket's logs. */
+const CHECKOUT_RECORD_NAME = '.panels-checkout.json';
+export const CHECKOUT_RECORD = `${LOGS_DIRECTORY}/${CHECKOUT_RECORD_NAME}`;
+
 export function checkout_record_path(root: string): string {
   const logs = join(root, LOGS_DIRECTORY);
   if (!stat_sync(logs)?.isDirectory()) throw new Error('Invalid Ticket logs directory');
-  return join(logs, '.panels-checkout.json');
+  return join(logs, CHECKOUT_RECORD_NAME);
 }
 
 export function record_checkout(root: string, checkout: CheckoutHeads): void {
@@ -36,19 +40,16 @@ export function record_checkout(root: string, checkout: CheckoutHeads): void {
 
 export async function read_checkout_record(
   root: string,
-  marker: WorkspaceMarker,
+  marker: Pick<WorkspaceMarker, 'ticket_id' | 'machine_id'>,
 ): Promise<CheckoutRecord | null> {
   const path = checkout_record_path(root);
   const entry = stat_sync(path);
   if (!entry) return null;
   if (!entry.isFile()) throw new Error('Invalid Ticket checkout record');
   const record = await json<CheckoutRecord>(path);
-  if (
-    record.ticket_id !== marker.ticket_id ||
-    record.machine_id !== marker.machine_id ||
-    !record.branch ||
-    !record.revision
-  )
+  // Older machine code sent its own record to the home with the logs. It says nothing here.
+  if (record.ticket_id === marker.ticket_id && record.machine_id !== marker.machine_id) return null;
+  if (record.ticket_id !== marker.ticket_id || !record.branch || !record.revision)
     throw new Error('Ticket checkout record does not match this workspace');
   return record;
 }
