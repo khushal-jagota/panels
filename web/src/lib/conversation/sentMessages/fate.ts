@@ -135,8 +135,8 @@ export function refusedByHome(message: SentMessage): boolean {
 }
 
 /** Refused because the conversation lost its saved session, or because the agent cannot read an
- *  attachment. The same message is refused every time. */
-export function everyCopyIsRefused(message: SentMessage): boolean {
+ *  attachment. Neither offers Try again. */
+export function cannotGoAgain(message: SentMessage): boolean {
   return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true);
 }
 
@@ -224,9 +224,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
     if (fate === null) return null;
     const place = conversationId && conversationId !== message.conversationId ? { conversationId } : {};
     // An answer never moves a message back a step, and a settled message stays settled. A refusal
-    // that no copy can get past keeps its cause: a later refusal can only say less.
+    // that rules out Try again keeps its cause: a later refusal can only say less.
     const holds = settled(message.fate)
-      ? fate.kind !== message.fate.kind || everyCopyIsRefused(message)
+      ? fate.kind !== message.fate.kind || cannotGoAgain(message)
       : STEP[fate.kind] < STEP[message.fate.kind];
     if (holds) return "conversationId" in place ? { ...message, ...place } : message;
     if (fate.kind === "held" && message.fate.kind === "held" && fate.heldPromptId === null) {
