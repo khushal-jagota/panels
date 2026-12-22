@@ -112,7 +112,7 @@ extension APIClient {
         request.httpMethod = "POST"
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.httpBody = frozenBody
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
@@ -174,7 +174,7 @@ extension APIClient {
         var request = try self.request(try url(path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         request.httpBody = try encoder.encode(body)

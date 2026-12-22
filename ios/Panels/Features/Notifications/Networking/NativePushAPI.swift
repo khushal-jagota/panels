@@ -18,7 +18,7 @@ struct NativePushAPI: NativePushRegistering {
     /// Stops the notifications of a home that this iPhone left. This request goes past `APIClient`,
     /// because a refusal from that home must not start an erase. True when it sends no more.
     static func stop(_ registration: HomePushRegistration, session: URLSession) async -> Bool {
-        var request = URLRequest(url: registration.home.appending(path: "api/notifications/apns/devices"), timeoutInterval: 10)
+        var request = URLRequest(url: registration.home.appending(path: "api/notifications/apns/devices"), timeoutInterval: RequestLimits.short)
         request.httpMethod = "DELETE"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         do {
@@ -43,7 +43,7 @@ struct NativePushAPI: NativePushRegistering {
         fields["revision"] = revision
         fields["observed_generation"] = observedGeneration
         request.httpBody = try JSONSerialization.data(withJSONObject: fields)
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await client.data(for: request)
         try APIClient.validate(response, data: data)
         return try JSONDecoder().decode(LiveActivityReportResponse.self, from: data)
@@ -54,7 +54,7 @@ struct NativePushAPI: NativePushRegistering {
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(device)
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await client.data(for: request)
         try APIClient.validate(response, data: data)
         return data

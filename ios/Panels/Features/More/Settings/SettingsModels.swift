@@ -70,7 +70,7 @@ extension APIClient {
         let endpoint = try url("/api/notifications/preferences").appending(component: subjectKey).appending(component: type)
         var request = try self.request(endpoint)
         request.httpMethod = "PUT"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Body(enabled: enabled))
         let (data, response) = try await self.data(for: request)
@@ -99,7 +99,7 @@ extension APIClient {
         for part in owner.path { endpoint.append(component: part) }
         var request = try self.request(endpoint)
         request.httpMethod = "PUT"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Setup(value: next, editedFrom: editedFrom))
         let (data, response) = try await self.data(for: request)
@@ -115,7 +115,7 @@ extension APIClient {
         body["edited_from"] = editedFrom.raw
         var request = try self.request(try url("/api/worker-types"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(PageJSON.object(body))
         let (data, response) = try await self.data(for: request)
@@ -126,7 +126,7 @@ extension APIClient {
         struct Body: Encodable { let enabled: Bool }
         var request = try self.request(try url("/api/dangerous-mode"))
         request.httpMethod = "PUT"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Body(enabled: enabled))
         let (data, response) = try await self.data(for: request)

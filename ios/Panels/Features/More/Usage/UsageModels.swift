@@ -208,7 +208,7 @@ extension APIClient {
     private func usageRefreshRequest(_ path: String, query: [URLQueryItem] = []) async throws -> (Data, URLResponse) {
         var request = try self.request(try url(path, query: query))
         request.httpMethod = "POST"
-        request.timeoutInterval = 120
+        request.timeoutInterval = RequestLimits.extended
         return try await self.data(for: request)
     }
 }
