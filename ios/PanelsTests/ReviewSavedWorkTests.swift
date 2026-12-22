@@ -111,7 +111,7 @@ import XCTest
         try store.outgoing.settle(server: "a", id: id, state: .failed, note: "Refused")
         snapshot.refresh("a")
         XCTAssertEqual(ReviewSavedWork.cards(card(readThrough: 4, latest: 9), decisions: snapshot.decisions("a")).count, 1, "A refusal brings it back")
-        // An answer saved offline keeps its ask hidden, even after a relaunch, until it is sent.
+        // A stale window can survive both delivery and a relaunch.
         let ask = [ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")]
         let answer = AskAnswer(conversationID: "c", request: .userInput(requestID: "r"), questions: [.init(id: "q", prompt: "Which?", answers: ["A"], labels: ["A"])])
         try outbox.save(PendingWork(id: "answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: answer), server: "a")
@@ -121,8 +121,17 @@ import XCTest
         var another = ask
         another[0].pendingAsk = .init(isRunning: true, pendingPermissionAsk: nil, pendingUserInput: .init(requestId: "next", questions: []))
         XCTAssertEqual(ReviewSavedWork.cards(another, decisions: relaunched.decisions("a")).count, 1)
-        try store.outgoing.settle(server: "a", id: "answer", state: .sent)
+        var same = ask
+        same[0].pendingAsk = .init(isRunning: true, pendingPermissionAsk: nil, pendingUserInput: .init(requestId: "r", questions: []))
+        try store.outgoing.settle(server: "a", id: "answer", state: .failed, note: "Refused")
         snapshot.refresh("a")
-        XCTAssertEqual(ReviewSavedWork.cards(ask, decisions: snapshot.decisions("a")).count, 1, "A sent answer leaves it to the window")
+        XCTAssertEqual(ReviewSavedWork.cards(same, decisions: snapshot.decisions("a")).count, 1)
+        try store.outgoing.settle(server: "a", id: "answer", state: .sent)
+        let restarted = ReviewSavedWork(outbox: Outbox(store: store))
+        restarted.refresh("a")
+        let sent = restarted.decisions("a")
+        XCTAssertTrue(ReviewSavedWork.cards(same, decisions: sent).isEmpty, "The saved list still contains the answered request")
+        XCTAssertEqual(ReviewSavedWork.cards(another, decisions: sent).count, 1)
+        XCTAssertEqual(ReviewSavedWork.cards(ask, decisions: sent).count, 1, "A sent answer cannot identify an unknown request")
     }
 }
