@@ -167,7 +167,9 @@
     pointer-events: none;
     overflow: hidden;
   }
+  /* In the desktop app it takes its own presses over the strip that drags the window. */
   .link-hover.enters {
+    -webkit-app-region: no-drag;
     pointer-events: auto;
     cursor: pointer;
   }

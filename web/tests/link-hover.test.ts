@@ -192,6 +192,12 @@ describe("the link that the pointer is on", () => {
     expect(linkHover.link?.url.host).toBe("one.example");
   });
 
+  it("closes when the page changes under a pointer that rests", () => {
+    expect(linkHover.link).not.toBeNull();
+    send("hashchange");
+    expect(linkHover.link).toBeNull();
+  });
+
   it("ignores a link that a drag crosses", () => {
     send("keydown");
     send("pointerout", first);

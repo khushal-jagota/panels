@@ -111,6 +111,8 @@ export function watchLinkHover(inside: Window, scope: LinkHoverScope, offset: ()
     ["pointerdown", pagePress, false],
     ["keydown", leaveLink, false],
     ["blur", blurred, false],
+    // Back, or another change of the page under a pointer that rests.
+    ["hashchange", leaveLink, false],
     // Scroll does not bubble, so it is caught on the way down.
     ["scroll", pagePress, true]
   ];

@@ -265,7 +265,8 @@
   .instant { transition:none; }
   /* At a link, lib/motion/popover.ts opens it, because only then is its side known. */
   .rail-hover-panel.at-line { transform:none; }
-  .rail-hover-panel.at-line.visible { transition:none; }
+  /* In the desktop app it takes its own presses over the strip that drags the window (app.css). */
+  .rail-hover-panel.at-line.visible { transition:none; -webkit-app-region:no-drag; }
   .kicker { min-height:1lh; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
   .activity { display:inline-flex; align-items:center; gap:var(--space-2); margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
