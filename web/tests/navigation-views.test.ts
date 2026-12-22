@@ -74,9 +74,10 @@ describe('bounded navigation owner',()=>{
           scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
           coverage:{...continuity,revision:String(++revision)},previous_coverage:previous.continuity,
           content_version:`count-${revision}`,previous_content_version:previous.view!.contentVersion,
-          upserts:[],evictions:[],windows:[],counts:{...initial.content.counts,running_conversations:total},working_tickets:total ? [atWork] : []});
+          upserts:[],evictions:[],windows:[],counts:{...initial.content.counts,running_conversations:total},...(total===9 ? {working_tickets:[atWork]} : total===6 ? {working_tickets:[]} : {})});
         expect(count()).toBe(total);
-        expect(crew()).toEqual(total ? [atWork] : []);
+        // A patch without the list leaves it as it was.
+        expect(crew()).toEqual(total===6 ? [] : [atWork]);
         expect(owner.getState().publication!.records).toEqual(initial.content.records);
       }
       source.error();

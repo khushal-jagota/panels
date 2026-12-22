@@ -468,6 +468,9 @@ export function updateProjection(
       globalDelta(tx, name, difference);
       globalsChanged ||= difference !== 0;
     }
+    // Every sidebar lists the Tickets at work with their cards. No section holds a blocked one.
+    if (old?.working && fresh?.kind === 'ticket' && old.parent_id !== fresh.parent_id)
+      globalsChanged = true;
     if (fresh)
       tx.run('INSERT OR REPLACE INTO navigation_view_index VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
         fresh.kind,

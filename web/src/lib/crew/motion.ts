@@ -1,12 +1,11 @@
 /** The crew's motion at rest. One clock serves every card: each beat, one figure that you can see
  *  nods once, and the dots of the Managers at work make one small wave. */
+import { reducedMotion } from "../stage/seams";
 import { BEAT_MS, DOT_WAVE, FIRST_BEAT_MS, HELLO, NOD_MS } from "./config";
 
 export type CrewOnStage = { header: HTMLElement; figures: () => HTMLElement[]; dots: () => HTMLElement[] };
 const crews = new Set<CrewOnStage>();
 let clock: ReturnType<typeof setTimeout> | undefined;
-
-export const crewIsStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function nod(figure: HTMLElement, delay = 0): void {
   figure.animate([{ transform: "none" }, { transform: "translateY(-1.5px) rotate(-3deg)", offset: .35 }, { transform: "rotate(1.5deg)", offset: .7 }, { transform: "none" }],
@@ -23,7 +22,7 @@ function onScreen({ header }: CrewOnStage): boolean {
 }
 function beat(): void {
   clock = setTimeout(beat, BEAT_MS);
-  if (document.hidden || crewIsStill()) return;
+  if (document.hidden || reducedMotion()) return;
   const seen = [...crews].filter(onScreen), figures = seen.flatMap((crew) => crew.figures());
   if (figures.length) nod(figures[Math.floor(Math.random() * figures.length)]);
   seen.forEach(waveDots);
@@ -41,7 +40,7 @@ export function joinCrewClock(crew: CrewOnStage): () => void {
 
 /** The pointer arrives: one wave through the crew, from the Manager outwards. */
 export function greetPointer(crew: CrewOnStage): void {
-  if (crewIsStill()) return;
+  if (reducedMotion()) return;
   const figures = crew.figures().sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
   figures.forEach((figure, index) => nod(figure, index * Math.min(HELLO.apart, HELLO.inAll / figures.length)));
   waveDots(crew);

@@ -38,5 +38,5 @@ function patched(previous:ViewSnapshot,frame:ViewPatch|ViewRescope):ViewSnapshot
     const held=new Map(previous.content.windows.map(window=>[window.window_id,window]));
     windows=frame.window_order.map(id=>{const window=sent.get(id)??held.get(id);if(!window)throw new Error('View window gap');return window;});
   }
-  return {records:[...records.values()],windows,counts:frame.counts,working_tickets:frame.working_tickets};
+  return {records:[...records.values()],windows,counts:frame.counts,working_tickets:frame.working_tickets ?? previous.content.working_tickets};
 }

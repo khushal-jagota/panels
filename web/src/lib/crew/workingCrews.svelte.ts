@@ -3,22 +3,37 @@ import type { ViewWorkingTicket } from "../navigation/contracts";
 import { queries } from "../queryCatalogue";
 import { EXTERNAL_LOCALE, machineActivityKnown } from "../ticketMachines";
 
-/** The IDs of the Tickets that work now, for each card. Null while the server's word is not current.
+/** The IDs of the Tickets that work now, for each card: the one source for the figures, the words and
+ *  the preview, so that they always agree. While the server is lost, each crew stays as it was. The
+ *  same holds until a machine answers for the first time. Null means that nothing is known yet.
  *  A Ticket whose machine is away has an unknown state, so it does not count (MachineActivityMark). */
 export function workingCrews(source: () => readonly ViewWorkingTicket[] | null): { of: (parentId: string) => string[] | null } {
   const machines = $derived([...new Set((source() ?? []).filter((ticket) => ticket.locale === EXTERNAL_LOCALE).map((ticket) => ticket.machine_id))]);
-  const health = createQueries(() => ({ queries: machines.map((id) => ({ ...queries.executorHealth(id), refetchInterval: false as const })) }));
+  // Each answer carries its machine's ID, because the answers follow a new list of machines one step later.
+  const health = createQueries(() => {
+    const ids = machines;
+    return {
+      queries: ids.map((id) => ({ ...queries.executorHealth(id), refetchInterval: false as const })),
+      combine: (answers) => answers.map((answer, index) => ({ id: ids[index], pending: answer.isPending, present: !answer.isError && machineActivityKnown(answer.data) })),
+    };
+  });
+  let last: Map<string, string[] | null> | null = null;
   const crews = $derived.by(() => {
     const tickets = source();
-    if (!tickets) return null;
-    const known = new Set(machines.filter((_, index) => !health[index]?.isError && machineActivityKnown(health[index]?.data)));
-    const byParent = new Map<string, string[]>();
+    if (!tickets) return last;
+    const answers = new Map(health.map((answer) => [answer.id, answer]));
+    const next = new Map<string, string[] | null>(), waiting = new Set<string>();
     for (const ticket of tickets) {
-      if (ticket.locale === EXTERNAL_LOCALE && !known.has(ticket.machine_id)) continue;
-      const crew = byParent.get(ticket.parent_id);
-      if (crew) crew.push(ticket.id); else byParent.set(ticket.parent_id, [ticket.id]);
+      if (ticket.locale === EXTERNAL_LOCALE) {
+        const answer = answers.get(ticket.machine_id);
+        if (!answer || answer.pending) waiting.add(ticket.parent_id);
+        if (!answer?.present) continue;
+      }
+      const crew = next.get(ticket.parent_id);
+      if (crew) crew.push(ticket.id); else next.set(ticket.parent_id, [ticket.id]);
     }
-    return byParent;
+    for (const parent of waiting) next.set(parent, last ? last.has(parent) ? last.get(parent)! : [] : null);
+    return last = next;
   });
-  return { of: (parentId) => crews && (crews.get(parentId) ?? []) };
+  return { of: (parentId) => crews && (crews.has(parentId) ? crews.get(parentId)! : []) };
 }

@@ -28,3 +28,8 @@ export const NOD_MS = 1200;
 export const DOT_WAVE = { duration: 620, apart: 130 };
 /** The wave through a crew when the pointer arrives. */
 export const HELLO = { apart: 70, inAll: 700 };
+
+/** The page waits at most about this long for a drawing before it can answer again. */
+export const SLICE_MS = 6;
+/** What stays in memory: the large cutouts of one card's eyes, and the small pictures of a full sidebar. */
+export const KEPT = { cutouts: CREW_EYES.length, pictures: 400 };

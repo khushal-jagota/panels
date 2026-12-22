@@ -333,14 +333,17 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   return [sourceCoverage, content];
 }
 
-/** Every Ticket at work that is not Done, blocked ones included. A card's window can leave some out. */
+/**
+ * Every Ticket at work that is not Done, blocked ones included. A card's window can leave some out.
+ * CROSS JOIN keeps the order: from the few conversations at work, by index, to their Tickets.
+ */
 function workingTickets(sql: ReadSql): ViewWorkingTicket[] {
   return sql.all<ViewWorkingTicket>(
     `SELECT i.id,i.parent_kind,i.parent_id,
       json_extract(r.value,'$.machine_id') AS machine_id,json_extract(r.value,'$.locale') AS locale
     FROM navigation_view_current_conversations c
-    JOIN navigation_view_index i ON i.conversation_id=c.conversation_id AND i.kind='ticket'
-    JOIN navigation_records r ON r.kind=i.kind AND r.id=i.id
+    CROSS JOIN navigation_view_index i ON i.conversation_id=c.conversation_id AND i.kind='ticket'
+    CROSS JOIN navigation_records r ON r.kind=i.kind AND r.id=i.id
     WHERE c.working=1 AND NOT COALESCE(json_extract(r.value,'$.terminal'),0) ORDER BY i.id`,
   );
 }

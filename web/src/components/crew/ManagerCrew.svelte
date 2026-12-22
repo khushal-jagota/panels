@@ -6,12 +6,13 @@
   import { CREW_EYES, MOST_FIGURES, STAGGER } from "../../lib/crew/config";
   import { crewPlaces, crewSerial, type HeaderPlacement } from "../../lib/crew/logic/places";
   import { applySeatChanges, seatChanges, type SeatChange } from "../../lib/crew/logic/seats";
-  import { crewIsStill, greetPointer, joinCrewClock, type CrewOnStage } from "../../lib/crew/motion";
+  import { greetPointer, joinCrewClock, type CrewOnStage } from "../../lib/crew/motion";
+  import { reducedMotion } from "../../lib/stage/seams";
   import CrewFigure from "./CrewFigure.svelte";
 
   let { id, character, colour, tickets, placement, pointed, lit, dots }: {
     id: string; character: AvatarCharacter | undefined; colour: string;
-    /** The Tickets that work. Null while that is not known: the crew then stays as it is. */
+    /** The Tickets that work. Null until that is known for the first time. */
     tickets: readonly string[] | null;
     placement: HeaderPlacement; pointed: boolean; lit: boolean;
     /** The dots of the Manager's own work, while they show. They keep time with the crew. */
@@ -23,6 +24,8 @@
   let timers: ReturnType<typeof setTimeout>[] = [];
   const serial = $derived(crewSerial(id));
   const stage = $derived(crewPlaces(placement, serial));
+  /** The eyes go round, so one look serves each sixth place. */
+  const looks = $derived(CREW_EYES.map((_, index) => character ? { character, colour, eyes: CREW_EYES[(index * 5 + serial) % CREW_EYES.length] } : null));
 
   function seat(next: readonly string[]): void {
     timers.forEach(clearTimeout);
@@ -30,7 +33,7 @@
     const changes = seatChanges(seats, next);
     const take = (some: SeatChange[]) => { seats = applySeatChanges(seats, some); };
     // The first crew is there with its card. Later changes come one after another.
-    if (!arrived || crewIsStill()) { take(changes); arrived = true; return; }
+    if (!arrived || reducedMotion()) { take(changes); arrived = true; return; }
     const apart = Math.min(STAGGER.apart, STAGGER.inAll / Math.max(1, changes.length));
     changes.forEach((change, index) => index ? timers.push(setTimeout(() => take([change]), index * apart)) : take([change]));
   }
@@ -48,9 +51,9 @@
   $effect(() => { if (pointed) untrack(() => greetPointer(onStage)); });
 </script>
 
-<span bind:this={element} class="crew" aria-hidden="true" data-crew-lit={lit ? "" : undefined} style:clip-path={stage.clip ? `inset(0 0 ${stage.clip}px 0)` : undefined}>
+<span bind:this={element} class="crew" aria-hidden="true" style:clip-path={stage.clip ? `inset(0 0 ${stage.clip}px 0)` : undefined}>
   {#each stage.places as place, index (index)}
-    <CrewFigure {place} present={seats[index] !== null} look={character ? { character, colour, eyes: CREW_EYES[(index * 5 + serial) % CREW_EYES.length] } : null} />
+    <CrewFigure {place} {lit} present={seats[index] !== null} look={looks[index % CREW_EYES.length]} />
   {/each}
 </span>
 

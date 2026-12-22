@@ -608,7 +608,8 @@ export interface ViewPatch {
   window_order?: Array<string>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
-  working_tickets: Array<ViewWorkingTicket>;
+  /** The whole new list, or absent while it did not change. */
+  working_tickets?: Array<ViewWorkingTicket>;
 }
 
 export interface ViewCheckpoint {

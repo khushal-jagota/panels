@@ -89,7 +89,10 @@ export function difference(
       .map(({ kind, id }) => ({ kind, id })),
     ...(rescope || windowDeltas ? changedWindows(previous, current) : { windows: content.windows }),
     counts: content.counts,
-    working_tickets: content.working_tickets,
+    // Absent means that the client's list is still right.
+    ...(compact(previous.content.working_tickets) === compact(content.working_tickets)
+      ? {}
+      : { working_tickets: content.working_tickets }),
   };
 }
 /** A rescope sends only the windows the client lacks, and the order of all of them. */

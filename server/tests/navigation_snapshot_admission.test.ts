@@ -979,6 +979,20 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.working_tickets;
     const atWork = (id: string) => ({ id, parent_kind: 'manager', parent_id: 'm-settled' });
     expect(await crew()).toMatchObject([childMsg.id, childProp.id].sort().map(atWork));
+    // No section holds a blocked Ticket, so its move must tell every sidebar.
+    f.database.write((tx) => assign(tx, childMsg.id, 'm-live'));
+    expect((await crew()).find(({ id }) => id === childMsg.id)?.parent_id).toBe('m-live');
+    expect(
+      f.database.read(
+        (sql) =>
+          JSON.parse(
+            sql.get<{ footprint: string }>(
+              'SELECT footprint FROM navigation_view_changes ORDER BY revision DESC LIMIT 1',
+            )!.footprint,
+          ).globals,
+      ),
+    ).toBe(true);
+    f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
     f.database.write((tx) => apply(tx, 'unblock', childProp.id, childMsg.id, now));
     // Settle the Manager: childMsg leaves Review completely; childProp keeps only its parked proposal.
     const settle = (settled: boolean) =>
