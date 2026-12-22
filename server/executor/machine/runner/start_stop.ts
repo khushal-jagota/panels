@@ -4,6 +4,7 @@ import { start_session } from '../../../conversation/backends/session.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import type { SessionNotice } from '../../../conversation/backends/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
+import { NATIVE_START_CLEANUP_FAILED } from '../../contracts.ts';
 import { same_reference } from '../../child_reference.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname } from 'node:path';
@@ -407,7 +408,10 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         try {
           await this.stop_locked(entry);
         } catch (cleanup) {
-          throw new AggregateError([error, cleanup], 'Native start and cleanup failed.');
+          throw Object.assign(
+            new AggregateError([error, cleanup], 'Native start and cleanup failed.'),
+            { name: NATIVE_START_CLEANUP_FAILED },
+          );
         }
       }
       if (this.entries.get(entry.reference.child_id) === entry)

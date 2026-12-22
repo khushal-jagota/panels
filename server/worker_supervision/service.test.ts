@@ -280,14 +280,15 @@ test('reused PIDs do not authorize signals and copied journals cannot certify cl
   expect(f.native.table.has(30)).toBe(true);
   // Linux used the number of the ended session again, and the new leader left a helper behind.
   // A repeated stop must not take that helper for an orphan of the agent. The cgroup names a real
-  // orphan. Without a cgroup, only the first stop trusts the session.
+  // orphan. Without a cgroup, only the launcher's own first stop trusts the session.
   const cgroups = new Cgroups();
   const linux = await setup({ cgroups });
   linux.native.owns_isolated_session_members = true;
   linux.native.on_signal = (pid) => linux.native.table.delete(pid);
   linux.native.table.set(31, { ...process_record(31, 'helper'), session: 20 });
   const contained = { cgroup: cgroups.identity, cgroup_joined: true };
-  for (const evidence of [contained, { killed: true }]) {
+  const owner = process_record(process.pid, 'owner');
+  for (const evidence of [contained, { owner, killed: true }, { owner: process_record(10) }]) {
     await records.write(linux.path, { ...linux.record, ...evidence });
     const deadline = linux.runtime.clock() + 0.2;
     const stopped = await stop_record(linux.path, { runtime: linux.runtime, deadline });

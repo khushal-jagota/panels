@@ -41,10 +41,12 @@ export interface InspectionOptions {
 }
 /**
  * The processes that a session without its leader can still claim. The cgroup names them exactly.
- * Without one, a first stop trusts the session. A later stop does not: the number can be reused.
+ * Without one, only the first stop by the launcher itself trusts the session. It watched the
+ * session until now. At any later time, Linux can have used the session number again.
  */
 async function claimable_orphans(
   record: WorkerProcessRecord,
+  observation: ProcessObservation,
   runtime: WorkerSupervisionRuntime,
 ): Promise<ReadonlySet<number> | null> {
   if (record.cgroup_joined && record.cgroup && runtime.cgroups)
@@ -54,7 +56,8 @@ async function claimable_orphans(
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       return new Set();
     }
-  return record.killed ? new Set() : null;
+  const watched = record.owner != null && alive(record.owner, observation.stable);
+  return watched && !record.killed ? null : new Set();
 }
 export async function observe_unlocked(
   path: string,
@@ -96,7 +99,7 @@ export async function observe_unlocked(
       context.primitives.owns_isolated_session_members,
       leaderless_session(record, observation) === null
         ? null
-        : await claimable_orphans(record, runtime),
+        : await claimable_orphans(record, observation, runtime),
     );
     const known = new Set(found.map((process) => `${process.pid}:${process.birth}`));
     const root = record.root;

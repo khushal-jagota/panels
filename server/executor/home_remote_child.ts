@@ -62,6 +62,8 @@ export interface RemoteChildCommands {
   save_answer(command: WireTypes['ChildCommand']): Promise<boolean>;
   cancel_initial_delivery(child: ChildReference, command_ids: readonly string[]): Promise<boolean>;
   retire_child(child: ChildReference): void;
+  /** The machine still lists a process of this conversation. */
+  reports_unproven_stop?(child: ChildReference): boolean;
 }
 function raise_for(outcome: WireTypes['CommandOutcome']): void {
   if (outcome.disposition === 'uncertain')
@@ -146,7 +148,7 @@ export class MachineRemoteChild implements BackendChild {
       new DOMException('Remote prompt observation detached.', 'AbortError'),
     );
     this.commands.retire_child(this.reference);
-    if (this.stop_task !== null) await this.observe_stop(this.stop_task, options);
+    if (this.stop_task !== null) await this.observe_stop(this.stop_settlement, options);
   }
   async withdraw_delivery(): Promise<boolean> {
     this.initial_delivery_cancelled = true;
@@ -518,6 +520,9 @@ export class MachineRemoteChild implements BackendChild {
           : {}),
       })),
     });
+  }
+  stop_is_repeated(): boolean {
+    return this.commands.reports_unproven_stop?.(this.reference) ?? false;
   }
   settled(): Promise<void> {
     return this.stop_settlement;

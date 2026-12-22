@@ -546,6 +546,13 @@ export class MachinePresenceService {
       legacy_cleanup_notice: record?.lease?.legacy_cleanup_notice ?? null,
     };
   }
+  reports_cleanup(conversation_id: string): boolean {
+    const lease = this.get_record()?.lease;
+    return (
+      lease?.cleanup_uncertainties?.some((item) => item.conversation_id === conversation_id) ??
+      false
+    );
+  }
   private drained(conversation_id: string): boolean {
     const record = this.get_record();
     if (record?.lease == null || record.last_lease_at_ms === null) return false;

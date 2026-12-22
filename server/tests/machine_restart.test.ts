@@ -501,6 +501,47 @@ test.each(['socket', 'https'] as const)(
         expect(during.identity).toEqual(before.identity);
         expect(during.admission_stopped).toBe(false);
         expect(server.core.runtime_turn(working.conversation_id)).toBeTruthy();
+        // While the machine repeats the stop, the sweep of the home sends none.
+        const stops = () =>
+          server!.context.database.read(
+            (sql) =>
+              sql.get<{ count: number }>(
+                "SELECT COUNT(*) AS count FROM executor_commands WHERE operation='stop' AND conversation_id=?",
+                [blocked.conversation_id],
+              )!.count,
+          );
+        await server.core.sweep_idle_children();
+        expect(stops()).toBe(1);
+        // This home missed the end of the report. Its next sweep still gets the proof.
+        const noticed = server.endpoint.presence.cleanup_proved;
+        server.endpoint.presence.cleanup_proved = null;
+        await command('configure', { ignored_stops: [] });
+        await command('repeat_stops');
+        await command('lease');
+        await until(
+          async () => uncertainties(),
+          (rows) => isDeepStrictEqual(rows, []),
+        );
+        expect(is_open()).toBe(true);
+        await server.core.sweep_idle_children();
+        await until(
+          async () => is_open(),
+          (open) => !open,
+        );
+        expect(
+          await server.core.send(blocked.conversation_id, text_message_content('Again'), {
+            sender_label: 'owner',
+          }),
+        ).toBeInstanceOf(PromptDeliveryStarted);
+        // Usually the end of the report itself clears the block.
+        server.endpoint.presence.cleanup_proved = noticed;
+        await command('configure', { ignored_stops: [blocked.conversation_id] });
+        await expect(server.core.kill(blocked.conversation_id)).rejects.toThrow('not proven ended');
+        await command('lease');
+        await until(
+          async () => uncertainties(),
+          (rows) => isDeepStrictEqual(rows, [row]),
+        );
         await command('configure', { ignored_stops: [] });
         await command('repeat_stops');
         await command('lease');

@@ -455,6 +455,8 @@ export interface BackendChild {
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
   readonly stop_outside_lock: boolean;
+  /** True while its machine reports the process and repeats the stop by itself. */
+  stop_is_repeated?(): boolean;
   /** Same value only for the same workspace and session, when process exit ends all turn work. */
   readonly process_session_identity?: string;
   /** Refuse a CLI below the backend's feature floor before any launch record is written. */
