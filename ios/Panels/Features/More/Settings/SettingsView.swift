@@ -80,7 +80,7 @@ struct SettingsView: View {
                 }.listRowBackground(PanelsTheme.raised)
                 Section {
                     NavigationLink {
-                        SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, skill: workers.chiefOfStaff.skill)
+                        SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, skill: workers.chiefOfStaff.skill).modifier(ServerConnectionBannerInset())
                     } label: { Text(InlineMarkdown.label(workers.chiefOfStaff.label)) }.systemCopyText(InlineMarkdown.label(workers.chiefOfStaff.label))
                     ForEach(skills.filter { ["panels-manager", "panels-worker"].contains($0.name) }, id: \.name) { skill in
                         NavigationLink(skill.name == "panels-manager" ? "Manager" : "Worker skill") { SettingsSkillDetail(skill: skill) }.systemCopyText(skill.name)
@@ -89,7 +89,7 @@ struct SettingsView: View {
                 Section {
                     ForEach(workers.workers.sorted { $0.label < $1.label }) { worker in
                         NavigationLink {
-                            SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, skill: skills.first { $0.name == worker.specialistSkillName })
+                            SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, skill: skills.first { $0.name == worker.specialistSkillName }).modifier(ServerConnectionBannerInset())
                         } label: {
                             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                 Text(InlineMarkdown.label(worker.label))
@@ -149,7 +149,7 @@ struct SettingsView: View {
                                         MoreSelectableText("Kickoff Note", style: .footnote, color: Color(uiColor: .secondaryLabel))
                                     }.listRowBackground(PanelsTheme.raised)
                                 }
-                            }.panelsNavigationTitle(InlineMarkdown.label(schedule.title)).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.play(.tap) }
+                            }.panelsNavigationTitle(InlineMarkdown.label(schedule.title)).navigationBarTitleDisplayMode(.inline).panelsScreen().modifier(ServerConnectionBannerInset()).onAppear { Haptics.play(.tap) }
                         } label: {
                             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                 Text(InlineMarkdown.label(schedule.title)).font(PanelsTheme.TypeScale.itemTitle)
@@ -258,7 +258,7 @@ private struct SettingsAgentDetail: View {
                 MoreSelectableValue("Reasoning", value: configuration.employeeLaunchReasoningEffort?.capitalized ?? "Backend default")
             } header: { MoreSelectableText("Launch Defaults", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             if let skill {
-                Section { NavigationLink("Role skill") { SettingsSkillDetail(skill: skill) } }
+                Section { NavigationLink("Role skill") { SettingsSkillDetail(skill: skill).modifier(ServerConnectionBannerInset()) } }
                     .listRowBackground(PanelsTheme.raised)
             }
             Section { MoreSelectableText("Manage configuration on the web.", style: .footnote, color: PanelsTheme.faint) }
@@ -307,7 +307,7 @@ struct ServerAddressSheet: View {
                         MoreSelectableText("Enter your Regular Staff server's Tailscale Serve address. Connect this device to the same tailnet.", style: .footnote, color: Color(uiColor: .secondaryLabel))
                     }
                 }.listRowBackground(PanelsTheme.raised)
-            }.panelsNavigationTitle(isFirstLaunch ? "Connect to Regular Staff" : "Server").navigationBarTitleDisplayMode(.inline).panelsScreen()
+            }.panelsNavigationTitle(isFirstLaunch ? "Connect to Regular Staff" : "Server").navigationBarTitleDisplayMode(.inline).panelsScreen().modifier(ServerConnectionBannerInset())
                 .toolbar {
                     if !isFirstLaunch {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

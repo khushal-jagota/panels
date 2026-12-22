@@ -58,6 +58,13 @@ import XCTest
         ] as [(String, [UInt8], Bool)] {
             XCTAssertEqual(TailscaleTunnel.isTailscaleAddress(interface: interface, address: address), expected, "\(interface) \(address)")
         }
+        for (address, expected) in [
+            ("https://home.example-tailnet.ts.net", true), ("https://HOME.Example-Tailnet.TS.NET", true),
+            ("https://home.example-tailnet.ts.net.", true), ("https://HOME.example-tailnet.ts.NET.:443/", true),
+            ("http://127.0.0.1:8080", false), ("https://ts.net.example.com", false), ("https://home.local", false),
+        ] {
+            XCTAssertEqual(TailscaleTunnel.serves(URL(string: address)!), expected, address)
+        }
 
         var time: TimeInterval = 0
         var tunnel = false
@@ -70,50 +77,161 @@ import XCTest
             connection.failed(URLError(.cannotFindHost), attempt: try XCTUnwrap(connection.attempt(server: url)))
             return connection
         }
-        let tailnet = URL(string: "https://home.example-tailnet.ts.net")!
+        let tailnet = URL(string: "https://home.example-tailnet.ts.net.")!
         let connection = try outage(tailnet)
-        XCTAssertEqual(connection.loss, .tailscaleOff)
+        XCTAssertEqual(connection.loss, .tailscaleOff, "A trailing dot is still a Tailscale home")
         XCTAssertTrue(connection.isCovered)
+        connection.networkAvailable = false
+        XCTAssertEqual(connection.loss, .offline, "No network wins over a missing tunnel")
+        XCTAssertFalse(connection.isCovered)
+        connection.networkAvailable = true
+        XCTAssertEqual(connection.loss, .tailscaleOff, "A network flap keeps a confirmed outage")
         connection.continueOffline()
-        XCTAssertEqual(connection.loss, .tailscaleOff)
         XCTAssertFalse(connection.isCovered, "Continue offline puts the Tailscale screen away")
         tunnel = true
         connection.failed(URLError(.timedOut), attempt: try XCTUnwrap(connection.attempt(server: tailnet)))
         XCTAssertEqual(connection.loss, .homeUnreachable, "With the tunnel back, the home itself does not answer")
-        connection.networkAvailable = false
-        XCTAssertEqual(connection.loss, .offline, "No network wins over the home's outage")
-        XCTAssertFalse(connection.isCovered)
-        connection.networkAvailable = true
-        XCTAssertNil(connection.loss, "A returning network starts afresh")
-        tunnel = false
-        let again = try outage(tailnet)
-        XCTAssertEqual(again.loss, .tailscaleOff)
-        again.networkAvailable = false
-        XCTAssertEqual(again.loss, .offline, "No network wins over a missing tunnel")
-        XCTAssertFalse(again.isCovered)
-        again.answered(try XCTUnwrap(again.attempt(server: tailnet)))
-        XCTAssertEqual(again.loss, .offline)
-        again.networkAvailable = true
-        XCTAssertNil(again.loss)
+        connection.answered(try XCTUnwrap(connection.attempt(server: tailnet)))
+        XCTAssertNil(connection.loss)
 
         tunnel = false
         XCTAssertEqual(try outage(URL(string: "http://127.0.0.1:8080")!).loss, .homeUnreachable,
                        "A server outside Tailscale never needs the tunnel")
         let quiet = ServerConnection(server: tailnet, now: { time }, tunnelUp: { tunnel })
         quiet.networkAvailable = false
-        XCTAssertEqual(quiet.loss, .offline, "No network shows at once, without the failure rule")
+        XCTAssertEqual(quiet.loss, .offline, "No network needs no failure rule")
+
         // Failures while the phone has no network say nothing about the home.
         let train = URL(string: "http://127.0.0.1:8080")!
         let away = ServerConnection(server: train, now: { time }, tunnelUp: { tunnel })
         away.begin()
-        away.networkAvailable = false
         time = 0
+        away.networkAvailable = false
         away.failed(URLError(.notConnectedToInternet), attempt: try XCTUnwrap(away.attempt(server: train)))
         time = 8
         away.failed(URLError(.notConnectedToInternet), attempt: try XCTUnwrap(away.attempt(server: train)))
-        XCTAssertEqual(away.loss, .offline)
         away.networkAvailable = true
         XCTAssertNil(away.loss, "A returning network reads as back online, not as a home that does not answer")
+        // Failures just before iOS reports the drop do not count after a real offline spell.
+        time = 20
+        away.failed(URLError(.notConnectedToInternet), attempt: try XCTUnwrap(away.attempt(server: train)))
+        away.networkAvailable = false
+        time = 40
+        away.networkAvailable = true
+        time = 48
+        away.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(away.attempt(server: train)))
+        XCTAssertNil(away.loss, "The failure from before the offline spell was dropped")
+
+        // A home that is really down still gets named through a flapping network.
+        let flaky = ServerConnection(server: train, now: { time }, tunnelUp: { tunnel })
+        flaky.begin()
+        time = 100
+        flaky.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(flaky.attempt(server: train)))
+        time = 102
+        flaky.networkAvailable = false
+        time = 102.5
+        flaky.networkAvailable = true
+        time = 103
+        flaky.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(flaky.attempt(server: train)))
+        time = 105
+        flaky.networkAvailable = false
+        time = 105.5
+        flaky.networkAvailable = true
+        time = 108
+        flaky.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(flaky.attempt(server: train)))
+        XCTAssertEqual(flaky.loss, .homeUnreachable, "Short flaps keep the outage count")
+    }
+
+    /// Risk: a jumpy or wrong banner. A flapping network must not move the page or repeat
+    /// "Back online.", a home switch must never say the new home "is back", and "is back"
+    /// shows only after "Tell me when it's back".
+    func testConnectionBannerSettlesAndNamesOnlyRealReturns() throws {
+        var time: TimeInterval = 0
+        var tunnel = true
+        let home = URL(string: "http://127.0.0.1:8080")!
+        let connection = ServerConnection(server: home, now: { time }, tunnelUp: { tunnel })
+        connection.begin()
+        func at(_ moment: TimeInterval) { time = moment; connection.settleBanner() }
+
+        // A flap shorter than the wait shows nothing.
+        at(0); connection.networkAvailable = false
+        at(1); connection.networkAvailable = true
+        at(5)
+        XCTAssertNil(connection.banner, "A one-second flap stays quiet")
+        // A real drop shows the banner after the wait, and short returns do not hide it.
+        at(10); connection.networkAvailable = false
+        at(11)
+        XCTAssertNil(connection.banner)
+        at(11.5)
+        XCTAssertEqual(connection.banner, .offline)
+        at(12); connection.networkAvailable = true
+        at(13); connection.networkAvailable = false
+        at(14); connection.networkAvailable = true
+        at(15); connection.networkAvailable = false
+        at(16)
+        XCTAssertEqual(connection.banner, .offline, "Short returns keep the banner still")
+        at(20); connection.networkAvailable = true
+        at(22.9)
+        XCTAssertEqual(connection.banner, .offline)
+        at(23)
+        XCTAssertEqual(connection.banner, .backOnline)
+        at(26.9)
+        XCTAssertEqual(connection.banner, .backOnline)
+        at(27)
+        XCTAssertNil(connection.banner, "The note clears itself")
+
+        // The home does not answer: "is back" only after Tell me.
+        func outage(from start: TimeInterval) throws {
+            at(start)
+            connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
+            at(start + 8)
+            connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
+            at(start + 9.5)
+            XCTAssertEqual(connection.banner, .homeUnreachable)
+        }
+        try outage(from: 30)
+        connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        at(42.5)
+        XCTAssertNil(connection.banner, "Without Tell me, the banner just goes")
+        try outage(from: 50)
+        connection.tellWhenBack = true
+        connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        at(62.5)
+        XCTAssertEqual(connection.banner, .homeBack)
+        XCTAssertFalse(connection.tellWhenBack, "The note uses the choice up")
+        at(67)
+        XCTAssertNil(connection.banner)
+
+        // A home switch clears the outage and the banner, with no "is back" for the new home.
+        try outage(from: 70)
+        connection.tellWhenBack = true
+        connection.configure(server: URL(string: "http://127.0.0.1:9090")!)
+        XCTAssertNil(connection.banner)
+        XCTAssertNil(connection.loss)
+        XCTAssertFalse(connection.tellWhenBack)
+        connection.begin()
+        at(100)
+        XCTAssertNil(connection.banner, "The new home never reads as back")
+
+        // Tailscale put aside: a banner after Continue offline, then "Back online.".
+        let tailnet = URL(string: "https://home.example-tailnet.ts.net")!
+        let away = ServerConnection(server: tailnet, now: { time }, tunnelUp: { tunnel })
+        away.begin()
+        tunnel = false
+        time = 200
+        away.failed(URLError(.cannotFindHost), attempt: try XCTUnwrap(away.attempt(server: tailnet)))
+        time = 208
+        away.failed(URLError(.cannotFindHost), attempt: try XCTUnwrap(away.attempt(server: tailnet)))
+        time = 212; away.settleBanner()
+        XCTAssertTrue(away.isCovered)
+        XCTAssertNil(away.banner, "The cover speaks; no banner under it")
+        away.continueOffline()
+        time = 213.5; away.settleBanner()
+        XCTAssertEqual(away.banner, .tailscaleOff)
+        tunnel = true
+        away.answered(try XCTUnwrap(away.attempt(server: tailnet)))
+        time = 216.5; away.settleBanner()
+        XCTAssertEqual(away.banner, .backOnline)
     }
 
     /// A healthy response or heartbeat must defeat older failures, and an old

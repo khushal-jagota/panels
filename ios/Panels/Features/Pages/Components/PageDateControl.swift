@@ -19,7 +19,7 @@ struct PageDateControl: View {
         }.buttonStyle(.plain).systemCopyText(value == nil || value == "" ? "No deadline" : PagePresentation.date(value)).accessibilityLabel(label + ", " + PagePresentation.date(value))
             .sheet(isPresented: $opened) {
                 NavigationStack {
-                    DatePicker(label, selection: $date, displayedComponents: .date).datePickerStyle(.graphical).environment(\.timeZone, TimeZone(secondsFromGMT: 0)!).padding()
+                    DatePicker(label, selection: $date, displayedComponents: .date).datePickerStyle(.graphical).environment(\.timeZone, TimeZone(secondsFromGMT: 0)!).padding().modifier(ServerConnectionBannerInset())
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { opened = false } }
                             ToolbarItem(placement: .confirmationAction) { Button("Done") { let chosen = PagePresentation.day(date); opened = false; Task { await save(chosen, capturedRevision) } } }

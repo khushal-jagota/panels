@@ -8,7 +8,7 @@ import SwiftUI
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
     /// Conversation composers read whether the keyboard is up from their first frame.
-    init() { _ = ConversationKeyboard.shared }
+    init() { _ = ConversationKeyboard.shared; ConnectionTestHooks.start() }
     var body: some Scene {
         WindowGroup {
             Group {

@@ -1171,7 +1171,7 @@ struct ConversationModelSheet: View {
                     Haptics.play(.success); dismiss()
                 } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
                     .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selected?.availableModels.contains { $0.enabled && $0.id == selection } != true)
-            }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
+            }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .task {
                     backend = model.backendKey ?? ""; selection = model.selectedModel ?? ""; effort = model.reasoningEffort ?? ""

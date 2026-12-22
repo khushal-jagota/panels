@@ -238,11 +238,7 @@ private struct TailscaleOffView: View {
             MoreUnavailableText(text: "This iPhone reaches Regular Staff through Tailscale. Turn it on to carry on.", secondary: true)
         } actions: {
             VStack(spacing: 12) {
-                Button {
-                    let app = URL(string: "tailscale://")!
-                    let store = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
-                    UIApplication.shared.open(UIApplication.shared.canOpenURL(app) ? app : store)
-                } label: {
+                Button(action: TailscaleApp.open) {
                     Text("Open Tailscale").frame(minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
@@ -259,35 +255,54 @@ private struct TailscaleOffView: View {
 }
 
 /// Each page carries the banner below its own navigation bar, so the bar's buttons stay usable.
+/// Sheets carry it too, below their own bar. A screen shown before the app has a server has
+/// no store, and no banner.
 struct ServerConnectionBannerInset: ViewModifier {
-    @Environment(AppStore.self) private var store
+    @Environment(AppStore.self) private var store: AppStore?
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .top, spacing: 0) {
-            ServerConnectionBanner(connection: store.serverConnection, server: store.baseURL)
+            if let store { ServerConnectionBanner(connection: store.serverConnection, server: store.baseURL) }
         }
     }
 }
 
-/// No network, or a home that does not answer, leaves the app usable: a banner says why
-/// above every screen. Saved work stays readable and the outbox sends when it can.
+/// Opens Tailscale when iOS reports a handler for its undocumented scheme, otherwise its
+/// App Store page, which offers Open when the app is installed.
+@MainActor enum TailscaleApp {
+    static func open() {
+        let app = URL(string: "tailscale://")!
+        let store = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
+        UIApplication.shared.open(UIApplication.shared.canOpenURL(app) ? app : store)
+    }
+}
+
+/// No network, Tailscale put aside, or a home that does not answer leaves the app usable:
+/// a banner says why on every page. Saved work stays readable and the outbox sends when it can.
 struct ServerConnectionBanner: View {
     let connection: ServerConnection
     let server: URL
-    @State private var back: String?
 
     /// The Tailscale machine name, the first part of its address, as the prototype names it.
     /// A numeric address stays whole.
-    private var serverName: String {
+    static func serverName(_ server: URL) -> String {
         guard let host = server.host, !host.isEmpty else { return "the server" }
         guard let first = host.split(separator: ".").first, first.contains(where: \.isLetter) else { return host }
         return String(first)
     }
+    private var serverName: String { Self.serverName(server) }
 
     var body: some View {
         Group {
-            switch connection.loss {
+            switch connection.banner {
             case .offline:
                 row("wifi.slash", "You’re offline. Messages will send when you’re back.", id: "connection-banner.offline")
+            case .tailscaleOff:
+                Button(action: TailscaleApp.open) {
+                    row("network.slash", "Tailscale is off. Messages will send when it’s back on.", id: "connection-banner.tailscale")
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens Tailscale")
+                .accessibilityIdentifier("connection-banner.tailscale")
             case .homeUnreachable:
                 row("moon.zzz", "Can’t reach \(serverName). It may be asleep, or its internet is down. Work waits until it’s back.",
                     id: "connection-banner.unreachable") {
@@ -301,21 +316,15 @@ struct ServerConnectionBanner: View {
                             .accessibilityIdentifier("connection-banner.tell-me")
                     }
                 }
-            case .tailscaleOff, nil:
-                if let back { row("checkmark.circle", back, id: "connection-banner.back", good: true) }
+            case .backOnline:
+                row("checkmark.circle", "Back online.", id: "connection-banner.back", good: true)
+            case .homeBack:
+                row("checkmark.circle", "\(serverName) is back.", id: "connection-banner.back", good: true)
+            case nil:
+                EmptyView()
             }
         }
-        .animation(.default, value: connection.loss)
-        .onChange(of: connection.loss) { old, new in
-            if old == .homeUnreachable, new == nil { back = "\(serverName) is back." }
-            if old == .offline, new == nil { back = "Back online." }
-            if new != nil { back = nil }
-        }
-        .task(id: back) {
-            guard back != nil else { return }
-            do { try await Task.sleep(for: .seconds(3.5)) } catch { return }
-            back = nil
-        }
+        .animation(.default, value: connection.banner)
     }
 
     private func row(_ icon: String, _ text: String, id: String, good: Bool = false,

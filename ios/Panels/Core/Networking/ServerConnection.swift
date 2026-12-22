@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 /// Admission rules for a complete outage. A single slow or failed read stays quiet.
 enum ServerConnectionTiming {
@@ -52,6 +53,29 @@ enum ServerConnectionLoss: Equatable {
     case homeUnreachable
 }
 
+/// What the banner above every page says. The connection owns it, so every page and sheet
+/// shows the same thing, and a home switch can clear it without a false "is back".
+enum ServerConnectionBanner: Equatable {
+    case offline
+    /// After Continue offline on the "Tailscale is off" screen.
+    case tailscaleOff
+    case homeUnreachable
+    /// A short note after the network or Tailscale returns.
+    case backOnline
+    /// A short note after the home answers again, only if "Tell me when it's back" was tapped.
+    case homeBack
+
+    var isNote: Bool { self == .backOnline || self == .homeBack }
+}
+
+/// A banner changes only after its reason has held for a moment, so a flapping network
+/// does not move the page or repeat "Back online.".
+enum ServerConnectionBannerTiming {
+    static let show: TimeInterval = 1.5
+    static let hide: TimeInterval = 3
+    static let note: TimeInterval = 4
+}
+
 /// The phone cannot read Tailscale's state, but it can see its tunnel's address. Tailscale
 /// gives each device an address in 100.64.0.0/10 and fd7a:115c:a1e0::/48 on a `utun`
 /// interface. Mobile carriers also use 100.64.0.0/10, on cellular interfaces, so only
@@ -84,7 +108,57 @@ enum TailscaleTunnel {
 
     /// Only a Tailscale Serve address needs the tunnel. A LAN or test address does not.
     nonisolated static func serves(_ server: URL) -> Bool {
-        server.host?.lowercased().hasSuffix(".ts.net") == true
+        guard var host = server.host?.lowercased() else { return false }
+        while host.hasSuffix(".") { host.removeLast() }
+        return host.hasSuffix(".ts.net")
+    }
+}
+
+/// Screen tests only. With `--connection-test-hooks` and a loopback stub, the stub counts as
+/// a Tailscale home, and the test runner turns the phone's network and Tailscale tunnel off
+/// and on with Darwin notifications. `--fake-tailscale-off` starts with the tunnel down.
+enum ConnectionTestHooks {
+    static let networkOff = "app.panels.test.network.off"
+    static let networkOn = "app.panels.test.network.on"
+    static let tunnelOff = "app.panels.test.tailscale.off"
+    static let tunnelOn = "app.panels.test.tailscale.on"
+    private struct State { var network: Bool?; var tunnel: Bool? }
+    private static let state = OSAllocatedUnfairLock(initialState: State())
+
+    nonisolated static var active: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--connection-test-hooks"), let at = arguments.firstIndex(of: "--conversation-stub"),
+              arguments.indices.contains(at + 1), let url = URL(string: arguments[at + 1]) else { return false }
+        return url.host == "127.0.0.1"
+    }
+    nonisolated static var tunnelUp: Bool? { state.withLock { $0.tunnel } }
+    nonisolated static var networkAvailable: Bool? { state.withLock { $0.network } }
+
+    /// Posted on the main queue when the faked network changes.
+    static let changed = Notification.Name("app.panels.test.connection.changed")
+
+    nonisolated static func start() {
+        guard active else { return }
+        state.withLock {
+            $0.network = true
+            $0.tunnel = !ProcessInfo.processInfo.arguments.contains("--fake-tailscale-off")
+        }
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        for name in [networkOff, networkOn, tunnelOff, tunnelOn] {
+            CFNotificationCenterAddObserver(center, nil, { _, _, name, _, _ in
+                guard let name = name?.rawValue as String? else { return }
+                ConnectionTestHooks.state.withLock {
+                    switch name {
+                    case ConnectionTestHooks.networkOff: $0.network = false
+                    case ConnectionTestHooks.networkOn: $0.network = true
+                    case ConnectionTestHooks.tunnelOff: $0.tunnel = false
+                    case ConnectionTestHooks.tunnelOn: $0.tunnel = true
+                    default: break
+                    }
+                }
+                DispatchQueue.main.async { NotificationCenter.default.post(name: ConnectionTestHooks.changed, object: nil) }
+            }, name as CFString, nil, .deliverImmediately)
+        }
     }
 }
 
@@ -109,29 +183,43 @@ enum TailscaleTunnel {
     @ObservationIgnored private let now: () -> TimeInterval
     @ObservationIgnored private let tunnelUp: () -> Bool
     /// The outbox's network path, which the shell passes in while the app is in the foreground.
-    /// Failures without a network say nothing about the home, so a change starts afresh.
+    /// A flap keeps the outage count, so a home that is really down still gets named. Failures
+    /// from a real offline spell say nothing about the home, so they do not count.
     var networkAvailable = true {
         didSet {
             guard networkAvailable != oldValue else { return }
-            deadlineTask?.cancel(); deadlineTask = nil
-            evidence = ServerConnectionEvidence(); tunnelMissing = false
+            if networkAvailable {
+                if let offlineSince, now() - offlineSince >= ServerConnectionBannerTiming.show { evidence.pause() }
+                offlineSince = nil
+                armDeadline()
+            } else {
+                offlineSince = now()
+                deadlineTask?.cancel(); deadlineTask = nil
+            }
+            settleBanner()
         }
     }
+    @ObservationIgnored private var offlineSince: TimeInterval?
 
-    /// No network wins at once. The other reasons wait for the sustained-failure rule.
+    /// No network wins. The other reasons wait for the sustained-failure rule.
     var loss: ServerConnectionLoss? {
         if !networkAvailable { return .offline }
         guard evidence.confirmed else { return nil }
         return tunnelMissing ? .tailscaleOff : .homeUnreachable
     }
     var isCovered: Bool { loss == .tailscaleOff && evidence.isCovered }
-    /// "Tell me when it's back", for this outage. Contact or a new server clears it.
+    /// "Tell me when it's back", for this outage. The back note or a new server clears it.
     var tellWhenBack = false
+    /// The banner on screen, debounced. Notes clear themselves.
+    private(set) var banner: ServerConnectionBanner?
+    @ObservationIgnored private var pending: (goal: ServerConnectionBanner?, since: TimeInterval)?
+    @ObservationIgnored private var noteUntil: TimeInterval?
+    @ObservationIgnored private var bannerTask: Task<Void, Never>?
 
     init(server: URL, now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         tunnelUp: @escaping () -> Bool = TailscaleTunnel.isUp) {
+         tunnelUp: @escaping () -> Bool = { ConnectionTestHooks.tunnelUp ?? TailscaleTunnel.isUp() }) {
         self.server = LocalStore.server(server)
-        self.tailscaleServer = TailscaleTunnel.serves(server)
+        self.tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active
         self.now = now
         self.tunnelUp = tunnelUp
     }
@@ -141,15 +229,19 @@ enum TailscaleTunnel {
         deadlineTask?.cancel(); deadlineTask = nil
         evidence.pause()
         generation += 1; foreground = true
+        settleBanner()
     }
     func pause() {
         generation += 1; foreground = false
         deadlineTask?.cancel(); deadlineTask = nil
         evidence.pause()
+        settleBanner()
     }
+    /// A new home starts with no outage and no banner, so it never reads as "back".
     func configure(server: URL) {
         pause(); self.server = LocalStore.server(server); evidence = ServerConnectionEvidence()
-        tailscaleServer = TailscaleTunnel.serves(server); tunnelMissing = false; tellWhenBack = false
+        tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active; tunnelMissing = false; tellWhenBack = false
+        bannerTask?.cancel(); bannerTask = nil; pending = nil; noteUntil = nil; banner = nil
     }
     func attempt(server: URL) -> Attempt? {
         guard foreground, LocalStore.server(server) == self.server else { return nil }
@@ -163,25 +255,82 @@ enum TailscaleTunnel {
         contact += 1
         deadlineTask?.cancel(); deadlineTask = nil
         evidence.answered()
-        tunnelMissing = false; tellWhenBack = false
+        tunnelMissing = false
+        settleBanner()
     }
     func failed(_ error: any Error, attempt: Attempt?) {
-        guard let attempt, foreground, attempt.generation == generation, attempt.contact == contact,
+        guard let attempt, foreground, networkAvailable, attempt.generation == generation, attempt.contact == contact,
               let kind = Self.failure(error) else { return }
         tunnelMissing = tailscaleServer && !tunnelUp()
         evidence.fail(kind, started: attempt.started, now: now())
+        armDeadline()
+        settleBanner()
+    }
+    private func armDeadline() {
         deadlineTask?.cancel(); deadlineTask = nil
-        guard let deadline = evidence.deadline, !evidence.isCovered else { return }
+        guard foreground, networkAvailable, let deadline = evidence.deadline, !evidence.isCovered else { return }
         let generation = generation
         let delay = max(0, deadline - now())
         deadlineTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            guard let self, self.foreground, self.generation == generation else { return }
+            guard let self, self.foreground, self.networkAvailable, self.generation == generation else { return }
             self.evidence.evaluate(now: self.now())
             self.deadlineTask = nil
+            self.settleBanner()
         }
     }
-    func continueOffline() { evidence.continueOffline() }
+    func continueOffline() { evidence.continueOffline(); settleBanner() }
+
+    /// The banner the current reason asks for. The Tailscale screen covers the app until
+    /// Continue offline, so it has no banner before that.
+    private var bannerGoal: ServerConnectionBanner? {
+        switch loss {
+        case .offline: .offline
+        case .tailscaleOff: evidence.continuedOffline ? .tailscaleOff : nil
+        case .homeUnreachable: .homeUnreachable
+        case nil: nil
+        }
+    }
+
+    /// Moves the banner toward its goal once the goal has held long enough. Tests call it
+    /// after moving their clock; in the app a task calls it when the wait ends.
+    func settleBanner() {
+        let time = now()
+        if let noteUntil, time >= noteUntil, banner?.isNote == true { banner = nil; self.noteUntil = nil }
+        let goal = bannerGoal
+        let shown = banner?.isNote == true ? nil : banner
+        var wake = noteUntil.flatMap { banner?.isNote == true ? $0 : nil }
+        if goal == shown {
+            pending = nil
+        } else {
+            if pending == nil || pending?.goal != goal { pending = (goal, time) }
+            let due = pending!.since + (goal == nil ? ServerConnectionBannerTiming.hide : ServerConnectionBannerTiming.show)
+            if time >= due {
+                pending = nil
+                show(goal, after: shown, at: time)
+                wake = noteUntil.flatMap { banner?.isNote == true ? $0 : nil }
+            } else {
+                wake = min(wake ?? due, due)
+            }
+        }
+        bannerTask?.cancel(); bannerTask = nil
+        guard let wake else { return }
+        bannerTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, wake - time))) } catch { return }
+            self?.settleBanner()
+        }
+    }
+
+    private func show(_ goal: ServerConnectionBanner?, after shown: ServerConnectionBanner?, at time: TimeInterval) {
+        if let goal { banner = goal; noteUntil = nil; return }
+        switch shown {
+        case .offline, .tailscaleOff: banner = .backOnline
+        case .homeUnreachable: banner = tellWhenBack ? .homeBack : nil
+        default: banner = nil
+        }
+        tellWhenBack = false
+        noteUntil = banner == nil ? nil : time + ServerConnectionBannerTiming.note
+    }
 
     nonisolated static func failure(_ error: any Error) -> ServerConnectionEvidence.Failure? {
         let error = error as NSError
