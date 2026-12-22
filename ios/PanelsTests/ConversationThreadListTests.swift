@@ -17,6 +17,7 @@ import XCTest
 
     @MainActor @Observable fileprivate final class Rows {
         var rows: [Row] = []
+        @ObservationIgnored var built: [String] = []
         var animates = false
         /// The User's sends. Each returns the thread to Latest, as the chat does.
         var sends = 0
@@ -54,6 +55,7 @@ import XCTest
                                        animatesInserts: rows.animates, topInset: 0, bottomInset: 0,
                                        rises: { $0.own }, gap: { $0.gap }, holdsPlace: { !$0.control },
                                        moving: { _ in }, dragStarted: {}, scrolledFromTop: { _ in }, endEditing: {}, drawing: rows.scale) { row in
+                    let _ = rows.built.append(row.id)
                     Cell(row: row, rows: rows)
                 }
                 .onChange(of: rows.sends) { scroll.returnToLatest(animated: true) }
@@ -181,8 +183,16 @@ import XCTest
     // Risk: after a long jump to Latest, the rows reported on screen are the ones the jump left,
     // or rows passed during the motion. The read marks and trims use this set.
     func testRowsOnScreenAfterAJumpToLatestAreTheNewestRows() async throws {
-        let thread = try await thread(rows("r", 60))
+        let thread = try await thread([])
+        thread.rows.rows = rows("r", 60)
+        try await settle(thread.view)
+        // The first request must serve the newest screen, even if the list was empty at the top.
+        let first = try XCTUnwrap(thread.rows.built.first)
+        XCTAssertTrue(thread.scroll.visibleRowIDs.contains(first), "First cell was \(first)")
+        XCTAssertTrue(thread.rows.built.contains("r59"))
+        XCTAssertFalse(thread.rows.built.contains("r5"))
         try await read(thread, at: "r5", top: 0)
+        XCTAssertTrue(thread.rows.built.contains("r5"), "History is available on the first scroll")
         XCTAssertTrue(thread.scroll.visibleRowIDs.contains("r5"))
         let before = thread.scroll.visibleRowIDs
         thread.scroll.returnToLatest(animated: true)
