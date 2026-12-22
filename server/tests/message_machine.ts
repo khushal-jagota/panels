@@ -20,6 +20,7 @@ import type { PromptDeliveryMode } from '../conversation/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { native_message_content } from '../executor/backend_events.ts';
 import type { WireValue } from '../executor/contracts.ts';
 import { HomeExecutor } from '../executor/home_transport.ts';
@@ -84,6 +85,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
     db_path: fixture_path(database),
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
   });
   // The production order: settle turns that no open run holds, then adopt the open runs.
   const start_store = new ConversationStore(database, {
