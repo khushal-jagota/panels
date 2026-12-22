@@ -155,13 +155,9 @@ import os
     @discardableResult
     func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
                           reviewAskWaitingSince: Double? = nil) throws -> String {
-        // The question and the chosen labels are what a late answer says. A decline says nothing.
-        if case .decline = answer.request {
-            guard answer.questions.isEmpty else { throw OutgoingStore.StoreError.invalidTransition }
-        } else {
-            guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.labels.isEmpty || $0.attachments?.isEmpty == false }) else {
-                throw OutgoingStore.StoreError.invalidTransition
-            }
+        // The question and the chosen labels are what a late answer says.
+        guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.labels.isEmpty || $0.attachments?.isEmpty == false }) else {
+            throw OutgoingStore.StoreError.invalidTransition
         }
         let server = LocalStore.server(api.baseURL)
         var answer = answer
@@ -632,13 +628,7 @@ import os
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
             var refusalReason = "The staff member did not take the answer. The question still waits."
-            do {
-                if case .decline(let requestID) = submission.request {
-                    fate = try await api.declineUserInput(conversationID: answer.conversationID, requestID: requestID, operationID: work.id)
-                } else {
-                    fate = try await api.answerAsk(submission, operationID: work.id)
-                }
-            }
+            do { fate = try await api.answerAsk(submission, operationID: work.id) }
             catch let error as APIError where Self.isRefusal(error) {
                 fate = "refused"
                 refusalReason = error.message
@@ -686,7 +676,7 @@ import os
         guard status.authority == "current" else { return true }
         switch answer.request {
         case .permission: return status.pendingPermission != nil
-        case .userInput, .decline: return status.pendingUserInput != nil
+        case .userInput: return status.pendingUserInput != nil
         }
     }
 

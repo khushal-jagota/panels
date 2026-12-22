@@ -72,12 +72,10 @@ struct AskAnswer: Codable, Sendable, Equatable {
     enum Request: Codable, Sendable, Equatable {
         case permission(askID: String, optionID: String)
         case userInput(requestID: String)
-        /// A decline of the whole question. It carries no answers; the server marks it distinctly.
-        case decline(requestID: String)
 
         var id: String {
             switch self {
-            case .permission(let id, _), .userInput(let id), .decline(let id): id
+            case .permission(let id, _), .userInput(let id): id
             }
         }
     }

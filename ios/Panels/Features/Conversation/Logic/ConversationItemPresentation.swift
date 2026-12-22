@@ -210,7 +210,6 @@ enum ConversationItemPresentation {
             let answered = permissionAnswerLabel(body.answeredOptionLabel)
             label = body.state == "dead" ? "Permission expired" : body.answeredByDangerousMode == true ? "\(answered) by Dangerous mode" : answered
         }
-        else if body.state == "declined" { label = "Question declined" }
         else { label = body.state == "dead" ? "Question expired" : body.state == "failed" ? "Question failed" : "Question answered" }
         let ended: String? = if waiting { activityUnknown ? "Availability on \(machine ?? "the machine") unknown" : nil }
             else if body.answerFate == "saved" { "Not delivered yet" }

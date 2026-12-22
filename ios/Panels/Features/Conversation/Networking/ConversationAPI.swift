@@ -111,9 +111,6 @@ extension APIClient {
         switch answer.request {
         case .permission(let askID, let optionID):
             path = "permission-answers"; body["ask_id"] = askID; body["option_id"] = optionID
-        case .decline:
-            // A decline is sent through declineUserInput, never this answer route.
-            throw APIError(status: 0, message: "A decline is not an answer.")
         case .userInput(let requestID):
             path = "user-input-answers"; body["request_id"] = requestID
             // Question IDs are sent exactly as the server named them.
@@ -140,20 +137,6 @@ extension APIClient {
             body["answers"] = answers
         }
         var request = try self.request(try url("/api/conversation/conversations/\(answer.conversationID)/\(path)"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
-        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-        let (data, response) = try await self.data(for: request)
-        try Self.validate(response, data: data)
-        struct Response: Decodable { let fate: String }
-        return try Self.decoder().decode(Response.self, from: data).fate
-    }
-    /// Declines a whole question under its operation ID. Returns the fate: applied, saved or
-    /// refused. A decline carries no answers; the server marks it distinctly, never as an answer.
-    func declineUserInput(conversationID: String, requestID: String, operationID: String) async throws -> String {
-        let body: [String: Any] = ["request_id": requestID, "operation_id": operationID]
-        var request = try self.request(try url("/api/conversation/conversations/\(conversationID)/user-input-declines"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 25
