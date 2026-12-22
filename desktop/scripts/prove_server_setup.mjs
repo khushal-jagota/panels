@@ -131,7 +131,7 @@ const untouched = () => {
 };
 /** Root's files for the setup, and what the job's processes were given. None may hold the password. */
 const checkSecrecy = () => {
-  const seen = root('sh', '-c', `systemctl show ${JOB}; cat ${RUN}/*; cat ${RUN}/private/* 2>/dev/null;
+  const seen = root('sh', '-c', `systemctl show ${JOB}; cat ${RUN}/* 2>/dev/null; cat ${RUN}/private/* 2>/dev/null;
     for p in $(cat /sys/fs/cgroup/system.slice/${JOB}/cgroup.procs); do cat /proc/$p/environ /proc/$p/cmdline; done 2>/dev/null; true`);
   assert.ok(seen.includes(JOB) && seen.includes('setup.sh'), 'the job was inspected');
   assert.ok(!seen.includes(PASSWORD), 'the job never got the password');
@@ -205,6 +205,11 @@ root('mv', '/etc/hosts.proof', '/etc/hosts');
 assert.ok(succeeds('test', '-e', `${HOME}/data/config.yaml`));
 
 say('The next try continues, waits for other package tools, and refuses another account');
+/** How the released home answers a caller on the server itself. */
+const loopbackAnswer = async () => (await (await fetch('http://127.0.0.1:8767/api/machines/join-command', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+})).json()).error.code;
+assert.equal(await loopbackAnswer(), 'validation', 'before the sign-in, loopback is the owner');
 const config = () => root('cat', `${HOME}/data/config.yaml`);
 const configBefore = config();
 const HOLD = 'import fcntl,time; f=open("/var/lib/dpkg/lock-frontend","r+b"); fcntl.lockf(f,fcntl.LOCK_EX); time.sleep(25)';
@@ -251,6 +256,7 @@ assert.deepEqual(events.filter((event) => event.kind === 'step').map((event) => 
   ['signing-in', 'checking', 'installing', 'tailscale', 'serve', 'signing-out']);
 noAddressLeft();
 assert.ok(!succeeds('test', '-e', NOTE), 'a finished setup leaves no note');
+assert.equal(await loopbackAnswer(), 'agent_forbidden', 'after the sign-in, loopback is nobody');
 const settings = JSON.parse(config());
 assert.equal(settings.trusted_ingress_allowed_login, 'pat@example.com');
 assert.equal(settings.trusted_ingress_canonical_origin, result.origin);

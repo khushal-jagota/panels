@@ -533,18 +533,21 @@ EOF
   origin=$(sed -n 2p "$root_work/identity")
   echo "The owner is $owner_login. The address is $origin."
   as_home systemctl --user restart "$HOME_SERVICE"
-  # The owner-only route must refuse a loopback caller once the settings apply.
+  # The owner-only route must refuse a loopback caller once the settings apply. The owner's empty
+  # request also gets HTTP 400, so only the name of the error tells the two apart.
   waited=0
   while :; do
-    code=$(curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' \
-      --header 'Content-Type: application/json' --data '{}' \
+    answer=$(curl --silent --max-time 10 --header 'Content-Type: application/json' --data '{}' \
       "http://127.0.0.1:$HOME_PORT/api/machines/join-command" || true)
-    [ "$code" = 000 ] || break
+    [ -z "$answer" ] || break
     [ "$waited" -lt 300 ] || fail stopped "The home did not answer on port $HOME_PORT after its restart."
     sleep 2
     waited=$((waited + 2))
   done
-  [ "$code" = 403 ] || fail stopped "The home still treats loopback callers as the owner (HTTP $code). Serve stays off."
+  case "$answer" in
+    *'"code":"agent_forbidden"'*) ;;
+    *) fail stopped "The home still treats loopback callers as the owner. Serve stays off." ;;
+  esac
 
   report step serve
   # Tailscale can print the address that turns HTTPS on, and end without turning Serve on.
