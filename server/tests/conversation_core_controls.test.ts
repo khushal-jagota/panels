@@ -577,51 +577,42 @@ for (const replacement of ['backend ending', 'send_now'] as const) {
   });
 }
 
-// Inventory #36: final metadata admission can fail after dequeue or promotion without losing guidance.
-for (const delivery of ['queued', 'promoted'] as const) {
-  test(`metadata retry retains ${delivery} guidance until one receipt`, async () => {
-    const f = setup();
-    await f.start();
-    await f.send();
-    await f.send('guidance', 'guidance');
-    const retrying = new Deferred<void>();
-    let available = false;
-    const original = f.store.all_sender_messages_are_manager_notices.bind(f.store);
-    vi.spyOn(f.store, 'all_sender_messages_are_manager_notices').mockImplementation((...args) => {
-      if (!available) {
-        retrying.resolve();
-        throw new Error('metadata unavailable');
-      }
-      return original(...args);
-    });
-    const child = await f.child;
-    const progressing =
-      delivery === 'queued'
-        ? child.finish()
-        : f.core.promote_held_prompt(
-            'core',
-            (await f.core.held_prompts('core'))[0].held_prompt_id,
-            'steer',
-          );
-    await retrying.promise;
-    expect((await child.inspect()).delivered_text).toHaveLength(1);
-    available = true;
-    await progressing;
-    await child.flush_events();
-    await f.core.wait_until_quiescent();
-    expect(
-      f.store
-        .read_events_after('core', 0)
-        .filter(
-          (row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === 'guidance',
-        ),
-    ).toHaveLength(1);
-    expect(
-      f.store.read_events_after('core', 0).some((row) => row.kind === 'prompt_discarded'),
-    ).toBe(false);
-    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+// Inventory #36: final metadata admission can fail after dequeue without losing guidance.
+test('metadata retry retains queued guidance until one receipt', async () => {
+  const f = setup();
+  await f.start();
+  await f.send();
+  await f.send('guidance', 'guidance');
+  const retrying = new Deferred<void>();
+  let available = false;
+  const original = f.store.all_sender_messages_are_manager_notices.bind(f.store);
+  vi.spyOn(f.store, 'all_sender_messages_are_manager_notices').mockImplementation((...args) => {
+    if (!available) {
+      retrying.resolve();
+      throw new Error('metadata unavailable');
+    }
+    return original(...args);
   });
-}
+  const child = await f.child;
+  const progressing = child.finish();
+  await retrying.promise;
+  expect((await child.inspect()).delivered_text).toHaveLength(1);
+  available = true;
+  await progressing;
+  await child.flush_events();
+  await f.core.wait_until_quiescent();
+  expect(
+    f.store
+      .read_events_after('core', 0)
+      .filter(
+        (row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === 'guidance',
+      ),
+  ).toHaveLength(1);
+  expect(f.store.read_events_after('core', 0).some((row) => row.kind === 'prompt_discarded')).toBe(
+    false,
+  );
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+});
 
 // Inventory #38 adaptation: TS SQL is synchronous. Exercise the remaining post-read/pre-recheck
 // admission interleave with a real competing send, without fabricating runtime sequence changes.

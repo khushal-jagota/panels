@@ -670,10 +670,11 @@ const KEPT_MILLISECONDS = 7 * 24 * 60 * 60 * 1000;
  * with a sender stays without them: a repeated send gets its first answer. The rest goes.
  */
 export function drop_settled_words(tx: TransactionSql): void {
+  // The plus takes the column type off, because SQLite searches this index only without one.
   const old = `state IN ('delivered','refused','discarded') AND settled_at<${Date.now() - KEPT_MILLISECONDS}
     AND payload IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_commands l JOIN executor_commands c USING(command_id)
       WHERE l.message_order=messages.message_order AND c.state IN ('waiting','delivered'))
-    AND EXISTS (SELECT 1 FROM conversation_events e WHERE json_extract(e.payload,'$.sender_message_id')=messages.message_id
+    AND EXISTS (SELECT 1 FROM conversation_events e WHERE json_extract(e.payload,'$.sender_message_id')=+messages.message_id
       AND e.conversation_id=messages.conversation_id
       AND e.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')
       AND json_extract(e.payload,'$.text') IS json_extract(messages.payload,'$.text')

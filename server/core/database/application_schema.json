@@ -204,7 +204,7 @@
     "CREATE INDEX message_commands_of_attempt ON message_commands(message_order,attempt_id)",
     "CREATE INDEX messages_by_id ON messages(message_id)",
     "CREATE INDEX messages_by_recipient ON messages(recipient_kind,recipient_id,state)",
-    "CREATE INDEX messages_open ON messages(conversation_id,queue_order) WHERE state IN ('waiting','sending')",
+    "CREATE INDEX messages_in_conversation ON messages(conversation_id,state,queue_order)",
     "CREATE INDEX messages_with_old_words ON messages(settled_at) WHERE payload IS NOT NULL AND settled_at IS NOT NULL",
     "CREATE INDEX navigation_address_conversation ON navigation_records(json_extract(value,'$.conversation_id')) WHERE kind='address'",
     "CREATE INDEX navigation_address_owner ON navigation_records(json_extract(value,'$.owner_kind'),json_extract(value,'$.owner_id'),json_extract(value,'$.conversation_id')) WHERE kind='address'",

@@ -466,6 +466,47 @@ async function send_existing_ticket(
     remember_ticket_choice(database, sending_into, options.pick, options.now);
   return { conversation_id: sending_into, fate };
 }
+/** The first message of a conversation that this send made. Without it, the conversation goes. */
+async function send_first_message(
+  system: ConversationSystem,
+  database: Database,
+  making: string,
+  content: ConversationMessageContent,
+  options: SendOptions,
+  made: {
+    signal?: AbortSignal;
+    keeps_after_error: (error: unknown) => boolean;
+    keeps_after_refusal: (fate: PromptDeliveryRefused) => boolean;
+    let_go: () => Promise<void>;
+  },
+): Promise<DeliveredMessage> {
+  let fate: PromptDeliveryFate;
+  try {
+    fate = await observe_conversation_operation(
+      async () =>
+        system.send(
+          making,
+          await observe_conversation_operation(
+            () => message_content_for(content, making),
+            made.signal,
+          ),
+          options,
+        ),
+      made.signal,
+    );
+  } catch (error) {
+    // A home that stops keeps the message that it accepted.
+    const accepted =
+      is_shutdown_business_cancellation(error) &&
+      database.read((sql) => conversation_has_open_messages(sql, making));
+    if (!accepted && !made.keeps_after_error(error)) await made.let_go();
+    throw error;
+  }
+  if (!(fate instanceof PromptDeliveryRefused) || made.keeps_after_refusal(fate))
+    return { conversation_id: making, fate };
+  await made.let_go();
+  return { conversation_id: null, fate };
+}
 async function let_go_ticket(
   system: ConversationSystem,
   database: Database,
@@ -512,43 +553,25 @@ export async function send_to_ticket_conversation(
         options,
       );
     }
-    let fate: PromptDeliveryFate;
-    try {
-      fate = await observe_conversation_operation(
-        async () =>
-          system.send(
-            making,
-            await observe_conversation_operation(
-              () => message_content_for(content, making),
-              options.signal,
-            ),
-            send_options(options, true, options.record_refusal),
-          ),
-        options.signal,
-      );
-      if (fate instanceof PromptDeliveryStarted && options.pick != null)
-        remember_ticket_choice(database, making, options.pick, options.now);
-    } catch (error) {
-      if (error instanceof ConversationStartAborted) throw error;
-      if (
-        is_shutdown_business_cancellation(error) &&
-        database.read((sql) => conversation_has_open_messages(sql, making))
-      )
-        throw error;
-      await let_go_ticket(system, database, ticket_id, making, options.now);
-      throw error;
-    }
-    if (fate instanceof PromptDeliveryRefused) {
-      if (
-        options.retain_definite_start_refusal &&
-        (fate.refusal_reason === 'backend_did_not_start' ||
-          fate.refusal_reason === 'model_resolution_failed')
-      )
-        return { conversation_id: making, fate };
-      await let_go_ticket(system, database, ticket_id, making, options.now);
-      return { conversation_id: null, fate };
-    }
-    return { conversation_id: making, fate };
+    const { fate, conversation_id } = await send_first_message(
+      system,
+      database,
+      making,
+      content,
+      send_options(options, true, options.record_refusal),
+      {
+        signal: options.signal,
+        keeps_after_error: (error) => error instanceof ConversationStartAborted,
+        keeps_after_refusal: ({ refusal_reason }) =>
+          options.retain_definite_start_refusal === true &&
+          (refusal_reason === 'backend_did_not_start' ||
+            refusal_reason === 'model_resolution_failed'),
+        let_go: () => let_go_ticket(system, database, ticket_id, making, options.now),
+      },
+    );
+    if (fate instanceof PromptDeliveryStarted && options.pick != null)
+      remember_ticket_choice(database, making, options.pick, options.now);
+    return { conversation_id, fate };
   }
   const sending_into = options.conversation_id ?? ticket.conversation_id;
   if (sending_into === null || sending_into !== ticket.conversation_id)
@@ -720,35 +743,20 @@ export async function send_to_agent_conversation(
       signal: options.signal,
     });
     if (linked.made_here) {
-      let fate: PromptDeliveryFate;
-      try {
-        fate = await observe_conversation_operation(
-          async () =>
-            system.send(
-              making,
-              await observe_conversation_operation(
-                () => message_content_for(content, making),
-                options.signal,
-              ),
-              send_options(sending_options, false, options.retain_created_conversation ?? false),
-            ),
-          options.signal,
-        );
-      } catch (error) {
-        if (
-          is_shutdown_business_cancellation(error) &&
-          database.read((sql) => conversation_has_open_messages(sql, making))
-        )
-          throw error;
-        if (!options.retain_created_conversation)
-          await let_go_agent(system, database, agent_key, making);
-        throw error;
-      }
-      if (fate instanceof PromptDeliveryRefused && !options.retain_created_conversation) {
-        await let_go_agent(system, database, agent_key, making);
-        return { conversation_id: null, fate };
-      }
-      return { conversation_id: making, fate };
+      const retain = options.retain_created_conversation === true;
+      return send_first_message(
+        system,
+        database,
+        making,
+        content,
+        send_options(sending_options, false, retain),
+        {
+          signal: options.signal,
+          keeps_after_error: () => retain,
+          keeps_after_refusal: () => retain,
+          let_go: () => let_go_agent(system, database, agent_key, making),
+        },
+      );
     }
     await let_go_agent(system, database, agent_key, making);
     in_now = linked.conversation_id;

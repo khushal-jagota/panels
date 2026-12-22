@@ -2570,7 +2570,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       f.state.child_is_quarantined = false;
       f.database.write((tx) =>
         tx.run(
-          "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE json_extract(payload,'$.text')=? OR submission_id='core:maybe read'",
+          "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE json_extract(payload,'$.text')=? OR message_id='maybe read'",
           [lost.command_id, resumed_step],
         ),
       );

@@ -6,8 +6,9 @@ const MESSAGE_ID = `iif(substr(r.submission_id,1,length(r.conversation_id)+1)=r.
   substr(r.submission_id,length(r.conversation_id)+2),r.submission_id)`;
 const EVENT_KINDS =
   "('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')";
+// The plus takes the column type off, because SQLite searches this index only without one.
 const last_event = (value: string, conversation: string, message: string) =>
-  `(SELECT ${value} FROM conversation_events e WHERE json_extract(e.payload,'$.sender_message_id')=${message}
+  `(SELECT ${value} FROM conversation_events e WHERE json_extract(e.payload,'$.sender_message_id')=+${message}
     AND e.conversation_id=${conversation} AND e.kind IN ${EVENT_KINDS} ORDER BY e.sequence DESC LIMIT 1)`;
 const EVENT_STATE = `CASE e.kind WHEN 'prompt' THEN 'delivered' WHEN 'prompt_delivery_refused' THEN 'refused'
   WHEN 'prompt_discarded' THEN 'discarded' ELSE 'uncertain' END`;
@@ -20,6 +21,9 @@ const EVENT_OUTCOME = `CASE e.kind
   ELSE '{"fate":"uncertain"}' END`;
 const EVENT_REASON =
   "COALESCE(json_extract(e.payload,'$.refusal_detail'),json_extract(e.payload,'$.suppression_reason'))";
+
+const SAME_WORDS = `(json_extract(e.payload,'$.text')=a.words OR EXISTS (
+  SELECT 1 FROM json_each(e.payload,'$.content') p WHERE json_extract(p.value,'$.text')=a.words))`;
 
 /** The digest that home makes of an agent's request: sorted keys, and no sequence. */
 function agent_digest(record: string): string {
@@ -65,9 +69,7 @@ export const messages_step: SchemaStepBody = {
     )`);
     tx.run('CREATE INDEX messages_by_id ON messages(message_id)');
     tx.run('CREATE INDEX messages_by_recipient ON messages(recipient_kind,recipient_id,state)');
-    tx.run(
-      "CREATE INDEX messages_open ON messages(conversation_id,queue_order) WHERE state IN ('waiting','sending')",
-    );
+    tx.run('CREATE INDEX messages_in_conversation ON messages(conversation_id,state,queue_order)');
     tx.run(
       'CREATE INDEX messages_with_old_words ON messages(settled_at) WHERE payload IS NOT NULL AND settled_at IS NOT NULL',
     );
@@ -109,6 +111,9 @@ export const messages_step: SchemaStepBody = {
         FROM agent_message_acceptances a WHERE a.submission_id=messages.message_id)
       WHERE EXISTS (SELECT 1 FROM agent_message_acceptances a WHERE a.submission_id=messages.message_id
         AND json_extract(a.record_json,'$.target_conversation_id')=messages.conversation_id)`);
+    tx.run(`CREATE TEMP TABLE to_user AS SELECT json_extract(payload,'$.sender_message_id') AS id,conversation_id,payload
+      FROM conversation_events WHERE kind='message_to_owner'`);
+    tx.run('CREATE INDEX temp.to_user_id ON to_user(id)');
     tx.run(`CREATE TEMP TABLE receipts AS SELECT a.submission_id AS id,a.recipient_kind,a.recipient_id,a.record_json AS record,
         json_extract(a.record_json,'$.message') AS words,
         json_extract(a.record_json,'$.target_conversation_id') AS conversation_id,
@@ -121,11 +126,10 @@ export const messages_step: SchemaStepBody = {
       SELECT a.id,a.conversation_id,a.recipient_kind,a.recipient_id,json_extract(a.record,'$.source.kind'),
         json_extract(a.record,'$.source.id'),'',
         COALESCE(a.known,${last_event(EVENT_STATE, 'a.conversation_id', 'a.id')},'uncertain'),'',
-        CASE WHEN EXISTS (SELECT 1 FROM conversation_events e WHERE json_extract(e.payload,'$.sender_message_id')=a.id
-            AND e.conversation_id=a.conversation_id
-            AND (e.kind IN ${EVENT_KINDS} OR (a.recipient_kind='owner' AND e.kind='message_to_owner'))
-            AND (json_extract(e.payload,'$.text')=a.words OR EXISTS (SELECT 1 FROM json_each(e.payload,'$.content') p
-              WHERE json_extract(p.value,'$.text')=a.words)))
+        CASE WHEN iif(a.recipient_kind='owner',
+            EXISTS (SELECT 1 FROM to_user e WHERE e.id=a.id AND e.conversation_id=a.conversation_id AND ${SAME_WORDS}),
+            EXISTS (SELECT 1 FROM conversation_events e WHERE json_extract(e.payload,'$.sender_message_id')=+a.id
+              AND e.conversation_id=a.conversation_id AND e.kind IN ${EVENT_KINDS} AND ${SAME_WORDS}))
           THEN NULL ELSE json_object('text',a.words) END,
         CASE a.known WHEN 'delivered' THEN '{"fate":"recorded"}'
           WHEN 'refused' THEN json_object('fate','refused',
@@ -136,6 +140,7 @@ export const messages_step: SchemaStepBody = {
         json_extract(a.record,'$.receipt')
       FROM receipts a`);
     tx.run('DROP TABLE receipts');
+    tx.run('DROP TABLE to_user');
     tx.run("UPDATE messages SET settled_at=NULL WHERE state='uncertain'");
 
     // A User's receipt without a delivery. One that home never took has no answer, so it goes, and
