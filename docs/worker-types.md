@@ -32,7 +32,16 @@ A few retired types remain readable on old Tickets. They cannot be used for new 
 
 The database rows are the registry. A file shipped with the code seeds an empty database and is not read again. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
 
-Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the second must reload, even if they edited different stages. A conflict leaves the entire preset and its generated guidance unchanged.
+Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the server refuses the second save, even if they edited different stages. A refusal leaves the entire preset and its generated guidance unchanged.
+
+On the page of a Worker type in Settings, each change saves by itself. The page sends one save at a time, on the record that the last answer returned, so quick changes do not conflict with each other. After a refusal, the page reads the stored record and compares only the part that the person edited:
+
+- If that part did not change there, the edit goes on the new record, and the person sees nothing.
+- If the same text changed there, the typed text stays, with **Show saved** and **Save mine**. Only Save mine replaces the newer text.
+- If a choice changed there, the page shows the stored choice and says so.
+- If the stage was removed there, the typed text stays on the page until the person removes it.
+
+Text that did not save stays until the app reloads, also when the person leaves the page. When the window closes, the page sends the last edits in one request that can outlive it.
 
 A type cannot take the name of a skill that already exists. Panels refuses the save and changes nothing. This protects the skills of other types, shared skills, and leftover skills. A skill is left over when its type is deleted or moves to a new skill name. To use the name of a leftover skill, delete that skill first, even if the type had that name before.
 
@@ -61,5 +70,6 @@ A [package](managers.md#packages) carries complete types to another home and sav
 - `server/worker_types/`: workflow definitions, preset registry, guidance assembly, and storage.
 - `server/worker_types/shipped_worker_types.json`: the seed, read by `server/worker_types/shipped.ts`.
 - `web/src/components/settings/WorkerSettings.svelte`: Settings → Workers, the types and their defaults.
+- `web/src/components/settings/workerType/`: the page of one type, its path of stages and the open stage. `web/src/lib/settings/workflowSaves.svelte.ts` holds its line of saves.
 
 _Last verified: 2026-12-22._

@@ -19,3 +19,16 @@
 .settings-code .button { position:absolute; top:6px; right:6px; font-family:var(--font-ui); }
 
 @media (max-width: 720px) { .settings-input, .settings-search input { font-size:var(--type-input); } }
+
+/* Guidance and the generated skill of a Worker type: quiet body text, with bold text and headings at the same size. */
+.worker-type-text { color:var(--tone-secondary); font-size:var(--type-body); line-height:var(--leading-body); overflow-wrap:anywhere; }
+.worker-type-text :is(p, ul, ol, pre) { margin:0 0 var(--space-3); }
+.worker-type-text :is(h1, h2, h3, h4, h5, h6) { margin:var(--space-5) 0 var(--space-1); color:var(--tone-primary); font-size:inherit; font-weight:var(--weight-needs-you); line-height:1.4; }
+.worker-type-text :is(ul, ol) { padding-left:18px; }
+.worker-type-text li + li { margin-top:var(--space-1); }
+.worker-type-text li::marker { color:var(--tone-tertiary); }
+.worker-type-text li > :is(ul, ol) { margin:var(--space-1) 0; }
+.worker-type-text li > p { margin:0 0 var(--space-1); }
+.worker-type-text strong { color:var(--tone-primary); font-weight:var(--weight-needs-you); }
+.worker-type-text .markdown-block > :first-child { margin-top:0; }
+.worker-type-text .markdown-block :last-child { margin-bottom:0; }
