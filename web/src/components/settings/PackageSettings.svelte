@@ -31,7 +31,7 @@
 {:else}
   {#snippet head()}
     {#if entry}
-      <PackageHead id={entry.id} {entry} official={entry.official} added={entry.added_manager_id !== null} error={adding.get(entry.id)?.error}>
+      <PackageHead id={entry.id} {entry} official={entry.official} added={entry.added_manager_id !== null} error={entry.added_manager_id ? null : adding.get(entry.id)?.error}>
         {#snippet action()}<AddPackage {entry} onPage />{/snippet}
       </PackageHead>
     {/if}

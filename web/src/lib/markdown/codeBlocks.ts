@@ -180,6 +180,9 @@ const LANGUAGE_NAMES: Record<string, string> = {
   md: "Markdown", markdown: "Markdown", text: "Text", txt: "Text", plaintext: "Text", graphql: "GraphQL", gql: "GraphQL",
 };
 
+/** The page names or colours these. It drops any other word after a fence. */
+export const isKnownCodeLanguage = (name: string): boolean => Object.hasOwn(FAMILIES, name) || Object.hasOwn(LANGUAGE_NAMES, name);
+
 export function codeLanguageName(language: string | null): string {
   if (language === null) return "";
   return LANGUAGE_NAMES[language] ?? language;

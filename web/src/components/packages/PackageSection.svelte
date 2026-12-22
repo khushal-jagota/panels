@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { BackendMarkPresentation } from "../../lib/drivers/presentation";
-  import { linkLabels } from "../../lib/markdownLinks";
   import { fold } from "../../lib/motion/fold";
   import { lightsOnChange } from "../../lib/packages/lightsOnChange";
   import BackendMark from "../conversation/BackendMark.svelte";
@@ -26,7 +25,7 @@
 
 <div class="item" class:open data-package-section={id} data-package-open={open || undefined} style:--row-height={`${height}px`}>
   <button type="button" class="row settings-row--link" aria-expanded={open} aria-controls={open ? `package-section-${id}` : undefined} bind:this={row} bind:offsetHeight={height} onclick={() => onToggle(row)}>
-    <span class="label"><span class="title">{linkLabels(title)}</span>{#if line}<span class="line"><span {@attach lightsOnChange(() => line)}>{linkLabels(line)}</span></span>{/if}</span>
+    <span class="label"><span class="title">{title}</span>{#if line}<span class="line"><span {@attach lightsOnChange(() => line)}>{line}</span></span>{/if}</span>
     {#if model}<span class="model" title="Suggested model and effort">{#if model.mark}<BackendMark mark={model.mark} />{/if}<span>{model.name}{#if model.effort}{" "}<small>{model.effort}</small>{/if}</span></span>{/if}
     <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
   </button>

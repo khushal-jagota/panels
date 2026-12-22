@@ -4,12 +4,14 @@
 
   /* How an open stage looks: its name, its guidance and its review questions. The page of a Worker
      type puts fields in it, and the page of a package puts plain text in it. */
-  let { name = "", nameField, aside, problem, ended = false, command, guidanceTitle = "Guidance", guidance, guidanceProblem, questions }: {
+  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, guidanceTitle = "Guidance", guidance, guidanceProblem, questions }: {
     name?: string;
     nameField?: Snippet;
     aside?: Snippet;
     problem?: Snippet;
     ended?: boolean;
+    /** The last stage says something, and it must show. */
+    afterEnd?: boolean;
     command?: CommandStageDeclaration;
     guidanceTitle?: string | null;
     guidance: Snippet;
@@ -24,9 +26,8 @@
 </div>
 {@render problem?.()}
 
-{#if ended}
-  <p class="stage-end">The work ends here.</p>
-{:else}
+{#if ended}<p class="stage-end">The work ends here.</p>{/if}
+{#if !ended || afterEnd}
   {#if command}
     <section class="part" data-stage-command>
       <h3>Command</h3>
@@ -55,7 +56,7 @@
   .stage-head :global(.stage-name) { flex:1; min-width:0; height:34px; margin:0 0 0 -8px; padding:0 8px; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-primary); font-family:var(--font-ui); font-size:16px; font-weight:var(--weight-title); letter-spacing:-0.005em; text-overflow:ellipsis; transition:background var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease); }
   h2.stage-name { display:flex; align-items:center; }
   .stage-end { margin:0; color:var(--tone-tertiary); font-size:var(--type-body); }
-  .part + .part { margin-top:var(--space-5); }
+  .stage-end + .part, .part + .part { margin-top:var(--space-5); }
   .part > h3 { display:flex; align-items:center; min-height:20px; margin:0 0 var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .command { padding:var(--space-4) var(--page-card-pad); border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-tertiary); font-size:var(--type-small); }
   .command pre { margin:0 0 var(--space-2); color:var(--tone-primary); font:var(--type-code)/1.6 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }

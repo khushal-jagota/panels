@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { PackageSummary } from "../../../../server/packages/contracts";
-  import { linkLabels } from "../../lib/markdownLinks";
   import { packageLook } from "../../lib/packages/look";
   import OfficialMark from "./OfficialMark.svelte";
   import PackagePicture from "./PackagePicture.svelte";
@@ -21,16 +20,16 @@
 </script>
 
 <article class="package-card" class:in-chat={inChat} data-package={id} data-avatar-gaze>
-  <a class="open" {href} aria-label={`Look inside ${linkLabels(entry.title)}`}></a>
+  <a class="open" {href} aria-label={`Look inside ${entry.title}`}></a>
   <PackagePicture {id} kind="card" look={packageLook(entry)} {added} />
   <div class="text">
     <div class="head">
-      <h3 class="name">{linkLabels(entry.title)}</h3>
+      <h3 class="name">{entry.title}</h3>
       {#if official}<OfficialMark />{/if}
       {#if action}<span class="action">{@render action()}</span>{/if}
     </div>
     {#if error}<p class="problem" role="alert">{error}</p>{/if}
-    <p class="line">{linkLabels(entry.line)}</p>
+    <p class="line">{entry.line}</p>
   </div>
 </article>
 

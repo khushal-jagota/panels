@@ -82,7 +82,8 @@ export function travelingPicture(id: string, kind: Kind, drawn: Promise<void>): 
     place(before.copy, before.box);
     let gone = false;
     void (async () => {
-      await drawn;
+      // The file of the character can fail to load.
+      await Promise.race([drawn, new Promise((done) => setTimeout(done, KEPT_MS))]);
       // The scene draws after its size is known, and the page scrolls to its place first.
       await nextFrame();
       await nextFrame();

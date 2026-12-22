@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { PackageSummary } from "../../../../server/packages/contracts";
-  import { linkLabels } from "../../lib/markdownLinks";
   import { lightsOnChange } from "../../lib/packages/lightsOnChange";
   import { packageLook } from "../../lib/packages/look";
   import OfficialMark from "./OfficialMark.svelte";
@@ -20,11 +19,11 @@
 <header class="package-head">
   <PackagePicture {id} kind="page" look={packageLook(entry)} {added} />
   <div class="title-row">
-    <h1><span data-page-title>{linkLabels(entry.title)}</span>{#if official}<OfficialMark />{/if}</h1>
+    <h1><span data-page-title>{entry.title}</span>{#if official}<OfficialMark />{/if}</h1>
     {@render action()}
   </div>
   {#if error}<p class="problem" role="alert">{error}</p>{/if}
-  <p class="line"><span {@attach lightsOnChange(() => entry.line)}>{linkLabels(entry.line)}</span></p>
+  <p class="line"><span {@attach lightsOnChange(() => entry.line)}>{entry.line}</span></p>
 </header>
 
 <style>

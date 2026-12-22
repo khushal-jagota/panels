@@ -50,7 +50,7 @@ A package is a ready Manager for one kind of work: its name, look, goal and inst
 
 The list service at `packages.regularstaff.com` holds the packages of other people. An author needs no account. The official packages also ship in each release, so a home can add them when the service is away. Only that shipped list gives the official mark. Coding is the first one (`server/packages/coding/`). The key that lets a home publish again is in the database. After the User removes a package from the list, its Manager cannot publish it again.
 
-Settings → Packages shows the official packages first, then the search and all others. The page of a package holds all its text, so a person can read it before Add. The list is read again when that page opens. `PackageCard.svelte` in `web/src/components/packages/` works alone, so other places can show it too.
+Settings → Packages shows the official packages first, then the search and all others. The page of a package holds all its text, so a person can read it before Add. Text that Markdown would hide, and each picture, shows there as its source (`web/src/lib/packages/wholeText.ts`). A package cannot hold a character that nobody can see. Add on that page installs only the text that the page showed. The list is read again when that page opens. `PackageCard.svelte` in `web/src/components/packages/` works alone, so other places can show it too.
 
 ## Schedules
 

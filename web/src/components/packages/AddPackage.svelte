@@ -7,11 +7,11 @@
   import WaitingButton from "./WaitingButton.svelte";
 
   /* What a person can do with a package of another person: Add it, then open its Manager. */
-  let { entry, onPage = false }: { entry: PackageHere & { id: string; title: string }; onPage?: boolean } = $props();
+  let { entry, onPage = false }: { entry: PackageHere & { id: string; title: string; content_hash?: string }; onPage?: boolean } = $props();
 
   function add(event: MouseEvent): void {
     const picture = (event.currentTarget as HTMLElement).closest("[data-package]")?.querySelector<HTMLElement>("[data-package-picture]") ?? null;
-    void addPackage(entry.id, picture);
+    void addPackage(entry.id, picture, entry.content_hash);
   }
 </script>
 

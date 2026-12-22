@@ -3,7 +3,6 @@
   import { tick } from "svelte";
   import type { Package, PackageWorkerType } from "../../../../server/packages/contracts";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";
-  import { linkLabels } from "../../lib/markdownLinks";
   import { holdPlace } from "../../lib/motion/holdPlace";
   import { lightsOnChange } from "../../lib/packages/lightsOnChange";
   import { queries } from "../../lib/queryCatalogue";
@@ -58,7 +57,7 @@
 </script>
 
 <dl class="facts">
-  {#each facts as [name, text] (name)}<div><dt>{name}</dt><dd><span {@attach lightsOnChange(() => text)}>{linkLabels(text)}</span></dd></div>{/each}
+  {#each facts as [name, text] (name)}<div><dt>{name}</dt><dd><span {@attach lightsOnChange(() => text)}>{text}</span></dd></div>{/each}
 </dl>
 {#if source.ticket_types.length}
   <div class="workers">

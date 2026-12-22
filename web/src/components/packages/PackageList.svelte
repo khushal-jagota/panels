@@ -41,7 +41,7 @@
 {#snippet cards(entries: typeof others)}
   <div class="cards">
     {#each entries as entry (entry.id)}
-      <PackageCard id={entry.id} {entry} href={settingsHref("packages", entry.id)} official={entry.official} added={entry.added_manager_id !== null} error={adding.get(entry.id)?.error}>
+      <PackageCard id={entry.id} {entry} href={settingsHref("packages", entry.id)} official={entry.official} added={entry.added_manager_id !== null} error={entry.added_manager_id ? null : adding.get(entry.id)?.error}>
         {#snippet action()}<AddPackage {entry} />{/snippet}
       </PackageCard>
     {/each}

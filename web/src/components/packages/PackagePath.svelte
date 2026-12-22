@@ -4,11 +4,11 @@
   import { EVERY_STAGE } from "../../lib/settings/workflowEdits";
   import { wideLayout } from "../../lib/stage/frame.svelte";
   import type { WorkerTypeRecordStage } from "../../lib/types";
-  import MarkdownBlock from "../MarkdownBlock.svelte";
   import ReadStage from "../settings/workerType/ReadStage.svelte";
   import StagePath from "../settings/workerType/StagePath.svelte";
   import StageParts from "../settings/workerType/StageParts.svelte";
   import StageRail from "../settings/workerType/StageRail.svelte";
+  import PackageText from "./PackageText.svelte";
 
   /* The stages of a type, or the instructions of the Manager. Both open in the same path. */
   let { stages, guidance = "", texts }: {
@@ -43,7 +43,7 @@
   {#snippet stage(id)}
     {@const index = indexOf(id)}
     {#if texts}
-      {#snippet text()}<div class="stage-text"><MarkdownBlock text={texts[index]?.text ?? ""} quiet="" /></div>{/snippet}
+      {#snippet text()}<PackageText text={texts[index]?.text ?? ""} />{/snippet}
       <StageParts name={texts[index]?.title} guidanceTitle={null} guidance={text} />
     {:else}
       <ReadStage stage={shown[index]} guidance={(id === EVERY_STAGE ? guidance : shown[index]?.instructions) ?? ""} />

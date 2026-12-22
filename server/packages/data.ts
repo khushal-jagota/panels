@@ -47,6 +47,13 @@ export function save_draft(tx: TransactionSql, manager_id: string, draft: Packag
     [manager_id, JSON.stringify(draft)],
   );
 }
+/** The look goes with the package, so a new look is a new draft to publish. */
+export function renew_draft_for_look(tx: TransactionSql, manager_id: string): void {
+  tx.run(
+    'UPDATE manager_packages SET draft_revision=draft_revision+1 WHERE manager_id=? AND draft IS NOT NULL',
+    [manager_id],
+  );
+}
 export const chat_has_package_card = (sql: ReadSql, conversation_id: string): boolean =>
   sql.get(
     "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='package_drafted' LIMIT 1",

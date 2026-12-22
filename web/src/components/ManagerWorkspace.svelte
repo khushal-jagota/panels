@@ -24,6 +24,7 @@
     type DeliveredMessage,
     type OwnerSendBody
   } from "../lib/conversation/wire";
+  import { opensInPlace } from "../lib/workspaceRailInteraction";
   import { restoreManager } from "../lib/managers/restore";
   import { archivedDay } from "../lib/settings/statusText";
   import Button from "./Button.svelte";
@@ -104,6 +105,11 @@
   $effect(() => {
     if (page) conversationState = page === "conversation" ? "opened" : "rest";
   });
+  /** A link in the chat to the page that is under it does not change the address. */
+  function showPageBehind(event: MouseEvent): void {
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    if (page === "package" && link?.hash === window.location.hash && opensInPlace(event)) conversationState = "rest";
+  }
   let requestedConversationApplied: string | null | undefined;
   $effect(() => {
     if (!workspace.data || requestedConversationApplied === requestedConversationId) return;
@@ -198,7 +204,8 @@
   {#snippet conversation()}
     {#if whole && content.data && (!content.data.id || content.data.id === itemId)}
       {@const persistenceKey = managerConversationKey(messageDraftKey(historyOwner), content.data.previous_manager_id)}
-      <div class="manager-conversation" class:page-arrives={bodyComesLate}>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="manager-conversation" class:page-arrives={bodyComesLate} onclick={showPageBehind}>
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}

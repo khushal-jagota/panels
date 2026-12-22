@@ -40,6 +40,9 @@ const STAGE_PARTS: readonly string[] = [
 // Other paths could replace the router files of the home.
 const INSTRUCTION_PATH = /^(?:rules|howto)\/([a-z0-9][a-z0-9-]*)\.md$/;
 
+/** Text can hide in these. The joiners and the emoji sign are part of ordinary writing. */
+const UNSEEN_CHARACTER = /(?![\u200C\u200D\uFE0F\t\n\r])[\p{Default_Ignorable_Code_Point}\p{Cc}]/u;
+
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
@@ -93,6 +96,20 @@ function worker_type(raw: unknown): PackageWorkerType {
         `In ${place}: the name "${name}" can hold only a to z, digits, hyphens and underscores, and at most ${NAME_MAX_LENGTH} characters.`,
       );
   text(definition.label, `The label of ${place}`, TEXT_LIMITS.ticket_type_label);
+  // An agent gets these too, and the page of a package shows only the label of a stage.
+  for (const stage of definition.stages) {
+    text(stage.label, `The label of a stage of ${place}`, TEXT_LIMITS.stage_label);
+    for (const name of [stage.id, stage.gating_field ?? 'none'])
+      if (!/^[a-z0-9_-]+$/.test(name) || name.length > NAME_MAX_LENGTH)
+        fail(
+          `In ${place}: the stage "${stage.label}" has an ID that can hold only a to z, digits, hyphens and underscores, and at most ${NAME_MAX_LENGTH} characters.`,
+        );
+    const field = definition.fields.find(({ id }) => id === stage.gating_field);
+    if (field && field.label !== stage.label)
+      fail(
+        `In ${place}: the result of the stage "${stage.label}" has another label, "${field.label}". A person does not see it. Give both the same label.`,
+      );
+  }
   return JSON.parse(definition_to_json(definition));
 }
 function ticket_type(raw: unknown, index: number): PackageTicketType {
@@ -156,6 +173,16 @@ function text_parts(value: Record<string, unknown>): PackageText {
     ticket_types,
   };
 }
+function require_seen_characters(value: unknown): void {
+  if (typeof value === 'string') {
+    const unseen = UNSEEN_CHARACTER.exec(value);
+    if (unseen)
+      fail(
+        `The package has a character that nobody can see, U+${unseen[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}, near "${value.slice(Math.max(0, unseen.index - 20), unseen.index)}". Remove it.`,
+      );
+  } else if (typeof value === 'object' && value !== null)
+    Object.entries(value).forEach((entry) => entry.forEach(require_seen_characters));
+}
 function require_size(value: unknown): void {
   if (is_nested_too_deep(value)) fail('The package has too many levels inside each other.');
   const bytes = Buffer.byteLength(JSON.stringify(value) ?? '');
@@ -166,10 +193,12 @@ function require_size(value: unknown): void {
 }
 export function parse_package_text(raw: unknown): PackageText {
   require_size(raw);
+  require_seen_characters(raw);
   return text_parts(parts(raw, TEXT_KEYS, 'the package'));
 }
 export function parse_package(raw: unknown): Package {
   require_size(raw);
+  require_seen_characters(raw);
   const value = parts(raw, [...TEXT_KEYS, 'avatar', 'colour'], 'the package');
   const avatar = parse_avatar_choice(value.avatar);
   const colour = parse_colour(value.colour);
