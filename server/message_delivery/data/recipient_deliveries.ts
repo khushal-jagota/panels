@@ -20,6 +20,7 @@ import type {
   TransactionSql,
 } from '../../core/database/contracts.ts';
 import type { Message } from '../../conversation/runtime/contracts.ts';
+import type { TurnToken } from '../../conversation/backends/contracts.ts';
 import { with_stored_selection_change } from '../../conversation/record/data/run_choice.ts';
 import {
   message_content_json_entries,
@@ -404,16 +405,21 @@ export function settle_recipient_event(
     'SELECT state FROM recipient_deliveries WHERE submission_id=? AND conversation_id=?',
     [submission_id, conversation_id],
   );
+  // Doubt after a delivery ends that attempt: its acceptance no longer proves anything.
+  const doubted = state === 'uncertain' && before?.state === 'delivered';
   tx.run(
-    'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=? WHERE submission_id=? AND conversation_id=?',
+    'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=?,attempt_id=COALESCE(?,attempt_id) WHERE submission_id=? AND conversation_id=?',
     [
       state,
       JSON.stringify(outcome),
       ['delivered', 'refused', 'discarded'].includes(state) ? Date.now() : null,
+      doubted ? randomUUID() : null,
       submission_id,
       conversation_id,
     ],
   );
+  // The needs heard the delivery. Doubt cannot fail the Worker step that this message opened.
+  if (doubted) return;
   settled(
     tx,
     submission_id,
@@ -497,6 +503,63 @@ export function recipient_messages_for_command(
       )
       .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
   );
+}
+
+const STEERS =
+  'FROM executor_commands c JOIN recipient_delivery_commands d ON d.command_id=c.command_id ' +
+  'JOIN recipient_deliveries r ON r.submission_id=d.submission_id AND r.attempt_id=d.attempt_id ' +
+  "WHERE c.conversation_id=? AND c.turn_number=? AND c.operation='steer'";
+
+export function turn_has_steers(database: Database, turn: TurnToken): boolean {
+  return database.read(
+    (sql) =>
+      sql.get(`SELECT 1 ${STEERS} LIMIT 1`, [turn.conversation_id, turn.turn_number]) !== undefined,
+  );
+}
+
+/** The message of one steer of this turn, while the record still counts that steer as sent. */
+export function delivered_steer(
+  database: Database,
+  turn: TurnToken,
+  command_id: string,
+): Message | null {
+  return database.read((sql) => {
+    const row = sql.get<{ payload: string }>(
+      `SELECT r.payload ${STEERS} AND c.command_id=? AND r.state IN ('delivered','uncertain')`,
+      [turn.conversation_id, turn.turn_number, command_id],
+    );
+    return row === undefined
+      ? null
+      : decode_recipient_message(sql, turn.conversation_id, row.payload);
+  });
+}
+
+/** The delivered steers of an ended turn that no later word or action of the agent followed. */
+export function steers_after_the_last_sign(
+  database: Database,
+  turn: TurnToken,
+): readonly Message[] {
+  return database.read((sql) => {
+    const { conversation_id, turn_number } = turn;
+    return sql
+      .all<{ payload: string }>(
+        `SELECT r.payload ${STEERS} AND r.state='delivered' ORDER BY r.delivery_order`,
+        [conversation_id, turn_number],
+      )
+      .map((row) => decode_recipient_message(sql, conversation_id, row.payload))
+      .filter((message) => {
+        // The end of a tool call is no sign: the agent had not read what the call returned.
+        const next = sql.get<{ kind: string }>(
+          'SELECT e.kind FROM conversation_events e WHERE e.conversation_id=? AND e.sequence>(' +
+            "SELECT MAX(sequence) FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND conversation_id=? " +
+            "AND kind='prompt' AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')) " +
+            "AND e.kind IN ('agent_message','tool_call_started','plan_updated','permission_asked','user_input_requested','turn_ended') " +
+            'ORDER BY e.sequence LIMIT 1',
+          [conversation_id, message.sender_message_id, conversation_id],
+        );
+        return next === undefined || next.kind === 'turn_ended';
+      });
+  });
 }
 
 export function read_steer_file_preparation(sql: ReadSql, attempt: RecipientAttempt) {

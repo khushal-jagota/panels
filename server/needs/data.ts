@@ -815,6 +815,16 @@ export function is_notice_submission(sender_message_id: string | null): boolean 
   return sender_message_id !== null && sender_message_id.startsWith(NOTICE_SUBMISSION_PREFIX);
 }
 
+function once_delivered(sql: ReadSql, sender_message_id: string): boolean {
+  return (
+    sql.get(
+      "SELECT 1 FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND kind='prompt' " +
+        "AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') LIMIT 1",
+      [sender_message_id],
+    ) !== undefined
+  );
+}
+
 /**
  * A queued notice is about to leave delivery's queue. It goes only if every notice in it is still
  * wanted now. Otherwise delivery drops it, the notices that are still wanted open again, and the
@@ -827,7 +837,9 @@ export function admit_notice_submission(
 ): string | null {
   const rows = tx.all<NeedRow>('SELECT * FROM needs WHERE submission_id=?', [sender_message_id]);
   const reasons = new Set<string>();
-  if (rows.length === 0) reasons.add('notice_needs_ended');
+  // An agent took this notice, which ended its needs, and an interrupt dropped it unread. It goes.
+  if (rows.length === 0 && !once_delivered(tx, sender_message_id))
+    reasons.add('notice_needs_ended');
   for (const row of rows) {
     if (row.state === 'stopping') reasons.add('notice_occasion_ended');
     else if (wake_expired(tx, row, now)) {

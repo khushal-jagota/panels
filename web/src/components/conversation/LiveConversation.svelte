@@ -457,9 +457,10 @@
   // of the view, and which rows the transcript has drawn.
   $effect(() => {
     const snapshot = view;
+    const drawn = admittedMessageIds;
     const target = ledger;
     if (snapshot === null) return;
-    untrack(() => void target.apply({ kind: "view", conversationId: snapshot.conversation_id,
+    untrack(() => void target.apply({ kind: "view", conversationId: snapshot.conversation_id, drawn,
       held: snapshot.held_prompts, pending: snapshot.pending_messages,
       shownInLenses: prompt => heldPromptLenses(prompt, senderLabel) }));
   });

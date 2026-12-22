@@ -448,6 +448,14 @@ export type CancellationResult = 'published' | 'unconfirmed' | 'publication_fail
 export interface PendingCancellation {
   readonly completion: Promise<CancellationResult>;
 }
+/**
+ * The agent's own proof of what an interrupt dropped: the `message_id` of each steer in the turn
+ * that it had not read. The list is complete, so it read each other steer. A driver without this
+ * proof returns no list.
+ */
+export interface UnreadSteers {
+  readonly unread_steers: readonly string[];
+}
 /** Machine-local context for a new or resumed session, including unprompted turns. */
 export interface SessionNotice {
   readonly text: string;
@@ -520,11 +528,13 @@ export interface BackendChild {
       sender_content?: MessageContent | null;
       sender_label: string;
       prepared_files_command_id?: string;
+      /** A UUID that names this steer to the agent, so a cancellation can report it unread. */
+      message_id?: string;
     },
   ): Promise<BackendSteerOutcome>;
   cancel_running_turn(
     cancellation?: ExecutorCancellation,
-  ): Promise<void | boolean | CancellationResult | PendingCancellation>;
+  ): Promise<void | boolean | CancellationResult | PendingCancellation | UnreadSteers>;
   observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
   answer_permission_ask(
     ask_id: string,

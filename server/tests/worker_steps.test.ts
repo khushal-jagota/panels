@@ -4,7 +4,12 @@ import { settle_recipient_event } from '../message_delivery/data/recipient_deliv
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
 import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
 import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts';
-import { PromptDiscardedEventPayload } from '../conversation/events.ts';
+import {
+  PromptDeliveryUncertainEventPayload,
+  PromptDiscardedEventPayload,
+  PromptEventPayload,
+} from '../conversation/events.ts';
+import { pre_dispatch_validate } from '../needs/data.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
  */
@@ -867,6 +872,8 @@ test('loop stop aborts its observer immediately and retains raw start ownership 
 // The 30 Nov Vibestack case. An approval with the ceiling at Done travelled in an opener that
 // waited behind the Worker's turn. In that turn the Worker reached Done, and the conversation
 // then dropped the opener because the Ticket was finished. That drop is the end of the run.
+// Before that, an interrupt can return an opener or a notice that the agent took and never read.
+// Neither can fail its step or be dropped as already done.
 test('a dropped opener after Done leaves the claim at rest with no error or notice', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
@@ -878,6 +885,43 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       [opened.step_attempt!.attempt_id],
     ),
   )!.opener_message_id;
+  const conversation_id = opened.conversation_id!;
+  const attempt_id = opened.step_attempt!.attempt_id;
+  const message = (sender_message_id: string) => ({
+    content: [],
+    sender_label: 'loop',
+    sender_message_id,
+    sent_at_unix_milliseconds: null,
+    sender: null,
+    recipient: null,
+    recovery_references: [],
+    mode: 'steer' as const,
+  });
+  db.write((tx) => {
+    tx.run(
+      "INSERT OR IGNORE INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES(?,'codex','/','full',0)",
+      [conversation_id],
+    );
+    tx.run(
+      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','dispatching','taken')",
+      [`${conversation_id}:${opener}`, ticket.id, conversation_id],
+    );
+    settle_recipient_event(tx, conversation_id, new PromptEventPayload(message(opener)));
+    apply(tx, 'attempt_started', attempt_id, 1, now);
+    settle_recipient_event(
+      tx,
+      conversation_id,
+      new PromptDeliveryUncertainEventPayload({ ...message(opener), failure_detail: null }),
+    );
+    expect(pre_dispatch_validate(tx, opener, now)).toBeNull();
+    expect(pre_dispatch_validate(tx, 'notice_taken', now)).toBe('notice_needs_ended');
+    tx.run("INSERT INTO conversation_events VALUES(?,900,'prompt',?,0)", [
+      conversation_id,
+      JSON.stringify({ sender_message_id: 'notice_taken' }),
+    ]);
+    expect(pre_dispatch_validate(tx, 'notice_taken', now)).toBeNull();
+  });
+  expect(read(db, ticket.id).step_attempt).toMatchObject({ attempt_id, state: 'active' });
   advance(db, opened);
   expect(read(db, ticket.id).stage).toBe('done');
   db.write((tx) =>

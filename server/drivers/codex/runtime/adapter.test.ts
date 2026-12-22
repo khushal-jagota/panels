@@ -122,7 +122,10 @@ async function setup(
   return { child, client, handler, report, calls, token, prompt, reply, pending };
 }
 
-// The actual app-server payload must keep file paths and native image inputs in both modes.
+// The actual app-server payload must keep file paths and native image inputs in both modes. The
+// interrupt must then name the steer that Codex dropped unread, and only with Codex's own proof:
+// Codex repeats the id of each message that it reads. An older Codex repeats none. A read without an
+// id while a steer waits can be the read of that steer, so it takes the proof away for its turn.
 test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', async (shape) => {
   const input = await attachment_inputs('conversation', shape);
   const state = await setup(input.files);
@@ -136,10 +139,27 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
     await vi.waitFor(() => expect(state.pending.has(1)).toBe(true));
     state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
     await writing;
-    const request = vi.spyOn(state.client, 'request').mockResolvedValueOnce({ turnId: 'native' });
-    await expect(state.child.steer(state.token, input.content, options)).resolves.toBeInstanceOf(
-      B.BackendSteerAccepted,
-    );
+    const request = vi.spyOn(state.client, 'request').mockResolvedValue({ turnId: 'native' });
+    const interrupt = async (turnId: string, client_ids: readonly (string | null)[]) => {
+      const threadId = 'thread';
+      for (const clientId of client_ids) {
+        const item = { type: 'userMessage', clientId };
+        await state.handler.on_notification(
+          'item/started',
+          decode_notification('item/started', { threadId, turnId, item })!,
+        );
+      }
+      const cancelled = state.child.cancel_running_turn();
+      await state.handler.on_notification('turn/completed', {
+        threadId,
+        turn: { id: turnId, status: 'interrupted', error: null },
+      });
+      return await cancelled;
+    };
+    for (const message_id of ['read', 'unread'])
+      await expect(
+        state.child.steer(state.token, input.content, { ...options, message_id }),
+      ).resolves.toBeInstanceOf(B.BackendSteerAccepted);
     const pieces = [
       { type: 'text', text: expect.stringContaining(input.text) },
       ...(input.file_path
@@ -152,9 +172,31 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
     });
     expect(request).toHaveBeenCalledWith(
       'turn/steer',
-      expect.objectContaining({ expectedTurnId: 'native', input: pieces }),
+      expect.objectContaining({
+        expectedTurnId: 'native',
+        clientUserMessageId: 'unread',
+        input: pieces,
+      }),
       expect.anything(),
     );
+    const client_ids = { text: ['read'], file: [null], 'file and image': ['read', null] }[shape];
+    const proved = shape === 'text' ? { unread_steers: ['unread'] } : undefined;
+    expect(await interrupt('native', client_ids)).toEqual(proved);
+    if (shape !== 'text') return;
+
+    // The proof of the first turn does not make a read without an id certain in a later turn.
+    const token = { ...state.token, turn_number: 2 };
+    const next = state.child.write_prompt(token, input.content, {
+      ...options,
+      mode: PromptDeliveryMode.queue,
+      selection_change: null,
+    });
+    await vi.waitFor(() => expect(state.pending.has(2)).toBe(true));
+    state.reply(2, { turn: { id: 'later', status: 'inProgress' } });
+    await next;
+    request.mockResolvedValue({ turnId: 'later' });
+    await state.child.steer(token, input.content, { ...options, message_id: 'doubtful' });
+    expect(await interrupt('later', [null])).toBe(undefined);
   } finally {
     await state.child.stop();
     await input.close();

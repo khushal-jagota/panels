@@ -176,7 +176,8 @@ export type SentMessageInput =
   /** The rows drawn for one conversation. A message whose row is drawn leaves; without a
    *  transcript, a delivered message has nothing left to show. */
   | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; transcript: boolean }
-  | { kind: "view"; conversationId: string; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
+  /** The server's lists, and the rows on screen. A held message whose row left waits again. */
+  | { kind: "view"; conversationId: string; drawn: ReadonlySet<string>; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
   /** The record of this conversation was read: what is still being checked never arrived. */
   | { kind: "record_read"; conversationId: string | null }
   | { kind: "deadline"; now: number }
@@ -299,7 +300,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         && (message.conversationId === null || message.conversationId === input.conversationId));
       const place = (id: string, fate: SentMessageFate, server: () => SentMessage) => {
         listed.add(id);
-        if (settledIds.has(id)) return;
+        if (input.drawn.has(id) || (fate.kind !== "held" && settledIds.has(id))) return;
         const index = own(id);
         if (index < 0) { list.push(server()); return; }
         const message = list[index]!;

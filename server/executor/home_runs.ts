@@ -569,7 +569,8 @@ export class MachineRuns {
           typeof outcome.result.reason === 'string' &&
           MAILBOX_SETTLEMENTS.has(outcome.result.reason)
         )) ||
-        child.operation === 'steer')
+        child.operation === 'steer' ||
+        child.operation === 'cancel_running_turn')
     ) {
       // Completion can require a prompt or steer receipt that this publisher releases.
       // Retain the work through shutdown, but never join it inside publication.

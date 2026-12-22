@@ -9,6 +9,7 @@ import type { RunningTurn, StoredConversationEvent } from '../record/contracts.t
 import { interpret_backend_event } from '../logic/backend_events.ts';
 import { TurnEnded } from '../backends/contracts.ts';
 import { field_mutation } from './save_attempt.ts';
+import { doubt_unproven_steers } from './interrupted_steers.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export async function begin_attempt(
@@ -105,6 +106,9 @@ export async function end_turn(
   if (written.length > 0)
     state.record =
       host.options.store.read_conversation(state.record.conversation_id) ?? state.record;
+  // An accepted cancel brings the agent's own answer later. Nothing else will name the steers.
+  if (ending === 'interrupted' && cancel_fact?.status !== S.accepted)
+    await doubt_unproven_steers(host, state, running.token);
   if (!host.shutting_down) host.options.emit_change?.();
   return written[written.length - 1] ?? null;
 }
