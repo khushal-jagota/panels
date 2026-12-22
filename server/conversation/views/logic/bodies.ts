@@ -284,6 +284,7 @@ export function row_body(
         reason: source.refusal_reason,
         ...(source.requested_mode === null ? {} : { requested_mode: source.requested_mode }),
         refusal_detail: source.refusal_detail,
+        ...(source.refusal_code === undefined ? {} : { refusal_code: source.refusal_code }),
         ...(source.saved_session_missing ? { saved_session_missing: true as const } : {}),
         ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };

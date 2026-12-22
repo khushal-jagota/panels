@@ -119,13 +119,13 @@ describe("sending again a message that was not delivered", () => {
     expect(missing).not.toContain("Try again");
     expect(missing).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The saved session is missing/);
     // The browser's own copy, before the recorded row replaces it.
-    const fate = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "backend_did_not_start", reason: "gone", saved_session_missing: true })!;
+    const fate = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: false, saved_session_missing: true })!;
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c1", content: withFiles, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1, fate };
     const drawLocal = (message: SentMessage) => render(UserMessage, { props: { lens: "full", local: message, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(drawLocal(local)).not.toContain("data-conversation-held-send-again");
     expect(drawLocal({ ...local, fate: { kind: "refused", reason: "gone" } })).toContain("data-conversation-held-send-again");
     // An attachment that the agent cannot read: no Try again, and Edit still brings the message back.
-    const unreadable = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "attachment_not_supported", reason: null })!;
+    const unreadable = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "attachment_not_supported", refusal_code: null, reason: null, conversation_removed: false })!;
     expect(render(UserMessage, {
       props: { lens: "full", local: { ...local, fate: unreadable }, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined },
       context: new Map<symbol, unknown>([[RESEND_RECORDED_MESSAGE, { available: () => true, resend: async () => true, editLocal: async () => true }]])

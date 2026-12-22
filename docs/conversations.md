@@ -96,11 +96,25 @@ The copy goes under `~/.local/share/panels/backends/`, and it is the last place 
 
 Closing the sheet does not stop an install, but no sign-in starts after it. The row in Settings then shows the install. If an install fails, the machine remembers why until it restarts. An install, its downloads included, ends after 10 minutes. What a vendor's script leaves running ends with the script, except a process that opened its own session: that one can stay.
 
+If a machine does not have the agent of a conversation, the message names that agent and the place in Settings where the person installs it. If the machine has another agent, the person can also choose another model. When home removes the conversation of a refused first message, the message stays in the recipient's chat until the person sends it again or dismisses it. Everything else in the home works.
+
+### Agents from an older release
+
+Older releases carried Claude Code and Codex. Before a release without them takes over a machine, the new machine code keeps each one that is in use, while the old code can still continue. It makes a copy of the same version under `~/.local/share/panels/backends/`. The copy uses hard links, so it needs no download and almost no space. On another disk it copies the files, after it checks the free space. The sign-in is in the agent's own home folder, so it stays.
+
+- A copy that the person installed stays as it is, and then the machine keeps nothing. A link that leads nowhere stays too, and the machine log names it.
+- If an agent works in the old release and cannot be kept, the update stops. The old release continues with its agents.
+- An agent that did not start in the old release is not kept.
+- A lookup finds the kept copy after `PATH` and before the person's Node tool folders, because the folder of the old release was last on `PATH`. A Worker can also run it by its name. The person's own terminal does not find it.
+- A setting such as `PLAN_CLAUDE_EXECUTABLE` that names the copy of an old release finds the kept copy when that release is gone.
+- A return to an older release uses the agents in that release. A later update keeps nothing twice.
+- A machine that was away does the same step when it updates.
+
 ### Update a backend
 
 In Settings → Backends, select a machine. Choose Update beside the tool. The User and The Boss can update one tool at a time on the home or a connected machine.
 
-The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools in the sealed release or a read-only global npm folder, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits.
+The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools in an older release or a read-only global npm folder, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits.
 
 When an update changes files in place, the machine queues it and holds new starts for that installation. Settings shows how many Workers still use it. The last exit starts the update. Other tools stay available.
 

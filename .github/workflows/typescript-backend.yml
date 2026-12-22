@@ -81,7 +81,6 @@ jobs:
           sudo apt-get install -y libicu-dev pkg-config build-essential ffmpeg
           npm ci --prefix server
           npm ci --prefix web
-          npm install --prefix agent_backends --no-save --no-package-lock
           npm ci --prefix tests/e2e
           (cd web && node node_modules/vite/bin/vite.js build)
           cd tests/e2e

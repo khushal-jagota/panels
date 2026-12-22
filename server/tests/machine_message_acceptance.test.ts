@@ -510,6 +510,8 @@ test('an owner message to a machine that can never join is refused and names why
     conversation_id,
     outcome: 'refused',
     refusal_reason: 'machine_unavailable',
+    refusal_code: null,
+    conversation_removed: false,
     reason:
       'Old Mac can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.',
   });

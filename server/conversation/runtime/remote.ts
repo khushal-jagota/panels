@@ -1000,7 +1000,8 @@ export async function kill_initial_delivery(
     state.delivery_uncertain = !suppressed;
     set_phase(state, 'ending');
     await discard();
-    const { discarded_row, uncertain_row } = await import('./messages.ts');
+    const { discarded_row, refused_with_first_message, uncertain_row } =
+      await import('./messages.ts');
     const unsettled = reservation.messages.filter(
       (message) =>
         !host.options.store.start_admission_database.read((sql) =>
@@ -1017,7 +1018,8 @@ export async function kill_initial_delivery(
       .filter((message) => !kept.includes(message))
       .map((message) =>
         suppressed
-          ? discarded_row(message, 'conversation_killed')
+          ? (refused_with_first_message(host, state, message) ??
+            discarded_row(message, 'conversation_killed'))
           : uncertain_row(message, reservation.mode),
       );
     host.note_written(

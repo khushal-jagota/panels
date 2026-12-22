@@ -2,6 +2,7 @@
  * Copies of agents in the machine account: a first install, and an upgrade of a tool whose own
  * files must stay as they are. Each copy gets its own folder, and a link names the current one.
  */
+import { RELEASE_AGENTS } from '../../environments/release/agents.ts';
 import { validate_cli_version } from '../backends/cli_compatibility.ts';
 import type { AccountInstall, ScriptAccountInstall } from '../../drivers/core/account_install.ts';
 import type { BuiltInDriverFacts } from '../../drivers/built_in_manifests.ts';
@@ -24,9 +25,14 @@ import type {
 import { parse_version } from './logic/versions.ts';
 import { VERSION_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
 
+export function is_release_copy(path: string): boolean {
+  return path.includes(`/${RELEASE_AGENTS}/`);
+}
+/** The origin of a copy that replaces the one a release carried. */
+export const RELEASE_COPY = 'bundled';
 export function original_installation(path: string, real: string) {
   // A sealed release moves with each Panels upgrade. Other installations are path-specific.
-  return path.includes('/agent_backends/node_modules/') ? 'bundled' : JSON.stringify([path, real]);
+  return is_release_copy(path) ? RELEASE_COPY : JSON.stringify([path, real]);
 }
 /** The origin of a copy that replaces nothing: the machine had no such agent. */
 export const FIRST_INSTALL = 'first install';
@@ -85,7 +91,7 @@ async function run_script(
     ? outcome
     : { exit_code: code, standard_output: await read('log'), standard_error: '' };
 }
-const done: CommandOutcome = { exit_code: 0, standard_output: '', standard_error: '' };
+export const done: CommandOutcome = { exit_code: 0, standard_output: '', standard_error: '' };
 /** Fills the new folder, and leaves the command at `bin/<name>`. */
 async function fill(
   environment: BackendProbeEnvironment,
@@ -151,10 +157,28 @@ async function fill(
   return result;
 }
 
-export async function install_bundled(
+export function install_bundled(
   environment: BackendProbeEnvironment,
   name: string,
   source: AccountInstall,
+  previous: Pick<BackendSnapshot, 'executable_path' | 'version'> | null,
+  options: ProbeCommandOptions,
+  driver?: Pick<BuiltInDriverFacts, 'driver_kind' | 'manifest'>,
+): Promise<CommandOutcome> {
+  return add_copy(
+    environment,
+    name,
+    (prefix, limits) => fill(environment, name, source, prefix, limits),
+    previous,
+    options,
+    driver,
+  );
+}
+/** Fills a new folder, and makes it the current copy only after its command starts. */
+export async function add_copy(
+  environment: BackendProbeEnvironment,
+  name: string,
+  fill_folder: (prefix: string, options: ProbeCommandOptions) => Promise<CommandOutcome>,
   /** Null: the machine has no such agent. */
   previous: Pick<BackendSnapshot, 'executable_path' | 'version'> | null,
   { signal: asked_to_stop, ...limits }: ProbeCommandOptions,
@@ -182,7 +206,7 @@ export async function install_bundled(
   const link = join(root, '.' + basename(prefix));
   let published = false;
   try {
-    const result = await fill(environment, name, source, prefix, options);
+    const result = await fill_folder(prefix, options);
     if (result.exit_code !== 0) return result;
     const verified = await environment.run([join(prefix, 'bin', name), '--version'], {
       ...options,

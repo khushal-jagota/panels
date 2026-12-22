@@ -266,7 +266,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: id,
         outcome: 'delivered',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       });
       const later = await send();
       expect(later, owner.kind).toEqual({
@@ -556,7 +558,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: first,
         outcome: 'delivered',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       },
     });
     expect(
@@ -595,7 +599,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: target,
         outcome: 'pending',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       },
     });
     // A real agent reports its session before a restart needs it.
@@ -692,6 +698,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(failed.body.outcome).toEqual({
       message_id: preflight_id,
       conversation_id: null,
+      refusal_code: null,
+      conversation_removed: false,
       outcome: 'refused',
       // The stored outcome names the cause, not a backend write.
       refusal_reason: 'refused_before_acceptance',

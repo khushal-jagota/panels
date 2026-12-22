@@ -32,7 +32,6 @@ export async function build_mac_home(
     throw new Error('Mac home packaging requires matching host Node 22.18+ headers and executable');
   const source = await realpath(expand_path(options.source_root)),
     modules = await realpath(expand_path(options.production_node_modules)),
-    providers = await realpath(expand_path(options.agent_backends_root)),
     web = await realpath(expand_path(options.web_dist));
   const output_input = expand_path(options.output_directory);
   try {
@@ -43,7 +42,7 @@ export async function build_mac_home(
   }
   const output = await resolved_path(output_input);
   if (
-    [source, modules, providers, web].some(
+    [source, modules, web].some(
       (input) => path_is_within(input, output) || path_is_within(output, input),
     )
   )
@@ -69,7 +68,6 @@ export async function build_mac_home(
         exported_source: exported,
         app,
         production_node_modules: modules,
-        agent_backends_root: providers,
         web_dist: web,
       },
       execution,
