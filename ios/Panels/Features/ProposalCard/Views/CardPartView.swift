@@ -24,9 +24,9 @@ private struct CardLabel: View {
     let isSmall: Bool
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).panelsScaledFont(size: isSmall ? 12.5 : 15, weight: isSmall ? .regular : .semibold)
+            Text(label).panelsScaledFont(size: isSmall ? PanelsTheme.TypeScale.smallestSize : PanelsTheme.TypeScale.readingSize, weight: isSmall ? .regular : .semibold)
                 .foregroundStyle(isSmall ? PanelsTheme.Web.tertiary : PanelsTheme.Web.strong).accessibilityAddTraits(isSmall ? [] : .isHeader)
-            if count > 1 { Text("\(count)").panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary) }
+            if count > 1 { Text("\(count)").panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary) }
         }
     }
 }
@@ -53,7 +53,7 @@ private struct CardHTMLPart: View {
                 }
             }
             if place?.isEdited == true {
-                Text(CardPartHTML.editedNote).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                Text(CardPartHTML.editedNote).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
             }
             if let frame, let place {
                 let address = drawn.value["address"].text
@@ -81,7 +81,7 @@ private struct CardValue: View {
             let number = CardNumber(part, value.text)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(number.text).panelsScaledFont(size: inItem ? 18 : 20, weight: .semibold).monospacedDigit().foregroundStyle(PanelsTheme.Web.strong)
-                if !number.unit.isEmpty { Text(number.unit).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary) }
+                if !number.unit.isEmpty { Text(number.unit).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary) }
             }.textSelection(.enabled)
         case .table: CardTable(columns: part.columns ?? [], rows: value.cardRows)
         case .images: CardImages(images: value.cardImages, form: drawn.form, label: part.label)
@@ -89,9 +89,9 @@ private struct CardValue: View {
             Button { if let url = place?.url(value["address"].text) { openURL(url) } } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "doc").font(.footnote).foregroundStyle(PanelsTheme.Web.tertiary)
-                    Text(part.label).panelsScaledFont(size: PanelsTheme.Web.bodySize).foregroundStyle(PanelsTheme.Web.text)
+                    Text(part.label).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize).foregroundStyle(PanelsTheme.Web.text)
                     Text("\(value["name"].text) · \(cardByteSize(value["byte_count"].number ?? 0))")
-                        .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+                        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                 }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.vertical, -8)
         case .items: CardItems(items: value.cardItems.map { DrawnItem(part.parts ?? [], $0) }, form: drawn.form)
@@ -171,7 +171,7 @@ private struct CardImages: View {
     private func figure(_ image: CardImage, _ form: DrawnPart.Form) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             CardPicture(image: image, form: form, label: label)
-            if !image.caption.isEmpty { CardLine(image.caption).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.secondary) }
+            if !image.caption.isEmpty { CardLine(image.caption).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary) }
         }
     }
 }
@@ -287,7 +287,7 @@ private struct CardTable: View {
     var body: some View {
         let form = CardTableForm(columns: columns, rows: rows)
         Group { if form.blocks && place?.isNarrow != false { blocks(form) } else { table(form) } }
-            .panelsScaledFont(size: PanelsTheme.Web.bodySize).foregroundStyle(PanelsTheme.Web.text)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.readingSize).foregroundStyle(PanelsTheme.Web.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
@@ -304,7 +304,7 @@ private struct CardTable: View {
                 ForEach(-1..<rows.count, id: \.self) { row in
                     ForEach(columns.indices, id: \.self) { at in
                         Group {
-                            if row < 0 { Text(columns[at]).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary) }
+                            if row < 0 { Text(columns[at]).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary) }
                             else { CardLine(cell(rows[row], at)).foregroundStyle(at == 0 ? PanelsTheme.Web.strong : PanelsTheme.Web.text).monospacedDigit() }
                         }
                         .multilineTextAlignment(form.numeric[at] ? .trailing : .leading)
@@ -322,7 +322,7 @@ private struct CardTable: View {
 
     /// Each column gets room for its text, and a wide card shares what is left.
     private var widths: [CGFloat] {
-        func size(_ text: String) -> CGFloat { textWidth(text, PanelsTheme.Web.bodySize) }
+        func size(_ text: String) -> CGFloat { textWidth(text, PanelsTheme.TypeScale.readingSize) }
         let texts = columns.indices.map { at in [columns[at]] + rows.map { InlineMarkdown.label(cell($0, at)) } }
         let gaps = columns.indices.map { $0 == columns.count - 1 ? 0.0 : 16 }
         let natural = zip(texts, gaps).map { cells, gap in Double(cells.map(size).max() ?? 0) + gap }
@@ -333,7 +333,7 @@ private struct CardTable: View {
     }
 
     private func blocks(_ form: CardTableForm) -> some View {
-        let names = max(1, min(columns.dropFirst().map { textWidth($0, 12.5) }.max() ?? 0, width * (form.pairs ? 0.22 : 0.38)))
+        let names = max(1, min(columns.dropFirst().map { textWidth($0, PanelsTheme.TypeScale.smallestSize) }.max() ?? 0, width * (form.pairs ? 0.22 : 0.38)))
         return VStack(alignment: .leading, spacing: 14) {
             ForEach(rows.indices, id: \.self) { index in
                 let row = rows[index]
@@ -345,7 +345,7 @@ private struct CardTable: View {
                         ForEach(Array(stride(from: 0, to: cells.count, by: form.pairs ? 2 : 1)), id: \.self) { from in
                             GridRow {
                                 ForEach(cells[(cells.startIndex + from)..<min(cells.startIndex + from + (form.pairs ? 2 : 1), cells.endIndex)], id: \.self) { at in
-                                    Text(columns[at]).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+                                    Text(columns[at]).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                                         .frame(width: names, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                                     CardLine(cell(row, at).isEmpty ? "–" : cell(row, at)).monospacedDigit().frame(maxWidth: .infinity, alignment: .leading)
                                 }

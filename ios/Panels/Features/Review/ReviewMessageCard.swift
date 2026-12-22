@@ -25,7 +25,7 @@ struct ReviewMessageCard: View {
                 }
                 if decision.loaded {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("Message").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
+                        Text("Message").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         ForEach(decision.messages) { message in
                             if message.id != decision.messages.first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
                             ReviewMessageContent(pieces: message.pieces, conversationID: item.conversationId ?? "")
@@ -33,7 +33,7 @@ struct ReviewMessageCard: View {
                         }
                         if decision.messages.isEmpty { Text("These messages have been read.").textSelection(.enabled).foregroundStyle(PanelsTheme.Web.tertiary) }
                         if !live.addressCurrent {
-                            Text("Historical conversation · read only").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize).foregroundStyle(PanelsTheme.Web.tertiary)
+                            Text("Historical conversation · read only").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                         }
                     }
                     .padding(16)

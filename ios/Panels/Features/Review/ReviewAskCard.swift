@@ -113,7 +113,7 @@ struct AgentAskForm: View {
                         Text(decision.permission == nil ? UserAttentionLabel.answer : UserAttentionLabel.permission)
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         Text("· From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
-                    }.panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize, weight: .medium)
+                    }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
                 }
 
                 if decision.deliveryUncertain {
@@ -164,7 +164,7 @@ struct AgentAskForm: View {
                 } else { ProgressView("Loading request") }
             }
             if let note = decision.feedback ?? (decision.deliveryUncertain ? nil : refusal) {
-                InlineProse(note).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize)
+                InlineProse(note).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
                     .foregroundStyle(decision.saved ? PanelsTheme.Web.secondary : PanelsTheme.Web.error)
                 if !decision.loaded {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
@@ -212,7 +212,7 @@ struct AgentAskForm: View {
     @ViewBuilder private func filesNote(_ question: ReviewAskState.Question) -> some View {
         if decision.filesRefused(for: question) {
             Text("This question takes words only. Remove the attached files to answer it.")
-                .panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize).foregroundStyle(PanelsTheme.Web.secondary)
+                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("ask.files.refused")
         }
@@ -299,9 +299,9 @@ struct AgentAskForm: View {
                                 .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
                                 .padding(.top, 1)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(InlineMarkdown.label(option.label)).font(ConversationTypography.control.weight(.semibold)).foregroundStyle(PanelsTheme.Web.strong)
+                                Text(InlineMarkdown.label(option.label)).font(ConversationTypography.body.weight(.semibold)).foregroundStyle(PanelsTheme.Web.strong)
                                 if let description = option.description, !description.isEmpty {
-                                    Text(InlineMarkdown.label(description)).panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize).foregroundStyle(PanelsTheme.Web.secondary)
+                                    Text(InlineMarkdown.label(description)).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
                                 }
                             }
                             Spacer(minLength: 0)
@@ -333,7 +333,7 @@ struct AgentAskForm: View {
                 filesNote(question)
             } else if review {
                 Text(question.multiSelect ? "Choose one or more listed answers." : "Choose one listed answer.")
-                    .panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize).foregroundStyle(PanelsTheme.Web.secondary)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
             }
         }
     }

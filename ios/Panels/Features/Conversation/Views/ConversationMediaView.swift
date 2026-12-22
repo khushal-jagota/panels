@@ -6,10 +6,8 @@ import UIKit
 
 /// The conversation's type sizes.
 enum ConversationTypography {
-    /// What people and agents write: 17 points.
-    static let body = Font.body
-    /// The app's own words and controls: 15 points.
-    static let control = Font.subheadline
+    /// What people and agents write, and the app's own words and controls: 15 points.
+    static let body = Font.subheadline
     static var metadataFont: UIFont {
         UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: PanelsTheme.Item.metaSize))
     }
@@ -206,7 +204,7 @@ private struct ConversationMediaLoad: View {
                 if item.kind == .image, item.folder != nil, let url { openURL(url) } else { showing = true }
             } label: {
                 if item.kind == .file {
-                    Label(item.name, systemImage: "doc").font(ConversationTypography.control)
+                    Label(item.name, systemImage: "doc").font(ConversationTypography.body)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 } else {
                     ZStack {

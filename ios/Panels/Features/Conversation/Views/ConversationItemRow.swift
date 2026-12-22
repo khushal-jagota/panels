@@ -233,7 +233,7 @@ struct ConversationThreadButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-/// The words inside an open card: 14 points in the card's quiet ink, with the same space
+/// The words inside an open card: 13 points in the card's quiet ink, with the same space
 /// above as below.
 struct ConversationItemWords<Content: View>: View {
     @ViewBuilder var content: () -> Content
@@ -272,7 +272,7 @@ struct ConversationItemOutput: View {
 }
 
 /// The thread's one system line: a mark in a 16-point slot, then the words, in system ink
-/// at 14 points (SystemLine.svelte).
+/// at 13 points (SystemLine.svelte).
 struct ConversationStatusLineView<Actions: View>: View {
     let line: ConversationStatusLine
     var turning = true
