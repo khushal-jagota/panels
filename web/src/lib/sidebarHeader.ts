@@ -1,6 +1,7 @@
+import type { HeaderPlacement } from "./crew/logic/places";
 import { isMoving, move, release, type MotionValues } from "./motion/engine";
 
-export function sidebarHeader(header: HTMLElement, { large, marked, title }: { large: boolean; marked: boolean; title: string }) {
+export function sidebarHeader(header: HTMLElement, { large, marked, title, onPlace }: { large: boolean; marked: boolean; title: string; onPlace?: (placement: HeaderPlacement) => void }) {
   const name = header.querySelector<HTMLElement>(".item-name")!;
   const signal = header.querySelector<HTMLElement>(".signal")!;
   const goals = new Map<HTMLElement, MotionValues>();
@@ -78,6 +79,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     } else {
       place(name, { x, y: stack ? 92 : (height - textHeight) / 2 }, instant);
     }
+    if (large && marked) onPlace?.({ width, height, nameHeight: textHeight, stacked: stack });
   }
 
   const observer = new ResizeObserver(() => {
