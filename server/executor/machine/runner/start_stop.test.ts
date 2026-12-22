@@ -102,7 +102,6 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           factory: (_start, launch) => () => {
             const attempt = ++attempts;
             return {
-              stop_outside_lock: false,
               withdraw_delivery: unexpected,
               detach: unexpected,
               write_prompt: unexpected,
@@ -253,7 +252,6 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
         snapshot_directory: root,
         on_failure: (error) => failures.push(error),
         factory: () => () => ({
-          stop_outside_lock: false,
           withdraw_delivery: unexpected,
           detach: unexpected,
           write_prompt: unexpected,
@@ -530,7 +528,6 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       factory: () =>
         Object.assign(
           () => ({
-            stop_outside_lock: false,
             withdraw_delivery: unexpected,
             detach: unexpected,
             write_prompt: unexpected,
