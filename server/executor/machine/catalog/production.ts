@@ -2,7 +2,10 @@ import { run_backend_request } from '../../backend_controls.ts';
 /** Standalone machine catalogs reuse each driver's probes without a VPS database or login service. */
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
-import type { BackendProbeEnvironment } from '../../../conversation/snapshot/contracts.ts';
+import type {
+  BackendProbeEnvironment,
+  BackendSnapshot,
+} from '../../../conversation/snapshot/contracts.ts';
 import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
 import type { ExecutorCatalogCustody } from '../../../drivers/core/executor.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
@@ -10,6 +13,12 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { MachineAdapterHost } from '../adapters.ts';
 import { MachineCatalog, ModelProbeUnavailable } from './index.ts';
 import { constants } from 'node:os';
+import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
+import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
+import type { DriverManifest } from '../../../drivers/core/manifest.ts';
+import type { DriverSignInController } from '../../../drivers/core/sign_in.ts';
+import type { ExecutorCatalogSource } from '../../../drivers/core/executor.ts';
+import { SignInEngine, type SignInReading } from '../../../drivers/sign_in/engine.ts';
 import type { UsageService } from '../../../conversation/usage/UsageService.ts';
 export function create_machine_catalog(options: {
   readonly host: MachineAdapterHost;
@@ -95,12 +104,41 @@ export function create_machine_catalog(options: {
       stop_options: () => source_stop_options,
     };
   }
-  const sources = options.host.drivers.map((driver) => ({
-    instance_id: driver.instance_id,
-    executable_name: driver.manifest.executable.name,
-    home: driver.manifest.home,
-    source: driver.executor.catalog(driver.host, custody(driver.instance_id)),
-  }));
+  const read_login = async (
+    instance_id: BackendInstanceId,
+    signal: AbortSignal,
+  ): Promise<SignInReading> => {
+    const card: BackendSnapshot = await snapshots.snapshot(instance_id, { refresh: true, signal });
+    const identity = card.identity;
+    // An ACP agent's card names no account. A clean model list is the sign that its login works.
+    const works = card.available_models.length > 0 && card.diagnoses.length === 0;
+    return {
+      status: identity?.status ?? (works ? 'authenticated' : 'unknown'),
+      account_label: identity?.account_label ?? null,
+    };
+  };
+  const sources = options.host.drivers.map((driver) => {
+    const source = driver.executor.catalog(driver.host, custody(driver.instance_id));
+    const engine =
+      driver.manifest.sign_in === undefined && driver.manifest.sign_out === undefined
+        ? null
+        : new SignInEngine({
+            label: built_in_driver_of(driver.instance_id)?.client.label ?? driver.driver_kind,
+            manifest: driver.manifest,
+            environment: driver.host.environment,
+            home: driver.host.home,
+            executable: () => driver.host.executable,
+            child_processes: options.child_processes,
+            read_login: (signal) => read_login(driver.instance_id, signal),
+          });
+    return {
+      instance_id: driver.instance_id,
+      executable_name: driver.manifest.executable.name,
+      home: driver.manifest.home,
+      source: with_sign_in(source, driver.manifest, engine),
+      engine,
+    };
+  });
   const snapshots = new BackendSnapshotService({
     environment,
     now: options.now,
@@ -158,6 +196,9 @@ export function create_machine_catalog(options: {
         ...sources.map(({ instance_id, source }) =>
           release(instance_id, () => source.shutdown?.()),
         ),
+        ...sources.map(({ engine }) =>
+          Promise.resolve().then(() => engine?.shutdown(stop_options)),
+        ),
         Promise.resolve().then(() => options.recorded_usage?.stop(stop_options)),
       ];
       const cleanup = await Promise.allSettled([...shutdowns, ...probes]);
@@ -170,4 +211,29 @@ export function create_machine_catalog(options: {
     },
   });
   return catalog;
+}
+
+/**
+ * The source's sign-in, from the one engine when the manifest declares a recipe. A driver with
+ * its own sign-in (Codex's app-server) keeps it, and takes its sign-out from the engine.
+ */
+function with_sign_in(
+  source: ExecutorCatalogSource,
+  manifest: Pick<DriverManifest, 'sign_in'>,
+  engine: SignInEngine | null,
+): ExecutorCatalogSource {
+  if (engine === null) return source;
+  if (manifest.sign_in !== undefined) return { ...source, sign_in: engine };
+  const own = source.sign_in;
+  if (own === undefined || engine.sign_out === undefined) return source;
+  const sign_in: DriverSignInController = {
+    read: () => own.read(),
+    start: () => own.start(),
+    cancel: (session_id) => own.cancel(session_id),
+    ...(own.submit_return_url
+      ? { submit_return_url: (id: string, text: string) => own.submit_return_url!(id, text) }
+      : {}),
+    sign_out: engine.sign_out,
+  };
+  return { ...source, sign_in };
 }

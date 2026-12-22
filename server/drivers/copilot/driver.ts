@@ -34,6 +34,16 @@ export const copilot_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update GitHub Copilot CLI on the machine that runs it.',
     },
+    // A plain pipe cannot answer whether to keep the token in a file when no keyring exists.
+    sign_in: {
+      kind: 'command',
+      arguments: ['login', '--device-code'],
+      terminal: true,
+      answers: [{ prompt: /plain[- ]?text/i, send: 'y' }],
+      link: /https:\/\/github\.com\/login\/device\b/,
+      code: /code ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    sign_out: { kind: 'acp', arguments: ['--acp', '--stdio'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: ACP_CHILD_CAPABILITIES,

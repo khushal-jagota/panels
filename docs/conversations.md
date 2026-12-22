@@ -86,6 +86,12 @@ The picker uses the tool’s names. A new choice outside the last list triggers 
 
 Settings → Backends shows installed versions. The User and The Boss can update Claude and Codex on the selected machine. Antigravity uses the machine’s own `agy` installation. New processes use the installed tools. A CLI upgrade or a new model needs no Panels release.
 
+### Sign-in and sign-out
+
+A driver's manifest can declare how its agent signs in and out. One shared engine on each machine reads that declaration (`server/drivers/sign_in/engine.ts`). To sign in, it runs the agent's own login command out of sight, or asks the agent over ACP. It shows the link and code that the agent gives. When the agent asks for a pasted code or address, the person pastes it in Regular Staff and the engine hands it back. The engine then reads the agent's status again to confirm the account. A few agents need a terminal for their login. The engine gives them one through the system `script` tool. To sign out, the engine runs the agent's logout command, asks the agent over ACP, or removes the login files that the manifest names. Codex keeps its own app-server sign-in, and only its sign-out comes from the engine.
+
+In Settings → Backends, each agent says once who it is signed in as on each machine, and which machines are away. Sign in leads the row while any machine is signed out, and it ticks only those machines. A quiet "…" menu holds Sign in with another account and Sign out while any machine is signed in. An agent that cannot sign out offers Sign in again there instead. Each action opens one sheet that runs on each ticked machine in turn. Another account means sign out, then sign in. A failed machine does not stop the next one. Closing the sheet cancels a sign-in still in progress. Sign-in covers every machine, and the page's machine choice scopes only versions and updates. When work fails because its agent is signed out, the failure offers Sign in, which opens the same sheet with only that machine ticked. Its text also points to Settings → Backends, for clients without the button.
+
 ## Connect an installed ACP agent
 
 Each machine can offer one extra agent that speaks ACP over standard input and output. The agent uses its existing login, model and reasoning defaults. Regular Staff sends permission requests to the usual cards and sends Stop through ACP.

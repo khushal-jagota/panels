@@ -52,6 +52,7 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
     // The update advisory's own precondition.
     checks_for_updates:
       recipe.registry_package_name !== null || recipe.native_update_command !== null,
+    ...(driver.manifest.sign_out ? { signs_out: true } : {}),
   };
 }
 export function drivers_json(drivers: readonly CardDriver[]): DriversResponse {

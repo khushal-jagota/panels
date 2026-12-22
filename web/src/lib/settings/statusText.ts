@@ -30,8 +30,8 @@ export function backendStatus(
     }
     parts.push(status);
   }
-  if (snapshot?.identity?.status === "unauthenticated") parts.push("Signed out");
-  const card = snapshot ? cardLine({ account: snapshot.identity?.status === "authenticated" ? snapshot.identity.account_label : null, readAt: snapshot.read_at }) : "";
+  // Who the backend is signed in as is said once, per machine, in the row's own login line.
+  const card = snapshot ? cardLine({ account: null, readAt: snapshot.read_at }) : "";
   if (card) parts.push(card);
   return parts.join(" · ");
 }

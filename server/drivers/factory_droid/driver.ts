@@ -31,6 +31,17 @@ export const factory_droid_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Factory Droid on the machine that runs it.',
     },
+    // droid signs in from its terminal app, then goes on to its main screen.
+    sign_in: {
+      kind: 'command',
+      arguments: [],
+      terminal: true,
+      answers: [{ prompt: />\s*Login/, send: '' }],
+      link: /https:\/\/auth\.factory\.ai\/device\S*/,
+      code: /enter code\s+([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+      keeps_running: true,
+    },
+    sign_out: { kind: 'acp', arguments: ['exec', '--output-format', 'acp-daemon'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

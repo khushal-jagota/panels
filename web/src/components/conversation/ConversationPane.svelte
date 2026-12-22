@@ -62,6 +62,7 @@
     workerSetup = null,
     roleLabel = "Worker",
     backendKey = null,
+    machineId = null,
     conversationExists = false,
     workspaceFolder = null,
     rows = [],
@@ -143,6 +144,8 @@
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
     roleLabel?: "Worker" | "Manager" | "Chief";
     backendKey?: ConversationBackendKey | null;
+    /** The machine the conversation runs on, for a Sign in pressed in a failed turn. Null: the home. */
+    machineId?: string | null;
     /** Whether there is a conversation yet, which is what fixes its backend. Holding an id
      *  is not one existing, so only whoever has read the record can say. */
     conversationExists?: boolean;
@@ -622,6 +625,8 @@
   class="chat-panel"
   data-conversation-pane
   data-conversation-id={conversationId}
+  data-conversation-backend={backendKey ?? undefined}
+  data-conversation-machine={machineId ?? undefined}
   data-conversation-read-only={readOnly ? "true" : undefined}
   data-conversation-read-only-boundary={readOnly ? "true" : undefined}
   data-conversation-state={conversationState}

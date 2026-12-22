@@ -1,40 +1,19 @@
-/** Whether a backend card offers a sign-in, and what it warns about before starting one.
+/** Whether a backend offers a sign-in, who it is signed in as on each machine, and how a
+ * settled sign-in is reported.
  *
- * Two decisions live here rather than in the card's markup, because both of them are
- * easy to get subtly wrong and neither is about layout.
- *
- * The first is **whether to offer it at all**. A backend whose driver can sign in from
- * Panels says so on its card; every other backend keeps the command-line text it has always
- * had. Offering a button that cannot work would be worse than offering nothing.
- *
- * The second is **when to warn**. A sign-in writes a new credential, and a turn already
- * running may have to be retried. That is worth saying — but only to somebody who has
- * something to lose. An account that already cannot authenticate has nothing to lose, and
- * a caveat there would be noise in front of the one action that fixes it. The warning also
- * belongs *before* the sign-in starts: disclosure after the fact is not disclosure.
+ * Whether to offer a sign-in at all is the server's answer: a backend whose driver can sign
+ * in from Regular Staff says so on its card, and every other backend keeps the command-line
+ * text it has always had. Offering a button that cannot work would be worse than nothing.
  */
 
 import type { BackendSignIn, BackendSnapshot } from "./wire";
 
-/** Whether Panels can sign this backend in. Everything else keeps the command-line text. */
-export function backendCanBeSignedIn(snapshot: BackendSnapshot): boolean {
-  return (
-    snapshot.can_sign_in === true &&
-    snapshot.installed &&
-    snapshot.identity !== null
-  );
-}
-
 /**
- * Whether a signed-in-looking login should offer a re-sign-in. `unknown` is a saved login
- * that Panels cannot confirm, such as an expired token that no turn has refreshed. The CLI
- * often refreshes it alone, so the button is secondary and the caveat is shown with it.
- * An `unknown` card with no detail is another problem (an old CLI, a failed read), where a
- * new sign-in would not help, so it needs the detail the server wrote about the login.
+ * Whether Panels can sign this backend in. Everything else keeps the command-line text. The
+ * card need not name an account: an ACP agent's card names none while its login works.
  */
-export function backendCanBeReSignedIn(snapshot: BackendSnapshot): boolean {
-  return backendCanBeSignedIn(snapshot) && snapshot.identity?.status === "unknown"
-    && Boolean(snapshot.identity.detail);
+export function backendCanBeSignedIn(snapshot: BackendSnapshot): boolean {
+  return snapshot.can_sign_in === true && snapshot.installed;
 }
 
 /**
@@ -49,67 +28,6 @@ export function backendNeedsGuidedSignIn(snapshot: BackendSnapshot): boolean {
     snapshot.identity?.status === "unauthenticated" &&
     Boolean(snapshot.identity.login_command)
   );
-}
-
-/**
- * Whether a turn is running on this backend.
- *
- * `"unknown"` is a real answer and the reason this is not a boolean. Whether a turn is
- * running is answered per conversation, and nothing lists a backend's conversations, so
- * the Backends page genuinely cannot tell. Passing `false` there would be the page
- * claiming nothing is running when it has not looked, and that claim is exactly what
- * would silently drop the disclosure.
- */
-export type TurnsInFlight = boolean | "unknown";
-
-/** What else the page knows that bears on whether to warn. */
-export type SignInSurroundings = {
-  turnsInFlight: TurnsInFlight;
-};
-
-/**
- * What the Backends page knows about running turns, which is nothing.
- *
- * Exported and used by the page itself rather than written inline there, so the value
- * production passes is the value the tests exercise.
- */
-export const BACKENDS_PAGE_SURROUNDINGS: SignInSurroundings = { turnsInFlight: "unknown" };
-
-/**
- * The caveat to show before a sign-in starts, or null when there is nothing to lose.
- *
- * The rule is **a usable account, or turns in flight**. Either one means somebody has
- * something a new credential could disturb. The caveat is suppressed only when the account
- * is known unusable *and* no running turn is known to exist — both halves known, not
- * merely unexamined.
- *
- * An `authenticated` card is a login Panels believes works. An `unknown` one is a login
- * nobody has tested, which may well still work — so both are usable for this purpose.
- *
- * When the account is known unusable and running turns cannot be ruled out, the warning is
- * **conditional**: it says what follows *if* a turn is running, and never claims one is.
- * Saying "a turn may have to be retried" where none exists would be inventing a cost;
- * saying nothing where one does exist would be dropping a real one.
- */
-export function signInCaveat(
-  snapshot: BackendSnapshot,
-  surroundings: SignInSurroundings = BACKENDS_PAGE_SURROUNDINGS
-): string | null {
-  if (!backendCanBeSignedIn(snapshot)) return null;
-  const accountIsUsable = snapshot.identity?.status !== "unauthenticated";
-  if (accountIsUsable || surroundings.turnsInFlight === true) {
-    return (
-      "Signing in writes a new credential for this account. A turn already running may" +
-      " have to be retried."
-    );
-  }
-  if (surroundings.turnsInFlight === "unknown") {
-    return (
-      "Signing in writes a new credential for this account. If a turn is running, it may" +
-      " have to be retried."
-    );
-  }
-  return null;
 }
 
 /** Whether a sign-in is still running, and so whether the page should keep watching it.
@@ -141,4 +59,83 @@ export function signInOutcome(signIn: BackendSignIn | null, label: string): stri
     );
   }
   return signIn.detail ?? "The sign-in ended.";
+}
+
+/**
+ * Where a backend's login stands on one machine.
+ *
+ * - `in`: the card names a working login. An ACP agent's card names no account at all, so a
+ *   clean model list counts, as the machine's sign-in engine also counts it.
+ * - `out`: the agent says it is signed out.
+ * - `unconfirmed`: a saved login Regular Staff cannot confirm, with the reason (an expired
+ *   Codex token). A new sign-in fixes it.
+ * - `unknown`: the card cannot say either way.
+ */
+export type MachineLogin =
+  | { state: "in"; account: string | null }
+  | { state: "out" | "unconfirmed" | "unknown" };
+export function machineLogin(snapshot: BackendSnapshot): MachineLogin {
+  const identity = snapshot.identity;
+  if (identity?.status === "authenticated") return { state: "in", account: identity.account_label };
+  if (identity?.status === "unauthenticated") return { state: "out" };
+  if (identity?.status === "unknown") return identity.detail ? { state: "unconfirmed" } : { state: "unknown" };
+  return snapshot.available_models.length > 0 && snapshot.diagnoses.length === 0
+    ? { state: "in", account: null } : { state: "unknown" };
+}
+/** Whether a sign-in is the remedy on this machine: the agent is signed out, or its login
+ *  cannot be confirmed. */
+export function machineNeedsSignIn(snapshot: BackendSnapshot): boolean {
+  const state = machineLogin(snapshot).state;
+  return state === "out" || state === "unconfirmed";
+}
+
+export type MachineLoginEntry = {
+  name: string;
+  available: boolean;
+  /** The backend's card on that machine; undefined when the machine does not run it. */
+  snapshot: BackendSnapshot | undefined;
+};
+function names(list: readonly string[]): string {
+  return list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+}
+/**
+ * Who a backend is signed in as, across machines, said once per state: "Signed in as
+ * ana@work.example on Studio server and MacBook · Old laptop is away". Machines that do not
+ * run the backend, and cards that cannot say, add nothing. Null when nothing is known.
+ */
+export function loginSummary(entries: readonly MachineLoginEntry[]): string | null {
+  const groups = new Map<string, string[]>();
+  const add = (text: string, name: string) => groups.set(text, [...(groups.get(text) ?? []), name]);
+  for (const { name, available, snapshot } of entries) {
+    if (!available) { add("away", name); continue; }
+    if (snapshot === undefined || !snapshot.installed) continue;
+    const login = machineLogin(snapshot);
+    if (login.state === "in") add(login.account ? `Signed in as ${login.account}` : "Signed in", name);
+    else if (login.state === "out") add("Signed out", name);
+    else if (login.state === "unconfirmed") add("Sign-in not confirmed", name);
+  }
+  const parts = [...groups].map(([text, list]) =>
+    text === "away" ? `${names(list)} ${list.length > 1 ? "are" : "is"} away` : `${text} on ${names(list)}`);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** One machine a backend row can act on: it runs the backend, and Regular Staff can sign it in. */
+export type RowMachine = { machineId: string; available: boolean; snapshot: BackendSnapshot };
+export type RowMenuItem = "switch" | "sign_out" | "sign_in_again";
+/**
+ * What a backend row offers, from where its login stands on each machine.
+ *
+ * - Sign in, as the primary action, while any available machine needs it. It ticks only those
+ *   machines (`signIn`).
+ * - A quiet menu while any available machine is not signed out: another account and sign-out,
+ *   or, for an agent that cannot sign out, a fresh sign-in on those machines (`signedIn`).
+ */
+export function rowSignInActions(machines: readonly RowMachine[], signsOut: boolean): {
+  signIn: Set<string>; signedIn: Set<string>; menu: RowMenuItem[];
+} {
+  const available = machines.filter(machine => machine.available);
+  const signIn = new Set(available.filter(machine => machineNeedsSignIn(machine.snapshot)).map(machine => machine.machineId));
+  const signedIn = new Set(available.filter(machine => machineLogin(machine.snapshot).state !== "out").map(machine => machine.machineId));
+  const menu: RowMenuItem[] = signedIn.size === 0 ? [] : signsOut ? ["switch", "sign_out"] : ["sign_in_again"];
+  return { signIn, signedIn, menu };
 }

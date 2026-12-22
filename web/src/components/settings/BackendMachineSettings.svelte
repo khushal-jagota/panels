@@ -4,24 +4,23 @@
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
   import BackendGuidedSignIn from "../conversation/BackendGuidedSignIn.svelte";
-  import BackendSignInBlock from "../conversation/BackendSignInBlock.svelte";
+  import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
+  import type { SheetAction, SheetPorts } from "../../lib/conversation/backendSignInSheet";
   import SettingsPage from "./SettingsPage.svelte";
+  import PageActionsMenu from "../pageHeader/PageActionsMenu.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import { backendStatus } from "../../lib/settings/statusText";
   import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
-  import { backendCanBeReSignedIn, backendCanBeSignedIn, backendNeedsGuidedSignIn, signInIsPending } from "../../lib/conversation/backendSignIn";
-  import { BackendSignInSession, type SignInPageState } from "../../lib/conversation/backendSignInSession";
+  import { backendCanBeSignedIn, backendNeedsGuidedSignIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
+  import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
+  import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { backendLabel } from "../../lib/drivers/presentation";
   import { cardFailureSentence } from "../../lib/conversation/backendCardLine";
   import { queries } from "../../lib/queryCatalogue";
   import {
-    cancelBackendSignIn,
-    readBackendSignIn,
     readBackends,
-    startBackendSignIn,
-    submitBackendSignInReturnUrl,
     updateBackend,
     type BackendSnapshot,
     type BackendUpdateResult,
@@ -51,10 +50,65 @@
   let updating = $state<Partial<Record<ConversationBackendKey, boolean>>>({});
   let results = $state<Partial<Record<ConversationBackendKey, BackendUpdateResult>>>({});
   const anyUpdating = $derived(Object.values(updating).some(Boolean));
-  const AT_REST: SignInPageState = { signIn: null, busy: false, error: null };
-  /** One sign-in session per backend that can be signed in. */
-  const signInSessions = new Map<ConversationBackendKey, BackendSignInSession>();
-  let signInStates = $state<Partial<Record<ConversationBackendKey, SignInPageState>>>({});
+  /** Every other machine's cards, for the line that says who each backend is signed in as there. */
+  let otherSnapshots = $state<Record<string, BackendSnapshot[]>>({});
+  let sheet: BackendSignInSheet;
+
+  async function readOtherMachine(id: string): Promise<void> {
+    try {
+      otherSnapshots[id] = await readBackends(false, id);
+    } catch {
+      delete otherSnapshots[id];
+    }
+  }
+  /** The machines in their list order, each with its cards. */
+  const machineCards = $derived((machines.data?.machines ?? []).map(machine => ({
+    machine,
+    cards: machine.machine_id === machineId ? snapshots : otherSnapshots[machine.machine_id] ?? []
+  })));
+  $effect(() => {
+    for (const machine of machines.data?.machines ?? [])
+      if (machine.machine_id !== machineId && !(machine.machine_id in otherSnapshots)) void readOtherMachine(machine.machine_id);
+  });
+
+  /* Sign-in covers every machine at once and never depends on the machine chosen above, which
+   * scopes only this page's versions and updates. */
+  const sheetPorts: SheetPorts = createSheetPorts(id => id === machineId ? refresh() : readOtherMachine(id));
+
+  /** The machines a sheet can act on for this backend: those that run it and can do the action. */
+  function sheetChoices(key: ConversationBackendKey, action: SheetAction): SheetChoice[] {
+    return machineCards.flatMap(({ machine, cards }) => {
+      const snapshot = cards.find(card => card.backend_key === key);
+      if (!snapshot?.installed) return [];
+      if (action !== "sign_out" && !backendCanBeSignedIn(snapshot)) return [];
+      return [{ machineId: machine.machine_id, name: machine.name, available: machine.available, snapshot }];
+    });
+  }
+  function signsOut(key: ConversationBackendKey): boolean {
+    return drivers.data?.drivers.find(driver => driver.driver_kind === key)?.signs_out === true;
+  }
+  function openSheet(backend: { key: ConversationBackendKey; label: string }, action: SheetAction, tick?: ReadonlySet<string>): void {
+    sheet.open(backend, action, sheetChoices(backend.key, action), tick);
+  }
+  function loginLine(key: ConversationBackendKey): string | null {
+    return loginSummary(machineCards.map(({ machine, cards }) => ({
+      name: machine.name, available: machine.available, snapshot: cards.find(card => card.backend_key === key)
+    })));
+  }
+  const MENU_LABELS = { switch: "Sign in with another account", sign_out: "Sign out", sign_in_again: "Sign in again" } as const;
+  /** The row's sign-in actions: Sign in where it is needed, and a quiet menu for the rest. */
+  function rowActions(backend: { key: ConversationBackendKey; label: string }): { signIn: Set<string>; menu: PageMenuEntry[] } {
+    const actions = rowSignInActions(sheetChoices(backend.key, "sign_in"), signsOut(backend.key));
+    return {
+      signIn: actions.signIn,
+      menu: actions.menu.map(item => ({
+        id: item, label: MENU_LABELS[item],
+        run: () => item === "sign_in_again" ? openSheet(backend, "sign_in", actions.signedIn) : openSheet(backend, item)
+      }))
+    };
+  }
+  /** When some row has a "…" menu, rows without one keep its place, so the Sign in buttons line up. */
+  const anyRowMenu = $derived(backends.some(backend => rowActions(backend).menu.length > 0));
 
   async function refresh() {
     refreshing = true;
@@ -90,51 +144,14 @@
     }
   }
 
-  /** Entering finds a sign-in already in force on the server and resumes watching it. */
-  function signInSession(key: ConversationBackendKey): BackendSignInSession {
-    let session = signInSessions.get(key);
-    if (session === undefined) {
-      session = new BackendSignInSession({
-        start: key => startBackendSignIn(key, machineId),
-        read: key => readBackendSignIn(key, machineId),
-        cancel: (key, sessionId) => cancelBackendSignIn(key, sessionId, machineId),
-        submitReturnUrl: (key, sessionId, url) => submitBackendSignInReturnUrl(key, sessionId, url, machineId),
-        reloadCards: () => refresh(),
-        setTimer: (run, ms) => setTimeout(run, ms),
-        clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>)
-      }, next => { signInStates[key] = next; });
-      signInSessions.set(key, session);
-      void session.enter(key);
-    }
-    return session;
-  }
-
-  $effect(() => {
-    for (const snapshot of snapshots) {
-      if (backendCanBeSignedIn(snapshot)) signInSession(snapshot.backend_key);
-    }
-  });
-
   onMount(() => {
     void refresh();
-    // Leaving stops watching without cancelling a sign-in on the server.
-    return () => { for (const session of signInSessions.values()) session.leave(); };
   });
 
   /** The Update button shows whenever Panels can run the update, as before the redesign:
    *  an update that is already current can still repair a broken installation. */
   function offersUpdate(snapshot: BackendSnapshot | undefined): boolean {
     return isHome && Boolean(snapshot?.installed && snapshot.update_advisory?.update_command);
-  }
-
-  function offersSignIn(snapshot: BackendSnapshot | undefined, signInState: SignInPageState): boolean {
-    return snapshot !== undefined && backendCanBeSignedIn(snapshot)
-      && snapshot.identity?.status === "unauthenticated" && !signInIsPending(signInState.signIn);
-  }
-
-  /** An expired or unconfirmed saved login: the owner may start a new sign-in. */
-  function offersReSignIn(snapshot: BackendSnapshot | undefined, signInState: SignInPageState): boolean {
-    return snapshot !== undefined && backendCanBeReSignedIn(snapshot) && !signInIsPending(signInState.signIn);
   }
 
   function failureLine(label: string, snapshot: BackendSnapshot | undefined): string {
@@ -167,27 +184,32 @@
       {#each backends as backend (backend.key)}
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}
         {@const result = results[backend.key]}
-        {@const signInState = signInStates[backend.key] ?? AT_REST}
         {@const failed = result?.outcome === "failed" && !updating[backend.key]}
         <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
           error={failed ? failureLine(backend.label, snapshot) : null}>
           {#snippet control()}
+            {@const { signIn: needs, menu } = rowActions(backend)}
             <div class="backend-controls" data-backend={backend.key} aria-busy={!!updating[backend.key]}>
               {#if offersUpdate(snapshot) || updating[backend.key]}
                 <Button disabled={!!updating[backend.key] || refreshing} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label}`}>
                   {updating[backend.key] ? "Updating…" : "Update"}
                 </Button>
               {/if}
-              {#if offersSignIn(snapshot, signInState)}
-                <Button variant="primary" disabled={signInState.busy} onclick={() => void signInSession(backend.key).start(backend.key)}
-                  data-backend-sign-in-start={backend.key}>{signInState.busy ? "Starting…" : "Sign in"}</Button>
-              {:else if offersReSignIn(snapshot, signInState)}
-                <Button disabled={signInState.busy} onclick={() => void signInSession(backend.key).start(backend.key)}
-                  data-backend-sign-in-start={backend.key}>{signInState.busy ? "Starting…" : "Re-sign in"}</Button>
+              {#if needs.size > 0}
+                <Button variant="primary" onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>Sign in</Button>
+              {/if}
+              {#if menu.length > 0}
+                <span data-backend-sign-in-menu={backend.key}><PageActionsMenu label={`${backend.label} sign-in`} groups={[menu]} /></span>
+              {:else if anyRowMenu && needs.size > 0}
+                <span class="backend-menu-slot" aria-hidden="true"></span>
               {/if}
             </div>
           {/snippet}
           {#snippet after()}
+            {@const logins = loginLine(backend.key)}
+            {#if logins}
+              <p class="backend-logins" data-backend-logins={backend.key}>{logins}</p>
+            {/if}
             {#if snapshot?.refresh_failure && !refreshing}
               <p class="backend-card-failure" role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</p>
             {/if}
@@ -203,22 +225,20 @@
               <BackendGuidedSignIn label={backend.label} {machineName} command={snapshot.identity?.login_command ?? ""}
                 checking={refreshing} onCheck={() => void refresh()} />
             {/if}
-            {#if snapshot}
-              <BackendSignInBlock label={backend.label} {snapshot} state={signInState} offerStart={false}
-                onStart={() => void signInSession(backend.key).start(backend.key)}
-                onCancel={() => void signInSession(backend.key).cancel(backend.key)}
-                onSubmit={returnUrl => void signInSession(backend.key).submitReturnUrl(backend.key, returnUrl)} />
-            {/if}
           {/snippet}
         </SettingsRow>
       {/each}
     </SettingsSection>
   {/if}
 </SettingsPage>
+<BackendSignInSheet bind:this={sheet} ports={sheetPorts} />
 
 <style>
   .backend-refresh-error { margin:var(--page-block-gap) 0 0; font-size:var(--type-small); color:var(--accent-error); }
   .backend-controls { display:flex; align-items:center; gap:var(--space-2); flex:none; }
+  .backend-menu-slot { width:var(--button-height); flex:none; }
+  @media (pointer: coarse) { .backend-menu-slot { width:40px; } }
+  .backend-logins { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-card-failure { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-after { display:grid; gap:var(--space-2); padding:0 0 var(--space-4); }
   .backend-result { margin:0; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }

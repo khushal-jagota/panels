@@ -1024,6 +1024,7 @@
   roleLabel={historyOwner?.kind === "manager" ? "Manager" : label === "The Boss" ? "Chief" : label === "Manager" ? "Manager" : "Worker"}
   conversationId={openedId ?? ""}
   {backendKey}
+  machineId={destinationMachineId ?? null}
   conversationExists={started}
   backends={pickerBackends}
   workspaceFolder={view?.workspace_path_policy === "executor_default"
