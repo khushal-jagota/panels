@@ -220,6 +220,11 @@ async function send_submission(
       );
       return 'not_sent';
     }
+    // Saved settings name a backend this build lacks. The notices wait for a new choice.
+    if (error instanceof PlannerError && error.message === 'unknown agent backend') {
+      database.write((tx) => needs.submission_failed(tx, submission.submission_id, now()));
+      return 'not_sent';
+    }
     throw error;
   }
   const starts = conversation_system.start_admission;
