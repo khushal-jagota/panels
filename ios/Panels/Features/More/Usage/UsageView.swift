@@ -34,6 +34,12 @@ struct UsageView: View {
     }
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { clock in
+            usageList(now: clock.date)
+        }
+    }
+
+    private func usageList(now: Date) -> some View {
         List {
             Section {
                 Picker("Usage", selection: $metric) { ForEach(metrics, id: \.self) { Text($0) } }.accessibleSegmentedPicker().disabled(refreshing)
@@ -47,7 +53,7 @@ struct UsageView: View {
             // A first read that fails says why in the spinner's place. A failed refresh of rows
             // already shown says so below them, so no row moves.
             if loading { ReadPlaceholder(label: "Reading usage…", error: error) { await refresh() } }
-            if metric == "Limits" { limits } else { recorded }
+            if metric == "Limits" { limits(now: now) } else { recorded }
             if let error, !loading { Section { LoadErrorView(message: error) { await refresh() } } }
         }
         .panelsNavigationTitle("Usage", role: .usage).panelsScreen()
@@ -72,9 +78,8 @@ struct UsageView: View {
         .onChange(of: checkingNow) { _, now in noteAnswers(now) }
     }
 
-    private var limits: some View {
-        let now = Date.now
-        return Group {
+    private func limits(now: Date) -> some View {
+        Group {
             if let accounts {
                 Section {
                     ForEach(accounts.accounts) { account in

@@ -208,6 +208,3 @@ extension APIClient {
         return data
     }
 }
-
-extension APIClient {
-}

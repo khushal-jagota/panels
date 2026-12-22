@@ -99,6 +99,7 @@ final class NavigationViewTests: XCTestCase {
 
     func testActiveGroupsKeepServerTotalsAndIndependentReviewRows() throws {
         let read = ActiveTickets.read(.manager("parent"))
+        XCTAssertEqual(read.signalRefreshInterval, 10)
         let query = try XCTUnwrap(URLComponents(string: read.key)?.queryItems?.first?.value)
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(query.utf8)) as? [String: Any])
         let windows = try XCTUnwrap(request["windows"] as? [[String: Any]])
@@ -115,6 +116,19 @@ final class NavigationViewTests: XCTestCase {
         let pages = try read.decode(encoder.encode(snapshot)).pages
         XCTAssertEqual(pages[.agent]?.total, 31)
         XCTAssertEqual(pages[.approval]?.tickets.map(\.id), ["source-ticket"])
+    }
+
+    func testChangedAnchorKeepsLoadedRowsUntilReplacementArrives() throws {
+        let records = try snapshot([ticket([:]), sourceTicket([:])]).content.records
+        let tickets = NavigationPresentation(records).ticketsById
+        let first = try XCTUnwrap(tickets["a"]?.summary)
+        let second = try XCTUnwrap(tickets["source-ticket"]?.summary)
+        let old = [ActiveTickets.Page(total: 2, tickets: [first], next: "old"),
+                   ActiveTickets.Page(total: 2, tickets: [second], next: nil)]
+        let changed = ActiveTickets.Page(total: 2, tickets: [second], next: "new")
+        XCTAssertEqual(ActiveTickets.rows([changed], retaining: old).map(\.id), ["a", "source-ticket"])
+        let replacement = ActiveTickets.Page(total: 2, tickets: [first], next: nil)
+        XCTAssertEqual(ActiveTickets.rows([changed, replacement], retaining: old).map(\.id), ["source-ticket", "a"])
     }
 
     // MARK: Ticket and manager facts (presentation.ts)

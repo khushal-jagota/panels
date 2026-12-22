@@ -62,9 +62,13 @@ struct UsageSummary: Sendable {
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             format.timeZone = TimeZone(identifier: wire.timeZone)
             format.dateFormat = "MMM d, HH:mm"
-            slots = (0..<24).map { offset in
-                let date = start.addingTimeInterval(Double(offset) * 3600)
-                return (iso.string(from: date), format.string(from: date))
+            let hours = (0..<24).map { start.addingTimeInterval(Double($0) * 3600) }
+            let labels = hours.map { format.string(from: $0) }
+            let counts = Dictionary(grouping: labels, by: { $0 })
+            format.dateFormat = "z"
+            slots = zip(hours, labels).map { date, label in
+                let repeated = (counts[label]?.count ?? 0) > 1
+                return (iso.string(from: date), repeated ? label + " " + format.string(from: date) : label)
             }
         } else {
             format.timeZone = TimeZone(secondsFromGMT: 0)

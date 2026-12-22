@@ -78,6 +78,7 @@ struct HolderTickets: View {
     }
 
     @State private var extraPages: [WorkerGroup: Int] = [:]
+    @State private var retained: [WorkerGroup: (source: ResourceEntry, pages: [ActiveTickets.Page])] = [:]
     private func pages(_ group: WorkerGroup) -> [ResourceHandle<ActiveTickets>] {
         var result = [first]
         for _ in 0..<(extraPages[group] ?? 0) {
@@ -93,7 +94,9 @@ struct HolderTickets: View {
         let handles = pages(group)
         let loaded = handles.compactMap { $0.value?.pages[group] }
         if let page = loaded.first, page.total > 0 {
-            let rows = store.withLiveMarks(ActiveTickets.rows(loaded))
+            let previous = retained[group]
+            let saved = previous?.source === first.entry ? previous?.pages ?? [] : []
+            let rows = store.withLiveMarks(ActiveTickets.rows(loaded, retaining: saved))
             WorkerDisclosure(group: group, count: page.total,
                              unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count,
                              initiallyExpanded: group.initiallyExpanded) {
@@ -104,6 +107,10 @@ struct HolderTickets: View {
                         await store.resources.handle(ActiveTickets.read(holder, group: group, after: next)).refresh()
                     }
                 }
+            }
+            .onChange(of: handles.map { $0.entry.publication }, initial: true) {
+                guard handles.count == loaded.count else { return }
+                retained[group] = loaded.count > 1 ? (first.entry, loaded) : nil
             }
         }
     }
@@ -125,7 +132,8 @@ struct HolderTickets: View {
         }
         .resourceDemand(avatars)
         .resourceDemand(allHandles)
-        .resourceDemand(activeHandles)
+        // HolderFirstReads keeps the first page mounted across anchor changes.
+        .resourceDemand(Array(activeHandles.dropFirst()))
         .reload(onChangeOf: holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id!)) { await revalidate() }
         if let error { LoadErrorView(message: error) { await load() } }
     }
@@ -162,7 +170,6 @@ struct HolderTickets: View {
     private func revalidate() async {
         await withTaskGroup(of: Void.self) { group in
             for handle in allHandles { group.addTask { await handle.revalidate() } }
-            for handle in activeHandles { group.addTask { await handle.revalidate() } }
         }
     }
 
