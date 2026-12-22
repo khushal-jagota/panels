@@ -35,3 +35,37 @@ export function backendStatus(
   if (card) parts.push(card);
   return parts.join(" · ");
 }
+
+const KIND_LABELS = { ios: "iPhone", desktop: "Mac app", browser: "Browser" } as const;
+
+/** A Devices row: its title and the line under it (last use and kind), and the device page's
+ *  Added and Last used. Times are Unix seconds. */
+export function deviceText(
+  device: { kind: keyof typeof KIND_LABELS; name: string | null; added_at: number; last_used_at: number; this_device: boolean },
+  now: Date = new Date()
+): { title: string; kind: string; description: string; added: string; lastUsed: string } {
+  const kind = KIND_LABELS[device.kind];
+  const lastUsed = device.this_device ? "Now, on this device" : whenUsed(new Date(device.last_used_at * 1000), now);
+  const used = device.this_device ? "This device" : `Last used ${lastUsed}`;
+  return {
+    title: device.name ?? kind,
+    kind,
+    description: `${used} · ${kind}`,
+    added: dayLabel(new Date(device.added_at * 1000), now),
+    lastUsed: lastUsed.charAt(0).toUpperCase() + lastUsed.slice(1),
+  };
+}
+
+function dayLabel(date: Date, now: Date): string {
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}
+
+function whenUsed(date: Date, now: Date): string {
+  const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
+  if (minutes < 5) return "just now";
+  if (minutes < 60) return `${minutes} minutes ago`;
+  if (date.toDateString() === now.toDateString()) return `${Math.floor(minutes / 60) === 1 ? "an hour" : `${Math.floor(minutes / 60)} hours`} ago`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  return date.toDateString() === yesterday.toDateString() ? "yesterday" : dayLabel(date, now);
+}

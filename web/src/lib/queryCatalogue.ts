@@ -63,6 +63,7 @@ export const queries = {
   // read. It needs no timer either. Presence moves announce a change (server/executor/home_presence.ts),
   // so the change check reads it again then, as it does after any other change.
   machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), retry: false}),
+  devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
   serverMove: () => {
