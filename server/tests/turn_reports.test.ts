@@ -21,7 +21,7 @@ function report(tx: TransactionSql, turn_number: number, status: string) {
   report_ticket_turns(tx, transition, now);
 }
 
-test('a turn follows the attempt only once the opener reached the conversation', () => {
+test('a turn follows the attempt only once the opener reached the conversation, and an asked-for stop waits', () => {
   const db = fixture();
   const ticket = create(db);
   start_step(db, ticket.id);
@@ -62,11 +62,12 @@ test('a turn follows the attempt only once the opener reached the conversation',
   expect(attempt()).toMatchObject({ state: 'active', turn_number: 2 });
   db.write((tx) => report(tx, 2, 'completed'));
   expect(attempt()).toMatchObject({ state: 'waiting', turn_number: 2 });
+  asked_for_stop_and_steered_opener();
 });
 
 // Fault: a stop that someone asked for resumed the Worker. The report reads the recorded cancel.
 // A steer can also deliver the opener where no turn is on record.
-test('an asked-for stop waits, a cut-off turn resumes, and a steered opener starts the attempt', () => {
+function asked_for_stop_and_steered_opener() {
   const db = fixture();
   const ticket = create(db);
   start_step(db, ticket.id);
@@ -114,4 +115,4 @@ test('an asked-for stop waits, a cut-off turn resumes, and a steered opener star
   db.write((tx) => report(tx, 2, 'running'));
   db.write((tx) => report(tx, 2, 'interrupted'));
   expect(attempts()).toMatchObject([{ state: 'closed' }, { state: 'queued' }]);
-});
+}
