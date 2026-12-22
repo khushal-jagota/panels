@@ -20,7 +20,8 @@ function drawsSomething(page: Document, view: Window): boolean {
     if (words ? !node.textContent!.trim() || /^(script|style|template|noscript)$/i.test(element.tagName)
       : !/^(img|svg)$/i.test(element.tagName) || (element as HTMLImageElement).complete === false) continue;
     const box = element.getBoundingClientRect();
-    if (box.width > 0 && box.height > 0 && box.top < view.innerHeight && element.checkVisibility({ checkOpacity: true })) return true;
+    if (box.width > 0 && box.height > 0 && box.top < view.innerHeight && box.bottom > 0 && box.left < view.innerWidth && box.right > 0
+      && element.checkVisibility({ checkOpacity: true, visibilityProperty: true })) return true;
   }
   return false;
 }
