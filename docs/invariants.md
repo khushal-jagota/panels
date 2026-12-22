@@ -2,6 +2,8 @@
 
 Khushal owns Panels. This page holds what he decided about it, with the date. Only he adds or changes a decision. Everything else in this repository, code and text, is an agent's choice, and you can question it.
 
+The lines dated 22 December are rules that agents wrote. He read them on that day and accepted them. The line about dividers is in the form that he asked for.
+
 ## Product
 
 - **A home runs on any supported machine.** There is no intended home, and no special path for one kind of machine. A release that fails on any kind of home is broken. (25 and 30 November)
@@ -11,7 +13,6 @@ Khushal owns Panels. This page holds what he decided about it, with the date. On
 - **Skills change only when he approves the exact text.** (2 December)
 - **He presses Update himself.** One press covers the server, the machines and the Mac app. Agents never restart the server, and a release is his decision. (12 December)
 - **Ticket titles have six words at most.** (3 December)
-- **No automatic "continue" prompt.** A Worker can have a good reason to stop.
 - **Every new workflow starts with a Brief.** (22 December)
 - **Stages and approvals control the work record.** They do not limit what an agent process can touch. (22 December)
 - **A Ticket's files go seven days after it ends**, even work that is on no remote. (22 December)
@@ -27,17 +28,28 @@ Khushal owns Panels. This page holds what he decided about it, with the date. On
 - **All design goes through him.** (18 December)
 - **The accent color means that a person is needed.** (22 December)
 - **Do not overuse divider lines and borders.** Keep one where it is necessary. (22 December)
-- **Every move uses one of three timings, and nothing bounces.** The iPhone app does not follow this yet. (22 December)
+- **Every move uses one of three timings, and nothing bounces.** (22 December)
 - **Focus** shows what he said and decided, and what agents say to him. Messages between agents stay out of it. A decision that he made with a note is in it. Its status words never name a tool or a command. (December)
-- **An action in Review covers only what the card showed.** The top line names whose work is on the screen. Review shows no queued row.
 - **On iPhone, Review opens on its summary.** A page opened from a card returns to that card. A move to another place and back shows the summary. An app that comes back is where he left it. (22 November)
 - **On iPhone, work that fails to go through shows on the item itself**, with no banner. The app does not show the connection state. (22 November)
-- **Manager avatars do not move on iPhone.**
+- **On iPhone, a saved copy shows at once**, and the answer of the server replaces it silently. (22 November)
+- **On iPhone, a late answer to an ask becomes an ordinary message** in that conversation. (22 November)
+- **On iPhone, proposal text is not edited before approval.** Send it back with a note instead. (22 November)
+- **On iPhone, built-in iOS controls come first.** Make our own control only where it is needed, and then make it very good. (22 November)
+- **On iPhone, there are no long-press menus and no previews.** They can come back as later work. (22 November)
+- **A refetch never steals focus, never wipes words that he is typing, and never moves the scroll position.** (July)
+- **A permission ask always shows and waits.** No agent work refuses it because nobody watches. (25 July) The code has one exception: when Dangerous mode is on, it answers the ask.
+- **When the app is not sure, it shows that something needs him.** Too many such marks are better than too few. (25 July)
 
 ## Work in this repository
 
 - **Tests and checks use the machine's normal agent logins.** Never make separate logins, keys or credential homes.
 - **Agents never take over his screen.** No visible windows and no sound. On a Mac, a headless Chromium starts with `--use-mock-keychain` and `--password-store=basic`. (12 November, 13 December)
 - **Add a test only for a failure that no other test catches.** The number of tests rises only when The Boss approves it. (22 December)
-- **Checks on one Ticket stay light.** Full suites run once, at the end of a batch. (21 December)
+- **Checks stay light while work goes on.** On Mac 1, he does not want full builds and full tests each time. The whole checks come later. (21 December)
 - **Spikes never merge.** (29 November)
+- **Tests that call the real tools of a vendor have their own place.** They are a different kind of check, and never a skipped test. (26 July)
+
+## A fact behind the structure
+
+This is not a decision. The server answers every request on one event loop, so slow work in one request holds up all others. For that reason, a route does its database writes and its heavy reads on a worker thread.

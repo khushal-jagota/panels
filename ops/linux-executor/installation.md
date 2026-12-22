@@ -34,6 +34,8 @@ journalctl --user -u panels-executor-typescript.service
 systemctl --user stop panels-executor-typescript.service
 ```
 
+A failed archive check blocks repeat downloads of that digest until a different release appears or the home restarts.
+
 Do not join an initialized executor again. The join refuses existing data, releases, or service state.
 
 For credential replacement, run `panels machine replace-credential MACHINE_ID` on the home. Transfer the new credential privately as a JSON file with a `credential` field and mode `0600`. Stop this service. Read the runtime's Node and entrypoint from the `ExecStart` line of `systemctl --user cat panels-executor-typescript.service`, then install the credential into the same data folder:

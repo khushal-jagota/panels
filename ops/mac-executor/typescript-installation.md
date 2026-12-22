@@ -35,6 +35,7 @@ It loads the job in the `gui/<uid>` domain.
 The job runs a launcher app (`server/executor/machine/packaging/launcher_main.ts`) that the release signs with the project's Developer ID.
 macOS keys folder permissions on the designated requirement of that app, which for a team signature names the bundle identity and the team.
 An installation from the earlier manual procedure keeps a launcher that the owner's Apple Development identity signed.
+If the app is missing or fails before a Worker's provider starts, the Worker uses bare Node and logs one warning.
 The next complete machine update installs the release launcher. This one-time signing change can require new macOS consent for each protected resource.
 Do not add entitlements or clear macOS consent records.
 Apple explains the stored requirement check in [TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).

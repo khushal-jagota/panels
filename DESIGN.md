@@ -39,7 +39,7 @@ Each color has five steps of one depth, darkest first: **deep** (the gutter), **
 
 ## Motion
 
-Each move on web and desktop takes one of three timings, on one plain ease-out curve.
+Each move on web, desktop and iPhone takes one of three timings, on one plain ease-out curve.
 
 | Timing | Duration | For |
 |---|---|---|

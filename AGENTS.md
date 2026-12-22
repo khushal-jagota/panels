@@ -33,6 +33,7 @@ scripts/dev npm --prefix server ci
 scripts/dev npm --prefix server run check
 scripts/dev npm --prefix server run test -- installation/home.test.ts
 scripts/dev npm --prefix web ci
+scripts/dev npm --prefix agent_backends install --no-package-lock
 scripts/dev npm --prefix web run check
 scripts/dev npm --prefix web run test -- <file>
 node server/tools/check_driver_names.ts
@@ -40,7 +41,7 @@ node server/core/database/tools/generate_seed.ts --check
 ```
 
 - `scripts/dev` runs only `npm`, from the checkout root. A server test path is relative to `server/`. A path that starts with `server/` matches no test.
-- Format only the files that you changed, from the checkout root: `server/node_modules/.bin/prettier --write server/<file>.ts`. Never run `npm run format` or give prettier a folder. It rewrites JSON fixtures that tests check by hash.
+- Format only the files that you changed, from the checkout root: `server/node_modules/.bin/prettier --write server/<file>.ts`. Never run `npm run format` or give prettier a folder. It rewrites JSON fixtures that tests check by hash. `npm --prefix server exec prettier` resolves paths from the root and silently changes nothing.
 - Finish the piece of work, then run the narrowest check that proves it.
 - Tests run side by side, so a test writes only in its own temporary directory and uses its own port. A test database sits in a private temporary directory.
 - For iPhone work, run `ios/scripts/test-offline.sh` and `ios/scripts/test-system-models.sh`, and read [the screen test rules](ios/README.md#permanent-screen-tests-and-one-off-reviews).
