@@ -22,6 +22,7 @@ SidebarMotionTests.swift            uses the iPhone frame clock and views
 #                          testTheRealEraseStepsLeaveNothingOfTheHome
 #   PageTests              testChartRetargetsFromVisibleValueAndKeepsRepeatedDeadline
 #                          testTableScrollContainsWideRowsAndEveryRowHeight
+#   ResourceRefreshTests   testABackendTapInTheModelSheetSavesAndSendsNothing
 #   ReviewDecisionTests    the last two checks of
 #                          testVoiceUsesExistingTranscriptionContractAndAppendsWithoutLosingDraft
 #   TicketTests            testTicketNoteRestoresForExactProposalAndFreezesVisibleSnapshot
