@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createReadAccess } from '../core/database/index.ts';
 import type { APNsAdapter, WebPushAdapter } from '../notifications/contracts.ts';
+import { read_server_location } from '../server_link/data.ts';
 import { preference_key, resolved_preferences } from '../notifications/data.ts';
 import { CHECKER_HEARTBEAT_STALE_SECONDS } from './configuration.ts';
 import { read_open_findings } from './checker.ts';
@@ -11,6 +12,8 @@ import type { PushTargets, StallAlarm } from './alarms.ts';
 
 export const WATCHDOG_STATE_FILE_NAME = 'stall-watchdog-state.json';
 export interface WatchdogReading {
+  /** The server moved to another machine. Its checker stopped on purpose. */
+  moved_away: boolean;
   findings: readonly StallFinding[];
   heartbeat_at_ms: number | null;
   push_enabled: boolean;
@@ -37,6 +40,7 @@ export function read_database(db_path: string): WatchdogReading {
       `);
       const preferences = resolved_preferences(sql);
       return {
+        moved_away: read_server_location(sql)?.state === 'moved',
         findings: read_open_findings(sql),
         heartbeat_at_ms: heartbeat?.checked_at_ms ?? null,
         push_enabled: preferences.get(preference_key('panels', 'stall_alarm'))!,
@@ -48,6 +52,7 @@ export function read_database(db_path: string): WatchdogReading {
   }
 }
 export function due_alarms(reading: WatchdogReading, now_ms: number): readonly StallAlarm[] {
+  if (reading.moved_away) return [];
   const alarms: StallAlarm[] = [];
   const heartbeat = reading.heartbeat_at_ms;
   if (heartbeat === null || now_ms - heartbeat > CHECKER_HEARTBEAT_STALE_SECONDS * 1000) {

@@ -35,6 +35,7 @@ import {
 import { ExecutorPaths } from '../configuration.ts';
 import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
 import { launch_server_folders } from '../server_folders.ts';
+import { old_server_database } from '../testing/old_server.ts';
 import { native_fixture_options } from '../testing/runner_fixture.ts';
 import { MachineNativeChildren } from './start_stop.ts';
 import { localize_start } from './localization.ts';
@@ -802,6 +803,19 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     expect((await localize(former, fresh)).localized.workspace_folder).toBe(
       join(former_files, 'managers', 'm_fresh'),
     );
+
+    // The server comes back in a new folder. The Manager's session resumes in its old home.
+    mkdirSync(join(former_files, 'tickets'), { recursive: true });
+    old_server_database(dirname(former_files), { state: 'moved', server_id: 'server' }).close();
+    const returned = new ExecutorPaths(
+      former_root,
+      launch_server_folders(
+        former_root,
+        HOME_MACHINE_ID,
+        join(root, 'former-home-2/data/executor-link/server.sock'),
+      ),
+    );
+    expect((await localize(returned, replacement)).localized.workspace_folder).toBe(former_home);
 
     // Machine code also prepares the Manager home on the local link.
     const served = join(root, 'data', 'files');

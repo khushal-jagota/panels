@@ -312,6 +312,14 @@ test('bulk moves require a completed server move and preserve individual refusal
   );
   const settled = manager(database, 'Settled Manager');
   database.write((tx) => tx.run('UPDATE managers SET settled=1 WHERE id=?', [settled]));
+  // A Chief that never started would begin on the new home. This one worked on the old one.
+  expect(database.read((sql) => agent_machine_id(sql, { kind: 'chief' }))).toBe(HOME_MACHINE_ID);
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO agents(agent_key,machine_id) VALUES('chief_of_staff',?) ON CONFLICT(agent_key) DO UPDATE SET machine_id=excluded.machine_id",
+      [HOME_MACHINE_ID],
+    ),
+  );
   expect(database.read(work_move_status)).toEqual({ move_everything_machine_id: null });
   await expect(move_everything(services, ORIGINAL_MAC_MACHINE_ID)).rejects.toThrow(
     'after a successful server move',

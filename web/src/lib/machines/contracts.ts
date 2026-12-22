@@ -31,6 +31,8 @@ export interface ServerMoveView {
   readonly port: number;
   readonly phase: ServerMovePhase;
   readonly failure: string | null;
+  /** One plain sentence about something that the person must still do, otherwise null. */
+  readonly note: string | null;
   readonly started_at_ms: number;
   readonly updated_at_ms: number;
 }

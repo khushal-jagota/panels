@@ -16,6 +16,8 @@ export const SERVER_MOVE_REQUEST_SECONDS = 30;
 export const SERVER_MOVE_PAUSE_REQUEST_SECONDS = 600;
 /** The old server checks the new address before it answers the report. */
 export const SERVER_MOVE_REPORT_REQUEST_SECONDS = 60;
+/** How many ports after a busy one the machine tries before it asks for any free port. */
+export const FREE_PORT_SEARCH = 50;
 /** The installer starts the new server and waits for its health check. */
 export const SERVER_MOVE_INSTALLER_SECONDS = 600;
 export const MAX_SERVER_MOVE_REPLY_BYTES = 64 * 1024;

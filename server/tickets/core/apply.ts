@@ -101,6 +101,8 @@ const INTENTS = {
   move: intent(data.move_ticket, ticket_and_options),
   /** The machine that the Ticket moved to has its files. */
   files_arrived: intent(data.record_files_arrived, ticket_and_options),
+  /** The server moved, so another machine is the home now. */
+  home_moved: intent(data.relabel_ticket_after_home_move, ticket_and_options),
   delete: intent(data.delete_ticket, ticket_and_options),
   /** The Manager is archived or deleted, so its Tickets go to another holder. */
   manager_tickets_handed_over: intent(data.hand_over_tickets, ([ticket_ids, o]) => ({

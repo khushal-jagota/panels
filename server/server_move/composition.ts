@@ -84,6 +84,7 @@ export function create_server_move(input: {
   const held = new HeldServerMove({
     database: input.database,
     data_directory,
+    port: config.port,
     write_admission: input.write_admission,
   });
   held.recover();

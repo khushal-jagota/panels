@@ -45,6 +45,7 @@ import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination, ticket_locale } from '../../machines/data.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import type { Decision } from '../logic/rules/decisions.ts';
 import type {
   Ticket,
@@ -1332,7 +1333,7 @@ export function move_ticket(
     'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,files_await_machine=1,move_note=?,updated_at=? WHERE id=?',
     [
       o.machine_id,
-      ticket_locale(o.machine_id),
+      ticket_locale(tx, o.machine_id),
       published.published_branch,
       published.published_revision,
       o.note ?? null,
@@ -1357,6 +1358,26 @@ export function awaited_ticket_files(
 }
 export function record_files_arrived(tx: TransactionSql, id: string, _: { now: number }): void {
   tx.run('UPDATE tickets SET files_await_machine=0,move_note=NULL WHERE id=?', [id]);
+}
+/** The Tickets whose stored locale does not match the machine with the home mark. */
+export function tickets_with_old_home_label(sql: ReadSql): string[] {
+  return sql
+    .all<{ id: string }>(
+      "SELECT id FROM tickets WHERE locale IS NOT CASE WHEN machine_id=? THEN 'vps' ELSE 'external' END ORDER BY id",
+      [home_machine_id(sql)],
+    )
+    .map(({ id }) => id);
+}
+/** The Ticket stays on its machine. Only its label "on the home" follows the mark. */
+export function relabel_ticket_after_home_move(
+  tx: TransactionSql,
+  id: string,
+  _options: { now: number },
+): void {
+  tx.run(
+    "UPDATE tickets SET locale=CASE WHEN machine_id=? THEN 'vps' ELSE 'external' END WHERE id=?",
+    [home_machine_id(tx), id],
+  );
 }
 function ticket_published(
   sql: ReadSql,
