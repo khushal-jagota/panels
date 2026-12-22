@@ -49,6 +49,12 @@ persist tokens as permanent identifiers. An enabled server integration upserts a
 fresh token on launch, handles rotation and server changes, and exposes failure
 and an explicit retry. A token is never printed in logs.
 
+Turn off on that page stops the notifications of this iPhone and ends its Lock Screen card.
+It is a choice of the phone, not of one home, so it holds after a new start, an app update and
+a change of home. The app asks the home in use to revoke the registration. A home that does not
+answer gets the request again at each start and each return to the app, and the page says that
+a notification can still arrive. Turn on registers the phone again. Remove clears the choice.
+
 The notification delegate is installed at launch. Alerts appear as banners, in
 Notification Center, and with sound while the app is foreground. Tapping opens a
 known native route. A pending tap survives the shell's initial creation. Opening

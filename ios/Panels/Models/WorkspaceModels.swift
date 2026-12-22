@@ -149,7 +149,10 @@ enum TicketMachine {
     }
     /** The SF Symbol for the machine's own icon. A machine not yet read shows the neutral server. */
     static func symbol(machineId: String?, machines: [MachineCatalog.Machine] = []) -> String {
-        switch machines.first(where: { $0.machineId == machineId })?.icon {
+        symbol(icon: machines.first(where: { $0.machineId == machineId })?.icon)
+    }
+    static func symbol(icon: String?) -> String {
+        switch icon {
         case "laptop": "laptopcomputer"
         case "desktop": "desktopcomputer"
         case "cloud": "cloud"

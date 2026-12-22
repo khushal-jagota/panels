@@ -12,6 +12,11 @@ import UserNotifications
     var routingError: String?
     var registrationMessage = "Server delivery is not connected yet."
     var requestingPermission = false
+    /// The person turned notifications off on this iPhone. It is the phone's own choice, not one
+    /// home's: it holds after a new start, an update of the app and a change of home.
+    private(set) var turnedOff: Bool
+    /// Turn on or Turn off waits for its answer.
+    private(set) var changing = false
     private var deviceToken: String?
     private var registeredDevice: NativePushRegistration?
     private var registeredServer: URL?
@@ -24,6 +29,7 @@ import UserNotifications
     private var stopping = Set<URL>()
     private let defaults: UserDefaults
     private static let registrationsKey = "panels.push.registrations"
+    private static let turnedOffKey = "panels.push.turnedOff"
     private var liveActivityTokens = LiveActivityTokens()
     private var registrationVersion: Int?
     private var reportScope = UUID()
@@ -31,6 +37,7 @@ import UserNotifications
     private var reporting = false
     private var observedGeneration = 0
     var refreshInventory: ((Int) -> Void)?
+    var endLiveActivities: (() -> Void)?
     private var client: APIClient?
     private let notificationAuthorization: () async -> UNAuthorizationStatus
     private let bundleIdentifier: () -> String?
@@ -58,6 +65,7 @@ import UserNotifications
         self.environment = environment
         self.replyOutbox = replyOutbox ?? .shared
         self.defaults = defaults
+        turnedOff = defaults.bool(forKey: Self.turnedOffKey)
         self.selectedServer = selectedServer
         self.postLocalNotification = postLocalNotification
     }
@@ -68,6 +76,48 @@ import UserNotifications
         if authorization == .ephemeral { return true }
 #endif
         return false
+    }
+
+    /// iOS lets notifications through, and the person did not turn them off here.
+    private var wantsDelivery: Bool { permissionAllowsDelivery && !turnedOff }
+
+    /// The home that still holds this iPhone's token after Turn off, because it did not answer yet.
+    var homeStillNotifies: Bool {
+        guard turnedOff, let client else { return false }
+        return registrations.contains { Self.same($0.home, client.baseURL) }
+    }
+
+    func turnOff() async {
+        guard !changing else { return }
+        changing = true
+        defer { changing = false }
+        turnedOff = true
+        defaults.set(true, forKey: Self.turnedOffKey)
+        dropRegistration()
+        endLiveActivities?()
+        // A stop from before the last Turn on can still be on its way. It would hide this one.
+        while let client, stopping.contains(where: { Self.same($0, client.baseURL) }) {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        await stopLeftHomes()
+    }
+
+    func turnOn() async {
+        guard !changing else { return }
+        changing = true
+        defer { changing = false }
+        turnedOff = false
+        defaults.removeObject(forKey: Self.turnedOffKey)
+        if authorization == .notDetermined { await requestPermission() }
+        else if let client { await refresh(using: client) }
+    }
+
+    private func dropRegistration() {
+        registeredDevice = nil
+        registeredServer = nil
+        registrationVersion = nil
+        reportScope = UUID()
+        reports = ReviewActivityReports()
     }
 
     func refresh(using client: APIClient) async {
@@ -81,6 +131,8 @@ import UserNotifications
         refreshInventory?(observedGeneration)
         defer { Task { await stopLeftHomes() } }
         authorization = await notificationAuthorization()
+        // `stopLeftHomes` asks this home to stop too while notifications are off here.
+        if turnedOff { return }
         if permissionAllowsDelivery {
 #if canImport(UIKit)
             UIApplication.shared.registerForRemoteNotifications()
@@ -95,11 +147,7 @@ import UserNotifications
             do {
                 try await NativePushAPI(client: APIClient(baseURL: registeredServer, session: client.session)).unregister(registeredDevice)
                 registrations.removeAll { $0.home == registeredServer }
-                self.registeredDevice = nil
-                self.registeredServer = nil
-                self.registrationVersion = nil
-                self.reportScope = UUID()
-                self.reports = ReviewActivityReports()
+                dropRegistration()
                 registrationMessage = "This device is disconnected from notifications."
             } catch { registrationMessage = "Could not disconnect this device: \(error.localizedDescription)" }
         }
@@ -124,9 +172,13 @@ import UserNotifications
 
     /// Asks each home that this iPhone left to stop its notifications. A home that does not
     /// answer stays on the list. `refresh` asks it again at each start and each return to the app.
+    /// While notifications are off on this iPhone, the home in use gets the same request. A
+    /// registration that is under way there gets it when it ends, so the stop comes last.
     private func stopLeftHomes() async {
         guard registrationEnabled, let client else { return }
-        let left = registrations.filter { !Self.same($0.home, client.baseURL) && !stopping.contains($0.home) }
+        let left = registrations.filter { registration in
+            (!Self.same(registration.home, client.baseURL) || (turnedOff && !registering)) && !stopping.contains(registration.home)
+        }
         for registration in left { stopping.insert(registration.home) }
         await withTaskGroup(of: (HomePushRegistration, Bool).self) { group in
             for registration in left {
@@ -134,7 +186,7 @@ import UserNotifications
             }
             for await (registration, stopped) in group {
                 stopping.remove(registration.home)
-                if Self.same(registration.home, self.client?.baseURL) {
+                if !turnedOff, Self.same(registration.home, self.client?.baseURL) {
                     // The person came back to this home meanwhile. Register again after the stop.
                     await registerAfterStop()
                 } else if stopped {
@@ -142,7 +194,7 @@ import UserNotifications
                     // Both addresses can be the same home, which then forgot this iPhone's only
                     // token. Register again after the stop.
                     await registerAfterStop()
-                } else if !registration.told, permissionAllowsDelivery, registrations.contains(registration) {
+                } else if !registration.told, permissionAllowsDelivery, !Self.same(registration.home, self.client?.baseURL), registrations.contains(registration) {
                     var next = registration
                     next.told = true
                     remember(next)
@@ -177,7 +229,7 @@ import UserNotifications
         client = APIClient(baseURL: selected)
         authorization = await notificationAuthorization()
 #if canImport(UIKit)
-        if permissionAllowsDelivery { UIApplication.shared.registerForRemoteNotifications() }
+        if wantsDelivery { UIApplication.shared.registerForRemoteNotifications() }
 #endif
     }
 
@@ -251,6 +303,7 @@ import UserNotifications
         }
         deviceToken = nil; registeredDevice = nil; registeredServer = nil; registrationVersion = nil
         defaults.removeObject(forKey: Self.registrationsKey); leftHomeStillNotifies = nil
+        defaults.removeObject(forKey: Self.turnedOffKey); turnedOff = false
         client = nil; pendingOpen = nil; routingError = nil
         reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0
         liveActivityTokens = LiveActivityTokens()
@@ -334,7 +387,7 @@ import UserNotifications
         }
         // A home that removed this iPhone gets nothing, and no new ID is made for it.
         guard let deviceToken, let client, !registering, !DeviceRemoval.isRemoved(from: client.baseURL),
-              permissionAllowsDelivery else { return }
+              wantsDelivery else { return }
         guard ["development", "production"].contains(environment), let bundleID = bundleIdentifier() else {
             registrationMessage = "Push configuration is incomplete."
             return
@@ -353,7 +406,7 @@ import UserNotifications
         remember(registration)
         do {
             let version = try await NativePushAPI(client: client).registerForLiveActivity(device)
-            guard self.deviceToken == device.deviceToken, self.client?.baseURL == client.baseURL, permissionAllowsDelivery else {
+            guard self.deviceToken == device.deviceToken, self.client?.baseURL == client.baseURL, wantsDelivery else {
                 registering = false
                 await registerTokenIfPossible()
                 await stopIfLeft(registration)
@@ -375,7 +428,7 @@ import UserNotifications
         // A token or server may change while registration is in flight. Refresh
         // that new pair, but leave failures to the explicit retry/next foreground.
         // A stop that finished meanwhile gets a registration after it.
-        if registerAgain || self.deviceToken != device.deviceToken || self.client?.baseURL != client.baseURL {
+        if turnedOff || registerAgain || self.deviceToken != device.deviceToken || self.client?.baseURL != client.baseURL {
             await registerTokenIfPossible()
             await stopIfLeft(registration)
         }
@@ -383,7 +436,7 @@ import UserNotifications
 
     /// A registration that was under way during a change of home can land after the stop.
     private func stopIfLeft(_ registration: HomePushRegistration) async {
-        guard let client, !Self.same(registration.home, client.baseURL) else { return }
+        guard let client, turnedOff || !Self.same(registration.home, client.baseURL) else { return }
         var next = registration
         // The person hears once about a home that is off, also when this registration lands late.
         next.told = registrations.first { Self.same($0.home, registration.home) }?.told ?? registration.told
@@ -403,6 +456,7 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
             actions: [reply], intentIdentifiers: [])])
         // A push-to-start can launch the app with no scene. The tokens must reach the server then too.
         NotificationController.shared.refreshInventory = { ReviewLiveActivityController.shared.refreshInventory(minimumGeneration: $0) }
+        NotificationController.shared.endLiveActivities = { ReviewLiveActivityController.shared.endAll() }
         ReviewLiveActivityController.shared.watch { NotificationController.shared.liveActivityTokensChanged($0) }
         Task { await NotificationController.shared.resumeWithoutScene() }
         return true
