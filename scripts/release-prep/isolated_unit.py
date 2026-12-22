@@ -29,7 +29,8 @@ script = Path(__file__).resolve()
 harness = script.parent
 python = ['/usr/bin/python3', '-I', str(script)]
 if sys.argv[1] == '--check':
-    # Check after entry too. A unit starts asynchronously and a PID can expire.
+    # A unit starts asynchronously and a PID can expire, so the loopback check must run after
+    # entry too.
     require_loopback('self', sys.argv[2])
     os.execv(sys.argv[3], sys.argv[3:])
 
@@ -49,8 +50,8 @@ if ns == config['host_namespace']:
     raise ValueError('Expected a private network')
 
 if role != 'probe' and Path(root) == alias:
-    # Inside the sandbox, the host copy is masked. Ask the user manager to
-    # run this script on the host and validate its inputs there before entry.
+    # Inside the sandbox the host copy is masked, so the user manager must validate inputs on the
+    # host before entry.
     require_loopback('self', ns)
     unit = 'panels-rehearsal-' + source.name + {
         'home': '', 'machine': '-mach', 'installer': '-installer',
@@ -88,6 +89,5 @@ if role == 'machine':
     revision = config['baseline']
     if not re.fullmatch('[a-f0-9]{40}', revision):
         raise ValueError('Invalid executor revision')
-    # Only the machine sees the predecessor executor in place of its home.
     prefix += ['--ro-bind', directory(source.parent / 'pkg/old/mach'), str(alias / ('.release-' + revision))]
 os.execv(prefix[0], [*prefix, '--', *command])

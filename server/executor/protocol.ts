@@ -1,4 +1,3 @@
-/** The shared native JSON codec for both executor peers. */
 import type { WireRootName, WireTypes, JsonObject } from './wire.generated.ts';
 import { ProtocolRefused } from '../execution_identity.ts';
 import { MAX_ENVELOPE_BYTES } from './configuration.ts';

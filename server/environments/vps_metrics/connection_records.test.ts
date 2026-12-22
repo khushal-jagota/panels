@@ -19,8 +19,6 @@ import { MetricsRuntime } from './runtime.ts';
 import { create_metrics_routes } from './routes.ts';
 import { parse_client_events, type ConnectionRecords } from './connection_records.ts';
 
-// Existing coverage reaches the metrics runtime only through scripted probes and a mocked
-// composition, so none of it proves that a real stream close reaches the store and the read.
 let directory: string;
 let app: FastifyInstance;
 let runtime: MetricsRuntime;
@@ -50,7 +48,6 @@ async function start(): Promise<void> {
     (record) => runtime.record_stream_close(record),
   );
   app.register(create_metrics_routes(runtime) as never, { prefix: '/api' });
-  // These routes end their streams the way the real ones do: destroy on stop, end by themselves.
   app.addHook('preClose', async () => {
     for (const reply of live) reply.raw.destroy();
   });
@@ -69,7 +66,6 @@ async function start(): Promise<void> {
         20,
       );
     if (mode === 'write_error') setTimeout(() => reply.raw.destroy(), 40);
-    // Other modes stay silent after the first frame. That is the frozen stream.
   });
   await app.listen({ port: 0, host: '127.0.0.1' });
   address = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
@@ -108,7 +104,6 @@ async function closes(device_id: string, count = 1): Promise<StreamCloseRecord[]
   throw new Error(`no stream close recorded for ${device_id}`);
 }
 
-// Only the stream and client-event tests need the server; the store and parse tests below do not.
 describe('with a running metrics server', () => {
   beforeEach(start);
   afterEach(async () => {
@@ -120,7 +115,6 @@ describe('with a running metrics server', () => {
   });
 
   test('each way a live stream ends is stored with the right closer', async () => {
-    // Reset: the client drops the TCP connection without a goodbye.
     (await open_stream('plain', 'reset')).socket.resetAndDestroy();
     expect((await closes('reset'))[0]).toMatchObject({
       closed_by: 'peer',
@@ -128,8 +122,6 @@ describe('with a running metrics server', () => {
       route: '/stream/:mode',
     });
 
-    // Freeze: the server sends nothing more, the client gives up later. The gap is the evidence.
-    // A fake wall clock makes the gap; real timers keep the sockets and the reads moving.
     vi.useFakeTimers({ toFake: ['Date'] });
     let freeze: StreamCloseRecord | undefined;
     try {
@@ -144,18 +136,15 @@ describe('with a running metrics server', () => {
     expect(freeze!.last_write_ago_ms).toBe(300);
     expect(freeze!.age_ms).toBe(300);
 
-    // The route finishes the response itself.
     await open_stream('server_end', 'server-end');
     expect((await closes('server-end'))[0]).toMatchObject({ closed_by: 'server_ended' });
 
-    // A write fails on the response.
     await open_stream('write_error', 'write-error');
     expect((await closes('write-error'))[0]).toMatchObject({
       closed_by: 'write_error',
       error_code: 'EPIPE',
     });
 
-    // The server stops and destroys what is open.
     await open_stream('plain', 'stop');
     await app.close();
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -279,7 +268,6 @@ test('records older than 30 days are deleted and the rest read back oldest first
   store.add_stream_close(record(old));
   store.add_client_events('mac', 'desktop', old, [{ at: old, kind: 'online' }]);
   store.add_client_events('mac', 'desktop', recent, [{ at: recent, kind: 'online' }]);
-  // Retries and later repeats cannot inflate a count or leak to ordinary connection history.
   const failure = (at: number, count: number) =>
     parse_client_events(
       {

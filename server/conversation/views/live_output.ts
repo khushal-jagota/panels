@@ -1,4 +1,3 @@
-/** Demand-only output spools and bounded, contentless view wakes. */
 import { createHash, randomUUID } from 'node:crypto';
 import {
   appendFileSync,
@@ -34,10 +33,6 @@ interface LiveConversation {
   spool_bytes: number;
   output_generation: number;
   latest_tool_id: string | null;
-  /**
-   * Changes when a message waiting for this conversation is admitted, held or settled, so a
-   * reader knows to read the held prompts and pending messages again.
-   */
   waiting_messages_revision: number;
 }
 export class ViewSubscription {
@@ -117,8 +112,6 @@ export interface OpenLiveContent {
   close(): void;
 }
 export class ConversationViewLiveOutput {
-  // One handoff from the most recent dock to its transcript. Drop it on
-  // the first write. The reader also checks the committed sequence.
   dock?: { id: string; turn: Segment };
   readonly runtime_epoch = randomUUID().replaceAll('-', '');
   #directory: string | undefined;

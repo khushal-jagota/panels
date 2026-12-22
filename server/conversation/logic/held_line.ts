@@ -1,10 +1,8 @@
-/** Pure rules for the next prompt from the held line. */
 import type { MessageContent } from '../message_content.ts';
 import { sender_labeled_message_content } from '../message_content.ts';
 import type { Message } from '../runtime/contracts.ts';
 import type { SelectionChange } from './run_choice.ts';
 
-/** Older notices carry the server's admission identity and no sender principal. */
 export function is_task_notice(message: Partial<Message>): boolean {
   return (
     message.internal_task_notice === true ||

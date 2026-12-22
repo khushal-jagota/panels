@@ -1,4 +1,3 @@
-/** Durable monotonic memory protects restart, manual changes, and late replies. */
 import { expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -6,8 +6,10 @@ import type { StoredConversationEvent } from '../contracts.ts';
 export const PROMPT_OUTCOMES =
   "kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')";
 
-/** The sender ID can also name a message to the owner. Its separate partial index
- * keeps unrelated events (especially tool output) out of the JSON lookup. */
+/**
+ * The sender ID can also name a message to the owner; its separate partial index keeps unrelated
+ * events out of the JSON lookup.
+ */
 export function sender_event(
   sql: ReadSql,
   conversation_id: string,

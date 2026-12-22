@@ -1,4 +1,3 @@
-/** Bounded observations for source promises that ordinary settling reads cannot prove. */
 import type { TestCompositionContext } from '../../core/start.ts';
 import { OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
@@ -7,7 +6,6 @@ import { delivery_fate_json } from '../http.ts';
 import type { ScriptedBackendRegistry } from './scripted_registry.ts';
 import type { ScriptedChild } from './scripted_child.ts';
 
-/** Exactly one owned steer and its ending observer; never a general task registry. */
 export class PendingSteerProbe {
   private readonly context: TestCompositionContext;
   private readonly registry: ScriptedBackendRegistry;
@@ -42,7 +40,6 @@ export class PendingSteerProbe {
         mode: 'steer',
       })
       .then(delivery_fate_json);
-    // Own the rejection immediately; release/join still returns the original failure.
     void steer.catch(() => {});
     this.pending = { id, barrier: body.barrier, child, steer, ending: null, ending_done: false };
     try {

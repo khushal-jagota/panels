@@ -1,9 +1,8 @@
 import type { CurrentViewSnapshot, ViewRescope } from '../contracts.ts';
 
 /**
- * A scope change answered from two whole snapshots: every row the page holds leaves, and every
- * row of the new snapshot arrives. `panels page preview` answers the page's live socket from
- * HTTP snapshots, and the page accepts only a `rescope` frame for a scope change.
+ * `panels page preview` answers the live socket from HTTP snapshots, and the page accepts only a
+ * `rescope` frame for a scope change.
  */
 export function rescopeFromSnapshots(previous: CurrentViewSnapshot, next: CurrentViewSnapshot): ViewRescope {
   const { content, event: _event, mode: _mode, ...frame } = next;

@@ -1,4 +1,3 @@
-/** Fixed TypeScript budgets, calibrated against the Python 3.13.5 HTTP paths. */
 export const EVALUATION_DEPTH_LIMIT = 991;
 export const EVALUATION_REFERENCE_WEIGHT = 4;
 export const EXPRESSION_EDGE_WEIGHT = 1;

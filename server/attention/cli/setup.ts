@@ -1,4 +1,3 @@
-/** Bind the existing collection orchestration through the CLI transport. */
 import { JsonNumber } from '../../core/http/numeric_json.ts';
 import type { Invocation } from '../../cli/contracts.ts';
 import { send, fail_validation, json } from '../../cli/http.ts';

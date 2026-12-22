@@ -1,6 +1,5 @@
 <script lang="ts">
   import { documentBlockHeight } from "../lib/skeleton/config";
-  // What a page shows under its head while its body waits a second or more (lib/pageBody).
   let { loadingText }: { loadingText: string } = $props();
 </script>
 

@@ -1,14 +1,3 @@
-/** What each screen says when a worker is waiting on an answer.
- *
- * A pending permission ask and an unread message were one fact. Every screen that read
- * it had one word for both, and the word it said was "message" — which a permission ask
- * is not. The dot said the same thing twice: `needs-me` is documented as the ask, and
- * the ask had no way to reach it on its own.
- *
- * These read what a screen says, not how it decides. The server's rule orders an ask after
- * approval and before assignment (server/navigation/views/logic.test.ts).
- */
-
 import { describe, expect, it } from "vitest";
 
 import { workItemWorkGroups } from "../src/lib/workItemPresentation";
@@ -36,7 +25,6 @@ describe("a worker waiting on an answer", () => {
 
 describe("an unread message", () => {
   it("keeps its own mark on every screen", () => {
-    // In a work list a message is a mark on the row, never a group of its own.
     expect(workItemWorkGroups([{ ...quiet, awaiting_reply: true }])[0].label).toBe("Staff owned");
   });
 

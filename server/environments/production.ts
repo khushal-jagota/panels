@@ -1,4 +1,3 @@
-/** Bind real environment adapters to one server invocation. Default activation stays separate. */
 import { dirname } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { update_repository_configuration } from '../core/config.ts';
@@ -14,7 +13,6 @@ import { collect_vps_status } from './vps_status/collect.ts';
 import { MAC_HOME } from './release/contracts.ts';
 import { GitHubReleaseServerPackages } from '../server_move/packages/github_releases.ts';
 
-/** Python selects the unified cgroup's service leaf and excludes the user manager. */
 export function own_service_unit(cgroup: string): string | null {
   for (const line of cgroup.split(/\r?\n/)) {
     const separator = line.indexOf('::');
@@ -67,7 +65,6 @@ export const create_production_environment_operations: ProductionEnvironmentFact
         environment,
       );
     } catch (error) {
-      /* A source checkout or an unproven login job cannot offer home updates. */
       console.warn('Home updates are unavailable: the login job is not proven', error);
     }
   }
@@ -98,7 +95,6 @@ export const create_production_environment_operations: ProductionEnvironmentFact
         ),
       );
     },
-    // Runtime invokes this only after installed_update_root accepts the actual paths/unit.
     provider: () =>
       repository === null
         ? null

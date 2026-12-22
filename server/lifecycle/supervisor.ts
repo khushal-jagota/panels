@@ -1,4 +1,3 @@
-/** One stable supervisor, one replaceable application, ownership through actual reaping. */
 import { ChildProcesses, signal_child } from './owned_processes.ts';
 import { writeSync } from 'node:fs';
 import { application_process_detached } from './paths.ts';
@@ -83,19 +82,14 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
           2,
           `Panels application exceeded the ${SUPERVISOR_APP_STOP_SECONDS}-second supervisor stop bound; forcing its owned group: ${String(error)}\n`,
         );
-      } catch {
-        /* Log failure cannot prevent the terminal fallback. */
-      }
+      } catch {}
       try {
         signal_child(owned.process, 'SIGKILL', detached);
       } catch (error) {
         try {
           writeSync(2, `Panels application force was not confirmed: ${String(error)}\n`);
-        } catch {
-          /* Attempted force remains a failure even without stderr. */
-        }
+        } catch {}
       } finally {
-        // No unbounded finally await or unconfirmed resource finalizers on this path.
         process.exit(1);
       }
     });
@@ -105,9 +99,7 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
       signal_failed = true;
       try {
         console.error(`Panels application stop signal failed: ${String(error)}`);
-      } catch {
-        /* The original observer and actual close still own this child. */
-      }
+      } catch {}
     }
     return flight;
   };
@@ -126,6 +118,8 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
         () => finish(1),
       );
   };
+  // Broad process-stop commands took the live server down on 15 August and 20 October 2026, so a
+  // bare stop signal is refused.
   const signal = (name: 'SIGINT' | 'SIGTERM' | 'SIGHUP') => {
     if (stopping || finished) return;
     if (
@@ -148,8 +142,8 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
     delete environment.RUNTIME_DIRECTORY;
     delete environment.PLAN_SERVER_LISTENER_FD;
     environment.PLAN_SERVER_CONTROL_SOCKET = options.control_socket_path;
-    // fd 4 is APP's supervisor pipe. Only this supervisor holds the other end, so APP
-    // sees it close when this process dies for any reason, SIGKILL included.
+    // Only this supervisor holds the other end of fd 4, so APP sees it close when the supervisor
+    // dies, even by SIGKILL.
     environment.PLAN_SERVER_SUPERVISOR_PIPE_FD = '4';
     const listener = options.application.listener;
     if (listener) environment.PLAN_SERVER_LISTENER_FD = '3';

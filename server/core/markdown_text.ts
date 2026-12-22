@@ -1,4 +1,3 @@
-/** Plain display text for previews and native labels. Parse before the caller clips the text. */
 import MarkdownIt from 'markdown-it';
 
 const markdown = new MarkdownIt('commonmark');

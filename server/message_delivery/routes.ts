@@ -1,4 +1,3 @@
-/** General send and owner recap intake; the service owns dispatch. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { Principal } from '../core/contracts.ts';
@@ -45,7 +44,6 @@ export function message_delivery_mode(...values: [] | [unknown]): PromptDelivery
     throw new PlannerError('validation', 'mode must be queue, steer, or send_now', { mode });
   return mode as PromptDeliveryMode;
 }
-/** Files sent with a message: a plain name and base64 bytes each. */
 export function message_files(raw: unknown): { file_name: string; data: string }[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw new PlannerError('validation', 'files must be a list');
@@ -102,7 +100,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     );
     if (admission !== null && files.length)
       throw new PlannerError('validation', 'Choose one attachment format.');
-    // The server keeps each file under the recipient's conversation once that conversation is known.
     const content = (conversation_id: string) =>
       conversation_message_content(
         new ConversationMessageFiles(services.config.db_path),
@@ -128,10 +125,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const message_id = request.body.message_id;
     if (typeof message_id !== 'string' || !message_id.trim())
       throw new PlannerError('validation', 'message_id must be text');
-    // A message to the owner is recorded at once, so its answer is already final.
     if (recipient.kind === 'owner')
       return result_json(await send({ sender_message_id: message_id }));
-    // The sender minted the ID. The answer comes at acceptance, before native delivery.
     return answer_at_acceptance(
       (recording_receipt) => send({ sender_message_id: message_id, recording_receipt }),
       {

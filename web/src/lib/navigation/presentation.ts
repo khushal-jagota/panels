@@ -21,9 +21,11 @@ function signal(knowledge: ConversationKnowledge | undefined): Partial<Conversat
   const working=value(knowledge?.working), message=value(knowledge?.message_for_owner);
   return {...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
 }
-/** A Ticket's conversation facts, with the server's word that its Worker is being set up. */
+/** A Ticket's conversation facts, with the server's word that its Worker is being set up or that
+ *  its stage's command runs. */
 function ticketSignal(knowledge: ConversationKnowledge | undefined, presentation: TicketPresentation): Partial<ConversationSignal> {
-  return presentation.agent_state === 'setting_up' ? {...signal(knowledge),setting_up:true} : signal(knowledge);
+  const state=presentation.agent_state;
+  return state === 'setting_up' || state === 'running_command' ? {...signal(knowledge),[state]:true} : signal(knowledge);
 }
 /** A Manager's state, from its conversation's activity as the server decides it. Unknown
  *  runtime never becomes an idle fact. */

@@ -41,6 +41,13 @@ new launches trigger a version check for one backend. A change sends an authenti
 notice to the home. The home requests a fresh card through the normal relay and saves
 it for open pickers. A read that started before the change cannot satisfy that request.
 
+`bundled.ts` also makes a first install, from the manifest's `account_install`. It fills a new
+folder, checks the version, the driver's version floor and its `program_check`, and then moves
+the `current` link. `BackendSnapshotService.install_backend` takes the backend alone, so code
+without a person can call it. The owner check is in the home's route. `environment.ts` uses this
+copy only when the override, PATH, the account's tool folders and the vendor's own place find
+nothing.
+
 The machine selects the updater from the current installation. An in-place update
 holds new starts on that installation and its aliases until the last Worker exits
 and the update finishes. Cancel releases held starts before the write.

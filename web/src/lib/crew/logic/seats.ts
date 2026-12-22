@@ -1,9 +1,7 @@
-/** Who stands where. A place belongs to one Ticket: when that Ticket stops, only its figure
- *  leaves, and the next Ticket takes the first free place. */
 export type Seats = readonly (string | null)[];
 export type SeatChange = { place: number; ticket: string | null };
 
-/** The changes that bring the seats to these Tickets: who leaves first, then who arrives. */
+/** Those who leave come first, because their places are then free for those who arrive. */
 export function seatChanges(seats: Seats, tickets: readonly string[]): SeatChange[] {
   const working = new Set(tickets), seated = new Set(seats);
   const leaving = seats.flatMap((ticket, place) => ticket !== null && !working.has(ticket) ? [{ place, ticket: null }] : []);

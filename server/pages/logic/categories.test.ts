@@ -1,5 +1,4 @@
 import { prepare_document, validate_chart } from './documents.ts';
-/** Retained category arithmetic and coverage. */
 import { expect, test } from 'vitest';
 import type {
   ChartBlock,
@@ -251,8 +250,6 @@ test('joint filters weight ratios and preserve code identity across ranges', () 
   expect(selected(dated).series.map((item) => item.key)).toEqual(points.map((item) => item.key));
   expect(dated.dataset_results).toEqual(results);
 });
-// A selected read builds one range. Its values must be those of the same range in the
-// full build, or the web and the iPhone draw different charts for one choice.
 test('one selected range equals that range of the full build', () => {
   const chart = dataset_chart({ metric: { numerator: 'n', denominator: 'd', scale: 100 } });
   const results = [
@@ -449,9 +446,7 @@ test('bounds clip literal calendars and refuse unbounded history', () => {
     ['week', '2026-10-23', '2026-10-29'],
     ['month', '2026-09-30', '2026-10-29'],
     ['all', '2026-10-01', '2026-10-29'],
-    // 30 days.
     ['daily', '2026-09-30', '2026-10-29'],
-    // 12 weeks and 12 months, but no further back than the period of the oldest data.
     ['weekly', '2026-09-28', '2026-10-29'],
     ['monthly', '2026-10-01', '2026-10-29'],
   ]);
@@ -462,7 +457,6 @@ test('bounds clip literal calendars and refuse unbounded history', () => {
       '0001-01-02',
     ]),
   );
-  // A weekly dataset offers no Daily.
   expect(
     category_bounds('2026-10-29', '2026-10-01', null, null, 'week').map(([key]) => key),
   ).toEqual(['week', 'month', 'all', 'weekly', 'monthly']);
@@ -526,7 +520,6 @@ test('captured timezone controls DST interval coverage', () => {
   expect(partial.summary.actual.partial).toBe(true);
 });
 test('binding validation rejects ambiguous geometry without kind algebra', () => {
-  // Shape validation precedes the ordered per-block identity and semantic checks.
   const text_block = { type: 'text', id: 'duplicate', text: 'First' };
   const bad_chart = {
     type: 'chart',
@@ -549,7 +542,6 @@ test('binding validation rejects ambiguous geometry without kind algebra', () =>
   expect(() => prepare_document(ordered_page([bad_chart, text_block]), () => 'unused')).toThrow(
     'progress and time-budget charts need a positive target',
   );
-  // The shared plain preparer must reject JavaScript's extra year-zero calendar.
   const checklist_page = (deadline: string) => ({
     kind: 'headroom.page',
     version: 1,
@@ -654,9 +646,6 @@ test('named scalar coverage survives points comparisons and totals', () => {
   }
 });
 
-// Weekly and Monthly are the reason this unit exists: one bar per week or month, adding the
-// days of a sum and taking the last snapshot of a latest. A weekly dataset keeps its own
-// report dates and does not count its silent days as missing.
 test('weekly and monthly bars combine the days of each calendar period', () => {
   const results = [
     result('2026-09-29', [row('a', 1)]),
@@ -687,13 +676,11 @@ test('weekly and monthly bars combine the days of each calendar period', () => {
     ['2026-10-01', 9],
   ]);
   expect(bars(sum, 'daily')).toHaveLength(30);
-  // A range that starts mid-week still groups by calendar week.
   const midweek = project(stacked('sum'), results, { first: '2026-09-30', last: '2026-10-29' });
   expect(bars(midweek, 'weekly').slice(0, 2)).toEqual([
     ['2026-09-28', null],
     ['2026-10-05', 5],
   ]);
-  // A daily target compares with a day, never with a week's sum.
   const targeted = project({ ...stacked('sum'), target: 2 }, results, {
     first: '2026-09-28',
     last: '2026-10-29',
@@ -726,7 +713,6 @@ test('weekly and monthly bars combine the days of each calendar period', () => {
   ]);
   const october = selected(weekly, 'monthly').series[0]!.points[1]!.actual;
   expect([october.value, october.partial, october.missing_dates]).toEqual([7, false, []]);
-  // Grouped bars have no date axis. They total a window, as before.
   const grouped = project(dataset_chart({ kind: 'bar' }), results, { first: '2026-09-28' });
   expect(grouped.range_choices).toEqual(['week', 'month', 'all']);
   expect(grouped.ranges.map((item) => item.id)).toEqual(['week', 'month', 'all']);
@@ -837,8 +823,7 @@ test('a legend line chart takes palette hues and dashed lines, a legend needs a 
   ).toThrow();
   expect(() => validate_chart({ ...chart, kind: 'bar' })).toThrow(/legend needs a line chart/);
 
-  // Distinct risk: a chart split by project must name
-  // it, matching codes by exact project id only, in every form; any other split is unchanged.
+  // Risk: A chart split by project must match codes by exact project id only, in every form.
   const projects = new Map([
     ['project_panels', { name: 'Panels' }],
     ['project_wren', { name: 'Wren' }],
@@ -862,7 +847,6 @@ test('a legend line chart takes palette hues and dashed lines, a legend needs a 
     ['category:"project_wren"', 'Wren'],
     ['category:"tools-repo"', 'tools-repo'],
   ];
-  // Stacked bars and lines: each series is one part.
   for (const block of [
     split_chart('project'),
     { ...split_chart('project', false), kind: 'line' } as ChartBlock,
@@ -872,7 +856,6 @@ test('a legend line chart takes palette hues and dashed lines, a legend needs a 
     expect(selected(split, 'week').series.every((item) => !('project_colour' in item))).toBe(true);
     expect(selected(split, 'week').series.map((item) => [item.key, item.label])).toEqual(parts);
   }
-  // Grouped bars: each bar is one part.
   const grouped = read(split_chart('project', false), by_project);
   expect(grouped.split_by_project).toBe(true);
   expect(
@@ -886,7 +869,6 @@ test('a legend line chart takes palette hues and dashed lines, a legend needs a 
       .map((point) => [point.key, point.label]),
   ).toEqual(expect.arrayContaining(parts));
   expect(selected(grouped, 'week').series.flatMap((item) => item.points)).toHaveLength(4);
-  // The same codes under another dimension name keep their dataset labels.
   const other: Dataset = { ...dataset(), dimensions: [{ name: 'repo', label: 'Repo' }] };
   const renamed = rows.map((row) => ({ ...row, dimensions: { repo: row.dimensions.project! } }));
   const plain = project(split_chart('repo'), [result('2026-10-29', renamed)], {

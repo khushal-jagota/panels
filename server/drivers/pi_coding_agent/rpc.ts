@@ -60,7 +60,7 @@ export class PiRpc {
     void this.read(event).catch(fail);
   }
 
-  // Pi uses LF only. Unicode separators are legal within a JSON string.
+  // Pi uses LF only, since Unicode separators are legal within a JSON string.
   private async read(event: (value: PiEvent) => void) {
     let partial = '';
     for await (const chunk of this.owned.child.stdout.setEncoding('utf8')) {

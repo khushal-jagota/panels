@@ -1,4 +1,3 @@
-/** One generated-codec projection of durable spool rows for IPC and HTTP senders. */
 import { decode_json, decode_value } from '../../protocol.ts';
 import type { AcceptanceReceipt, QueuedEnvelope } from '../../wire.generated.ts';
 import type { ItemRow } from './contracts.ts';

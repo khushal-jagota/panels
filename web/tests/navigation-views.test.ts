@@ -93,8 +93,8 @@ describe('bounded navigation owner',()=>{
       expect(count()).toBe(12);
     } finally {owner.dispose();}
   });
-  // Distinct risk: a dropped socket is the connection card's to report. Navigation must not show
-  // its own warning for it, and must subscribe again at once with no timer.
+  // Risk: Navigation must not show its own warning for a dropped socket, and must subscribe again
+  // at once.
   it('subscribes again at once after a dropped socket, without a navigation warning',async()=>{
     const {owner,connections}=fixture();
     try{
@@ -142,7 +142,7 @@ describe('bounded navigation owner',()=>{
       expect(owner.getState().effective!.runtimeCurrent).toBe(true);
       expect(owner.getState().effective!.conversations.get('c')!.working).toMatchObject({state:'fresh',value:true});
       connections[1].send(snapshot(connections[1].request,'0'));
-      expect(owner.getState()).toBe(original); // Pending source coverage is behind the active view.
+      expect(owner.getState()).toBe(original);
       owner.setDemand('selected',{selected:{kind:'ticket',id:'newest'},windows:[]});await flush();
       expect(connections[1].closed).toBe(true);
       connections[1].send(snapshot(connections[1].request,'9','obsolete'));
@@ -154,8 +154,6 @@ describe('bounded navigation owner',()=>{
 
     }finally{owner.dispose();}
   });
-  // Distinct gap: the scope change on the same stream. A patch of the old scope can still arrive
-  // before the rescope answer, and the answer keeps the rows that the page already holds.
   it('changes scope on the active stream and keeps the rows it holds',async()=>{
     const updates:ViewRequest[]=[];const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void}[]=[];
     const transport:ViewTransport={snapshot:async(request)=>snapshot(request),
@@ -242,8 +240,6 @@ describe('bounded navigation owner',()=>{
       expect(owner.getRequest().windows).toHaveLength(full.length + defaultViewRequest().windows.length);
       expect(owner.getRequest().windows.reduce((n,w)=>n+w.limit,0)).toBeLessThanOrEqual(256);
       expect(owner.getRequest().windows.filter(w=>['rail_parents','settled'].includes(w.section)).map(w=>w.limit)).toEqual([60,60]);
-      // Additional Chief count/page scopes exercise pressure beyond the ordinary
-      // document. The count-only surface remains present and explicit intent admits it.
       owner.setDemand('chief',{windows:windows.filter(w=>w.section==='children')});
       const withheld=owner.getRequest().windows.find(w=>w.section==='unread'&&w.owner&&w.limit===0)!;
       expect(withheld).toBeDefined();owner.prioritizeWindow(withheld);
@@ -255,7 +251,6 @@ describe('bounded navigation owner',()=>{
   });
 });
 
-// A page switch and open-group demand used to take every row from Manager cards.
 it('keeps sidebar pages under heavy Chief demand and admits only the rows closed groups can show',()=>{
   const {owner}=fixture();
   try{
@@ -293,7 +288,6 @@ it('keeps sidebar pages under heavy Chief demand and admits only the rows closed
   }finally{owner.dispose();}
 });
 
-// Page previews answer scope changes from HTTP snapshots. A frame the page refuses leaves the Tickets box empty.
 describe('rescope from two snapshots',()=>{
   it('moves the page to the new view and holds exactly the new rows',()=>{
     const before=snapshot({scope_generation:1} as ViewRequest,'3','one');
@@ -304,7 +298,6 @@ describe('rescope from two snapshots',()=>{
   });
 });
 
-// The final page needs both counts: a total alone cannot distinguish new and skipped work.
 describe('final review summary',()=>{
   it('distinguishes the five approved summary states',()=>{
     expect(reviewFinalStatus({new:1,skipped:2})).toEqual(['3 to review.','1 new, 2 skipped.']);
@@ -320,8 +313,6 @@ describe('final review summary',()=>{
   });
 });
 
-// A silent scope can outlive a healthy socket. These cases cover the deadline and handoff,
-// which the stream-only fixture above cannot establish.
 describe('navigation scope deadlines',()=>{
   it('uses a snapshot after a silent in-place rescope and ignores the retired stream',async()=>{
     vi.useFakeTimers();
@@ -368,7 +359,7 @@ describe('navigation scope deadlines',()=>{
       owner.setDemand('selected',{selected:{kind:'ticket',id:'old'},windows:[]});await flush();
       const oldScope=owner.getRequest();const old=owner.recover();const rejected=expect(old).rejects.toThrow('Obsolete');
       await vi.advanceTimersByTimeAsync(15000);
-      expect(owner.recover()).toBe(old); // A second caller shares the in-flight snapshot.
+      expect(owner.recover()).toBe(old);
       owner.setDemand('selected',{selected:{kind:'ticket',id:'new'},windows:[]});await flush();
       const next=owner.recover();connections.at(-1)!.send(snapshot(owner.getRequest(),'2','new'));await next;
       finish(snapshot(oldScope,'99','late'));await rejected;
@@ -381,7 +372,6 @@ describe('navigation scope deadlines',()=>{
     try {
       const started=owner.start();await vi.advanceTimersByTimeAsync(15000);await started;
       expect(owner.getState().effective!.runtimeCurrent).toBe(true);
-      // The fixture has no in-place update, so this opens a second pending stream.
       owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
       const recovery=owner.recover();await vi.advanceTimersByTimeAsync(15000);await recovery;
       expect(owner.getState().publication!.view!.scopeGeneration).toBe(owner.getRequest().scope_generation);

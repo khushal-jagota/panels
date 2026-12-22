@@ -1,5 +1,3 @@
-// Pack the screens into the app build: the `web/` build output, the `assets/` and
-// `static/` files that its index.html loads, and the address page.
 import { cpSync, existsSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

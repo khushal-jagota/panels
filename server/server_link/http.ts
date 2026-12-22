@@ -1,4 +1,3 @@
-/** Every machine response carries authority before a caller can consume work. */
 import type { FastifyInstance } from 'fastify';
 import type { ServerLocation } from './contracts.ts';
 import {
@@ -22,7 +21,7 @@ export function install_server_link(app: FastifyInstance, read: () => ServerLoca
     if (!new URL(request.url, 'http://server').pathname.startsWith('/api/executor/')) return;
     const identity = request.headers[SERVER_ID_HEADER];
     const number = request.headers[MOVE_NUMBER_HEADER];
-    // Adjacent older peers have neither header. New peers always send both.
+    // Adjacent older peers send neither header; new peers always send both.
     if (identity === undefined && number === undefined) return;
     if (identity !== location.server_id || number !== String(location.move_number))
       reply

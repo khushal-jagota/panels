@@ -139,12 +139,10 @@
 
   @container (width <= 290px){.identity:not(:global([data-stacked])) .item-head{--tail-x:calc(var(--space-7) + var(--space-5) + var(--space-1))}}
   .identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--speech-shift:calc(var(--space-3) * -1);--speech-size:var(--space-6)}
-  /* An unread message is a letter. The Manager's own work is three quiet dots. */
   .letter{position:absolute;display:block;left:var(--speech-left);top:var(--tail-y);width:28px;overflow:visible;opacity:0;scale:.84;transform-origin:12% 94%;
    transition:opacity var(--timing-state-duration) var(--timing-ease),scale var(--timing-move-duration) var(--timing-ease);filter:drop-shadow(0 1px 1.5px rgb(0 0 0 / 40%))}
   .letter rect{fill:color-mix(in srgb,var(--rail-mark-yours-lit) 35%,var(--tone-strong))}
   .letter path{fill:none;stroke:var(--letter-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-  /* On paper the letter is the Manager's own colour, and its shadow is the paper's. */
   :global(html[data-theme=light]) .letter{filter:drop-shadow(0 1px 2px rgb(var(--lift-rgb) / 24%))}
   :global(html[data-theme=light]) .letter rect{fill:var(--rail-mark-yours)}
   [data-signal="message"] .letter{opacity:1;scale:1}

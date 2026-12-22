@@ -1,4 +1,3 @@
-/** Incremental memberships and aggregates, inside the canonical source transaction. */
 import { notice_after_commit } from '../../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../../core/changes/index.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -34,10 +33,6 @@ const keyString = (key: Key): string => compact(key);
 function attention(sql: ReadSql, conversation: string | null | undefined): Fact | null {
   return conversation ? (record(sql, ['conversation', conversation])?.attention ?? null) : null;
 }
-/**
- * When the owner's running turn began to wait on an ask, or null if it is not waiting. Only an
- * owner's current conversation can ask, even when a block defers its messages.
- */
 export function askWaitingSince(
   sql: ReadSql,
   kind: string,
@@ -52,12 +47,10 @@ export function askWaitingSince(
     return null;
   const conversation = record(sql, ['conversation', conversationId]);
   if (!conversation?.attention?.current?.awaiting_answer) return null;
-  // An ask raised before the record held its time waits last, because nothing says how long it has.
   return typeof conversation.latest_ask_at === 'number'
     ? conversation.latest_ask_at
     : Number.MAX_SAFE_INTEGER;
 }
-/** One index row per Ticket or conversation, one badge count per web card. */
 function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   if (kind === 'ticket') {
     const message = ticketReviewMessage(sql, id, value);
@@ -119,7 +112,6 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Fr
     settled: Number(listed_as_settled(value)),
   };
 }
-/** Settled Managers have a sidebar list. Archived ones are settled too, but no list shows them. */
 function listed_as_settled(value: Fact): boolean {
   return !!value.settled && value.archived_at == null;
 }
@@ -476,8 +468,7 @@ export function updateProjection(
       globalDelta(tx, name, difference);
       globalsChanged ||= difference !== 0;
     }
-    // Every sidebar lists the Tickets at work with their cards, until they are Done. No section
-    // that every sidebar reads holds a blocked one.
+    // Every sidebar lists the blocked Tickets at work too, but no section that it reads holds them.
     if (
       old?.working &&
       fresh?.kind === 'ticket' &&

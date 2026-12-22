@@ -58,6 +58,8 @@
 
 <style>
   .ticket-row-title { display:flex; align-items:center; gap:var(--space-2); }
+  /* A decided Ticket whose decision waits steps back, unless it is open. */
+  .ticket-row:not([aria-current]):has(:global([data-rail-mark="waiting"])) .ticket-row-title { color:var(--tone-tertiary); }
   .ticket-row-text { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .ticket-row-title :global(.machine-identity) { max-width:40%; min-width:0; }
   .ticket-row :global(.rail-mark) { grid-column:2; justify-self:end; }

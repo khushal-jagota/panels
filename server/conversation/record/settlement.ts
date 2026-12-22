@@ -3,19 +3,14 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { performance } from 'node:perf_hooks';
 import { PlannerError } from '../../core/contracts.ts';
 
-// Python core/config.py values. No transaction or provider action survives these waits.
 const WRITE_LOCK_RETRY_MILLISECONDS = 50;
 const WRITE_FAILURE_FIRST_RETRY_MILLISECONDS = 500;
 const WRITE_FAILURE_MAX_RETRY_MILLISECONDS = 30_000;
-// A permanent error gets this many retries on the backoff above (0.5 + 1 + 2 s), then the save gives up.
 const PERMANENT_SAVE_FAILURE_RETRIES = 3;
 
 export interface RecordingSettlementOptions {
-  /** Monotonic seconds, as asyncio's loop.time() uses in Python. */
   readonly retry_later_at?: number | null;
-  /** Runtime shutdown cancels outer generic retry waits, never an active write/BUSY loop. */
   readonly shutdown_signal?: AbortSignal;
-  /** One attempt with no outer retry, for a conversation whose save already gave up. */
   readonly single_attempt?: boolean;
 }
 function error_code(error: unknown): string | null {
@@ -33,15 +28,13 @@ const WRITE_CONTENTION = /^SQLITE_(?:BUSY|LOCKED)(?:_|$)/;
 export function is_write_contention(error: unknown): boolean {
   return WRITE_CONTENTION.test(error_code(error) ?? '');
 }
-/** Transient errors can pass later. Permanent ones fail this write. Unusable ones fail every write. */
 export type SaveErrorKind = 'transient' | 'permanent' | 'database_unusable';
 export function save_error_kind(error: unknown): SaveErrorKind {
   const code = error_code(error);
   if (code === null) return 'permanent';
   if (/^SQLITE_(?:CORRUPT|NOTADB)(?:_|$)/.test(code)) return 'database_unusable';
-  // Contention, I/O, a full disk, filesystem errors, and a statement that expired after a schema
-  // change (SQLITE_SCHEMA) can pass on a later attempt.
-  // SQLITE_ERROR is permanent: schema drift such as "no such column" reports itself that way.
+  // SQLITE_ERROR is permanent: SQLite reports schema drift such as 'no such column' with that
+  // code.
   if (
     WRITE_CONTENTION.test(code) ||
     /^SQLITE_(?:READONLY|INTERRUPT|IOERR|FULL|CANTOPEN|PROTOCOL|SCHEMA)(?:_|$)/.test(code) ||
@@ -55,7 +48,6 @@ export class RecordSettlement {
   readonly #pending = new Set<Promise<unknown>>();
   #database_unusable: unknown = null;
 
-  /** The first error that made the database unusable, or null. Every later write refuses with it. */
   get database_unusable_error(): unknown {
     return this.#database_unusable;
   }
@@ -140,7 +132,6 @@ export class RecordSettlement {
           throw error;
         }
         shutdown_signal?.throwIfAborted();
-        // Transient errors retry until they pass. A permanent error gives up after a few retries.
         const kind = save_error_kind(error);
         if (single_attempt || kind === 'database_unusable') throw error;
         if (kind === 'permanent' && ++permanent_failures > PERMANENT_SAVE_FAILURE_RETRIES)

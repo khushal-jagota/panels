@@ -1,4 +1,3 @@
-/** The display form of the need word. This is the only place the CLI words a need. */
 import {
   WORKER_STATUS_LABEL,
   USER_REVIEW,
@@ -23,7 +22,6 @@ export function need_display(need: unknown): string {
   return NEED_LABELS[word as TicketNeed] ?? word;
 }
 const SETTLED: readonly string[] = ['backlog', 'done'];
-/** `2 working, 1 Needs User review; 9 Backlogged, 104 done`, or `no Tickets`. */
 export function need_counts_display(counts: unknown): string {
   const table = (counts ?? {}) as Record<string, unknown>;
   const entry = (need: string) => {

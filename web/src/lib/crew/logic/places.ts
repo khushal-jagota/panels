@@ -1,20 +1,18 @@
 import { MOST_FIGURES, ROWS } from "../config";
 
-/** What the header knows about itself once its name and portrait have their places. */
 export type HeaderPlacement = { width: number; height: number; nameHeight: number; stacked: boolean };
 export type CrewPlace = { left: number; bottom: number; size: number; depth: number };
 /** `clip` is the height below the ground of the picture, where the crew never shows. */
 export type CrewPlaces = { places: CrewPlace[]; clip: number };
 
-/** A card's own small number, from its ID, so that its crew looks the same after a reload. */
+/** From the ID, so that a crew looks the same after a reload. */
 export function crewSerial(id: string): number {
   let value = 0;
   for (let i = 0; i < id.length; i += 1) value = (value * 31 + id.charCodeAt(i)) >>> 0;
   return value % 30;
 }
 
-/** Every place of one card's crew. The crew stands on the ground of the picture, right of the
- *  portrait and below the name. Whole pixels keep the pictures sharp. */
+/** Whole pixels keep the pictures sharp. */
 export function crewPlaces({ width, height, nameHeight, stacked }: HeaderPlacement, serial: number): CrewPlaces {
   // On the narrowest cards the name stands under the picture, whose ground is 84 px down.
   const clip = stacked ? height - 84 : 0;

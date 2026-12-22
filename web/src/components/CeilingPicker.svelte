@@ -5,6 +5,7 @@
     type ListboxPickerController,
     type ListboxPickerItem
   } from "./conversation/ListboxPicker.svelte";
+  import ReviewerName from "./ReviewerName.svelte";
   import PickerRail from "./conversation/PickerRail.svelte";
   import PickerRailRow from "./conversation/PickerRailRow.svelte";
   import { ceilingPickerChoices, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
@@ -37,7 +38,7 @@
     externalTrigger?: boolean;
     document?: boolean;
     /** `returnFocus` is where focus goes when the panel closes: an element, or null for the page. */
-    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; readonly expanded: boolean; readonly controls: string | undefined };
+    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined };
     holderLabel?: ((holder: Principal | null) => string) | null;
     lifecycle?: Lifecycle | null;
     ceiling?: string | null;
@@ -64,6 +65,7 @@
       requestedApproval = true;
       picker.open(returnFocus === undefined ? undefined : { returnFocus });
     },
+    close: () => picker.close(),
     get expanded() { return picker?.expanded ?? false; },
     get controls() { return picker?.controls; }
   };
@@ -178,6 +180,7 @@
   onClose={() => { requestedApproval = false; reset(); }}
   onChoose={choose}
   optionAttributes={(choice) => ({
+    title: showing === "holder" && choice.value === manager?.id ? linkLabels(manager.title) : undefined,
     "data-ceiling-picker-choice": choice.value,
     "data-scope-holder": showing === "holder" ? choice.value : undefined
   })}
@@ -220,7 +223,7 @@
   {#snippet optionContent(choice)}
     {#if showing === "holder"}
       {@const option = holders.find((item) => item.value === choice.value)}
-      <span>{linkLabels(pendingStage ? choice.name : holderOptionsFor(manager,holder).find((item) => item.value === choice.value)?.label ?? choice.name)}</span>
+      <ReviewerName value={choice.value} name={linkLabels(pendingStage ? choice.name : holderOptionsFor(manager,holder).find((item) => item.value === choice.value)?.label ?? choice.name)} />
       {#if option?.detail}<small class="holder-detail">{linkLabels(option.detail)}</small>{/if}
     {:else}<span>{linkLabels(choice.name)}</span>{/if}
   {/snippet}

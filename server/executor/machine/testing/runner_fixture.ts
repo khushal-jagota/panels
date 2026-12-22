@@ -17,6 +17,7 @@ import { read_canonical_body } from '../mailbox/poll.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
+import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import type { MachineRunnerOptions } from '../runner/lifecycle_contracts.ts';
 
 const unexpected_workspace_operation = (): never => {
@@ -28,8 +29,10 @@ export const unexpected_workspaces: Pick<
   | 'register_workspace'
   | 'report_worker_setup'
   | 'retire_workspace'
+  | 'child_processes'
   | 'check_workspace'
 > = {
+  child_processes: new ChildProcesses(),
   workspace_git: {
     environment: {},
     children: {

@@ -2,7 +2,6 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import type { ManagedChiefSettings } from './contracts.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
 import { activity_holds_work } from '../conversation/activity.ts';
-/** The roster owns identity. The Chief conversation's published attention owns its signals. */
 export function add_chief_conversation_signals(sql: ReadSql, chief: ManagedChiefSettings) {
   const state = (() => {
     const link = sql.get<{ conversation_id: string }>(

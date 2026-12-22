@@ -3,7 +3,6 @@ import {
   currentStageMark,
   stageMarkerStatus,
 } from '../../tickets/logic/status_presentation.ts';
-/** Bounded closures over the shared navigation projection. */
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 import { redacted_failure_text } from '../../conversation/logic/backend_events.ts';
@@ -130,8 +129,6 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       const raw = record(sql, item);
       if (raw === null) throw new NavigationUnavailable('navigation view dependency is absent');
       const row = project({ kind: item[0], id: item[1], value: raw } as NavigationRecord, !full);
-      // A Ticket goes out with what the server decides about it, from the conversation record
-      // this same read sends beside it.
       if (item[0] === 'ticket') {
         const presentation = ticket_presentation(
           raw,
@@ -333,10 +330,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   return [sourceCoverage, content];
 }
 
-/**
- * Every Ticket at work that is not Done, blocked ones included. A card's window can leave some out.
- * CROSS JOIN keeps the order: from the few conversations at work, by index, to their Tickets.
- */
+// CROSS JOIN fixes the order: from the few conversations at work to their Tickets, not from every Ticket.
 function workingTickets(sql: ReadSql): ViewWorkingTicket[] {
   return sql.all<ViewWorkingTicket>(
     `SELECT i.id,i.parent_kind,i.parent_id,
@@ -348,7 +342,6 @@ function workingTickets(sql: ReadSql): ViewWorkingTicket[] {
   );
 }
 
-// A start event gives the task's age. There are no per-task progress events.
 function workingTasks(sql: ReadSql, conversation_id: string): WorkingTask[] {
   return sql
     .all<WorkingTask>(
@@ -371,7 +364,6 @@ export function workingAgents(sql: ReadSql): WorkingAgents {
     "SELECT value FROM navigation_view_globals WHERE name='running_conversations'",
   );
   if (!count) throw new NavigationUnavailable('working count is unavailable');
-  // One row per conversation, including when several owners point to it.
   const current = sql.all<{ conversation_id: string }>(
     'SELECT conversation_id FROM navigation_view_current_conversations WHERE working=1 ORDER BY conversation_id',
   );

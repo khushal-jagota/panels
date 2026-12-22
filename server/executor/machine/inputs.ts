@@ -1,4 +1,3 @@
-/** Verified prompt inputs reuse the existing HTTP transfer and file worker owners. */
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';

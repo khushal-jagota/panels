@@ -8,7 +8,6 @@ declare module 'fastify' {
   }
 }
 
-/** One counter belongs to one HTTP server, never to a socket or a process-wide client. */
 export class ClientLiveStreams {
   readonly #clients = new Map<string, { total: number; routes: Map<string, number> }>();
 
@@ -43,7 +42,6 @@ export class ClientLiveStreams {
   }
 }
 
-/** The normal send hook and raw/hijacked routes share the same response ownership. */
 export function count_live_stream(reply: FastifyReply): void {
   reply.request.count_live_stream?.();
 }

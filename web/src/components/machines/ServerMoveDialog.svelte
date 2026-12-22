@@ -6,8 +6,6 @@
   import Button from "../Button.svelte";
   import { closeDialog, openDialog as bringIn, POP_AWAY } from "../../lib/motion/presence";
 
-  /* The "are you sure" step before the server moves to another machine. It stays open while
-     the server answers, and a refusal shows the server's own sentence here. */
   let dialog = $state<HTMLDialogElement | null>(null);
   let addressField = $state<HTMLInputElement | null>(null);
   let target = $state<Machine | null>(null);

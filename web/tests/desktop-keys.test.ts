@@ -33,6 +33,7 @@ const STAYS: Record<string, RegExp> = {
   "images and media": /\.file-preview-card|\.file-preview-play/,
   "a mark, not a control": /\.cv-ask-key|\.rail-grip/,
   "a bright color of its own": /\.stage-review|\.stage-place|\.stage-sidebar-button|\.stage-reviewer|\.c2-rest-control|\[data-accept\]|\.foot :global\(\.button|\.button--primary|\.cv-button--primary|\.cv-btn--primary|\.chat-send|\.chat-ask-send/,
+  "a recap in its recessed box, in a preview": /\.popover-panel\) \.recap \.action/,
   "old rows that no screen draws": /\.scope-select|\.board-workspace|\.ticket-row|\.artifact-chip|\.artifact-strip-more/,
 };
 const isFill = (value: string) => !/^(none|transparent)$/.test(value) && value !== "var(--cv-ask-well)";

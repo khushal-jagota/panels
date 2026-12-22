@@ -19,7 +19,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 A recap is 80 characters at most. The server refuses a recap that names an internal ID: a Ticket or Manager ID, a Git commit hash, or a UUID. The refusal is one line that says what to rewrite. Manager and Chief recaps follow the same rule. Recaps stored before the rule stay as they are, and an empty recap is always allowed.
 
 The Ticket page shows one row per result on desktop and iPhone. The current row opens first.
-The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. Select a Reviewer to change only that stage. The Review card has the same header.
+The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. On an unfinished stage, a small face stands beside the role: the User, The Boss or the assigned Manager. Select a Reviewer to change only that stage. The Review card has the same header.
 Each completed result opens for review or correction.
 
 ## How a stage advances
@@ -52,6 +52,8 @@ Every stage, including a collaborative one, settles through a Worker proposal. A
 The browser, iPhone and CLI use `decide` for approval and send-back. It rejects stale proposal IDs. Each proposal gets a new ID, which changes once per handoff, even an automatic one. If Brief approval includes a new title, Regular Staff saves both changes together or leaves the title and proposal unchanged.
 
 The `api_operations` table keeps commands and outcomes for the Ticket's lifetime. A retry with the same operation ID and command returns the saved result, even after a later rename or Stage advance.
+
+The record can also hold a proposal in parts: the text that the Worker filed, its HTML, and which files it names. The Ticket keeps the plain text of the same proposal, so every reader finds it in one place. These rows leave with the Ticket. No stage uses them yet.
 
 Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
@@ -107,7 +109,7 @@ An open Ticket from the same schedule skips the next run, even in the backlog. A
 
 The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
 
-The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Regular Staff asks again. **Stop and delete** ends the Worker by force and waits 10 seconds at most. The Ticket then goes, also when the Worker did not stop yet. Such a Worker [can do nothing more in Panels](managers.md#archive-restore-and-delete), and its stop goes on in the background. A restart or a move still needs the proof that the old Worker ended, because a new one starts after it. After a lost reply, the app checks the result without another delete request.
+The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. A delete goes ahead whatever the Worker is doing. It ends the Worker by force and waits 10 seconds at most. The Ticket then goes, also when the Worker did not stop yet. Such a Worker [can do nothing more in Panels](managers.md#archive-restore-and-delete), and its stop goes on in the background. A command that still runs stops too. A restart or a move still needs the proof that the old Worker ended, because a new one starts after it. After a lost reply, the app checks the result without another delete request.
 
 Deletion permanently removes the Ticket and its proposals. The [next safe cleanup](environments.md#ticket-scratch) clears the folder except for logs. This includes artifacts and unpublished work, without the seven-day wait. Conversation history and code on the remote survive.
 

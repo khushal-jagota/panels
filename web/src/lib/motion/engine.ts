@@ -1,48 +1,27 @@
-/** Panels' motion engine: every move runs on a timing from `timings.ts`, owned here.
- *
- * A caller says where an element should be (`move(node, { y: 0, opacity: 1 }, "move")`) and
- * never how long or on which curve. The engine keeps, for every element, each moving value as a
- * plain timed curve that it can read at any instant. A new `move` on an element that is still
- * moving starts from where the element is, on a fresh curve, so a move can turn around halfway
- * without a jump and never swings past its target.
- *
- * The motion itself is handed to the browser as Web Animations keyframes sampled at 120 a second.
- * Transform and opacity then run on the compositor, at the display's own rate, even while the
- * page is busy. Height, width and margin run on the main thread, as any layout change must. */
 import { TIMINGS, cssTiming, ease, type TimingName } from "./timings";
 
-/** x and y move in px, scale is a factor, opacity 0..1, height, width and marginLeft in px. */
 export type MotionValues = Partial<Record<"x" | "y" | "scale" | "opacity" | "height" | "width" | "marginLeft", number>>;
 type Property = keyof MotionValues;
 
 export type MoveOptions = {
-  /** Where to start when the element is not already moving. A FLIP passes its offset here. */
   from?: MotionValues;
-  /** Wait this long (ms) before starting, e.g. to make room before a row fades in. */
   delay?: number;
-  /** Keep the end state after the move (e.g. opacity 0 until the caller removes the node).
-   *  Otherwise the element goes back to its own CSS once it rests. */
   hold?: boolean;
-  /** A pseudo-element of the node, such as "::backdrop". */
   pseudoElement?: string;
 };
 
-/** One moving value: from `from` at `start` (after `delay`) to `target` over `duration` ms. */
 type Channel = { from: number; target: number; start: number; delay: number; duration: number; end: number; hold: boolean };
-/** `movingSince` is when the element began to move from rest, until it rests again. */
 type Track = { channels: Map<Property, Channel>; animation: Animation | null; waiting: (() => void)[]; movingSince: number | null };
 
 const tracks = new WeakMap<Element, Map<string, Track>>();
 const REST: Record<string, number> = { x: 0, y: 0, scale: 1, opacity: 1 };
 const FRAME_MS = 1000 / 120;
 
-/** Where a layout value stands now, for a move that starts from rest with no `from`. */
 function measured(node: Element, key: Property): number {
   if (key === "marginLeft") return parseFloat(getComputedStyle(node).marginLeft) || 0;
   return key === "height" ? node.getBoundingClientRect().height : node.getBoundingClientRect().width;
 }
 
-/** The time every sample is taken at: the frame the browser is drawing. */
 function now(): number {
   const time = typeof document === "undefined" ? null : document.timeline?.currentTime;
   return typeof time === "number" ? time : performance.now();
@@ -96,9 +75,6 @@ function play(node: Element, pseudoElement: string, current: Track): number {
   }
   const animation = node.animate(frames, { duration, fill: "forwards", pseudoElement: pseudoElement || undefined });
   current.animation = animation;
-  // A move that continues one in flight keeps the clock, so it carries on from the very instant
-  // the last one left off. A move from rest starts on the next frame the browser draws, so its
-  // first frame shows where it begins however long this frame takes, and the curves start then.
   const continuing = current.movingSince !== null && start > current.movingSince;
   if (continuing) animation.startTime = start;
   else current.movingSince = start;
@@ -117,7 +93,6 @@ function play(node: Element, pseudoElement: string, current: Track): number {
   return duration;
 }
 
-/** The move has ended: values that go back to the element's own CSS are dropped, held ones stay. */
 function rest(node: Element, pseudoElement: string, current: Track): void {
   for (const [property, channel] of current.channels) {
     if (!channel.hold) current.channels.delete(property);
@@ -136,8 +111,6 @@ function rest(node: Element, pseudoElement: string, current: Track): void {
   for (const done of waiting) done();
 }
 
-/** Move `node` to `to` on the named timing, from wherever it is now.
- *  Returns how long until it rests (ms) and a promise for that moment. */
 export function move(node: Element, to: MotionValues, timingName: TimingName, options: MoveOptions = {}): { duration: number; finished: Promise<void> } {
   const pseudoElement = options.pseudoElement ?? "";
   const current = track(node, pseudoElement);
@@ -146,7 +119,6 @@ export function move(node: Element, to: MotionValues, timingName: TimingName, op
   for (const [key, target] of Object.entries(to) as [Property, number][]) {
     const existing = current.channels.get(key);
     const given = options.from?.[key];
-    // The same target again keeps the move it is on, so a repeated call does not restart it.
     if (existing && given === undefined && existing.target === target) {
       existing.hold = options.hold ?? false;
       continue;
@@ -158,7 +130,6 @@ export function move(node: Element, to: MotionValues, timingName: TimingName, op
     else if (pseudoElement === "") value = measured(node, key);
     else value = target;
     const delay = options.delay ?? 0;
-    // A value already on its target needs no time. Otherwise it takes the timing's full time.
     const time = value === target ? 0 : duration;
     current.channels.set(key, { from: value, target, start: at, delay, duration: time, end: at + delay + time, hold: options.hold ?? false });
   }
@@ -170,8 +141,7 @@ export function move(node: Element, to: MotionValues, timingName: TimingName, op
   return { duration: play(node, pseudoElement, current), finished };
 }
 
-/** Stop drawing the node's motion but keep its values, so a layout can be measured without it.
- *  The next `move` continues from the same place. Call it in the same task. */
+/** After hold, the next move continues from the same place; call it in the same task. */
 export function hold(node: Element): void {
   const current = tracks.get(node)?.get("");
   if (!current) return;
@@ -179,18 +149,15 @@ export function hold(node: Element): void {
   current.animation = null;
 }
 
-/** Where the node's moving value stands now, or its resting value when it is still. */
 export function valueNow(node: Element, property: Property): number {
   const channel = tracks.get(node)?.get("")?.channels.get(property);
   return channel ? sample(channel, now()) : REST[property] ?? 0;
 }
 
-/** Whether the node has a move in flight or held. */
 export function isMoving(node: Element, pseudoElement = ""): boolean {
   return (tracks.get(node)?.get(pseudoElement)?.channels.size ?? 0) > 0;
 }
 
-/** Drop every move on the node at once and give it back to its CSS. */
 export function release(node: Element): void {
   const byPseudo = tracks.get(node);
   if (!byPseudo) return;
@@ -200,8 +167,6 @@ export function release(node: Element): void {
   }
 }
 
-/** A change of colour (or any value CSS can blend) on a named timing, from rest. A new change
- *  starts from the colour on screen. */
 export function blend(node: Element, frames: Keyframe[], timingName: TimingName): Animation | null {
   if (reduced() || typeof node.animate !== "function") return null;
   const { easing, milliseconds } = cssTiming(timingName);

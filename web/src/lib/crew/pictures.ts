@@ -1,6 +1,3 @@
-/** The crew's pictures: the Manager's own character as gray or colored ink. Every card shares them,
- *  and each one is drawn when a figure first needs it: the gray when it arrives, and the color
- *  in idle time after that, so that a whole crew can light up together. */
 import type { AvatarCharacter } from "../../../../server/managers/logic/avatar";
 import type { Theme } from "../appearance.svelte";
 import { feltLook, loadFelt, paintFelt } from "../avatars/felt";
@@ -42,8 +39,7 @@ function canvas(pixels: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   return [element, context];
 }
 
-/** Takes a value from a small store, or makes it. The store lets go of what was used longest ago.
- *  A figure holds its own pictures, so one that leaves the store is only drawn again when asked. */
+/** The store lets go of what was used longest ago. A figure still holds the pictures that it shows. */
 function recall<T>(kept: Map<string, T>, limit: number, key: string, make: () => T): T {
   const value = kept.has(key) ? kept.get(key)! : make();
   kept.delete(key);
@@ -53,7 +49,6 @@ function recall<T>(kept: Map<string, T>, limit: number, key: string, make: () =>
 }
 const cutouts = new Map<string, HTMLCanvasElement>(), pictures = new Map<string, { turn: Turn; url: Promise<string> }>();
 
-/** The character as the portrait paints it, at a width of `pixels`. */
 function cutout({ character, colour, eyes }: CrewLook, pixels: number): HTMLCanvasElement {
   return recall(cutouts, KEPT.cutouts, `${character} ${colour} ${eyes} ${pixels}`, () => {
     const [element] = canvas(pixels);
@@ -62,7 +57,6 @@ function cutout({ character, colour, eyes }: CrewLook, pixels: number): HTMLCanv
   });
 }
 
-/** Ink on the dark card. The dark face takes the card's own lightness, so the eyes stand out most. */
 function* onDark(look: CrewLook, ink: CrewInk): Drawing {
   const source = cutout(look, 84), [element, context] = canvas(84);
   yield;
@@ -77,9 +71,7 @@ function* onDark(look: CrewLook, ink: CrewInk): Drawing {
   return element.toDataURL();
 }
 
-/** Ink on paper keeps the felt's own shading: dark edges, a dark face and light eyes. Its black comes
- *  up to a soft gray. A bright edge goes down a step, so that a collar or a wing does not melt into
- *  the card. It is drawn at its exact size on the screen and sharpened a little. */
+/** A bright edge goes down a step, or a collar or a wing melts into the light card. */
 function* onPaper(look: CrewLook, ink: CrewInk, pixels: number): Drawing {
   const source = cutout(look, 336);
   yield;
@@ -121,7 +113,7 @@ function* onPaper(look: CrewLook, ink: CrewInk, pixels: number): Drawing {
   return element.toDataURL();
 }
 
-/** One figure's picture, as a URL. `size` is in CSS pixels and `density` is the screen's. */
+/** `size` is in CSS pixels. */
 export function crewPicture(look: CrewLook, ink: CrewInk, theme: Theme, size: number, density: number, urgency: Urgency): Promise<string> {
   // The dark picture has one size, and the browser scales it.
   const pixels = theme === "dark" ? 84 : Math.round(size * Math.min(3, Math.max(1, density)));
@@ -129,7 +121,6 @@ export function crewPicture(look: CrewLook, ink: CrewInk, theme: Theme, size: nu
   const { turn, url } = recall(pictures, KEPT.pictures, key, () => {
     const turn: Turn = { urgency };
     const url = loadFelt(look.character).then(() => draw(turn, theme === "dark" ? onDark(look, ink) : onPaper(look, ink, pixels)));
-    // Artwork that did not load is asked for again the next time.
     url.catch(() => pictures.delete(key));
     return { turn, url };
   });

@@ -1,5 +1,3 @@
-/** The crew's motion at rest. One clock serves every card: each beat, one figure that you can see
- *  nods once, and the dots of the Managers at work make one small wave. */
 import { reducedMotion } from "../stage/seams";
 import { BEAT_MS, DOT_WAVE, FIRST_BEAT_MS, HELLO, NOD_MS } from "./config";
 
@@ -15,7 +13,6 @@ function waveDots(crew: CrewOnStage): void {
   crew.dots().forEach((dot, index) => dot.animate([{ transform: "none" }, { transform: "translateY(-2px)" }, { transform: "none" }],
     { duration: DOT_WAVE.duration, delay: index * DOT_WAVE.apart, easing: "ease-in-out" }));
 }
-/** In the part of the list that shows, not only somewhere in the window. */
 function onScreen({ header }: CrewOnStage): boolean {
   const box = header.getBoundingClientRect(), list = header.closest("[data-active-work-scroll]")?.getBoundingClientRect();
   return box.bottom > (list?.top ?? 0) && box.top < (list?.bottom ?? innerHeight);
@@ -28,7 +25,6 @@ function beat(): void {
   seen.forEach(waveDots);
 }
 
-/** Puts a card's crew on the shared clock. Returns how it leaves. */
 export function joinCrewClock(crew: CrewOnStage): () => void {
   crews.add(crew);
   clock ??= setTimeout(beat, FIRST_BEAT_MS);
@@ -38,7 +34,6 @@ export function joinCrewClock(crew: CrewOnStage): () => void {
   };
 }
 
-/** The pointer arrives: one wave through the crew, from the Manager outwards. */
 export function greetPointer(crew: CrewOnStage): void {
   if (reducedMotion()) return;
   const figures = crew.figures().sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);

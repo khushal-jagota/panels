@@ -60,7 +60,6 @@ describe("shared conversation signal consumers", () => {
         expect(html).toContain('aria-label="Unread message"');
         expect(html).not.toContain('data-conversation-signal="working"');
       }
-      // A figure is one Ticket: a stop empties only its own place, and the next Ticket takes that place.
       const stop = seatChanges(["a", "b", "c"], ["a", "c"]);
       expect(applySeatChanges(["a", "b", "c"], stop)).toEqual(["a", null, "c"]);
       expect(seatChanges(["a", null, "c"], ["a", "c", "d", "e"])).toEqual([{ place: 1, ticket: "d" }]);
@@ -82,8 +81,6 @@ describe("shared conversation signal consumers", () => {
     } } }).body;
     expect(html).toContain('data-conversation-id="child-exact"');
     expect(html).not.toContain('data-conversation-signal="working"');
-    // The child's row carries its own mark, and its unread message outranks its approval (owner):
-    // the dot, once, and no Review icon. The Chief's header carries none of the child's activity.
     expect(html.match(/data-conversation-signal="message"/g)).toHaveLength(1);
     expect(html).not.toContain('data-approval-mark="owner"');
   });

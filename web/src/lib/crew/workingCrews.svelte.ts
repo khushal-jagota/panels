@@ -3,14 +3,12 @@ import type { ViewWorkingTicket } from "../navigation/contracts";
 import { queries } from "../queryCatalogue";
 import { EXTERNAL_LOCALE, machineActivityKnown } from "../ticketMachines";
 
-/** The IDs of the Tickets that work now, for each card: the one source for the figures, the words and
- *  the preview, so that they always agree. While the server is lost, each crew stays as it was. The
- *  same holds until a machine answers for the first time. Null means that nothing is known yet.
- *  A Ticket whose machine is away has an unknown state, so it does not count (MachineActivityMark). */
+/** While the server is lost, or before a machine first answers, a crew stays as it was. Null: nothing is known yet.
+ *  A Ticket whose machine is away has an unknown state, so it does not count. */
 export function workingCrews(source: () => readonly ViewWorkingTicket[] | null): { of: (parentId: string) => string[] | null } {
   const machines = $derived([...new Set((source() ?? []).filter((ticket) => ticket.locale === EXTERNAL_LOCALE).map((ticket) => ticket.machine_id))]);
   // Each answer carries its machine's ID, because the answers follow a new list of machines one step later.
-  // They stand in one object: the library throws when a result array gets shorter by two or more.
+  // They stand in one object, because the library throws when a result array gets shorter by two or more.
   const health = createQueries(() => {
     const ids = machines;
     return {

@@ -6,7 +6,6 @@ import { judge_presence } from '../../../executor/logic/presence.ts';
 import type { FailureSource } from '../../../failure_records/contracts.ts';
 import type { ClientIdentity } from '../../../client_versions/contracts.ts';
 
-/** Availability and support come from independent observations, never from a lack of failures. */
 export function failure_sources(
   sql: ReadSql,
   now: number,

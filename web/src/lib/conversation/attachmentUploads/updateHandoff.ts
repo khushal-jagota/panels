@@ -7,10 +7,11 @@ interface StoredAttachment { key: string; attachment: PendingAttachment }
 export const UPLOAD_ROOTS = ['/api/conversation/attachment-uploads', '/api/conversation/video-uploads'];
 const restored = new Map<string, PendingAttachment>();
 const known = new Map<string, PendingAttachment>();
+/** The files whose bytes are saved. A file that was replaced has to be saved again. */
+const savedFiles = new Map<string, File>();
 const safe = new Map<string, string | true>();
 const owners = new Set<() => void>();
 let pending = Promise.resolve();
-let failure: unknown;
 let loaded = false;
 function identity(value: PendingAttachment): string {
   return value.fileKey ?? JSON.stringify([value.destination.kind, value.destination.id, value.destination.expected_conversation_id, value.id, value.fileName]);
@@ -52,17 +53,18 @@ export function rememberAttachmentFile(value: PendingAttachment): void {
 }
 export function forgetAttachmentFile(value: PendingAttachment): void {
   const id = identity(value);
-  known.delete(id); restored.delete(id); safe.delete(id);
+  known.delete(id); savedFiles.delete(id); restored.delete(id); safe.delete(id);
   if (typeof indexedDB !== 'undefined' && typeof sessionStorage !== 'undefined') {
     const key = session() + ':' + id;
-    pending = pending.then(async () => { await storage('readwrite', store => store.delete(key)); }).catch(error => { failure = error; });
+    pending = pending.then(async () => { await storage('readwrite', store => store.delete(key)); }).catch(() => undefined);
   }
 }
-/** Write at attachment intake and before replacement. Progress never recopies a large Blob. */
+/** Write at attachment intake and when a transfer ends. Progress never recopies a large Blob.
+ *  A failed write is tried again before a send and before an update. */
 export function checkpointAttachmentFiles(): void {
   if (typeof indexedDB === 'undefined' || typeof sessionStorage === 'undefined') return;
   try { void saveAttachmentFiles([...known.values()]); }
-  catch (error) { failure = error; }
+  catch { /* The next save tries again. */ }
 }
 
 /** A send waits for its own file writes. An earlier failure on an unrelated draft
@@ -73,17 +75,25 @@ export function saveAttachmentFiles(files: readonly PendingAttachment[]): Promis
     throw new Error("The browser cannot keep the attachment until upload completes.");
   }
   const prefix = session() + ':';
-  const values = files.map(attachment => ({key: prefix + identity(attachment), attachment: snapshot(attachment)}));
+  const values = files.map(attachment => ({id: identity(attachment), attachment: snapshot(attachment)}));
   const result = pending.then(async () => {
-    for (const value of values) await storage('readwrite', store => store.put(value));
+    for (const { id, attachment } of values) {
+      await storage('readwrite', store => store.put({ key: prefix + id, attachment }));
+      if (attachment.file) savedFiles.set(id, attachment.file);
+    }
   });
-  pending = result.catch(error => { failure = error; });
+  pending = result.catch(() => undefined);
   return result;
 }
+/** Save every known file before the screens are replaced. It fails only when a file has bytes that
+ *  neither the server nor the saved copy has, and they cannot be saved now. */
 export async function prepareAttachmentUpdateHandoff(): Promise<void> {
-  checkpointAttachmentFiles();
+  if (typeof indexedDB === 'undefined' || typeof sessionStorage === 'undefined') return;
+  const needsSave = (value: PendingAttachment) => value.file !== undefined && savedFiles.get(identity(value)) !== value.file;
+  const files = [...known.values()];
+  await saveAttachmentFiles(files.filter(needsSave));
+  await saveAttachmentFiles(files.filter(value => !needsSave(value))).catch(() => undefined);
   await pending;
-  if (failure) throw failure;
 }
 export function hydrateAttachmentFile(value: PendingAttachment): PendingAttachment {
   return restored.get(identity(value)) ?? value;
@@ -114,6 +124,7 @@ export async function restoreAttachmentUpdateHandoff(refusals: readonly RefusedU
       }
       restored.set(identity(value), value);
       known.set(identity(value), value);
+      if (value.file) savedFiles.set(identity(value), value.file);
     }
     loaded = true;
   }

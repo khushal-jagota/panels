@@ -13,7 +13,6 @@ it("identifies each Review card owner and shows only active Managers or the Chie
   expect(reviewPlaceFacts(conversation("manager", "m1", "Atlas Harbour"), mastheads)).toEqual(["Atlas Harbour"]);
   expect(reviewPlaceFacts(conversation("chief", "chief", "Chief of Staff"), mastheads)).toEqual(["Chief of Staff"]);
   expect(reviewPlaceFacts(conversation("ticket", "t1", "Survey the pier"), mastheads)).toEqual(["Atlas Harbour"]);
-  // Before the navigation view knows the Ticket, and on the final page, the line says Review.
   expect(reviewPlaceFacts(ticketCard, undefined)).toEqual(["Review"]);
   expect(reviewPlaceFacts(null, mastheads)).toEqual(["Review"]);
 

@@ -1,4 +1,3 @@
-/** GET /api/drivers and each driver's icon. Static: up while the conversation system is not. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { HttpError } from '../../core/http/errors.ts';

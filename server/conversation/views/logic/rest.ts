@@ -1,5 +1,4 @@
 import { markdown_text } from '../../../core/markdown_text.ts';
-/** Pure compact rest-line facts, without presentation labels. */
 import type { ConversationEventPayload } from '../../events.ts';
 import { message_content_text } from '../../message_content.ts';
 import { OWNER_MESSAGE_PREVIEW_CHARACTERS, REST_EXCERPT_CHARACTERS } from '../configuration.ts';

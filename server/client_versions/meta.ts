@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { CLIENT_COMPATIBILITY } from './policy.ts';
 import type { ClientVersionMeta, ReleaseParts } from './contracts.ts';
 
-/** Describe the installed release, never the release available for download. */
 export function client_version_meta(
   root: string,
   expected_sha: string | null = null,
