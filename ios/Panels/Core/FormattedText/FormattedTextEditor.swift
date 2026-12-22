@@ -68,11 +68,12 @@ struct FormattedTextEditor: UIViewRepresentable {
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             switch document.willChange(range, to: text, in: view.textStorage) {
             case .allow:
+                dropUndone()
                 let pieces = document.paragraphs(in: range, of: view.textStorage)
                 guard pieces.count > 1, range.length > 0 else { return true }
                 if text.isEmpty { join(range, pieces); return false }
                 let whole = pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }
-                replaced = replaced.suffix(20) + [(whole, view.textStorage.attributedSubstring(from: whole), document.lastBlock)]
+                replaced = replaced.suffix(20) + [.init(range: whole, old: view.textStorage.attributedSubstring(from: whole), last: document.lastBlock)]
                 return true
             case .refuse: return false
             case .leaveList: toggleList(); return false
@@ -116,7 +117,9 @@ struct FormattedTextEditor: UIViewRepresentable {
             guard let view else { return }
             let whole = pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }
             view.inputDelegate?.textWillChange(view)
-            keep(whole, view.selectedRange, now: whole.length - range.length)
+            let old = view.textStorage.string as NSString
+            dropUndone()
+            keep(whole, view.selectedRange, left: (old.substring(with: whole) as NSString).replacingCharacters(in: .init(location: range.location - whole.location, length: range.length), with: ""))
             view.textStorage.replaceCharacters(in: range, with: "")
             let touched = document.didChange(view.textStorage)
             view.selectedRange = .init(location: range.location, length: 0)
@@ -127,12 +130,31 @@ struct FormattedTextEditor: UIViewRepresentable {
 
         /// Text over several paragraphs goes through the system, because an input method can start
         /// there. When its undo has put the same letters back, each paragraph gets its form again.
-        private var replaced: [(range: NSRange, old: NSAttributedString, last: FormattedBlock?)] = []
+        private var replaced: [Replaced] = []
+        private struct Replaced {
+            let range: NSRange, old: NSAttributedString, last: FormattedBlock?
+            /// Undo put it back, so it works again only after Redo.
+            var isUndone = false
+            /// The old letters are in the text now.
+            var isHere = false
+            @MainActor func fits(_ text: NSTextStorage) -> Bool {
+                NSMaxRange(range) <= text.length && (text.string as NSString).substring(with: range) == old.string
+            }
+        }
+
+        /// A new edit ends Redo.
+        private func dropUndone() {
+            guard let undo = view?.undoManager, !undo.isUndoing, !undo.isRedoing else { return }
+            replaced.removeAll(where: \.isUndone)
+        }
 
         private func restoreForms(_ text: NSTextStorage) -> Bool {
-            guard view?.undoManager?.isUndoing == true, let item = replaced.last(where: { item in
-                NSMaxRange(item.range) <= text.length && (text.string as NSString).substring(with: item.range) == item.old.string
-            }) else { return false }
+            let undo = view?.undoManager
+            defer { for at in replaced.indices { replaced[at].isHere = replaced[at].fits(text) } }
+            if undo?.isRedoing == true, let at = replaced.firstIndex(where: \.isUndone), replaced[at].isHere, !replaced[at].fits(text) { replaced[at].isUndone = false }
+            guard undo?.isUndoing == true, let at = replaced.lastIndex(where: { !$0.isUndone && $0.fits(text) }) else { return false }
+            replaced[at].isUndone = true
+            let item = replaced[at]
             text.enumerateAttributes(in: item.range) { _, range, _ in text.setAttributes([:], range: range) }
             item.old.enumerateAttributes(in: .init(location: 0, length: item.old.length)) { attributes, range, _ in
                 text.setAttributes(attributes, range: .init(location: item.range.location + range.location, length: range.length))
@@ -158,21 +180,25 @@ struct FormattedTextEditor: UIViewRepresentable {
             guard let view else { return }
             let selection = view.selectedRange, pieces = document.paragraphs(in: selection, of: view.textStorage)
             let whole = pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }
+            dropUndone()
             keep(whole, selection)
             body(selection, view.textStorage)
             style(pieces)
             changed()
         }
 
-        /// `now` is the length of the range after the change.
-        private func keep(_ range: NSRange, _ selection: NSRange, now: Int? = nil) {
+        /// `left` are the letters of the range after the change, if the change is not only one of form.
+        private func keep(_ range: NSRange, _ selection: NSRange, left: String? = nil) {
             guard let view else { return }
             let old = view.textStorage.attributedSubstring(from: range), last = document.lastBlock
             view.undoManager?.registerUndo(withTarget: self) { target in
                 MainActor.assumeIsolated {
                     guard let view = target.view else { return }
-                    let changed = NSRange(location: range.location, length: now ?? range.length)
-                    target.keep(changed, view.selectedRange, now: range.length) // Redo.
+                    let left = left ?? old.string, changed = NSRange(location: range.location, length: (left as NSString).length)
+                    // The system can put later letters into its step from before this one.
+                    guard NSMaxRange(changed) <= view.textStorage.length,
+                          (view.textStorage.string as NSString).substring(with: changed) == left else { return }
+                    target.keep(changed, view.selectedRange, left: old.string) // Redo.
                     view.textStorage.replaceCharacters(in: changed, with: old)
                     target.document.lastBlock = last
                     view.selectedRange = selection
