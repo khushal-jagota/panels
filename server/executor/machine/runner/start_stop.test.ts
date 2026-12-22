@@ -22,6 +22,7 @@ import {
 import { git } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { cleanup_local_workspaces } from '../../../ticket_workspaces/filesystem.ts';
 import { RETENTION_SECONDS } from '../../../ticket_workspaces/contracts.ts';
+import { failure_reason } from './logic/failure_reason.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import {
@@ -143,6 +144,10 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
         expect(error).toBeInstanceOf(
           mode === 'other' ? BackendSpawnFailed : BackendInitializationTimeout,
         );
+      if (mode !== 'recover')
+        expect(failure_reason(error)).toBe(
+          mode === 'other' ? 'Cause unknown' : 'Backend initialization timed out',
+        );
       expect(attempts).toBe(mode === 'other' ? 1 : 3);
       expect(setup_reports).toEqual(
         Array.from({ length: attempts }, () => ['preparing_workspace', 'starting_worker']).flat(),
@@ -166,7 +171,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
 // Gap: on 22 Nov a scratch folder that another process kept writing failed a Worker stop, and
 // the runner faulted and stopped every Mac Worker. Reuse the synthetic native options; the
 // fixture backend stops through a real WorkerScratch whose folder cannot be deleted.
-test('a Worker stop whose scratch folder cannot be deleted does not fault the Mac runner', async () => {
+test('a busy scratch folder does not fault a Worker stop, but repeated native failures report once', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-busy-scratch-'));
   const processes = new ChildProcesses();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -184,7 +189,10 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
     throw new Error('No prompt belongs to this stop');
   };
   try {
+    const report_failure = vi.fn();
+    const stop = vi.fn(() => scratch.close());
     const owner = new MachineNativeChildren({
+      report_failure,
       ...native_fixture_options({
         paths: new ExecutorPaths(join(root, 'executor')),
         workspace_home: root,
@@ -201,39 +209,56 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
           async start() {},
-          stop: () => scratch.close(),
+          stop,
         }),
       }),
       event_sink: () => ({ async report() {} }),
       async report_worker_setup() {},
     });
-    await owner.start(
-      reference,
-      {
-        canonical_skill_snapshot: { required_skill_names: [], sources: [] },
-        resolved_start: {
-          conversation_id: reference.conversation_id,
-          backend_key: 'claude',
-          model: 'sample-small',
-          reasoning_effort: null,
-          access: 'full',
-          workspace_folder: root,
-          workspace_path_policy: 'absolute',
-          role_materials: {
-            role_text: '',
-            identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
+    const start = () =>
+      owner.start(
+        reference,
+        {
+          canonical_skill_snapshot: { required_skill_names: [], sources: [] },
+          resolved_start: {
+            conversation_id: reference.conversation_id,
+            backend_key: 'claude',
+            model: 'sample-small',
+            reasoning_effort: null,
+            access: 'full',
+            workspace_folder: root,
+            workspace_path_policy: 'absolute',
+            role_materials: {
+              role_text: '',
+              identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
+            },
           },
         },
-      },
-      () => {},
-    );
+        () => {},
+      );
+    await start();
     await owner.stop_child(reference, () => {});
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('Worker scratch folder stays in place'),
     );
+    expect(failures).toEqual([]);
+    expect(report_failure).not.toHaveBeenCalled();
+    owner.retire(reference);
+    stop
+      .mockRejectedValueOnce(new Error('EPERM'))
+      .mockRejectedValueOnce(new Error('EPERM'))
+      .mockResolvedValueOnce(undefined);
+    await start();
+    for (let attempt = 0; attempt < 2; attempt++)
+      await expect(owner.stop_child(reference, () => {})).rejects.toThrow('EPERM');
+    await owner.stop_child(reference, () => {});
     await owner.stop({ deadline: performance.now() / 1000 + 2 });
     await owner.settled();
-    expect(failures).toEqual([]);
+    expect(failures).toHaveLength(1);
+    expect(report_failure).toHaveBeenCalledExactlyOnceWith(
+      'worker_stop_failed',
+      'Permission denied',
+    );
   } finally {
     await chmod(locked, 0o700);
     warn.mockRestore();

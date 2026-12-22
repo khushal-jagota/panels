@@ -27,7 +27,7 @@ import type {
 import { load_metrics_config, store_path } from './vps_metrics/configuration.ts';
 import { MetricsRuntime } from './vps_metrics/runtime.ts';
 import type { CollectorFactory } from './vps_metrics/sampler/contracts.ts';
-import { create_metrics_routes } from './vps_metrics/routes.ts';
+import { create_metrics_routes, machine_event_routes } from './vps_metrics/routes.ts';
 import { create_vps_status_routes } from './vps_status/routes.ts';
 import type { VpsStatusSnapshot } from './vps_status/contracts.ts';
 import type { StatusOptions } from './vps_status/contracts.ts';
@@ -184,7 +184,7 @@ export async function createEnvironmentRuntime(
       if (!owner.acquired) updates.installer_observed(attempt_id);
     },
     waiting_screens_root: () => updates.ready_screens_root(),
-    executor_routes: [move.executor_routes],
+    executor_routes: [move.executor_routes, machine_event_routes(metrics, context)],
     server_move_notice: (machine_id) => move.coordinator.notice(machine_id),
     areas: [
       { prefix: '/api', routes: create_update_routes(updates) },

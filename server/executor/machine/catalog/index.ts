@@ -1,3 +1,4 @@
+import { failure_reason } from '../runner/logic/failure_reason.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { snapshot_for_wire } from '../../backend_snapshot.ts';
 /** Own optional reads, canonical worker custody, and actual source cleanup. */
@@ -50,7 +51,9 @@ class Result implements CanonicalCatalogResult {
   private closed = false;
   private closing: Promise<void> | undefined;
   cleanup_failed = false;
-  constructor(service: MachineCatalog, descriptor: CatalogResultDescriptor) {
+  readonly failure_reason?: string;
+  constructor(service: MachineCatalog, descriptor: CatalogResultDescriptor, reason?: string) {
+    this.failure_reason = reason;
     this.service = service;
     this.descriptor = descriptor;
   }
@@ -224,7 +227,11 @@ export class MachineCatalog {
         snapshot: null,
         backend_result,
       });
-      const result = new Result(this, descriptor);
+      const result = new Result(
+        this,
+        descriptor,
+        backend_result.error ? 'Backend refused the request' : undefined,
+      );
       this.results.add(result);
       return result;
     });
@@ -304,6 +311,7 @@ export class MachineCatalog {
   ): Promise<CanonicalCatalogResult> {
     if (this.closed) throw this.failure ?? new ServerLifecycleError('Mac catalog is stopped.');
     let snapshot: BackendSnapshot | null = null;
+    let reason: string | undefined;
     try {
       signal.throwIfAborted();
       if (!this.dependencies.backend_ids.includes(request.backend_key))
@@ -318,6 +326,7 @@ export class MachineCatalog {
         );
     } catch (error) {
       if (this.failure) throw this.failure;
+      if (!signal.aborted) reason = failure_reason(error);
       if (!(
         optional_failure(error) ||
         (signal.aborted && error === signal.reason && is_shutdown_business_cancellation(error))
@@ -330,7 +339,7 @@ export class MachineCatalog {
       command_id,
       snapshot: snapshot === null ? null : snapshot_for_wire(snapshot),
     });
-    const result = new Result(this, descriptor);
+    const result = new Result(this, descriptor, reason);
     this.results.add(result);
     return result;
   }

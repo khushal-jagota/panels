@@ -1,3 +1,4 @@
+import { failure_reason } from '../runner/logic/failure_reason.ts';
 /** Native work belongs to the runner. These queues own ordering and durable retries. */
 import { constants } from 'node:os';
 import * as protocol from '../../protocol.ts';
@@ -170,6 +171,14 @@ export class MachineCommandQueues {
     const { runner, catalog, journal } = this.dependencies;
     try {
       if (!runner.admission_stopped) {
+        const operation = command.preview_request
+          ? 'Open preview'
+          : command.work_move_request
+            ? 'Inspect work move'
+            : command.backend_request
+              ? command.backend_request.operation.replaceAll('_', ' ')
+              : 'List models';
+        let reason: string | undefined;
         try {
           if (command.preview_request != null) {
             preview_result = (await this.dependencies.previews?.register(
@@ -187,8 +196,14 @@ export class MachineCommandQueues {
                 : await catalog.read_result(command.command_id, command.model_list_request!);
         } catch (error) {
           if (error instanceof ServerLifecycleError) throw error;
+          reason = failure_reason(error);
           console.warn('Model list read failed:', failure_name(error));
         }
+        const detail = preview_result?.error ?? work_move_result?.error;
+        reason ??= detail ? failure_reason(detail) : snapshot?.failure_reason;
+        if (!snapshot && !preview_result && !work_move_result) reason ??= 'Operation unavailable';
+        if (reason && !runner.admission_stopped && !this.invocation.signal.aborted)
+          this.dependencies.report_failure?.('command_failed', operation + ': ' + reason);
       }
       const empty: CommandResult = {
         command_id: command.command_id,

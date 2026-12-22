@@ -146,11 +146,13 @@ describe('MachineInputs.download_inputs', () => {
 describe('MachineCommandService input preparation', () => {
   function service() {
     const downloads: string[] = [];
+    const report_failure = vi.fn();
     const refuse = (): never => {
       throw new Error('fixture native work is not reached');
     };
     const dependencies = {
       incarnation: 'inc',
+      report_failure,
       native_children: new Proxy({}, { get: refuse }),
       journal: { finish: async () => {}, mark_outputs_published: async () => {} },
       publication: { add: async () => {} },
@@ -166,12 +168,17 @@ describe('MachineCommandService input preparation', () => {
       stop_exact: refuse,
       now_ms: () => 0,
     } as unknown as MachineCommandDependencies;
-    return { commands: new MachineCommandService(dependencies), downloads };
+    return { commands: new MachineCommandService(dependencies), downloads, report_failure };
   }
 
   test('an image-only write_prompt or steer prepares its inputs', async () => {
-    const { commands, downloads } = service();
+    const { commands, downloads, report_failure } = service();
     await commands.run(write_prompt([image]));
+    await commands.run(write_prompt([image]));
+    expect(report_failure).toHaveBeenCalledExactlyOnceWith(
+      'command_failed',
+      'write prompt: Input preparation failed. Cause unknown',
+    );
     await commands.run(steer([{ text: 'see' }], [image]));
     expect(downloads).toEqual(['prompt', 'steer']);
   });
