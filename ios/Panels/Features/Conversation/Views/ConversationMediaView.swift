@@ -4,11 +4,21 @@ import SwiftUI
 import UIKit
 import QuickLook
 
-/// Conversation-only type sizes. Review cards keep their compact presentation.
+/// The conversation's type sizes.
 enum ConversationTypography {
-    static let body = Font.subheadline
-    static let metadata = Font.footnote
-    static let caption = Font.caption2
+    /// What people and agents write: 17 points.
+    static let body = Font.body
+    /// The app's own words and controls: 15 points.
+    static let control = Font.subheadline
+    static var metadataFont: UIFont {
+        UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: PanelsTheme.Item.metaSize))
+    }
+}
+extension View {
+    /// The secondary words beside a message.
+    func conversationMetadata() -> some View {
+        panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+    }
 }
 
 /// One cache per AppStore. A row reads synchronously before its first task starts.
@@ -195,7 +205,7 @@ private struct ConversationMediaLoad: View {
                 if item.kind == .image, item.folder != nil, let url { openURL(url) } else { showing = true }
             } label: {
                 if item.kind == .file {
-                    Label(item.name, systemImage: "doc").font(ConversationTypography.body)
+                    Label(item.name, systemImage: "doc").font(ConversationTypography.control)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 } else {
                     ZStack {
@@ -217,7 +227,7 @@ private struct ConversationMediaLoad: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(error).foregroundStyle(PanelsTheme.muted)
                     Button("Try again") { Task { await load() } }
-                }.font(ConversationTypography.metadata)
+                }.conversationMetadata()
             }
         }
         .overlay {

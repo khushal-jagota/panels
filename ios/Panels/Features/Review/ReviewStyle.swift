@@ -176,7 +176,7 @@ struct ReviewerKey: View {
                 Text("Reviewer").opacity(0.75)
                 Text(reviewer).fontWeight(.medium)
             }
-            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .padding(.horizontal, 12).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -242,7 +242,7 @@ struct DecisionNoteActions: View {
                         .padding(.top, 6)
                 }
                 if let error = attachments?.error {
-                    Text(error).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.error)
+                    Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     if let attachments {
@@ -278,10 +278,10 @@ struct DecisionNoteActions: View {
             }
             if showsSendBack && !canReturn {
                 Text("No Worker conversation exists for this revision.").textSelection(.enabled)
-                    .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let error {
-                Text(error).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
+                Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("review.decisionError")
             }
         }

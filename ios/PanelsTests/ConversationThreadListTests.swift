@@ -743,7 +743,7 @@ import XCTest
                                          changingID: nil, change: { _, _ in })
         func height(_ size: DynamicTypeSize, _ category: UIContentSizeCategory) -> (tray: CGFloat, line: CGFloat) {
             let host = UIHostingController(rootView: tray.environment(\.dynamicTypeSize, size))
-            let line = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: .init(preferredContentSizeCategory: category)).lineHeight
+            let line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: .init(preferredContentSizeCategory: category)).lineHeight
             return (host.sizeThatFits(in: CGSize(width: 393, height: 700)).height, line)
         }
         XCTAssertEqual(height(.large, .large).tray, 96, "Two rows of 44 points at the usual size")

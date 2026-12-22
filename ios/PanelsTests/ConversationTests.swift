@@ -2805,6 +2805,8 @@ import os
             let slice = try XCTUnwrap(layouts.documents[source]?.measured[0])
             XCTAssertEqual(slice.text.string, "Read the north pier report and map.\n" + last)
             let link = (slice.text.string as NSString).range(of: "map").location
+            let measured = try XCTUnwrap(slice.text.attribute(.font, at: link, effectiveRange: nil) as? UIFont)
+            XCTAssertEqual(measured.pointSize, PanelsMarkdownTextSize.conversation.paragraph * CGFloat(scale), "The size that a reply is drawn at")
             let target = try XCTUnwrap(slice.text.attribute(.link, at: link, effectiveRange: nil) as? URL)
             XCTAssertEqual(target.absoluteURL, home.appendingPathComponent("map"))
             let native = UITextView()

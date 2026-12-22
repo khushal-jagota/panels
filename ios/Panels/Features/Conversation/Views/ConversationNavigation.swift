@@ -493,7 +493,7 @@ private struct ConversationSurface: View {
                         PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                         PanelsSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }
-                }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
+                }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { machineLinesHeight = $0 }
             }
@@ -507,7 +507,7 @@ private struct ConversationSurface: View {
                     }
             }
             if readOnly {
-                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
+                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.control)
                     .foregroundStyle(PanelsTheme.faint).padding()
             } else if case .manager(let id) = owner, let archivedAt {
                 ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)
@@ -559,7 +559,7 @@ private struct ConversationSurface: View {
                         .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
                         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: model.hasUnread)
                     }
-                    .font(ConversationTypography.body)
+                    .font(ConversationTypography.control)
                     .frame(minHeight: ConversationLayout.lineHeight)
                     .padding(.horizontal, AgentPageLayout.gutter)
                     .padding(.top, ConversationLayout.lineTopPadding).padding(.bottom, ConversationLayout.lineBottomPadding)
@@ -671,7 +671,7 @@ private struct ConversationControls: View {
     private var editorLines: CGFloat {
         guard isPage, keyboardUp, request != nil else { return 5 }
         let rows = CGFloat(min(2, model.waitingPrompts.count))
-        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28)
+        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 29)
         return max(1, min(5, 1 + floor((space - 230) / 38)))
     }
 
@@ -810,7 +810,7 @@ private struct ConversationLatestButton: View {
                         Text("Latest")
                         Self.arrow
                     }
-                    .font(ConversationTypography.body)
+                    .font(ConversationTypography.control)
                     .foregroundStyle(PanelsTheme.text)
                     .padding(.horizontal, 14).frame(height: 44)
                     .background(PanelsTheme.raised, in: Capsule())
@@ -966,7 +966,7 @@ struct ConversationThread: View {
                     .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
             case .earlier(let loading):
                 Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
-                    .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                    .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                     .disabled(loading).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
             case .loading(let failed):
                 ConversationStatusLineView(line: .init(mark: .icon(.info), words: failed ? "Messages did not load. The app tries again." : "Loading messages"))
@@ -989,7 +989,7 @@ struct ConversationThread: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, model.lens == .focus ? PanelsTheme.Focus.threadInset : 20)
-        .font(ConversationTypography.body)
+        .font(ConversationTypography.control)
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
         // Every row that opens is a button in the thread. Each tells the thread before it acts.
@@ -1340,7 +1340,7 @@ extension ConversationThread {
                 .accessibilityIdentifier("conversation.message-menu")
             }
         }
-        .panelsScaledFont(size: model.lens == .focus ? 12 : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .panelsScaledFont(size: model.lens == .focus ? PanelsTheme.Item.captionSize : PanelsTheme.Item.metaSize, relativeTo: .footnote)
         .padding(.top, model.lens == .focus ? 6 : 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")

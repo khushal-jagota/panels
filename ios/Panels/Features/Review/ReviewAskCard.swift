@@ -86,6 +86,7 @@ struct AgentAskForm: View {
     var textLimit: CGFloat = 180
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var textHeight: CGFloat = 48
+    @ScaledMetric(relativeTo: .body) private var codeSize = PanelsTheme.Item.codeSize
     let current: () -> Bool
     let reload: () async -> Void
     let resolved: () -> Void
@@ -108,7 +109,7 @@ struct AgentAskForm: View {
                         Text(decision.permission == nil ? "Needs User answer" : "Needs User permission")
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         Text("· From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
-                    }.panelsScaledFont(size: 13, weight: .medium)
+                    }.panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize, weight: .medium)
                 }
 
                 if decision.deliveryUncertain {
@@ -152,7 +153,7 @@ struct AgentAskForm: View {
                 } else { ProgressView("Loading request") }
             }
             if let note = decision.feedback ?? (decision.deliveryUncertain ? nil : refusal) {
-                InlineProse(note).textSelection(.enabled).panelsScaledFont(size: 13)
+                InlineProse(note).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize)
                     .foregroundStyle(decision.saved ? PanelsTheme.Web.secondary : PanelsTheme.Web.error)
                 if !decision.loaded {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
@@ -197,10 +198,10 @@ struct AgentAskForm: View {
 
     @ViewBuilder private func permissionView(_ permission: ReviewAskState.Permission) -> some View {
         requestText {
-            InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+            InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                 .fixedSize(horizontal: false, vertical: true)
             if let detail = permission.detail, !detail.isEmpty {
-                Text(detail).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled)
+                Text(detail).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
@@ -237,9 +238,9 @@ struct AgentAskForm: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 if let header = question.header, !header.isEmpty {
-                    InlineProse(header).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+                    InlineProse(header).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                 }
-                InlineProse(question.question).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                InlineProse(question.question).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)
             }
@@ -252,9 +253,9 @@ struct AgentAskForm: View {
                                 .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
                                 .padding(.top, 1)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(InlineMarkdown.label(option.label)).panelsScaledFont(size: 13.5, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
+                                Text(InlineMarkdown.label(option.label)).font(ConversationTypography.control.weight(.semibold)).foregroundStyle(PanelsTheme.Web.strong)
                                 if let description = option.description, !description.isEmpty {
-                                    Text(InlineMarkdown.label(description)).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.secondary)
+                                    Text(InlineMarkdown.label(description)).panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize).foregroundStyle(PanelsTheme.Web.secondary)
                                 }
                             }
                             Spacer(minLength: 0)
@@ -280,7 +281,7 @@ struct AgentAskForm: View {
                     .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
             } else if review {
                 Text(question.multiSelect ? "Choose one or more listed answers." : "Choose one listed answer.")
-                    .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.secondarySize).foregroundStyle(PanelsTheme.Web.secondary)
             }
         }
     }

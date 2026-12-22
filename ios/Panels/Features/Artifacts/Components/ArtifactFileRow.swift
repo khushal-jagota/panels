@@ -44,11 +44,11 @@ struct ArtifactFileRow: View {
                     Text(InlineMarkdown.label(entry.label)).panelsScaledFont(size: 16).foregroundStyle(PanelsTheme.text)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
                     if typeSize.isAccessibilitySize {
-                        Text((entry.path as NSString).pathExtension.lowercased()).font(.caption).foregroundStyle(PanelsTheme.faint)
+                        Text((entry.path as NSString).pathExtension.lowercased()).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if downloading { RingSpinner().accessibilityHidden(true) }
-                else if !typeSize.isAccessibilitySize { Text((entry.path as NSString).pathExtension.lowercased()).font(.caption).foregroundStyle(PanelsTheme.faint) }
+                else if !typeSize.isAccessibilitySize { Text((entry.path as NSString).pathExtension.lowercased()).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint) }
             }.frame(minHeight: target?.kind == .image ? 56 : 48).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(target == nil)

@@ -102,7 +102,7 @@ struct ConversationComposer: View {
                         }
                     }
                 }.frame(minHeight: 44)
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
+            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control).foregroundStyle(PanelsTheme.muted)
                 .accessibilityIdentifier("conversation-error")
         }
         if !model.attachments.isEmpty || model.preparingPhoto {
@@ -119,7 +119,7 @@ struct ConversationComposer: View {
                     Button("Retry reply") { Haptics.play(.tap); sendReply?() }
                         .frame(minHeight: 44).disabled(capturingSpeech || model.preparingPhoto)
                 }
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
+            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control).foregroundStyle(PanelsTheme.muted)
         }
     }
 
@@ -171,7 +171,7 @@ struct ConversationComposer: View {
                 if speech.recording || speech.transcribing || speech.starting {
                     Button { Haptics.play(.tap); speech.cancel() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
                     if speech.starting {
-                        Text("Microphone…").font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
+                        Text("Microphone…").font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control).foregroundStyle(PanelsTheme.faint)
                     } else {
                         HStack(spacing: 3) {
                             ForEach(0..<18) { index in
@@ -180,7 +180,7 @@ struct ConversationComposer: View {
                         }.frame(maxWidth: .infinity, maxHeight: 24)
                             .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: speech.level)
                             .accessibilityLabel(speech.recording ? "Recording" : "Turning speech into text")
-                        if speech.recording, let start = speech.startedAt { Text(start, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body) }
+                        if speech.recording, let start = speech.startedAt { Text(start, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control) }
                         else { RingSpinner(size: .compact) }
                     }
                     Spacer(minLength: 0)
@@ -238,7 +238,7 @@ struct ConversationComposer: View {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: backend)
                 Text(ModelName.display(model.selectedModel, in: card) ?? "Model").lineLimit(1)
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
+            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
         }.accessibilityLabel("Choose model")
         .resourceDemand(catalog)
@@ -246,10 +246,10 @@ struct ConversationComposer: View {
 
     private var field: some View {
         let prompt = placeholder ?? (reviewReply ? "Reply…" : "Message")
-        return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, style: reviewReply ? .body : .subheadline, lines: editorLines)
+        return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, lines: editorLines)
             .overlay(alignment: .leading) {
                 if model.draft.isEmpty {
-                    Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
+                    Text(prompt).font(ConversationTypography.body)
                         .foregroundStyle(PanelsTheme.placeholder).lineLimit(1)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
@@ -354,7 +354,6 @@ private struct ComposerEditor: UIViewRepresentable {
     let inputID: UUID
     let commandRequest: Int
     let placeholder: String
-    let style: UIFont.TextStyle
     let lines: CGFloat
     @Environment(\.screenTextEntry) private var entry
 
@@ -382,7 +381,7 @@ private struct ComposerEditor: UIViewRepresentable {
         }
         let startCommand = coordinator.editor.commandRequest != commandRequest
         coordinator.editor = self
-        view.font = .preferredFont(forTextStyle: style)
+        view.font = .preferredFont(forTextStyle: .body)
         view.accessibilityLabel = placeholder
         coordinator.displayDraft(model.draft)
         if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
@@ -486,7 +485,7 @@ struct ConversationAttachmentTray: View {
                         Text(video.fileName).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         ProgressView(value: video.progress).frame(width: 150)
                         PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                    }.font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).padding(10)
+                    }.font(conversationText ? ConversationTypography.control : PanelsTheme.TypeScale.small).padding(10)
                         .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityIdentifier("conversation-video-preparing")
                 }
@@ -542,11 +541,11 @@ struct ConversationAttachmentTile: View {
                         .font(PanelsTheme.TypeScale.caption.weight(.semibold)).foregroundStyle(PanelsTheme.muted)
                         .frame(width: 40, height: 40).background(PanelsTheme.track, in: RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
+                        Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.control : PanelsTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
                         Text(ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)).textSelection(.enabled)
-                            .font(PanelsTheme.TypeScale.caption).foregroundStyle(PanelsTheme.faint)
+                            .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                         if let error = piece.preparationError ?? piece.localVideo?.preparationError {
-                            PanelsSelectableText(error, font: .preferredFont(forTextStyle: .caption2), color: UIColor(PanelsTheme.muted))
+                            PanelsSelectableText(error, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("conversation-video-error")
                         }
@@ -559,8 +558,8 @@ struct ConversationAttachmentTile: View {
         .overlay { if !focusPicture { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) } }
         .overlay(alignment: .bottom) {
             if preparing {
-                Text("Preparing photo…").textSelection(.enabled).font(PanelsTheme.TypeScale.caption)
-                    .padding(3).background(PanelsTheme.surface)
+                Text("Preparing photo…").textSelection(.enabled).font(PanelsTheme.TypeScale.small)
+                    .padding(.vertical, 3).padding(.horizontal, 1).background(PanelsTheme.surface)
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -638,7 +637,7 @@ struct ConversationCommands: View {
             VStack(spacing: 0) {
                 if ordered.isEmpty {
                     Text(failure ?? (commands == nil ? "Loading…" : all.isEmpty ? "No entries here." : "No catalog entry matches that."))
-                        .font(ConversationTypography.metadata).frame(minHeight: 44)
+                        .conversationMetadata().frame(minHeight: 44)
                 }
                 ForEach(ordered, id: \.displayText) { command in
                     Button {
@@ -650,7 +649,7 @@ struct ConversationCommands: View {
                         HStack {
                             Text(command.displayText).layoutPriority(1)
                             Text(command.description).foregroundStyle(PanelsTheme.muted)
-                        }.font(ConversationTypography.body).lineLimit(1)
+                        }.font(ConversationTypography.control).lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(.horizontal, 14).contentShape(Rectangle())
                     }.buttonStyle(.plain)

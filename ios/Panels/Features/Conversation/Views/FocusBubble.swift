@@ -67,7 +67,7 @@ struct FocusBubble<Content: View>: View {
         FocusWidth {
             content()
                 .opacity(progress)
-                .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
+                .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 10)
                 .background(own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
                 .overlay {
                     if !own { shape.strokeBorder(PanelsTheme.cardEdge) }
@@ -108,13 +108,13 @@ struct FocusItemBubble: View {
                 else { ConversationItemIcon(mark: line.mark, size: 16) }
                 Text(line.displayLabel).layoutPriority(1)
                 if let name = line.displayPreview {
-                    Text(name).font(.caption).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
+                    Text(name).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
                 }
                 if let ended = line.ended {
-                    Text(ended).font(.caption).foregroundStyle(PanelsTheme.Item.system).fixedSize()
+                    Text(ended).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).fixedSize()
                 }
             }
-            .font(.subheadline).foregroundStyle(PanelsTheme.strong)
+            .font(ConversationTypography.control).foregroundStyle(PanelsTheme.strong)
             .padding(.vertical, 9).padding(.leading, 12).padding(.trailing, 14)
             .contentShape(Rectangle())
         }
