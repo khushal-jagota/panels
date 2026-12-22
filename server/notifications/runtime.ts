@@ -1,4 +1,3 @@
-/** Explicitly composed single-owner notification delivery. No constructor starts it. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
@@ -56,7 +55,6 @@ export class NotificationLoop {
       const now = clock.nowUnix();
       const allowed: Parameters<typeof data.queue_deliveries>[2] = [];
       database.write((sql) => data.queue_deliveries(sql, now, allowed));
-      // Desktop apps get each new notification once, after its decision commits.
       const desktop = desktop_notification_streams(database);
       if (desktop.listening)
         for (const { edge, intent } of allowed)
@@ -107,7 +105,6 @@ export class NotificationLoop {
       admission?.release();
     }
   }
-  /** Tell each phone's Review Live Activity what the queue holds. Writes only when it sends. */
   private async push_live_activities(apns_adapter: APNsAdapter): Promise<number> {
     const { database, clock } = this.options;
     const devices = database.read((sql) => live_activity_data.live_activity_devices(sql));
@@ -199,7 +196,6 @@ export class NotificationLoop {
     const sends = Promise.allSettled([...this.pending, ...(this.active ? [this.active] : [])]);
     this.shutdown_settlement = Promise.resolve().then(async () => {
       await sends;
-      // A live send still owns the adapter. Close only after every send actually ended.
       await this.options.apns_adapter?.close();
     });
     this.closing = observe_shutdown(

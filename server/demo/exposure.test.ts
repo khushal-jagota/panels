@@ -222,7 +222,6 @@ test('the iPhone Manager screen can read its page and workspace, and a chat can 
     `/api/managers/${managerID}/workspace-content`,
     `/api/resource-body?key=${encodeURIComponent(`/api/managers/${managerID}/title`)}`,
     `/api/resource-body?key=${encodeURIComponent(`/api/tickets/${ticketID}/title`)}`,
-    // The Manager page's Ticket lists, read as resources.
     ...['is_backlogged=false', 'include_terminal=true&stage=done'].map(
       (filter) =>
         '/api/resource-body?key=' +
@@ -244,7 +243,6 @@ test('resource reads cannot reopen credential or Measure Source routes', async (
     '/api/credentials',
     measureSource,
     '/api/conversation/backends?refresh=true',
-    // Only the Manager page's summary lists are resources here.
     '/api/tickets?detail=full&limit=30&offset=0&is_backlogged=false',
   ]) {
     const response = await request('GET', '/api/resource-body?key=' + encodeURIComponent(key));

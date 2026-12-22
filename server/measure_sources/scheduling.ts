@@ -1,4 +1,3 @@
-/** Admit only the latest real daily occurrence inside the catch-up window. */
 import type { OwnedAreaContext } from '../core/authority/register.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';

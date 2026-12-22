@@ -1,4 +1,3 @@
-/** Exercise the fixed TS policy; the Python driver gates only interior Python agreement. */
 import { readFileSync } from 'node:fs';
 import { createDatabase, createReadAccess } from '../../core/database/index.ts';
 import { PlannerError } from '../../core/contracts.ts';

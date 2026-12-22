@@ -68,11 +68,9 @@ const workspaceResource =
   /^\/api\/(?:tickets\/[^/?]+\/workspace(?:\/fields\/[^/?]+)?|managers\/[^/?]+\/workspace-content)$/;
 // The names that a chat's rows show.
 const titleResource = /^\/api\/(?:tickets|managers)\/[^/?]+\/title$/;
-// A Manager page's Ticket lists, as summaries. `/api/tickets` is readable here, so its pages are too.
 const ticketListResource = /^\/api\/tickets\?detail=summary(?:&|$)/;
 
 export const DEMO_REQUEST_BURST = 240;
-// Phones show this after "Not sent", so a reviewer who types a message reads a plain reason.
 export const DEMO_REFUSAL_MESSAGE =
   'This sample home shows sample work only. It does not send messages or run agents.';
 const REQUESTS_PER_SECOND = 20;
@@ -81,7 +79,6 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
   let tokens = DEMO_REQUEST_BURST;
   let last = now();
   return {
-    // The router supplies its matched pattern. Unlisted routes always fail closed.
     allows(method, route) {
       if (method === 'GET' || method === 'HEAD') return reads.has(route);
       return method === 'POST' && (writes.has(route) || bodyReads.has(route));
@@ -99,7 +96,6 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
         ticketListResource.test(key)
       );
     },
-    // One small budget covers the whole home, independent of proxy or client headers.
     admitTraffic() {
       const current = now();
       tokens = Math.min(

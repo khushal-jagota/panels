@@ -21,7 +21,7 @@ function check_identity(descriptor: number, expected?: Identity): void {
     throw new Error('Workspace directory changed before removal');
 }
 
-/** Darwin has no procfs descriptor paths. Keep every removal relative to an open inode. */
+/** Darwin has no procfs descriptor paths. */
 export async function remove_darwin_workspace(
   root: string,
   signal?: AbortSignal,
@@ -51,8 +51,6 @@ export async function remove_darwin_workspace(
         throw new Error('Workspace removal cannot cross a filesystem boundary');
       if ((entry.mode & constants.S_IFMT) !== constants.S_IFDIR) {
         if (expected) throw new Error('Workspace directory changed before removal');
-        // All non-directory types, including sockets, FIFOs and symlinks, use
-        // unlinkat without opening or following the entry.
         unlink_relative(parent, name);
         return;
       }

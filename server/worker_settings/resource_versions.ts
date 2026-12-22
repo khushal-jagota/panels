@@ -31,7 +31,8 @@ export class ChiefResources implements ResourceProvider {
           revision(sql, 'chief-settings', 'chief_of_staff') +
           ':' +
           revision(sql, 'skill-body', 'panels-chief-of-staff') +
-          // A move changes the Chief's machine without a write to its settings.
+          // A move changes the Chief's machine without a write to its settings, so the version
+          // must include the machine.
           ':' +
           chosen_agent_machine_id(sql, 'chief_of_staff'),
         read: () => read_chief_settings(sql),
