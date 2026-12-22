@@ -216,11 +216,15 @@ struct ConversationScreen: View {
                         .accessibilityIdentifier("conversation-actions")
                         .accessibilityValue(model.lens.rawValue.capitalized)
                         .confirmationDialog("New conversation?", isPresented: Binding(
-                            get: { resetID != nil }, set: { if !$0 { resetID = nil } }
-                        ), titleVisibility: .visible, presenting: resetID) { id in
-                            Button("New conversation", role: .destructive) { reset(id) }
+                            get: { resetID != nil }, set: { if !$0 { resetID = nil; model.newConversationFor = nil } }
+                        ), titleVisibility: .visible, presenting: resetID) { [message = model.newConversationFor] id in
+                            Button("New conversation", role: .destructive) { reset(id, taking: message) }
                             Button("Cancel", role: .cancel) {}
-                        } message: { _ in Text(model.resetWarning) }
+                        } message: { _ in Text(model.resetWarning(takesMessage: model.newConversationFor != nil)) }
+                        .onChange(of: model.newConversationFor) { _, message in
+                            guard message != nil else { return }
+                            if resetting || model.conversationID == nil { model.newConversationFor = nil } else { resetID = model.conversationID }
+                        }
                     }
                 }
         }
@@ -237,7 +241,8 @@ struct ConversationScreen: View {
         .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve(); ownModel = ConversationModel(); ownSpeech = VoiceRecorder(); sharedModel = nil; sharedSpeech = nil }
     }
 
-    private func reset(_ id: String) {
+    /// `message` cannot go in the present conversation, so its words go to the box of the new one.
+    private func reset(_ id: String, taking message: String? = nil) {
         guard !resetting, model.conversationID == id else { return }
         resetting = true
         Task {
@@ -251,6 +256,7 @@ struct ConversationScreen: View {
                     resetNote = "The Manager recovered its existing conversation. Its history remains available."
                 } else {
                     startedNew = true
+                    if let message { model.editFailed(message) }
                     model.didResetConversation(id)
                     if linked { conversationModels?.model(for: owner)?.didResetConversation(id) }
                 }
@@ -548,13 +554,16 @@ private struct ConversationSurface: View {
             TimelineView(.periodic(from: .now, by: working ? 1 : 3600)) { context in
                 let words = dockStatusWords(now: context.date)
                 let latest = model.latestMessage
-                let notDelivered = latest?.own == true && latest?.drawnNote != nil && latest?.note != ConversationItemPresentation.discardedNote
+                let undelivered = latest?.undelivered
                 Button(action: open) {
                     HStack(spacing: 8) {
                         if runsCommand || (dockActivity == .known && model.lastKnownStatus?.activity?.holdsWork == true) { RingSpinner(size: .compact) }
                         Text(words).monospacedDigit().lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        if notDelivered { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red) }
+                        if let undelivered {
+                            Image(systemName: undelivered.unconfirmed ? "questionmark.circle.fill" : "exclamationmark.circle.fill")
+                                .foregroundStyle(undelivered.unconfirmed ? PanelsTheme.Item.quiet : .red)
+                        }
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             if model.hasUnread { Text("New ").transition(.opacity) }
                             Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
@@ -570,7 +579,7 @@ private struct ConversationSurface: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(["Conversation", words.trimmingCharacters(in: .whitespaces),
-                                     model.hasUnread ? "New message" : "", notDelivered ? "Not delivered" : ""]
+                                     model.hasUnread ? "New message" : "", undelivered?.title ?? ""]
                     .filter { !$0.isEmpty }.joined(separator: ". "))
                 .accessibilityIdentifier("conversation-line")
             }
@@ -635,10 +644,10 @@ private struct ConversationControls: View {
 
     private var decision: ReviewAskDecision? { model.askDecision }
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
-    /// While the request loads, or its answer has just left, the box says nothing new.
+    /// While the request loads, or its answer is on its way, the box says nothing new.
     private var requestLoads: Bool { isPage && decision?.loaded != true && decision?.error == nil }
     private var messageLabel: String? {
-        guard let request, !requestLoads, decision?.settling != true else { return nil }
+        guard let request, !requestLoads, decision?.saved != true else { return nil }
         if isPage, request.kind == "user_input", decision?.loaded != true {
             return "Message only · Question unavailable"
         }
@@ -650,7 +659,7 @@ private struct ConversationControls: View {
               input.questions.indices.contains(decision.chatQuestionIndex) else { return nil }
         return input.questions[decision.chatQuestionIndex]
     }
-    private var answer: ConversationModel? { decision?.saved == true ? nil : question.flatMap { decision?.editors[$0.questionId] } }
+    private var answer: ConversationModel? { decision?.saved == true || decision?.unconfirmed == true ? nil : question.flatMap { decision?.editors[$0.questionId] } }
 
     @ViewBuilder private var requestForm: some View {
         if let request, let decision, let id = model.conversationID {
@@ -705,11 +714,13 @@ private struct ConversationControls: View {
             decision.submitAnswer(api: store.client, current: { model.askDecision === decision },
                                   resolved: { Haptics.play(.success) })
         }
+        let back = editor == nil ? nil : question.flatMap { decision?.boxSign($0) }
         return ConversationComposer(model: editor ?? model, owner: owner, reviewReply: editor != nil,
             placeholder: request == nil || requestLoads ? nil : "Or write a reply",
             sendReply: send,
             replySendDisabled: editor != nil && (decision?.complete != true || decision?.available != true),
             statusNote: editor == nil ? messageLabel : "Send this answer",
+            undelivered: back, triesAgain: back?.cause == .refused,
             answeringQuestion: editor != nil, chatTurn: model, editorLines: editorLines, speech: speech,
             refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard)
             .onChange(of: editor?.draft) { _, _ in if let question { decision?.wordsChanged(in: question) } }
@@ -740,7 +751,7 @@ private struct ConversationControls: View {
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
                     ConversationQueueTray(model: model, keyboardUp: keyboardUp, card: card,
-                                          changingID: changingQueue, change: changeQueue)
+                                          changingID: changingQueue, change: changeQueue, edit: editQueued)
                         .transition(.queueFold)
                 }
                 // The messages end at the box's top edge, so they move with the box.
@@ -774,6 +785,14 @@ private struct ConversationControls: View {
         Task {
             defer { changingQueue = nil }
             await model.changeQueue(held, change, owner: owner, using: store.client) { Haptics.play(.success) }
+        }
+    }
+    private func editQueued(_ held: ConversationConfiguration.HeldPrompt) {
+        guard changingQueue == nil else { return }
+        changingQueue = held.heldPromptId
+        Task {
+            defer { changingQueue = nil }
+            await model.editQueued(held, owner: owner, using: store.client) { Haptics.play(.success) }
         }
     }
 }
@@ -894,6 +913,8 @@ private struct ThreadEntry: Identifiable, Equatable {
     /// The space above the row. The list lays it out between rows, so a row's top is where its
     /// content starts and a new neighbor above does not move the content.
     var gap: CGFloat = 0
+    /// Under the last message that waits for the connection or sends a file.
+    var wait: String? = nil
     let content: Content
 }
 
@@ -946,6 +967,10 @@ struct ConversationThread: View {
         model.lastKnownStatus == nil || (model.error != nil && store.followsChanges) || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
     }
     private var reading: Bool { active && appeared && !store.contentCovered }
+    /// The User's newest messages, and which of them were refused.
+    private var refusals: [String: Bool] {
+        Dictionary(model.rows.suffix(20).filter(\.own).map { ($0.id, $0.undelivered?.unconfirmed == false) }) { _, last in last }
+    }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
     @Environment(AppStore.self) private var store
     @Environment(\.screenTextEntry) private var textEntry
@@ -1005,6 +1030,7 @@ struct ConversationThread: View {
         }
         let hidden = model.hiddenWorkTurn
         let firstWorkRow = hidden.flatMap { turn in layout.shown.first { $0.item?.turnKey == turn.key }?.id }
+        let wait = waitLine(layout.shown)
         for row in layout {
             if requests.contains(where: { $0.rowKey == row.item?.key }) { continue }
             if model.lens != .focus, let turn = hidden, row.id == firstWorkRow {
@@ -1016,7 +1042,8 @@ struct ConversationThread: View {
                 || row.presentation == .system || row.presentation == .workGroup
             // The divider is not part of the row, so the row's top is where its words start.
             if row.breakBefore { entries.append(.init(id: "~break|" + row.id, gap: layout.gapAbove[row.id] ?? 0, content: .divider)) }
-            entries.append(.init(id: row.id, gap: row.breakBefore ? ConversationThreadLayout.contentSpacing : layout.gapAbove[row.id] ?? 0, content: .row(
+            entries.append(.init(id: row.id, gap: row.breakBefore ? ConversationThreadLayout.contentSpacing : layout.gapAbove[row.id] ?? 0,
+                                 wait: wait?.row == row.id ? wait?.words : nil, content: .row(
                 row, steps: layout.steps[row.id] ?? [],
                 activityUnknown: showsActivity && unknown,
                 note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens)))
@@ -1028,6 +1055,14 @@ struct ConversationThread: View {
             entries.append(.init(id: "~tail|" + turn.key, gap: 16, content: .workHead(turn, activityUnknown: unknown)))
         }
         return entries
+    }
+
+    private func waitLine(_ rows: [ConversationRow]) -> (row: String, words: String)? {
+        if let wait = ConnectionWait(store.serverConnection.banner) {
+            return rows.last { $0.saved?.state == PendingWork.State.waiting.rawValue && $0.undelivered == nil && $0.saved?.possiblyArrived == false }
+                .map { ($0.id, wait.line) }
+        }
+        return rows.last(where: \.sendingFile).map { ($0.id, "Sending…") }
     }
 
     @ViewBuilder private func cell(_ entry: ThreadEntry) -> some View {
@@ -1052,7 +1087,7 @@ struct ConversationThread: View {
             case .workHead(let turn, let unknown):
                 workHead(turn, activityUnknown: unknown)
             case .row(let row, let steps, let unknown, let note, let handoff, _, _):
-                threadRow(row, steps: steps, activityUnknown: unknown, note: note)
+                threadRow(row, steps: steps, activityUnknown: unknown, note: note, wait: entry.wait)
                     .environment(\.focusHandoff, handoff.map { FocusHandoff(turn: $0, clock: clockSize) })
             case .stopped:
                 ConversationStatusLineView(line: .init(mark: .icon(.stop), words: "Stopped before it finished"))
@@ -1122,8 +1157,11 @@ struct ConversationThread: View {
             .onChange(of: model.ownSends) { _, _ in
                 ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)
             }
-            // A note that is not drawn, such as an unconfirmed delivery, is not new output.
-            .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.drawnNote ?? ""] }) { old, new in
+            .onChange(of: refusals) { old, new in
+                if active, new.contains(where: { $0.value && old[$0.key] == false }) { Haptics.play(.error) }
+            }
+            // A refusal is new output. "May have arrived" and the line of a message that waits are not.
+            .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.drawnNote ?? "", $0.undelivered?.unconfirmed == false ? "refused" : ""] }) { old, new in
                 // A deferred body read in place, such as Read message, is not new output.
                 let readInPlace = old?.first == new?.first && model.rows.last?.item?.body?.reference != nil
                 if old != nil && !readInPlace { scroll.receiveOutput() }
@@ -1133,20 +1171,28 @@ struct ConversationThread: View {
 
     @ViewBuilder private func threadRow(_ row: ConversationRow, steps: [ConversationRow],
                                         activityUnknown: Bool,
-                                        note: String?) -> some View {
+                                        note: String?, wait: String?) -> some View {
         VStack(alignment: row.own ? .trailing : .leading, spacing: 0) {
             HStack(spacing: 0) {
                 if row.own && model.lens != .focus { Spacer(minLength: 28) }
                 ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
                                               answerNote: note, readOnly: readOnly, steps: steps,
-                                              chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil,
+                                              chooseModel: !readOnly && (row.isTurnFailure || row.undelivered != nil) ? { choosingModel = true } : nil,
                                               open: openedRows.isOpen(row))
                         .layoutPriority(1)
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
             if let note = row.drawnNote { messageNote(row, note: note) }
+            if let wait {
+                Text(wait).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, relativeTo: .footnote)
+                    .foregroundStyle(PanelsTheme.Item.system)
+                    .padding(.top, 6)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("conversation.waits")
+            }
         }
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: wait)
         .frame(maxWidth: .infinity, alignment: row.own ? .trailing : .leading)
     }
 }
@@ -1327,28 +1373,15 @@ struct ConversationCamera: UIViewControllerRepresentable {
     }
 }
 
-/// The list builds a row outside a view's body, so only a view of its own follows the model.
-private struct ConversationRetryButton: View {
-    let model: ConversationModel
-    let id: String
-
-    var body: some View {
-        Button("Try again") { Haptics.play(.tap); Task { await model.retry(id) } }
-            .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
-            .disabled(model.sending || model.preparingPhoto)
-            .accessibilityIdentifier("conversation.retry")
-    }
-}
-
 extension ConversationThread {
-    /// A failed step restarts the Worker. Only personal messages use the local outbox.
+    /// A failed step restarts the Worker. The queue can drop a message of the User.
     @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
         let step = row.body?.workerStep != nil
-        let next = row.savedSessionMissing ? "\n" + ConversationItemPresentation.savedSessionMissing : ""
+        let sessionMissing = row.body?.savedSessionMissing == true
         let line: (failed: Bool, words: String) = if step, let body = row.body {
-            (true, ConversationItemPresentation.stepFailure(body) + next)
+            (true, ConversationItemPresentation.stepFailure(body) + (sessionMissing ? "\n" + ConversationDelivery.savedSessionMissing : ""))
         } else {
-            ConversationItemPresentation.undeliveredLine(note + next)
+            ConversationItemPresentation.undeliveredLine(note)
         }
         HStack(spacing: 8) {
             if !step { Spacer(minLength: 0) }
@@ -1361,25 +1394,13 @@ extension ConversationThread {
             .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(step ? .leading : .trailing)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(InlineMarkdown.label(line.words))
-            if line.failed, !readOnly {
-                if step, !row.savedSessionMissing, case .ticket(let id) = owner {
+            if step, !readOnly {
+                if !sessionMissing, case .ticket(let id) = owner {
                     WorkerRestartButton(ticketID: id, label: "Try again")
                         .foregroundStyle(PanelsTheme.Item.action)
-                } else if let id = row.retryID {
-                    ConversationRetryButton(model: model, id: id)
                 }
                 Menu {
-                    if let id = row.editableID {
-                        Button("Edit") { model.editFailed(id) }.accessibilityIdentifier("conversation.edit-failed")
-                    }
-                    if !step, ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note,
-                        savedSessionMissing: row.savedSessionMissing) {
-                        Button("Choose another model") { choosingModel = true }
-                    }
                     Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }
-                    if let id = row.failedID {
-                        Button("Dismiss", role: .destructive) { model.removeFailed(id) }.accessibilityIdentifier("conversation.remove-failed")
-                    }
                 } label: {
                     ConversationItemIcon(mark: .icon(.dots)).foregroundStyle(PanelsTheme.Item.quiet)
                         .frame(width: 32, height: model.lens == .focus ? 20 : 44).contentShape(Rectangle())

@@ -38,8 +38,9 @@ struct ReviewProposalCard: View {
                 if let notice {
                     ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.")
                 }
-                DecisionReason(returned: refusal?.shown(on: decision.ticket), ends: decision.finalApproval,
-                               olderHome: notice == nil ? decision.olderHome : nil)
+                if notice == nil, let olderHome = decision.olderHome, refusal?.shown(on: decision.ticket)?.homeTooOld != true {
+                    ReviewInlineNote(tone: .info, title: olderHome)
+                }
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
                         StageHeader(label: decision.fieldLabel(item.field), reviewerTitle: notice?.reviewer) { EmptyView() } reviewer: { showsFace in
@@ -156,6 +157,7 @@ struct ReviewProposalDock: View {
                                 canReturn: decision.canReturn || decision.proposal == nil, ready: ready, approvalOff: decision.approvalOff != nil, ends: decision.finalApproval,
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
+                                returned: refusal?.shown(on: decision.ticket)?.undelivered(ends: decision.finalApproval),
                                 attachments: decision.noteAttachments, takesFiles: !decision.changed, isCommandStage: decision.ticket?.isCommandStage == true,
                                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                                 onApprove: openApproval, onSendBack: { Task { await sendBack() } })

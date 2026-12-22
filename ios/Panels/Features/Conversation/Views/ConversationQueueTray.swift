@@ -7,6 +7,7 @@ struct ConversationQueueTray: View {
     let card: Bool
     let changingID: String?
     let change: (Prompt, ConversationQueueChange) -> Void
+    let edit: (Prompt) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openID: String?
@@ -154,6 +155,7 @@ struct ConversationQueueTray: View {
                     .disabled(steer != .enabled)
             }
             Button("Send now", systemImage: "arrow.up") { change(prompt, .sendNow) }
+            Button("Edit", systemImage: "pencil") { edit(prompt) }
             if !prompt.text.isEmpty {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = prompt.text }
             }

@@ -136,7 +136,7 @@ import XCTest
         XCTAssertEqual(writer.status, .completed)
     }
 
-    /// Risk: "Not sent" after a lost reply makes the person send the message a second time.
+    /// Risk: "Not delivered" after a lost reply makes the person send the message a second time.
     /// A bad certificate must not look like a home that is away.
     func testAFailureSaysIfTheMessageCanBeThere() async throws {
         let (model, session) = await model { XCTFail("Nothing was delivered") }
@@ -144,21 +144,21 @@ import XCTest
         func words(after failure: URLError.Code) async -> String? {
             ShareRequestStub.nextSendFailure = failure
             await model.send()
-            guard case .failed(let text) = model.phase else { return nil }
-            return text
+            guard case .failed(let undelivered) = model.phase else { return nil }
+            return undelivered.head
         }
         model.message = "Look at this"
         let away = await words(after: .notConnectedToInternet)
-        XCTAssertEqual(away, "Not sent. Your home could not be reached.")
+        XCTAssertEqual(away, "Not delivered. Your home could not be reached.")
         let refused = await words(after: .serverCertificateUntrusted)
-        XCTAssertEqual(refused, "Not sent. " + URLError(.serverCertificateUntrusted).localizedDescription)
+        XCTAssertEqual(refused, "Not delivered. " + Undelivered.sentence(URLError(.serverCertificateUntrusted).localizedDescription))
         let lost = await words(after: .timedOut)
-        XCTAssertEqual(lost, "Delivery unconfirmed.")
+        XCTAssertEqual(lost, "May have arrived. If you send it again, it cannot arrive twice.")
         let awayAgain = await words(after: .notConnectedToInternet)
-        XCTAssertEqual(awayAgain, "Delivery unconfirmed.", "No network now does not unsend the first try")
+        XCTAssertEqual(awayAgain, "May have arrived. If you send it again, it cannot arrive twice.", "No network now does not unsend the first try")
         model.message = "Look at this instead"
         let new = await words(after: .notConnectedToInternet)
-        XCTAssertEqual(new, "Not sent. Your home could not be reached.", "New text is a new message")
+        XCTAssertEqual(new, "Not delivered. Your home could not be reached.", "New text is a new message")
 
         let guarded = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session,
                                                      homeCompatibility: HomeCompatibility(minimum: 2)),
@@ -169,7 +169,7 @@ import XCTest
         ShareRequestStub.loseCheck = true
         await guarded.send()
         guard case .failed(let unchecked) = guarded.phase else { return XCTFail("A lost check must show a failure") }
-        XCTAssertEqual(unchecked, "Not sent. Your home could not be reached.")
+        XCTAssertEqual(unchecked.head, "Not delivered. Your home could not be reached.")
         XCTAssertEqual(ShareRequestStub.sends.count, sends)
         ShareRequestStub.loseCheck = false
 
@@ -180,7 +180,7 @@ import XCTest
         model.message = "With a file"
         ShareRequestStub.loseUploads = true
         let upload = await words(after: .badURL)
-        XCTAssertEqual(upload, "Not sent. Your home could not be reached.")
+        XCTAssertEqual(upload, "Not delivered. Your home could not be reached.")
 
         ShareRequestStub.loseUploads = false
         ShareRequestStub.level = 1
@@ -189,7 +189,7 @@ import XCTest
         old.items = [file]
         await old.send()
         guard case .failed(let tooOld) = old.phase else { return XCTFail("An older home cannot take the file") }
-        XCTAssertEqual(tooOld, "Not sent. " + HomeNeed.message)
+        XCTAssertEqual(tooOld.head, "Not delivered. " + Undelivered.sentence(HomeNeed.message))
     }
 
     func testNewTextAfterAFailureIsANewMessage() async throws {

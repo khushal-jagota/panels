@@ -8,6 +8,7 @@ extension PanelsTheme {
     enum Focus {
         static let bubbleOwn = Color(dark: 0x2a55c9, light: 0x254fc3) // --cv-bubble-own
         static let bubbleOwnInk = Color(hex: 0xffffff) // --cv-bubble-own-ink
+        static let queuedInk = Color(dark: 0xc6d3f6, light: 0x254fc3) // --cv-queued-ink
         static let bubble = Color(dark: 0x242424, light: Paper.card) // --cv-bubble
         static let codeSurface = Color(dark: 0x1a1a1a, light: Paper.well) // --cv-code-surface
         static let radius: CGFloat = 18

@@ -75,7 +75,7 @@ import SwiftData
             if let container { cacheWriter = ResponseCacheWriter(container: container, beforeWrite: cacheWrite) }
         } catch { container = nil; startupError = error; saveError = "Couldn’t open saved work: \(error.localizedDescription)" }
         if let container {
-            do { try OutgoingStore.backfillAskIDs(in: container) }
+            do { try OutgoingStore.backfillAskIDs(in: container); try OutgoingStore.backfillUncertainMessages(in: container) }
             catch { outgoingFailed(error) }
             // It ends before the first page or send reads a record, and before the sweep below.
             OutgoingStore.moveInlineFiles(in: container, root: Self.directory, beforeSave: beforeSave)

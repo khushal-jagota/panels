@@ -242,19 +242,34 @@ Review summary counts the waiting decisions at the bottom left. A recording is t
 that cannot look done: its words come from the server, so it shows "saved" until
 they arrive, and "transcribing" while its request is in flight. A message is sent
 once home accepts it. A later refusal, from its transcript row or receipt, marks it
-failed, so Try Again works as for a refusal at send. If the home returns an uncertain or unknown result,
-the outbox records "Delivery unconfirmed" and never resends the message.
-Chat and Review omit that caption. A failed item leaves its lane,
-and only it offers Try Again:
+failed, so Try again works as for a refusal at send. A failed item leaves its lane, and the next item goes.
 
-- A failed message gets a red mark in its conversation. Tapping it shows the
-  reason with Try Again, Edit and Remove. Edit puts its words and files back in the
-  composer and removes it. It is not offered when the message itself went out and
-  never settled, because the server may hold it and only Try Again keeps its ID.
-  Remove deletes it. Try Again sends the same words again: with a new ID after a
-  refusal, naming the refused row so the view folds it, with its own ID otherwise. The
-  resend draws where the server records it, as on the web. A Review reply's Try Again does the
-  same; after a refusal it sends the card's corrected words. A refused message puts its draft back in the composer if it has no newer draft.
+The app shows one state for each saved message and answer (`OutgoingStore.Summary.messageState`), and every
+screen takes its sign, words and actions from it (`Undelivered`). A message that goes normally shows nothing.
+
+- **It waits:** one line under the last waiting message, with the ending of the banner. It shows and leaves with the banner.
+- **It sends a photo, video or file:** "Sending…" after 3 seconds.
+- **Refused:** a blue outline and a red sign. The round arrow sends it again with a new ID, and names the refused row, so
+  the view folds it. The pencil is Edit, for a file that the agent or the home cannot take. The exclamation mark opens the
+  menu, when it cannot go again. The menu holds the reason and the other actions. Edit puts the words and files in the
+  box, after what the box holds. The words of a refused chat message stay in its bubble. Only Review gets them back in the box.
+  They stay in the chat too when another message leaves that box. The same words from that box take the place of the refused message.
+- **May have arrived:** the home said that it is not sure, or five tries got no clear answer. This is a saved fact
+  (`deliveryUncertain`, `mayHaveReachedServer`) with no end date. It shows a gray question mark after one minute.
+  The app never sends such a message by itself, and offers no Edit. Send again uses the same ID when the home did not
+  answer, so the home drops a repeat. It uses a new ID when the home said that it is not sure, so the message can arrive
+  twice, and the menu says so first. The original leaves in the same save.
+
+A resend draws where the server records it, as on the web. When the app opens, when the connection returns and when the
+home reports a change, the app asks the home once for the final result of messages from Review, of messages that may
+have arrived and of messages that started a conversation (`Outbox.readOpenResults`). The home removes a conversation
+when no agent took its first message. The message then stays in the chat as refused. A message that may have arrived counts as not delivered when the home has no record of it,
+one minute after the last try. It leaves when it was withdrawn from the queue. There is no timer. A later receipt settles the message.
+
+Edit on a queued message saves its words, its files and an edit ID on the phone (`QueuedMessageEdit`) before it asks the
+home to remove the message. The box changes only after the home confirms. After a lost reply or a restart the app asks
+again with the same edit ID.
+
 - A refused approval or send-back comes back as the next card in Review with its
   reason, and its note and files are in the note box again. When a newer version replaced
   the proposal, the first card or Ticket page that opens with that version says so and takes

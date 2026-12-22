@@ -514,17 +514,17 @@ struct ReviewFailedRead: Equatable {
     }
     /// A stale window can outlive delivery and a relaunch. A receipt must identify the exact
     /// question before it can hide it.
-    static func cards(_ items: [ReviewItem], decisions: [OutgoingStore.Summary]) -> [ReviewItem] {
+    static func cards(_ items: [ReviewItem], decisions: [OutgoingStore.Summary], now: Date = .now) -> [ReviewItem] {
         items.filter { item in
             if item.isAsk {
                 guard item.keyRequest == nil else { return true }
                 return !decisions.contains { saved in
                     guard saved.kind == "askAnswer", saved.conversationID == item.conversationId else { return false }
                     guard let id = item.pendingAsk?.askIdentity, let savedID = saved.askID else { return saved.state == "waiting" }
-                    return savedID == id && (saved.state == "waiting" || saved.state == "sent")
+                    return savedID == id && !saved.comesBack(now: now)
                 }
             }
-            return !decisions.contains { !$0.refused && (item.isMessage ? covers($0, item) : decides($0, item)) }
+            return !decisions.contains { !$0.comesBack(now: now) && (item.isMessage ? covers($0, item) : decides($0, item)) }
         }
     }
     /// A refused decision that no waiting proposal can show is a card of its own while its note
@@ -532,7 +532,7 @@ struct ReviewFailedRead: Equatable {
     /// that knows no queue shows no such card.
     static func refusals(_ decisions: [OutgoingStore.Summary], live: [ReviewItem], title: (OutgoingStore.Summary) -> String?,
                          waits: (ReviewItem) -> Bool? = { _ in nil }, settled: (ProposalVersion) -> String? = { _ in nil },
-                         known: Bool = false, shown: String? = nil,
+                         known: Bool = false, shown: String? = nil, now: Date = .now,
                          note: (String) -> SavedNote? = { _ in nil }) -> [ReviewRefusal] {
         // Only the conversation's latest reply or read counts: a newer action or a later read
         // point settles it.
@@ -542,10 +542,10 @@ struct ReviewFailedRead: Equatable {
             if lastAction[conversation].map({ $0.sequence < saved.sequence }) ?? true { lastAction[conversation] = saved }
         }
         let replies = live.compactMap { item -> ReviewRefusal? in
-            guard item.isMessage, let conversation = item.conversationId, let saved = lastAction[conversation], saved.refused,
+            guard item.isMessage, let conversation = item.conversationId, let saved = lastAction[conversation], saved.comesBack(now: now),
                   let bound = saved.ownerReadThroughSequence,
                   bound > item.ownerReadThroughSequence || (saved.kind == "message" && bound == 0) else { return nil }
-            return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt)
+            return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt, isReply: saved.kind == "message")
         }
         func refusal(_ saved: OutgoingStore.Summary, _ item: ReviewItem, text: String? = nil) -> ReviewRefusal {
             ReviewRefusal(item: item, note: saved.note, refusalID: "\(saved.refusalAttempt)>\(item.id)", decision: ReturnedDecision(saved, text: text))

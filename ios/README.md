@@ -860,18 +860,15 @@ microphone remains available while working or editing a draft.
 
 A message appears at once with no delivery label, and the outbox sends it again
 with the same ID until the server answers. The local message and its server row
-share one visual identity and position. Only a refusal shows: a "Not delivered"
-line with its reason under the message, Try again (not when the conversation lost its
-saved session: then a line says to start a new conversation), and a "…" menu with Edit, Choose
-another model when the model was the reason, Copy error and Dismiss. Suppressed
-delivery says why the message was not delivered. Only the full conversation shows
+share one visual identity and position. No words show beside a message that did not go. The bubble and one round sign at
+its left tell the state, and a tap on the bubble opens the menu with the reason: see [Offline](Offline.md#the-outbox). Only the full conversation shows
 the queue tray above the composer. The server’s machine wait reason appears above its rows. It shows three lines, or two with the keyboard up.
 Scroll for older messages, tap a line to read it, or use its X to remove it.
 An open line and its context menu offer Steer on supported backends during a turn, and Send now at any time.
-The menu can also copy the words of a queued message.
+The menu can also copy the words of a queued message, or put the message back in the box with Edit.
 Receipts settle delivery even when
 the corresponding row falls outside the loaded window. An uncertain receipt
-adds no caption to a message or Worker step and leaves Focus and Latest alone.
+gives the User's own message a gray sign after one minute, adds nothing to a Worker step, and is not new output for Latest.
 Staff messages keep their sender without a claim that the message arrived.
 System and other-agent prompts retain their sender labels in the thread and latest
 line; only owner prompts are attributed to You. Conversation pages share one refresh
@@ -1274,7 +1271,7 @@ Titles, controls and compact previews show only the link label. The app keeps th
 text for edits, answers and Share delivery. Commands and code stay literal.
 
 An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
-composer. A message that waited offline is refused, and its words stay in the composer for a new Send after Restore.
+composer. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
 
 `ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
 (`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the
@@ -1448,16 +1445,16 @@ It uses the same size limit and JPEG quality choices as the composer. An item th
 cannot be prepared shows a warning and stays out; the rest still send.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
-not use the app's outbox, which only drains in the foreground app. A failure shows its
-reason and Try Again. Try Again reuses the first request body, with the same message
+not use the app's outbox, which only drains in the foreground app. A failure puts a
+sign in place of the check, and a tap on it shows the reason. Try again reuses the first request body, with the same message
 identity and finished uploads, so the server cannot record it twice. New text, another
-destination or a refusal makes a new message.
+destination or a refusal makes a new message. If the home is not sure that it has the message, the sheet stays open and says so.
 
 The extension keeps its own client identity and update latch, so the server lists it as a
 second iPhone client.
 
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
-and covers the Try Again rule. `ShareMemoryTests` in the same file proves that memory does not
+and covers the Try again rule. `ShareMemoryTests` in the same file proves that memory does not
 grow with the size of a file. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
 the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a

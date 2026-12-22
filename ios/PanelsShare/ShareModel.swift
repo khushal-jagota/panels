@@ -3,11 +3,11 @@ import Observation
 
 @MainActor @Observable final class ShareModel {
     enum Destination: Hashable { case choose, chief, manager(ShareManager) }
-    enum Phase: Equatable { case ready, waiting, sending, failed(String) }
+    enum Phase: Equatable { case ready, waiting, sending, failed(Undelivered) }
 
     let client: ShareClient?
     var items: [ShareItem] = []
-    var message = "" { didSet { if message != oldValue { resetDelivery() } } }
+    var message = "" { didSet { if message != oldValue { startNewMessage() } } }
     private(set) var managers: [ShareManager] = []
     private(set) var managersNote: String?
     private var pendingSuggestion: String?
@@ -15,7 +15,7 @@ import Observation
         didSet {
             pendingSuggestion = nil
             if oldValue == .choose, destination != .choose { managersNote = nil }
-            if destination != oldValue { resetDelivery() }
+            if destination != oldValue { startNewMessage() }
         }
     }
     private(set) var phase: Phase = .ready
@@ -164,26 +164,36 @@ import Observation
             }
             switch delivery.fate {
             case "refused":
-                phase = .failed("Not delivered: " + ConversationDelivery.refusalText(delivery.refusalReason) + ".")
+                fail(.refused, ConversationDelivery.refusalNote(delivery.refusalReason))
                 resetDelivery()
             case "suppressed":
-                phase = .failed("Not delivered: " + (delivery.reason ?? "no longer applicable") + ".")
+                fail(.refused, ConversationDelivery.suppressedNote(delivery.reason))
+                resetDelivery()
+            case _ where !delivery.accepted:
+                // The home keeps this ID as uncertain, so only a new one can go again.
+                fail(.unconfirmed(sameID: false))
                 resetDelivery()
             default:
 #if os(iOS)
                 // Finish the donation before iOS can dismiss the extension.
-                if delivery.accepted {
-                    await ShareSuggestion.donate(home: client.baseURL, owner: owner)
-                }
+                await ShareSuggestion.donate(home: client.baseURL, owner: owner)
 #endif
                 ShareFiles.clear()
                 finish()
             }
         } catch {
-            let result = mayHaveArrived ? ConversationDelivery.unconfirmedNote + "." : "Not sent."
-            if ServerConnectionFailure(error) == nil { phase = .failed(result + " " + error.localizedDescription) }
-            else { phase = .failed(mayHaveArrived ? result : result + " Your home could not be reached.") }
+            if mayHaveArrived { fail(.unconfirmed(sameID: true)) }
+            else { fail(.refused, ServerConnectionFailure(error) == nil ? error.localizedDescription : "Your home could not be reached") }
         }
+    }
+
+    private func fail(_ cause: Undelivered.Cause, _ note: String = "") {
+        phase = .failed(Undelivered(cause: cause, note: note, place: .share))
+    }
+
+    private func startNewMessage() {
+        if case .failed = phase { phase = .ready }
+        resetDelivery()
     }
 
     private func resetDelivery() {

@@ -38,13 +38,18 @@ struct ConversationComposer: View {
     var replySendDisabled = false
     var replySendError: String?
     var statusNote: String?
-    var retryReply = false
+    /// Words that are back in this box, or a decision that came back with them.
+    var undelivered: Undelivered? = nil
+    /// The box still holds exactly what was refused.
+    var triesAgain = false
+    var actUndelivered: (Undelivered.Action) -> Void = { _ in }
     var onCaptureChanged: ((Bool) -> Void)? = nil
     var answeringQuestion = false
     var chatTurn: ConversationModel?
     var editorLines: CGFloat = 5
     private var turn: ConversationModel? { chatTurn ?? (reviewReply ? nil : model) }
     private var sendLabel: String {
+        if triesAgain { return "Try again" }
         if waiting, let statusNote { return statusNote }
         guard answeringQuestion else { return "Send message" }
         return chatTurn == nil ? "Send answer" : "Send this answer"
@@ -67,6 +72,7 @@ struct ConversationComposer: View {
     /// The dock stays alive under the chat page and shows the same model.
     @State private var onScreen = false
     @State private var primaryPressed = false
+    @State private var undeliveredOpen = false
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
     private var voiceWaitSubtitle: String? {
         guard speech.phase == .saved else { return nil }
@@ -156,13 +162,7 @@ struct ConversationComposer: View {
             }
         }
         if let statusNote {
-            HStack {
-                Text(statusNote).frame(maxWidth: .infinity, alignment: .leading)
-                if retryReply {
-                    Button("Retry reply") { Haptics.play(.tap); reply() }
-                        .frame(minHeight: 44).disabled(capturingSpeech || model.preparingPhoto)
-                }
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
+            Text(statusNote).frame(maxWidth: .infinity, alignment: .leading).font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
         }
     }
 
@@ -296,6 +296,11 @@ struct ConversationComposer: View {
                     Spacer(minLength: 0)
                 }
                 if !capturingSpeech {
+                    if let undelivered {
+                        UndeliveredSign(undelivered: undelivered, open: $undeliveredOpen, run: act)
+                            .frame(width: 44, height: 44)
+                            .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.6)))
+                    }
                     Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }
                         .disabled(hasPendingVoice)
                         .opacity(hasPendingVoice ? 0.38 : 1)
@@ -305,6 +310,14 @@ struct ConversationComposer: View {
                 primaryButton
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
                 .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: stopsTurn)
+                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: undelivered)
+    }
+    private func act(_ action: Undelivered.Action) {
+        switch action {
+        case .chooseModel: modelSheet = model
+        case .copyError: UIPasteboard.general.string = undelivered?.error; Haptics.play(.success)
+        default: actUndelivered(action)
+        }
     }
 
     /// The circle stays one view, so Stop turns into Send in its place. Only the touch area over it is
@@ -316,7 +329,7 @@ struct ConversationComposer: View {
             else {
                 // Each symbol stands in the circle. A new symbol would appear at the end of the circle's way.
                 ZStack {
-                    ForEach(["mic", "arrow.up", "stop.fill"], id: \.self) { symbol in
+                    ForEach(["mic", "arrow.up", "arrow.clockwise", "stop.fill"], id: \.self) { symbol in
                         Image(systemName: symbol).font(.system(size: min(iconSize, 28), weight: .medium)).opacity(symbol == primarySymbol ? 1 : 0)
                     }
                 }
@@ -377,7 +390,7 @@ struct ConversationComposer: View {
     var primarySymbol: String {
         switch primary {
         case .stopRecording, .stopTurn: "stop.fill"
-        case .send, .answer: "arrow.up"
+        case .send, .answer: triesAgain ? "arrow.clockwise" : "arrow.up"
         case .record: "mic"
         }
     }

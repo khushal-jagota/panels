@@ -44,7 +44,6 @@ struct ConversationTailWaits {
     @ObservationIgnored weak var focusedEditor: (any ConversationDraftEditor)?
     private(set) var composerRevision = 0
     private var composerConfigurationGeneration = 0
-    private var clearedMessageDrafts: [String: (revision: Int, draftKey: String)] = [:]
     var commandQuery: String?
     var draft = "" {
         didSet {
@@ -95,7 +94,7 @@ struct ConversationTailWaits {
         }
         composerConfigurationGeneration += 1
         draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]
+        outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
         composerError = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
@@ -166,7 +165,7 @@ struct ConversationTailWaits {
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
         heldPrompts = []; pendingMessages = []; seenInQueue = []; machineWaitingReason = nil; error = nil; loadingOlder = false
-        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
+        outgoing = []; retryAliases = [:]; settledSequences = [:]; newestPageStart = nil
         outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
@@ -444,21 +443,8 @@ struct ConversationTailWaits {
         }
     }
 
-    private func refreshRejectedMessageDrafts(api: APIClient) {
-        let server = LocalStore.server(api.baseURL)
-        for (id, cleared) in clearedMessageDrafts {
-            guard let fact = try? store.outgoing.summary(server: server, id: id) else { continue }
-            if fact.state == "failed" {
-                if cleared.draftKey == draftKey {
-                    if composerRevision == cleared.revision { reloadDraft() }
-                    composerError = fact.note
-                }
-                clearedMessageDrafts.removeValue(forKey: id)
-            } else if fact.state == "sent" {
-                clearedMessageDrafts.removeValue(forKey: id)
-            }
-        }
-    }
+    /// Sends a message again after a tap: under its own ID when the home can drop the repeat, and
+    /// under a new one after a refusal.
     private func retrySaved(_ id: String, api: APIClient) async {
         guard !sending, !preparingPhoto else { return }
         let revision = composerRevision
@@ -470,29 +456,29 @@ struct ConversationTailWaits {
         }
         guard let next = await outbox.retry(id, api: api, imageWorkStarted: imageWorkStarted),
               generation == composerConfigurationGeneration,
-              let work = outbox.work(LocalStore.server(api.baseURL), id: next),
-              work.rejectedPhotoDraft?.id == draftKey else { return }
-        clearedMessageDrafts.removeValue(forKey: id)
+              outbox.work(LocalStore.server(api.baseURL), id: next)?.rejectedPhotoDraft?.id == draftKey else { return }
         if composerRevision == revision { reloadDraft() }
-        clearedMessageDrafts[next] = (composerRevision, draftKey)
     }
     func editFailed(_ id: String) {
-        guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
-              let work = outbox.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
+        guard let api = persistenceAPI, !sending, !preparingPhoto,
+              outgoing.first(where: { $0.id == id })?.undelivered?.actions.contains(.edit) == true,
+              let work = outbox.work(LocalStore.server(api.baseURL), id: id), let message = work.message else { return }
         composerError = nil
-        if let recovery = work.rejectedPhotoDraft, recovery.id == draftKey,
-           (try? store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
-            removeFailed(id); return
-        }
-        let text = message.content.compactMap(\.text).joined(separator: "\n")
-        if !text.isEmpty { draft = draft.isEmpty ? text : draft + "\n" + text }
-        // The composer can hold a file of this message already, and the home refuses one upload twice.
-        let held = Set(attachments.compactMap { $0.savedFile?.id })
-        attachments += message.content.filter { piece in
-            piece.piece != "text" && (piece.savedFile.map { $0.isOnPhone && !held.contains($0.id) } ?? true)
-        }
+        // A refusal can have put the words back already.
+        addToBox(text: message.content.hasWords(draft) ? "" : message.content.words,
+                 files: message.content.files.filter { !attachments.contains($0) })
         removeFailed(id)
     }
+    private func addToBox(text: String, files: [ConversationSend.Piece]) {
+        if !text.isEmpty {
+            let held = draft.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
+            draft = held.isEmpty ? text : held + "\n\n" + text
+        }
+        // The box can hold a file of this message already, and the home refuses one upload twice.
+        let held = Set(attachments.compactMap { $0.savedFile?.id })
+        attachments += files.filter { piece in piece.savedFile.map { $0.isOnPhone && !held.contains($0.id) } ?? true }
+    }
+    /// The message leaves the chat, with the row that the home holds for it.
     func removeFailed(_ id: String) {
         guard let api = persistenceAPI else { return }
         composerError = nil
@@ -522,6 +508,7 @@ struct ConversationTailWaits {
     }
     private func settle(_ ids: [String]) {
         guard let api = persistenceAPI else { return }
+        confirmDelivered(ids, server: LocalStore.server(api.baseURL))
         let added = ids.filter { settledMessageIDs[$0] == nil }
         guard !added.isEmpty else { return }
         let server = LocalStore.server(api.baseURL)
@@ -537,9 +524,15 @@ struct ConversationTailWaits {
         // before the row, and the bubble then left the thread for a moment. reconcileItems
         // removes it with the update that brings the row, so the thread never draws neither.
     }
+    /// The home holds these messages, so none of them is in doubt any more.
+    private func confirmDelivered(_ ids: [String], server: String) {
+        let open = ids.filter { id in
+            (try? store.outgoing.summary(server: server, id: id)).map { $0.possiblyArrived || ($0.sentFromReview && !$0.resultKnown) } == true
+        }
+        if !open.isEmpty { try? store.outgoing.confirmDelivered(server: server, ids: open) }
+    }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
-        refreshRejectedMessageDrafts(api: api)
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
         let delivered = Set(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId))
@@ -556,22 +549,20 @@ struct ConversationTailWaits {
             return Outgoing(id: work.id, text: work.message?.content.compactMap(\.text).joined(separator: "\n") ?? work.displayText,
                 attachments: work.message?.content.filter { $0.piece != "text" } ?? [])
         }
-        // A refusal shows a mark that retries on tap. A settled message whose delivery
-        // home could not confirm keeps its note without a retry.
-        func marked(_ row: Outgoing, state: String, note: String) -> Outgoing {
+        let server = LocalStore.server(api.baseURL)
+        supersededIDs.formUnion(outbox.hiddenMessages(server))
+        let now = Date.now
+        var changes: [Date] = []
+        func marked(_ row: Outgoing) -> Outgoing {
             var row = row
-            let failed = state == PendingWork.State.failed.rawValue
-            row.note = failed || (state == PendingWork.State.sent.rawValue && !note.isEmpty) ? note : nil
-            let fact = try? store.outgoing.summary(server: LocalStore.server(api.baseURL), id: row.id)
-            row.savedSessionMissing = failed && fact?.savedSessionMissing == true
-            // Try Again cannot upload a file that is gone; Edit and Remove still can act.
-            row.retryable = failed && !row.savedSessionMissing && !row.attachments.contains { $0.savedFile?.isOnPhone == false }
-            row.savedFailure = failed
-            // A send that went out and never settled may already be on the server, so Edit, which
-            // sends as new, stays off.
-            row.editable = failed && fact?.mayHaveReachedServer != true
+            row.saved = try? store.outgoing.summary(server: server, id: row.id)
+            let hasFiles = !row.attachments.isEmpty
+            row.state = row.saved?.messageState(banner: nil, now: now, hasFiles: hasFiles,
+                missingFile: row.attachments.contains { $0.savedFile?.isOnPhone == false }) ?? .quiet
+            row.saved?.nextMessageState(after: now, hasFiles: hasFiles).map { changes.append($0) }
             return row
         }
+        defer { stateChange.schedule(changes.min()) { [weak self] in self?.syncOutbox() } }
         if let savedWork {
             // Review supplies an already-selected snapshot, which can belong to
             // another store. Its membership and outcomes are authoritative here.
@@ -579,23 +570,28 @@ struct ConversationTailWaits {
             outgoing = savedWork.compactMap { work -> Outgoing? in
                 guard work.kind == .message, work.owner == owner, !supersededIDs.contains(work.id),
                     work.state != .sent || !leaves(work.id) else { return nil }
-                return marked(previous[work.id] ?? rendered(work), state: work.state.rawValue, note: work.note)
+                return marked(previous[work.id] ?? rendered(work))
             }.filter { !supersededIDs.contains($0.id) }
             return
         }
-        let server = LocalStore.server(api.baseURL)
         if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? store.outgoing.latestConversationID(server: server, owner: owner) }
-        let selected = (try? store.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
-        settle(selected.filter { $0.state == "sent" && delivered.contains($0.id) }.map(\.id))
+        func read() -> [OutgoingStore.Summary] {
+            (try? store.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
+        }
+        var selected = read()
+        settle(selected.filter { ($0.state == "sent" || $0.possiblyArrived) && delivered.contains($0.id) }.map(\.id))
+        if selected.contains(where: { $0.possiblyArrived && delivered.contains($0.id) }) { selected = read() }
+        if !hasDraft, selected.contains(where: { $0.refused && $0.wordsInBox }) { reloadDraft() }
         outgoing = selected.compactMap { fact -> Outgoing? in
             guard !supersededIDs.contains(fact.id), fact.state != "sent" || !leaves(fact.id) else { return nil }
             // Intent bytes are immutable. Keep only the already-rendered content;
             // delivery updates replace metadata without decoding it again.
-            if let row = previous[fact.id] { return marked(row, state: fact.state, note: fact.note) }
+            if let row = previous[fact.id] { return marked(row) }
             guard let work = try? store.outgoing.work(server: server, id: fact.id), work.owner == owner else { return nil }
-            return marked(rendered(work), state: fact.state, note: fact.note)
+            return marked(rendered(work))
         }.filter { !supersededIDs.contains($0.id) }
     }
+    @ObservationIgnored private let stateChange = MessageStateChange()
     var lens: ConversationLens = .focus {
         didSet {
             guard oldValue != lens else { return }
@@ -745,12 +741,11 @@ struct ConversationTailWaits {
     struct Outgoing: Identifiable, Equatable {
         let id: String
         let text: String
+        /// The queue dropped it.
         var note: String?
-        var retryable = false
-        var savedFailure = false
-        /// Failed in the outbox, and the server cannot hold it, so Edit cannot send it twice.
-        var editable = false
-        var savedSessionMissing = false
+        var saved: OutgoingStore.Summary?
+        var state = MessageState.quiet
+        var undelivered: Undelivered? { state.undelivered }
         var attachments: [ConversationSend.Piece] = []
     }
     @ObservationIgnored private let memoryDraftID = UUID().uuidString
@@ -772,11 +767,14 @@ struct ConversationTailWaits {
     var effectiveDeliveryMode: String {
         !pendingRequests.isEmpty && deliveryMode == "steer" ? "queue" : deliveryMode
     }
+    /// The message whose menu asked for a new conversation. The page asks the User first.
+    var newConversationFor: String?
     var hasDraft: Bool { !draft.isEmpty || !attachments.isEmpty }
-    var resetWarning: String {
+    /// `takesMessage`: a message that cannot go goes back to the box, so there is a draft.
+    func resetWarning(takesMessage: Bool = false) -> String {
         var words = ["This ends the current one."]
         if !heldPrompts.isEmpty { words.append("Queued messages will be discarded.") }
-        if hasDraft { words.append("Your draft stays.") }
+        if hasDraft || takesMessage { words.append("Your draft stays.") }
         return words.joined(separator: " ")
     }
     var supportsSteer = true
@@ -1076,8 +1074,11 @@ struct ConversationTailWaits {
             guard let group = item.workGroupKey, (item.rowKind ?? (expandedBodies[item.key] ?? item.body?.value)?.kind) == "tool_call" else { continue }
             newestHeldCall[group] = item.key
         }
+        // A message that possibly arrived, went again and then did arrive shows both copies.
+        let arrived = Set(items.filter { supersededIDs.contains($0.id) && $0.body?.value?.kind == "prompt" }.map(\.id))
+        func rowID(_ id: String) -> String { retryAliases[id].flatMap { arrived.contains($0) ? nil : $0 } ?? id }
         let remote = items.compactMap { item -> ConversationRow? in
-            guard !supersededIDs.contains(item.id) else { return nil }
+            guard !supersededIDs.contains(item.id) || arrived.contains(item.id) else { return nil }
             let scope = item.historyScope
             if item.kind == "turn" {
                 if lens != .full && item.settled == true && item.ending == "interrupted" { return nil }
@@ -1117,10 +1118,16 @@ struct ConversationTailWaits {
             guard !body.text.isEmpty || body.content?.contains(where: { $0.piece != "text" }) == true else { return nil }
             let local = outgoing.first { $0.id == item.senderMessageId }
             let note: String?
+            var undelivered: Undelivered?
             switch body.kind {
-            case "message_to_agent": note = body.deliveryFailure.map { "Not delivered · " + ConversationDelivery.refusalText($0) }
-            case "prompt_refused": note = "Not delivered · " + (body.refusalDetail ?? ConversationDelivery.refusalText(body.reason))
-            case "prompt_uncertain": note = ConversationDelivery.unconfirmedNote
+            case "message_to_agent": note = body.deliveryFailure.map { ConversationDelivery.refusalNote($0) }
+            case "prompt_refused" where body.isOwnerPrompt:
+                note = nil
+                undelivered = local.map(\.undelivered) ?? Undelivered(cause: body.savedSessionMissing == true ? .savedSessionMissing : .refused,
+                    note: ConversationDelivery.refusalNote(body.reason, detail: body.refusalDetail), place: .history)
+            case "prompt_refused": note = ConversationDelivery.refusalNote(body.reason, detail: body.refusalDetail)
+            // Only the phone that sent it knows how it can go again.
+            case "prompt_uncertain": note = nil; undelivered = local?.undelivered
             case "prompt_discarded": note = ConversationItemPresentation.discardedNote
             default: note = nil
             }
@@ -1136,10 +1143,9 @@ struct ConversationTailWaits {
             case "ticket_created": presentation = .ticket
             default: presentation = .system
             }
-            return ConversationRow(id: retryAliases[item.id] ?? item.id, text: body.text, own: body.isOwnerPrompt, note: note,
+            return ConversationRow(id: rowID(item.id), text: body.text, own: body.isOwnerPrompt, note: note,
                 senderLabel: body.isPrompt && !body.isOwnerPrompt ? body.senderLabel : nil,
-                retryID: local?.retryable == true && body.savedSessionMissing != true ? local?.id : nil,
-                savedSessionMissing: body.savedSessionMissing == true || local?.savedSessionMissing == true, item: item, body: body,
+                messageID: undelivered == nil ? nil : local?.id, undelivered: undelivered, saved: local?.saved, item: item, body: body,
                 pieces: body.content ?? [], presentation: presentation,
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
@@ -1149,10 +1155,8 @@ struct ConversationTailWaits {
         let queued = Set(heldPrompts.map { $0.senderMessageId ?? $0.heldPromptId })
         var local = outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }
         func localRow(_ message: Outgoing) -> ConversationRow {
-            ConversationRow(id: retryAliases[message.id] ?? message.id, text: message.text, own: true, note: message.note,
-                retryID: message.retryable ? message.id : nil, failedID: message.savedFailure ? message.id : nil,
-                editableID: message.editable ? message.id : nil,
-                savedSessionMissing: message.savedSessionMissing, attachments: message.attachments)
+            ConversationRow(id: rowID(message.id), text: message.text, own: true, note: message.note,
+                messageID: message.id, undelivered: message.undelivered, saved: message.saved, sendingFile: message.state == .sendingFile, attachments: message.attachments)
         }
         let pending = pendingMessages.compactMap { message -> ConversationRow? in
             if let at = local.firstIndex(where: { $0.id == message.senderMessageId }) { return localRow(local.remove(at: at)) }
@@ -1252,6 +1256,7 @@ struct ConversationTailWaits {
         await configurationRead?.value
     }
     private func readConfigurationOnce(_ owner: ConversationOwner, using api: APIClient, isCurrent: @MainActor () -> Bool) async {
+        await finishQueuedEdit(using: api)
         let id = conversationID, generation = readerGeneration
         let facts = ConfigurationFacts(status)
         factsReading = facts
@@ -1282,6 +1287,92 @@ struct ConversationTailWaits {
         if result.succeeded { succeeded() }
         await refresh(using: api, transcript: true)
         await readConfiguration(owner, using: api)
+    }
+    /// Takes a queued message back into the box, as on the web. The words and the files are safe on
+    /// this phone before the home is asked, and the box changes only after the home removed the
+    /// message. `succeeded` runs when it is in the box.
+    func editQueued(_ held: ConversationConfiguration.HeldPrompt, owner: ConversationOwner, using api: APIClient,
+                    succeeded: () -> Void = {}) async {
+        guard let id = conversationID, persistenceOwner == owner, queuedEdit == nil, !sending else { return }
+        composerError = nil
+        let generation = composerConfigurationGeneration
+        let senderID = held.senderMessageId ?? held.heldPromptId
+        let files: [ConversationSend.Piece]
+        do { files = try await queuedFiles(held, senderID: senderID, conversationID: id, using: api) }
+        catch {
+            if generation == composerConfigurationGeneration, id == conversationID {
+                composerError = "The message stays in the queue, because a file could not be copied. " + ServerActionFailure.message(error)
+            }
+            return
+        }
+        guard generation == composerConfigurationGeneration, queuedEdit == nil else { return }
+        let edit = QueuedMessageEdit(editID: UUID().uuidString.lowercased(), conversationID: id, heldPromptID: held.heldPromptId,
+                                     senderMessageID: senderID, text: held.text, files: files)
+        do {
+            try store.put(server: LocalStore.server(api.baseURL), kind: QueuedMessageEdit.recordKind, id: draftKey, data: try JSONEncoder().encode(edit))
+        } catch { composerError = "The message stays in the queue: \(error.localizedDescription)"; return }
+        if await finishQueuedEdit(using: api) { succeeded() }
+        await refresh(using: api, transcript: true)
+        await readConfiguration(owner, using: api)
+    }
+    /// The saved copy of the files, from this phone when it sent the message, else from the home.
+    private func queuedFiles(_ held: ConversationConfiguration.HeldPrompt, senderID: String, conversationID id: String,
+                             using api: APIClient) async throws -> [ConversationSend.Piece] {
+        let kept = held.content.filter { $0.piece != "text" }
+        guard !kept.isEmpty else { return [] }
+        await store.waitForVideoStartupSweep()
+        let own = outbox.work(LocalStore.server(api.baseURL), id: senderID)?.message?.content.filter { $0.piece != "text" } ?? []
+        if own.count == kept.count, own.allSatisfy({ $0.savedFile?.isOnPhone == true }) { return own }
+        var files: [ConversationSend.Piece] = []
+        for piece in kept {
+            guard let stored = piece.storedFileId else { throw MissingSavedFile() }
+            let download = try await api.downloadConversationFile(id, storedFileID: stored, fileName: piece.fileName)
+            let copy = try await Task.detached(priority: .userInitiated) {
+                try FileAttachments.save(download.url, fileName: piece.fileName ?? download.url.lastPathComponent,
+                                         in: FileAttachments.folder(in: LocalStore.directory))
+            }.value
+            files.append(.init(piece: piece.isImage ? "image" : "file", mediaType: piece.mediaType ?? "application/octet-stream",
+                               fileName: copy.fileName, savedFile: copy))
+        }
+        return files
+    }
+    private var queuedEdit: QueuedMessageEdit? {
+        guard let api = persistenceAPI else { return nil }
+        return (try? store.record(server: LocalStore.server(api.baseURL), kind: QueuedMessageEdit.recordKind, id: draftKey)?.payload)
+            .flatMap { try? JSONDecoder().decode(QueuedMessageEdit.self, from: $0) }
+    }
+    @ObservationIgnored private var finishingQueuedEdit = false
+    /// Asks the home to remove the message, also after a lost reply or a restart: the home gives
+    /// the same edit ID the same answer. Returns whether the message is in the box.
+    @discardableResult
+    private func finishQueuedEdit(using api: APIClient) async -> Bool {
+        guard !finishingQueuedEdit, customDraftID == nil, let edit = queuedEdit else { return false }
+        finishingQueuedEdit = true
+        defer { finishingQueuedEdit = false }
+        let server = LocalStore.server(api.baseURL), key = draftKey
+        let removed: Bool
+        do {
+            func ask() async throws -> Bool {
+                try await api.withdrawHeldPrompt(edit.conversationID, heldID: edit.heldPromptID, editID: edit.editID)
+            }
+            do { removed = try await ask() }
+            catch where !(error is APIError) { removed = try await ask() }
+        } catch let error as APIError where (400..<500).contains(error.status) && !error.isUpdateRequired {
+            // The home gave a clear no, so nothing changes.
+            try? store.remove(server: server, kind: QueuedMessageEdit.recordKind, id: key)
+            if key == draftKey { composerError = ServerActionFailure.message(error) }
+            return false
+        } catch { return false }
+        guard key == draftKey, persistenceAPI?.baseURL == api.baseURL else { return false }
+        if removed {
+            leaveQueue(edit.senderMessageID)
+            addToBox(text: edit.text, files: edit.files)
+            try? store.outgoing.remove(server: server, ids: [edit.senderMessageID])
+            outbox.hideMessages([edit.senderMessageID], server: server)
+            syncOutbox()
+        }
+        try? store.remove(server: server, kind: QueuedMessageEdit.recordKind, id: key)
+        return removed
     }
     /// Only rows taken from the server count as read, not the saved copy shown while connecting,
     /// the dock or the phone's outgoing rows.
@@ -1723,9 +1814,9 @@ struct ConversationTailWaits {
             switch item.body?.value?.kind {
             case "prompt_refused":
                 let body = item.body?.value
-                refusedLater(senderID, note: "Not delivered · " + (body?.refusalDetail ?? ConversationDelivery.refusalText(body?.reason)),
+                refusedLater(senderID, note: ConversationDelivery.refusalNote(body?.reason, detail: body?.refusalDetail),
                     savedSessionMissing: body?.savedSessionMissing == true)
-                setNote(senderID, "Not delivered", retryable: true)
+            case "prompt_uncertain": uncertainLater(senderID)
             case "prompt_discarded": setNote(senderID, ConversationItemPresentation.discardedNote)
             default: break
             }
@@ -1751,11 +1842,8 @@ struct ConversationTailWaits {
         outgoing.removeAll { !received.contains($0.id) && passedWithoutRow($0.id) }
         for receipt in receipts {
             switch receipt.fate {
-            case "prompt": setNote(receipt.senderMessageId, nil)
-            case "prompt_uncertain": setNote(receipt.senderMessageId, ConversationDelivery.unconfirmedNote)
-            case "prompt_refused":
-                refusedLater(receipt.senderMessageId, note: "Not delivered")
-                setNote(receipt.senderMessageId, "Not delivered", retryable: true)
+            case "prompt_uncertain": uncertainLater(receipt.senderMessageId)
+            case "prompt_refused": refusedLater(receipt.senderMessageId, note: "Not delivered")
             case "prompt_discarded": setNote(receipt.senderMessageId, ConversationItemPresentation.discardedNote)
             default: break
             }
@@ -1776,13 +1864,12 @@ struct ConversationTailWaits {
         let server = LocalStore.server(api.baseURL)
         let reopened = (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true
         let marked = savedSessionMissing && (try? store.outgoing.markSavedSessionMissing(server: server, id: senderID, note: note)) == true
-        guard reopened || marked else { return }
-        if reopened, let work = try? store.outgoing.work(server: server, id: senderID),
-           work.rejectedPhotoDraft?.id == draftKey,
-           (try? store.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
-            reloadDraft()
-            composerError = note
-        }
+        if reopened || marked { syncOutbox() }
+    }
+    private func uncertainLater(_ senderID: String) {
+        guard let api = persistenceAPI, let saved = outgoing.first(where: { $0.id == senderID })?.saved,
+              saved.state == PendingWork.State.sent.rawValue, !saved.deliveryUncertain else { return }
+        try? store.outgoing.markDeliveryUncertain(server: LocalStore.server(api.baseURL), id: senderID)
         syncOutbox()
     }
     func scopeHasOlder(_ item: ConversationItem) -> Bool {
@@ -1956,7 +2043,6 @@ struct ConversationTailWaits {
             let capture = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey)
             try outbox.enqueue(work, api: api, capturedDraft: capture)
             restoring = true; draft = ""; attachments = []; restoring = false
-            clearedMessageDrafts[id] = (composerRevision, draftKey)
             syncOutbox()
             ownSends += 1
             return true
@@ -1970,19 +2056,17 @@ struct ConversationTailWaits {
         syncOutbox()
     }
 
+    /// The answer to Steer or Send now, for a message that this phone holds.
     private func applyDelivery(_ result: ConversationDelivery, id: String) {
         switch result.fate {
-        case _ where result.accepted: setNote(id, nil)
-        case "suppressed": setNote(id, ConversationDelivery.suppressedNote(result.reason))
-        case "refused": setNote(id, "Not delivered · \(ConversationDelivery.refusalText(result.refusalReason))", retryable: true)
+        case _ where result.accepted: break
+        case "suppressed": refusedLater(id, note: ConversationDelivery.suppressedNote(result.reason))
+        case "refused": refusedLater(id, note: ConversationDelivery.refusalNote(result.refusalReason))
         // Uncertain, or a fate this build does not know: never resent, never shown as delivered.
-        default: setNote(id, ConversationDelivery.unconfirmedNote)
+        default: uncertainLater(id)
         }
     }
-    private func setNote(_ id: String, _ note: String?, retryable: Bool = false) {
-        if let at = outgoing.firstIndex(where: { $0.id == id }) {
-            outgoing[at].note = note
-            outgoing[at].retryable = retryable && !outgoing[at].savedSessionMissing
-        }
+    private func setNote(_ id: String, _ note: String?) {
+        if let at = outgoing.firstIndex(where: { $0.id == id }) { outgoing[at].note = note }
     }
 }

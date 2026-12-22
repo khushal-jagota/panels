@@ -41,6 +41,11 @@ import SwiftData
     var refusedSequence: Int? = nil
     var refusalQuestionTimeouts: Int = 0
     var savedSessionMissing: Bool = false
+    /// The home took a message and could not say that it arrived. It stays until the person acts
+    /// or a later receipt settles it.
+    var deliveryUncertain: Bool = false
+    /// The refusal put the words back in the box that they came from.
+    var wordsInBox: Bool = false
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -128,6 +133,10 @@ final class OutgoingStore {
         let expiresAt: Date?
         let savedSessionMissing: Bool
         let refusalHasPush: Bool
+        let deliveryUncertain: Bool
+        let wordsInBox: Bool
+        let notificationReply: Bool
+        let resultKnown: Bool
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
             askID = value.askID
@@ -139,6 +148,8 @@ final class OutgoingStore {
             created = value.created; completed = value.completed; expiresAt = value.expiresAt
             savedSessionMissing = value.savedSessionMissing
             refusalHasPush = value.refusalHasPush
+            deliveryUncertain = value.deliveryUncertain; wordsInBox = value.wordsInBox
+            notificationReply = value.notificationReply; resultKnown = value.replyOutcomeKnown
         }
         var refused: Bool { state == PendingWork.State.failed.rawValue }
         var gaveUp: Bool { refused && unsettledAttempts > 0 }
@@ -150,6 +161,9 @@ final class OutgoingStore {
         /// Try Again can keep the item's identity, so a later refusal of the same item is told
         /// apart by when it failed.
         var refusalAttempt: String { "\(id)@\(completed?.timeIntervalSince1970 ?? 0)" }
+        /// A reply on a Review card, or a message to The Boss under Review. Only these carry a
+        /// read boundary. A notification reply carries one too.
+        var sentFromReview: Bool { kind == PendingWork.Kind.message.rawValue && ownerReadThroughSequence != nil && !notificationReply }
     }
     nonisolated static let finishedLifetime: TimeInterval = 24 * 60 * 60
     private let container: ModelContainer
@@ -190,6 +204,19 @@ final class OutgoingStore {
             row.askID = answer.request.id
         }
         if context.hasChanges { try context.save() }
+    }
+
+    /// Builds before this one saved an unconfirmed message as a note that ended with its row after a day.
+    static func backfillUncertainMessages(in container: ModelContainer) throws {
+        let context = makeContext(container)
+        let old = "Delivery unconfirmed"
+        for row in try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
+            $0.kind == "message" && $0.state == "sent" && $0.note == old
+        })) { markUncertain(row) }
+        if context.hasChanges { try context.save() }
+    }
+    private static func markUncertain(_ row: OutgoingMetadata) {
+        row.deliveryUncertain = true; row.note = ""; row.expiresAt = nil
     }
 
     /// Older builds saved the bytes of a photo or file inside the record. The files are complete
@@ -326,7 +353,14 @@ final class OutgoingStore {
         let rows = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
             $0.server == server && $0.ownerKey == ownerKey && $0.kind == "message"
         }, sortBy: [SortDescriptor(\.sequence)]))
-        return rows.filter { $0.conversationID == nil || $0.conversationID == conversationID }.map(Summary.init)
+        return try rows.map(Summary.init).filter {
+            try $0.conversationID == nil || $0.conversationID == conversationID || ($0.refused && startedConversation(server, $0.id))
+        }
+    }
+    /// The home removes a conversation when it refuses the first message. The message stays here.
+    private func startedConversation(_ server: String, _ id: String) throws -> Bool {
+        guard let message = try composedMessage(server: server, id: id) else { return false }
+        return message.conversationId == nil
     }
     func replySummaries(server: String, conversationID: String) throws -> [Summary] {
         try sorted(#Predicate { $0.server == server && $0.conversationID == conversationID && $0.kind == "message" && $0.ownerReadThroughSequence != nil })
@@ -354,17 +388,48 @@ final class OutgoingStore {
     func pendingReplyResults(server: String) throws -> [Summary] {
         try sorted(#Predicate { $0.server == server && $0.notificationReply && $0.state == "sent" && !$0.replyOutcomeKnown })
     }
+    /// What the home can still settle: messages from Review that it took, which can be refused
+    /// later, and each message that possibly arrived.
+    func openResults(server: String) throws -> [Summary] {
+        try sorted(#Predicate {
+            $0.server == server && $0.kind == "message" && !$0.notificationReply && ($0.state == "failed" || $0.state == "sent")
+        }).filter {
+            if $0.possiblyArrived { return true }
+            guard !$0.refused, !$0.resultKnown else { return false }
+            return try $0.sentFromReview || startedConversation(server, $0.id)
+        }
+    }
     func failedReplies(server: String) throws -> [Summary] {
-        let uncertain = ConversationDelivery.unconfirmedNote
-        return try sorted(#Predicate {
-            $0.server == server && $0.notificationReply && ($0.state == "failed" || $0.note == uncertain)
+        try sorted(#Predicate {
+            $0.server == server && $0.notificationReply && ($0.state == "failed" || $0.deliveryUncertain)
         })
     }
     func finishReplyResult(server: String, id: String, uncertain: Bool) throws {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == "sent" else { return }
             row.replyOutcomeKnown = true
-            if uncertain { row.note = ConversationDelivery.unconfirmedNote }
+            if uncertain { Self.markUncertain(row) }
+        }
+    }
+    /// The home recorded these messages. Each one that possibly arrived is settled now.
+    func confirmDelivered(server: String, ids: [String], now: Date = .now) throws {
+        try transaction(server) {
+            for id in ids {
+                guard let row = try metadata(server, id), row.kind == PendingWork.Kind.message.rawValue else { continue }
+                if !row.replyOutcomeKnown, row.state == PendingWork.State.sent.rawValue { row.replyOutcomeKnown = true }
+                guard Summary(row).possiblyArrived else { continue }
+                row.state = PendingWork.State.sent.rawValue; row.deliveryUncertain = false; row.note = ""; row.unsettledAttempts = 0
+                row.replyOutcomeKnown = true
+                row.expiresAt = Self.expiry(row, state: .sent, completed: now)
+            }
+        }
+    }
+    /// The home took it and said later that it does not know the result.
+    func markDeliveryUncertain(server: String, id: String) throws {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.kind == PendingWork.Kind.message.rawValue,
+                  row.state == PendingWork.State.sent.rawValue, !row.deliveryUncertain else { return }
+            Self.markUncertain(row)
         }
     }
     func work(server: String, id: String) throws -> PendingWork? {
@@ -404,7 +469,7 @@ final class OutgoingStore {
 
     /// A background sweep owns its own context; no model rows cross actor boundaries.
     nonisolated static func videoOwnershipPayloads(in context: ModelContext, phoneIsLowOnSpace: Bool = false) throws -> [(String, Data)] {
-        let kinds = ["attachments", "outbox"]
+        let kinds = ["attachments", "outbox", QueuedMessageEdit.recordKind]
         let unused = phoneIsLowOnSpace ? try sentWorkOnNoPage(in: context) : []
         return try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { kinds.contains($0.kind) }))
             .filter { !unused.contains($0.key) }.map { ($0.kind, $0.payload) }
@@ -417,7 +482,8 @@ final class OutgoingStore {
         for record in try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == kind })) {
             settled[record.server] = (try? JSONDecoder().decode([String: Double].self, from: record.payload)).map { Set($0.keys) }
         }
-        let sent = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.state == "sent" }))
+        // A message that possibly arrived can go again, with its files.
+        let sent = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.state == "sent" && !$0.deliveryUncertain }))
         return Set(sent.filter { $0.kind != "message" || settled[$0.server]?.contains($0.identity) == true }.map(\.key))
     }
     nonisolated static func ownedVideoFiles(_ records: [(String, Data)]) -> Set<String>? {
@@ -426,6 +492,9 @@ final class OutgoingStore {
             if kind == "attachments" {
                 guard let pieces = try? JSONDecoder().decode([ConversationSend.Piece].self, from: payload) else { return nil }
                 files.formUnion(pieces.compactMap { $0.savedFile?.filePath })
+            } else if kind == QueuedMessageEdit.recordKind {
+                guard let edit = try? JSONDecoder().decode(QueuedMessageEdit.self, from: payload) else { return nil }
+                files.formUnion(edit.files.compactMap { $0.savedFile?.filePath })
             } else {
                 guard let work = try? JSONDecoder().decode(PendingWork.self, from: payload) else { return nil }
                 files.formUnion(Self.videoFiles(work))
@@ -463,7 +532,8 @@ final class OutgoingStore {
             let capturedStillCurrent = try captureDraft(server: server, id: capturedDraft.id) == capturedDraft
             try clearCaptured(capturedDraft, server: server)
             takenDrafts.append(capturedDraft.id)
-            if capturedStillCurrent, work.kind == .message {
+            // The words of a refused chat message stay in its bubble. Only Review gets them back in the box.
+            if capturedStillCurrent, work.message?.ownerReadThroughSequence != nil {
                 let cleared = try captureDraft(server: server, id: capturedDraft.id)
                 // Only versions that were cleared by this transaction can be restored.
                 if cleared.text?.payload.isEmpty ?? true,
@@ -478,7 +548,7 @@ final class OutgoingStore {
         return frozen
     }
     private func restoreMessageDraft(_ work: PendingWork, server: String, restoredAt: Date) throws {
-        guard let recovery = work.rejectedPhotoDraft, let message = work.message else { return }
+        guard let recovery = work.rejectedPhotoDraft, let message = work.message, message.ownerReadThroughSequence != nil else { return }
         let current = try captureDraft(server: server, id: recovery.id)
         func matches(_ value: DraftCapture.Value?, updated: Date?, empty: Data) -> Bool {
             if let updated { return value?.updated == updated && value?.payload == empty }
@@ -488,6 +558,7 @@ final class OutgoingStore {
               matches(current.attachments, updated: recovery.clearedAttachmentsUpdatedAt, empty: Data("[]".utf8)) else { return }
         try writeDraft(recovery.originalText ?? message.content.compactMap(\.text).joined(separator: "\n"), server: server, id: recovery.id, updated: restoredAt)
         try writeAttachments(JSONEncoder().encode(message.content.filter { $0.piece != "text" }), server: server, id: recovery.id, updated: restoredAt)
+        try metadata(server, work.id)?.wordsInBox = true
     }
     private func writeAttachments(_ payload: Data, server: String, id: String, updated: Date) throws {
         if let row = try raw(server, "attachments", id) {
@@ -528,6 +599,7 @@ final class OutgoingStore {
     }
     private static func expiry(_ row: OutgoingMetadata, state: PendingWork.State, completed: Date) -> Date? {
         switch state {
+        case .sent where row.deliveryUncertain: return nil
         case .sent: return completed.addingTimeInterval(finishedLifetime)
         // A refused message or recording keeps its retry until the person acts on it, and a
         // refused decision keeps its note.
@@ -549,8 +621,28 @@ final class OutgoingStore {
                     throw APIError(status: 0, message: "An answer is already saved for this request.")
                 }
             }
-            try insert(try captureMessageDraft(work, server: server, capturedDraft: capturedDraft), server: server)
+            var work = try captureMessageDraft(work, server: server, capturedDraft: capturedDraft)
+            // The same words from that box are the refused message again, so they take its place.
+            guard let draftID = capturedDraft?.id, let content = work.message?.content,
+                  let refused = try messageInBox(server: server, draftID: draftID, content: content) else {
+                try insert(work, server: server)
+                return
+            }
+            work.priorMessageIDs = (refused.work.priorMessageIDs ?? []) + [refused.work.id]
+            work.refusedConversationID = refused.row.conversationID ?? refused.work.refusedConversationID
+            let sequence = refused.row.sequence
+            try delete(server: server, id: refused.work.id)
+            try insert(work, server: server, sequence: sequence)
         }
+    }
+    private func messageInBox(server: String, draftID: String, content: [ConversationSend.Piece]) throws -> (row: OutgoingMetadata, work: PendingWork)? {
+        for row in try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
+            $0.server == server && $0.state == "failed" && $0.wordsInBox
+        }, sortBy: [SortDescriptor(\.sequence, order: .reverse)])) {
+            if let work = try work(server: server, id: row.identity), work.rejectedPhotoDraft?.id == draftID,
+               let refused = work.message?.content, refused.hasWords(content.words), refused.files == content.files { return (row, work) }
+        }
+        return nil
     }
     func enqueueApproval(_ work: PendingWork, server: String, proposal: TicketProposal) throws {
         try transaction(server) {
@@ -632,7 +724,7 @@ final class OutgoingStore {
                 decisionDraft: (id: String, text: String, updated: Date)? = nil,
                 decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil,
                 attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedMessageDraft: Bool = false,
-                savedSessionMissing: Bool = false) throws {
+                savedSessionMissing: Bool = false, deliveryUncertain: Bool = false) throws {
         try transaction(server) {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
             if restoreRejectedMessageDraft, let work = try work(server: server, id: id) {
@@ -650,7 +742,7 @@ final class OutgoingStore {
                 saved.payload = Data("[]".utf8); saved.updatedAt = .now
             }
             if row.state != state.rawValue { row.state = state.rawValue }
-            if row.notificationReply && note == ConversationDelivery.unconfirmedNote { row.replyOutcomeKnown = true }
+            if deliveryUncertain { row.deliveryUncertain = true; row.replyOutcomeKnown = true }
             if row.note != note { row.note = note }
             if row.unsettledAttempts != 0 { row.unsettledAttempts = 0 }
             if savedSessionMissing { row.savedSessionMissing = true }
@@ -695,10 +787,11 @@ final class OutgoingStore {
     func reopenRefused(server: String, id: String, note: String, hasPush: Bool = false, now: Date = .now) throws -> Bool {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == PendingWork.Kind.message.rawValue,
-                  row.state == PendingWork.State.sent.rawValue else { return false }
+                  row.state == PendingWork.State.sent.rawValue || Summary(row).possiblyArrived else { return false }
             if let work = try work(server: server, id: id) { try restoreMessageDraft(work, server: server, restoredAt: now) }
             row.state = PendingWork.State.failed.rawValue; row.note = note; row.completed = now
             row.refusalHasPush = hasPush
+            row.deliveryUncertain = false; row.unsettledAttempts = 0
             row.expiresAt = Self.expiry(row, state: .failed, completed: now)
             return true
         }
@@ -745,7 +838,7 @@ final class OutgoingStore {
     }
     func replace(server: String, id: String, with replacement: PendingWork, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
-            guard let original = try metadata(server, id), original.state == "failed", replacement.state == .waiting else { throw StoreError.invalidTransition }
+            guard let original = try metadata(server, id), original.state == "failed" || original.deliveryUncertain, replacement.state == .waiting else { throw StoreError.invalidTransition }
             let next = try insert(try captureMessageDraft(replacement, server: server, capturedDraft: capturedDraft), server: server, sequence: original.sequence)
             next.lane = original.lane
             if replacement.message?.conversationId != nil {
