@@ -89,6 +89,8 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   let release = initialRelease;
   let failFeed = false;
   let failVerification = false;
+  let feedAddress = null;
+  let handoff = null;
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === indexPath) {
       if (request === 'electron') return {
@@ -107,6 +109,8 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
       if (request === './package') return {
         DesktopReleaseSource: class {
           async latest() {
+            if (feedAddress) await new Promise((resolve, reject) =>
+              require('node:http').get(feedAddress, answer => { answer.resume(); resolve(); }).on('error', reject));
             if (failFeed) throw new Error('Feed unavailable');
             return release;
           }
@@ -116,7 +120,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
             return release;
           }
         },
-        prepareNativeInstall: async (candidate) => { requests.push(candidate); },
+        prepareNativeInstall: async (candidate) => { requests.push(candidate); await handoff; },
       };
     }
     return originalLoad.call(this, request, parent, ...rest);
@@ -137,6 +141,8 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
     },
     feedFails: (fails) => { failFeed = fails; },
     withdraw: () => { release = null; },
+    feedAt: (address) => { feedAddress = address; },
+    handoffWaits: (promise) => { handoff = promise; },
     openConfirmation: () => { confirming = true; },
     setUp: (running) => { settingUp = running; },
     activate: () => { active = true; },
@@ -188,6 +194,45 @@ test('a quit whose last check fails or finds no release closes the app and insta
       harness.updater.stop();
     }
   }
+});
+
+test('a quit waits 15 seconds for a server that never answers, and never cuts a handoff to macOS', async (t) => {
+  let answer;
+  const asked = new Promise(resolve => { answer = resolve; });
+  const server = require('node:http').createServer((request, response) => answer(response));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const silent = nativeHarness();
+  t.after(() => silent.updater.stop());
+  await settle();
+  silent.feedAt(`http://127.0.0.1:${server.address().port}/`);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  assert.equal(silent.updater.interceptQuit(), true);
+  const response = await asked;
+  t.mock.timers.tick(14_999);
+  assert.equal(silent.updater.interceptQuit(), true, 'a second press does not start the time again');
+  assert.deepEqual(silent.quits, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(silent.quits, [false]);
+  // The answer comes while the app closes.
+  response.end();
+  while (!silent.updater.available()) await new Promise(setImmediate);
+  assert.deepEqual(silent.requests, []);
+  assert.deepEqual(silent.quits, [false]);
+
+  const staging = nativeHarness();
+  t.after(() => staging.updater.stop());
+  await settle();
+  let staged;
+  staging.handoffWaits(new Promise(resolve => { staged = resolve; }));
+  assert.equal(staging.updater.interceptQuit(), true);
+  await settle();
+  assert.equal(staging.requests.length, 1);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(staging.quits, []);
+  staged();
+  await settle();
+  assert.deepEqual(staging.quits, [false]);
 });
 
 test('the start deletes only the download folders that an earlier run left', async () => {
