@@ -371,6 +371,13 @@ export class HomeFiles {
         try {
           authorize();
           if (file_version_at(parent, basename(target)) === null) return;
+          // The machine names the version that it sent. If another machine replaced that file while
+          // the Ticket ran there, the newer file stays.
+          const [digest] = await with_regular_descriptor(
+            { parent, leaf: basename(target), path: target },
+            (served) => this.hasher.digest(served.fd),
+          );
+          if (digest !== manifest.sha256) return;
           await unlink_at(parent, basename(target), { missing_ok: true });
           await fsync_directory(parent);
         } finally {
