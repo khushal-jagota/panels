@@ -5,7 +5,16 @@ import { requireAbove } from '../../core/authority/service.ts';
 import { randomUUID } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import { Readable } from 'node:stream';
-import { mkdirSync, renameSync, statSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  createReadStream,
+  linkSync,
+  mkdirSync,
+  renameSync,
+  statSync,
+  statfsSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -14,14 +23,14 @@ import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { observe_shutdown } from '../shutdown.ts';
 import type { KeptMessageFile } from '../message_files.ts';
 import { MEDIA_TYPE_SUFFIX } from '../record/message_files.ts';
-import { destination_from_json, destination_to_json, VideoUploadError } from './contracts.ts';
+import { destination_from_json, destination_to_json, AttachmentUploadError } from './contracts.ts';
 import type {
-  CheckedVideoUpload,
-  ReserveVideoUpload,
+  CheckedAttachmentUpload,
+  ReserveAttachmentUpload,
   UploadDestination,
   UploadState,
-  VideoUploadOutcome,
-  VideoUploadStatus,
+  AttachmentUploadOutcome,
+  AttachmentUploadStatus,
 } from './contracts.ts';
 import {
   expiry_eligible,
@@ -29,14 +38,14 @@ import {
   validate_binding,
   validate_filename,
 } from './logic/rules.ts';
-import { VIDEO_UPLOAD_LIMITS } from './configuration.ts';
-import type { VideoUploadLimits } from './configuration.ts';
+import { ATTACHMENT_UPLOAD_LIMITS } from './configuration.ts';
+import type { AttachmentUploadLimits } from './configuration.ts';
 import { probe_video } from './probe.ts';
 import { known_safe_file_media_type, validated_image_media_type } from '../file_validation.ts';
 
-export interface VideoUploadServiceOptions {
+export interface AttachmentUploadServiceOptions {
   readonly now?: () => number;
-  readonly limits?: Partial<VideoUploadLimits>;
+  readonly limits?: Partial<AttachmentUploadLimits>;
   readonly probe_video?: (
     path: string,
     filename: string,
@@ -46,6 +55,7 @@ export interface VideoUploadServiceOptions {
   readonly disk_free_bytes?: () => number;
 }
 
+const DISK_FULL = 'The disk is full. Free some disk space, then try again.';
 const UNSAFE_IDENTIFIER_CHARACTER = /[^A-Za-z0-9_-]/;
 interface UploadRow {
   upload_id: string;
@@ -82,14 +92,14 @@ function remove_if_present(path: string): void {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
   }
 }
-export class VideoUploadService {
+export class AttachmentUploadService {
   private sealed = false;
-  private readonly transfers = new Set<Promise<VideoUploadStatus>>();
+  private readonly transfers = new Set<Promise<AttachmentUploadStatus>>();
   readonly database: Database;
   readonly db_path: string;
   readonly root: string;
   private readonly now: () => number;
-  private readonly limits: Readonly<VideoUploadLimits>;
+  private readonly limits: Readonly<AttachmentUploadLimits>;
   private readonly probe: (
     path: string,
     filename: string,
@@ -98,13 +108,13 @@ export class VideoUploadService {
   private readonly signal: AbortSignal | undefined;
   private readonly disk_free_bytes: () => number;
 
-  constructor(database: Database, db_path: string, options: VideoUploadServiceOptions = {}) {
+  constructor(database: Database, db_path: string, options: AttachmentUploadServiceOptions = {}) {
     this.database = database;
     this.db_path = db_path;
     this.root = join(dirname(db_path), 'files', 'video-uploads');
     mkdirSync(this.root, { recursive: true });
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000));
-    this.limits = { ...VIDEO_UPLOAD_LIMITS, ...options.limits };
+    this.limits = { ...ATTACHMENT_UPLOAD_LIMITS, ...options.limits };
     this.probe = options.probe_video ?? probe_video;
     this.signal = options.signal;
     this.disk_free_bytes =
@@ -119,13 +129,13 @@ export class VideoUploadService {
     const row = sql.get<UploadRow>('SELECT * FROM conversation_video_uploads WHERE upload_id=?', [
       upload_id,
     ]);
-    if (!row) throw new VideoUploadError('Video upload not found.', 404);
+    if (!row) throw new AttachmentUploadError('Upload not found.', 404);
     return row;
   }
 
   private temporary(upload_id: string): string {
     if (!upload_id || UNSAFE_IDENTIFIER_CHARACTER.test(upload_id))
-      throw new VideoUploadError('Invalid upload identifier.');
+      throw new AttachmentUploadError('Invalid upload identifier.');
     return join(this.root, upload_id);
   }
 
@@ -141,18 +151,18 @@ export class VideoUploadService {
     return this.temporary(row.upload_id);
   }
 
-  private checked_row(sql: ReadSql, checked: CheckedVideoUpload): UploadRow {
+  private checked_row(sql: ReadSql, checked: CheckedAttachmentUpload): UploadRow {
     const row = this.row(sql, checked.upload_id);
     if (
       row.sender_message_id !== checked.sender_message_id ||
       row.destination_json !== destination_to_json(checked.destination)
     ) {
-      throw new VideoUploadError('Video admission does not match this message.', 409);
+      throw new AttachmentUploadError('Attachment admission does not match this message.', 409);
     }
     return row;
   }
 
-  status(upload_id: string, sql?: ReadSql): VideoUploadStatus {
+  status(upload_id: string, sql?: ReadSql): AttachmentUploadStatus {
     const read = (tx: ReadSql) => {
       const row = this.row(tx, upload_id);
       return {
@@ -177,25 +187,25 @@ export class VideoUploadService {
       WHERE state IN ('reserved','transferring')
     `)!.outstanding;
     if (free_bytes - outstanding - incoming < this.limits.free_space_floor_bytes)
-      throw new VideoUploadError('Not enough free disk space for this attachment.', 507);
+      throw new AttachmentUploadError(DISK_FULL, 507);
   }
 
-  reserve(uploader: Principal, request: ReserveVideoUpload): VideoUploadStatus {
-    if (this.sealed) throw new VideoUploadError('Video uploads are shutting down.', 503);
+  reserve(uploader: Principal, request: ReserveAttachmentUpload): AttachmentUploadStatus {
+    if (this.sealed) throw new AttachmentUploadError('Uploads are shutting down.', 503);
     validate_filename(request.filename);
-    if (request.byte_count > this.limits.max_video_bytes)
-      throw new VideoUploadError('File exceeds the 250 MiB limit.', 413);
+    if (request.byte_count > this.limits.max_file_bytes)
+      throw new AttachmentUploadError('File exceeds the 250 MiB limit.', 413);
     if (!request.destination.id || UNSAFE_IDENTIFIER_CHARACTER.test(request.destination.id))
-      throw new VideoUploadError('Invalid destination.');
+      throw new AttachmentUploadError('Invalid destination.');
     const upload_id = 'vu_' + randomUUID().replaceAll('-', '');
     const free_bytes = this.disk_free_bytes();
     this.database.write((tx) => {
       const used = tx.get<{ used: number }>(`
         SELECT COALESCE(SUM(byte_count),0) AS used
         FROM conversation_video_uploads
-        WHERE state IN ('reserved','transferring','ready','admitted','linked')
+        WHERE state IN ('reserved','transferring','ready')
       `)!.used;
-      require_capacity(used, request.byte_count, this.limits.video_budget_bytes);
+      require_capacity(used, request.byte_count, this.limits.unsent_budget_bytes);
       this.disk_capacity(tx, free_bytes, request.byte_count);
       tx.run(
         `
@@ -218,6 +228,16 @@ export class VideoUploadService {
     return this.status(upload_id);
   }
 
+  /** A new ready upload with the bytes of a file that a conversation already keeps. */
+  async copy(
+    uploader: Principal,
+    request: Omit<ReserveAttachmentUpload, 'byte_count'>,
+    path: string,
+  ): Promise<AttachmentUploadStatus> {
+    const reserved = this.reserve(uploader, { ...request, byte_count: statSync(path).size });
+    return this.transfer(reserved.upload_id, createReadStream(path));
+  }
+
   private remove(row: UploadRow): void {
     const path = this.path(row);
     remove_if_present(path);
@@ -228,7 +248,7 @@ export class VideoUploadService {
   cancel(upload_id: string): void {
     const row = this.database.read((sql) => this.row(sql, upload_id));
     if (['admitted', 'linked'].includes(row.state))
-      throw new VideoUploadError('This attachment is in use. It cannot be removed.', 409);
+      throw new AttachmentUploadError('This attachment is in use. It cannot be removed.', 409);
     this.remove(row);
     this.database.write((tx) => {
       tx.run("UPDATE conversation_video_uploads SET state='cancelled' WHERE upload_id=?", [
@@ -237,8 +257,11 @@ export class VideoUploadService {
     });
   }
 
-  async transfer(upload_id: string, chunks: AsyncIterable<Uint8Array>): Promise<VideoUploadStatus> {
-    if (this.sealed) throw new VideoUploadError('Video uploads are shutting down.', 503);
+  async transfer(
+    upload_id: string,
+    chunks: AsyncIterable<Uint8Array>,
+  ): Promise<AttachmentUploadStatus> {
+    if (this.sealed) throw new AttachmentUploadError('Uploads are shutting down.', 503);
     const abort =
       this.signal && chunks instanceof Readable
         ? addAbortListener(this.signal, () => chunks.destroy())
@@ -263,7 +286,7 @@ export class VideoUploadService {
     return observe_shutdown(
       this.settled(),
       options,
-      'Video transfers remain unfinished at the shutdown deadline.',
+      'Attachment transfers remain unfinished at the shutdown deadline.',
     );
   }
 
@@ -274,7 +297,7 @@ export class VideoUploadService {
   private async receive_transfer(
     upload_id: string,
     chunks: AsyncIterable<Uint8Array>,
-  ): Promise<VideoUploadStatus> {
+  ): Promise<AttachmentUploadStatus> {
     this.signal?.throwIfAborted();
     const [declared, filename] = this.begin_transfer(upload_id);
     let received = 0;
@@ -292,7 +315,7 @@ export class VideoUploadService {
           ) {
             const chunk = incoming.subarray(offset, offset + this.limits.transfer_chunk_bytes);
             if (received + chunk.length > declared)
-              throw new VideoUploadError('Transfer exceeds its reserved size.', 413);
+              throw new AttachmentUploadError('Transfer exceeds its reserved size.', 413);
             received = await this.store_chunk(output, chunk, received);
             if (received - recorded >= this.limits.progress_record_bytes) {
               this.record_progress(upload_id, received);
@@ -308,7 +331,7 @@ export class VideoUploadService {
         output = undefined;
       }
       if (received !== declared)
-        throw new VideoUploadError('File transfer was interrupted. Retry the attachment.');
+        throw new AttachmentUploadError('File transfer was interrupted. Retry the attachment.');
       const media_type = await this.classify(this.temporary(upload_id), filename);
       this.signal?.throwIfAborted();
       return this.mark_ready(upload_id, media_type);
@@ -326,7 +349,7 @@ export class VideoUploadService {
       this.signal?.throwIfAborted();
       if (disconnected) throw new Error('Upload interrupted.');
       if (error instanceof Error && 'code' in error)
-        throw new VideoUploadError('The file could not be stored. Retry the attachment.', 507);
+        throw new AttachmentUploadError('The file could not be stored. Retry the attachment.', 507);
       throw error;
     }
   }
@@ -359,7 +382,7 @@ export class VideoUploadService {
     return this.database.write((tx) => {
       const row = this.row(tx, upload_id);
       if (row.state !== 'reserved' || row.expires_at <= this.now())
-        throw new VideoUploadError(
+        throw new AttachmentUploadError(
           'This upload is no longer available. Attach the file again.',
           409,
         );
@@ -378,7 +401,7 @@ export class VideoUploadService {
     this.signal?.throwIfAborted();
     const free_bytes = this.disk_free_bytes();
     if (free_bytes - chunk.length < this.limits.free_space_floor_bytes)
-      throw new VideoUploadError('File upload stopped: disk space is low.', 507);
+      throw new AttachmentUploadError(DISK_FULL, 507);
     let written = 0;
     while (written < chunk.length) {
       const result = await output.write(chunk, written, chunk.length - written);
@@ -393,7 +416,7 @@ export class VideoUploadService {
     this.signal?.throwIfAborted();
     this.database.write((tx) => {
       if (this.row(tx, upload_id).state !== 'transferring')
-        throw new VideoUploadError('The upload was cancelled or expired.', 409);
+        throw new AttachmentUploadError('The upload was cancelled or expired.', 409);
       tx.run('UPDATE conversation_video_uploads SET received_bytes=? WHERE upload_id=?', [
         received,
         upload_id,
@@ -402,10 +425,10 @@ export class VideoUploadService {
     });
   }
 
-  private mark_ready(upload_id: string, media_type: string): VideoUploadStatus {
+  private mark_ready(upload_id: string, media_type: string): AttachmentUploadStatus {
     this.database.write((tx) => {
       if (this.row(tx, upload_id).state !== 'transferring')
-        throw new VideoUploadError('The upload was cancelled or expired.', 409);
+        throw new AttachmentUploadError('The upload was cancelled or expired.', 409);
       tx.run("UPDATE conversation_video_uploads SET state='ready',media_type=? WHERE upload_id=?", [
         media_type,
         upload_id,
@@ -431,15 +454,15 @@ export class VideoUploadService {
     destination: UploadDestination,
     sender_message_id: string,
     transaction?: TransactionSql,
-  ): CheckedVideoUpload {
+  ): CheckedAttachmentUpload {
     if (!sender_message_id)
-      throw new VideoUploadError('Attachments require a stable message identity.');
+      throw new AttachmentUploadError('Attachments require a stable message identity.');
     const prepare = (tx: TransactionSql) => {
       const row = this.row(tx, upload_id);
       requireAbove(tx, sender, { kind: 'author', author: JSON.parse(row.uploader) });
       const stored = destination_from_json(row.destination_json);
       if (stored.message_scope !== destination.message_scope)
-        throw new VideoUploadError('This attachment belongs to another submission.', 409);
+        throw new AttachmentUploadError('This attachment belongs to another submission.', 409);
       const same_destination = stored.kind === destination.kind && stored.id === destination.id;
       const retry =
         row.sender_message_id === sender_message_id &&
@@ -447,12 +470,12 @@ export class VideoUploadService {
         ['admitted', 'linked'].includes(row.state);
       if (!retry || row.conversation_id === null) validate_binding(stored, destination);
       if (!retry && row.sender_message_id !== null && row.sender_message_id !== sender_message_id) {
-        throw new VideoUploadError('This attachment already belongs to another message.', 409);
+        throw new AttachmentUploadError('This attachment already belongs to another message.', 409);
       }
       if (!['ready', 'admitted', 'linked'].includes(row.state))
-        throw new VideoUploadError('The attachment is not ready. Retry its upload.', 409);
+        throw new AttachmentUploadError('The attachment is not ready. Retry its upload.', 409);
       if (row.state === 'ready' && row.expires_at <= this.now()) {
-        throw new VideoUploadError('The attachment expired. Attach it again.', 409);
+        throw new AttachmentUploadError('The attachment expired. Attach it again.', 409);
       }
       if (row.state !== 'linked') {
         tx.run(
@@ -470,27 +493,34 @@ export class VideoUploadService {
     return transaction ? prepare(transaction) : this.database.write(prepare);
   }
 
-  pin_message_file(tx: TransactionSql, checked: CheckedVideoUpload, conversation_id: string): void {
+  pin_message_file(
+    tx: TransactionSql,
+    checked: CheckedAttachmentUpload,
+    conversation_id: string,
+  ): void {
     const row = this.checked_row(tx, checked);
     if (row.conversation_id !== conversation_id || !['admitted', 'linked'].includes(row.state))
-      throw new VideoUploadError('The attachment is not in this conversation.', 409);
+      throw new AttachmentUploadError('The attachment is not in this conversation.', 409);
     tx.run(
       "UPDATE conversation_video_uploads SET state='linked',outcome='accepted' WHERE upload_id=?",
       [checked.upload_id],
     );
   }
 
-  adopt(checked: CheckedVideoUpload, conversation_id: string): KeptMessageFile {
+  adopt(checked: CheckedAttachmentUpload, conversation_id: string): KeptMessageFile {
     if (!conversation_id || UNSAFE_IDENTIFIER_CHARACTER.test(conversation_id))
-      throw new VideoUploadError('Invalid conversation identifier.');
+      throw new AttachmentUploadError('Invalid conversation identifier.');
     // Record the target before the filesystem move. An interrupted adoption can
     // then recover from either the temporary file or its recorded destination.
     this.database.write((tx) => {
       const row = this.checked_row(tx, checked);
       if (!['admitted', 'linked'].includes(row.state))
-        throw new VideoUploadError('Attachment admission is no longer active.', 409);
+        throw new AttachmentUploadError('Attachment admission is no longer active.', 409);
       if (row.conversation_id !== null && row.conversation_id !== conversation_id) {
-        throw new VideoUploadError('This attachment belongs to a different conversation.', 409);
+        throw new AttachmentUploadError(
+          'This attachment belongs to a different conversation.',
+          409,
+        );
       }
       tx.run('UPDATE conversation_video_uploads SET conversation_id=? WHERE upload_id=?', [
         conversation_id,
@@ -502,10 +532,17 @@ export class VideoUploadService {
       const target = this.path(row);
       mkdirSync(dirname(target), { recursive: true });
       const source = this.temporary(checked.upload_id);
-      if (file_stat(source) !== null) renameSync(source, target);
+      if (file_stat(source) !== null) {
+        renameSync(source, target);
+        // A rename onto another link of the same file leaves the source in place.
+        remove_if_present(source);
+      }
       const actual = file_stat(target);
       if (!actual?.isFile() || actual.size !== row.byte_count) {
-        throw new VideoUploadError('The attachment file is missing. Retry the attachment.', 409);
+        throw new AttachmentUploadError(
+          'The attachment file is missing. Retry the attachment.',
+          409,
+        );
       }
       const metadata = target + MEDIA_TYPE_SUFFIX;
       const temporary = join(dirname(target), '.' + randomUUID().replaceAll('-', ''));
@@ -531,17 +568,27 @@ export class VideoUploadService {
     if (row.conversation_id === null) return;
     const source = this.path(row);
     const temporary = this.temporary(row.upload_id);
-    if (file_stat(source) !== null) renameSync(source, temporary);
+    // The sender can reuse the upload. A refused message stays in the record, so then its
+    // conversation keeps the file too, as a second link. A refused answer leaves no record.
+    if (file_stat(source) !== null && file_stat(temporary) === null) linkSync(source, temporary);
     if (!file_stat(temporary)?.isFile())
-      throw new VideoUploadError('The attachment file is missing. Attach it again.', 409);
-    remove_if_present(source + MEDIA_TYPE_SUFFIX);
+      throw new AttachmentUploadError('The attachment file is missing. Attach it again.', 409);
+    const recorded = tx.get(
+      `SELECT 1 FROM conversation_events
+       WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND instr(payload,?) LIMIT 1`,
+      [row.conversation_id, row.stored_file_id],
+    );
+    if (!recorded) {
+      remove_if_present(source);
+      remove_if_present(source + MEDIA_TYPE_SUFFIX);
+    }
     tx.run('UPDATE conversation_video_uploads SET conversation_id=NULL WHERE upload_id=?', [
       row.upload_id,
     ]);
   }
 
   /** An accepted decision still owns its files when its Worker cannot start. */
-  retain_for_retry(checked: CheckedVideoUpload): void {
+  retain_for_retry(checked: CheckedAttachmentUpload): void {
     this.database.write((tx) => {
       const row = this.checked_row(tx, checked);
       if (row.state === 'linked') return;
@@ -553,13 +600,13 @@ export class VideoUploadService {
     });
   }
 
-  finish(checked: CheckedVideoUpload, outcome: VideoUploadOutcome): void {
+  finish(checked: CheckedAttachmentUpload, outcome: AttachmentUploadOutcome): void {
     this.database.write((tx) => {
       const row = this.checked_row(tx, checked);
       // Acceptance pins the file permanently, including across later refusals.
       if (row.state === 'linked') return;
       if (outcome === 'refused') this.return_to_upload(tx, row);
-      const state: Record<VideoUploadOutcome, UploadState> = {
+      const state: Record<AttachmentUploadOutcome, UploadState> = {
         accepted: 'linked',
         refused: 'ready',
         uncertain: 'admitted',
