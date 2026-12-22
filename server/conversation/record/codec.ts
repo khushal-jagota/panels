@@ -410,6 +410,7 @@ export function conversation_event_payload_from_canonical_json(
             question: text(fields, 'question'),
             multi_select: boolean(fields, 'multi_select'),
             allow_other: boolean(fields, 'allow_other'),
+            text_only: fields.text_only === true,
             options: sequence(fields, 'options').map((value) => {
               const option = record(value);
               return new E.UserInputOption({
@@ -698,6 +699,7 @@ export function conversation_event_payload_json_object(
           })),
           multi_select: question.multi_select,
           allow_other: question.allow_other,
+          ...(question.text_only ? { text_only: true } : {}),
         })),
       };
     case 'user_input_answered':

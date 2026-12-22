@@ -19,6 +19,16 @@ export function pendingAnswerAttachments(
   );
 }
 
+/** Why an answer cannot go yet, when the agent takes words only and files are attached to it. */
+export function filesRefusedNote(
+  questions: readonly UserInputQuestion[],
+  attachmentsByQuestion: Record<string, readonly UserInputAttachment[]>
+): string | null {
+  return questions.some((question) => question.text_only && attachmentsByQuestion[question.question_id]?.length)
+    ? "This question takes words only. Remove the attached files to answer it."
+    : null;
+}
+
 export type UserInputDraft = {
   selected: Record<string, string[]>;
   other: Record<string, string>;
@@ -67,7 +77,7 @@ export function completeUserInputAnswers(
     const given = userInputAnswerFor(draft, question);
     const attachments = attachmentsByQuestion[question.question_id] ?? [];
     if (given.length === 0 && (!question.allow_other || attachments.length === 0)) return null;
-    if (attachments.length && !question.allow_other) return null;
+    if (attachments.length && (!question.allow_other || question.text_only)) return null;
     answers[question.question_id] = { answers: given, ...(attachments.length ? { attachments } : {}) };
   }
   return answers;

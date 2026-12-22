@@ -48,6 +48,7 @@ import { expiry_reason } from '../logic/command_expiry.ts';
 import { counter } from '../logic/counters.ts';
 import {
   current_incarnation,
+  read_presence,
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
 } from '../home_presence_store.ts';
@@ -213,6 +214,19 @@ export function insert_child_command(
       child,
       disposition: 'refused',
       result: { reason: 'executor_process_replaced' },
+    };
+  // An executor that does not advertise declines would read one as an empty answer. The lease and
+  // the insert share this transaction, so a replacement cannot fall between them.
+  if (
+    command.arguments.kind === 'answer_user_input' &&
+    command.arguments.user_input_action === 'decline' &&
+    read_presence(tx, machine_id)?.identity?.supports_user_input_decline !== true
+  )
+    return {
+      command_id: command.command_id,
+      child,
+      disposition: 'refused',
+      result: { reason: 'question_decline_unsupported' },
     };
   if (['start', 'write_prompt', 'stop'].includes(command.operation))
     prepare_command_in_transaction(tx, command);

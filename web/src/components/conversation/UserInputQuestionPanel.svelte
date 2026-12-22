@@ -6,6 +6,7 @@
   } from "../../lib/conversation/wire";
   import {
     completeUserInputAnswers,
+    filesRefusedNote,
     pendingAnswerAttachments,
     rememberUserInputDraft, recallUserInputDraft, finishUserInputDraft, initialUserInputDraft,
     emptyUserInputDraft,
@@ -139,7 +140,8 @@
   let currentAttachments = $derived(question ? allAttachments[question.question_id] ?? [] : []);
   let readingAttachments = $derived(Object.values(standaloneDrafts).some((entry) => entry.busy));
   let chosenSomething = $derived(currentAnswers.length > 0);
-  let canContinue = $derived(chosenSomething || Boolean(question?.allow_other && currentAttachments.length));
+  let filesNote = $derived(filesRefusedNote(question ? [question] : [], allAttachments));
+  let canContinue = $derived(filesNote === null && (chosenSomething || Boolean(question?.allow_other && currentAttachments.length)));
   let isLast = $derived(step === request.questions.length - 1);
   let optionsElement = $state<HTMLDivElement | null>(null);
   let composerAnswers = $derived(ownAnswer !== null);
@@ -160,7 +162,7 @@
 
   /** Captures this question's draft before a pager move or a backend answer. */
   export function answerWith(words: string, attached: UserInputAttachment[] = ownAttachments): boolean {
-    if (!question || !question.allow_other || busy || submitting || !answerAvailable || (!words.trim() && !attached.length)) return false;
+    if (!question || !question.allow_other || busy || submitting || !answerAvailable || filesNote !== null || (!words.trim() && !attached.length)) return false;
     draft = withOwnAnswer(draft, question, words);
     attachmentDrafts = { ...attachmentDrafts, [question.question_id]: [...attached] };
     void continueOrSubmit();
@@ -370,6 +372,7 @@
       <p class="note" data-composer-attachment-unavailable>This question only accepts the listed choices. Answer with a listed choice, then attach files in a message.</p>
     {/if}
 
+    {#if filesNote}<p class="note" role="alert" data-user-input-files-refused>{filesNote}</p>{/if}
     {#if note}<p class="note" role="alert">{note}</p>{/if}
   </AskShell>
 {:else}

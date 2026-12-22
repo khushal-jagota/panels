@@ -364,9 +364,6 @@ export class AcpEvents {
     const cancelled = { answer: Promise.resolve({ action: 'cancel' as const }) };
     const turn = this.turn;
     if (!turn || turn.stopping) return cancelled;
-    // A reused inbound wire id is ambiguous: one reply cannot return to two open requests. Cancel
-    // the duplicate once and leave the first request, of either kind, untouched.
-    if (this.wire_id_in_use(turn, id)) return cancelled;
     this.heard_from_agent(turn);
     const request_id = `elicit:${++this.asks_raised}`;
     const form = this.flavor.elicitation?.decode(params) ?? null;
@@ -393,14 +390,6 @@ export class AcpEvents {
       }),
     );
     return { answer: answer.promise };
-  }
-  /** Whether an open request of either kind already uses this inbound wire id. */
-  private wire_id_in_use(turn: AcpTurn, id: JsonRpcId): boolean {
-    for (const parked of turn.parked_user_inputs.values())
-      if (!parked.answer.settled && parked.request_id === id) return true;
-    for (const parked of turn.parked_asks.values())
-      if (!parked.answer.settled && parked.request_id === id) return true;
-    return false;
   }
   /** A question was answered or declined. The turn continues, and it is heard from again. */
   settled_user_input(turn: AcpTurn, request_id: string): void {

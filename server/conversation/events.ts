@@ -105,6 +105,11 @@ export class UserInputQuestion {
   readonly options: readonly UserInputOption[];
   readonly multi_select: boolean;
   readonly allow_other: boolean;
+  /**
+   * The backend can carry only the picked options and at most one typed answer, and no file. The
+   * core refuses anything else before it saves the answer, so the question stays correctable.
+   */
+  readonly text_only?: true;
   constructor(values: {
     question_id: string;
     header: string;
@@ -112,6 +117,7 @@ export class UserInputQuestion {
     options: readonly UserInputOption[];
     multi_select: boolean;
     allow_other: boolean;
+    text_only?: boolean;
   }) {
     this.question_id = values.question_id;
     this.header = values.header;
@@ -119,6 +125,7 @@ export class UserInputQuestion {
     this.options = values.options;
     this.multi_select = values.multi_select;
     this.allow_other = values.allow_other;
+    if (values.text_only) this.text_only = true;
   }
 }
 

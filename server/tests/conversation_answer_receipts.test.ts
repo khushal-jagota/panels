@@ -304,4 +304,16 @@ test('an attachment-only free-text answer is valid, while a closed-choice answer
       [new UserInputAnswer({ ...answer, answers: ['Browser'] })],
     ),
   ).toBeNull();
+  // A backend that carries words only: the core refuses what the driver could not send, before it
+  // saves the answer, so a remote question never closes on a reply that the agent cannot get.
+  const words = new UserInputQuestion({ ...question, multi_select: true, text_only: true });
+  const given = (answers: string[], attachments = answer.attachments) =>
+    ordered_user_input_answers(
+      [words],
+      [new UserInputAnswer({ question_id: 'proof', answers, attachments })],
+    );
+  expect(given(['Browser'])).toBeNull();
+  expect(given(['Browser', 'one', 'two'], [])).toBeNull();
+  expect(given(['  '], [])).toBeNull();
+  expect(given(['Browser', 'one'], [])).not.toBeNull();
 });

@@ -169,6 +169,8 @@ export type UserInputQuestion = {
   options: UserInputOption[];
   multi_select: boolean;
   allow_other: boolean;
+  /** The answer is words only: the agent cannot take a file with it. */
+  text_only?: true;
 };
 
 /** Upload pieces belong to the question whose free-text answer receives their file references. */

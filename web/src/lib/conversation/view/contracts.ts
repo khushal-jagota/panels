@@ -191,6 +191,8 @@ export interface UserInputQuestion {
   options: Array<UserInputOption>;
   multi_select: boolean;
   allow_other: boolean;
+  /** The answer is words only: the agent cannot take a file with it. */
+  text_only?: true;
 }
 
 export interface UserInputAnswer {

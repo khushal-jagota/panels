@@ -38,6 +38,7 @@
   import {
     answerPermissionAsk,
     answerUserInput,
+    declineUserInput,
     readConversation,
     type ConversationView,
     type UserInputAnswers
@@ -47,6 +48,7 @@
   import { readableConversationDetail } from "../lib/conversation/conversationDetail";
   import {
     completeUserInputAnswers,
+    filesRefusedNote,
     pendingAnswerAttachments,
     emptyUserInputDraft,
     finishUserInputDraft,
@@ -109,7 +111,9 @@
         ? executorAnswerAvailable(view, "user_input", userInput.request_id)
         : false
   );
-  let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, Object.fromEntries(Object.entries(attachmentDrafts).map(([id, entry]) => [id, pendingAnswerAttachments(entry.images, entry.files, entry.uploads)]))) : null);
+  let answerAttachments = $derived(Object.fromEntries(Object.entries(attachmentDrafts).map(([id, entry]) => [id, pendingAnswerAttachments(entry.images, entry.files, entry.uploads)])));
+  let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, answerAttachments) : null);
+  let filesNote = $derived(userInput ? filesRefusedNote(userInput.questions, answerAttachments) : null);
   let detail = $derived(readableConversationDetail(permission?.detail));
   $effect(() => {
     const active = busy || attachmentReadBusy;
@@ -183,6 +187,31 @@
       // The card leaves when the conversation is read again. Review waits for that only
       // a short, limited time.
       if (fate === "refused") return;
+      await withinScreenWait(load());
+      resolveIfClosed();
+    } catch (problem) {
+      error = problem;
+    } finally {
+      busy = false;
+    }
+  }
+  /** Refuses the whole question. The turn runs on: this is not Stop. */
+  async function declineQuestion(): Promise<void> {
+    const request = userInput;
+    if (!request?.can_decline || busy || attachmentReadBusy || !available || answered === request.request_id) return;
+    busy = true;
+    error = null;
+    note = null;
+    noteSaved = false;
+    try {
+      const pressedIn = conversationId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
+      const { fate } = await declineUserInput(conversationId, request.request_id);
+      if (fate !== "refused") answered = request.request_id;
+      note = sentence(fate, "The backend did not take that decline. Answer the question or open the conversation to stop the turn.");
+      if (fate === "refused") return;
+      releaseAttachments();
       await withinScreenWait(load());
       resolveIfClosed();
     } catch (problem) {
@@ -287,8 +316,12 @@
               {/if}
             </div>
           {/each}
+          {#if filesNote}<p class="ask-note" role="alert" data-review-ask-files-refused>{filesNote}</p>{/if}
           <div class="ask-actions">
             <Button variant="secondary" data-review-ask-send disabled={busy || attachmentReadBusy || !available || !answers} onclick={() => void submitUserInput()}>Send answer</Button>
+            {#if userInput.can_decline}
+              <Button variant="secondary" data-review-ask-decline disabled={busy || attachmentReadBusy || !available} onclick={() => void declineQuestion()}>Decline</Button>
+            {/if}
           </div>
         {/if}
         {#if displayedNote}<p class="ask-note" data-review-ask-note>{displayedNote}</p>{/if}

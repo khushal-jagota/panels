@@ -104,6 +104,8 @@ export class AcpClient {
   private readonly response_effects = new Map<JsonRpcId, ResponseEffect>();
   private readonly response_receipts = new Map<JsonRpcId, Deferred<void>>();
   private readonly active_answers = new Set<Deferred<never>>();
+  /** Inbound request ids that still wait for their one reply. */
+  private readonly open_request_ids = new Set<JsonRpcId>();
   private failure: unknown = null;
   private gate: Deferred<void> | null = null;
   private stopped = false;
@@ -169,6 +171,8 @@ export class AcpClient {
               }
             }
             if (receipt) receipt.write_started = true;
+            // The agent may use the id again as soon as it can read this reply.
+            if (!('method' in message)) this.open_request_ids.delete(message.id);
             await writer.write(message);
             if (receipt) {
               this.receipts.delete(receipt);
@@ -193,6 +197,17 @@ export class AcpClient {
         // Capture this frame's gate before an answer or callback yields control.
         const admitted = this.gate;
         try {
+          if (message.kind === 'request') {
+            // Two open requests with one id cannot be told apart by their replies, so an answer to
+            // one could grant the other. Neither gets a reply: the wire ends, and the turn with it.
+            if (this.open_request_ids.has(message.responder.id)) {
+              const reused = new Error('the agent reused the id of a request that is still open');
+              this.log(reused);
+              this.fail(reused);
+              return rpc.Handled.yes();
+            }
+            this.open_request_ids.add(message.responder.id);
+          }
           if (message.kind === 'notification') {
             if (message.method === 'session/update') {
               require_strict_session_notification(message.params);
@@ -214,7 +229,10 @@ export class AcpClient {
               })
               .finally(() => this.active_answers.delete(interrupted));
           } else if (message.method === 'elicitation/create' && this.handlers.request_input) {
-            const params = validators.zCreateElicitationRequest.parse(message.params);
+            validators.zCreateElicitationRequest.parse(message.params);
+            // The parsed copy drops the schema keys that the SDK does not know. A driver must see
+            // every constraint to refuse a form it cannot honor, so it gets the form as sent.
+            const params = message.params as CreateElicitationRequest;
             const parked = await this.handlers.request_input(params, message.responder.id);
             const interrupted = new Deferred<never>();
             this.active_answers.add(interrupted);

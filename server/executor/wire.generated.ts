@@ -566,6 +566,7 @@ export type UserInputQuestion = {
   options: UserInputOption[];
   question: string;
   question_id: string;
+  text_only?: boolean;
 };
 export type UserInputRequested = { request: BackendUserInputRequest };
 export type VendorSessionCursorRebound = { vendor_session_cursor: string };

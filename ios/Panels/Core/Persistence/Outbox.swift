@@ -155,9 +155,13 @@ import os
     @discardableResult
     func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
                           reviewAskWaitingSince: Double? = nil) throws -> String {
-        // The question and the chosen labels are what a late answer says.
-        guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.labels.isEmpty || $0.attachments?.isEmpty == false }) else {
-            throw OutgoingStore.StoreError.invalidTransition
+        // The question and the chosen labels are what a late answer says. A decline says nothing.
+        if case .decline = answer.request {
+            guard answer.questions.isEmpty else { throw OutgoingStore.StoreError.invalidTransition }
+        } else {
+            guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.labels.isEmpty || $0.attachments?.isEmpty == false }) else {
+                throw OutgoingStore.StoreError.invalidTransition
+            }
         }
         let server = LocalStore.server(api.baseURL)
         var answer = answer

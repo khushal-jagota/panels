@@ -178,9 +178,10 @@ async function invoke(
                   }),
               ),
             );
-      // A refusal leaves the ask in place so the question stays answerable, and reports no
-      // application: an unapplied answer or decline is never reported as successful.
-      if (fate === AnswerFate.refused) return {};
+      // The ask stays, and the outcome says refused: an answer the agent did not take is never
+      // reported as a success.
+      if (fate === AnswerFate.refused)
+        throw new MachineChildAdmissionRefused('the agent did not take this answer');
       return answer_application(
         dependencies,
         command,

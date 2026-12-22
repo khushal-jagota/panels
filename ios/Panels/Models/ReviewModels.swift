@@ -520,6 +520,8 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let options: [Option]
         let multiSelect: Bool
         let allowOther: Bool
+        /// The agent takes words only, so a file cannot go with this answer.
+        var textOnly: Bool?
         /// The owner may answer in words.
         var takesWords: Bool { allowOther }
     }
@@ -528,7 +530,7 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let questions: [Question]
         /// Whether the owner may decline the whole request. Optional so an older payload without
         /// the field decodes, and absent reads as no decline offered.
-        let canDecline: Bool?
+        var canDecline: Bool?
     }
     let isRunning: Bool
     let pendingPermissionAsk: Permission?

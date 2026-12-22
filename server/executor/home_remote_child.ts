@@ -526,10 +526,8 @@ export class MachineRemoteChild implements BackendChild {
   }
   /**
    * A decline rides the same answer command, tagged `decline` and carrying no selections. The
-   * delivering executor must advertise it can perform a decline; `save_answer` rechecks that
-   * capability against the current incarnation at dispatch and refuses otherwise, which leaves
-   * the question answerable. The distinct command kind is never used: an empty answer is never
-   * dispatched as a real answer.
+   * current executor must advertise that it can decline. The mailbox checks that in the transaction
+   * that inserts the command, and refuses otherwise, which leaves the question answerable.
    */
   async decline_user_input(
     request_id: string,

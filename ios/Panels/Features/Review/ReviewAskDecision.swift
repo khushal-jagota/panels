@@ -207,12 +207,17 @@ extension APIClient {
         return question.multiSelect ? chosen + [own] : [own]
     }
 
+    /// The agent takes words only, and a file is attached to the answer.
+    func filesRefused(for question: ReviewAskState.Question) -> Bool {
+        question.textOnly == true && editors[question.questionId]?.attachments.isEmpty == false
+    }
+
     var complete: Bool {
         guard let questions = userInput?.questions, !questions.isEmpty else { return false }
         return questions.allSatisfy { question in
             let editor = editors[question.questionId]
             let values = answers(for: question)
-            guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
+            guard editor?.preparingPhoto != true, editor?.failedAttachment == nil, !filesRefused(for: question),
                   question.multiSelect || values.count <= 1 else { return false }
             if !question.allowOther {
                 return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }

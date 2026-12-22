@@ -239,6 +239,12 @@ struct AgentAskForm: View {
                                      sendReply: sendAnswer, replySendDisabled: !decision.complete, answeringQuestion: true)
                     .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
                     .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
+                if decision.filesRefused(for: question) {
+                    Text("This question takes words only. Remove the attached files to answer it.")
+                        .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("review.ask.filesRefused")
+                }
             } else {
                 Text(question.multiSelect ? "Choose one or more listed answers." : "Choose one listed answer.")
                     .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)

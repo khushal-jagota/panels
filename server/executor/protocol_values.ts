@@ -27,6 +27,26 @@ function command_admission(command: ChildCommand): boolean {
     throw new ExecutorValidationError('Prompt commands require their exact turn.');
   if (args.kind === 'answer_permission_ask' || args.kind === 'answer_user_input') {
     const answer = args.answer;
+    // The action tag belongs to questions. A permission that carries one, at either layer, is not
+    // a permission answer that this build understands.
+    if (
+      args.kind === 'answer_permission_ask' &&
+      (Object.hasOwn(args, 'user_input_action') ||
+        (answer != null && Object.hasOwn(answer, 'user_input_action')))
+    )
+      throw new ExecutorValidationError('A permission answer carries no question action.');
+    // A decline has no legacy form, so it always names its durable answer and nothing else.
+    const declines =
+      args.kind === 'answer_user_input' &&
+      (args.user_input_action === 'decline' || answer?.user_input_action === 'decline');
+    if (
+      declines &&
+      (answer == null ||
+        args.answers.length > 0 ||
+        answer.user_input_answers?.length !== 0 ||
+        Boolean(command.file_dependencies?.length))
+    )
+      throw new ExecutorValidationError('A decline requires its durable answer and no content.');
     if (answer !== null && answer !== undefined) {
       const ask = answer.ask;
       const matching_command =
@@ -40,22 +60,13 @@ function command_admission(command: ChildCommand): boolean {
           ask.ask_id === args.ask_id &&
           answer.option_id === args.option_id &&
           answer.user_input_answers == null;
-      else if (args.kind === 'answer_user_input') {
-        // The command envelope and its durable answer must agree on the action. A decline
-        // carries no selections in either container: the tag alone marks it, and an empty
-        // list is never admitted as an ordinary answer under the decline tag.
-        const command_action = args.user_input_action ?? 'answer';
-        const answer_action = answer.user_input_action ?? 'answer';
-        const base =
+      else if (args.kind === 'answer_user_input')
+        matching_answer =
           ask.kind === 'user_input' &&
           ask.ask_id === args.request_id &&
+          isDeepStrictEqual(answer.user_input_answers, args.answers) &&
           answer.option_id === null &&
-          command_action === answer_action;
-        matching_answer =
-          command_action === 'decline'
-            ? base && args.answers.length === 0 && (answer.user_input_answers ?? []).length === 0
-            : base && isDeepStrictEqual(answer.user_input_answers, args.answers);
-      }
+          (args.user_input_action ?? 'answer') === (answer.user_input_action ?? 'answer');
       if (!matching_command || !matching_answer)
         throw new ExecutorValidationError('Durable answer conflicts with its command.');
     }

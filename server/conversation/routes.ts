@@ -274,6 +274,7 @@ async function state_json(
               })),
               multi_select: question.multi_select,
               allow_other: question.allow_other,
+              ...(question.text_only ? { text_only: true } : {}),
             })),
           }
         : null,

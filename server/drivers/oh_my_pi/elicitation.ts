@@ -3,7 +3,7 @@
  * Oh My Pi driver; the shared ACP layer owns only transport and lifecycle.
  *
  * askDialog sends, per question, a property `qN` and an optional companion `qN__other`:
- *   - single choice: `qN` = { type:"string", title, description?, oneOf:[{const,title,description?}] }
+ *   - single choice: `qN` = { type:"string", title, description?, oneOf:[{const,title,description?}], default? }
  *   - multi choice:  `qN` = { type:"array", title, description?, items:{ anyOf:[{const,title}] } }
  *   - free text:     `qN__other` = { type:"string", title:"Other (type your own)" }
  * For askDialog an option's wire value is its `const`, and `const` equals the option label.
@@ -36,9 +36,17 @@ function non_empty_text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
 }
 
+/**
+ * Whether a schema node holds only the keys that askDialog writes. The node arrives as the agent
+ * sent it. Any other key can carry a constraint that Panels does not show or check, so it makes the
+ * form unsupported.
+ */
+function only_keys(node: Record<string, unknown>, ...known: string[]): boolean {
+  return Object.keys(node).every((key) => known.includes(key));
+}
 /** One option: a record with a string `const` and a non-empty string `title`. */
 function option_of(value: unknown): { label: string; description: string; value: string } | null {
-  if (!is_record(value)) return null;
+  if (!is_record(value) || !only_keys(value, 'const', 'title', 'description')) return null;
   const label = non_empty_text(value.title);
   if (label === null || typeof value.const !== 'string') return null;
   return { label, description: non_empty_text(value.description) ?? label, value: value.const };
@@ -51,10 +59,20 @@ function options_of(field: Record<string, unknown>): {
 } | null {
   let raw: unknown;
   let multi_select: boolean;
-  if (field.type === 'string' && Array.isArray(field.oneOf)) {
+  if (
+    field.type === 'string' &&
+    Array.isArray(field.oneOf) &&
+    only_keys(field, 'type', 'title', 'description', 'oneOf', 'default')
+  ) {
     raw = field.oneOf;
     multi_select = false;
-  } else if (field.type === 'array' && is_record(field.items) && Array.isArray(field.items.anyOf)) {
+  } else if (
+    field.type === 'array' &&
+    is_record(field.items) &&
+    Array.isArray(field.items.anyOf) &&
+    only_keys(field.items, 'anyOf') &&
+    only_keys(field, 'type', 'title', 'description', 'items')
+  ) {
     raw = field.items.anyOf;
     multi_select = true;
   } else return null;
@@ -73,7 +91,7 @@ function decode(request: CreateElicitationRequest): DecodedElicitationForm | nul
   const req = request as unknown as Record<string, unknown>;
   if (req.mode !== 'form' || !is_record(req.requestedSchema)) return null;
   const schema = req.requestedSchema;
-  if (schema.type !== undefined && schema.type !== 'object') return null;
+  if (schema.type !== 'object' || !only_keys(schema, 'type', 'properties')) return null;
   if (!is_record(schema.properties)) return null;
   const properties = schema.properties;
 
@@ -110,16 +128,11 @@ function decode(request: CreateElicitationRequest): DecodedElicitationForm | nul
     let allow_other = false;
     if (companion_keys.has(companion_key)) {
       const companion = properties[companion_key];
-      if (!is_record(companion) || companion.type !== 'string') return null;
-      // A companion is free text only. A constrained companion — one that carries `enum`,
-      // `const`, `oneOf`, `anyOf` or `allOf` — is a choice shape this driver does not support;
-      // reject the whole form instead of treating the constrained field as free text.
+      // Free text only. An `enum`, `const`, `pattern` or any other rule is not one Panels honors.
       if (
-        companion.enum !== undefined ||
-        companion.const !== undefined ||
-        companion.oneOf !== undefined ||
-        companion.anyOf !== undefined ||
-        companion.allOf !== undefined
+        !is_record(companion) ||
+        companion.type !== 'string' ||
+        !only_keys(companion, 'type', 'title')
       )
         return null;
       companion_keys.delete(companion_key);
@@ -135,6 +148,8 @@ function decode(request: CreateElicitationRequest): DecodedElicitationForm | nul
         ),
         multi_select: parsed.multi_select,
         allow_other,
+        // The wire carries strings only, and one companion holds one typed answer.
+        text_only: true,
       }),
     );
     decoded.push({

@@ -43,12 +43,13 @@ import {
   text_message_content,
 } from '../../conversation/message_content.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
-import { UserInputAnswer, UserInputOption, UserInputQuestion } from '../../conversation/events.ts';
+import { UserInputAnswer } from '../../conversation/events.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
 import { AcpBackendChild } from './child.ts';
 import { AcpClient, AcpLauncher, type AcpHandlers } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
-import type { AcpElicitation, AcpFlavor } from './flavor.ts';
+import type { AcpFlavor } from './flavor.ts';
+import { oh_my_pi_elicitation } from '../oh_my_pi/elicitation.ts';
 import { session_models } from '../hermes_agent/runtime.ts';
 import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
 
@@ -189,10 +190,15 @@ function scripted(
       });
     },
     /** The agent asks permission to run the tool call `tool_call_id`. Its ask id is `<id>:<n>`. */
-    ask(tool_call_id: string, paths: string[] = [tool_call_id], sessionId: string = SESSION) {
+    ask(
+      tool_call_id: string,
+      paths: string[] = [tool_call_id],
+      sessionId: string = SESSION,
+      id = `ask-${tool_call_id}`,
+    ) {
       input.enqueue({
         jsonrpc: '2.0',
-        id: `ask-${tool_call_id}`,
+        id,
         method: 'session/request_permission',
         params: {
           sessionId,
@@ -266,54 +272,39 @@ const cancelled_reply = (peer: ReturnType<typeof scripted>, id: string) =>
       (message as { result?: { outcome?: { outcome?: string } } }).result?.outcome?.outcome ===
       'cancelled',
   );
-// A stub elicitation flavor: it decodes only a form carrying `q0` into one single-choice question,
-// and encodes back exactly one chosen value. The vendor askDialog decode/encode is proven by the
-// standalone oh_my_pi elicitation probe; here the shared ACP transport and lifecycle are the point.
-const choice_form: AcpElicitation = {
-  advertise_form: true,
-  decode(request) {
-    const schema = (request as { requestedSchema?: { properties?: Record<string, unknown> } })
-      .requestedSchema;
-    if (!schema?.properties || !('q0' in schema.properties)) return null;
-    return {
-      questions: [
-        new UserInputQuestion({
-          question_id: 'q0',
-          header: 'Deploy',
-          question: 'Pick a branch',
-          options: [
-            new UserInputOption({ label: 'main', description: 'main' }),
-            new UserInputOption({ label: 'dev', description: 'dev' }),
-          ],
-          multi_select: false,
-          allow_other: false,
-        }),
-      ],
-      encode(answers) {
-        const answer = answers[0];
-        if (answers.length !== 1 || !answer || answer.answers.length !== 1) return null;
-        if (answer.attachments?.length) return null;
-        return { q0: answer.answers[0]! };
-      },
-    };
-  },
-};
+// The pinned askDialog shape, as Oh My Pi sends it.
 const SUPPORTED_FORM = {
   type: 'object',
   properties: {
     q0: {
       type: 'string',
       title: 'Pick a branch',
+      description: 'Deploy',
       oneOf: [
-        { const: 'main', title: 'main' },
+        { const: 'main', title: 'main', description: 'The released branch' },
         { const: 'dev', title: 'dev' },
       ],
+      default: 'main',
     },
+    q0__other: { type: 'string', title: 'Other (type your own)' },
   },
 };
-const UNSUPPORTED_FORM = {
-  type: 'object',
-  properties: { note: { type: 'string', title: 'Note' } },
+const with_companion = (rule: Record<string, unknown>) => ({
+  ...SUPPORTED_FORM,
+  properties: {
+    ...SUPPORTED_FORM.properties,
+    q0__other: { ...SUPPORTED_FORM.properties.q0__other, ...rule },
+  },
+});
+// Plan approval's bare enum, and rules that the SDK parser drops or that Panels cannot honor.
+const UNSUPPORTED_FORMS = {
+  plan: {
+    type: 'object',
+    properties: { value: { type: 'string', enum: ['Approve and execute', 'Refine plan'] } },
+  },
+  const: with_companion({ const: 'b' }),
+  pattern: with_companion({ pattern: '^xyz$' }),
+  required: { ...SUPPORTED_FORM, required: ['q0'] },
 };
 const answer_to = (value: string) => [new UserInputAnswer({ question_id: 'q0', answers: [value] })];
 const latest_input_request = (peer: ReturnType<typeof scripted>) =>
@@ -608,7 +599,10 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
   const token = { conversation_id: 'scripted', turn_number: 2 };
   const start_agent_turn = vi.fn(async (_reason: string, _signal?: AbortSignal) => token);
   const peer = scripted(
-    { schedules_native_timer: antigravity_schedules_native_timer, elicitation: choice_form },
+    {
+      schedules_native_timer: antigravity_schedules_native_timer,
+      elicitation: oh_my_pi_elicitation,
+    },
     ordinary,
     { start_agent_turn },
   );
@@ -719,18 +713,29 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
   );
   expect(elicit_reply(peer, 'two')).toEqual({ action: 'decline' });
   expect(turn_ended(peer)).toBe(false);
-  // An undecodable shape raises a failure and is cancelled, so no answer can be built for it, and
-  // it opens no question for a person.
-  peer.elicit('bad', UNSUPPORTED_FORM);
+  // Typed words go back in their own field.
+  peer.elicit('typed', SUPPORTED_FORM);
   await vi.waitFor(() =>
-    expect(peer.events.some((event) => event instanceof UserInputFailed)).toBe(true),
+    expect(peer.events.filter((event) => event instanceof UserInputRequested)).toHaveLength(3),
   );
-  expect(elicit_reply(peer, 'bad')).toEqual({ action: 'cancel' });
-  // A third question is left open; Stop cancels it — never an answer and never a decline — while
+  await peer.child.answer_user_input(latest_input_request(peer)!.request_id, answer_to('hotfix'));
+  expect(elicit_reply(peer, 'typed')).toEqual({
+    action: 'accept',
+    content: { q0__other: 'hotfix' },
+  });
+  // An unsupported form is cancelled through the real SDK parser, and opens no question.
+  for (const [name, form] of Object.entries(UNSUPPORTED_FORMS)) {
+    peer.elicit(name, form);
+    await vi.waitFor(() => expect(elicit_reply(peer, name)).toEqual({ action: 'cancel' }));
+  }
+  expect(peer.events.filter((event) => event instanceof UserInputFailed)).toHaveLength(
+    Object.keys(UNSUPPORTED_FORMS).length,
+  );
+  // The last question is left open; Stop cancels it — never an answer and never a decline — while
   // no question ever became a permission ask (the only permission was the edit above).
   peer.elicit('three', SUPPORTED_FORM);
   await vi.waitFor(() =>
-    expect(peer.events.filter((event) => event instanceof UserInputRequested)).toHaveLength(3),
+    expect(peer.events.filter((event) => event instanceof UserInputRequested)).toHaveLength(4),
   );
   expect(peer.events.filter((event) => event instanceof PermissionAskRaised)).toHaveLength(1);
   await peer.child.cancel_running_turn();
@@ -744,6 +749,36 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
     true,
   );
   await peer.child.stop();
+  // One id on two open requests is ambiguous in either order. Neither gets a reply, so no late
+  // answer can grant the other, and the turn ends once instead of holding a dead ask.
+  for (const order of ['form then permission', 'permission then form']) {
+    const reuse = scripted({ elicitation: oh_my_pi_elicitation }, ordinary, { start_agent_turn });
+    await reuse.child.start(reuse.resolved, { vendor_session_cursor: null });
+    reuse.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hi' } });
+    const raise = [
+      () => reuse.elicit('same', SUPPORTED_FORM),
+      () => reuse.ask('same', ['same'], SESSION, 'elicit-same'),
+    ];
+    if (order === 'permission then form') raise.reverse();
+    raise[0]!();
+    await vi.waitFor(() =>
+      expect(
+        reuse.events.filter(
+          (event) => event instanceof UserInputRequested || event instanceof PermissionAskRaised,
+        ),
+      ).toHaveLength(1),
+    );
+    raise[1]!();
+    expect((await reuse.ended).ending).toBe('failed');
+    await expect(reuse.child.answer_permission_ask('same:1', 'allow')).rejects.toThrow('same:1');
+    await expect(reuse.child.answer_user_input('elicit:1', answer_to('dev'))).rejects.toThrow(
+      'elicit:1',
+    );
+    await tick();
+    expect(responses_to(reuse, 'elicit-same')).toEqual([]);
+    expect(reuse.events.filter((event) => event instanceof TurnEnded)).toHaveLength(1);
+    await reuse.child.stop();
+  }
 });
 
 // Risk: an agy timer neither kept its child nor met the Ticket rule, its end started a turn, or

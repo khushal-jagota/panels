@@ -1132,7 +1132,9 @@ import XCTest
             questions: [.init(id: "a", prompt: "Export?", answers: ["once"], labels: ["Allow once"])])
         var withFile = question
         withFile.questions[0].attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
-        for answer in [permission, withFile] {
+        // A decline carries no words, so it saves without a question and never becomes a message.
+        let decline = AskAnswer(conversationID: "conversation", request: .decline(requestID: "request-1"), questions: [])
+        for answer in [permission, withFile, decline] {
             let operation = try outbox.enqueueAskAnswer(answer, owner: .chief, api: api)
             await outbox.drain(api: api)
             XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
@@ -1373,10 +1375,14 @@ private final class OfflineState: @unchecked Sendable {
             values.ticket = try! JSONSerialization.data(withJSONObject: value)
         }
     }
+    /// An answer or a decline: both carry an operation ID and settle by receipt.
+    private func isAskAnswer(_ path: String) -> Bool {
+        path.hasSuffix("-answers") || path.hasSuffix("/user-input-declines")
+    }
     func status(_ request: URLRequest) -> Int {
         lock.withLock {
             let path = request.url!.path
-            return path.hasSuffix("/send") ? values.messageStatus : path.hasSuffix("-answers") ? values.answerStatus : 200
+            return path.hasSuffix("/send") ? values.messageStatus : isAskAnswer(path) ? values.answerStatus : 200
         }
     }
     private func requestBody(_ request: URLRequest) -> Data {
@@ -1468,7 +1474,7 @@ private final class OfflineState: @unchecked Sendable {
                 values.reads.append((String(path.split(separator: "/")[3]), through))
                 return try respond(JSONSerialization.data(withJSONObject: ["owner_read_through_sequence": through]))
             }
-            if path.hasSuffix("-answers") {
+            if isAskAnswer(path) {
                 let operationID = body["operation_id"] as! String
                 values.answers.append(operationID); values.answerBodies.append(body)
                 if values.answerStatus != 200 { return Data(#"{"error":{"message":"the conversation is not the Ticket's active conversation"}}"#.utf8) }
