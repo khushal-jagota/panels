@@ -91,7 +91,9 @@
     gap: var(--cv-s4);
     margin-inline-start: var(--cv-s2);
   }
-  .cv-system-line-actions :global(button) {
+  /* Actions are text on the line: no fill, no pill, #d0d0d0, brighter on hover. A "…" button and
+     the rows of its menu have their own look, so these rules leave them alone. */
+  .cv-system-line-actions :global(button:not([aria-haspopup], [role="menuitem"])) {
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -106,13 +108,13 @@
     font: inherit;
     cursor: pointer;
   }
-  .cv-system-line-actions :global(button:hover:not(:disabled)) { background: none; color: var(--cv-hover-ink); }
-  .cv-system-line-actions :global(button:focus-visible) {
+  .cv-system-line-actions :global(button:hover:not(:disabled, [aria-haspopup], [role="menuitem"])) { background: none; color: var(--cv-hover-ink); }
+  .cv-system-line-actions :global(button:focus-visible:not([aria-haspopup], [role="menuitem"])) {
     outline: var(--cv-focus-width) solid var(--cv-accent);
     outline-offset: 2px;
     border-radius: var(--cv-r-sm);
   }
-  .cv-system-line-actions :global(button:disabled) { color: var(--cv-system-ink); cursor: default; }
+  .cv-system-line-actions :global(button:disabled:not([aria-haspopup], [role="menuitem"])) { color: var(--cv-system-ink); cursor: default; }
   @media (prefers-reduced-motion: reduce) {
     .cv-system-line-spinner.is-turning { animation: none; }
   }

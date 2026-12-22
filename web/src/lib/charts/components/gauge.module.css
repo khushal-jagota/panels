@@ -26,3 +26,5 @@
 .inspectionTooltip{min-width:160px;text-align:left;z-index:3}
 .inspectionTooltip[data-open]{opacity:1;scale:1}
 @media(prefers-reduced-motion:reduce){.inspectionTooltip{transition:none}}
+/* On desktop, as line-chart.module.css: a fade, faster on the way out. */
+@media (hover:hover) and (pointer:fine) and (min-width:721px){.inspectionTooltip{transition:opacity var(--motion-fast) var(--timing-ease)}.inspectionTooltip[data-open]{transition-duration:var(--timing-state-duration)}}

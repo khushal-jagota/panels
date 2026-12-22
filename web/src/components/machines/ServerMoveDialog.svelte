@@ -65,6 +65,6 @@
   p[role="alert"] { color: var(--accent-error); }
   .field { display: grid; gap: var(--space-1); font-size: var(--type-small); color: var(--tone-tertiary); }
   .input { width: 100%; min-height: 32px; padding: 0 var(--space-2); border: var(--border-hairline) solid var(--border-input); border-radius: var(--radius-md); background: var(--surface-input); color: var(--tone-primary); font: inherit; font-size: var(--type-row); }
-  .input::placeholder { color: var(--tone-faint); font-style: italic; }
+  .input::placeholder { color: var(--tone-faint-words); font-style: italic; }
   footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
 </style>

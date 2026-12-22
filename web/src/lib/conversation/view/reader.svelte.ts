@@ -38,6 +38,7 @@ export class ConversationViewReader {
     coverage = $state(0);
     /** Stream progress is not evidence that a retained history window took a row. */
     safeReadThroughSequence = $state(0);
+    // undefined: no current newest evidence; null: an authoritative empty timeline.
     private newestReadWitness: ConversationViewItem | null | undefined = undefined;
     trouble = $state(false);
     loading = $state(false);
@@ -97,7 +98,7 @@ export class ConversationViewReader {
     private rangeTimer: ReturnType<typeof setTimeout> | null = null;
     revision = $state(0);
     private source: { close(): void } | null = null;
-    private releaseSource: () => void = () => {};
+    private releaseSource: () => void = () => { };
     private abort = new AbortController();
     private generation = 0;
     /**
@@ -156,8 +157,8 @@ export class ConversationViewReader {
         });
     }
     /**
-     * Tearing the live stream down after each history page is deliberate, since a live writer
-     * would otherwise starve history reads.
+     * Each history read closes the live stream first, on purpose. A live writer would otherwise
+     * starve history reads.
      */
     private pauseTail(): void {
         if (this.rangeTimer !== null) clearTimeout(this.rangeTimer);
@@ -179,7 +180,7 @@ export class ConversationViewReader {
         this.restorationOwner = null;
         this.wakeLatest();
     }
-    constructor(readonly id: string, readonly lens: ConversationViewLens, readonly transcript: boolean, private changed: (frame?: "first" | "update") => void = () => {}, private initialAnchor: ViewReaderAnchor | null = null, private expanded = new Set<string>(), readonly openTools = new SvelteSet<string>(), useKept = true) {
+    constructor(readonly id: string, readonly lens: ConversationViewLens, readonly transcript: boolean, private changed: (frame?: "first" | "update") => void = () => { }, private initialAnchor: ViewReaderAnchor | null = null, private expanded = new Set<string>(), readonly openTools = new SvelteSet<string>(), useKept = true) {
         this.restoring = transcript && initialAnchor !== null && !initialAnchor.following;
         this.restorationAnchor = this.restoring ? initialAnchor ? copyViewReaderAnchor(initialAnchor) : null : null;
         this.restorationOutcome = this.restoring ? 'pending' : 'idle';
@@ -295,6 +296,8 @@ export class ConversationViewReader {
      * scrolled-back history.
      */
     private admitSnapshot(page: ConversationViewPage): void {
+        // A page that names nothing older and nothing newer is the whole scope, so it
+        // is the truth about all of it, including what it leaves out.
         if (page.older === null && page.newer === null) {
             this.accept(page, true);
             return;
@@ -428,7 +431,7 @@ export class ConversationViewReader {
             // Only a full status from this subscription can seed its deltas.
             let base: ConversationViewStatus | null = null;
             const listeners = new Map<string, (data: unknown) => void>();
-            let onLost: (loss: LiveLoss) => void = () => {};
+            let onLost: (loss: LiveLoss) => void = () => { };
             const source = {
                 close: subscribeLive({ kind: 'conversation_view', conversationId: this.id, params: { lens: this.lens, ...query } }, {
                     frame: (event, data) => listeners.get(event)?.(data),

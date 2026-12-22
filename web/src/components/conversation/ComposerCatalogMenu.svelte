@@ -1,6 +1,7 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
   import type { ComposerCatalogEntry } from "../../lib/conversation/wire";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
 
   let {
     entries,
@@ -29,7 +30,9 @@
 </script>
 
 <div
-  class="chat-menu"
+  class="chat-menu popover-panel"
+  in:popoverIn={{ side: "top" }}
+  out:popoverOut
   bind:this={menuElement}
   data-conversation-catalog
   data-conversation-commands

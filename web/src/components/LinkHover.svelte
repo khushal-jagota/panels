@@ -1,5 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
+  import { openPopover, popoverOut, type PopoverSide } from "../lib/motion/popover";
   import { untrack } from "svelte";
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
   import { isDesktopWindow } from "../lib/stage/frame.svelte";
@@ -69,16 +70,20 @@
     const element = panel;
     const link = shown?.link;
     if (!element || !link) return;
-    if (!element.matches(":popover-open")) element.showPopover();
+    const opens = !element.matches(":popover-open");
+    if (opens) element.showPopover();
+    let placed = false;
     const reference = { getBoundingClientRect: link.rect };
     const stop = autoUpdate(reference, element, () => {
       void computePosition(reference, element, {
         strategy: "fixed",
         placement: "bottom-start",
         middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })]
-      }).then(({ x, y }) => {
+      }).then(({ x, y, placement }) => {
         element.style.left = `${x}px`;
         element.style.top = `${y}px`;
+        if (opens && !placed) openPopover(element, placement.split("-")[0] as PopoverSide);
+        placed = true;
       });
     }, { ancestorScroll: false, elementResize: false, layoutShift: false });
     return stop;
@@ -90,7 +95,7 @@
 </script>
 
 {#if shown}
-  <div class="link-hover" popover="manual" role="tooltip" bind:this={panel} data-link-hover>
+  <div class="link-hover popover-panel" popover="manual" out:popoverOut role="tooltip" bind:this={panel} data-link-hover>
     <div class="link-hover-what">{linkLabels(shown.title ?? shown.description.what)}</div>
     {#if shown.description.detail}<div class="link-hover-detail">{linkLabels(shown.description.detail)}</div>{/if}
     {#if shown.description.address}<div class="link-hover-address">{shown.description.address}</div>{/if}

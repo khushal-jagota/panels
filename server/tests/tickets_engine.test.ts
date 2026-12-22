@@ -17,6 +17,7 @@ import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_mo
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
+import type { Ticket } from '../tickets/contracts.ts';
 import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
@@ -51,6 +52,7 @@ import {
   start_step,
   now,
   worker,
+  manager,
 } from './ticket_fixture.ts';
 afterEach(() => vi.restoreAllMocks());
 // Risk: create or rename accepts a long title, or an older title blocks unrelated edits.
@@ -220,7 +222,7 @@ test('a07_closeout_routing', () => {
   expect(t3.ceiling).toBe('done');
   expect(
     compose_worker_step_prompt(t3, { worker_type_definition: t3.workflow }).model_text,
-  ).toContain('Panels accepts the Consequences report automatically.');
+  ).toContain('Panels accepts the proposal automatically.');
   t3 = propose(db, t3, 'c');
   expect(t3.stage).toBe('done');
   expect(t3.pending_proposal).toBeNull();
@@ -786,19 +788,51 @@ test('only a switch-off refuses a model, and only a default asks the destination
   expect(snapshot).not.toHaveBeenCalled();
 });
 
-// Gap: simple stage tests omit final holder preservation, raw receipt replay after
-// advancement, and the actual recovery instructions delivered into existing turns.
-test('Consequences remains a reviewed report and preserves final approval replay', () => {
+// Risk: a Manager who names no Reviewer takes over a review that the plan gives to the User.
+// Gap: simple stage tests omit that, and raw receipt replay after advancement.
+test('an approval without a Reviewer keeps the planned one at each stage, and replays', () => {
   const db = fixture();
-  let ticket = edit(db, advance(db, create(db), 'needs_implementation'), {
-    ceiling: 'needs_implementation',
-  });
-  ticket = propose(db, ticket, 'Implemented');
+  const manager_id = manager(db, 'Reports');
+  const supervisor = { kind: 'manager', id: manager_id } as const;
+  let ticket!: Ticket;
   // Approvals go through decide. A replayed operation answers with its saved receipt.
   const decide = (operation_id: string, command: Record<string, unknown>) =>
     db.write((tx) =>
-      apply(tx, 'decide', ticket.id, operation_id, { decision: 'approve', ...command }, OWNER, now),
+      apply(
+        tx,
+        'decide',
+        ticket.id,
+        operation_id,
+        { decision: 'approve', ...command },
+        supervisor,
+        now,
+      ),
     );
+  // The planned Reviewer stays. If the plan names none, the present one does.
+  for (const [planned, kept] of [
+    [OWNER, OWNER],
+    [null, supervisor],
+  ] as const) {
+    ticket = create(db, {
+      manager_id,
+      stage_reviewers: {
+        needs_brief: null,
+        needs_what_changes: supervisor,
+        needs_implementation: planned,
+        needs_consequences: OWNER,
+      },
+      settle_kickoff: false,
+    });
+    ticket = propose(db, ticket, 'Changes');
+    decide(`keep-${ticket.id}`, {
+      field: 'what_changes',
+      proposal_id: ticket.proposal_id,
+      next_ceiling: 'needs_implementation',
+    });
+    ticket = read(db, ticket.id);
+    expect(ticket).toMatchObject({ stage: 'needs_implementation', ceiling_holder: kept });
+  }
+  ticket = propose(db, ticket, 'Implemented');
   const scope = {
     field: 'implementation',
     proposal_id: ticket.proposal_id,
@@ -814,13 +848,10 @@ test('Consequences remains a reviewed report and preserves final approval replay
   expect(decide('final-scope-replay', scope)).toEqual(scoped);
   expect(read(db, ticket.id).stage).toBe('needs_consequences');
   const prompt = compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow });
-  expect(prompt.model_text).toContain('The Reviewer decides on the Consequences report.');
-  expect(prompt.model_text).toContain('Do not repeat completed side effects.');
-  expect(prompt.inputs[1]).toEqual({
-    name: 'Consequences work and recovery',
-    quoted: true,
-    text: ticket.workflow.stages.find((s) => s.id === ticket.stage)!.instructions,
-  });
+  // A Worker can file a plan here and leave the merge undone.
+  expect(prompt.model_text).toContain(
+    "Do the work that this Stage's instructions ask for before you propose.",
+  );
   ticket = propose(db, ticket, 'Verified consequences');
   const final = { field: 'consequences', proposal_id: ticket.proposal_id };
   const finished = decide('final-report-replay', final);
@@ -833,23 +864,19 @@ test('Consequences remains a reviewed report and preserves final approval replay
   });
   expect(decide('final-report-replay', final)).toEqual(finished);
   expect(read(db, ticket.id)).toEqual(ticket);
-  const historical = {
+  const [brief, changes, implementation, consequences, done] = ticket.workflow.stages;
+  const workflow = {
     ...ticket.workflow,
     specialist_skill: null,
-    stages: ticket.workflow.stages.map((stage) =>
-      stage.gating_field === 'consequences' ? { ...stage, ownership_mode: 'user' as const } : stage,
-    ),
+    stages: [
+      brief!,
+      { ...consequences!, ownership_mode: 'user' as const },
+      changes!,
+      implementation!,
+      done!,
+    ],
   };
-  expect(() => create(db, { worker_type: null, workflow: historical })).toThrow(
-    'Consequences must be the final stage before Done and must use Staff owned',
-  );
-  db.write((tx) =>
-    tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [
-      JSON.stringify(historical),
-      ticket.id,
-    ]),
-  );
-  expect(read(db, ticket.id).workflow).toEqual(historical);
+  expect(create(db, { workflow }).stage).toBe('needs_consequences');
 });
 
 // Gap: an opener's outcome can arrive after a newer attempt started, and an uncertain note

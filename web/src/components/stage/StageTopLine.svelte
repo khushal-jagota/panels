@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
   import { foldedActionCount } from "../../lib/stage/topLineFold";
   import { TOP_LINE_GAP_PX, TOP_LINE_NAME_CLEARANCE_PX, TOP_LINE_PLACE_MIN_WIDTH_PX } from "../../lib/stage/config";
   import { shownTopLine, stageTopLineName } from "../../lib/stage/frame.svelte";
@@ -126,7 +127,8 @@
   }
 
   function choose(control: HTMLElement): void {
-    closeMenu();
+    // Focus goes back first, so what the action opens can return it here too.
+    closeMenu(true);
     control.click();
   }
 
@@ -160,7 +162,7 @@
     aria-label="More actions" aria-haspopup="menu" aria-expanded={menuOpen} tabindex={folded.length > 0 ? 0 : -1} aria-hidden={folded.length > 0 ? undefined : "true"}
     onclick={() => void toggleMenu()}>•••</button>
   {#if menuOpen && folded.length > 0}
-    <div class="stage-top-line-menu" role="menu" aria-label="More actions" tabindex="-1" bind:this={menu} onkeydown={menuKey} popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : moreButton, point ? "bottom-start" : "bottom-end")}>
+    <div class="stage-top-line-menu popover-panel" role="menu" aria-label="More actions" tabindex="-1" bind:this={menu} onkeydown={menuKey} popover="manual" in:popoverIn out:popoverOut {@attach floatingPanel(point ? pointerAnchor(point) : moreButton, point ? "bottom-start" : "bottom-end")}>
       {#each folded as control}
         <button type="button" role="menuitem" class="stage-top-line-menu-item" disabled={disabled(control)} onclick={() => choose(control)}>{label(control)}</button>
       {/each}

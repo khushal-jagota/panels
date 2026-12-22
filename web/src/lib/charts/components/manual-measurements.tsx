@@ -291,7 +291,7 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
               animate={{ height: value == null || value === 0 ? 2 : Math.abs(value) / span * 100 + '%', backgroundColor: value == null ? 'var(--text-faintest)' : toneColor(value, targets[index]) }} transition={{ duration: reduce ? 0 : motionTokens.duration.standard }} /></span>
             <span className="bar-date">{dates[index] === today ? 'Today' : calendarDayText(dates[index], { day: 'numeric' })}</span>
           </button>)}
-        </div>{inspectionIndex >= 0 && <div data-chart-tooltip className={`${inspectionStyles.tooltip} bar-inspection`} aria-hidden="true"
+        </div>{inspectionIndex >= 0 && <div data-chart-tooltip className={`${inspectionStyles.tooltip} bar-inspection popover-panel`} aria-hidden="true"
           style={{ left: `${(inspectionIndex + .5) / dates.length * 100}%`, transform: `translateX(-${(inspectionIndex + .5) / dates.length * 100}%)` }}>
           <ChartInspectionContent label={calendarDayText(dates[inspectionIndex])} rows={[
             { key: 'actual', label: title, value: inspectionValue === undefined ? 'No reading' : formatReading(block, inspectionValue), color: toneColor(inspectionValue, inspectionTarget) },

@@ -1,3 +1,7 @@
+/**
+ * These steps run only for an agent's words in the conversation: a person's own messages, pages
+ * and artifacts keep strict Markdown.
+ */
 import { TICKET_ID_PATTERN, isTicketId } from "../ticketId";
 import { unified } from "unified";
 import remarkParse from "remark-parse";

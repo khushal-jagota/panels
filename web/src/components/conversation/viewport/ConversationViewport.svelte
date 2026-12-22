@@ -478,6 +478,9 @@
     const geometry = threadGeometry(thread, reservedSpaceElement);
     question.dockTop ??= element.getBoundingClientRect().top;
     const held = resolveTarget(thread, { kind: 'kept', nowAt: element.getBoundingClientRect().top, wantedAt: question.dockTop });
+    // The pin never holds the send lower than its own place at the end of the thread, which is
+    // the message's start while the thread is too short for it. So a send goes up with an opening
+    // dock until it has that room, and never goes under the composer. It never comes back down.
     const wanted = Math.max(held, geometry.messageAtTheEndScrollTop(element));
     question.dockTop -= wanted - held;
     if (Math.abs(wanted - thread.scrollTop) < .5) return;
@@ -791,6 +794,7 @@
         }
         const thread = threadElement;
         if (thread === null || !threadGeometry(thread, reservedSpaceElement).hasShape()) {
+          // The first nonzero observation resumes this work without a microtask loop.
           dirty = false;
           return;
         }
@@ -1149,6 +1153,7 @@
         setThreadPlacedState('unplaced');
         entryPresentationPending = true;
         resetEntryWait();
+        // Reading far back can have let go of the newest page. Fetch it while still hidden.
         if (reader !== null && reader.transcript && reader.pages.length > 0 && !actualNewestIsHeld())
           void jumpToTheNewestLine(null, 'restoration-fallback', reader.restorationAttempt);
       }
@@ -1161,8 +1166,8 @@
     const content = contentElement;
     if (thread === null || content === null) return;
     thread.addEventListener('conversation-text-presentation', onTextPresentation);
-    // Dock transitionend bubbles up, so a listener on an ancestor hears it even when the dock
-    // host is marked after the thread mounts.
+    // The dock can mark its host after this thread mounts, so listen on window;
+    // DOCK_TRANSITION_END bubbles.
     const onDockTransitionEnd = (event: Event): void => {
       if (!(event.target instanceof Node) || !event.target.contains(thread)) return;
       requestReconciliation();

@@ -294,6 +294,8 @@
   onMount(() => {
     railWidth = readRailWidth(preferenceStorage());
     const outside = (event: PointerEvent) => {
+      // A touch hold keeps every row preview after the finger lifts, so a press outside the
+      // preview and its row is what dismisses it.
       const target = event.target as Node;
       const choosing = event.pointerType === "mouse" && hoverTarget?.contains(target) && (target as Element).closest?.("a[href]") !== null;
       if (hoverVisible && !hoverElement?.contains(target) && (!hoverTarget?.contains(target) || choosing)) dismissHover(Boolean(choosing));

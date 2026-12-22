@@ -209,7 +209,7 @@ function BarInspection({ label, share, area, rows }: {
   rows: Array<{ key: string; label: string; value: string; color: string; dashed?: boolean; square?: boolean }>;
 }) {
   if (!area) return null;
-  return <div className="bar-tip" data-chart-tooltip aria-hidden="true"
+  return <div className="bar-tip popover-panel" data-chart-tooltip aria-hidden="true"
     style={{ left: area.left + share * (area.right - area.left), top: area.top + 4, transform: `translateX(${-share * 100}%)` }}>
     <ChartInspectionContent label={label} rows={rows} empty="None" />
   </div>;

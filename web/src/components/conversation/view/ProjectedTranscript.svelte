@@ -109,6 +109,7 @@
   type Rhythm = 'first' | 'turn' | 'break' | 'same' | 'item' | 'meta' | 'block' | 'row' | 'none';
   type Beat = 'own' | 'end' | 'work' | 'prose' | 'other';
   const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'proposal_filed', 'proposal_decided', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
+  /** A refused, uncertain or discarded message can carry no sender; its label decides. */
   function ownMessage(item: ConversationViewItem & { kind: 'row' }): boolean {
       const body = item.body.kind === 'inline' ? item.body.value : null;
       if (body === null || (body.kind !== 'prompt' && body.kind !== 'prompt_refused' && body.kind !== 'prompt_uncertain' && body.kind !== 'prompt_discarded')) return true;
@@ -218,7 +219,7 @@
    * could mean a hundred page reads.
    */
   function demand(node: HTMLElement, item: ConversationViewItem) {
-      if (item.kind !== 'turn' && item.kind !== 'work_group') return { destroy: () => {} };
+      if (item.kind !== 'turn' && item.kind !== 'work_group') return { destroy: () => { } };
       const scope: ViewHistoryScope = { kind: item.kind === 'turn' ? 'turn' : 'work_group', key: item.key };
       const ask = (): void => {
           if (reader.lens === 'full' || ['loading','placing','error'].includes(reader.entryPhase)) return;

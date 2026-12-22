@@ -15,6 +15,8 @@ const [X1, Y1, X2, Y2] = [0, 0, 0.58, 1];
 
 export const MAKE_ROOM_MS = Math.round(TIMINGS.move.duration * 450);
 export const FOCUS_EXIT_MS = 110;
+/** A desktop popover or tooltip goes this fast (`--motion-fast`), so it is gone before the next thing. */
+export const POPOVER_EXIT_MS = 90;
 
 export function ease(t: number): number {
   if (t <= 0) return 0;

@@ -47,3 +47,8 @@
   .line, .tooltip, .crosshair, .dot, .series { transition: none; }
   .chart[data-loading] .series, .skeleton { animation: none; }
 }
+/* On desktop it opens and goes like every popover (app.css): it only fades, and goes faster. */
+@media (hover:hover) and (pointer:fine) and (min-width:721px) {
+  .tooltip { scale: 1; transition: opacity var(--motion-fast) var(--timing-ease); }
+  .chart[data-scrubbing] .tooltip { transition-duration: var(--timing-state-duration); }
+}

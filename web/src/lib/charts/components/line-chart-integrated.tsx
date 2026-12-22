@@ -408,7 +408,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
           </g>
           {series.map((line, at) => <circle key={line.key} ref={node => { if (node) dots.current.set(line.key, node); else dots.current.delete(line.key); }} data-dot={line.key} className={styles.dot} r={4} data-hidden={hidden.includes(line.key) || undefined} style={{ "--series": colorOf(line, at) } as CSSProperties} />)}
         </svg>
-        <motion.div ref={tip} data-chart-tooltip className={styles.tooltip} style={{ x: tipX, y: tipY }} aria-hidden="true">
+        <motion.div ref={tip} data-chart-tooltip className={`${styles.tooltip} popover-panel`} style={{ x: tipX, y: tipY }} aria-hidden="true">
           <ChartInspectionContent label={(reading ?? data[last])?.label ?? ""} rows={visible.map(line => ({
             key: line.key, label: line.label, color: colorOf(line, series.indexOf(line)), dashed: line.dashed,
             value: format((reading ?? data[last])?.values[line.key] ?? NaN, line),

@@ -1,6 +1,6 @@
 import { is_task_notice } from '../../conversation/logic/held_line.ts';
 import {
-  recipient_is_available,
+  recipient_keeps_notices,
   recipient_lifecycle,
   require_recipient_available,
 } from './lifecycles.ts';
@@ -88,13 +88,13 @@ export function admit_recipient_delivery(
   queue_reason?: PromptQueueReason,
 ): RecipientAttempt {
   const result = database.write((tx) =>
-    admit_recipient_delivery_in_transaction(tx, conversation_id, message, queue_reason),
+    admit_recipient_delivery_in_transaction(tx, conversation_id, message, { queue_reason }),
   );
   message.recording_receipt?.admitted?.();
   return result;
 }
 
-/** A retiring or archived recipient still records the task ending but cannot accept a new prompt. */
+/** A deleted, retiring or archived recipient still records the task ending, but it gets no prompt. */
 export function hold_task_notice_delivery(
   tx: TransactionSql,
   conversation_id: string,
@@ -102,14 +102,17 @@ export function hold_task_notice_delivery(
   extend: boolean,
 ): boolean {
   const recipient = conversation_recipient(tx, conversation_id);
-  if (!recipient_is_available(tx, recipient as Principal)) return false;
+  if (!recipient_keeps_notices(tx, recipient as Principal)) return false;
   if (extend) {
     tx.run(
       "UPDATE recipient_deliveries SET payload=? WHERE submission_id=? AND state IN ('held','pending')",
       [recipient_payload(notice), conversation_id + ':' + notice.sender_message_id],
     );
   } else {
-    admit_recipient_delivery_in_transaction(tx, conversation_id, notice, undefined, recipient);
+    admit_recipient_delivery_in_transaction(tx, conversation_id, notice, {
+      recipient,
+      checked: true,
+    });
     hold_recipient_delivery(tx, conversation_id, notice.sender_message_id);
   }
   return true;
@@ -119,8 +122,16 @@ function admit_recipient_delivery_in_transaction(
   tx: TransactionSql,
   conversation_id: string,
   message: Message,
-  queue_reason?: PromptQueueReason,
-  recipient = message.recipient ?? conversation_recipient(tx, conversation_id),
+  {
+    queue_reason,
+    recipient = message.recipient ?? conversation_recipient(tx, conversation_id),
+    checked = false,
+  }: {
+    queue_reason?: PromptQueueReason;
+    recipient?: { kind: string; id: string };
+    /** The caller decided already that this recipient keeps the message. */
+    checked?: boolean;
+  },
 ): RecipientAttempt {
   const submission_id =
     message.sender_message_id === null
@@ -132,7 +143,7 @@ function admit_recipient_delivery_in_transaction(
     [submission_id],
   );
   if (previous) return { submission_id: previous.submission_id, attempt_id: previous.attempt_id };
-  if (recipient.kind !== 'conversation') require_recipient_available(tx, recipient as Principal);
+  if (!checked) require_recipient_available(tx, recipient as Principal);
   const lifecycle_generation = recipient_lifecycle(tx, recipient as Principal).generation;
   const target = JSON.stringify({
     lifecycle_generation,
@@ -153,6 +164,8 @@ function admit_recipient_delivery_in_transaction(
 }
 /**
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
+ * A message that the agent took from the queue stays 'held' until its dispatch starts, and a
+ * cold start comes before that. One still in the queue is in the given IDs.
  * Legacy messages that awaited workspace cleanup stay visible until startup settles them.
  * Read from the journal alone, so no conversation lock is taken.
  */
@@ -163,7 +176,7 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
+      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','held','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
       [conversation_id, conversation_id],
     )
     .flatMap(({ payload }) => {

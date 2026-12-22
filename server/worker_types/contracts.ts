@@ -1,7 +1,6 @@
 /** Immutable, validated workflow declarations. Runtime helpers do not modify these records. */
 export type StageOwnershipMode = 'worker' | 'user' | 'paired';
 export const BRIEF_FIELD_ID = 'brief';
-export const CONSEQUENCES_FIELD_ID = 'consequences';
 export const NEEDS_BRIEF_STAGE_ID = 'needs_brief';
 export const RETIRED_PLANNING_WORKER_TYPES: ReadonlySet<string> = new Set([
   'planning-day',
@@ -20,6 +19,10 @@ export interface StageDefinition {
   readonly ownership_mode: StageOwnershipMode | null;
   readonly instructions: string;
   readonly review_questions?: readonly string[];
+  /** The parts of the stage's proposal. A stage without it takes free text. */
+  readonly structure?: readonly unknown[];
+  /** How the card of those parts looks. The Worker does not get it. */
+  readonly design?: Readonly<Record<string, unknown>>;
   /** What the User asked the Reviewer to check in this review. Only a saved Ticket workflow has it. */
   readonly review_note?: string;
 }
