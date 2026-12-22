@@ -22,7 +22,10 @@
   let opener: HTMLElement | undefined;
   function toggleOpen(): void {
     open = !open;
-    if (open) opener = trigger!.getClientRects().length > 0 ? trigger : document.activeElement as HTMLElement;
+    if (!open) return;
+    opener = trigger!.getClientRects().length > 0 ? trigger : document.activeElement as HTMLElement;
+    // Safari gives a clicked button no focus, and the keys go through it.
+    opener!.focus({ preventScroll: true });
   }
   function close(): void { open = false; opener?.focus(); }
   function onkeydown(event: KeyboardEvent): void {

@@ -35,7 +35,7 @@
     aria-label={onCommand ? "Attach a file or add a command" : "Attach a file"}
     title={onCommand ? "Attach a file or add a command" : "Attach a file"}
     disabled={disabled}
-    onclick={() => { point = null; open = !open; }}
+    onclick={() => { point = null; open = !open; trigger?.focus({ preventScroll: true }); }}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 5v14M5 12h14" />

@@ -199,11 +199,16 @@
     return () => document.removeEventListener("mousemove", trackPointer, true);
   });
 
+  /** The press is on the button that it stands at, which closes it with its own click. Safari gives a
+   *  pressed button no focus, so there the focus only leaves the list, and that must not close it first. */
+  let openerPressed = false;
   $effect(() => {
     if (!open) return;
+    openerPressed = false;
     function closeOutside(event: PointerEvent): void {
-      // The button that it stands at closes it with its own click.
-      if (event.target instanceof Node && root !== null && !root.contains(event.target) && !anchor?.contains(event.target)) close(false);
+      if (!(event.target instanceof Node) || root === null) return;
+      openerPressed = Boolean(trigger?.contains(event.target) || anchor?.contains(event.target));
+      if (!openerPressed && !root.contains(event.target)) close(false);
     }
     document.addEventListener("pointerdown", closeOutside, true);
     return () => document.removeEventListener("pointerdown", closeOutside, true);
@@ -383,6 +388,7 @@
       role="presentation"
       onkeydown={onPanelKeydown}
       onfocusout={(event) => {
+        if (openerPressed) return;
         if (!(event.relatedTarget instanceof Node) || !root?.contains(event.relatedTarget) && !anchor?.contains(event.relatedTarget)) close(false);
       }}
       {...panelAttributes}
