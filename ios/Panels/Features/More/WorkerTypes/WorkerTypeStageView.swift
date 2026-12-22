@@ -23,7 +23,7 @@ struct WorkerTypeStageView: View {
         .modifier(WorkerTypeReading(workerType: workerType))
         // The stage went away, here or at the home.
         .onChange(of: shown, initial: true) { _, record in
-            if holds(record) { last = record } else if last != nil, !isClosing { isClosing = true; dismiss() }
+            if holds(record) { last = record } else if record != nil, !isClosing { isClosing = true; dismiss() }
         }
     }
 }
@@ -84,7 +84,7 @@ struct WorkerTypeStageForm: View {
         let parts: [WorkerTypePart] = stage.map { [.guidance($0.id), .questions($0.id), .stage($0.id)] } ?? [.guidance(nil)]
         return parts.compactMap { editor.problem($0)?.words } + [headNotice].compactMap { $0 }
     }
-    private var headNotice: String? { stage != nil && editor.notice?.stage == stage?.id ? editor.notice?.words : nil }
+    private var headNotice: String? { stage.flatMap { stage in editor.notices.last { $0.stage == stage.id }?.words } }
 
     // MARK: The name and who works on it
 
@@ -226,7 +226,11 @@ struct WorkerTypeQuestions: View {
             .background(PanelsTheme.raised, in: .rect(cornerRadius: PanelsTheme.wellRadius))
             WorkerTypeTextProblem(editor: editor, part: part).padding(.horizontal, PanelsTheme.Space.lg)
         }
-        .onChange(of: stage.questions, initial: true) { _, questions in if questions != texts { rows = questions.map { Row(text: $0) } } }
+        .onChange(of: stage.questions, initial: true) { _, questions in
+            // The record has no spaces around a question. New rows would take the keyboard away.
+            let same = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            if questions != texts, questions != same { rows = questions.map { Row(text: $0) } }
+        }
         .onChange(of: focus) { old, new in
             if new != nil { begins() }
             leave(old)

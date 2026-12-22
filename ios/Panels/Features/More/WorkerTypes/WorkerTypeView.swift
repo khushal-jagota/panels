@@ -29,7 +29,7 @@ struct WorkerTypeView: View {
         }
         .listSectionSpacing(.compact)
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: record?.stages.map(\.id))
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: editor.notice)
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: editor.notices)
         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: editor.removed)
         .panelsNavigationTitle(InlineMarkdown.label(worker?.label ?? record?.label ?? "Worker type")).panelsScreen()
         .modifier(WorkerTypeReading(workerType: workerType))

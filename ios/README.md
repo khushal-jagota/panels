@@ -565,7 +565,8 @@ that the app does not know. `WorkerTypeEditor` holds the edits that the home doe
 and sends one save at a time. After a refusal it reads the record of the home. If the edited
 part is the same there as when the person opened it, the edit goes out again on the new record
 and nobody sees it. If it is not, a text stays with "Show saved" and "Save mine", and a choice
-goes back. `AppStore` owns the editors, so a text that did not save is still there after its
+goes back. After a save with no clear answer it reads the record before it sends again, and an
+edit counts as stored only if no such save can still replace it. `AppStore` owns the editors, so a text that did not save is still there after its
 page closes. It closes them at a change of home and at Remove, so no text goes to another home.
 `WorkerTypeTests` covers these rules.
 

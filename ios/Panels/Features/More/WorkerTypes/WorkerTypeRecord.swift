@@ -39,6 +39,16 @@ struct WorkerTypeRecord: Codable, Equatable, Sendable {
         /// Brief stays first and Done stays last.
         var canMove: Bool { !isDone && id != "needs_brief" }
         fileprivate var field: String { raw["gating_field"].text }
+        /// The value of a part of this stage.
+        subscript(part: WorkerTypePart) -> PageJSON? {
+            switch part {
+            case .guidance: .string(guidance)
+            case .questions: .array(questions.map(PageJSON.string))
+            case .name: .string(name)
+            case .ownership: .string(ownership)
+            case .stage, .order: nil
+            }
+        }
     }
 
     var label: String { raw["label"].text }
@@ -55,10 +65,7 @@ struct WorkerTypeRecord: Codable, Equatable, Sendable {
         case .stage(let id):
             guard let stage = stage(id) else { return .null }
             return .object(["stage": stage.raw, "field": raw["fields"].array.first { $0.id == stage.field } ?? .null])
-        case .guidance(let id?): return stage(id).map { .string($0.guidance) }
-        case .questions(let id): return stage(id).map { .array($0.questions.map(PageJSON.string)) }
-        case .name(let id): return stage(id).map { .string($0.name) }
-        case .ownership(let id): return stage(id).map { .string($0.ownership) }
+        case .guidance(let id?), .questions(let id), .name(let id), .ownership(let id): return stage(id)?[part]
         }
     }
 
