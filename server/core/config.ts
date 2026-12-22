@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { PlannerError } from './contracts.ts';
 import { copy_environment } from './environment.ts';
-import { settings_to_move, VOICE_KEY_FILE } from './moved_settings.ts';
+import { settings_to_move, VOICE_KEY_FILE, type SettingsToMove } from './moved_settings.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 export { executor_client_settings } from './environment.ts';
 export const HOST = '127.0.0.1';
@@ -87,7 +87,7 @@ export interface Config {
   voice_transcription_model: string;
   voice_transcription_api_key: string | null;
   /** What a server move takes along. */
-  moved_settings: Readonly<Record<string, string>>;
+  moved_settings: SettingsToMove;
   test_mode: boolean;
   fake_now: string | null;
   executor_id: string | null;

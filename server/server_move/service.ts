@@ -3,6 +3,7 @@ import type { ServerResponse } from 'node:http';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
+import type { SettingsToMove } from '../core/moved_settings.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { ChecksumManifest, ServerStatePaths } from '../environments/server_state/contracts.ts';
@@ -73,7 +74,7 @@ export interface ServerMoveCoordinatorOptions {
   readonly revision: string | null;
   readonly trusted_ingress: ServerMoveIngress | null;
   readonly canonical_origin: string | null;
-  readonly settings: Readonly<Record<string, string>>;
+  readonly settings: SettingsToMove;
   /** Each secret by its place in the new server's folder. It can be anywhere on this machine. */
   readonly secrets: () => Promise<Readonly<Record<string, Buffer>>>;
   readonly write_admission: WriteAdmission;
@@ -238,7 +239,7 @@ export class ServerMoveCoordinator {
         revision: this.options.revision!,
         location: facts.location!,
         trusted_ingress: this.options.trusted_ingress,
-        settings: this.options.settings,
+        ...this.options.settings,
         now_ms: this.now(),
       }),
     );
@@ -313,7 +314,7 @@ export class ServerMoveCoordinator {
     let manifest: ChecksumManifest;
     const left_out: string[] = [];
     try {
-      // A secret that cannot be read must end the move before the pause.
+      // A secret that cannot be read must be found before the pause.
       await this.options.secrets();
       manifest = await server_state_manifest(this.options.state_paths(), {
         database_copy: null,

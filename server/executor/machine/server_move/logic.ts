@@ -87,6 +87,9 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
     invalid('move instruction');
   // A run that the version before saved has none, and its switch must still finish.
   const settings = value.settings ?? {};
+  const local_settings = value.local_settings ?? [];
+  if (!Array.isArray(local_settings) || !local_settings.every((item) => typeof item === 'string'))
+    invalid('move instruction');
   if (!is_record(settings) || !Object.values(settings).every((item) => typeof item === 'string'))
     invalid('move instruction');
   return {
@@ -102,6 +105,7 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
         ? null
         : { provider: ingress.provider as string, allowed_login: ingress.allowed_login as string },
     settings: settings as Record<string, string>,
+    local_settings: local_settings as string[],
   };
 }
 export function valid_relative_path(value: string): boolean {

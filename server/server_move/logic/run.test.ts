@@ -84,6 +84,7 @@ test('the old server commits only on the same identity at N within the pause lim
       location,
       trusted_ingress: null,
       settings: {},
+      local_settings: [],
       now_ms: 0,
     }),
     'copying',

@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import { loadConfig } from '../core/config.ts';
 import type { ServerMoveInstallRequest } from '../server_move/contracts.ts';
+import { secrets_to_move } from '../server_move/composition.ts';
 import { moved_home_settings } from './logic/move.ts';
 import { install_moved_home, remove_moved_home } from './move.ts';
 import { create_linux_home_service, remove_linux_home_service } from './linux.ts';
@@ -169,7 +170,26 @@ test('a moved home has no machine code service, no new database and fresh held s
     assert.equal(config.dispatch_enabled, false);
     assert.equal(config.tick_seconds, 30);
     // The next move takes the same settings along.
-    assert.deepEqual(config.moved_settings, f.request.settings);
+    assert.deepEqual(config.moved_settings, {
+      settings: f.request.settings,
+      local_settings: [],
+    });
+    // An address on the old machine itself would send the voice key to a stranger on the new one.
+    const local = loadConfig(join(f.root, 'data/config.yaml'), {
+      PLAN_PACKAGE_LIST_URL: 'http://[::1]:9000',
+      PLAN_VOICE_TRANSCRIPTION_BASE_URL: 'http://127.0.0.1:9001/v1',
+      PLAN_VOICE_TRANSCRIPTION_MODEL: 'small',
+    });
+    assert.deepEqual(local.moved_settings, {
+      settings: f.request.settings,
+      local_settings: [
+        'package_list_url',
+        'voice_transcription_base_url',
+        'voice_transcription_model',
+        'voice_transcription_api_key',
+      ],
+    });
+    assert.deepEqual(Object.keys(await secrets_to_move({ ...local, apns: null }, null)), []);
     await assert.rejects(
       install_moved_home({ ...f.request, settings: { db_path: 'other.db' } }, f.deps),
       /Invalid moved setting: db_path/,

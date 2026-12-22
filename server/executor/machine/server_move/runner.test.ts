@@ -114,6 +114,7 @@ function fixture(
     },
     trusted_ingress: null,
     settings: { tick_seconds: '30' },
+    local_settings: ['package_list_url'],
   };
   const state_file = (path: string): Answer => {
     const text = (paused ? files_after : files_before) as Record<string, string | undefined>;
@@ -360,7 +361,9 @@ test('a committed move carries exactly the complete list and switches with the o
   expect(contents()).toEqual(before);
   expect(readFileSync(command, 'utf8')).toBe(home_command_wrapper(fifth));
   expect(statSync(command).mode & 0o777).toBe(0o755);
-  expect(back.commits).toEqual([{ move_id: MOVE, old_command: null }]);
+  expect(back.commits).toEqual([
+    { move_id: MOVE, old_command: null, local_settings: ['package_list_url'] },
+  ]);
 
   // The first server of this machine has its own folder and a command that a person wrote. The
   // command stays, and the person hears of it.
@@ -374,7 +377,9 @@ test('a committed move carries exactly the complete list and switches with the o
   await run_move(own);
   expect(own.installs).toMatchObject([{ root: own.install_root, service: 'com.panels.home' }]);
   expect(readFileSync(written, 'utf8')).toBe(script);
-  expect(own.commits).toEqual([{ move_id: MOVE, old_command: written, left_out }]);
+  expect(own.commits).toEqual([
+    { move_id: MOVE, old_command: written, left_out, local_settings: ['package_list_url'] },
+  ]);
   expect(own.logs).toContainEqual(
     expect.stringContaining(`The command ${written} on this machine still opens the old server.`),
   );

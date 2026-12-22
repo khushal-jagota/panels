@@ -43,6 +43,7 @@ import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { initialize_server_location, read_server_location } from '../server_link/data.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { start_home_labels } from '../tickets/core/home_labels.ts';
+import { record_checker_heartbeat } from '../stalls/checker.ts';
 import { due_alarms, read_database } from '../stalls/watchdog.ts';
 import type { ServerMoveHeldMarker } from './contracts.ts';
 import {
@@ -147,7 +148,10 @@ function coordinator(
     revision,
     trusted_ingress: null,
     canonical_origin: 'https://old.example',
-    settings: { apns_key_id: 'KEY1' },
+    settings: {
+      settings: { apns_key_id: 'KEY1' },
+      local_settings: ['package_list_url'],
+    },
     secrets: options.secrets ?? (async () => ({})),
     write_admission: folder.admission,
     update_running: () => false,
@@ -204,6 +208,7 @@ test('the pause holds the server and lists the database copy with every earlier 
           {
             credential_key_path: join(folder.root, 'credential-secrets/key'),
             apns: { key_path: apple_key, key_id: 'KEY1', team_id: 'T', bundle_ids: ['b'] },
+            voice_transcription_base_url: 'https://voice.example',
             voice_transcription_api_key: 'voice secret',
           },
           null,
@@ -236,7 +241,10 @@ test('the pause holds the server and lists the database copy with every earlier 
   // A secret that cannot be read is found while the server still works.
   await expect(move.files(folder.target.machine_id, view.move_id)).rejects.toThrow(/could not be/);
   writeFileSync(apple_key, 'apple key');
-  expect(move.instruction(folder.target.machine_id).settings).toEqual({ apns_key_id: 'KEY1' });
+  expect(move.instruction(folder.target.machine_id)).toMatchObject({
+    settings: { apns_key_id: 'KEY1' },
+    local_settings: ['package_list_url'],
+  });
   const running = await move.files(folder.target.machine_id, view.move_id);
   expect(running.complete).toBe(false);
   expect(Object.keys(running.manifest)).toEqual([
@@ -600,6 +608,11 @@ process.kill(process.pid, 'SIGKILL');
 `,
   );
   const children = new OneShotChildren();
+  let reads = 0;
+  const lost_secret = async () => {
+    if (++reads > 1) throw new Error('the secret is gone');
+    return {};
+  };
   const no_program = {
     spawn: (_command: string, args: readonly string[], options: SpawnOptions) =>
       children.spawn(join(folder.root, 'no-program'), args, options),
@@ -608,8 +621,13 @@ process.kill(process.pid, 'SIGKILL');
     [state_copy_in_child(children, crash), /without an answer \(SIGKILL\)/],
     [state_copy_in_child(children, join(folder.root, 'no-entry.mjs')), /without an answer \(1\)/],
     [state_copy_in_child(no_program), /without an answer/],
+    [undefined, /the secret is gone/],
   ] as const) {
-    const failed = await copying_move(folder, { copy_state });
+    const failed = await copying_move(
+      folder,
+      copy_state ? { copy_state } : { secrets: lost_secret },
+    );
+    if (!copy_state) await failed.move.files(folder.target.machine_id, failed.move_id);
     await expect(failed.move.pause(folder.target.machine_id, failed.move_id)).rejects.toThrow(
       failure,
     );
@@ -761,6 +779,9 @@ test('a held server answers only its target on the local link, and its commit ta
   });
   held.recover();
   expect(folder.admission.writes_closed).toBe(true);
+  // Its checker does not run yet, and the copied heartbeat gets old. That is no fault.
+  folder.database.write((tx) => record_checker_heartbeat(tx, 1));
+  expect(due_alarms(read_database(folder.database_path), now_ms())).toEqual([]);
   const app = await machine_routes(
     folder,
     coordinator(folder, async () => null),
@@ -801,11 +822,15 @@ test('a held server answers only its target on the local link, and its commit ta
       move_id: 'move-1',
       old_command: '/home/a/.local/bin/panels',
       left_out: { count: 21, names: ['files/chief/AGENTS.md'] },
+      local_settings: ['package_list_url'],
     });
+    // The copied heartbeat is the old checker's. The watchdog must wait for the new one.
+    expect(due_alarms(read_database(folder.database_path), now_ms())).toEqual([]);
+    expect(due_alarms(read_database(folder.database_path), now_ms() + 3_600_000)).toHaveLength(1);
     expect(held.result()).toMatchObject({
       phase: 'moved',
       target_machine_id: folder.target.machine_id,
-      note: 'The command /home/a/.local/bin/panels on this machine still opens the old server. 21 links or special files were not copied to the new server. They stay on the old machine: "files/chief/AGENTS.md" and 20 more.',
+      note: 'The command /home/a/.local/bin/panels on this machine still opens the old server. 21 links or special files were not copied to the new server. They stay on the old machine: "files/chief/AGENTS.md" and 20 more. These settings name a service on the old machine, so the new server does not have them: package_list_url.',
     });
     expect(reply.body).toEqual({
       server_id: folder.location.server_id,

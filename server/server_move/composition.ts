@@ -6,6 +6,7 @@ import type { Config } from '../core/config.ts';
 import {
   APNS_KEY_FILE,
   CREDENTIAL_KEY_FILE,
+  is_loopback_address,
   UPDATE_TOKEN_FILE,
   VOICE_KEY_FILE,
 } from '../core/moved_settings.ts';
@@ -49,7 +50,10 @@ export async function probe_new_address(origin: string, path: string): Promise<u
  * the new server looks by itself. It travels like the other state files, on the same private path.
  */
 export async function secrets_to_move(
-  config: Pick<Config, 'credential_key_path' | 'apns' | 'voice_transcription_api_key'>,
+  config: Pick<
+    Config,
+    'credential_key_path' | 'apns' | 'voice_transcription_base_url' | 'voice_transcription_api_key'
+  >,
   update_token: string | null,
 ): Promise<Record<string, Buffer>> {
   const secrets: Record<string, Buffer> = {};
@@ -58,7 +62,10 @@ export async function secrets_to_move(
   if (config.apns) secrets[APNS_KEY_FILE] = await readFile(config.apns.key_path);
   if (update_token && existsSync(update_token))
     secrets[UPDATE_TOKEN_FILE] = await readFile(update_token);
-  if (config.voice_transcription_api_key)
+  if (
+    config.voice_transcription_api_key &&
+    !is_loopback_address(config.voice_transcription_base_url)
+  )
     secrets[VOICE_KEY_FILE] = Buffer.from(config.voice_transcription_api_key + '\n');
   return secrets;
 }
