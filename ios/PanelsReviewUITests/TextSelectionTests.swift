@@ -161,7 +161,7 @@ final class TextSelectionTests: XCTestCase {
         conversationRow.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")
-        let message = readable("Plain update 59", in: app)
+        let message = app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@ AND value CONTAINS %@", "Plain update 59", "two")).firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         // At the end of this transcript the bar can cover part of update 59 even
         // when XCTest reports it as hittable. Bring its selection handles clear.
@@ -173,12 +173,13 @@ final class TextSelectionTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         XCTAssertGreaterThan(message.frame.minY, bar.frame.maxY)
-        copy(message, in: app, capture: "conversation-message-system-menu")
+        let whole = "Plain update 59\n\n- one\n- two"
+        message.press(forDuration: 1.1)
         let composer = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
-        paste(into: composer, expected: "Plain update 59", in: app)
+        paste(into: composer, expected: whole, in: app)
         capture(app, "conversation-message-copied-and-pasted")
-        clear(composer, expected: "Plain update 59", in: app)
+        clear(composer, expected: whole, in: app)
         dismissKeyboard(in: app)
         app.backButton.tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5))

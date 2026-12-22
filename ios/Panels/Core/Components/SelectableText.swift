@@ -321,10 +321,23 @@ struct PanelsSelectableText: UIViewRepresentable {
     var linksOnly = false
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard super.point(inside: point, with: event) else { return false }
-        guard linksOnly else { return true }
-        guard let range = characterRange(at: point) else { return false }
-        let index = offset(from: beginningOfDocument, to: range.start)
-        return index < textStorage.length && textStorage.attribute(.link, at: index, effectiveRange: nil) != nil
+        return !linksOnly || isOnLink(point)
+    }
+
+    /// Without this margin, a press on the edge of a link does not open it.
+    private static let linkReach = CGSize(width: 8, height: 2)
+
+    private func isOnLink(_ point: CGPoint) -> Bool {
+        var found = false
+        textStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: textStorage.length)) { link, range, stop in
+            guard link != nil, let start = position(from: beginningOfDocument, offset: range.location),
+                  let end = position(from: start, offset: range.length), let letters = textRange(from: start, to: end) else { return }
+            found = selectionRects(for: letters).contains {
+                !$0.rect.isEmpty && $0.rect.insetBy(dx: -Self.linkReach.width, dy: -Self.linkReach.height).contains(point)
+            }
+            stop.pointee = ObjCBool(found)
+        }
+        return found
     }
 
     var selectionEnded: (() -> Void)?

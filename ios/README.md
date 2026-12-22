@@ -1368,8 +1368,8 @@ selection handles cannot skip a card. Text sizes remain unchanged.
 
 The one-off `TextSelectionTests/testCopyTextWithoutLosingNavigation` walk reuses the
 `PanelsReview` scheme and `PANELS_ARTIFACT_DOCK_SMOKE=1` fixture. It copies and pastes
-real titles, recaps and messages through system menus, then verifies row taps,
-Review swipes and list text. Its second walk uses `PANELS_PAGES_SMOKE=1` to copy a
+real titles, recaps and a Review message through system menus, copies a chat message with a
+long press, then verifies row taps, Review swipes and list text. Its second walk uses `PANELS_PAGES_SMOKE=1` to copy a
 Chief page reading and a native navigation title. These walks add no permanent release
 test or fixture host. A stationary long press on a line chart offers native Copy
 for its inspected readout. A moving finger retains chart inspection.

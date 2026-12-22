@@ -313,6 +313,11 @@ final class ConversationOperationTests: XCTestCase {
         capture(app, "credential-fields-request")
         let saveFields = app.buttons["credential-save"].firstMatch
         XCTAssertTrue(saveFields.isEnabled, "Every field and the file are entered")
+        // The keyboard can cover the end of the card.
+        if !saveFields.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.25)))
+        }
         saveFields.tap()
         XCTAssertTrue(item("API key saved, App Store Connect").waitForExistence(timeout: 8))
 
