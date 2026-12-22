@@ -143,7 +143,7 @@
   function readAhead(item: ReviewItem): Promise<unknown> {
     const ask = item.review_item_type === 'ticket' ? item.ask : item.review_item_type === 'ask' ? item : null;
     return Promise.allSettled([
-      ...(item.review_item_type === 'ticket' && item.proposal ? [queryClient.fetchQuery(queries.reviewProposal(item.proposal))] : []),
+      ...(item.review_item_type === 'ticket' && item.proposal ? [queryClient.fetchQuery(queries.workspaceTicket(item.ticket_id))] : []),
       ...messagesOf(item).map((message) => queryClient.fetchQuery(reviewMessages(message))),
       ...(ask ? [queryClient.fetchQuery(reviewQuestion(ask))] : []),
     ]);
@@ -210,7 +210,7 @@
   const proposals = $derived([...new Map([currentItem, nextItem, ...(currentCard ? waitingCards.slice(0, READ_AHEAD).map((card) => card.item) : [])].flatMap(item =>
     item?.review_item_type === 'ticket' && item.proposal ? [[reviewProposalIdentity(item.proposal), item.proposal] as const] : [])).values()]);
   // The shown proposal's workflow says whether its approval ends the Ticket. The card reads the same answer.
-  const proposalReads = createQueries(() => ({ queries: proposals.map(queries.reviewProposal) }));
+  const proposalReads = createQueries(() => ({ queries: proposals.map((proposal) => queries.workspaceTicket(proposal.ticket_id)) }));
   const approvalEnds = $derived.by(() => {
     if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
     const ticket = proposalReads[0]?.data;
@@ -671,7 +671,7 @@
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 {#each proposals as proposal (reviewProposalIdentity(proposal))}
-  <ReviewProposalRead {proposal} />
+  <ReviewProposalRead ticketId={proposal.ticket_id} />
 {/each}
 
 <div class="review-root" data-review-root>
