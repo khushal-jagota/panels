@@ -2663,15 +2663,79 @@ import os
         insert("dictation")
         XCTAssertEqual(turn.draft, "Chat dictation")
         XCTAssertEqual(editor.draft, "")
+        XCTAssertEqual(box.primary, .stopTurn, "Nothing is given, so the one button stops the turn")
+        editor.draft = "First answer"
         XCTAssertTrue(box.primaryDisabled)
         XCTAssertTrue(box.answerIncomplete, "Send looks off until each question has an answer")
         speech.recording = true
         XCTAssertFalse(box.answerIncomplete, "Stop recording keeps its look")
-        XCTAssertFalse(box.primaryDisabled)
-        editor.draft = "First answer"
         XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
         box.primaryAction(box.primary)
         XCTAssertTrue(speech.transcribing)
+    }
+
+    func testTheMainButtonStopsUntilSomethingIsWritten() async throws {
+        func status(_ request: String = "") throws -> ConversationStatus {
+            try APIClient.decoder().decode(ConversationStatus.self, from: Data(#"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}\#(request)}"#.utf8))
+        }
+        func check(_ box: ConversationComposer, _ primary: ConversationComposer.Primary, _ symbol: String, _ label: String,
+                   disabled: Bool = false, quiet: Bool = false, line: UInt = #line) {
+            XCTAssertEqual(box.primary, primary, line: line)
+            XCTAssertEqual(box.primarySymbol, symbol, line: line)
+            XCTAssertEqual(box.primaryLabel, label, line: line)
+            XCTAssertEqual(box.primaryDisabled, disabled, line: line)
+            XCTAssertEqual(box.answerIncomplete, quiet, line: line)
+        }
+        // At rest: record, then send.
+        let chat = ConversationModel(), send = ConversationComposer.Primary.send(ObjectIdentifier(chat))
+        var box = ConversationComposer(model: chat, owner: .chief)
+        check(box, .record, "mic", "Record voice input")
+        chat.draft = "W"
+        check(box, send, "arrow.up", "Send message")
+        chat.draft = ""
+
+        // The agent works: stop, then send, and stop again when the words are gone.
+        chat.status = try status()
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+        chat.draft = "W"
+        check(box, send, "arrow.up", "Send message")
+        chat.draft = ""
+        chat.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
+        check(box, send, "arrow.up", "Send message")
+        chat.attachments = []
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+
+        // A tool permission waits: the box is open, and the button still stops until there are words.
+        chat.status = try status(#","pending_permission":{"kind":"permission","request_id":"p","row_key":"ask","source_sequence":1}"#)
+        box = ConversationComposer(model: chat, owner: .chief, statusNote: "Send this message now", chatTurn: chat)
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+        chat.draft = "W"
+        check(box, send, "arrow.up", "Send this message now")
+        chat.draft = ""
+
+        // A question waits: stop until he starts an answer, then a quiet Send until it is complete.
+        let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
+        let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
+        let question = { (id: String) in #"{"question_id":"\#(id)","header":"","question":"Which?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}"# }
+        try await LocalStore.shared.cacheResponse(server: server, id: saved, data: Data(
+            #"{"is_running":true,"pending_permission_ask":null,"pending_user_input":{"request_id":"r","questions":[\#(question("one")),\#(question("two"))]}}"#.utf8))
+        defer { try? LocalStore.shared.remove(server: server, kind: "cache", id: saved) }
+        chat.status = try status(#","pending_user_input":{"kind":"user_input","request_id":"r","row_key":"row","source_sequence":4}"#)
+        let decision = try XCTUnwrap(chat.askDecision)
+        await decision.loadChat(try XCTUnwrap(chat.pendingRequests.first), id: "spoken", owner: .chief, api: api)
+        let one = try XCTUnwrap(decision.editors["one"]), two = try XCTUnwrap(decision.editors["two"])
+        func asked() -> ConversationComposer {
+            ConversationComposer(model: one, owner: .chief, reviewReply: true, sendReply: {}, replySendDisabled: !decision.complete,
+                                 statusNote: "Send this answer", answeringQuestion: true, chatTurn: chat)
+        }
+        let answer = ConversationComposer.Primary.answer(ObjectIdentifier(one))
+        check(asked(), .stopTurn, "stop.fill", "Stop the turn")
+        two.draft = "Green"
+        check(asked(), answer, "arrow.up", "Send this answer", disabled: true, quiet: true)
+        one.draft = "Blue"
+        check(asked(), answer, "arrow.up", "Send this answer")
+        one.draft = ""; two.draft = ""
+        check(asked(), .stopTurn, "stop.fill", "Stop the turn")
     }
 
     func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {

@@ -221,6 +221,9 @@ extension APIClient {
 
     var chatQuestionIndex = 0
 
+    /// He chose or wrote something for at least one question.
+    var started: Bool { selected.values.contains { !$0.isEmpty } || editors.values.contains { $0.hasDraft || $0.preparingPhoto } }
+
     var complete: Bool {
         guard let questions = userInput?.questions, !questions.isEmpty else { return false }
         return questions.allSatisfy { isAnswered($0) }
