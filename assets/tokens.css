@@ -234,6 +234,7 @@
   --chart-series-sky: #438cbf;
   --chart-series-magenta: #872c8a;
   --chart-primary: var(--chart-series-blue);
+  --usage-near-white: #e6e6e6; /* Codex's own colour in usage charts */
   --chart-good: #248346;
   --chart-bad: #ad2d27;
   --chart-attention: #af7402;
@@ -905,7 +906,8 @@
   --cv-raised: #212121;  /* what the person must act on: the drop face over the composer */
   --cv-control: #2a2a2a; /* secondary button, selected segment/option */
   --cv-control-hover: #333333;
-  --cv-list-card: var(--cv-well); /* an open group in a page list */
+  --cv-list-card: var(--cv-well); /* an open group in a page list, an open key request */
+  --cv-field: var(--cv-canvas); /* a field on that card */
   --cv-float: #262626;   /* popovers, menus, tooltips: the only planes with a shadow */
   --cv-line: rgb(255 255 255 / 7%);
   --cv-line-strong: rgb(255 255 255 / 12%);
@@ -1166,6 +1168,7 @@
   --chart-meter-track: var(--paper-control);
   --chart-budget-track: var(--paper-edge);
   --chart-budget-remaining: #aea08e;
+  --usage-near-white: #1f1e1c;
 
   /* Links in text: a deeper rose at rest. The cobalt hover block keeps white words. */
   --link-ink: #aa3463;
@@ -1304,6 +1307,7 @@
   --cv-control: var(--paper-control);
   --cv-control-hover: var(--paper-control-hover);
   --cv-list-card: var(--paper-card);
+  --cv-field: var(--paper-well);
   --cv-float: var(--paper-page);
   --cv-line: rgb(var(--lift-rgb) / 9%);
   --cv-line-strong: rgb(var(--lift-rgb) / 15%);
