@@ -1,7 +1,6 @@
 import type { Principal } from '../core/contracts.ts';
 import type { TicketEdit } from '../tickets/contracts.ts';
 import type * as Wire from './wire.generated.ts';
-import { decode_value } from './protocol_values.ts';
 
 export interface EnvelopePayloads {
   backend_event: Wire.BackendEvent;
@@ -72,16 +71,3 @@ export interface CliArgumentPayloads {
   'message.send': { body: { target: Principal; message: string; mode?: Wire.PromptDeliveryMode } };
 }
 export type ModelListPayload = Wire.BackendSnapshot;
-const envelope_roots = {
-  backend_event: 'BackendEvent',
-  cli_write: 'CliWrite',
-  child_stopped: 'CommandOutcome',
-  answer_application: 'AnswerApplication',
-  command_run_ended: 'CommandRunEnded',
-} as const;
-export function decode_envelope_payload<K extends Wire.EnvelopeKind>(
-  kind: K,
-  payload: unknown,
-): EnvelopePayloads[K] {
-  return decode_value(payload, envelope_roots[kind]) as EnvelopePayloads[K];
-}

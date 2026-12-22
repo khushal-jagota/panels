@@ -600,26 +600,6 @@ export function read_agent_conversation(database: Database, agent_key: string): 
       null,
   );
 }
-export function read_agent_conversations(
-  database: Database,
-  agent_keys: Iterable<string>,
-): Record<string, string> {
-  const keys = [...new Set(agent_keys)];
-  if (keys.length === 0) return {};
-  return database.read((sql) =>
-    Object.fromEntries(
-      sql
-        .all<{ agent_key: string; conversation_id: string }>(
-          `SELECT agent_key, conversation_id
-         FROM agents
-         WHERE agent_key IN (${keys.map(() => '?').join(',')})
-           AND conversation_id IS NOT NULL`,
-          keys,
-        )
-        .map((row) => [row.agent_key, row.conversation_id]),
-    ),
-  );
-}
 
 export async function start_agent_conversation(
   system: ConversationSystem,

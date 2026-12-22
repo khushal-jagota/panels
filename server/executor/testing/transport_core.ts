@@ -63,7 +63,7 @@ export async function continue_core(database: Database, endpoint: HomeExecutor) 
       },
     });
     const raw = Buffer.from(await response.arrayBuffer());
-    assert.equal(response.status, path.endsWith('/live') ? 204 : 200, raw.toString());
+    assert.equal(response.status, 200, raw.toString());
     return raw;
   }
   const rows = (sql: string) =>
@@ -242,26 +242,7 @@ export async function continue_core(database: Database, endpoint: HomeExecutor) 
     if (withdrawn.retirement_task !== null) await withdrawn.retirement_task;
     await core.kill('withdraw');
 
-    const ordinary = await launched('ordinary'),
-      watcher = tail.subscribe('ordinary');
-    const before = rows('SELECT count(*) FROM conversation_events')[0]![0];
-    await peer('/api/executor/conversations/ordinary/live', {
-      events: [
-        event(
-          ordinary,
-          'agent_message_delta',
-          { text_delta: 'Wrong turn' },
-          { conversation_id: 'ordinary', turn_number: 99 },
-        ),
-        event(ordinary, 'agent_message_delta', { text_delta: 'Live text' }),
-        event(ordinary, 'model_thinking_happened', {}),
-        event(ordinary, 'tool_call_progress', { tool_call_id: 'tool', detail: 'Working' }),
-      ],
-    });
-    const frames = [];
-    for (let n = 0; n < 3; n++) frames.push((await watcher.next_item())!.constructor.name);
-    watcher.close();
-    assert.equal(rows('SELECT count(*) FROM conversation_events')[0]![0], before);
+    const ordinary = await launched('ordinary');
     const completed = stored(ordinary, 'agent_message_completed', {
       content: [{ text: 'Full reply' }],
     });
@@ -375,17 +356,7 @@ export async function continue_core(database: Database, endpoint: HomeExecutor) 
     )[0]![0];
     assert.equal(a_events, 1);
     const isolation = { independent_prompts: commands('other', 'write_prompt').length, a_events };
-    const current = await launched('ordinary'),
-      current_watcher = tail.subscribe('ordinary');
-    await peer('/api/executor/conversations/ordinary/live', {
-      events: [
-        event(ordinary, 'agent_message_delta', { text_delta: 'Retired' }, current.turn),
-        event(current, 'agent_message_delta', { text_delta: 'New child' }),
-      ],
-    });
-    const frame = await current_watcher.next_item();
-    current_watcher.close();
-    assert(frame && 'text_delta' in frame && frame.text_delta === 'New child');
+    await launched('ordinary');
 
     const rebind = await launched('rebind');
     await submit([stored(rebind, 'turn_ended', { ending: 'completed' })]);

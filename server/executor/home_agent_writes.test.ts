@@ -106,7 +106,7 @@ function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MA
     submission_id: `submission-${sequence}`,
     file_dependencies: [],
   });
-  const send = (item: QueuedEnvelope) => writes.accept(item, identity, async () => null);
+  const send = (item: QueuedEnvelope) => writes.accept(item, identity);
   return { database, child, owner, writes, envelope, send };
 }
 

@@ -51,7 +51,7 @@ function experience(facts: UpdateCardFacts): UpdateCardExperience {
     failure:
       attempt?.state === 'failed'
         ? {
-            detail: attempt.detail,
+            detail: (facts.state === 'failed' ? facts.detail : null) ?? attempt.detail,
             previous_version_available:
               !!attempt.from_sha &&
               attempt.from_sha === facts.app_sha &&

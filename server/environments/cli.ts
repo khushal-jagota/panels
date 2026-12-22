@@ -63,8 +63,6 @@ export async function environment_cleanup(
     const inventory = await collect_cleanup_inventory(config, resources.status_options);
     resources.require_active();
     const payload: Record<string, unknown> = { dry_run: !args.apply, ...inventory_body(inventory) };
-    payload.ticket_workspaces = null;
-    payload.ticket_workspaces_result = null;
     if (args.apply)
       payload.result = await apply_cleanup_inventory(inventory, resources.signal, deps.admit_path);
     resources.require_active();
