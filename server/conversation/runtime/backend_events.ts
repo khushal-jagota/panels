@@ -32,6 +32,7 @@ import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecyc
 import { ConversationRecord } from '../record/contracts.ts';
 import { LifecycleKind as K } from '../record/lifecycle.ts';
 import { interpret_backend_event, is_late_turn_event } from '../logic/backend_events.ts';
+import type { SelectionChange } from '../logic/run_choice.ts';
 import type { InterpretedBackendEvent } from '../logic/backend_events.ts';
 import type { AcceptedRecordEvent, RecordCommitParticipant } from '../record/contracts.ts';
 import type { JsonObject } from '../../executor/wire.generated.ts';
@@ -52,8 +53,10 @@ import {
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
   MODEL_THINKING_PULSE_INTERVAL_SECONDS,
 } from './configuration.ts';
-import { save_task_notice } from '../record/held_prompts.ts';
+import { save_model_notice, save_task_notice } from '../record/held_prompts.ts';
+import { replace_model } from '../backend_state.ts';
 import {
+  model_replaced_notice,
   task_completion_notice,
   tell_agent_about_lost_background_tasks,
   TIMER_RUN_STOPPED_NOTICE,
@@ -126,6 +129,7 @@ export async function take_backend_event_with_receipt(
   }
   await host.wait_for_reservation(state, token, options.retry_later_at);
   const lease = await acquire_after_steers(state, options.retry_later_at);
+  let replaced_model: { previous: string; selection: SelectionChange } | null = null;
   let accepted: AcceptedRecordEvent<JsonObject> = {
     result: { applied: false },
     taken: false,
@@ -259,6 +263,21 @@ export async function take_backend_event_with_receipt(
     }
     // The core ended this turn when its real ending was late. Closing events still belong to it.
     const late = !live && is_late_turn_event(event) && same_turn(state.late_events_turn, token);
+    const failed_model = state.record.model;
+    const replacement =
+      live &&
+      event instanceof TurnEnded &&
+      event.model_not_found &&
+      failed_model &&
+      !running?.automatic_compaction
+        ? host.options.store.start_admission_database.read((sql) =>
+            replace_model(sql, state.record, failed_model),
+          )
+        : null;
+    const recorded_event =
+      replacement && event instanceof TurnEnded
+        ? new TurnEnded({ ...event, error_summary: replacement.message })
+        : event;
     const agent_acted = live && token !== null;
     if (agent_acted) {
       await host.accept_automatic_start(state, token!);
@@ -267,7 +286,7 @@ export async function take_backend_event_with_receipt(
       live || late
         ? interpret_backend_event(
             token,
-            event,
+            recorded_event,
             running,
             event instanceof TurnEnded
               ? host.options.store.open_requests(state.record.conversation_id)
@@ -324,6 +343,7 @@ export async function take_backend_event_with_receipt(
     let ended_task_description: string | null = null;
     let notice: Message | undefined;
     let notice_index = -1;
+    let model_notice: Message | null = null;
     const compaction_confirmed =
       interpreted.compacted ||
       (event instanceof TurnEnded && running?.compaction_confirmed === true);
@@ -385,7 +405,10 @@ export async function take_backend_event_with_receipt(
               ) {
                 // The drain removes its batch under this same lock before it starts delivery.
                 notice_index = state.held_prompts.findIndex(
-                  (held) => held.internal_task_notice && !held.delivery_uncertain,
+                  (held) =>
+                    held.internal_task_notice &&
+                    held.selection_change === null &&
+                    !held.delivery_uncertain,
                 );
                 notice = task_completion_notice(
                   host,
@@ -397,6 +420,14 @@ export async function take_backend_event_with_receipt(
                 if (!save_task_notice(tx, conversation_id, notice, notice_index >= 0))
                   notice = undefined;
               }
+            } else if (replacement?.selection && !state.restart_retired && !state.being_killed) {
+              model_notice = model_replaced_notice(
+                host,
+                state,
+                replacement.model_name,
+                replacement.selection,
+              );
+              if (!save_model_notice(tx, conversation_id, model_notice)) model_notice = null;
             } else if (live && event instanceof NativeTimersReported) {
               if (event.timers_can_fire)
                 host.options.store.reserve_native_timer_slot_in_transaction(tx, conversation_id);
@@ -448,6 +479,10 @@ export async function take_backend_event_with_receipt(
     if (asked instanceof PermissionAskedEventPayload && asked.dangerous_mode_option_id !== null)
       dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
+    if (model_notice !== null) {
+      state.held_prompts.unshift(model_notice);
+      replaced_model = { previous: failed_model!, selection: replacement!.selection! };
+    }
     host.note_written(state, result.written);
     if (
       live &&
@@ -520,6 +555,20 @@ export async function take_backend_event_with_receipt(
     if (broken_child !== null) retire_broken_local_child(host, state, broken_child);
   }
   if (applied) tell_agent_about_lost_background_tasks(host, state, lost_background_tasks);
+  if (replaced_model !== null)
+    try {
+      host.options.on_model_replaced?.(
+        state.record.conversation_id,
+        replaced_model.previous,
+        replaced_model.selection,
+      );
+    } catch (error) {
+      // The conversation itself goes on. A stale saved choice is replaced on its next refusal.
+      console.error(
+        `conversation ${state.record.conversation_id} could not save its replaced model`,
+        error,
+      );
+    }
   if (dangerous_mode_answer !== null) answer_by_dangerous_mode(host, state, dangerous_mode_answer);
   if (drain) host.schedule_drain(state);
   return accepted;

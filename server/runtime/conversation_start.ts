@@ -51,8 +51,13 @@ import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
 import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
+import { replace_manager_model } from '../managers/data.ts';
 import { manager_reuse_pick } from '../managers/launch_settings.ts';
-import { selection_change_of, type RunChoice } from '../conversation/logic/run_choice.ts';
+import {
+  selection_change_of,
+  type RunChoice,
+  type SelectionChange,
+} from '../conversation/logic/run_choice.ts';
 import {
   resolve_worker_conversation_start,
   resolve_agent_conversation_start,
@@ -163,6 +168,32 @@ export function remember_ticket_choice(
     }),
   );
 }
+/**
+ * The tool cannot use an agent's model any more. Its saved choice takes the replacement, so its
+ * next conversation does not start on the old one. A saved choice that differs is left alone.
+ */
+export function replace_saved_model(
+  database: Database,
+  conversation_id: string,
+  previous_model: string,
+  selection: SelectionChange,
+  now: number,
+): void {
+  remember_ticket_choice(database, conversation_id, selection, now);
+  database.write((tx) => {
+    const agent = tx.get<{ agent_key: string }>(
+      'SELECT agent_key FROM agents WHERE conversation_id=?',
+      [conversation_id],
+    );
+    if (agent?.agent_key === CHIEF_SETTINGS_KEY)
+      tx.run(
+        'UPDATE chief_settings SET employee_launch_model=?,employee_launch_reasoning_effort=? ' +
+          'WHERE employee_id=? AND employee_launch_model=?',
+        [selection.model, selection.reasoning_effort, CHIEF_SETTINGS_KEY, previous_model],
+      );
+    else if (agent) replace_manager_model(tx, agent.agent_key, previous_model, selection, now);
+  });
+}
 function context(database: Database, overrides: Partial<WorkspaceContext> = {}): WorkspaceContext {
   const registered = contexts.get(database);
   const db_path = overrides.db_path ?? registered?.db_path;
@@ -244,7 +275,7 @@ export function worker_resolve(
   });
   if (pick !== null)
     database.read((sql) =>
-      require_usable_model(sql, values.backend_key, values.model, ticket.machine_id, 'launch'),
+      require_usable_model(sql, values.backend_key, values.model, ticket.machine_id),
     );
   return values;
 }
@@ -260,7 +291,7 @@ export function agent_resolve_from_sql(
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
-  require_usable_model(sql, values.backend_key, values.model, values.machine_id, 'launch');
+  require_usable_model(sql, values.backend_key, values.model, values.machine_id);
   return values;
 }
 /** The Chief's saved choice. */
@@ -322,9 +353,7 @@ function start_request(
   const model =
     values.model ||
     database.read((sql) => stored_default_model(sql, values.machine_id, values.backend_key));
-  database.read((sql) =>
-    require_usable_model(sql, values.backend_key, model, values.machine_id, 'launch'),
-  );
+  database.read((sql) => require_usable_model(sql, values.backend_key, model, values.machine_id));
   return new ConversationStartRequest({ conversation_id: id, ...values, model });
 }
 export async function start_ticket_conversation(

@@ -953,6 +953,44 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           url: `/api/conversation/backends?machine_id=${machine_id}`,
         })
       ).json().backends;
+      // Machines of one account can list different models. The picker shows them on each machine.
+      const other_list = (account_label: string, ...ids: string[]) => ({
+        ...snapshot,
+        backend_key: claude_key,
+        identity: { ...snapshot.identity!, account_label },
+        available_models: ids.map((model_id) => ({ ...snapshot.available_models[0]!, model_id })),
+      });
+      const picker = async () =>
+        (
+          await app.inject({
+            method: 'GET',
+            url: `/api/conversation/backends?machine_id=${machine_id}`,
+          })
+        )
+          .json()
+          .backends.find((value: { backend_key: string }) => value.backend_key === 'claude')
+          .available_models.map((model: { model_id: string }) => model.model_id);
+      const own = await picker();
+      const other_machine =
+        machine_id === HOME_MACHINE_ID ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID;
+      const list = (account: string) =>
+        database.write((tx) =>
+          save_machine_model_list(
+            tx,
+            other_machine,
+            other_list(account, 'sample-lone', 'sample-group-9'),
+          ),
+        );
+      list('other@example.com');
+      expect(await picker()).toEqual(own);
+      list('Machine account');
+      expect(await picker()).toEqual([...own, 'sample-lone']);
+      database.write((tx) =>
+        tx.run('DELETE FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?', [
+          other_machine,
+          claude_key,
+        ]),
+      );
       const covered = (backend: string) =>
         backends
           .find((value: { backend_key: string }) => value.backend_key === backend)

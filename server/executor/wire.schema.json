@@ -119,7 +119,7 @@
   "ToolCallProgress": {"properties":{"detail":{"type":"string"},"tool_call_id":{"type":"string"}},"required":["tool_call_id","detail"],"type":"object"},
   "ToolCallStarted": {"properties":{"detail":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null},"title":{"type":"string"},"tool_call_id":{"type":"string"},"tool_kind":{"type":"string"}},"required":["tool_call_id","title","tool_kind"],"type":"object"},
   "ToolCallStatus": {"enum":["completed","failed"],"type":"string"},
-  "TurnEnded": {"properties":{"ending":{"$ref":"#/$defs/ConversationTurnEnding"},"error_summary":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null},"standard_error_tail":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null}},"required":["ending"],"type":"object"},
+  "TurnEnded": {"properties":{"ending":{"$ref":"#/$defs/ConversationTurnEnding"},"error_summary":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null},"model_not_found":{"default":false,"type":"boolean"},"standard_error_tail":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null}},"required":["ending"],"type":"object"},
   "TurnToken": {"properties":{"conversation_id":{"type":"string"},"turn_number":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":["conversation_id","turn_number"],"type":"object"},
   "UnconfirmedCliResult": {"properties":{"acceptance":{"const":"unconfirmed","default":"unconfirmed","type":"string"},"publication":{"enum":["unknown","preparing","queued"],"type":"string"},"request_id":{"type":"string"},"submission_id":{"type":"string"}},"required":["request_id","submission_id","publication"],"type":"object"},
   "UpdateMode": {"enum":["now","idle"],"type":"string"},
