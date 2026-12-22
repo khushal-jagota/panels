@@ -45,7 +45,7 @@ const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
     served_files: '',
     page_section: `## Your page
 
-The User sees the page for The Boss. It shows your recap, your Tickets and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show --chief\` and \`panels page edit --chief\`. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`panels measure-source schema\` and \`docs/measures.md\`.
+The User sees the page for The Boss. It shows your recap, your Tickets and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show --chief\` and \`panels page edit --chief\`. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`panels measure-source schema\`, and in \`docs/measures.md\` in the Panels repository.
 
 `,
     rules_lines: `- \`rules/\`: how you work. The rules come from the User or from your own lessons. Add a rule when a lesson holds beyond one case.

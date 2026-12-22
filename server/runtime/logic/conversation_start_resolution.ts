@@ -5,11 +5,12 @@ import type { ConversationAccess, WorkspacePathPolicy } from '../../conversation
 import { RECAP_MAX_CHARS } from '../../tickets/logic/recap.ts';
 const DISPLAY_TERMS =
   ' In messages, recaps and proposals, use the roles User, The Boss, Manager and Worker. ' +
+  'Skills and commands call the User the owner, and The Boss the Chief. ' +
   'Use User instead of Owner or You. Use staff for groups and counts, such as 12 staff working. Say Staff owned or Paired for stages. ' +
   'Use Reviewer, Needs User review, Needs Manager review, Review at [stage], No further review, Approve and Send back. ' +
   'Distinguish User permission for tools from review of a proposal. Keep commands, identifiers and quotations exact.';
-const ROLE_DIRECTIVE_PREFIX =
-  'Start with the `panels` skill. It explains the system and is necessary, then drill through to your identity through the skills layers.';
+const role_directive = (role_skill: string): string =>
+  `Read the \`panels\` skill first, then \`${role_skill}\`. They explain the system and your job.`;
 export const WORKER_ROLE_TEXT =
   'You are the Ticket Worker. The full skills, workflow and Brief supplied here count as their kickoff reads. ' +
   'Follow all instructions. The saved guide wins conflicts. Read any missing skills and Ticket fields in full. ' +
@@ -30,12 +31,12 @@ function home_folder_text(shared_workspace_folder: string): string {
 }
 export function chief_role_text(shared_workspace_folder: string): string {
   return (
-    `${ROLE_DIRECTIVE_PREFIX} You are The Boss.${DISPLAY_TERMS}` +
+    `${role_directive('panels-chief-of-staff')} You are The Boss.${DISPLAY_TERMS}` +
     home_folder_text(shared_workspace_folder)
   );
 }
 export function manager_role_text(shared_workspace_folder: string): string {
-  return `${ROLE_DIRECTIVE_PREFIX} You are a Manager.${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
+  return `${role_directive('panels-manager')} You are a Manager.${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
 }
 export interface ConversationStartValues extends RunChoice {
   role_materials: ConversationRoleMaterials;

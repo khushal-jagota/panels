@@ -35,7 +35,7 @@ import {
   SystemNoticeReported,
   TurnEnded,
 } from '../conversation/backends/contracts.ts';
-import { record_agent_turn_in_transaction, open_child_assignment } from './data/child_custody.ts';
+import { record_agent_turn_in_transaction, acting_child_owner } from './data/child_custody.ts';
 import { AgentWrites } from './home_agent_writes.ts';
 import { now_ms } from './clock.ts';
 import { observe_promise } from '../core/promise_observer.ts';
@@ -696,7 +696,7 @@ export class MachineInbox {
     const application = decode_value(envelope.payload, 'AnswerApplication');
     if (
       application.ask.child.conversation_id !== envelope.conversation_id ||
-      this.store.database.read((sql) => open_child_assignment(sql, application.ask.child)) === null
+      this.store.database.read((sql) => acting_child_owner(sql, application.ask.child)) === null
     )
       throw new ExecutorValidationError(
         'application lacks the original authenticated child assignment',

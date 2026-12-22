@@ -42,6 +42,7 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { read_manager } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
+import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
@@ -245,6 +246,14 @@ async function send_submission(
     () =>
       conversation_start.conversation_link_lock(route.lock).run(async () => {
         check();
+        // A recipient that is about to stop refuses every message. Its notices wait: it can stay.
+        if (database.read((sql) => recipient_lifecycle(sql, recipient).retiring)) {
+          database.write(
+            (tx) => needs.return_submission(tx, submission.submission_id, now(), { wait: 'short' }),
+            { changeSignal: 'silent' },
+          );
+          return 'not_sent';
+        }
         const current = route.current();
         if (starts !== undefined) {
           const destination =

@@ -474,7 +474,7 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     // Risk: an old process writes over a Ticket that moved. An earlier assignment is no authority.
     expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     database.write((tx) => {
-      tx.run("INSERT INTO executor_child_assignments VALUES (?,'old','old','ticket',?,1,2)", [
+      tx.run("INSERT INTO executor_child_assignments VALUES (?,'old','old','ticket',?,1,2,NULL)", [
         identity.executor_incarnation,
         own.id,
       ]);
@@ -656,7 +656,7 @@ test('machine code on the home account reaches executor routes, and only those, 
       conversation_id: 'preview-conversation',
     };
     database.write((tx) =>
-      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL)', [
+      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL,NULL)', [
         identity.executor_incarnation,
         child_reference.child_id,
         child_reference.conversation_id,
