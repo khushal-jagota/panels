@@ -59,8 +59,20 @@ export function registerAppScheme(): void {
   ]);
 }
 
+/**
+ * Whether the last session belongs to the server at the held address. No request goes out before
+ * that is known, because the screens can send one server's drafts and waiting messages.
+ */
+export interface ServerComparison {
+  compare(): Promise<'same' | 'away' | 'replaced'>;
+  /** The server stopped answering, so compare again before the next request. */
+  lost(): void;
+}
+let server: ServerComparison = { compare: async () => 'same', lost: () => {} };
+
 /** Call once the app is ready. */
-export function handleAppScheme(): void {
+export function handleAppScheme(comparison: ServerComparison): void {
+  server = comparison;
   protocol.handle('panels', (request) => {
     const url = new URL(request.url);
     if (url.host === SCREENS_HOST) {
@@ -172,6 +184,7 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
  * The live feeds do not pass through here: the page opens its own WebSocket.
  */
 export async function forward(request: Request, url: URL): Promise<Response> {
+  if (await server.compare() !== 'same') return Response.error();
   const address = serverAddress();
   if (address === null) return Response.error();
   const headers = new Headers(request.headers);
@@ -188,6 +201,7 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   try {
     response = await net.fetch(`${address}${url.pathname}${url.search}`, init);
   } catch {
+    if (!request.signal.aborted) server.lost();
     return Response.error();
   }
   // Preserve Electron's fetch metadata and untouched body so its native relay owns

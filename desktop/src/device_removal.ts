@@ -3,6 +3,7 @@ import { net, session } from 'electron';
 import { desktopIdentityHeaders, forgetDesktopIdentity } from './client_identity';
 import { forgetConnectionLog } from './connection_log';
 import { forgetLastSession } from './last_session';
+import { forgetNotifications } from './notifications';
 import { forgetServerAddress } from './server_address';
 import { savedHomeRemovedThisMac } from './removal_check';
 
@@ -24,5 +25,6 @@ export async function eraseThisMac(leaveScreens: () => Promise<void>): Promise<v
   await leaveScreens();
   forgetLastSession();
   forgetConnectionLog();
+  forgetNotifications();
   await session.defaultSession.clearStorageData();
 }

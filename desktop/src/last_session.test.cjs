@@ -46,7 +46,7 @@ test('the connection log follows its server to a new address, and never reaches 
   const [first, second] = [await listen('first'), await listen('second')];
   startPowerLog();
 
-  await keepLastSessionFor('http://127.0.0.1:1');
+  await keepLastSessionFor('http://127.0.0.1:1', null);
   storeServerAddress('http://127.0.0.1:1');
   cleared.length = 0;
   powerMonitor.emit('suspend');
@@ -60,7 +60,7 @@ test('the connection log follows its server to a new address, and never reaches 
   t.mock.timers.tick(5_000);
   const [held] = await batch;
   assert.deepEqual(held.events.map(({ power }) => power), ['suspend']);
-  await keepLastSessionFor(second);
+  await keepLastSessionFor(second, null);
   storeServerAddress(second);
   assert.equal(cleared.length, 1);
   assert.equal(stored('connection-events.json'), null);

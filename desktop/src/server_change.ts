@@ -1,0 +1,117 @@
+// Each change of the server that the app holds: a typed address, a new home on this Mac, a
+// shared home's new address, and another server that took over the address the app holds. The
+// main process supplies the window and its other parts.
+import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home_api';
+import { keepLastSessionFor, lastSessionIsFor, moveLastSession } from './last_session';
+import { checkServerAddress, isLoopbackAddress, serverAddress, storeServerAddress } from './server_address';
+import type { ServerAddressResult } from './bridge';
+
+export interface ServerChangeHost {
+  /** Whether the window shows the screens, not setup or an update. */
+  screensOpen(): boolean;
+  /** Show setup in place of the screens, which can write their data back while they are open. */
+  leaveScreens(): Promise<void>;
+  /** The app holds another address or another server now. */
+  changed(): void;
+  /** Open the screens again, after another server took over the address. */
+  reopen(): void;
+}
+
+let changing = false;
+/** True while the old server's session is deleted. The screens stay closed. */
+export function changingServer(): boolean {
+  return changing;
+}
+
+/** Leave the screens, then make the session belong to the server. False when the delete failed. */
+async function changeSession(address: string, id: string | null, host: ServerChangeHost): Promise<boolean> {
+  try {
+    await host.leaveScreens();
+    await keepLastSessionFor(address, id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The address where this Mac can save. A home that trusts only Tailscale knows no owner on this
+ * Mac's own address, so use the Tailscale address that it gives, if this same home answers there.
+ */
+async function addressThatSaves(address: string): Promise<ServerAddressResult> {
+  if (!isLoopbackAddress(address) || await ownerAnswer(address) !== 'refused') return { ok: true, address };
+  const shared = await sharedAddress(address).catch(() => null);
+  if (shared && await ownerAnswer(shared) === 'owner' && await sameServerAt(address, shared)) return { ok: true, address: shared };
+  return { ok: false, problem: 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.' };
+}
+
+/** Use a typed address. A different server's session is deleted before the address is stored. */
+export async function switchServer(typed: string, host: ServerChangeHost): Promise<ServerAddressResult> {
+  changing = true;
+  try {
+    const answered = await checkServerAddress(typed);
+    if (!answered.ok) return answered;
+    const result = await addressThatSaves(answered.address);
+    if (!result.ok) return result;
+    const identity = await serverIdentity(result.address);
+    // It answered a moment ago. Nothing says yet whether the kept session is its own.
+    if (identity.kind === 'away') return { ok: false, problem: 'No Regular Staff server answered. Try again.' };
+    if (!await changeSession(result.address, identity.kind === 'known' ? identity.id : null, host))
+      return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
+    storeServerAddress(result.address);
+    compared = result.address;
+    host.changed();
+    return result;
+  } finally { changing = false; }
+}
+
+/** The same home now answers at its Tailscale address. Its session stays, as it is the same home. */
+export async function moveToSharedAddress(origin: string, host: ServerChangeHost): Promise<void> {
+  moveLastSession(origin);
+  storeServerAddress(origin);
+  host.changed();
+}
+
+/** The address whose server was compared with the last session, since it last failed to answer. */
+let compared: string | null = null;
+let comparing: Promise<'same' | 'away' | 'replaced'> | null = null;
+
+/** A request to the server failed. Another server can answer next, so compare again first. */
+export function serverLost(): void {
+  compared = null;
+}
+
+/**
+ * Whether the last session belongs to the server that answers at the held address. The screens'
+ * requests wait for it, so another server never gets this one's drafts and waiting messages.
+ * `replaced`: another server answers there now, and the session is deleted. While the server is
+ * away, nothing is deleted.
+ */
+export function compareServer(host: ServerChangeHost): Promise<'same' | 'away' | 'replaced'> {
+  const address = serverAddress();
+  if (!address || compared === address) return Promise.resolve('same');
+  comparing ??= compare(address, host).finally(() => { comparing = null; });
+  return comparing;
+}
+
+async function compare(address: string, host: ServerChangeHost): Promise<'same' | 'away' | 'replaced'> {
+  const identity = await serverIdentity(address);
+  if (identity.kind === 'away' || serverAddress() !== address) return 'away';
+  // It answers without its identity, for example during its update. Compare at the next request.
+  if (identity.kind === 'unknown') return 'same';
+  const id = identity.kind === 'known' ? identity.id : null;
+  if (lastSessionIsFor(address, id)) {
+    await keepLastSessionFor(address, id);
+    compared = address;
+    return 'same';
+  }
+  const reopen = host.screensOpen();
+  changing = true;
+  try {
+    if (!await changeSession(address, id, host)) return 'away';
+  } finally { changing = false; }
+  compared = address;
+  host.changed();
+  if (reopen) host.reopen();
+  return 'replaced';
+}
