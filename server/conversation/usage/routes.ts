@@ -1,5 +1,5 @@
 import { selected_machine } from '../snapshot/routes.ts';
-import { HOME_MACHINE_ID } from '../../execution_identity.ts';
+import { home_machine_id } from '../../machines/home.ts';
 /** Thin HTTP transport for local recorded usage and persisted provider allowances. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
@@ -108,7 +108,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
     app.get('/summary', async (request) => {
       const input = summary_input(request.query as Record<string, unknown>);
       const machine_id = selected_machine({ database: services.database }, request.query);
-      if (machine_id !== HOME_MACHINE_ID) {
+      if (machine_id !== services.database.read(home_machine_id)) {
         // A joined machine scans its own transcripts and returns only its aggregated buckets.
         const controls = runtime.machine_backends?.(machine_id) ?? null;
         if (controls === null) throw new HttpError(503, 'The selected machine is unavailable.');
@@ -153,12 +153,12 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       const backends = refresh.backends;
       const pairs: UsageRefreshPair[] = [];
       services.database.read((sql) => {
-        for (const { machine_id } of list_machines(sql))
+        for (const { machine_id, is_home } of list_machines(sql))
           for (const backend_key of runtime.backend_ids) {
             // Without machine controls only this server's own backends can be asked.
             const covered =
               backends.machine_backends === undefined
-                ? machine_id === HOME_MACHINE_ID && backends.reports_allowance_usage(backend_key)
+                ? is_home && backends.reports_allowance_usage(backend_key)
                 : usage_covers_backend(sql, machine_id, backend_key);
             if (covered) pairs.push({ machine_id, backend_key });
           }

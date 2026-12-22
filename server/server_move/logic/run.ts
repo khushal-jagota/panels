@@ -11,6 +11,7 @@ import type {
   ServerMoveRequest,
   ServerMoveView,
 } from '../contracts.ts';
+import { SERVER_MOVE_SILENCE_LIMIT_SECONDS } from '../configuration.ts';
 import { SERVER_MOVE_ACTIVE_PHASES, SERVER_MOVE_PAUSE_LIMIT_SECONDS } from '../contracts.ts';
 
 /** The phases a failure can still end: everything before the point of no return. */
@@ -29,6 +30,7 @@ export const SERVER_MOVE_HOLDING_PHASES: ReadonlySet<ServerMovePhase> = new Set(
 export const RESTARTED_DURING_MOVE =
   'Regular Staff restarted during the move, so the move stopped and nothing changed.';
 export const PAUSE_TOO_LONG = `The pause got older than ${SERVER_MOVE_PAUSE_LIMIT_SECONDS} seconds before the switch.`;
+export const TARGET_SILENT = `The new machine did not answer for ${SERVER_MOVE_SILENCE_LIMIT_SECONDS / 60} minutes, so the move stopped and nothing changed.`;
 export const MOVE_BLOCKS_UPDATE = 'A server move is running. Update after it ends.';
 
 /** What the old server knows when the owner asks for a move. */
@@ -36,7 +38,7 @@ export interface ServerMoveStartFacts {
   readonly update_running: boolean;
   readonly move_running: boolean;
   readonly target_known: boolean;
-  /** The target is the home identity or the machine marked as the server's own. */
+  /** The target has the home mark. */
   readonly target_runs_server: boolean;
   readonly target_present: boolean;
   /** The application revision of the target's last lease, or null without one. */
@@ -211,6 +213,19 @@ export function pause_expired(attempt: ServerMoveAttempt, now_ms: number): boole
     SERVER_MOVE_FAILABLE_PHASES.has(attempt.phase) &&
     attempt.paused_at_ms !== null &&
     now_ms - attempt.paused_at_ms >= SERVER_MOVE_PAUSE_LIMIT_SECONDS * 1000
+  );
+}
+
+/** Before the pause, a target that asks for nothing and takes no byte has stopped. */
+export function target_silent(
+  attempt: ServerMoveAttempt,
+  heard_at_ms: number,
+  now_ms: number,
+): boolean {
+  return (
+    SERVER_MOVE_FAILABLE_PHASES.has(attempt.phase) &&
+    attempt.paused_at_ms === null &&
+    now_ms - heard_at_ms >= SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000
   );
 }
 

@@ -4,6 +4,7 @@
  */
 import { expect, test } from 'vitest';
 import { validate_server_address } from '../../server_link/logic.ts';
+import { SERVER_MOVE_SILENCE_LIMIT_SECONDS } from '../configuration.ts';
 import { SERVER_MOVE_PAUSE_LIMIT_SECONDS } from '../contracts.ts';
 import {
   held_commit_state,
@@ -14,6 +15,7 @@ import {
   report_decision,
   start_refusal,
   startup_recovery,
+  target_silent,
   transition,
 } from './run.ts';
 
@@ -84,6 +86,16 @@ test('the old server commits only on the same identity at N within the pause lim
     1,
   );
   const paused = transition(pause_begun(copying, 1000), 'paused', 1002);
+  // Before the pause the silence of the target counts, and from then on only the pause.
+  const limit = SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000;
+  expect([copying, paused].map((attempt) => target_silent(attempt, 5, limit + 4))).toEqual([
+    false,
+    false,
+  ]);
+  expect([copying, paused].map((attempt) => target_silent(attempt, 5, limit + 5))).toEqual([
+    true,
+    false,
+  ]);
   const answer = { ...location, server_url: 'https://new.example' };
   const held = { move_id: 'move' };
   expect(report_decision(paused, answer, held, 2000)).toEqual({ commit: true });

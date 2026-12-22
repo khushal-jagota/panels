@@ -99,6 +99,11 @@ const INTENTS = {
     now,
   })),
   move: intent(data.move_ticket, ticket_and_options),
+  /** The server moved, so another machine is the home now. */
+  home_moved: intent(data.relabel_tickets_after_home_move, ([now], sql) => ({
+    ticket_ids: data.tickets_with_old_home_label(sql),
+    now,
+  })),
   delete: intent(data.delete_ticket, ticket_and_options),
   /** The Manager is archived or deleted, so its Tickets go to another holder. */
   manager_tickets_handed_over: intent(data.hand_over_tickets, ([ticket_ids, o]) => ({

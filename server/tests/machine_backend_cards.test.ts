@@ -111,7 +111,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       },
     };
     const state = new BackendStateStore(backend_database);
-    state.keep_successful_usage(usage(91));
+    state.keep_successful_usage(usage(91), undefined);
     state.keep_successful_usage(usage(17), machine_id);
     const home_sign_in = vi.fn(() => null);
     const operations: string[] = [];
@@ -206,7 +206,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       write.mockClear();
       const versioned = (await app.inject({ method: 'GET', url: path + '&versioned=true' })).json();
       expect(versioned.body.backends[0]).toEqual(card);
-      const resource_key = backend_resource_key({ machine_id });
+      const resource_key = backend_resource_key({ machine_id }, HOME_MACHINE_ID);
       const probe = (
         await app.inject({
           method: 'GET',

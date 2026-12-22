@@ -8,11 +8,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import type { SpawnOptions } from 'node:child_process';
 import { request as http_request } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
-import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
+import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { loadConfig } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -22,12 +23,17 @@ import { open_executor_link } from '../core/http/executor_link.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { sha256_file } from '../environments/server_state/checksums.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
-import { register_machine } from '../machines/executor_credentials.ts';
+import {
+  issue_home_machine_credential,
+  register_machine,
+} from '../machines/executor_credentials.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { now_ms } from '../executor/clock.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { initialize_server_location, read_server_location } from '../server_link/data.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { due_alarms, read_database } from '../stalls/watchdog.ts';
 import type { ServerMoveHeldMarker } from './contracts.ts';
 import {
   SERVER_MOVE_ATTEMPT_FILE,
@@ -38,6 +44,7 @@ import {
 } from './contracts.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import { HeldServerMove } from './held_service.ts';
+import { SERVER_MOVE_SILENCE_LIMIT_SECONDS } from './configuration.ts';
 import { startup_move_hold } from './hold.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
 import { create_server_move_executor_routes } from './routes.ts';
@@ -271,7 +278,13 @@ test('the pause holds the server and lists the database copy with every earlier 
   ).toEqual({
     commit: true,
   });
+  // The watchdog of the old server reads this record later, when the checker no longer runs.
+  const alarms = () => due_alarms(read_database(folder.database_path), now_ms() + 3_600_000);
+  expect(alarms().map(({ alarm_key }) => alarm_key)).toEqual([
+    expect.stringMatching(/^checker_heartbeat_stale/),
+  ]);
   await move.switched(folder.target.machine_id, second.move_id);
+  expect(alarms()).toEqual([]);
   expect(folder.database.read(read_server_location)).toEqual({
     ...folder.location,
     state: 'moved',
@@ -333,6 +346,24 @@ test('a restart fails a paused run and lifts nothing; a committing run stays hel
   await committing.stop();
 });
 
+/** The machine routes of one server, with its two roles. */
+async function machine_routes(folder: Folder, move: ServerMoveCoordinator, held: HeldServerMove) {
+  const app = Fastify();
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof HttpError) reply.code(error.statusCode).send({ detail: error.detail });
+    else if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
+    else reply.send(error);
+  });
+  await app.register(
+    create_server_move_executor_routes(
+      { config: folder.config, database: folder.database, data_directory: folder.root },
+      move,
+      held,
+    ),
+  );
+  return app;
+}
+
 /** A move that is ready to pause, with its copy process and clock. */
 async function copying_move(
   folder: Folder,
@@ -348,8 +379,92 @@ async function copying_move(
   return { move, move_id, copy_folder: join(folder.root, SERVER_MOVE_DIRECTORY, move_id) };
 }
 
-test('a slow copy ends at the limit, and writes open again with no late step; a copy that crashes or cannot start, and a record that cannot be saved, end the same way', async () => {
+/**
+ * The one file takes longer than the limit, and its bytes keep the run alive. When they stop, the
+ * run ends, and a machine that wakes later gets nothing more. The other limits are in the test.
+ */
+async function silent_target_ends_the_move(folder: Folder) {
+  const { machine_id, credential } = folder.target;
+  writeFileSync(join(folder.root, 'skills/example/large.bin'), Buffer.alloc(24 * 1024 * 1024));
+  let late_ms = 0;
+  const { move, move_id } = await copying_move(folder, { now: () => now_ms() + late_ms });
+  const held = new HeldServerMove({
+    database: folder.database,
+    data_directory: folder.root,
+    write_admission: folder.admission,
+  });
+  const app = await machine_routes(folder, move, held);
+  await app.ready();
+  const socket_path = join(folder.root, 'executor-link/server.sock');
+  const link = await open_executor_link(app.server, socket_path);
+  const get = (path: string) =>
+    new Promise<IncomingMessage>((resolve, reject) =>
+      http_request(
+        {
+          socketPath: socket_path,
+          path: `/api/executor/server-move${path}`,
+          headers: {
+            'x-panels-executor-id': machine_id,
+            'x-panels-executor-credential': credential,
+          },
+        },
+        resolve,
+      )
+        .on('error', reject)
+        .end(),
+    );
+  const checked_limits = () => new Promise((done) => setTimeout(done, 1500));
+  try {
+    (await get(`/${move_id}/files`)).resume();
+    await until(() => move.holds_work() === false);
+    const file = await get(`/${move_id}/file?path=skills%2Fexample%2Flarge.bin`);
+    expect(file.statusCode).toBe(200);
+    const cut = new Promise((done) => file.once('error', done));
+    let taken = 0;
+    file.on('readable', () => {});
+    const take = async (bytes: number) => {
+      for (const enough = taken + bytes; taken < enough;) {
+        const chunk: Buffer | null = file.read();
+        if (chunk === null) await new Promise((done) => setTimeout(done, 5));
+        else taken += chunk.length;
+      }
+    };
+    const minutes_14 = (SERVER_MOVE_SILENCE_LIMIT_SECONDS - 60) * 1000;
+    for (let part = 0; part < 2; part++) {
+      late_ms += minutes_14;
+      await take(4 * 1024 * 1024);
+      await checked_limits();
+      expect(move.view()?.phase).toBe('copying');
+    }
+    late_ms += SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000;
+    await until(() => move.view()?.phase === 'failed');
+    expect(move.view()?.failure).toMatch(/did not answer for 15 minutes/);
+    expect(move.update_refusal()).toBeNull();
+
+    // The machine wakes. Its download is cut, each old request is refused, and it learns why.
+    file.removeAllListeners('readable');
+    file.resume();
+    expect(await cut).toMatchObject({ code: 'ECONNRESET' });
+    for (const path of ['package', 'files', 'file?path=skills%2Fexample%2FSKILL.md'])
+      expect((await get(`/${move_id}/${path}`)).statusCode).toBe(404);
+    expect(() => move.pause(machine_id, move_id)).toThrow(/No active server move/);
+    await expect(move.report(machine_id, move_id, { state: 'checked' })).rejects.toThrow(
+      /No active server move/,
+    );
+    expect(move.instruction(machine_id).phase).toBe('failed');
+    expect(move.notice(machine_id)).toBeNull();
+    expect(folder.admission.writes_admitted).toBe(true);
+  } finally {
+    await move.stop();
+    link?.close();
+    await app.close();
+    rmSync(join(folder.root, 'skills/example/large.bin'));
+  }
+}
+
+test('a slow download keeps the move and a silent machine ends it; a slow copy ends at the limit, and writes open again with no late step; a copy that crashes or cannot start, and a record that cannot be saved, end the same way', async () => {
   const folder = await server_folder();
+  await silent_target_ends_the_move(folder);
   // Like the native copy, this one never yields its thread. It would also make its folder again.
   const entry = join(folder.root, 'endless_copy.mjs');
   const pid_file = join(folder.root, 'copy.pid');
@@ -518,8 +633,32 @@ function local_request(
   });
 }
 
-test('a held server answers only its target on the local link, and its commit takes the next number in one write', async () => {
+test('a held server answers only its target on the local link, and its commit takes the next number in one write, on the way there and back', async () => {
   const folder = await server_folder();
+  const first = folder.database.write((tx) => {
+    seed_machine_lease(tx, HOME_MACHINE_ID);
+    tx.run(
+      "UPDATE machine_presence SET identity_json=json_set(identity_json,'$.application_revision',?) WHERE machine_id=?",
+      [revision, HOME_MACHINE_ID],
+    );
+    return issue_home_machine_credential(tx, 'linux');
+  });
+  const stays = create(folder.database, { title: 'Stays on the first machine' });
+  const joined = create(folder.database, {
+    title: 'Runs on the other machine',
+    machine_id: folder.target.machine_id,
+  });
+  const labels = () =>
+    folder.database.read((sql) =>
+      [stays, joined].map(({ id }) => {
+        const ticket = read_ticket(sql, id);
+        return [ticket.machine_id, ticket.locale];
+      }),
+    );
+  expect(labels()).toEqual([
+    [HOME_MACHINE_ID, 'vps'],
+    [folder.target.machine_id, 'external'],
+  ]);
   const other = folder.database.write((tx) => register_machine(tx, 'Other', 'darwin'));
   const marker: ServerMoveHeldMarker = {
     move_id: 'move-1',
@@ -537,18 +676,10 @@ test('a held server answers only its target on the local link, and its commit ta
   });
   held.recover();
   expect(folder.admission.writes_closed).toBe(true);
-  const app = Fastify();
-  app.setErrorHandler((error, _request, reply) => {
-    if (error instanceof HttpError) reply.code(error.statusCode).send({ detail: error.detail });
-    else if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
-    else reply.send(error);
-  });
-  await app.register(
-    create_server_move_executor_routes(
-      { config: folder.config, database: folder.database, data_directory: folder.root },
-      coordinator(folder, async () => null),
-      held,
-    ),
+  const app = await machine_routes(
+    folder,
+    coordinator(folder, async () => null),
+    held,
   );
   await app.listen({ host: '127.0.0.1', port: 0 });
   const port = (app.server.address() as { port: number }).port;
@@ -590,6 +721,11 @@ test('a held server answers only its target on the local link, and its commit ta
     expect(
       folder.database.read((sql) => sql.all('SELECT machine_id FROM machines WHERE is_home=1')),
     ).toEqual([{ machine_id: folder.target.machine_id }]);
+    // Each Ticket stays on its machine. Only the label "on the home" changes.
+    expect(labels()).toEqual([
+      [HOME_MACHINE_ID, 'external'],
+      [folder.target.machine_id, 'vps'],
+    ]);
     expect(existsSync(join(folder.root, SERVER_MOVE_HELD_FILE))).toBe(false);
     expect(!folder.admission.writes_admitted).toBe(false);
     expect((await local_request(socket_path, port, probe, folder.target)).status).toBe(404);
@@ -610,4 +746,32 @@ test('a held server answers only its target on the local link, and its commit ta
   expect(admission.writes_closed || existsSync(join(folder.root, SERVER_MOVE_HELD_FILE))).toBe(
     false,
   );
+
+  // The way back: the home refuses itself, and the first machine is a target like any other.
+  const back = coordinator({ ...folder, admission }, async () => null);
+  const request = { server_url: 'https://old.example.test', port: 8767 };
+  expect(() => back.start(folder.target.machine_id, request)).toThrow(/already runs on this/);
+  const { move_id } = back.start(HOME_MACHINE_ID, request);
+  const location = folder.database.read(read_server_location)!;
+  writeFileSync(
+    join(folder.root, SERVER_MOVE_HELD_FILE),
+    JSON.stringify({
+      move_id,
+      target_machine_id: HOME_MACHINE_ID,
+      server_url: request.server_url,
+      server_id: location.server_id,
+      move_number: location.move_number,
+    } satisfies ServerMoveHeldMarker),
+  );
+  const returned = new HeldServerMove({
+    database: folder.database,
+    data_directory: folder.root,
+    write_admission: admission,
+  });
+  expect(returned.commit(first.machine_id, { move_id }).move_number).toBe(location.move_number + 1);
+  expect(labels()).toEqual([
+    [HOME_MACHINE_ID, 'vps'],
+    [folder.target.machine_id, 'external'],
+  ]);
+  await back.stop();
 });

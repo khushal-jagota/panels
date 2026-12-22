@@ -343,6 +343,7 @@ export class MachineHostService {
       http: configuration.http,
       client: this.client,
       files: this.files,
+      saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
     this.lease = new MachineLeaseLoop({

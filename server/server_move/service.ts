@@ -3,6 +3,7 @@
  * commit and becomes the address responder. The rules are in logic/run.ts.
  */
 import { randomUUID } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
@@ -10,7 +11,6 @@ import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { ChecksumManifest, ServerStatePaths } from '../environments/server_state/contracts.ts';
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { now_ms } from '../executor/clock.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import type { ServerMoveNotice } from '../executor/wire.generated.ts';
@@ -36,7 +36,7 @@ import {
 } from './contracts.ts';
 import {
   SERVER_MOVE_DRAIN_SECONDS,
-  SERVER_MOVE_PAUSE_CHECK_SECONDS,
+  SERVER_MOVE_LIMIT_CHECK_SECONDS,
   SERVER_MOVE_PROBE_INTERVAL_SECONDS,
 } from './configuration.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
@@ -48,6 +48,7 @@ import {
   RESTARTED_DURING_MOVE,
   SERVER_MOVE_FAILABLE_PHASES,
   SERVER_MOVE_HOLDING_PHASES,
+  TARGET_SILENT,
   instruction_applies,
   instruction_of,
   new_attempt,
@@ -60,6 +61,7 @@ import {
   report_decision,
   start_refusal,
   startup_recovery,
+  target_silent,
   transition,
   view_of,
 } from './logic/run.ts';
@@ -132,7 +134,11 @@ export class ServerMoveCoordinator {
   /** Settles when the current pause no longer writes its copy folder. It never rejects. */
   private copying: Promise<void> = Promise.resolve();
   private run_lifetime = new AbortController();
-  private pause_timer: ReturnType<typeof setInterval> | undefined;
+  private limit_timer: ReturnType<typeof setInterval> | undefined;
+  /** When the target last asked for something or took bytes. */
+  private heard_at_ms = 0;
+  /** The answers that the target still waits for, with the bytes that its connection took. */
+  private readonly open_answers = new Map<ServerResponse, { bytes: number; download: boolean }>();
   private probe_timer: ReturnType<typeof setInterval> | undefined;
   private probing = false;
   private readonly work = new Set<Promise<unknown>>();
@@ -211,7 +217,7 @@ export class ServerMoveCoordinator {
       move_running: this.current !== null && SERVER_MOVE_ACTIVE_PHASES.has(this.current.phase),
       server_active: facts.location?.state === 'active',
       target_known: facts.machine !== undefined,
-      target_runs_server: target_machine_id === HOME_MACHINE_ID || facts.machine?.is_home === 1,
+      target_runs_server: facts.machine?.is_home === 1,
       target_present: facts.present,
       target_revision: facts.target_revision,
       target_platform: facts.platform,
@@ -237,6 +243,7 @@ export class ServerMoveCoordinator {
     );
     this.listed = this.complete = null;
     this.run_lifetime = new AbortController();
+    this.start_limit_timer();
     this.track(this.prepare(attempt));
     return view_of(attempt);
   }
@@ -265,12 +272,30 @@ export class ServerMoveCoordinator {
       !SERVER_MOVE_ACTIVE_PHASES.has(attempt.phase)
     )
       throw new PlannerError('not_found', 'No active server move for this machine.');
+    this.heard_at_ms = this.now();
     return attempt;
+  }
+  /**
+   * The routes give each answer that can take long. The target is alive while this server still
+   * works on the answer, and while its connection takes bytes. A failed run cuts its downloads.
+   */
+  follow_answer(response: ServerResponse, download: boolean): void {
+    this.open_answers.set(response, { bytes: response.socket?.bytesWritten ?? 0, download });
+    response.once('close', () => this.open_answers.delete(response));
+  }
+  private hear_open_answers(): void {
+    for (const [response, answer] of this.open_answers) {
+      const bytes = response.socket?.bytesWritten ?? 0;
+      if (response.headersSent && bytes === answer.bytes) continue;
+      answer.bytes = bytes;
+      this.heard_at_ms = this.now();
+    }
   }
 
   instruction(machine_id: string): ServerMoveInstruction {
     if (!instruction_applies(this.current, machine_id))
       throw new PlannerError('not_found', 'No server move for this machine.');
+    this.heard_at_ms = this.now();
     return instruction_of(this.current!);
   }
 
@@ -362,7 +387,6 @@ export class ServerMoveCoordinator {
     admission.close('move', 'sealed', move_id);
     try {
       this.write(pause_begun(attempt, this.now()));
-      this.start_pause_timer();
       const drain = AbortSignal.any([
         signal,
         AbortSignal.timeout(SERVER_MOVE_DRAIN_SECONDS * 1000),
@@ -440,7 +464,7 @@ export class ServerMoveCoordinator {
     }
     // The point of no return is durable before the target hears it.
     this.write(transition(settled, 'committing', this.now()));
-    this.stop_pause_timer();
+    this.stop_limit_timer();
     this.start_probe();
     return { commit: true };
   }
@@ -505,18 +529,23 @@ export class ServerMoveCoordinator {
     clearInterval(this.probe_timer);
     this.probe_timer = undefined;
   }
-  private start_pause_timer(): void {
-    this.stop_pause_timer();
-    this.pause_timer = setInterval(() => {
+  private start_limit_timer(): void {
+    this.stop_limit_timer();
+    this.heard_at_ms = this.now();
+    this.limit_timer = setInterval(() => {
+      this.hear_open_answers();
       const attempt = this.current;
-      if (attempt !== null && pause_expired(attempt, this.now()))
+      if (attempt === null) return;
+      if (pause_expired(attempt, this.now()))
         this.track(this.fail(attempt.move_id, PAUSE_TOO_LONG));
-    }, SERVER_MOVE_PAUSE_CHECK_SECONDS * 1000);
-    this.pause_timer.unref();
+      else if (target_silent(attempt, this.heard_at_ms, this.now()))
+        this.track(this.fail(attempt.move_id, TARGET_SILENT));
+    }, SERVER_MOVE_LIMIT_CHECK_SECONDS * 1000);
+    this.limit_timer.unref();
   }
-  private stop_pause_timer(): void {
-    clearInterval(this.pause_timer);
-    this.pause_timer = undefined;
+  private stop_limit_timer(): void {
+    clearInterval(this.limit_timer);
+    this.limit_timer = undefined;
   }
 
   /** Ends a run before the point of no return. The pause lifts and the server continues. */
@@ -529,7 +558,9 @@ export class ServerMoveCoordinator {
     this.current = failed;
     console.warn(`The server move ${move_id} failed: ${failure}`);
     this.run_lifetime.abort();
-    this.stop_pause_timer();
+    this.stop_limit_timer();
+    // The machine can wake later. It gets no more bytes of this run, and each request a 404.
+    for (const [response, { download }] of this.open_answers) if (download) response.destroy();
     // The abort ends a pause that still copies. Writes and a next run never wait for it.
     const { copying } = this;
     this.pausing = null;
@@ -580,7 +611,7 @@ export class ServerMoveCoordinator {
   stop(): Promise<void> {
     this.stopped = true;
     this.stop_probe();
-    this.stop_pause_timer();
+    this.stop_limit_timer();
     this.run_lifetime.abort();
     return this.settled();
   }

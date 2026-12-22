@@ -10,7 +10,7 @@ import { apply } from '../../../tickets/core/apply.ts';
 import { settle_held_prompt } from '../held_prompts.ts';
 import { clear_owner_send_payload } from '../owner_send_receipts.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
-import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
+import { home_machine_id } from '../../../machines/home.ts';
 import { conversation_machine_id } from '../../../machines/conversation_machine.ts';
 import { write_bindings } from '../../start_admission/index.ts';
 import type { AdmissionDatabase, StartRequest } from '../../start_admission/contracts.ts';
@@ -193,7 +193,7 @@ export class ConversationStorePrimitives {
   }
   create_conversation(
     start: ResolvedConversationStart,
-    machine_id: string = HOME_MACHINE_ID,
+    machine_id: string | null = null,
   ): ConversationRecord {
     const value = record_from_start(start, this.integer_now());
     try {
@@ -273,7 +273,7 @@ export class ConversationStorePrimitives {
         sql.get('SELECT 1 FROM tickets WHERE conversation_id=?', [conversation_id]) === undefined
           ? 'supervisor'
           : 'worker',
-      destination: conversation_machine_id(sql, conversation_id) ?? HOME_MACHINE_ID,
+      destination: conversation_machine_id(sql, conversation_id) ?? home_machine_id(sql),
     }));
   }
   reserve_turn_number_in_transaction(tx: TransactionSql, conversation_id: string): number {

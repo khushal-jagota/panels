@@ -149,16 +149,20 @@ export function create_server_move_executor_routes(
     app.get(prefix, async (request) => coordinator.instruction(machine(request)));
     app.get<Move>(`${prefix}/:move_id/package`, uncompressed, async (request, reply) => {
       const path = coordinator.package_path(machine(request), request.params.move_id);
+      coordinator.follow_answer(reply.raw, true);
       await sendFile(request, reply, path, { mime: 'application/gzip' });
       return reply;
     });
-    app.get<Move>(`${prefix}/:move_id/files`, async (request) =>
-      coordinator.files(machine(request), request.params.move_id),
-    );
+    app.get<Move>(`${prefix}/:move_id/files`, async (request, reply) => {
+      const machine_id = machine(request);
+      coordinator.follow_answer(reply.raw, false);
+      return coordinator.files(machine_id, request.params.move_id);
+    });
     app.get<Move>(`${prefix}/:move_id/file`, uncompressed, async (request, reply) => {
       const relative = new URL(request.url, 'http://executor').searchParams.get('path') ?? '';
       const move_id = request.params.move_id;
       const source = coordinator.file(machine(request), move_id, relative);
+      coordinator.follow_answer(reply.raw, true);
       try {
         return await send_state_file(reply, services.data_directory, source, (sha256) => {
           if (source.served) coordinator.served_file_sent(move_id, relative, sha256);

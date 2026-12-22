@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
+import { now_ms } from '../executor/clock.ts';
 import { read_server_location } from '../server_link/data.ts';
+import { apply } from '../tickets/core/apply.ts';
 import type {
   ServerMoveCommitReply,
   ServerMoveHeldIdentity,
@@ -124,6 +126,7 @@ export class HeldServerMove {
         tx.run('UPDATE machines SET is_home=CASE WHEN machine_id=? THEN 1 ELSE 0 END', [
           marker.target_machine_id,
         ]);
+        apply(tx, 'home_moved', Math.floor(now_ms() / 1000));
       }
       return read_server_location(tx)!;
     });
