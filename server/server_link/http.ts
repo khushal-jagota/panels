@@ -46,7 +46,7 @@ export function install_server_link(app: FastifyInstance, read: () => ServerLoca
     // Adjacent older peers send neither header; new peers always send both.
     if (identity === undefined && number === undefined) return;
     if (identity !== location.server_id || number !== String(location.move_number))
-      reply
+      return reply
         .header('cache-control', 'no-store')
         .code(409)
         .send({
