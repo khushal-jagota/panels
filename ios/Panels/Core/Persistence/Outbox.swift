@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import Network
 import Observation
 #if DEBUG && targetEnvironment(simulator)
 import os
@@ -18,10 +17,16 @@ import os
     private var draining: Set<String> = []
     private enum DrainWake { case changed, finished(String) }
     private var drainWakes: [String: AsyncStream<DrainWake>.Continuation] = [:]
-    private var foregroundRunID = UUID()
     private var foregroundWakes: [String: (id: UUID, continuation: AsyncStream<Void>.Continuation)] = [:]
-    /// Live only while the foreground loop watches the network path.
-    var networkAvailable = true
+    /// The connection's network path, live only while the app is on the screen. Its return tries
+    /// everything again at once.
+    var networkAvailable = true {
+        didSet {
+            guard networkAvailable != oldValue else { return }
+            if networkAvailable { backoff = [:] }
+            for wake in foregroundWakes.values { wake.continuation.yield(()) }
+        }
+    }
     /// Recordings whose transcription request is in flight now. A saved recording outside
     /// it waits for its turn, offline included. Memory only.
     private(set) var transcriptionsInFlight: Set<String> = []
@@ -199,25 +204,13 @@ import os
     // MARK: Foreground loop
 
     func run(api: APIClient) async {
-        let runID = UUID(); foregroundRunID = runID
+        let runID = UUID()
         let server = LocalStore.server(api.baseURL)
         let (wakes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         foregroundWakes[server] = (runID, continuation)
         var wake = wakes.makeAsyncIterator()
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] path in
-            let available = path.status == .satisfied
-            Task { @MainActor in
-                guard let self, self.foregroundRunID == runID else { return }
-                if available && !self.networkAvailable { self.backoff[server] = nil }
-                self.networkAvailable = available
-                continuation.yield(())
-            }
-        }
-        monitor.start(queue: DispatchQueue(label: "app.panels.connection"))
         defer {
-            monitor.cancel(); continuation.finish()
-            if foregroundRunID == runID { foregroundRunID = UUID() }
+            continuation.finish()
             if foregroundWakes[server]?.id == runID { foregroundWakes[server] = nil }
         }
         while !Task.isCancelled {

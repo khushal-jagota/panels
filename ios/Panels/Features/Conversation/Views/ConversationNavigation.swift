@@ -313,7 +313,10 @@ private struct ConversationSurface: View {
     var retry: (() async -> Void)?
     var checksCurrentConversation = false
     var passesKeyboard = true
-    @State private var currentConversationConfirmed = false
+    /// The conversation that the home named as the owner's current one. It stays through a new
+    /// check of the same conversation, so the composer does not leave and come back.
+    @State private var confirmedConversation: String?
+    private var conversationKey: String { "\(store.baseURL)|\(conversationID ?? "")" }
     private var currentReference: String?? {
         if let current = store.currentConversationID(owner) { return .some(current) }
         return conversationID.map { .some($0) }
@@ -330,7 +333,7 @@ private struct ConversationSurface: View {
     private var readOnly: Bool {
         guard checksCurrentConversation else { return false }
         if let current = store.currentConversationID(owner) { return current != conversationID }
-        return !currentConversationConfirmed
+        return confirmedConversation != conversationKey
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardUp = ConversationKeyboard.shared.up
@@ -353,8 +356,7 @@ private struct ConversationSurface: View {
     }
 
     var body: some View {
-        let unreachable = store.serverUnreachable
-        return Group {
+        Group {
             if isPage {
                 GeometryReader { viewport in conversation(height: viewport.size.height) }
             } else {
@@ -365,7 +367,7 @@ private struct ConversationSurface: View {
             activityWaitEnded = false
             do { try await Task.sleep(for: .seconds(2)); activityWaitEnded = true } catch {}
         }
-        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(unreachable)|\(currentReferenceKey)") {
+        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(store.connectionSession)|\(currentReferenceKey)") {
             guard active, scenePhase == .active else { return }
             if checksCurrentConversation { model.selectConversation(conversationID) }
             else if let current = currentReference { model.selectConversation(current) }
@@ -389,13 +391,14 @@ private struct ConversationSurface: View {
             }
             if checksCurrentConversation, store.currentConversationID(owner) == nil {
                 let generation = model.readerGeneration
-                currentConversationConfirmed = false
+                let key = conversationKey
                 do {
                     let current = try await store.client.currentConversation(owner)
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
-                    currentConversationConfirmed = current == conversationID
+                    confirmedConversation = current == conversationID ? key : nil
                 } catch {
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
+                    confirmedConversation = nil
                     model.reportReadFailure(error, transcript: false)
                 }
             }
@@ -403,9 +406,14 @@ private struct ConversationSurface: View {
             // has not started yet has only its owner's start values to read.
             if model.conversationID == nil { await readConfiguration() }
         }
-        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(unreachable)|\(model.scopeRevision)") {
+        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(model.scopeRevision)") {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
-            var misses = 0
+            var waits = ConversationTailWaits()
+            // The next try can be some seconds away, so a chat that opens now with nothing saved
+            // says at once that it did not load.
+            if let failure = store.serverConnection.lastFailure, case .unreachable = ServerConnectionFailure(failure) {
+                model.reportReadFailure(failure)
+            }
             while !Task.isCancelled {
                 let after = model.tailAfterSequence(transcript: isPage)
                 let generation = model.beginTail(resuming: after != nil)
@@ -439,13 +447,10 @@ private struct ConversationSurface: View {
                     failed = true
                 }
                 if Task.isCancelled { return }
-                // A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a
-                // failed connection, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
-                // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
-                // not cost it a request every 2 s.
-                misses = applied || failed ? 0 : misses + 1
-                if misses > 1 { model.forgetLastKnownStatus() }
-                let wait: Duration = failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
+                let wait = waits.next(applied: applied, failed: failed)
+                if waits.statusUnknown { model.forgetLastKnownStatus() }
+                // The connection is gone: ask again at once. Its owner says when that goes out.
+                guard store.serverConnection.isConnected else { continue }
                 do { try await Task.sleep(for: wait) } catch { return }
             }
         }

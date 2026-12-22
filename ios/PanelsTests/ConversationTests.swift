@@ -926,6 +926,19 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.rows.map(\.id), ["group"])
     }
 
+    /// Risk: the server ends the stream of a settled Manager at once, and the app asks for it
+    /// again every two seconds for as long as the page is open.
+    func testAChatThatTheServerEndsAtOnceWaitsLongerEachTime() {
+        var waits = ConversationTailWaits()
+        XCTAssertEqual((0..<5).map { _ in waits.next(applied: false, failed: false) }, [2, 4, 8, 30, 30].map { Duration.seconds($0) })
+        XCTAssertTrue(waits.statusUnknown)
+        XCTAssertEqual(waits.next(applied: true, failed: false), .milliseconds(250))
+        XCTAssertFalse(waits.statusUnknown)
+        XCTAssertEqual(waits.next(applied: false, failed: false), .seconds(2), "A frame starts the waits again")
+        XCTAssertFalse(waits.statusUnknown, "One empty stream does not make the status unknown")
+        XCTAssertEqual(waits.next(applied: false, failed: true), .seconds(2))
+    }
+
     func testTailGapResetOrChangedEpochNeedsFreshSnapshot() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub()

@@ -116,6 +116,72 @@ final class LiveSocketTests: XCTestCase {
         XCTAssertEqual(last["op"] as? String, "unsubscribe")
     }
 
+    /// Risk: a quiet but good connection is replaced, or a dead one looks alive. One missed
+    /// signal keeps the socket, and silence ends it.
+    func testOneMissedSignalKeepsTheSocketAndSilenceEndsIt() async throws {
+        XCTAssertEqual(LiveSocket.silence, Duration.seconds(15) * 2.5, "Two signals of 15 seconds can go missing")
+        let transport = FakeLiveTransport()
+        // A signal each 1.6 seconds here, with room for two missed ones, as with the real numbers.
+        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!), transport: transport, silence: .seconds(4))
+        let changes = await socket.changes()
+        let connection = try await transport.opened()
+        connection.deliver(envelope(1, "ready", data: "{}"))
+        try await Task.sleep(for: .milliseconds(2500)) // The signal at 1.6 seconds is missing.
+        XCTAssertFalse(connection.isClosed)
+        connection.deliver(envelope(2, "heartbeat"))
+        try await Task.sleep(for: .milliseconds(2500))
+        XCTAssertFalse(connection.isClosed, "Each signal starts the wait again")
+        do { for try await _ in changes {}; XCTFail("Silence must end the stream") }
+        catch { XCTAssertEqual((error as? URLError)?.code, .timedOut) }
+        XCTAssertTrue(connection.isClosed)
+    }
+
+    /// Risk: readers of one dead connection count as several failures, or ask the server
+    /// without a pause. They ask again at once here, and one socket opens after the owner's wait.
+    func testReadersAskAgainAtOnceAndReturnTogetherOnTheNextTry() async throws {
+        let server = URL(string: "https://owner.invalid")!
+        let owner = await ServerConnection(server: server)
+        await owner.begin()
+        let transport = FakeLiveTransport()
+        let socket = LiveSocket(api: APIClient(baseURL: server, serverConnection: owner), transport: transport)
+        let readers = (0..<3).map { index in
+            Task {
+                for try await _ in await socket.events(kind: "reader-\(index)") {}
+            }
+        }
+        let changes = await socket.changes()
+        let first = try await transport.opened()
+        first.deliver(envelope(1, "ready", data: "{}"))
+        try await first.waitForSent(4)
+        let connected = await owner.isConnected
+        XCTAssertTrue(connected)
+        let dropped = ContinuousClock.now
+        first.fail(URLError(.networkConnectionLost))
+        for reader in readers { do { try await reader.value; XCTFail("A drop ends each stream") } catch {} }
+        do { for try await _ in changes {}; XCTFail("A drop ends the signal") } catch {}
+        let state = await owner.state
+        XCTAssertEqual(state, .lost, "A reader finds the connection lost, so it adds no wait of its own")
+        let again = (0..<3).map { index in
+            Task {
+                for try await _ in await socket.events(kind: "again-\(index)") {}
+            }
+        }
+        defer { for reader in again { reader.cancel() } }
+        let second = try await transport.opened(after: 1)
+        XCTAssertGreaterThan(ContinuousClock.now - dropped, .milliseconds(900), "The owner's wait")
+        XCTAssertEqual(second.sent.value.filter { $0.contains("subscribe") }.count, 0)
+        second.deliver(envelope(1, "ready", data: "{}"))
+        try await second.waitForSent(4)
+        XCTAssertEqual(second.sent.value.filter { $0.contains("again-") }.count, 3)
+        XCTAssertEqual(transport.count, 2)
+
+        // The app returned: the old socket goes without a wait, and what was asked on it ends.
+        await owner.begin()
+        await socket.replace()
+        XCTAssertTrue(second.isClosed)
+        for reader in again { do { try await reader.value; XCTFail("Its answer can never come") } catch {} }
+    }
+
     func testEveryDropEndsEveryOpenStreamWithItsOwnError() async throws {
         // The "device removed" close must not erase a simulator app that hosts these tests.
         let real = DeviceRemoval.announce
@@ -183,6 +249,7 @@ private final class FakeLiveTransport: LiveSocketTransport, @unchecked Sendable 
         made.withLock { $0.append(connection) }
         return connection
     }
+    var count: Int { made.withLock { $0.count } }
     /// The connection at `index`, once the socket opened it.
     func opened(after index: Int = 0) async throws -> FakeLiveConnection {
         for _ in 0..<500 {

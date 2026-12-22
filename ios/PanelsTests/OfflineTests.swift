@@ -1963,6 +1963,33 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: id)?.state, .sent)
     }
 
+    /// Risk: while the server does not answer, each wake of the outbox reads the saved photos
+    /// again and writes to storage.
+    func testUnreachableServerBackoffSkipsPayloadAndSavesUntilRetryDeadline() async throws {
+        var clock = Date.now
+        var decodes = 0
+        let local = LocalStore(url: directory.appendingPathComponent("backoff.store"), onPayloadDecode: { decodes += 1 })
+        let outbox = Outbox(store: local, now: { clock })
+        let photo = ConversationSend.Piece(piece: "image", data: Data(repeating: 7, count: 512 * 1024).base64EncodedString(), mediaType: "image/jpeg", fileName: "photo.jpg")
+        for id in ["outage-a", "outage-b"] {
+            try local.outgoing.enqueue(PendingWork(id: id, created: clock, kind: .message, owner: .ticket(id),
+                message: ConversationSend(conversationId: id, content: [.init(text: id), photo], senderMessageId: id, sentAtUnixMilliseconds: 1)), server: server)
+        }
+        OfflineProtocol.state.offline = true
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.retryDelay(server: server), Outbox.initialRetryDelay)
+        let read = decodes, revision = local.outgoingRevision(server), requests = OfflineProtocol.state.requests.count
+        for _ in 0..<4 { clock += 1; await outbox.drain(api: api) }
+        XCTAssertEqual(decodes, read)
+        XCTAssertEqual(local.outgoingRevision(server), revision)
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests)
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting])
+        OfflineProtocol.state.offline = false
+        clock += 1
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages.sorted(), ["outage-a", "outage-b"])
+    }
+
     func testServerErrorsFailAMessageAfterTheBoundAndItsLaneMovesOn() async throws {
         var clock = Date.now
         let outbox = Outbox(store: store, now: { clock })

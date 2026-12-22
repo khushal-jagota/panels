@@ -66,14 +66,21 @@ below its own navigation bar. Sheets built on the shared sheet form, the server 
 sheet, the model, avatar and date sheets, and the pushed Settings pages carry it. Share
 sheets, the camera and full-screen media do not. A banner appears only after its reason
 has held for 1.5 seconds and leaves only after 3 seconds, so a flapping network does not
-move the page or repeat "Back online.". A new server address clears the outage and the
+move the page or repeat "Back online.". "Can’t reach" already waited for its failures, so
+it shows at once. A new server address clears the outage and the
 banner, so the new home never reads as back.
 
 The two reasons other than no network need repeated failures that prove a sustained
-loss of server contact. Definite network, host, and DNS failures need two attempts and
-eight foreground seconds after the first failure. Timeouts and lost connections need
+loss of server contact. One try of the live connection counts as one failure, however many
+screens wait for it. Definite network, host, and DNS failures need two attempts and five
+foreground seconds after the first failure. "Tailscale is off" covers the app, so it needs
+eight seconds, and the phone says nothing before that. Timeouts and lost connections need
 three attempts and at least 45 foreground seconds from the first attempt. Existing
-request timeouts can extend that wait. Background time does not establish an outage.
+request timeouts can extend that wait. Background time does not establish an outage. A
+return to the app starts a new try at once. "Can’t reach" leaves then with no note, and
+its count starts with the first failed try after the return. "Tell me when it’s back" stays
+until the home answers. The "Tailscale is off" screen stays until the first try after the
+return answers.
 The home's HTTP responses, including its errors, and live heartbeats clear it. A 502, 503
 or 504 that the home did not write comes from Tailscale Serve, which stands before the home:
 it counts as a failure, like a refused connection. The home writes its errors as JSON, so

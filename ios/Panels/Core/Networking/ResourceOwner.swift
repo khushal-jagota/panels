@@ -368,21 +368,25 @@ struct ResourceDeadlineClock: Sendable {
         evict()
         followChanges()
     }
-    /// Opens the change signal unless it is open. It ends with the socket and has no retry of
-    /// its own: the navigation view shares that socket, and its retry calls this.
-    func followChanges() {
+    /// Follows the change signal until this owner stops. The signal ends with the connection and
+    /// then asks again at once. The connection's owner says when that goes out.
+    private func followChanges() {
         guard running, changes == nil else { return }
         let expected = generation, api = api
         changes = Task { [weak self] in
-            guard let self, generation == expected, running, !Task.isCancelled else { return }
-            do {
-                var first = true
-                for try await _ in api.changes() {
-                    guard generation == expected, !Task.isCancelled else { return }
-                    if first { first = false; resumeActiveReads() }
-                    else { signal() }
-                }
-            } catch {}
+            guard let self else { return }
+            while generation == expected, running, !Task.isCancelled {
+                do {
+                    var first = true
+                    for try await _ in api.changes() {
+                        guard generation == expected, !Task.isCancelled else { return }
+                        if first { first = false; resumeActiveReads() }
+                        else { signal() }
+                    }
+                } catch {}
+                // Without a socket or its owner nothing holds the next request, so ask once only.
+                if api.live == nil || api.serverConnection == nil { break }
+            }
             if generation == expected { changes = nil }
         }
     }

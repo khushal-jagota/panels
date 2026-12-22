@@ -28,7 +28,7 @@ struct ReviewReturnedCard: View {
     private var deleted: Bool { missing || returned?.text == ReturnedDecision.deleted }
     /// Without the Ticket there is no conversation to send to. The banner explains a loss.
     private var failureNote: String? {
-        guard ticket == nil, !deleted, store.connection == "Following changes" else { return nil }
+        guard ticket == nil, !deleted, store.followsChanges else { return nil }
         return failedRead?.note(contact: store.client.serverConnection?.contact)
     }
     private var locked: Bool { capturing || finished || composer.preparingPhoto }
