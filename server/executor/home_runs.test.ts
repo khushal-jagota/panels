@@ -1038,6 +1038,7 @@ async function home_with_a_mac() {
     connection_generation: 1,
   };
   let polling = true;
+  let poll_seconds = COMMAND_POLL_HOLD_SECONDS;
   let after = 0;
   let away = false;
   const held_stops: WireValue<'ChildCommand'>[] = [];
@@ -1055,7 +1056,7 @@ async function home_with_a_mac() {
         await new Promise((resolve) => setTimeout(resolve, 5));
         continue;
       }
-      const reply = await mailbox.poll(identity, after, COMMAND_POLL_HOLD_SECONDS);
+      const reply = await mailbox.poll(identity, after, poll_seconds);
       if (!reply.commands.length) continue;
       const outcomes: WireValue<'CommandOutcomeReport'>['outcomes'] = [];
       for (const envelope of reply.commands) {
@@ -1160,9 +1161,15 @@ async function home_with_a_mac() {
     leftovers,
     /** Ends the process of the Mac after it took the commands of `work`, before it ran them. */
     async crash_after_taking(work: () => Promise<unknown>) {
+      const saved_position = after;
+      // Short polls, so that the next process does not wait for the open poll of this one.
+      poll_seconds = 0.05;
       Object.assign(crash, { taking: true, taken: 0 });
       void work().catch(() => {});
-      await vi.waitFor(() => expect(crash.taken).toBeGreaterThan(0));
+      // The start and the first message. The home sends a message that was not taken again.
+      await vi.waitFor(() => expect(crash.taken).toBe(2));
+      // Its next process polls from the saved position, and finds commands that never ran.
+      after = saved_position;
       crash.taking = false;
       identity.executor_incarnation = randomUUID();
       identity.connection_generation = (identity.connection_generation ?? 0) + 1;
