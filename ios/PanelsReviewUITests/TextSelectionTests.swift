@@ -228,6 +228,15 @@ final class TextSelectionTests: XCTestCase {
 
     @MainActor private func paste(into field: XCUIElement, expected text: String, in app: XCUIApplication) {
         field.tap()
+        // The keyboard lifts the docked chat over a Ticket's note, and then the page scrolls
+        // the note clear. A press between the two lands on the chat's line and opens the chat.
+        let line = app.buttons["conversation-line"].firstMatch
+        if field.identifier == "review.revision", line.exists {
+            expectation(for: NSPredicate { _, _ in
+                MainActor.assumeIsolated { app.keyboards.firstMatch.exists && field.frame.midY < line.frame.minY }
+            }, evaluatedWith: nil)
+            waitForExpectations(timeout: 5)
+        }
         field.press(forDuration: 1.1)
         let paste = systemAction("Paste", in: app)
         XCTAssertTrue(paste.waitForExistence(timeout: 3), "Paste must consume the app's own system Copy result")

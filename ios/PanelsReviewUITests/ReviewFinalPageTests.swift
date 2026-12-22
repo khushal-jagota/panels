@@ -195,7 +195,13 @@ final class ReviewFinalPageTests: XCTestCase {
         let page = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Merged HTML preview")).firstMatch
         let pageTitle = app.readableText("merge-preview.html")
         let imageTitle = app.readableText("review-photo.png")
-        func menu(_ item: String) { viewer.tap(); app.buttons[item].tap() }
+        // Refresh is off until the page has loaded, and a tap on it before that does nothing.
+        func menu(_ item: String) {
+            viewer.tap()
+            expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: app.buttons[item])
+            waitForExpectations(timeout: 8)
+            app.buttons[item].tap()
+        }
         func edgeSwipe() {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.6))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
