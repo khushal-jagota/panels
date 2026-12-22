@@ -1,7 +1,7 @@
 /** Launch authorization and durable custody wrap the caller's existing native owner. */
 import { accessSync, constants, statSync } from 'node:fs';
 import { lstat, mkdir, readdir } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -21,17 +21,12 @@ import {
   INSPECTION_SECONDS,
   NATIVE_STOP_SECONDS,
   RECORD_ROOT_ENV,
+  SCRATCH_ROOT_NAME,
   START_SECONDS,
   STOP_SECONDS,
 } from './config.ts';
 import { alive, same_process, validate_pending_shape } from './logic/ownership.ts';
-import {
-  cleanup_result,
-  failure_message,
-  inspect_record,
-  observe_unlocked,
-  stop_record,
-} from './inspection.ts';
+import { failure_message, inspect_record, observe_unlocked, stop_record } from './inspection.ts';
 import * as records from './records.ts';
 import { WorkerSupervisionRuntime } from './runtime.ts';
 import { read_launch_process, local_process_identity } from './identity.ts';
@@ -139,7 +134,8 @@ export class WorkerSupervisor {
           }
           continue;
         }
-        if (!same_key(previous)) continue;
+        // After an accepted kill the old agent runs no more code. Cleanup goes on beside this one.
+        if (!same_key(previous) || previous.killed) continue;
         if (previous.launchd && runtime.active_jobs.has(prior))
           throw new Error(`${words.holder} already has retained ${words.process_kind} job custody`);
         const inspected = await inspect_record(prior, { runtime, context });
@@ -185,6 +181,8 @@ export class WorkerSupervisor {
         ...(runtime.jobs ? { launchd: runtime.jobs.identity(root, path.slice(-37, -5)) } : {}),
       });
       if (runtime.jobs) runtime.active_jobs.add(path);
+      // A retried start keeps its child ID. The kill of the last try says nothing about this one.
+      runtime.killed_children.delete(environment.PLAN_EXECUTOR_CHILD_ID ?? '');
       return new WorkerSupervisor(environment, working_directory, root, path, runtime);
     });
   }
@@ -282,6 +280,7 @@ export class WorkerSupervisor {
   started(pid: number): Promise<void> {
     return this.#runtime.operation(async () => {
       await this.spawned(pid);
+      await this.#record_scratch();
       const deadline =
         this.#runtime.clock() +
         (this.#runtime.jobs ? app_launcher_start_budget().executor : START_SECONDS);
@@ -334,6 +333,17 @@ export class WorkerSupervisor {
         throw app_launcher_failure(record, 'App-launcher launch registration deadline expired');
       throw new Error('Worker process registration deadline expired');
     });
+  }
+  /** Drivers add their scratch folder to the environment after they create this supervisor. */
+  async #record_scratch(): Promise<void> {
+    const scratch = this.environment.TMPDIR;
+    if (!scratch || basename(dirname(scratch)) !== SCRATCH_ROOT_NAME) return;
+    await records.locked(
+      this.path,
+      this.#runtime.clock() + START_SECONDS,
+      async () => records.write(this.path, { ...(await records.read(this.path)), scratch }),
+      { clock: this.#runtime.clock },
+    );
   }
   identity(): Promise<LocalChildIdentity | null> {
     return this.#runtime.operation(async () => {
@@ -455,9 +465,11 @@ export class WorkerSupervisor {
   ): Promise<CleanupResult> {
     this.#ended = true;
     await this.#runtime.observer.unregister(this.path);
-    let context: InspectionContext;
+    const diagnostics: string[] = [];
+    let context: InspectionContext | undefined;
     try {
       context = await this.#runtime.context(deadline);
+      const checked = context;
       await records.locked(
         this.path,
         deadline,
@@ -465,7 +477,7 @@ export class WorkerSupervisor {
           await observe_unlocked(this.path, {
             runtime: this.#runtime,
             deadline,
-            context,
+            context: checked,
             fresh: true,
           });
         },
@@ -488,11 +500,13 @@ export class WorkerSupervisor {
         );
       } catch (diagnostic) {
         console.error('Worker process observation failure was not recorded', this.path, diagnostic);
-        /* Missing ownership evidence never grants native cleanup authority. */
+        /* The record still names the exact launch that the stop below can end. */
       }
-      return cleanup_result(false, `Process observation failed: ${failure_message(error)}`);
+      // Missing ownership evidence never grants native cleanup authority, but a failed check must
+      // not leave the agent running either. The record stop needs no check for its kill.
+      diagnostics.push(`Process observation failed: ${failure_message(error)}`);
+      native_stop = undefined;
     }
-    const diagnostics: string[] = [];
     if (native_stop) {
       const native = Promise.resolve().then(native_stop);
       this.#native_stops.add(native);

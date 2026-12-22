@@ -40,8 +40,8 @@ export type ManagerSummary = WorkAttention & {
   ticket_needs?: Record<string, number>;
   id: string;
   title: string;
-  project_id: string;
-  project: string;
+  project_id: string | null;
+  project: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -107,7 +107,8 @@ export type BlockerSummary = {
   blocked_by: BlockedByTicket[];
 };
 
-export type StageOwnershipMode = "worker" | "user" | "command";
+/** `paired` is an older mode that Panels also shows as Paired. */
+export type StageOwnershipMode = "worker" | "user" | "paired" | "command";
 
 // The stored Worker type record, exactly as GET /api/worker-types/{type} returns it
 // and POST /api/worker-types takes it back. The write door replaces the whole record
@@ -330,8 +331,8 @@ export type BoardManager = {
   settled?: boolean;
   /** Unix seconds, while the Manager is archived. */
   archived_at?: number | null;
-  project_id?: string;
-  project?: string;
+  project_id?: string | null;
+  project?: string | null;
   id: string;
   title: string;
   recap: string;

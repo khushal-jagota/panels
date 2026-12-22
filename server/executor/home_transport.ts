@@ -4,6 +4,7 @@ import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import { report_move_setup } from '../work_moves/operations.ts';
 /** Invocation-owned VPS executor. Request disconnects do not cancel admitted saves. */
 import { apply } from '../tickets/core/apply.ts';
+import { canonical_principal } from '../agent_identity/data.ts';
 import type { FastifyInstance } from 'fastify';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { Clock } from '../core/clock.ts';
@@ -28,6 +29,7 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
+import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
 import { read_command_run_credential } from '../command_runs/home.ts';
 import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
 import {
@@ -246,7 +248,26 @@ export class HomeExecutor {
     return this.presence.health();
   }
   health_payload(): WireValue<'JsonObject'> {
-    return as_object(this.health(), 'ExecutorHealthRead');
+    const health = this.health();
+    const payload = as_object(health, 'ExecutorHealthRead');
+    const records = health.cleanup_uncertainties ?? [];
+    if (records.every((record) => record.ticket_id)) return payload;
+    // The machine names a Ticket or nothing. The home knows The Boss, each Manager and the Ticket
+    // of a command run.
+    return this.database.read((sql) => ({
+      ...payload,
+      cleanup_uncertainties: records.map((record) => {
+        const { ticket_id, conversation_id: id } = record;
+        if (ticket_id) return record;
+        const run = id.startsWith(COMMAND_RUN_STREAM_PREFIX)
+          ? sql.get<{ ticket_id: string }>(
+              'SELECT ticket_id FROM command_runs WHERE attempt_id=?',
+              [id.slice(COMMAND_RUN_STREAM_PREFIX.length)],
+            )
+          : undefined;
+        return { ...record, ...(run ?? { agent: canonical_principal(sql, id) }) };
+      }),
+    })) as unknown as WireValue<'JsonObject'>;
   }
   stall_sources(): readonly StallSource[] {
     return [this.mailbox.stall_source(), this.runs.stall_source(), this.presence.stall_source()];

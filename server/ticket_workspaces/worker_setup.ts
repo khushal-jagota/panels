@@ -1,5 +1,4 @@
 import type { ReadSql } from '../core/database/contracts.ts';
-import { TICKET_PROJECT_ID } from '../tickets/data/project.ts';
 
 export const WORKER_SETUP_STEPS = ['preparing_workspace', 'starting_worker'] as const;
 export type WorkerSetupStep = (typeof WORKER_SETUP_STEPS)[number];
@@ -30,7 +29,7 @@ export function read_worker_setup(sql: ReadSql, ticket_id: string): WorkerSetup 
 /** A workspace is registered only once its copy is complete, so a failed one does not count. */
 function is_first_copy(sql: ReadSql, ticket_id: string, machine_id: string): boolean {
   const repository_url = (ticket: string) =>
-    `(SELECT p.repository_url FROM projects p WHERE p.id=(SELECT ${TICKET_PROJECT_ID} FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=${ticket}))`;
+    `(SELECT p.repository_url FROM projects p JOIN tickets t ON p.id=t.project_id WHERE t.id=${ticket})`;
   return (
     sql.get(
       `SELECT 1 WHERE ${repository_url('?')} IS NOT NULL AND NOT EXISTS (` +

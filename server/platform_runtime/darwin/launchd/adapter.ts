@@ -13,6 +13,7 @@ import {
   darwin_signal_marked_worker_process,
 } from '../../../executor/machine/platform.ts';
 import type { MarkedWorkerProcessKernel } from './contracts.ts';
+import { KILL_PROOF_SECONDS, TERM_SECONDS } from '../../../worker_supervision/config.ts';
 import {
   WORKER_SWEEP_LIMIT_NOTICE,
   WORKER_SWEEP_SECONDS,
@@ -86,16 +87,33 @@ export class DarwinWorkerJobs implements WorkerJobPrimitives {
         `Mac Worker job bootstrap failed: ${result.standard_error || result.standard_output}`,
       );
   }
-  async stop(job: WorkerJobIdentity, deadline: number): Promise<void> {
+  async stop(job: WorkerJobIdentity, deadline: number): Promise<'absent' | 'accepted'> {
     const target = service_target(job);
     if ((await this.status(job, deadline)) !== 'absent') {
       const result = await this.command(['bootout', target], deadline);
-      if ((await this.status(job, deadline)) !== 'absent')
-        throw new Error(
-          `Mac Worker job removal is not proven: ${result.standard_error || result.standard_output}`,
-        );
+      if (result.exit_code !== 0) {
+        if ((await this.status(job, deadline)) !== 'absent')
+          throw new Error(
+            `Mac Worker job removal is not proven: ${result.standard_error || result.standard_output}`,
+          );
+      } else {
+        // launchd answers at once. It sends SIGTERM now and SIGKILL after the job's ExitTimeOut,
+        // so the job stays listed for that time. One that is listed after it hangs.
+        const killed = this.#clock() + TERM_SECONDS + KILL_PROOF_SECONDS;
+        for (;;) {
+          const state = await this.status(job, killed + 1).catch(() => null);
+          if (state === 'absent') break;
+          if (this.#clock() >= killed) {
+            await this.sweep(job, killed + WORKER_SWEEP_SECONDS + 1);
+            return 'accepted';
+          }
+          await pause(100);
+        }
+        deadline = Math.max(deadline, this.#clock() + WORKER_SWEEP_SECONDS);
+      }
     }
     await this.sweep(job, deadline);
+    return 'absent';
   }
   sweep(job: WorkerJobIdentity, deadline: number): Promise<void> {
     service_target(job);

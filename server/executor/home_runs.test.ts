@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
 import { dirname } from 'node:path';
@@ -1100,6 +1101,7 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
     connection_generation: 1,
   };
   let polling = true;
+  let poll_seconds = COMMAND_POLL_HOLD_SECONDS;
   let after = 0;
   let away = restarted !== undefined;
   const started_programs: string[] = [];
@@ -1108,19 +1110,27 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
   const answers: Partial<
     Record<string, Pick<WireValue<'CommandOutcome'>, 'disposition' | 'result'>>
   > = {};
+  /** The Mac takes commands, but its process ends before it runs them. */
+  const crash = { taking: false, taken: 0 };
+  /** Old processes that the Mac still finds. */
+  const leftovers: NonNullable<WireValue<'LeaseRequest'>['cleanup_uncertainties']> = [];
   const run_poll_loop = async () => {
     while (polling) {
       if (away) {
         await new Promise((resolve) => setTimeout(resolve, 5));
         continue;
       }
-      const reply = await mailbox.poll(identity, after, COMMAND_POLL_HOLD_SECONDS);
+      const reply = await mailbox.poll(identity, after, poll_seconds);
       if (!reply.commands.length) continue;
       const outcomes: WireValue<'CommandOutcomeReport'>['outcomes'] = [];
       for (const envelope of reply.commands) {
         after = Number(envelope.command_sequence);
         const command = envelope.child_command;
         if (command == null) continue;
+        if (crash.taking) {
+          crash.taken++;
+          continue;
+        }
         if (command.operation === 'start') started_programs.push(command.child.conversation_id);
         if (command.operation === 'stop') held_stops.push(command);
         if (command.operation === 'stop' && !answers.stop) continue;
@@ -1191,7 +1201,7 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
       waiting_conversations_truncated: false,
       working_turns: [],
       admission_stopped: false,
-      cleanup_uncertainties: [],
+      cleanup_uncertainties: [...leftovers],
       driver_kinds: ['codex', 'claude'],
     });
   if (!restarted) await lease();
@@ -1213,6 +1223,23 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
     /** Ends with a failure of the Mac. A test races it, so it hears of one while it waits. */
     poll_loop,
     answers,
+    leftovers,
+    /** Ends the process of the Mac after it took the commands of `work`, before it ran them. */
+    async crash_after_taking(work: () => Promise<unknown>) {
+      const saved_position = after;
+      // Short polls, so that the next process does not wait for the open poll of this one.
+      poll_seconds = 0.05;
+      Object.assign(crash, { taking: true, taken: 0 });
+      void work().catch(() => {});
+      // The start and the first message. The home sends a message that was not taken again.
+      await vi.waitFor(() => expect(crash.taken).toBe(2));
+      // Its next process polls from the saved position, and finds commands that never ran.
+      after = saved_position;
+      crash.taking = false;
+      identity.executor_incarnation = randomUUID();
+      identity.connection_generation = (identity.connection_generation ?? 0) + 1;
+      await lease();
+    },
     /** The conversations whose programs the Mac started, in order. */
     started_programs,
     stop_fetching() {
@@ -1521,8 +1548,85 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     expect(gone).toHaveBeenCalled();
     await lease_adds_no_stop();
   };
+  // A Worker that never ran, or whose first message has no certain answer, starts again at once.
+  const check_restart_without_a_worker = async () => {
+    const restart = (id: string) =>
+      restart_worker(f.core, f.database, OWNER, id, { now: () => 103 });
+    const starts_again = async (id: string, old: string) => {
+      expect((await mac.start(id)).started).toBe(true);
+      const next = read(f.database, id).conversation_id!;
+      expect(next).not.toBe(old);
+      expect(await f.core.is_running(next)).toBe(true);
+    };
+    const refused = {
+      disposition: 'refused',
+      result: { error_type: 'BackendSpawnFailed', error_message: 'No such folder' },
+    } as const;
+    for (const answers of [
+      { start: refused, write_prompt: refused },
+      { write_prompt: { disposition: 'uncertain', result: { reason: 'no answer' } } },
+    ] as const) {
+      const { id } = mac.ticket();
+      Object.assign(mac.answers, answers);
+      await mac.start(id).catch(() => {});
+      delete mac.answers.start;
+      delete mac.answers.write_prompt;
+      const old = read(f.database, id).conversation_id!;
+      const before = held_stops.length;
+      const restarting = restart(id);
+      await vi.waitFor(() => expect(held_stops.length).toBeGreaterThan(before));
+      await prove_stop(held_stops.at(-1)!);
+      await lease();
+      await restarting;
+      await starts_again(id, old);
+    }
+
+    // The process of the Mac ended after it took the start. The next one never heard of the Worker.
+    mac.answers.recheck_cleanup = {
+      disposition: 'uncertain',
+      result: { complete: false, reason: 'Exact Worker cleanup source is unavailable' },
+    };
+    const lost = mac.ticket().id;
+    await mac.crash_after_taking(() => mac.start(lost));
+    const conversation = read(f.database, lost).conversation_id!;
+    await vi.waitFor(() => expect(runs.owns_conversation(conversation)).toBe(false));
+    // An old check-in proves nothing, so the restart is refused and says what it waits for.
+    mac.leave();
+    f.database.write((tx) => tx.run('UPDATE machine_presence SET last_lease_at_ms=-1000000000'));
+    await expect(restart(lost)).rejects.toThrow('Waiting for Mac: restart this Ticket');
+    expect(read(f.database, lost).conversation_id).toBe(conversation);
+    await mac.come_back();
+    await restart(lost);
+    await starts_again(lost, conversation);
+
+    // Here the next process finds the old agent. The restart waits until that agent is stopped.
+    const found = mac.ticket().id;
+    mac.leftovers.push({ ticket_id: found, conversation_id: '', reason: 'It still runs' });
+    await mac.crash_after_taking(async () => {
+      const starting = mac.start(found);
+      await vi.waitFor(() => expect(read(f.database, found).conversation_id).toBeTruthy());
+      mac.leftovers[0]!.conversation_id = read(f.database, found).conversation_id!;
+      await starting;
+    });
+    const old = mac.leftovers[0]!.conversation_id;
+    let answered = false;
+    const waiting = restart(found).finally(() => (answered = true));
+    await lease();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(answered).toBe(false);
+    expect(read(f.database, found).conversation_id).toBe(old);
+    mac.leftovers.length = 0;
+    await lease();
+    await waiting;
+    await starts_again(found, old);
+  };
   // Only teardown ends the poll loop. Report a Mac failure while the Worker waits for its reply.
-  await Promise.race([check_restart(), mac.poll_loop]);
+  const check = async () => {
+    await check_restart_without_a_worker();
+    held_stops.length = 0;
+    await check_restart();
+  };
+  await Promise.race([check(), mac.poll_loop]);
 });
 
 // Risk: a Worker that never started, or whose first message has no certain answer, has no process

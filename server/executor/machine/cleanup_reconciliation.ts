@@ -189,7 +189,14 @@ export function snapshot_cleanup(
       const entry = await record_source(path);
       if (entry) observed_records.push(entry.source);
     }
-    const healthy = [...(options.healthy_sources ?? []), ...(options.preparing_sources ?? [])];
+    const live = (source: { executor_incarnation: string | null; child_id: string }): boolean =>
+      options
+        .live_sources?.()
+        .some(
+          (current) =>
+            (source.executor_incarnation ?? current.executor_incarnation) ===
+              current.executor_incarnation && current.child_id === source.child_id,
+        ) ?? false;
     const found = new Map<string, WorkerCleanupUncertainty>();
     function add(ticket_id: string, conversation_id: string, reason: string): void {
       found.set(JSON.stringify([ticket_id, conversation_id]), {
@@ -202,9 +209,7 @@ export function snapshot_cleanup(
       runtime: dependencies.runtime,
       ticket_id: options.ticket_id,
       revoke_pending: options.revoke_pending,
-      healthy_sources: new Set(
-        healthy.map((source) => JSON.stringify([source.executor_incarnation, source.child_id])),
-      ),
+      live,
     })) {
       if (uncertain.ticket_id !== null && uncertain.conversation_id !== null)
         add(uncertain.ticket_id, uncertain.conversation_id, uncertain.reason);
@@ -245,7 +250,7 @@ export function snapshot_cleanup(
     }
     for (const { source, ticket_id } of source_evidence) {
       if (
-        healthy.some((current) => same_reference(current, source)) ||
+        live(source) ||
         observed_records.some((current) => same_reference(current, source)) ||
         stopped.some((current) => same_reference(current, source)) ||
         (legacy_attempted && !modern.some((current) => same_reference(current, source)))

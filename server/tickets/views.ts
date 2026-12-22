@@ -2,7 +2,6 @@ import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
-import { TICKET_PROJECT_ID } from './data/project.ts';
 import { TICKET_NEEDS } from './contracts.ts';
 import type {
   LegacyTicketListFilters,
@@ -23,9 +22,9 @@ export type Json = Record<string, unknown>;
 
 export function broken_ticket(sql: ReadSql, id: string): Json | null {
   const row = sql.get<Record<string, unknown>>(
-    `SELECT t.*, ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title
+    `SELECT t.*, p.name AS project_name, m.title AS manager_title
      FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
-     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
+     LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?`,
     [id],
   );
   if (!row?.integrity_error_reason) return null;
@@ -60,7 +59,7 @@ export function broken_ticket(sql: ReadSql, id: string): Json | null {
     manager_id: row.manager_id,
     manager_kind: row.manager_kind,
     manager_title: row.manager_title,
-    project_id: row.effective_project_id,
+    project_id: row.project_id,
     project: row.project_name,
     is_backlogged: Boolean(row.is_backlogged),
     created_at: row.created_at,
@@ -139,6 +138,8 @@ export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number)
     parts.push(p ? `Review at ${s.label}. Reviewer ${label}.` : `${s.label} · Reviewer None.`);
     if (s.ownership_mode === 'user') parts.push(`${s.label} is a Paired stage.`);
   }
+  if (ticket.manager_kind === 'manager' && ticket.project_id === null)
+    parts.push('This Ticket has no project, so its Worker gets no code.');
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
 export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
@@ -175,7 +176,7 @@ export function list_tickets(
     params.push(stage);
   }
   if (project_id !== null) {
-    clauses.push(`${TICKET_PROJECT_ID}=?`);
+    clauses.push('t.project_id=?');
     params.push(project_id);
   }
   if (manager_id !== null) {

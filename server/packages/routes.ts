@@ -2,7 +2,6 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
-import { body_opt_str } from '../tickets/routes.ts';
 import { read_manager_package, save_draft } from './data.ts';
 import { parse_package_text } from './logic/package.ts';
 import { add_package, list_packages, publish_package, read_package } from './service.ts';
@@ -17,10 +16,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.post<Listed>('/packages/:package_id/add', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    return add_package(services, request.params.package_id, {
-      id: body_opt_str(request.body, 'project_id'),
-      name: body_opt_str(request.body, 'project'),
-    });
+    return add_package(services, request.params.package_id);
   });
   app.get<OfManager>('/managers/:item_id/package', (request) =>
     database.read((sql) => read_manager_package(sql, request.params.item_id)),

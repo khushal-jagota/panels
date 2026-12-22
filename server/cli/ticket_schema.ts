@@ -23,8 +23,9 @@ const CREATE: Record<TicketCreateKey, string> = {
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
   starting_branch:
     'Remote branch for the initial checkout and default pull request target, or null.',
-  project: 'Project name. Use project or project_id.',
-  project_id: 'Project id.',
+  project:
+    'Project name. Default: the project of the Manager. If the Manager has none, name one, or the Worker gets no code.',
+  project_id: 'Project id. Use project or project_id.',
   manager:
     'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: The Boss.',
   blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',

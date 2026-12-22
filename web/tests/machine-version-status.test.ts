@@ -126,6 +126,14 @@ it("keeps mapped cleanup and legacy evidence visible while the executor is prese
   expect(settings).toContain("An old process may still run on Mac 1");
   expect(settings).toContain("Moved work now runs on VPS 1. Mac 1 reports: Recorded tool remains");
   expect(words({ ticket: { locale: "external" } })).not.toContain("Moved work");
+  // A blocked agent without a Ticket shows its own name, never "Affected Ticket".
+  queryClient.setQueryData(["manager", "m_one", "title"], cached({ title: "Code health" }));
+  const agents = render(MachineStatus, { props: { machineId: "mac", health: { ...present, cleanup_uncertainties: [
+    { ticket_id: "", conversation_id: "a", reason: "Worker stop deadline expired", agent: { kind: "manager", id: "m_one" } },
+    { ticket_id: "", conversation_id: "b", reason: "Worker stop deadline expired", agent: { kind: "chief", id: "chief" } },
+  ] } } }).body;
+  expect(agents).toMatch(/href="#\/workspace\/manager\/m_one"[^]*Code health[^]*href="#\/workspace\/chief-of-staff"[^]*The Boss/);
+  expect(agents).not.toContain("Affected Ticket");
   queryClient.clear();
 });
 

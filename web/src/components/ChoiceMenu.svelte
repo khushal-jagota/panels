@@ -3,13 +3,14 @@
   import { floatingPanel } from "../lib/floatingPanel";
   import { popoverIn, popoverOut } from "../lib/motion/popover";
 
-  let { label, options, value, icon, variant = "secondary", wide = false, disabled = false, onchange }: {
+  let { label, options, value, icon, variant = "secondary", wide = false, caret = true, disabled = false, onchange }: {
     label: string;
     options: readonly { value: Value; label: string }[];
     value: Value;
     icon?: Snippet<[Value]>;
     variant?: "secondary" | "ghost";
     wide?: boolean;
+    caret?: boolean;
     disabled?: boolean;
     onchange: (value: Value) => void;
   } = $props();
@@ -43,7 +44,7 @@
 <button type="button" class={`button button--${variant} choice`} class:choice--wide={wide} bind:this={trigger} {disabled} aria-haspopup="menu" aria-expanded={open}
   aria-controls={open ? id : undefined} aria-label={`${label}: ${chosen?.label ?? ""}`} onclick={() => (open = !open)}>
   {@render icon?.(value)}<span class="choice-name">{chosen?.label ?? ""}</span>
-  <svg class="choice-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+  {#if caret}<svg class="choice-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>{/if}
 </button>
 {#if open}
   <div {id} class="choice-menu popover-panel" role="menu" aria-label={label} tabindex="-1" popover="manual" in:popoverIn out:popoverOut bind:this={menu} onkeydown={key}
