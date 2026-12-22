@@ -2,8 +2,28 @@ import XCTest
 @testable import Panels
 
 final class SystemScreenTests: XCTestCase {
-    func testSettingsOffersOnlySupportedTabs() {
-        XCTAssertEqual(SettingsTab.allCases.map(\.rawValue), ["Config", "Notifications"])
+    // Risk: an age takes another rule than the web's, or rounds up at a limit.
+    func testAgesFollowTheWebsRuleAtEachLimit() {
+        let now = Date(timeIntervalSince1970: 1_783_162_800)
+        for (seconds, text) in [(-30.0, "just now"), (59, "just now"), (60, "1 min ago"), (3599, "59 min ago"), (3600, "1 h ago"),
+                                (86_399, "23 h ago"), (86_400, "1 d ago"), (172_799, "1 d ago"), (172_800, "2 d ago")] {
+            XCTAssertEqual(AgeText.ago(now.addingTimeInterval(-seconds), now: now), text)
+        }
+    }
+
+    // Risk: a settings row names a stand-in where nothing is set, or a level that the model does not have.
+    func testAModelRowShowsOnlyWhatIsSet() throws {
+        let json = #"{"backend_key":"codex","installed":true,"available_models":[{"model_id":"sol","enabled":true,"display_name":"Sol","reasoning_effort_options":["medium"]},{"model_id":"mini","enabled":true,"display_name":"Mini","reasoning_effort_options":[]}],"reasoning_effort_options":["medium"]}"#
+        let card = try APIClient.decoder().decode(TicketBackend.self, from: Data(json.utf8))
+        func text(_ model: String?, _ effort: String?, in card: TicketBackend?) -> String {
+            SettingsModelWords(.init(employeeBackend: "codex", employeeLaunchModel: model, employeeLaunchReasoningEffort: effort), in: card, backendLabel: "Codex").text
+        }
+        XCTAssertEqual(text("sol", "medium", in: card), "Sol medium")
+        XCTAssertEqual(text("sol", nil, in: card), "Sol")
+        XCTAssertEqual(text("mini", "medium", in: card), "Mini", "The model has no levels")
+        XCTAssertEqual(text(nil, "", in: nil), "Codex")
+        XCTAssertTrue(SettingsModelWords.matches(" CODING sol", in: ["Coding", "Sol medium"]))
+        XCTAssertFalse(SettingsModelWords.matches("coding mini", in: ["Coding", "Sol medium"]))
     }
 
     func testRecordedUsageKeepsUnpricedRecordsAndPartialSources() throws {
