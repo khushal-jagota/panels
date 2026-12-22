@@ -48,6 +48,7 @@ import { register_machine } from './executor_credentials.ts';
 import { machine_lease_request, seed_machine_lease } from './fixture.ts';
 import { MachineRemovals, removed_machines_with_work } from './removal.ts';
 import { read_awaited_home, write_awaited_home } from '../work_moves/homes_data.ts';
+import { move_work } from '../work_moves/service.ts';
 import { read_active_operations, run_operation } from '../work_moves/operations.ts';
 
 const cleanups: (() => unknown)[] = [];
@@ -484,7 +485,18 @@ test('Remove names open work and work that only the machine has, and then takes 
   await remove();
   expect(s.listed()).not.toContain('Studio Mac');
   expect(s.removals.view(machine_id)).toBeNull();
-  expect(() => edit(database, ticket, {})).not.toThrow();
+  // A done Ticket stays there for the history. Its next message needs a move, without a proof.
+  move(machine_id);
+  const services = { ...s, now: () => now, principal: OWNER };
+  const owner = { kind: 'ticket' as const, id: ticket.id };
+  expect(await move_work(services, { owner, machine_id: HOME_MACHINE_ID })).toMatchObject({
+    moved: true,
+    error: null,
+  });
+  expect(await move_work(services, { owner, machine_id })).toMatchObject({
+    moved: false,
+    error: 'Studio Mac was removed. Choose another machine.',
+  });
   const unfinished = database.write((tx) => register_machine(tx, 'New Mac'));
   await remove(unfinished.machine_id);
   expect(s.listed()).not.toContain('New Mac');
