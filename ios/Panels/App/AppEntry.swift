@@ -49,9 +49,11 @@ enum DeviceRemovalState { case erasing, erased, failed }
     func switched(to url: URL) { home = url }
 
     /// A home refused this iPhone as removed. Only the saved home's refusal erases, once.
+    /// The home can accept this iPhone again before the app hears the refusal, so that ends it.
     /// New saves stop before the open screens leave, since they can save on their way out.
     @discardableResult func refused(by refusing: URL) -> Bool {
-        guard removal == nil, home != nil, DeviceRemoval.concernsSavedHome(refusing, saved: effects.saved()) else { return false }
+        guard removal == nil, home != nil, DeviceRemoval.isRemoved(from: refusing),
+              DeviceRemoval.concernsSavedHome(refusing, saved: effects.saved()) else { return false }
         effects.keepsWrites(false)
         removal = .erasing
         home = nil
