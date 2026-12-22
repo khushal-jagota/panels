@@ -404,12 +404,20 @@ async function accounts_never_share_a_list() {
       // A sign-in that succeeded names an account, and the list before it named none.
       [null, a, false],
       [login('unknown', null), login('authenticated', null), false],
+      // An expired Codex login still names its account, and an API key login names none.
+      [a, login('unknown', 'b@example.test'), false],
+      [a, login('authenticated', null), false],
+      [login('unknown', 'a@example.test'), a, true],
+      [a, login('unknown', 'a@example.test'), true],
+      // The login moved during the read. The old list is no sign that it works.
+      [a, null, login('unknown', null)],
       [a, login('unauthenticated', null), false],
       [a, a, true],
       // Nothing names another account here, and such a card feeds no other machine.
       [a, login('unknown', null), true],
       [null, null, true],
     ] as const) {
+      const shown = typeof kept === 'object' ? kept : after;
       const cards = [
         { ...draft, ...list, identity: before },
         { ...draft, ...nothing, identity: after },
@@ -435,7 +443,7 @@ async function accounts_never_share_a_list() {
       const card = await service.snapshot(home.key, { refresh: true });
       expect(card, about).toMatchObject({
         ...expected,
-        identity: after,
+        identity: shown,
         diagnoses: ['No models.'],
       });
       expect(service.retained(home.key), about).toEqual(card);
@@ -454,7 +462,7 @@ async function accounts_never_share_a_list() {
       await vi.waitFor(() => expect(home_cards).toHaveLength(1));
       await new Promise((resolve) => setTimeout(resolve, 5));
       await home.relay.snapshot(home.key, { refresh: true });
-      expect(JSON.parse(home.saved()), about).toMatchObject({ ...expected, identity: after });
+      expect(JSON.parse(home.saved()), about).toMatchObject({ ...expected, identity: shown });
     }
 }
 

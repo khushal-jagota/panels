@@ -1,5 +1,6 @@
 import { model_read_facts } from '../contracts.ts';
 import type { BackendSnapshot, ModelReadFacts } from '../contracts.ts';
+import { identity } from '../identity.ts';
 
 export function with_previous_catalog(
   snapshot: BackendSnapshot,
@@ -19,6 +20,8 @@ export function with_previous_catalog(
   const facts = previous[model_read_facts];
   return {
     ...snapshot,
+    // Without a word about the login, an old list would read as a login that works.
+    identity: snapshot.identity ?? (previous.identity && identity('unknown')),
     available_models: previous.available_models,
     reasoning_effort_options: previous.reasoning_effort_options,
     default_model_id: previous.default_model_id,
@@ -32,15 +35,14 @@ export function with_previous_catalog(
   };
 }
 
-/**
- * An older card without a named account can hold a list from any account. A card that names none now
- * keeps its list, because only a named account shares its models with other machines.
- */
+/** A card with no word about any login can keep its list, because it claims no account. */
 function signs_in_to_another_account(now: BackendSnapshot, before: BackendSnapshot): boolean {
+  const label = now.identity?.account_label ?? null;
+  const label_before = before.identity?.account_label ?? null;
+  // An expired login can still name its account, so the names count in every state.
+  if (label !== null) return label !== label_before;
   if (now.identity?.status !== 'authenticated') return false;
-  if (before.identity?.status !== 'authenticated') return true;
-  const { account_label } = now.identity;
-  return account_label !== null && account_label !== before.identity.account_label;
+  return before.identity?.status !== 'authenticated' || label_before !== null;
 }
 
 function finished_facts({ unread, hidden, refusal }: ModelReadFacts): ModelReadFacts {

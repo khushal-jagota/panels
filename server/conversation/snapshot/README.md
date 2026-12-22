@@ -16,9 +16,10 @@ probes together. Without a registry, the cards come from the built-in manifests 
 recording environment with no executables.
 
 `service.ts` keeps cards and per-backend locks. A transient failure can reuse a
-list from the same executable and version. A login that names another account, or follows a card
-without a login, gets none of it. A card that names no login keeps the list, because it shares its
-models with no other machine. A fresh list, removal or authentication refusal supersedes that cache on the executor and the server. A status may
+list from the same executable and version. A card that names another account gets none of
+it, whatever its login state, and neither does a login that names no account after one that did, or
+that follows a card without a login. A card that says nothing about its login keeps the list, with
+the login as unknown if the older card had one. A fresh list, removal or authentication refusal supersedes that cache on the executor and the server. A status may
 name a freshness key, which Codex and Claude use for local login metadata, so a kept
 card goes stale when what it read changes on either home or machine reads. On home
 reads, a status that detects upgrades by version tracks the resolved executable's
