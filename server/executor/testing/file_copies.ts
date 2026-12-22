@@ -9,6 +9,7 @@ import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
+import { issue_launch_token } from '../../agent_identity/data.ts';
 import { run as run_cli } from '../../cli/main.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { create } from '../../tests/ticket_fixture.ts';
@@ -25,8 +26,26 @@ export async function prove_file_copies(
   database: Database,
   db_path: string,
   client: MachineHttpClient,
-  worker: { ticket_id: string; child: ChildReference; direct: NodeJS.ProcessEnv },
+  worker: { ticket_id: string; child: ChildReference; server_url: string },
 ) {
+  const started = performance.now();
+  const conversation = worker.child.conversation_id;
+  const previous = database.write((sql) => {
+    sql.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES (?,'codex','/','full',0)",
+      [conversation],
+    );
+    const { conversation_id } = sql.get<{ conversation_id: string | null }>(
+      'SELECT conversation_id FROM tickets WHERE id=?',
+      [worker.ticket_id],
+    )!;
+    sql.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation, worker.ticket_id]);
+    return conversation_id;
+  });
+  const direct = {
+    PLAN_SERVER_URL: worker.server_url,
+    PLAN_LAUNCH_TOKEN: issue_launch_token(database, conversation),
+  };
   const files = join(dirname(db_path), 'files');
   const machine = join(dirname(db_path), 'file-machine');
   const serve = async (path: string, bytes: Buffer | string) => {
@@ -70,7 +89,7 @@ export async function prove_file_copies(
   };
   const refused = async (link: string) => {
     const messages = [];
-    for (const environment of [through_machine, worker.direct]) {
+    for (const environment of [through_machine, direct]) {
       const result = await get(link, environment);
       expect({ code: result.exit_code, written: result.written }, link).toEqual({
         code: 1,
@@ -130,8 +149,10 @@ export async function prove_file_copies(
     ]);
     for (const [path, bytes] of served) await serve(path, bytes);
     await serve(`${site}/next.html`, 'next');
+    // The page names this file of another owner. The Worker can read it, but not through the page.
+    await serve(`tickets/${worker.ticket_id}/artifacts/x.png`, 'other owner');
     await writeFile(join(dirname(db_path), 'outside.txt'), 'outside');
-    for (const environment of [through_machine, worker.direct]) {
+    for (const environment of [through_machine, direct]) {
       const result = await get(`/files/${site}/index.html`, environment);
       expect(result.stderr).toBe('');
       const answer = JSON.parse(result.stdout);
@@ -223,5 +244,9 @@ export async function prove_file_copies(
   } finally {
     await gateway.stop({ deadline: performance.now() / 1000 + 5 });
     stranger.close();
+    database.write((sql) =>
+      sql.run('UPDATE tickets SET conversation_id=? WHERE id=?', [previous, worker.ticket_id]),
+    );
+    console.info('FILE_COPY_BOUNDARY', { total_ms: performance.now() - started, extra_hosts: 0 });
   }
 }

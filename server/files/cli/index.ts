@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import type { CommandHandler, Invocation } from '../../cli/contracts.ts';
 import { CliFailure } from '../../cli/errors.ts';
 import { emit, fail_validation, send } from '../../cli/http.ts';
+import { numeric_value } from '../../core/http/numeric_json.ts';
 import { is_record } from '../../core/records.ts';
-import { is_os_error } from '../../core/system_errors.ts';
 import { RETENTION_SECONDS } from '../../ticket_workspaces/contracts.ts';
 import type { FilePart, MissingTicketFile } from '../contracts.ts';
 import { address_names, file_address, page_references } from './links.ts';
@@ -65,19 +65,19 @@ export const run_file_command: CommandHandler = async (inv) => {
 };
 /** The copy keeps the folders of the address, so links between files still work. */
 async function copy(inv: Invocation, address: string, root: string): Promise<string> {
-  let part = await read_part(inv, address, 0);
-  const { size, version } = part;
+  const first = await read_part(inv, address, 0);
   const path = join(root, ...address_names(address));
   await mkdir(dirname(path), { recursive: true });
   const file = await open(path, 'wx', 0o600);
   try {
-    for (let written = 0; ; part = await read_part(inv, address, written)) {
+    let written = 0;
+    for (let part = first; ; part = await read_part(inv, address, written)) {
       const bytes = Buffer.from(part.base64, 'base64');
-      if (part.version !== version || (written < size && !bytes.length))
+      if (part.version !== first.version || (!bytes.length && written < first.size))
         refuse(inv, `${address} changed during the copy`, 'Run the command again.');
       await file.writeFile(bytes);
       written += bytes.length;
-      if (written >= size) return path;
+      if (written >= first.size) return path;
     }
   } catch (error) {
     await rm(path, { force: true });
@@ -88,27 +88,37 @@ async function copy(inv: Invocation, address: string, root: string): Promise<str
 }
 async function read_part(inv: Invocation, address: string, start: number): Promise<FilePart> {
   const part = await send(inv, 'GET', address, { params: { part: String(start) } });
-  if (is_record(part) && typeof part.base64 === 'string') return part as unknown as FilePart;
+  const size = is_record(part) ? numeric_value(part.size) : undefined;
+  if (is_record(part) && typeof part.base64 === 'string' && size !== undefined)
+    return { base64: part.base64, size, version: String(part.version) };
   return refuse(
     inv,
     'The Regular Staff home cannot send this file yet',
     'Ask The Boss to update the home.',
   );
 }
+/** Other refusals, such as a conversation that was replaced, keep their own message. */
+function manager_file_refused({ refusal }: CliFailure): boolean {
+  return (
+    refusal?.code === 'agent_forbidden' &&
+    is_record(refusal.detail) &&
+    refusal.detail.target_kind === 'manager'
+  );
+}
 /** Why one file of a page is missing, or null when the whole copy must stop. */
 function page_file_failure(error: unknown): string | null {
   if (error instanceof CliFailure) {
     if (error.refusal?.code === 'not_found') return 'no file at this link';
-    if (error.refusal?.code === 'agent_forbidden') return 'you have no access';
+    if (manager_file_refused(error)) return 'you have no access';
   }
   // Two names can be one name on this disk, as `A.png` and `a.png` are on a Mac.
-  if (is_os_error(error) && error.code === 'EEXIST')
+  if ((error as NodeJS.ErrnoException).code === 'EEXIST')
     return 'this disk already has a file with this name';
   return null;
 }
 function explain(inv: Invocation, address: string, error: unknown): never {
   if (!(error instanceof CliFailure)) throw error;
-  if (error.refusal?.code === 'agent_forbidden')
+  if (manager_file_refused(error))
     refuse(
       inv,
       `You have no access to ${address}`,
@@ -122,10 +132,11 @@ function explain(inv: Invocation, address: string, error: unknown): never {
       `${address} is gone, because its Ticket was deleted or never existed`,
       ask_for_copy(inv),
     );
-  if (ticket?.done_at != null && ticket.done_at + RETENTION_SECONDS <= Date.now() / 1000)
+  const done_at = numeric_value(ticket?.done_at);
+  if (ticket && done_at !== undefined && done_at + RETENTION_SECONDS <= Date.now() / 1000)
     refuse(
       inv,
-      `${address} is gone. The Ticket "${ticket.title}" ended on ${new Date(ticket.done_at * 1000).toISOString().slice(0, 10)}, and Regular Staff clears the files of a Ticket seven days after it ends`,
+      `${address} is gone. The Ticket "${ticket.title}" ended on ${new Date(done_at * 1000).toISOString().slice(0, 10)}, and Regular Staff clears the files of a Ticket seven days after it ends`,
       ask_for_copy(inv),
     );
   return refuse(

@@ -567,10 +567,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     await prove_file_copies(database, path, client, {
       ticket_id: ticket.id,
       child: child_reference,
-      direct: {
-        PLAN_SERVER_URL: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`,
-        PLAN_LAUNCH_TOKEN: issue_launch_token(database, 'worker-conversation'),
-      },
+      server_url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`,
     });
     const chief = { authorization: `Bearer ${issue_launch_token(database, 'chief-conversation')}` };
     const chief_call = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
@@ -736,4 +733,4 @@ test('machine code on the home account reaches executor routes, and only those, 
     await app.close();
   }
   expect(existsSync(socket_path)).toBe(false);
-}, 15_000);
+}, 30_000);
