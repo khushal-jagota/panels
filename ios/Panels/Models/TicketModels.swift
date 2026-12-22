@@ -48,12 +48,41 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     var reviewChoices: [ReviewChoice]? = nil
     var approvalLabels: [String: String]? = nil
     let pendingProposal: TicketProposal?
+    var reviewNote = TicketReviewNote.unsupported
     let agentState: String?
     let conversationSignal: ConversationSignal?
     let assigned: Bool?
     let awaitingApproval: Bool?
     /// Where the server placed the Ticket.
     let group: String?
+}
+/// What the User asked the Reviewer of the waiting proposal to check.
+enum TicketReviewNote: Codable, Sendable, Equatable {
+    /// An older home sends no such field, and refuses an edit that has it.
+    case unsupported
+    case empty
+    case text(String)
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        self = value.decodeNil() ? .empty : .text(try value.decode(String.self))
+    }
+    func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        if case .text(let text) = self { try value.encode(text) } else { try value.encodeNil() }
+    }
+}
+/// `TicketDetail` reads and writes the note with these, because a missing field is not the same as null.
+extension KeyedDecodingContainer {
+    func decode(_ type: TicketReviewNote.Type, forKey key: Key) throws -> TicketReviewNote {
+        guard contains(key) else { return .unsupported }
+        return try decodeIfPresent(type, forKey: key) ?? .empty
+    }
+}
+extension KeyedEncodingContainer {
+    mutating func encode(_ value: TicketReviewNote, forKey key: Key) throws {
+        if value != .unsupported { try encodeIfPresent(value, forKey: key) }
+    }
 }
 struct BlockerSummary: Codable, Sendable { let blockedBy: [TicketBlocker] }
 struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String }

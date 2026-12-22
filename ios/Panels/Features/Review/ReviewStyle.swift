@@ -110,39 +110,73 @@ struct ReviewInlineNote: View {
     }
 }
 
+/// A stage at the left and its Reviewer at the right, on the Review card and on the Ticket page.
+struct StageHeader<Mark: View, Key: View>: View {
+    /// The Ticket page opens and closes its rows here.
+    struct Row { let id: String; let expanded: Bool; let toggle: () -> Void }
+    let label: String
+    var current = true
+    var row: Row? = nil
+    @ViewBuilder let mark: Mark
+    @ViewBuilder let reviewer: Key
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                             : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            if let row {
+                Button(action: row.toggle) { name.contentShape(Rectangle()) }
+                    .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(row.id)")
+                    .accessibilityValue(row.expanded ? "Expanded" : "Collapsed")
+            } else { name }
+            reviewer
+        }
+    }
+
+    private var name: some View {
+        HStack(spacing: 10) {
+            mark
+            Text(InlineMarkdown.label(label)).panelsScaledFont(size: PanelsTheme.Web.bodySize, weight: current ? .semibold : .regular)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(current ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
+        .multilineTextAlignment(.leading).padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(minHeight: 44)
+    }
+}
+
 struct ReviewerKey: View {
     let ticket: TicketDetail
-    var stage: String? = nil
-    private var inStage: Bool { stage != nil }
+    let stage: String
     var open = false
-    var name: String? = nil
+    let name: String
     let show: () -> Void
     @Environment(AppStore.self) private var store
-    @State private var voicePending = false
+    @State private var held = false
 
     var body: some View {
         let server = LocalStore.server(store.baseURL)
-        let draft = inStage && stage != ticket.stage ? nil : ticket.pendingProposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) + ":guidance" }
-        let reviewer = InlineMarkdown.label(name ?? ticket.reviewerRole)
+        let proposal = stage == ticket.stage ? ticket.pendingProposal : nil
+        let draft = proposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) } ?? ""
+        let reviewer = InlineMarkdown.label(name)
         Button(action: show) {
             HStack(spacing: 4) {
                 Text("Reviewer").opacity(0.75)
                 Text(reviewer).fontWeight(.medium)
-                if !inStage { Image(systemName: "chevron.down").font(.caption2) }
             }
             .panelsScaledFont(size: PanelsTheme.Web.smallSize)
-            .padding(.horizontal, inStage ? 12 : 4).frame(minHeight: 44)
+            .padding(.horizontal, 12).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(StageKeyStyle(reviewer: inStage, open: open))
+        .buttonStyle(StageKeyStyle(reviewer: true, open: open))
         .systemCopyText("Reviewer \(reviewer)")
         .accessibilityLabel("Reviewer \(reviewer)")
         .accessibilityIdentifier("decision.reviewer")
-        // A handoff changes the draft identity. Wait for any voice note on this proposal.
-        .disabled(voicePending)
-        .onChange(of: "\(server)|\(draft ?? "")|\(LocalStore.shared.outgoingRevision(server))", initial: true) { _, _ in
-            guard let draft else { voicePending = false; return }
-            voicePending = DecisionGuidance.voicePending(store: .shared, server: server, draftID: draft)
+        // A handoff changes the draft identity. Wait for any voice note or decision on this proposal.
+        .disabled(held)
+        .onChange(of: "\(server)|\(draft)|\(LocalStore.shared.outgoingRevision(server))", initial: true) { _, _ in
+            held = proposal.map { DecisionGuidance.reviewerHeld(store: .shared, server: server, ticketID: ticket.id, proposal: $0) } ?? false
         }
     }
 }

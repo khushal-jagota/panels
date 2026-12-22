@@ -324,6 +324,8 @@ extension PanelsTheme.Web {
     static let recessed = Color(dark: 0x0e0e0e, light: 0xf1e4d4)
     static let rail = Color(dark: 0x1b1b1b, light: 0xf3e7d8)
     static let selected = Color(dark: 0x353535, light: 0xe3d4c1)
+    /// The chosen part of a two-part choice.
+    static let choiceFill = Color(dark: 0x353535, light: 0xfefaf5)
     // The input hover surface keeps pressed Review labels above their original 12.40:1 contrast.
     static let inputHover = Color(dark: 0x353535, light: 0xe4d5c2)
     static let hover = Color(dark: 0x272727, light: 0xecdecd)

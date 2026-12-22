@@ -6,6 +6,9 @@ import SwiftUI
     private(set) var error: String?
     @ObservationIgnored private let confirmed = ConfirmedAction()
     var unconfirmed: Bool { confirmed.unconfirmed }
+    /// What the sheet says when the home's answer never came.
+    private let lostAnswer: String
+    init(lostAnswer: String = ServerActionFailure.notConfirmed) { self.lostAnswer = lostAnswer }
 
     func start(_ work: @escaping () async throws -> Void, onSuccess: @escaping () -> Void) {
         guard begin() else { return }
@@ -34,7 +37,7 @@ import SwiftUI
     private func finish(_ work: () async throws -> Void) async -> Bool {
         defer { busy = false }
         do { try await work(); Haptics.play(.success); return true }
-        catch { self.error = ServerActionFailure.message(error); Haptics.play(.error); return false }
+        catch { self.error = ServerActionFailure.mayBeDone(error) ? lostAnswer : ServerActionFailure.message(error); Haptics.play(.error); return false }
     }
 }
 

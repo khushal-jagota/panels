@@ -23,6 +23,15 @@ struct DecisionGuidance: Sendable, Equatable {
         return work?.contains { $0.kind == "voice" && $0.holdsDraft } ?? true
     }
 
+    /// Reviewer waits for an approval or a send back of this proposal that is saved here, so that a
+    /// move and a decision never go out together.
+    @MainActor static func reviewerHeld(store: LocalStore, server: String, ticketID: String, proposal: TicketProposal) -> Bool {
+        let draftID = draftIdentity(ticketID: ticketID, proposal: proposal) + ":guidance"
+        if voicePending(store: store, server: server, draftID: draftID) { return true }
+        guard let decided = try? store.outgoing.decisionSummaries(server: server, ticketID: ticketID) else { return true }
+        return decided.contains { $0.version?.draftID == draftID && !$0.refused }
+    }
+
     /// A handoff changes the decision number even when this phone was away.
     /// Index the last draft by the exact proposal content. Only an unsent note can
     /// follow it, words and files. While unfinished work holds the note, both stay on the
@@ -74,8 +83,20 @@ struct DecisionGuidance: Sendable, Equatable {
 /// A handoff waits for the server and reads the new proposal ID. Only the write decides whether
 /// the change is saved: nil when it is saved and the read after it failed.
 @MainActor @Observable final class DecisionScopeChange {
-    func save(api: APIClient, ticket: TicketDetail, holder: Principal) async throws -> TicketDetail? {
-        try await api.setReviewer(ticket, stage: ticket.stage, reviewer: holder)
+    static let changedMessage = "The proposal changed. Review it again."
+
+    /// The server does not check the proposal on this edit, so a read right before it does.
+    func save(api: APIClient, ticket: TicketDetail, holder: Principal, note: String = "") async throws -> TicketDetail? {
+        let fresh: TicketDetail
+        do { fresh = try await api.ticket(ticket.id) }
+        // Nothing was sent, so a lost answer here leaves no doubt.
+        catch { throw APIError(status: 0, message: ServerActionFailure.readMessage(error)) }
+        guard let read = ticket.pendingProposal, let waiting = fresh.pendingProposal, ReviewDecision.matches(read, waiting) else {
+            throw APIError(status: 0, message: Self.changedMessage)
+        }
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let takesNote = ticket.canNoteReview && holder.kind != "owner" && !note.isEmpty
+        try await api.setReviewer(ticket, stage: ticket.stage, reviewer: holder, note: takesNote ? note : nil)
         // APIClient.ticket always uses a network GET with reloadIgnoringLocalCacheData.
         return try? await api.ticket(ticket.id)
     }
@@ -206,6 +227,8 @@ struct ReviewFailedRead: Equatable {
     var ready: Bool { eligible && !savingApproval }
     private var eligible: Bool { proposal != nil && !changed && !busy && !resolved && nextStage != nil && !approvalStages.isEmpty }
     private(set) var savingApproval = false
+    /// The Reviewer sheet is open. Review keeps this card, so that a tap cannot land on a new proposal.
+    var choosingReviewer = false
 
     struct Approval {
         let server: String

@@ -270,6 +270,7 @@ private struct ReviewCardScreen<Bar: View>: View {
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
                                refusal: session.returnedDecision(item.id), notice: session.notice?.item.id == item.id ? session.notice : nil,
                                cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } },
+                               onReviewerClosed: { session.reviewerSheetClosed() },
                                onResolve: { resolve($0) }, busyAction: $busyAction)
         }
     }
