@@ -69,7 +69,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       Object.keys(request.body).some((key) => !['avatar', 'colour'].includes(key))
     )
       throw new PlannerError('validation', 'Set an avatar for The Boss. A color is optional.');
-    const colour = 'colour' in request.body ? parse_colour(request.body.colour, true) : undefined;
+    const colour = 'colour' in request.body ? parse_colour(request.body.colour) : undefined;
     const avatar = parse_avatar_choice(request.body.avatar);
     return database.write((tx) => set_chief_avatar(tx, avatar, colour));
   });

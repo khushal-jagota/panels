@@ -122,7 +122,7 @@ function ticketRow(id: string, raw: Fact, conversation: Fact | null, settled: bo
   const presentation = ticket_presentation(raw, conversation?.attention?.current ?? null, settled);
   Object.assign(row.value, presentation, {
     stage_display: {
-      label: currentStageLabel(presentation, raw.is_backlogged),
+      label: currentStageLabel(presentation, raw.is_backlogged, conversation?.pending_ask?.kind),
       mark: currentStageMark(
         stageMarkerStatus(presentation.group, raw.ticket_status),
         !!raw.gating_field &&

@@ -91,6 +91,8 @@
   {/if}
   {#if status.action === "choose-model"}
     <div class="c2-failed-next"><button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button></div>
+  {:else if status.action === "new-conversation"}
+    <p class="c2-failed-next" data-conversation-status-new-conversation>{status.next}</p>
   {:else if status.action === "sign-in"}
     <div class="c2-failed-next"><button type="button" data-conversation-status-sign-in onclick={() => requestSignIn(root)}>Sign in</button></div>
   {/if}
@@ -193,7 +195,8 @@
   .c2-failed.is-open > .c2-failed-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) { .c2-failed-copy { width: 32px; height: 32px; top: 0; right: 0; } }
   /* The next step stands under the line, in the mark's column. */
-  .c2-failed-next { display: flex; padding-inline-start: var(--cv-mark-slot); margin-top: var(--cv-s2); }
+  .c2-failed-next { display: flex; padding-inline-start: var(--cv-mark-slot); margin: var(--cv-s2) 0 0; }
+  p.c2-failed-next { color: var(--cv-system-ink); font-family: var(--cv-font); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); }
   .c2-failed-next button {
     height: 24px;
     padding: 0 var(--cv-s2);

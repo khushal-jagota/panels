@@ -24,6 +24,21 @@ function historyMarker(principal: Principal) {
   return 'Latest synthetic ' + principal.kind + ' history before the upgrade.';
 }
 
+/** A home from before the packages step has the shipped types. A later one has none by itself. */
+async function a_worker_type(url: string): Promise<string> {
+  const limit = { signal: AbortSignal.timeout(25_000) };
+  const shipped = await (await fetch(url + '/api/workers', limit)).json();
+  if (shipped.workers.some((type: { worker_type: string }) => type.worker_type === 'coding'))
+    return 'coding';
+  const added = await fetch(url + '/api/packages/coding/add', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+    ...limit,
+  });
+  assert.ok(added.ok, 'The Coding package was not added: ' + (await added.text()));
+  return 'coder';
+}
 export async function seed_active_histories(
   base: string,
   url: string,
@@ -54,7 +69,7 @@ export async function seed_active_histories(
   const ticket = await post('/api/tickets', {
     title: 'Unfinished qualification Ticket',
     brief: '',
-    worker_type: 'coding',
+    worker_type: await a_worker_type(url),
     employee_launch_model: 'TEST',
     machine_id,
     project_id: project.id,

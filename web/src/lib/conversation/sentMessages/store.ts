@@ -214,7 +214,8 @@ function fateFrom(value: unknown): SentMessageFate | null {
   if (typeof fate.kind !== "string" || !FATES.includes(fate.kind)) return null;
   if (fate.kind === "refused") return { kind: "refused", reason: typeof fate.reason === "string" ? fate.reason : "The message was not sent.",
     ...(typeof fate.detail === "string" ? { detail: fate.detail } : {}), ...(fate.machineOffline === true ? { machineOffline: true } : {}),
-    ...(fate.local === true ? { local: true } : {}) };
+    ...(fate.local === true ? { local: true } : {}), ...(fate.savedSessionMissing === true ? { savedSessionMissing: true } : {}),
+    ...(fate.attachmentNotSupported === true ? { attachmentNotSupported: true } : {}) };
   if (fate.kind === "held") return { kind: "held", heldPromptId: typeof fate.heldPromptId === "string" ? fate.heldPromptId : null,
     position: typeof fate.position === "number" ? fate.position : 0, count: typeof fate.count === "number" ? fate.count : 0,
     queueReason: typeof fate.queueReason === "string" ? fate.queueReason as never : null };

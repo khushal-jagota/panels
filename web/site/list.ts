@@ -1,4 +1,4 @@
-import { AVATAR_CHARACTERS, AVATAR_COLOURS, AVATAR_EYES } from "../../server/managers/logic/avatar";
+import { AVATAR_CHARACTERS, AVATAR_COLOURS, AVATAR_EYES, current_colour, type AvatarColour } from "../../server/managers/logic/avatar";
 import type { ListedPackage, Package } from "../../server/packages/contracts";
 import type { ProposalStructure, StageDesign } from "../../server/tickets/logic/proposal_parts/contracts";
 import { proposalText } from "../src/lib/packages/proposal";
@@ -40,7 +40,7 @@ const can_draw = ({ avatar, colour }: ListedPackage) =>
   && (AVATAR_COLOURS as readonly string[]).includes(colour);
 export function with_examples(listed: readonly ListedPackage[]): Card[] {
   const live = listed.filter(can_draw).map(({ ticket_types, ...card }): Card => (
-    { ...card, avatar: card.avatar as Card["avatar"], workers: ticket_types, example: null }));
+    { ...card, avatar: card.avatar as Card["avatar"], colour: current_colour(card.colour as AvatarColour), workers: ticket_types, example: null }));
   const official = live.filter((card) => card.official);
   const ours = example_cards.map((example) => official.find((card) => card.id === example.id) ?? example);
   return [...ours, ...official.filter((card) => !ours.includes(card)), ...live.filter((card) => !card.official)];

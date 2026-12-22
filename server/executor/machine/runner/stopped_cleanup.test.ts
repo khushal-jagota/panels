@@ -105,6 +105,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
         cancel_running_turn: unexpected,
         answer_permission_ask: unexpected,
         answer_user_input: unexpected,
+        decline_user_input: unexpected,
         async start() {
           if (start_fails) throw new Error('No session');
           const program =

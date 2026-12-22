@@ -102,6 +102,7 @@ export async function end_turn(
       field_mutation(running, 'ended', true),
       field_mutation(running, 'pending_permission_ask_ids', new Set()),
       field_mutation(running, 'pending_user_input_questions', new Map()),
+      field_mutation(running, 'pending_user_input_can_decline', new Set()),
       field_mutation(running, 'answering_request_ids', new Set()),
       field_mutation(running, 'permission_provider_ids', new Map()),
       field_mutation(running, 'user_input_provider_ids', new Map()),
