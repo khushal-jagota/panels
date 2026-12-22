@@ -97,6 +97,12 @@ import XCTest
         model.items = [ShareItem(kind: .video, name: "clip.mp4",
             piece: .init(piece: "attachment_upload", mediaType: "video/mp4", fileName: "clip.mp4", localVideo: video))]
         model.message = "Look at this"
+        // The home moves before it accepts the bytes. The reservation survives at the new home.
+        ShareRequestStub.breakTransfer = true
+        await model.send()
+        guard case .failed = model.phase else { return XCTFail("A broken transfer must wait for Try Again") }
+        XCTAssertTrue(ShareRequestStub.sends.isEmpty)
+        XCTAssertEqual(ShareRequestStub.reservations, 1)
         // The server records the first send, but its reply is lost.
         ShareRequestStub.nextSendFailure = .timedOut
         await model.send()
@@ -202,11 +208,12 @@ private extension SavedShareManagers {
 private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var sends: [Data] = []
     nonisolated(unsafe) static var nextSendFailure: URLError.Code?
+    nonisolated(unsafe) static var breakTransfer = false
     nonisolated(unsafe) static var loseUploads = false
     nonisolated(unsafe) static var loseCheck = false
     nonisolated(unsafe) static var reservations = 0
     nonisolated(unsafe) static var active: [ShareManager] = []
-    static func reset() { active = []; sends = []; nextSendFailure = nil; loseUploads = false; loseCheck = false; reservations = 0 }
+    static func reset() { breakTransfer = false; active = []; sends = []; nextSendFailure = nil; loseUploads = false; loseCheck = false; reservations = 0 }
 
     private static func upload(_ id: String, state: String) -> Data {
         Data("""
@@ -238,11 +245,15 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
         } else if path == "/api/conversation/video-uploads" {
             Self.reservations += 1
             body = Self.upload("upload_\(Self.reservations)", state: "reserved")
+        } else if path.hasSuffix("/bytes"), Self.breakTransfer {
+            Self.breakTransfer = false
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
         } else if path.hasSuffix("/bytes") {
             body = Self.upload(path.split(separator: "/")[3].description, state: "ready")
         } else if path.hasPrefix("/api/conversation/video-uploads/") {
             // The server linked the upload to the message it recorded.
-            body = Self.upload(path.split(separator: "/")[3].description, state: "linked")
+            body = Self.upload(path.split(separator: "/")[3].description, state: Self.sends.isEmpty ? "reserved" : "linked")
         } else {
             body = try! JSONEncoder().encode(["managers": Self.active])
         }

@@ -63,7 +63,7 @@ struct ShareClient: MessageTransport {
     }
 
     /// Uploads each video from its file and names it by its upload, as the app's outbox does.
-    /// `uploads` keeps finished uploads, so Try Again sends the same message.
+    /// Keep a reservation before the PUT. A move can interrupt the transfer and copy that reservation.
     func resolveVideos(_ pieces: [ConversationSend.Piece], destination: VideoUploadDestination,
                        uploads: inout [String: String]) async throws -> [ConversationSend.Piece] {
         var resolved: [ConversationSend.Piece] = []
@@ -71,12 +71,20 @@ struct ShareClient: MessageTransport {
             guard let video = piece.localVideo else { resolved.append(piece); continue }
             let file = video.fileURL(in: ShareFiles.directory)
             let size = await VideoAttachments.displaySize(file)
-            if let uploadID = uploads[video.id], (try? await videoUploadStatus(uploadID))?.state == "ready" {
-                resolved.append(.init(piece: "attachment_upload", uploadId: uploadID, width: size?.width, height: size?.height))
-                continue
+            var previous: VideoUploadStatus?
+            if let uploadID = uploads[video.id] {
+                do { previous = try await videoUploadStatus(uploadID) }
+                catch let error as APIError where error.status == 404 { previous = nil }
             }
-            let reserved = try await reserveVideoUpload(video, destination: destination)
-            let status = try await uploadVideo(file, uploadID: reserved.uploadId)
+            let reservation: VideoUploadStatus
+            if let previous, previous.destination == destination, previous.expiresAt > Date.now.timeIntervalSince1970,
+               ["reserved", "ready"].contains(previous.state) {
+                reservation = previous
+            } else {
+                reservation = try await reserveVideoUpload(video, destination: destination)
+                uploads[video.id] = reservation.uploadId
+            }
+            let status = reservation.state == "ready" ? reservation : try await uploadVideo(file, uploadID: reservation.uploadId)
             guard status.state == "ready" else {
                 throw APIError(status: 0, message: status.error ?? "The video upload did not finish. Try again.")
             }
