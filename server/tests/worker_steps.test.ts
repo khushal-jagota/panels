@@ -1144,6 +1144,7 @@ test('a message to a Done Ticket resumes its existing Worker session', async () 
     await child.finish();
     await vi.waitFor(async () => expect(await f.core.is_running(id)).toBe(false));
     await f.core.sweep_idle_children();
+    await f.core.wait_until_quiescent();
 
     db.write((tx) => {
       tx.run(
