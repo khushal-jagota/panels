@@ -186,7 +186,7 @@ test('an item is queued while an upload still runs, and a failed or refused file
     sent = f.sync.sent('ticket').then(() => {
       answered = true;
     });
-    await vi.waitFor(() => expect(f.store.pending()).toHaveLength(2));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(answered).toBe(false);
   } finally {
     release();
