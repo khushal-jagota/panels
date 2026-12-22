@@ -360,16 +360,16 @@ struct ReviewCardExit: Equatable {
         return item.unreadRunIsCovered(through: bound)
     }
     /// Decided proposals, handled messages and answered asks leave Review at once. A
-    /// refusal brings them back. An ask stays hidden while its saved answer waits to be
-    /// sent, including after a relaunch.
+    /// refusal brings them back. A stale window can outlive delivery and a relaunch.
+    /// A receipt must identify the exact question before it can hide it.
     static func cards(_ items: [ReviewItem], decisions: [OutgoingStore.Summary]) -> [ReviewItem] {
         items.filter { item in
             if item.isAsk {
                 guard item.keyRequest == nil else { return true }
                 return !decisions.contains { saved in
-                    guard saved.kind == "askAnswer", saved.state == "waiting", saved.conversationID == item.conversationId else { return false }
-                    guard let id = item.pendingAsk?.askIdentity, let savedID = saved.askID else { return true }
-                    return savedID == id
+                    guard saved.kind == "askAnswer", saved.conversationID == item.conversationId else { return false }
+                    guard let id = item.pendingAsk?.askIdentity, let savedID = saved.askID else { return saved.state == "waiting" }
+                    return savedID == id && (saved.state == "waiting" || saved.state == "sent")
                 }
             }
             return !decisions.contains { !$0.refused && (item.isMessage ? covers($0, item) : decides($0, item)) }

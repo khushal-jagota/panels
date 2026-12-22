@@ -119,13 +119,16 @@ struct WorkerSetupLine: View {
         if ticket.employeeConfigurationEditable {
             VStack(alignment: .leading, spacing: 4) {
                 TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
+                let setup = [backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend),
+                             ModelName.display(ticket.employeeLaunchModel, in: backend),
+                             ticket.employeeLaunchReasoningEffort?.capitalized]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                 Button { open = true } label: {
-                    Text([backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend),
-                          ModelName.display(ticket.employeeLaunchModel, in: backend),
-                          ticket.employeeLaunchReasoningEffort?.capitalized]
-                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
-                }.sheet(isPresented: $open) { TicketWorkerSetup(ticket: ticket, refresh: refresh) }
+                    Text(setup).font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
+                }
+                .systemCopyText(setup)
+                .accessibilityIdentifier("ticket-worker-setup")
+                .sheet(isPresented: $open) { TicketWorkerSetup(ticket: ticket, refresh: refresh) }
                 .resourceDemand(catalog)
             }
         }
@@ -151,14 +154,15 @@ private struct StageResult: View {
             } else if let value = resource.value?.value ?? ticket.fieldValues[field.id] {
                 PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL)
                 if editable {
-                    Button("Edit") { original = value; draft = value; editing = true }
+                    Button("Edit") { original = value; draft = value; action = SheetAction(); editing = true }
                         .frame(minHeight: 44).accessibilityLabel("Edit \(InlineMarkdown.label(field.label))")
                 }
             } else { ProgressView() }
         }
         .resourceDemand(resource)
         .sheet(isPresented: $editing) {
-            SheetForm(title: InlineMarkdown.label(field.label), confirmTitle: "Save", canConfirm: draft != original, action: action, confirm: {
+            SheetForm(title: InlineMarkdown.label(field.label), confirmTitle: "Save", canConfirm: draft != original,
+                      hasUnsavedChanges: draft != original, action: action, confirm: {
                 action.start({
                     try await store.client.editResult(ticket.id, field: field.id, value: draft, replacing: original)
                     store.resources.invalidate([resource.key])

@@ -736,7 +736,10 @@ def main() -> int:
             )
             tickets[identity] = ticket
         pages.update(
-            wren=holder_page([copy.deepcopy(checklist)], checklist["id"], "bad"),
+            wren=holder_page([
+                copy.deepcopy(checklist),
+                dict(type="text", id="evidence", text="[Release evidence](/files/tickets/offline-1/kit-proof.md)"),
+            ], checklist["id"], "bad"),
             science=holder_page([copy.deepcopy(words_chart)], "words", "good"),
         )
 
@@ -882,7 +885,7 @@ def main() -> int:
                     ticket["ceiling_holder"] if DESIGN_REVIEW or REVIEW_QUEUE
                     else {"kind": "owner", "id": "owner"}
                 ),
-                "gating_field": stage.get("gating_field") if DESIGN_REVIEW else "wireframe",
+                "gating_field": stage.get("gating_field") if DESIGN_REVIEW or state.get("copy_walk") else "wireframe",
                 "proposal_field": proposal["field"] if proposal else None,
                 "proposal_id": proposal["proposal_id"] if proposal else 0,
                 "proposal_created_at": proposal["created_at"] if proposal else None,
@@ -1728,6 +1731,19 @@ def main() -> int:
                     return
                 elif REVIEW_MESSAGES and name == "release-review-read":
                     review_read_release.set()
+                elif name == "copy-walk":
+                    # A finished stage, a current Brief and a message on the same Ticket.
+                    state.update(review_owner="ticket-split", copy_walk=True)
+                    ticket = tickets["offline-1"]
+                    workflow = copy.deepcopy(manifest["worker_types"][0])
+                    workflow["stages"][0]["gating_field"] = "brief"
+                    workflow["stages"].insert(0, dict(
+                        id="research", label="Research", gating_field="research", is_terminal=False,
+                    ))
+                    workflow["advance"]["research"] = ticket["stage"]
+                    workflow["fields"] = [dict(id="research", label="Research"), dict(id="brief", label="Brief")]
+                    ticket.update(workflow=workflow, employee_configuration_editable=True, field_values={"research": "Draft."})
+                    ticket["pending_proposal"].update(field="brief")
                 elif name.startswith("review-owner/"):
                     state["review_owner"] = name.split("/")[-1]
                 elif name == "review-final":
@@ -2029,7 +2045,7 @@ def main() -> int:
                 response["date"] = query.get("date", [manual["date"]])[0]
                 self.respond(response)
                 return
-            if PAGES_SMOKE and path == "/files/tickets/offline-1/kit-proof.md":
+            if (PAGES_SMOKE or state.get("workspace_fixture")) and path == "/files/tickets/offline-1/kit-proof.md":
                 content = b"# Release evidence\nNative page artifact."
                 self.send_response(200)
                 self.send_header("Content-Type", "text/markdown")
@@ -2164,6 +2180,8 @@ def main() -> int:
                 )
             elif path == "/api/managers":
                 value = {"managers": [], "page": page}
+            elif state.get("copy_walk") and path == "/api/tickets/offline-1/workspace/fields/research":
+                value = dict(ticket_id="offline-1", field="research", value="Draft.", revision="1")
             elif path == "/api/tickets":
                 value = tickets[query["id"][0]] if "id" in query else {"tickets": [], "page": page}
             elif (
@@ -2196,7 +2214,15 @@ def main() -> int:
             elif path == "/files/tickets/offline-1/broken-link" and REVIEW_MESSAGES:
                 self.close_connection = True
                 return
-            elif path == "/files/tickets/offline-1/shots/proof-shot.png" and REVIEW_MESSAGES:
+            elif state.get("copy_walk") and path == "/api/conversation/conversations/stub/files/missing":
+                self.respond({}, 404)
+                return
+            elif state.get("copy_walk") and path == "/api/conversation/conversations/stub/files/notes":
+                self.respond({"status": "Ready"})
+                return
+            elif (path == "/files/tickets/offline-1/shots/proof-shot.png" and REVIEW_MESSAGES) or (
+                state.get("copy_walk") and path == "/api/conversation/conversations/stub/files/photo"
+            ):
                 content = (ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
@@ -2234,6 +2260,13 @@ def main() -> int:
                         for seq, text in entries
                     ]
                 }
+                if state.get("copy_walk") and not history:
+                    value["events"][1]["payload"] = dict(content=[
+                        dict(piece="text", text=entries[1][1]),
+                        dict(piece="image", stored_file_id="missing", file_name="missing.png"),
+                        dict(piece="file", stored_file_id="notes", file_name="notes.json"),
+                        dict(piece="image", stored_file_id="photo", file_name="photo.png"),
+                    ])
             elif path == "/api/navigation/view/snapshot":
                 value = view_snapshot(json.loads(query["view"][0]))
             elif path == "/api/workers/chief-of-staff/settings":
@@ -2343,6 +2376,9 @@ def main() -> int:
         def do_PATCH(self) -> None:
             path = urlparse(self.path).path
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
+            if state.get("copy_walk") and path == "/api/tickets/offline-1":
+                self.respond({"error": "The result changed."}, 409)
+                return
             if state.get("workspace_fixture") and path.startswith("/api/managers/"):
                 identity = path.split("/")[3]
                 if identity in ("settled-one", "settled-two") and body == {"settled": False}:
