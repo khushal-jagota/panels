@@ -160,7 +160,7 @@ export function snapshot_json(
             failure: account.failure === null ? null : usage_failure_json(account.failure),
           },
     can_sign_in: facts.can_sign_in,
-    can_install: !snapshot.installed && facts.can_install === true,
+    ...(!snapshot.installed && facts.can_install === true ? { can_install: true } : {}),
     reports_allowance_usage: facts.reports_allowance_usage,
   };
 }

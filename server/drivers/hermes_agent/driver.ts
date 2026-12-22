@@ -19,21 +19,11 @@ export const hermes_agent_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_HERMES_EXECUTABLE'],
     reserved_environment_prefixes: ['HERMES_'],
-    account_install: {
-      kind: 'script',
-      address: 'https://hermes-agent.nousresearch.com/install.sh',
-      arguments: [
-        '--non-interactive',
-        '--skip-browser',
-        '--skip-computer-use',
-        '--no-gateway-service',
-      ],
-      program: '.local/bin/hermes',
-      needs: ['curl', 'git'],
-    },
+    // No account_install: it keeps its Python environment in its home, beside the person's own data.
     status_recipe: {
       executable_name: 'hermes',
-      missing_binary_diagnosis: 'Install Hermes Agent and put `hermes` on PATH.',
+      missing_binary_diagnosis:
+        'To install Hermes Agent, run `curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash` on the machine that runs it.',
       identity_arguments: null,
       login_command: 'hermes setup',
       registry_package_name: null,

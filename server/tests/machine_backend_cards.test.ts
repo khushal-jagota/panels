@@ -301,7 +301,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(operations).toEqual([]);
       expect((await install('codex')).json().outcome).toBe('succeeded');
       expect(operations).toEqual(['install_backend']);
-      expect(card.can_install).toBe(false);
+      expect(card.can_install).toBeUndefined();
       available = false;
       const cached = (await app.inject({ method: 'GET', url: path })).json().backends[0];
       expect(cached.cached_usage.windows[0].used_percent).toBe(17);
