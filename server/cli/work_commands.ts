@@ -65,6 +65,7 @@ const queue_reasons: Readonly<Record<string, string>> = {
   run_change: 'Queued until the recipient can change models',
   steer_refused: 'Queued because the active turn did not accept the message',
   command_needs_its_own_turn: 'Queued because the command needs its own turn',
+  stop_unconfirmed: 'Queued because the agent did not confirm an earlier Stop',
 };
 const message_outcomes: Readonly<Record<MessageStatusOutcome, string>> = {
   pending: 'accepted for delivery',

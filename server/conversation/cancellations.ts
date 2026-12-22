@@ -122,6 +122,32 @@ export function write_cancellation_outcome(
   );
 }
 
+/**
+ * The last Stop, unless a later prompt started. The stop of a move holds no queue: a move goes on
+ * only when it proved that stop.
+ */
+export function last_stop(sql: ReadSql, conversation_id: string) {
+  return (
+    sql.get<{
+      id: string;
+      turn_number: number;
+      child_id: string;
+      executor_incarnation: string | null;
+      outcome: CancellationOutcome | null;
+    }>(
+      `SELECT c.id,c.turn_number,c.child_id,c.executor_incarnation,c.outcome
+      FROM conversation_turn_cancellations c JOIN conversation_lifecycle_facts f
+      ON f.conversation_id=c.conversation_id AND f.provider_identity=c.id AND f.operation='cancel'
+      WHERE c.conversation_id=? AND c.operation='cancel' AND c.reason IS NOT 'work_moved'
+      AND NOT EXISTS (
+        SELECT 1 FROM conversation_lifecycle_facts p WHERE p.conversation_id=c.conversation_id
+        AND p.operation='prompt' AND p.status='started' AND p.turn_number>c.turn_number)
+      ORDER BY c.turn_number DESC LIMIT 1`,
+      [conversation_id],
+    ) ?? null
+  );
+}
+
 export function read_cancellations(
   sql: ReadSql,
   conversation_id: string,

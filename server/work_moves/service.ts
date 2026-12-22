@@ -1,3 +1,8 @@
+import { keep_waiting_messages } from '../message_delivery/data/messages.ts';
+import {
+  needs_a_first_prompt,
+  take_waiting_messages,
+} from '../message_delivery/data/moved_messages.ts';
 import { name_list } from '../files/logic/name_list.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { panels, workTarget } from '../core/authority/logic.ts';
@@ -9,7 +14,7 @@ import {
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** One explicit rule for an individual move and every member of a bulk move. */
 import { setTimeout as pause } from 'node:timers/promises';
-import type { Database } from '../core/database/contracts.ts';
+import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
@@ -185,6 +190,8 @@ export async function move_work(
   let home_move: HomeMove | undefined;
   let release_agent = () => {};
   let stays_on: string | undefined;
+  let stopped_conversation: string | null = null;
+  const recipient = owner.kind === 'chief' ? { kind: 'chief' as const, id: 'chief' } : owner;
   try {
     // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
     // source check after the stop waits again, for the files that the Worker wrote last.
@@ -200,26 +207,34 @@ export async function move_work(
       async () => {
         const previous = read_movable_work();
         if (previous.machine_id !== machine_id) {
-          const lifecycle_target =
-            owner.kind === 'chief' ? { kind: 'chief' as const, id: 'chief' } : owner;
-          const generation = database.write((tx) =>
-            begin_recipient_lifecycle(tx, lifecycle_target),
-          );
+          const from_conversation = previous.conversation_id;
+          const keep_messages = (tx: TransactionSql) => {
+            if (from_conversation !== null) keep_waiting_messages(tx, from_conversation, recipient);
+          };
+          const generation = database.write((tx) => {
+            const next = begin_recipient_lifecycle(tx, recipient);
+            keep_messages(tx);
+            return next;
+          });
           release_admission_leases();
           // The link remains current until both exact process cleanup and the Git proof succeed.
           progress('stopping');
-          if (previous.conversation_id !== null)
-            await system.kill(previous.conversation_id, {
+          if (from_conversation !== null) {
+            stopped_conversation = from_conversation;
+            await system.kill(from_conversation, {
               reason: 'work_moved',
               principal: services.principal,
             });
+            // The stop returned what no agent had.
+            database.write(keep_messages);
+          }
           if (owner.kind === 'ticket')
             await stop_command_run(database, owner.id, previous.machine_id, now);
           else {
             // The stop is proven, so the stored block ends here. A move that fails later, or a server
             // that stops, leaves the agent on its machine with its home, ready for a message.
-            release_agent = hold_agents_that_stop([{ ...lifecycle_target, conversation_id: null }]);
-            database.write((tx) => finish_recipient_lifecycle(tx, lifecycle_target, generation));
+            release_agent = hold_agents_that_stop([{ ...recipient, conversation_id: null }]);
+            database.write((tx) => finish_recipient_lifecycle(tx, recipient, generation));
             stays_on = database.read((sql) => read_machine(sql, previous.machine_id).name);
           }
           progress('verifying');
@@ -239,6 +254,7 @@ export async function move_work(
           progress('recording', undefined, undefined, note);
           database.write((tx) => {
             requireAbove(tx, services.principal, workTarget(owner));
+            if (from_conversation !== null) take_waiting_messages(tx, from_conversation, recipient);
             write_work_destination(
               tx,
               owner,
@@ -249,16 +265,17 @@ export async function move_work(
               worker_note,
               finished?.home,
             );
-            if (owner.kind === 'ticket')
-              finish_recipient_lifecycle(tx, lifecycle_target, generation);
+            if (owner.kind === 'ticket') finish_recipient_lifecycle(tx, recipient, generation);
           });
           stays_on = undefined;
           release_agent();
         } else if (
+          // Messages of an earlier move still wait for the first message of their new agent.
+          !database.read((sql) => needs_a_first_prompt(sql, recipient)) &&
           // An earlier move recorded this machine, but the files did not arrive. Start again.
-          owner.kind === 'ticket'
+          (owner.kind === 'ticket'
             ? database.read((sql) => awaited_ticket_files(sql, owner.id)) === null
-            : previous.home_move_id === null
+            : previous.home_move_id === null)
         )
           return { owner, title, machine_id, moved: false, error: null };
         moved = true;
@@ -360,6 +377,7 @@ export async function move_work(
     };
   } finally {
     release_agent();
+    if (stopped_conversation !== null) system.end_move(stopped_conversation, { moved });
     await home_move
       ?.end()
       .catch((error: unknown) => console.warn('Cannot remove the copy of a moved home', error));

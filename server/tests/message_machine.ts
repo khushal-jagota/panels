@@ -30,6 +30,7 @@ import { conversation_machine_refusal } from '../machines/conversation_machine.t
 import { run_owner_send, owner_send_outcome } from '../message_delivery/owner_sends.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { read_agent_conversation } from '../runtime/conversation_start.ts';
 
 type Command = WireValue<'ChildCommand'>;
 const CONVERSATION = 'core';
@@ -60,6 +61,8 @@ export class HandMachine {
   incarnation = 1;
   /** Its agent loads a saved session before it takes a prompt. The next home knows it. */
   loads_sessions = false;
+  /** After a Stop, the queue waits for the word of the agent. */
+  confirms_stops = false;
   taken_through = 0;
   /** Every message that reached the agent, in order, as the agent reads it. */
   readonly received: string[] = [];
@@ -110,10 +113,14 @@ export async function open_home(database: Database, machine: HandMachine, joined
   });
   core = f.core;
   for (const entry of core.options.backend_registry.list())
-    if (entry.kind === 'live')
+    if (entry.kind === 'live') {
       Object.assign(entry.instance.capabilities.sessions, {
         requiresVerifiedResume: machine.loads_sessions,
       });
+      Object.assign(entry.instance.capabilities.turns, {
+        requiresCancellationResult: machine.confirms_stops,
+      });
+    }
   const app = Fastify({ logger: false });
   await app.register(
     createConversationRoutes({ record: { store: f.store, database }, core } as never),
@@ -256,6 +263,8 @@ export async function open_home(database: Database, machine: HandMachine, joined
     }, wait);
     return found!;
   };
+  /** The conversation that the agent has now. A move gives it a new one. */
+  const here = () => read_agent_conversation(database, 'chief_of_staff') ?? CONVERSATION;
   const get = async (path: string) => {
     const response = await app.inject({ method: 'GET', url: '/api/conversation' + path });
     if (response.statusCode !== 200) throw new Error(`${path}: ${response.body}`);
@@ -263,6 +272,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
   };
   return {
     core,
+    here,
     store: f.store,
     endpoint,
     lease,
@@ -327,8 +337,8 @@ export async function open_home(database: Database, machine: HandMachine, joined
     /** The status that an app reads for one message. */
     status: (id: string) => owner_send_outcome(database, CHIEF, id)?.outcome ?? null,
     /** The rows of the chat: each message with its outcome, and each end of a turn. */
-    chat: () =>
-      f.store.read_events_after(CONVERSATION, 0).flatMap(({ payload }) => {
+    chat: (conversation_id = here()) =>
+      f.store.read_events_after(conversation_id, 0).flatMap(({ payload }) => {
         if (payload.kind === 'agent_turn_started') return ['agent turn'];
         if (payload.kind === 'turn_ended') return [`turn ${payload.ending}`];
         if (!(payload.kind in PROMPT_ROWS)) return [];
@@ -337,11 +347,11 @@ export async function open_home(database: Database, machine: HandMachine, joined
       }),
     /** Every message that the conversation shows as waiting, in order. */
     waiting: async (): Promise<string[]> => {
-      const read = await get(`/conversations/${CONVERSATION}`);
+      const read = await get(`/conversations/${here()}`);
       return [...read.held_prompts, ...read.pending_messages].map((row) => row.sender_message_id);
     },
     queue: async () =>
-      (await get(`/conversations/${CONVERSATION}`)).held_prompts as {
+      (await get(`/conversations/${here()}`)).held_prompts as {
         held_prompt_id: string;
         sender_message_id: string;
         queue_reason: string;
@@ -369,7 +379,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
     /** Agents whose end is not yet confirmed. A cleanup that repeats leaves the old one here. */
     open_runs: () =>
       endpoint.runs.retained_runs().filter((run) => !run.retirement_confirmed).length,
-    turn_is_open: () => core.runtime_turn(CONVERSATION) !== null,
+    turn_is_open: () => core.runtime_turn(here()) !== null,
     close: async () => {
       const options = { deadline: performance.now() / 1000 + 5 };
       await Promise.all([endpoint.stop(options), core.shutdown(options)]);
