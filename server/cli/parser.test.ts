@@ -120,6 +120,7 @@ test('root help is the role card for an agent and the full tree without one', ()
   for (const path of [
     'ticket show',
     'ticket propose',
+    'ticket rerun',
     'ticket create',
     'ticket schema',
     'recap',

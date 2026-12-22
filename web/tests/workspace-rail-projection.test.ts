@@ -269,6 +269,7 @@ import { currentSnapshot, conversation, continuity, envelope } from './support/n
 import { encodeCursor } from './support/navigation/fixtures';
 import type { TicketRecord, NavigationRecord } from '../src/lib/navigation/contracts';
 import { conversationSignalKind } from '../src/lib/conversationSignal';
+import { railMark } from '../src/lib/railMark';
 const sourceTicket:(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})={kind:'ticket',id:'source-ticket',value:{
   title:'Source Ticket',recap:'Full source recap.\n'+'Body continues. '.repeat(20),recap_preview:'Source recap',recap_updated_at:null,recap_stage_changed:false,worker_type:'coding',stage_label:'Implementation',workflow_label:'Coding',stage:'needs_implementation',ticket_status:'empty',blocked:false,created_at:1,
   updated_at:11,worker_step_claim_out:false,deadline:null,project_id:'project',manager_kind:'manager',
@@ -365,12 +366,12 @@ describe('canonical navigation workspace presentation',()=>{
       expect(last.awaiting_approval).toBe(false);expect(last.awaiting_agent_approval).toBe(true);
     } finally {adapter.destroy();}
   });
-  it('reads a Worker being set up as setting_up, below a live turn',()=>{
+  it('reads a running command and a Worker being set up as work, below a live turn',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
       const worker_setup={step:'preparing_workspace' as const,began_at:100,machine_id:sourceTicket.value.machine_id};
-      const read=(conversation_id:string | null)=>{
-        const ticket={...sourceTicket,value:{...sourceTicket.value,conversation_id,worker_setup}};
+      const read=(conversation_id:string | null,command={})=>{
+        const ticket={...sourceTicket,value:{...sourceTicket.value,conversation_id,worker_setup,...command}};
         adapter.publishSnapshot(currentSnapshot({...continuity,records:[ticket,...sourceRecords.slice(1)]}),'setup');
         return navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!));
       };
@@ -381,6 +382,10 @@ describe('canonical navigation workspace presentation',()=>{
       expect(buildWorkspaceRail(before.tickets,before.managers).items[0].groups.flatMap(group=>group.cards.map(row=>row.group))).toEqual(['agent']);
       const running=read('conversation').tickets[0];
       expect(running.agent_state).toBe('working');
+      // The stage's command is a Ticket fact: its row shows the working mark with no conversation.
+      const command=read(null,{stage_ownership:'command',ticket_status:'agent_owned',worker_setup:null}).tickets[0];
+      expect(railMark(command)).toEqual({kind:'running_command',name:'Running command',place:'working'});
+      expect(workspaceWorkerStage(command).current).toMatch(/^Running the command of /);
       expect(conversationSignalKind({...running.conversation_signal,message_for_owner:false})).toBe('working');
     } finally {adapter.destroy();}
   });

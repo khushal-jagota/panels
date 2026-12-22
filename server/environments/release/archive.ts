@@ -37,6 +37,7 @@ import { assert_release_execution } from './process.ts';
 import {
   AppValidationError,
   MacArchiveInspectionError,
+  package_system,
   MacArchiveInspectionUnsettled,
   MacArchiveJsonError,
 } from './contracts.ts';
@@ -327,7 +328,7 @@ async function extract_archive(
       if (purpose.purpose === 'mac-inspection' && info.size !== purpose.archive_size)
         throw new MacArchiveInspectionError(
           'refusal',
-          'The Mac runtime archive size differs from its publication.',
+          `The ${package_system(purpose.platform)} runtime archive size differs from its publication.`,
         );
       if (info.size > ARCHIVE_MAX_COMPRESSED_BYTES)
         throw new AppValidationError('app archive exceeds compressed size limit');

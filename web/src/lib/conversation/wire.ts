@@ -689,7 +689,8 @@ async function request<T>(path: string, init?: RequestInit, limitMs?: number): P
   throw new ConversationWireError(detailSentence(raw, response.status), response.status);
 }
 
-function detailSentence(raw: string, status: number): string {
+/** The sentence a refusal carries, in either error shape, or null when it has none. */
+export function refusalSentence(raw: string): string | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && "detail" in parsed) {
@@ -704,9 +705,12 @@ function detailSentence(raw: string, status: number): string {
       if (typeof message === "string" && message !== "") return message;
     }
   } catch {
-    // Not JSON. The status is all the server said.
+    // Not JSON.
   }
-  return `The server answered ${status}.`;
+  return null;
+}
+function detailSentence(raw: string, status: number): string {
+  return refusalSentence(raw) ?? `The server answered ${status}.`;
 }
 
 function postJson(body: unknown): RequestInit {
