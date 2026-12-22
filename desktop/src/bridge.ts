@@ -197,8 +197,8 @@ export interface PanelsBridge {
   checkDeviceRemoved(): Promise<boolean>;
   /**
    * Check that a Panels server answers at the address, store it, and open the screens. Address page
-   * only. With `askThisMac`, setup first asks if agents work on this Mac too. With `continueSharing`, a home whose sharing did not finish, or that needs this Mac's new
-   * name, opens the sharing steps.
+   * only. With `continueSharing`, a home whose sharing did not finish, or that needs this Mac's new
+   * name, opens the sharing steps. With `askThisMac`, setup first asks if agents work on this Mac too.
    */
   useServerAddress(address: string, continueSharing?: boolean, askThisMac?: boolean): Promise<ServerAddressResult>;
   /**

@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
 import { REPO_ROOT, WAIT_MS, api, decide, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
 import type { ServerHandle } from '../support/server.ts';
-import { connectThisMac, launchDesktopApp, openAddressForm, waitForScreens, type DesktopApp } from '../support/desktop.ts';
+import { connectThisMac, launchDesktopApp, leaveHello, openAddressForm, waitForScreens, type DesktopApp } from '../support/desktop.ts';
 import { createTicketConversation, post } from '../support/conversation.ts';
 import { createVideoFixture } from '../support/video.ts';
 
@@ -645,6 +645,7 @@ test('setup works offline, and the app keeps an address and window place', async
   const place = { x: 120, y: 80, width: 1000, height: 700 };
   try {
     const page = first.window;
+    await leaveHello(page);
     await expect(page.getByRole('heading', { name: 'Where should Regular Staff live?' })).toBeVisible({ timeout: WAIT_MS });
     await openAddressForm(page);
     expect(await pageUrl(page)).toBe('panels://setup/');
@@ -942,6 +943,7 @@ test('the app reopens with the last session, marks it until the server replaces 
 
     // With no window open, as on a Mac after its window closes, only the notification stream hears Remove.
     await third.app.evaluate(async ({ BrowserWindow }) => { await BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'); });
+    await leaveHello(page);
     await openAddressForm(page);
     await page.fill('#address', other.base);
     await page.click('#connect');
