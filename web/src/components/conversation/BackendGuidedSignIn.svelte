@@ -3,6 +3,7 @@
    * command in their own terminal on that machine. Panels never copies a login between
    * machines and never runs the terminal. Check again reads the status once more. */
   import Button from "../Button.svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
 
   let { label, machineName, command, checking, onCheck }: {
     label: string;
@@ -16,7 +17,7 @@
   async function copy() {
     try { await navigator.clipboard.writeText(command); } catch { return; }
     copied = true;
-    setTimeout(() => { copied = false; }, 2000);
+    setTimeout(() => { copied = false; }, COPIED_MARK_MS);
   }
 </script>
 

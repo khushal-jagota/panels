@@ -202,7 +202,7 @@ The ledger lives as long as the tab, so it owns the uploads of the messages it h
 
 On web and desktop, one controller per open conversation orders the rows and chooses the scroll target, motion and Latest together. A local send stays after history until its saved row supplies the order. The queue and the thread each show only their own messages. A saved reply replaces its live text in one frame.
 
-An explicit open shows the end. In Full, a new question slides to the top once, with space for its reply. The chat keeps the previous question’s reply space until it measures the new question, so history does not jump down. The chat still follows replies until the User moves into history. A view switch keeps that deliberate position. Latest returns to the end in one action. A layout change or the end of an animation cannot change the User’s choice. See `web/src/components/conversation/viewport/threadController.svelte.ts`.
+An explicit open shows the end. In Full, a new question slides to the top once, with space for its reply. A steer does not move a thread that follows a reply which already fills the view. The chat keeps the previous question’s reply space until it measures the new question, so history does not jump down. The chat still follows replies until the User moves into history. A view switch keeps that deliberate position. Latest returns to the end in one action. A layout change or the end of an animation cannot change the User’s choice. See `web/src/components/conversation/viewport/threadController.svelte.ts`.
 
 What happens to a Worker step after each fate belongs to [Worker steps](worker-steps.md).
 
@@ -344,7 +344,7 @@ Each conversation publishes one status: its unread message mark, its open questi
 
 After each application save, Regular Staff updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
-The notebook holds the events in order. Regular Staff also saves each turn, its items and counts, and links from tool calls to their results. A late result updates the original call. A pane can skip calls inside a long run until you open it.
+The notebook holds the events in order. Regular Staff also saves each turn, its items and counts, and links from tool calls to their results. A late result updates the original call. A pane can skip calls inside a long run until you open it. When messages split a long run, the server can skip distant groups outside the requested page. The Manager workspace reads its own conversation list from the history catalog, including the current conversation.
 
 After an update, Regular Staff can rebuild these facts in the background. Each conversation reads from the notebook until its facts catch up. The server applies the same Focus and Full rules for web, Mac and iPhone when it reads a page. A display change needs no rewrite. After a disconnect, the pane catches up from the notebook without another send. A hidden or collapsed pane still checks sends with unknown outcomes.
 

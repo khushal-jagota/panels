@@ -533,8 +533,20 @@ test('a message taller than the thread settles once at its top (390 px)', async 
   const id = 'send-motion-tall';
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Tall send' });
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
-  await openConversationLayer(page);
+  // The phone layout ends at 720 px. Beside it the message box is written in where it rests. In it,
+  // focus on the box opens the conversation, which then stands above the keyboard (#656).
+  const pane = page.locator('[data-conversation-pane]');
   const field = page.locator('[data-conversation-input]');
+  await page.setViewportSize({ width: 721, height: 844 });
+  await field.click();
+  await expect(field).toBeFocused();
+  await expect(pane).toHaveAttribute('data-conversation-state', 'rest');
+  await field.blur();
+  await page.setViewportSize({ width: 720, height: 844 });
+  await field.click();
+  await expect(pane).toHaveAttribute('data-conversation-state', 'opened', { timeout: WAIT_MS });
+  await expect(field).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
   for (let turn = 1; turn <= 3; turn++) {
     await field.click(); await field.fill(`History message number ${turn}`); await page.keyboard.press('Enter');
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Tall send', text: `Reply number ${turn}. `.repeat(30) });

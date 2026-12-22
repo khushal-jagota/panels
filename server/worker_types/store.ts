@@ -16,7 +16,6 @@ import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
-const STRUCTURE_SETTINGS = ['structure', 'design'] as const;
 function exact(value: unknown, keys: readonly string[], what: string): Record<string, unknown> {
   if (!record(value)) return fail(`${what} must be an object`, { allowed: keys });
   const missing = keys.filter((key) => !(key in value));
@@ -32,9 +31,7 @@ function text(value: unknown, what: string): string {
     });
   return value;
 }
-/** A saved stage can hold a structure and a design. New input cannot set them yet. */
-function stage(raw: unknown, saved: boolean): StageDefinition {
-  const settings = saved && record(raw) ? STRUCTURE_SETTINGS.filter((key) => key in raw) : [];
+function stage(raw: unknown): StageDefinition {
   const payload = exact(
     record(raw) ? { instructions: '', review_questions: [], ...raw } : raw,
     [
@@ -45,7 +42,6 @@ function stage(raw: unknown, saved: boolean): StageDefinition {
       'ownership_mode',
       'instructions',
       'review_questions',
-      ...settings,
     ],
     'stage',
   );
@@ -66,10 +62,6 @@ function stage(raw: unknown, saved: boolean): StageDefinition {
     return fail('stage ownership_mode must be worker, user, paired, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
-  if ('structure' in payload && !Array.isArray(payload.structure))
-    return fail('stage structure must be a list of parts', { stage: payload.id });
-  if ('design' in payload && !record(payload.design))
-    return fail('stage design must be an object', { stage: payload.id });
   return {
     id: text(payload.id, 'stage id'),
     label: text(payload.label, 'stage label'),
@@ -78,7 +70,24 @@ function stage(raw: unknown, saved: boolean): StageDefinition {
     ownership_mode: ownership,
     instructions: payload.instructions,
     ...(questions.length ? { review_questions: questions } : {}),
-    ...Object.fromEntries(settings.map((key) => [key, payload[key]])),
+  };
+}
+/**
+ * What only a saved stage can hold: the note of a review, and the structure and design of its
+ * proposal. New input cannot set them.
+ */
+function saved_stage(raw: unknown): StageDefinition {
+  if (!record(raw)) return stage(raw);
+  const { review_note, structure, design, ...rest } = raw;
+  if (structure !== undefined && !Array.isArray(structure))
+    return fail('stage structure must be a list of parts', { stage: rest.id });
+  if (design !== undefined && !record(design))
+    return fail('stage design must be an object', { stage: rest.id });
+  return {
+    ...stage(rest),
+    ...(review_note === undefined ? {} : { review_note: text(review_note, 'review note') }),
+    ...(structure === undefined ? {} : { structure }),
+    ...(design === undefined ? {} : { design }),
   };
 }
 function field(raw: unknown): FieldDefinition {
@@ -153,7 +162,7 @@ export function definition_from_json(raw: string, saved = true): WorkerTypeDefin
   return {
     worker_type: text(p.worker_type, 'worker type id'),
     label: text(p.label, 'label'),
-    stages: p.stages.map((s) => stage(s, saved)),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage(s))),
     fields: p.fields.map(field),
     worker_profile: profile(p.profile),
     guidance: p.guidance,
@@ -267,7 +276,7 @@ function workflow_from_dict(
   const result = {
     label: text(p.label, 'workflow label'),
     guidance: p.guidance,
-    stages: p.stages.map((s) => stage(s, saved)),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage(s))),
     fields: p.fields.map(field),
     specialist_skill,
   };
