@@ -73,6 +73,7 @@ The server archive supplies both programs at the same revision. A second downloa
 Use `--isolated-providers` for disposable checks. It prevents account skill links and uses private provider folders.
 If setup fails, it stops its new machine job before the server jobs.
 It removes only its created root, links, and unit files.
+After a power loss during setup, the root keeps the file `installation-unfinished.json`. The Mac app then offers to remove that root and start again.
 Existing roots and services remain untouched. If cleanup cannot confirm a stopped job, setup retains its files and reports that job.
 No existing home is restarted or replaced. Updates still use the owner Update action.
 Mac updates stop this installation's home and auxiliary jobs before replacement.
