@@ -110,11 +110,6 @@ extension PanelsTheme {
         static let itemTitle = Font.body.weight(.medium)
         static let primaryAction = Font.body.weight(.semibold)
         static let sectionLabel = Font.footnote.weight(.semibold)
-        // Markdown headings share one size; the level sets the weight: h2/h3 600, others 700.
-        static func markdownHeadingWeight(_ level: Int) -> Font.Weight {
-            level == 2 || level == 3 ? .semibold : .bold
-        }
-
         enum NavigationTitleRole {
             case page, usage
             var weight: UIFont.Weight {

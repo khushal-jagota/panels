@@ -62,9 +62,6 @@ struct SettingsNotifications: Codable, Sendable {
 struct SettingsDangerousMode: Codable, Sendable { let enabled: Bool }
 extension APIClient {
     func settingsWorkers() async throws -> SettingsWorkers { try await get("/api/workers") }
-    func settingsSkills() async throws -> SettingsSkills { try await get("/api/skills") }
-    func settingsNotifications() async throws -> SettingsNotifications { try await get("/api/notifications/settings") }
-    func settingsDangerousMode() async throws -> SettingsDangerousMode { try await get("/api/dangerous-mode") }
     func setNotificationPreference(subjectKey: String, type: String, enabled: Bool) async throws -> SettingsNotifications {
         struct Body: Encodable { let enabled: Bool }
         let endpoint = try url("/api/notifications/preferences").appending(component: subjectKey).appending(component: type)
