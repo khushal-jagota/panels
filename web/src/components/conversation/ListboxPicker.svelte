@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { floatingPanel, type FloatingPanelPlacement } from "../../lib/floatingPanel";
-  import { arrive, leave, POP_AWAY } from "../../lib/motion/presence";
+  import { POP_AWAY } from "../../lib/motion/presence";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
 
   export type ListboxPickerItem = {
     value: string;
@@ -201,7 +202,8 @@
   $effect(() => {
     if (!open) return;
     function closeOutside(event: PointerEvent): void {
-      if (event.target instanceof Node && root !== null && !root.contains(event.target)) close(false);
+      // The button that it stands at closes it with its own click.
+      if (event.target instanceof Node && root !== null && !root.contains(event.target) && !anchor?.contains(event.target)) close(false);
     }
     document.addEventListener("pointerdown", closeOutside, true);
     return () => document.removeEventListener("pointerdown", closeOutside, true);
@@ -371,17 +373,17 @@
 
   {#if open}
     <div
-      class="listbox-picker-panel"
+      class="listbox-picker-panel popover-panel"
       class:rail={kind === "rail"}
       class:compact={kind === "compact"}
       popover="manual"
       {@attach floatingPanel(anchor ?? trigger, placement, revealActive)}
-      in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}
+      in:popoverIn={{ phone: { from: POP_AWAY, timing: "state" } }} out:popoverOut={{ phone: POP_AWAY }}
       aria-busy={panelBusy}
       role="presentation"
       onkeydown={onPanelKeydown}
       onfocusout={(event) => {
-        if (!(event.relatedTarget instanceof Node) || !root?.contains(event.relatedTarget)) close(false);
+        if (!(event.relatedTarget instanceof Node) || !root?.contains(event.relatedTarget) && !anchor?.contains(event.relatedTarget)) close(false);
       }}
       {...panelAttributes}
     >
