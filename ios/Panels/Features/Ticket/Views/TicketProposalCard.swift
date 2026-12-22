@@ -231,6 +231,13 @@ struct TicketDecisionDock: View {
         nextStage != nil && !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client)
     }
     private var server: String { LocalStore.server(store.baseURL) }
+    /// The same rule as Review. A saved or outdated copy of the Ticket opens the sheet.
+    private var approvesInOneTap: Bool {
+        let read = store.resources.handle(TicketResources.detail(presentation.ticket.id))
+        return ReviewWorkerManifest(workflow: presentation.manifest).approvesInOneTap(presentation.ticket,
+            isCurrent: !read.isStale && store.connection == "Following changes"
+                && read.value?.detail.stageReviewers == presentation.ticket.stageReviewers)
+    }
 
     var body: some View {
         DecisionVoiceNote(isActive: scenePhase == .active, draftID: decision.noteDraftID, canRecord: ready && decision.busyAction == nil,
@@ -245,7 +252,7 @@ struct TicketDecisionDock: View {
                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                 onApprove: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
-                    if presentation.finalApproval {
+                    if approvesInOneTap {
                         // The decision shows its own failure on the card.
                         Haptics.prepare(.success)
                         let shown = decision.error

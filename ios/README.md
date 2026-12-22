@@ -205,6 +205,7 @@ Each unfinished Ticket row has its own Reviewer. The Reviewer control changes on
 Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
 A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
+Approve also takes one tap when the current plan has no later Reviewer.
 
 ## Build and run headless
 
@@ -383,8 +384,10 @@ VoiceOver reads the visible mark by its web name. Active groups start open; Back
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
-The actions button in the bar opens a grouped Form sheet with Ask for a recap and
-Copy link. Orchestrators also offer Settle or Reopen. Recaps show up to eight lines.
+The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
+machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
+Move machine. `PageAction` holds the page actions, so that a second menu can offer the same ones.
+A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
@@ -692,6 +695,7 @@ Each machine's catalog is one shared resource in `ResourceOwner`, active while a
 it. It is read again when the server's catalog changes, after a reconnect and for a new home,
 and each picker refreshes it. A failed refresh keeps the last good result, also after a restart.
 In a picker, a tap on a backend saves nothing: only Use or Save writes.
+A list never refuses the saved model. If the list omits it, the picker shows it as one more row and keeps its level.
 The model sheet applies the selected model
 and reasoning to the next message. A message names a model or reasoning only when
 the pick differs from what the conversation runs on. The server holds a message

@@ -99,7 +99,7 @@ struct ReviewView: View {
         }
         .screenLoadState("Ticket", hasContent: detail != nil, error: resource.error) { await resource.refresh() }
         .resourceDemand(resource)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 
     /// The bar's actions: on a card, the other pass and the card's Ticket or conversation;
@@ -221,8 +221,9 @@ struct ReviewView: View {
                 if !decision.loaded { loads.append { await decision.load(item: item, api: api, viewFreshAt: viewFreshAt) } }
             default:
                 let decision = session.decisions.decision(for: item)
-                let stamp = store.ticketStamp(item.ticketId)
-                if decision.proposal == nil { loads.append { await decision.load(item: item, api: api); decision.loadedStamp = stamp } }
+                if decision.proposal == nil {
+                    loads.append { await decision.load(item: item, api: api, stamp: { store.ticketStamp(item.ticketId) }) }
+                }
             }
         }
         await withTaskGroup(of: Void.self) { group in
