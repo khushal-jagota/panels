@@ -270,6 +270,10 @@ final class OutgoingStore {
         let kinds = ["approval", "sendBack"]
         return try sorted(#Predicate { $0.server == server && kinds.contains($0.kind) })
     }
+    /// The kinds of everything that waits to go, one for each item.
+    func waitingKinds(server: String) throws -> [String] {
+        try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && $0.state == "waiting" })).map(\.kind)
+    }
     /// What Review hides at once: decisions, mark reads, ask answers and replies that carry a read boundary.
     func reviewSummaries(server: String) throws -> [Summary] {
         let kinds = ["approval", "sendBack", "markRead", "askAnswer"]
@@ -389,12 +393,14 @@ final class OutgoingStore {
         guard matches(current.text, updated: recovery.clearedTextUpdatedAt, empty: Data()),
               matches(current.attachments, updated: recovery.clearedAttachmentsUpdatedAt, empty: Data("[]".utf8)) else { return }
         try writeDraft(recovery.originalText ?? message.content.compactMap(\.text).joined(separator: "\n"), server: server, id: recovery.id, updated: restoredAt)
-        let payload = try JSONEncoder().encode(message.content.filter { $0.piece != "text" })
-        if let row = try raw(server, "attachments", recovery.id) {
-            row.payload = payload; row.updatedAt = restoredAt
+        try writeAttachments(JSONEncoder().encode(message.content.filter { $0.piece != "text" }), server: server, id: recovery.id, updated: restoredAt)
+    }
+    private func writeAttachments(_ payload: Data, server: String, id: String, updated: Date) throws {
+        if let row = try raw(server, "attachments", id) {
+            row.payload = payload; row.updatedAt = updated
         } else {
-            context.insert(LocalRecord(key: LocalStore.key(server, "attachments", recovery.id), server: server,
-                kind: "attachments", payload: payload, updated: restoredAt))
+            context.insert(LocalRecord(key: LocalStore.key(server, "attachments", id), server: server,
+                kind: "attachments", payload: payload, updated: updated))
         }
     }
     private func writeDraft(_ text: String, server: String, id: String, updated: Date = .now) throws {
@@ -414,17 +420,30 @@ final class OutgoingStore {
         let key = LocalStore.key(server, "outbox", work.id)
         let row = LocalRecord(key: key, server: server, kind: "outbox", payload: try encoder.encode(work), updated: .now)
         let metadata = OutgoingMetadata(key: key, server: server, work: work, sequence: try sequence ?? nextSequence(server))
-        if [.sent, .failed].contains(work.state) { metadata.expiresAt = Self.expiry(kind: work.kind.rawValue, state: work.state, completed: work.completed ?? work.created) }
+        if [.sent, .failed].contains(work.state) { metadata.expiresAt = Self.expiry(metadata, state: work.state, completed: work.completed ?? work.created) }
+        // A new decision on the same version answers for the one that came back to it.
+        if work.state == .waiting, let version = Summary(metadata).version, let ticketID = work.ticketID {
+            for saved in try decisionSummaries(server: server, ticketID: ticketID) where saved.refused && saved.version == version {
+                try delete(server: server, id: saved.id)
+            }
+        }
         context.insert(row); context.insert(metadata)
         return metadata
     }
-    private static func expiry(kind: String, state: PendingWork.State, completed: Date) -> Date? {
+    private static func expiry(_ row: OutgoingMetadata, state: PendingWork.State, completed: Date) -> Date? {
         switch state {
         case .sent: return completed.addingTimeInterval(finishedLifetime)
-        // A refused message or recording keeps its retry until the person acts on it.
-        case .failed where kind != "message" && kind != "voice": return completed.addingTimeInterval(finishedLifetime)
+        // A refused message or recording keeps its retry until the person acts on it, and a
+        // refused decision keeps its note.
+        case .failed where row.kind == "message" || row.kind == "voice": return nil
+        case .failed where Summary(row).isDecision && row.draftID != nil: return nil
+        case .failed: return completed.addingTimeInterval(finishedLifetime)
         default: return nil
         }
+    }
+    private func delete(server: String, id: String) throws {
+        if let row = try metadata(server, id) { context.delete(row) }
+        if let payload = try raw(server, "outbox", id) { context.delete(payload) }
     }
     func enqueue(_ work: PendingWork, server: String, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
@@ -524,7 +543,7 @@ final class OutgoingStore {
             if row.note != note { row.note = note }
             if row.unsettledAttempts != 0 { row.unsettledAttempts = 0 }
             if [.sent, .failed].contains(state), row.completed == nil { row.completed = now }
-            let deadline = Self.expiry(kind: row.kind, state: state, completed: row.completed ?? now)
+            let deadline = Self.expiry(row, state: state, completed: row.completed ?? now)
             if row.expiresAt != deadline { row.expiresAt = deadline }
             if let conversationID, row.conversationID != conversationID { try adopt(conversationID, from: row, server: server) }
         }
@@ -539,7 +558,7 @@ final class OutgoingStore {
             guard row.unsettledAttempts >= bound else { return false }
             row.state = PendingWork.State.failed.rawValue; row.note = note
             if row.completed == nil { row.completed = now }
-            row.expiresAt = Self.expiry(kind: row.kind, state: .failed, completed: row.completed ?? now)
+            row.expiresAt = Self.expiry(row, state: .failed, completed: row.completed ?? now)
             return true
         }
     }
@@ -569,7 +588,7 @@ final class OutgoingStore {
                   row.state == PendingWork.State.sent.rawValue else { return false }
             if let work = try work(server: server, id: id) { try restoreMessageDraft(work, server: server, restoredAt: now) }
             row.state = PendingWork.State.failed.rawValue; row.note = note; row.completed = now
-            row.expiresAt = Self.expiry(kind: row.kind, state: .failed, completed: now)
+            row.expiresAt = Self.expiry(row, state: .failed, completed: now)
             return true
         }
     }
@@ -628,7 +647,7 @@ final class OutgoingStore {
             guard let row = try metadata(server, id), row.kind == "askAnswer", row.state == "waiting" else { throw StoreError.invalidTransition }
             try clearAcceptedAnswerDraft(server: server, id: id)
             row.state = PendingWork.State.sent.rawValue; row.completed = .now
-            row.expiresAt = Self.expiry(kind: row.kind, state: .sent, completed: .now)
+            row.expiresAt = Self.expiry(row, state: .sent, completed: .now)
             if try metadata(server, message.id) == nil { try insert(message, server: server, sequence: row.sequence) }
         }
     }
@@ -641,6 +660,9 @@ final class OutgoingStore {
             var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && ($0.expiresAt ?? never) <= now }, sortBy: [SortDescriptor(\.expiresAt)])
             query.fetchLimit = Self.expiryBatchLimit
             let due = try context.fetch(query)
+            for saved in try decisionSummaries(server: server) where saved.isOpenRefusal {
+                try endEmptyRefusal(saved, server: server, now: now)
+            }
             let files = Set(due.compactMap(\.audioFile))
             for row in due {
                 if let payload = try raw(server, "outbox", row.identity) { context.delete(payload) }
@@ -648,6 +670,14 @@ final class OutgoingStore {
             }
             return Array(files)
         }
+    }
+    /// A refused decision has no end date while its note is there. Once the owner emptied its box,
+    /// it leaves after the same day as other finished work.
+    private func endEmptyRefusal(_ saved: Summary, server: String, now: Date) throws {
+        guard let draftID = saved.draftID, try savedNote(server: server, id: draftID) == nil else { return }
+        let box = try captureDraft(server: server, id: draftID)
+        let emptied = [saved.completed ?? saved.created, box.text?.updated, box.attachments?.updated].compactMap { $0 }.max() ?? now
+        if emptied.addingTimeInterval(Self.finishedLifetime) <= now { try delete(server: server, id: saved.id) }
     }
     func finishVoice(server: String, id: String, transcript: String, now: Date = .now) throws {
         try transaction(server) {
@@ -665,13 +695,57 @@ final class OutgoingStore {
             row.state = "waiting"; row.note = ""; row.unsettledAttempts = 0; row.expiresAt = nil
         }
     }
+    /// Undo. `beginAttempt` takes the same lock, so either the decision leaves the outbox or its
+    /// submit begins. Returns whether it left.
+    func removeUnsentDecision(server: String, id: String) throws -> Bool {
+        try transaction(server) {
+            guard let row = try metadata(server, id), Summary(row).canUndo else { return false }
+            context.delete(row)
+            if let payload = try raw(server, "outbox", id) { context.delete(payload) }
+            return true
+        }
+    }
     func remove(server: String, ids: [String]) throws {
         guard !ids.isEmpty else { return }
         try transaction(server) {
-            for id in ids {
-                if let row = try metadata(server, id) { context.delete(row) }
-                if let payload = try raw(server, "outbox", id) { context.delete(payload) }
+            for id in ids { try delete(server: server, id: id) }
+        }
+    }
+    private func savedNote(server: String, id: String) throws -> SavedNote? {
+        let box = try captureDraft(server: server, id: id)
+        return SavedNote(text: box.text.flatMap { String(data: $0.payload, encoding: .utf8) }, files: box.attachments?.payload)
+    }
+    private func emptyBox(server: String, id: String, now: Date) throws {
+        if try raw(server, "draft", id) != nil { try writeDraft("", server: server, id: id, updated: now) }
+        if try raw(server, "attachments", id) != nil { try writeAttachments(Data("[]".utf8), server: server, id: id, updated: now) }
+    }
+    /// The owner sent or dismissed a returned note: the decision and its note leave together.
+    func dismissDecision(server: String, id: String, now: Date = .now) throws {
+        try transaction(server) {
+            guard let saved = try summary(server: server, id: id), saved.isDecision, saved.refused else { return }
+            if let draftID = saved.draftID { try emptyBox(server: server, id: draftID, now: now) }
+            try delete(server: server, id: id)
+        }
+    }
+    /// A version on screen takes a refused decision with its note, once: the row belongs to that
+    /// version from now on, so no later one finds it. `index` names the box that a change of
+    /// Reviewer follows, see `DecisionGuidance.restoreNote`.
+    func returnDecision(server: String, to version: ProposalVersion, index: String, now: Date = .now) throws {
+        try transaction(server) {
+            func note(_ id: String) -> SavedNote? { try? savedNote(server: server, id: id) }
+            guard let saved = try decisionSummaries(server: server, ticketID: version.ticketID).returned(to: version, note: note),
+                  saved.version != version, let row = try metadata(server, saved.id) else { return }
+            if saved.proposalCreatedAt != version.createdAt { row.note = ReturnedDecision.newerVersion; row.unsettledAttempts = 0 }
+            row.proposalCreatedAt = version.createdAt; row.proposalID = version.proposalID
+            row.expiresAt = now.addingTimeInterval(Self.finishedLifetime)
+            guard let draftID = saved.draftID else { return }
+            row.draftID = version.draftID
+            if note(version.draftID) == nil, let taken = note(draftID) {
+                try writeDraft(taken.text, server: server, id: version.draftID, updated: now)
+                try writeAttachments(taken.files ?? Data("[]".utf8), server: server, id: version.draftID, updated: now)
             }
+            try writeDraft(String(version.proposalID), server: server, id: index, updated: now)
+            try emptyBox(server: server, id: draftID, now: now)
         }
     }
 }

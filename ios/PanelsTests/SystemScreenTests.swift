@@ -350,16 +350,18 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertTrue(TicketMachine.signal(signal, locale: "vps", health: nil)?.working == true)
         XCTAssertEqual(TicketMachine.name("external"), "Remote machine")
         // The dock says "unknown" only for a real unknown; a status or machine not read yet stays blank.
-        func dock(_ owner: ConversationOwner = .ticket("t"), current: Bool = true, failed: Bool = false, locale: String? = "external",
+        func dock(_ owner: ConversationOwner = .ticket("t"), known: Bool = true, failed: Bool = false, lost: Bool = false, locale: String? = "external",
                   health: ExecutorHealth? = ready, waited: Bool = false) -> TicketMachine.DockActivity {
-            TicketMachine.dockActivity(owner: owner, statusCurrent: current, readFailed: failed, locale: locale, health: health, waitEnded: waited)
+            TicketMachine.dockActivity(owner: owner, statusKnown: known, readFailed: failed, connectionLost: lost, locale: locale, health: health, waitEnded: waited)
         }
         XCTAssertEqual(dock(), .known)
         XCTAssertEqual(dock(locale: nil), .notReadYet)
         XCTAssertEqual(dock(health: nil), .notReadYet)
-        XCTAssertEqual(dock(current: false), .notReadYet)
-        XCTAssertEqual(dock(.manager("m"), current: false, locale: nil), .notReadYet)
-        XCTAssertEqual(dock(current: false, waited: true), .unknown)
+        XCTAssertEqual(dock(known: false), .notReadYet)
+        XCTAssertEqual(dock(.manager("m"), known: false, locale: nil), .notReadYet)
+        XCTAssertEqual(dock(known: false, waited: true), .unknown)
+        XCTAssertEqual(dock(lost: true, waited: true), .known, "A drop keeps the last words")
+        XCTAssertEqual(dock(known: false, lost: true, waited: true), .notReadYet, "Nothing read and no connection says nothing")
         XCTAssertEqual(dock(health: disconnected), .unknown)
         XCTAssertEqual(dock(failed: true), .unknown)
         XCTAssertEqual(dock(locale: "vps", health: nil), .known)

@@ -199,7 +199,7 @@ struct UsageView: View {
             } else {
                 try await client.refreshRecordedUsage()
             }
-        } catch { if let note = ServerReadFailure.note(error) { failures.append(note) } }
+        } catch { failures.append(ServerActionFailure.message(error)) }
         guard store.baseURL == client.baseURL else { return }
         if metric == "Limits" {
             store.resources.invalidate([accountsResource.key])

@@ -44,8 +44,8 @@ struct WorkerTypesView: View {
     }
 
     @MainActor private func load() async {
-        async let workers: Void = workersResource.refresh()
-        async let types: Void = typesResource.refresh()
+        async let workers: Void = workersResource.refreshNow()
+        async let types: Void = typesResource.refreshNow()
         _ = await (workers, types)
     }
 }
@@ -75,11 +75,11 @@ struct WorkerTypeDetailView: View {
                 Section { MoreSelectableText("Manage configuration on the web.", style: .footnote, color: PanelsTheme.faint) }
                     .listRowBackground(PanelsTheme.raised)
             } else {
-                ReadPlaceholder(label: "Reading the Worker type…", error: resource.error) { await resource.refresh() }
+                ReadPlaceholder(label: "Reading the Worker type…", error: resource.error) { await resource.refreshNow() }
             }
         }
         .panelsNavigationTitle(worker.map { InlineMarkdown.label($0.label) } ?? "Worker type").panelsScreen()
         .resourceDemand(resource).resourceDemand(catalog)
-        .panelsRefreshable { await resource.refresh() }
+        .panelsRefreshable { await resource.refreshNow() }
     }
 }

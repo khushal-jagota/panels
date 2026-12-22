@@ -136,7 +136,7 @@ struct WorkMoveSheet: View {
             WorkMoveMemory.shared.watch(operation, currentMachineID: currentMachineID)
             WorkMoveMemory.shared.confirm(operation.operationId)
             followed = operation.operationId; accepted = operation
-        }, onSuccess: { started(); Task { await resource.refresh() } })
+        }, onSuccess: { started(); Task { await resource.refreshNow() } })
     }
 }
 

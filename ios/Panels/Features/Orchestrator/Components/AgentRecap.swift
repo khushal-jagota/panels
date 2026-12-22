@@ -94,7 +94,7 @@ struct RecapMenu: ViewModifier {
             await refresh?()
             await store.refresh()
         } catch {
-            failure = error.localizedDescription
+            failure = ServerActionFailure.message(error)
         }
     }
 }

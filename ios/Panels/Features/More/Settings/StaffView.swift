@@ -60,10 +60,10 @@ struct StaffView: View {
     }
 
     @MainActor private func load() async {
-        async let workers: Void = workersResource.refresh()
-        async let skills: Void = skillsResource.refresh()
-        async let manager: Void = managerResource.refresh()
-        async let dangerousMode: Void = dangerousModeResource.refresh()
+        async let workers: Void = workersResource.refreshNow()
+        async let skills: Void = skillsResource.refreshNow()
+        async let manager: Void = managerResource.refreshNow()
+        async let dangerousMode: Void = dangerousModeResource.refreshNow()
         _ = await (workers, skills, manager, dangerousMode)
     }
 
@@ -143,12 +143,12 @@ struct StaffMemberView: View {
 
     @MainActor private func load() async {
         switch member {
-        case .boss: await workersResource.refresh()
+        case .boss: await workersResource.refreshNow()
         case .manager:
-            async let skills: Void = skillsResource.refresh()
-            async let defaults: Void = managerResource.refresh()
+            async let skills: Void = skillsResource.refreshNow()
+            async let defaults: Void = managerResource.refreshNow()
             _ = await (skills, defaults)
-        case .workerSkill: await skillsResource.refresh()
+        case .workerSkill: await skillsResource.refreshNow()
         }
     }
 }
@@ -168,7 +168,7 @@ struct SettingsSkillView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
             }
         }
-        .screenLoadState("skill", hasContent: skill != nil, error: resource.error) { await resource.refresh() }
+        .screenLoadState("skill", hasContent: skill != nil, error: resource.error) { await resource.refreshNow() }
         .modifier(ProseLinkNavigation(dock: .conversation(.chief)))
         .panelsNavigationTitle(name).navigationBarTitleDisplayMode(.inline).panelsScreen()
         .resourceDemand(resource)

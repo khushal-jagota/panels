@@ -123,7 +123,10 @@ struct TicketView: View {
                         HStack(spacing: 0) {
                             NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(title).multilineTextAlignment(.leading) }
                                 .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
-                                .systemCopyText(title)
+                                .pageActionMenu([[.copy], [.removeBlocker]], can: { $0 == .copy || !blockerRemoval.busy }) { action in
+                                    if action == .removeBlocker { remove(blocker) }
+                                    else { UIPasteboard.general.string = title; Haptics.play(.success) }
+                                }
                             Button { remove(blocker) } label: {
                                 Image(systemName: "xmark").font(.caption).foregroundStyle(PanelsTheme.faint)
                                     .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -244,6 +247,7 @@ struct WorkerRestartButton: View {
     let label: String
     @Environment(AppStore.self) private var store
     @State private var failure: String?
+    @State private var action = ConfirmedAction()
     private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
 
     var body: some View {
@@ -252,7 +256,7 @@ struct WorkerRestartButton: View {
             Button(busy ? "Restarting…" : label) { Task { await restart() } }
                 .disabled(busy)
                 .accessibilityIdentifier("worker-restart")
-                .alert("Could not restart the Worker", isPresented: Binding(
+                .alert(action.unconfirmed ? "Restart the Worker" : "Could not restart the Worker", isPresented: Binding(
                     get: { failure != nil }, set: { if !$0 { failure = nil } }
                 )) { Button("OK") {} } message: { Text(failure ?? "") }
         }
@@ -261,10 +265,15 @@ struct WorkerRestartButton: View {
     private func restart() async {
         guard store.restartingWorkers.insert(ticketID).inserted else { return }
         defer { store.restartingWorkers.remove(ticketID) }
+        let conversation = resource.value?.detail.conversationId
         do {
-            try await store.client.restartWorker(ticketID)
-            await resource.refresh()
+            // A restart ends the errored conversation. A repeat would end the new Worker's.
+            _ = try await action.run(recorded: {
+                let ticket = try await store.client.ticket(ticketID)
+                return ticket.workerErrorReason == nil || ticket.conversationId != conversation
+            }, send: { try await store.client.restartWorker(ticketID) })
+            await resource.refreshNow()
             await store.refresh()
-        } catch { failure = error.localizedDescription }
+        } catch { failure = ServerActionFailure.message(error) }
     }
 }

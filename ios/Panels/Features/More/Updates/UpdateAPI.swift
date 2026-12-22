@@ -58,7 +58,7 @@ extension APIClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         let (data, response) = try await self.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode),
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode), http.statusCode != 503,
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let detail = object["detail"] as? String {
             throw APIError(status: http.statusCode, message: detail)
         }
@@ -153,7 +153,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
             }
         } catch {
             guard generation == operation else { return }
-            self.error = error.localizedDescription
+            self.error = ServerActionFailure.message(error)
             // A lost reply can still mean the server accepted the press. Refresh without a replay.
             if !(error is URLError) { startingKey = nil }
         }

@@ -17,12 +17,12 @@ struct NotificationSettingsView: View {
                 }
             } else {
                 // A first read that fails says why in the spinner's place.
-                ReadPlaceholder(label: "Reading notifications…", error: resource.error) { await resource.refresh() }
+                ReadPlaceholder(label: "Reading notifications…", error: resource.error) { await resource.refreshNow() }
             }
         }
         .panelsNavigationTitle("Notifications").panelsScreen()
         .resourceDemand(resource)
-        .panelsRefreshable { await resource.refresh() }
+        .panelsRefreshable { await resource.refreshNow() }
         .onChange(of: store.baseURL) { _, _ in editor.resetError() }
     }
 

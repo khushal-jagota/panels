@@ -20,6 +20,9 @@ enum ConnectionWindowLevel {
 /// It is shown in its own window above the cover, so it is never hidden behind it. One
 /// question at a time: a second link while one is open is dropped, and the person can
 /// scan or open it again.
+///
+/// The answers of the row menus and the Delete question use the same window with `tell` and
+/// `confirm`. Those wait for their turn, so none is lost.
 @MainActor enum ConnectQuestion {
     private static var window: UIWindow?
 
@@ -73,6 +76,25 @@ enum ConnectionWindowLevel {
         let alert = QuestionAlert(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         await showWhenFree(alert)
+    }
+
+    /// A question with Cancel and one other button. It waits for a question that is open.
+    static func confirm(_ title: String, _ message: String, button: String, style: UIAlertAction.Style = .default) async -> Bool {
+        let alert = QuestionAlert(title: title, message: message, preferredStyle: .alert)
+        let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in answer.yield(false) })
+        alert.addAction(UIAlertAction(title: button, style: style) { _ in answer.yield(true) })
+        await showWhenFree(alert)
+        // The scene can take the alert away without a tap.
+        let left = Task {
+            repeat { try? await Task.sleep(for: .seconds(1)) } while !Task.isCancelled && alert.presentingViewController != nil
+            // A tap also dismisses the alert, just before its own answer.
+            try? await Task.sleep(for: .seconds(1))
+            answer.yield(false)
+        }
+        defer { left.cancel() }
+        for await chosen in answers { return chosen }
+        return false
     }
 
     private static func showWhenFree(_ alert: QuestionAlert) async {
