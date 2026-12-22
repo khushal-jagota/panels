@@ -644,6 +644,12 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270204_proposal_messages() {
+    return {
+      read: (sql) => sql.all('SELECT * FROM proposal_messages'),
+      expected: [],
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
@@ -879,7 +885,7 @@ const assertions: Record<string, UpgradeAssertion> = {
         : { queue: [], deliveries: [], chat: [], latest: { sequence: 1 }, notices: [] },
     };
   },
-  ts_20270204_messages(tx) {
+  ts_20270205_messages(tx) {
     const has = (name: string) =>
       tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [name]) !== undefined;
     if (!has('agent_message_acceptances') || !has('recipient_deliveries'))

@@ -222,6 +222,10 @@ function write_findings(
   `,
     [now_ms, JSON.stringify(findings.map((finding) => finding.finding_key))],
   );
+  record_checker_heartbeat(sql, now_ms);
+  return findings;
+}
+export function record_checker_heartbeat(sql: TransactionSql, now_ms: number): void {
   sql.run(
     `
     INSERT INTO stall_checker_heartbeat(singleton,checked_at_ms) VALUES (1,?)
@@ -229,5 +233,4 @@ function write_findings(
   `,
     [now_ms],
   );
-  return findings;
 }

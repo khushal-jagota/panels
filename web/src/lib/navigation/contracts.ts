@@ -3,7 +3,6 @@ import type { CredentialRequestRowBody } from "../conversation/view/contracts.ts
 import type { ConversationActivity } from "../../../../server/conversation/activity.ts";
 // Maintained by hand. It mirrors server/navigation/views/contracts.ts and server/navigation/contracts.ts.
 export const WIRE_VERSION = 2;
-export const VIEW_WIRE_VERSION = 3;
 export const VIEW_PROJECTION_VERSION = 8;
 export const SCHEMA_VERSION = 11;
 export const SUPPORTED_SEMANTICS = "attention-knowledge-v11-recap-freshness";

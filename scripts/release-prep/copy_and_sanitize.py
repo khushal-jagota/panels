@@ -36,7 +36,7 @@ sidecar_seconds = time.perf_counter() - started
 
 # Recovery starts even with dispatch off, so no old command or held prompt can be eligible when
 # the private home first opens.
-# A release before ts_20270204_messages holds its messages in three tables.
+# A release before ts_20270205_messages holds its messages in three tables.
 tables = {r[0] for r in dst.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 SANITIZE = ([
     ("message_commands", "DELETE FROM message_commands"),

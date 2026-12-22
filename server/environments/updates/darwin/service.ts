@@ -13,18 +13,20 @@ import { read_home_identity } from './identity.ts';
 import {
   read_home_job,
   write_home_job,
-  darwin_schedule_jobs,
   persistent_home_link,
   check_home_login_link,
   ensure_home_login_link,
 } from './jobs.ts';
 import { authenticate_loaded_job } from './logic/launchd.ts';
 import {
+  home_job_file,
+  home_jobs,
+  SCHEDULED_SUFFIXES,
+} from '../../../installation/service_definition.ts';
+import {
   DARWIN_HOME_COMMAND_SECONDS,
   DARWIN_HOME_POLL_MILLISECONDS,
-  DARWIN_HOME_SCHEDULE_SUFFIXES,
   DARWIN_HOME_STOP_CAPTURE_PASSES,
-  DARWIN_HOME_AUXILIARY_ENVIRONMENT,
 } from './configuration.ts';
 import type {
   DarwinHomeIO,
@@ -113,15 +115,9 @@ export class DarwinHomeService {
       throw new Error('Mac home installation identity changed');
   }
   plist_path(label: string): string {
-    if (
-      ![
-        this.identity.label,
-        this.identity.label + '.backup',
-        ...DARWIN_HOME_SCHEDULE_SUFFIXES.map((suffix) => this.identity.label + suffix),
-      ].includes(label)
-    )
+    if (!['', ...SCHEDULED_SUFFIXES].some((suffix) => label === this.identity.label + suffix))
       throw new Error('Mac job label differs from this installation');
-    return join(this.identity.root, 'agents', label + '.plist');
+    return home_job_file(this.identity.root, label);
   }
   async job(label: string, scope = this.scope()): Promise<string | null> {
     this.plist_path(label);
@@ -142,50 +138,15 @@ export class DarwinHomeService {
     const environment = value.EnvironmentVariables;
     if (Object.hasOwn(environment, 'PLAN_APP_SHA'))
       throw new Error('Mac home cannot pin a release through its environment');
-    const auxiliary = DARWIN_HOME_SCHEDULE_SUFFIXES.some(
-      (suffix) => label === this.identity.label + suffix,
-    );
-    if (auxiliary) {
-      const home = await this.plist(this.identity.label, scope);
-      const expected = darwin_schedule_jobs(
-        root,
-        this.identity.label,
-        [join(root, 'app/bin/panels')],
-        home.EnvironmentVariables,
-      )[label]!;
-      const { EnvironmentVariables: _actual_environment, ...body } = value;
-      const { EnvironmentVariables: _expected_environment, ...binding } = expected;
-      if (
-        !isDeepStrictEqual(body, binding) ||
-        DARWIN_HOME_AUXILIARY_ENVIRONMENT.some(
-          (key) => environment[key] !== home.EnvironmentVariables[key],
-        )
-      )
-        throw new Error('Mac auxiliary plist does not bind the expected installation');
-    } else {
-      const expected =
-        label === this.identity.label
-          ? [join(root, 'app/bin/panels'), 'serve']
-          : [
-              join(root, 'app/bin/panels'),
-              'environment',
-              'backup-current',
-              '--source-db',
-              join(root, 'data/planner.db'),
-              '--backup-dir',
-              join(root, 'data/backups'),
-              '--current-app',
-              join(root, 'app'),
-            ];
-      if (
-        value.Label !== label ||
-        !isDeepStrictEqual(value.ProgramArguments, expected) ||
-        value.WorkingDirectory !== root ||
-        environment.PLAN_DB_PATH !== join(root, 'data/planner.db') ||
-        environment.PLAN_CONFIG_PATH !== join(root, 'data/config.yaml')
-      )
-        throw new Error('Mac service plist does not bind the expected installation');
-    }
+    // Only what ties the file to this home. Another release can describe the job differently.
+    if (
+      value.Label !== label ||
+      value.ProgramArguments[0] !== join(root, 'app/bin/panels') ||
+      value.WorkingDirectory !== root ||
+      environment.PLAN_DB_PATH !== join(root, 'data/planner.db') ||
+      environment.PLAN_CONFIG_PATH !== join(root, 'data/config.yaml')
+    )
+      throw new Error('Mac service plist does not bind the expected installation');
     return value;
   }
   async authenticate(
@@ -193,11 +154,8 @@ export class DarwinHomeService {
     required: boolean,
     scope = this.scope(),
   ): Promise<{ pid: number | null; text: string | null }> {
-    const path = this.plist_path(label),
-      optional = DARWIN_HOME_SCHEDULE_SUFFIXES.some(
-        (suffix) => label === this.identity.label + suffix,
-      );
-    if (optional) {
+    const path = this.plist_path(label);
+    if (label !== this.identity.label) {
       try {
         lstatSync(path);
       } catch (error) {
@@ -217,7 +175,7 @@ export class DarwinHomeService {
       text,
       path,
       plist,
-      optional ? DARWIN_HOME_AUXILIARY_ENVIRONMENT : ['PLAN_DB_PATH', 'PLAN_CONFIG_PATH'],
+      ['PLAN_DB_PATH', 'PLAN_CONFIG_PATH'],
       realpathSync,
     );
     return { pid, text };
@@ -270,8 +228,7 @@ export class DarwinHomeService {
     const inventory = this.io.processes(scope.deadline),
       loaded: string[] = [];
     for (const label of [
-      ...DARWIN_HOME_SCHEDULE_SUFFIXES.map((suffix) => this.identity.label + suffix),
-      this.identity.label + '.backup',
+      ...SCHEDULED_SUFFIXES.map((suffix) => this.identity.label + suffix),
       this.identity.label,
     ]) {
       // An earlier pass already booted this job out. The final wait covers its teardown.
@@ -343,10 +300,9 @@ export class DarwinHomeService {
   }
   async provision_schedules(): Promise<void> {
     const home = await this.plist(this.identity.label),
-      jobs = darwin_schedule_jobs(
+      { [this.identity.label]: _home, ...jobs } = home_jobs(
         this.identity.root,
         this.identity.label,
-        [join(this.identity.root, 'app/bin/panels')],
         home.EnvironmentVariables,
       );
     const persistent = await persistent_home_link(

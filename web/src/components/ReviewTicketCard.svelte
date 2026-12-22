@@ -6,7 +6,6 @@
 
   import { mutateJson } from '../lib/mutate';
   import { workspaceAddress } from '../lib/workspaceAddress';
-  import { selectedRecap } from '../lib/navigation/views/recap.svelte';
   import RequestRecapAction from './RequestRecapAction.svelte';
   import ReviewTopLine from './ReviewTopLine.svelte';
   import InlineEdit from './InlineEdit.svelte';
@@ -16,8 +15,7 @@
   const navigation=navigationApplication()!;
   const deck=getContext<Deck>(DECK_CONTEXT);
   let record=$derived(navigation.selectors.effective ? navigation.presentationFor(navigation.selectors.effective).rawTicketsById.get(item.ticket_id)?.value : undefined);
-  const recapBody=selectedRecap(()=>record && 'recap_reference' in record ? record.recap_reference as import('../lib/navigation/contracts').ViewContentReference|null : null,()=>true);
-  let recap=$derived(recapBody.body ?? record?.recap ?? '');
+  let recap=$derived(record?.recap ?? '');
   async function saveTitle(title:string):Promise<unknown> {
     return mutateJson(`/api/tickets/${item.ticket_id}`,{method:'PATCH',body:{title}});
   }
