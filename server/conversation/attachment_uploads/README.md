@@ -1,6 +1,6 @@
 # Attachment upload intake and admission
 
-`VideoUploadService` completes the existing admission service. It reserves quota,
+`AttachmentUploadService` completes the existing admission service. It reserves quota,
 receives bounded chunks, and records ready or failed transfer outcomes. Every file type
 uses this service with the same 250 MiB limit, including empty files. Media inspection
 chooses a representation. A failed or unavailable video probe keeps the file as an
@@ -8,7 +8,7 @@ opaque attachment instead of refusing it. Supported small raster images retain n
 image delivery within its existing budget; larger images remain file references. `preflight`, `adopt`, and `finish` retain the existing two-phase adoption
 path and accepted-file pinning.
 
-The constructor remains `new VideoUploadService(database, db_path)`. Its optional
+The constructor remains `new AttachmentUploadService(database, db_path)`. Its optional
 third argument supplies an epoch-seconds clock, limits, free-space reading, probe
 availability, probe function, and the host's shutdown signal. Production defaults
 use the local filesystem and bounded ffprobe. The probe owns a detached process
@@ -62,7 +62,7 @@ retains the database and runtime ownership beneath the active transfer. It does
 not abort that transfer or invent a shutdown error in its row.
 `drain({ deadline })` returns `Promise<void>` and resolves only after every tracked
 transfer settles. An unfinished drain rejects with `ServerLifecycleError` and the
-message `Video transfers remain unfinished at the shutdown deadline.` The caller
+message `Attachment transfers remain unfinished at the shutdown deadline.` The caller
 keeps runtime ownership when it receives that rejection.
 
 A client disconnect removes the temporary file and records `Upload interrupted.`,
@@ -73,3 +73,8 @@ returns the bytes to the upload store but retains that decision pin. A later Wor
 claim can adopt them into its new conversation, even after the ordinary upload expiry.
 Definite refusals of an unsent draft release its identity so an edited draft can reuse
 the upload. Accepted or uncertain deliveries remain pinned.
+The conversation of a refused message keeps the file too, as a second link to the same
+bytes. A refused answer leaves no record, so its conversation keeps nothing. `copy(uploader, request, path)` makes a new ready upload from such a file, so Send
+again needs no transfer from the browser.
+
+The 10 GiB total counts reserved, transferring and ready uploads. A sent file leaves it.

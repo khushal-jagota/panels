@@ -2,7 +2,7 @@ import { randomClientId } from "../../clientIdentity";
 import { rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles, watchRestoredAttachments, takeRefusedAttachment } from "./updateHandoff";
 import { isSafeConversationFileName } from "../pendingFiles";
 import { SvelteMap } from "svelte/reactivity";
-import { recallDraftVideo, rememberDraftVideo } from "./localSends";
+import { recallDraftUploads, rememberDraftUploads } from "./localSends";
 import { MAX_ATTACHMENT_BYTES } from "../../../../../server/conversation/attachment_policy";
 import { measureLocalMedia } from "../../mediaFrame";
 import type { PendingAttachment, UploadDestination, AttachmentUploadAdapter } from "./contracts";
@@ -140,9 +140,6 @@ export class AttachmentTransfers {
   }
 }
 
-/** Existing saved conversation drafts keep their shape while their transfer accepts every file. */
-export { AttachmentTransfers as VideoTransfers };
-
 export { pendingUploadsAsPieces, restoredPendingUploads } from "./pieces";
 
 /** A composer can move under an artifact without creating a second transfer owner. */
@@ -150,12 +147,12 @@ export const liveAttachmentDrafts = new SvelteMap<string, PendingAttachment[]>()
 export function publishAttachmentDraft(key: string, uploads: PendingAttachment[]): void {
   liveAttachmentDrafts.set(key, uploads);
   for (const attachment of uploads) rememberAttachmentFile(attachment);
-  rememberDraftVideo(key, uploads);
+  rememberDraftUploads(key, uploads);
 }
 export function openAttachmentDraft(key: string, initial: PendingAttachment[] = []): PendingAttachment[] {
   const existing = liveAttachmentDrafts.get(key);
   if (existing) return existing;
-  const restored = initial.length ? initial : recallDraftVideo(key);
+  const restored = initial.length ? initial : recallDraftUploads(key);
   if (restored.length) publishAttachmentDraft(key, restored);
   return restored;
 }

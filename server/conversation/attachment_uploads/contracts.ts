@@ -1,4 +1,4 @@
-/** Canonical video admission values. Upload intake endpoints remain in Unit 19. */
+/** Canonical attachment upload values. */
 export type DestinationKind = 'chief' | 'manager' | 'ticket' | 'conversation';
 export type UploadState =
   'reserved' | 'transferring' | 'ready' | 'admitted' | 'linked' | 'failed' | 'cancelled';
@@ -8,12 +8,12 @@ export interface UploadDestination {
   readonly expected_conversation_id: string | null;
   readonly message_scope?: string;
 }
-export interface ReserveVideoUpload {
+export interface ReserveAttachmentUpload {
   readonly destination: UploadDestination;
   readonly filename: string;
   readonly byte_count: number;
 }
-export interface VideoUploadStatus {
+export interface AttachmentUploadStatus {
   upload_id: string;
   destination: UploadDestination;
   filename: string;
@@ -24,18 +24,18 @@ export interface VideoUploadStatus {
   expires_at: number;
   error: string | null;
 }
-export interface CheckedVideoUpload {
+export interface CheckedAttachmentUpload {
   readonly upload_id: string;
   readonly destination: UploadDestination;
   readonly sender_message_id: string;
   readonly conversation_id: string | null;
 }
-export type VideoUploadOutcome = 'accepted' | 'refused' | 'uncertain';
-export class VideoUploadError extends Error {
+export type AttachmentUploadOutcome = 'accepted' | 'refused' | 'uncertain';
+export class AttachmentUploadError extends Error {
   readonly status_code: number;
   constructor(message: string, status_code = 400, options?: ErrorOptions) {
     super(message, options);
-    this.name = 'VideoUploadError';
+    this.name = 'AttachmentUploadError';
     this.status_code = status_code;
   }
 }

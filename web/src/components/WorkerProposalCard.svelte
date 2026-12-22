@@ -22,8 +22,8 @@
   import CeilingPicker from "./CeilingPicker.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import ErrorLine from "./ErrorLine.svelte";
-  import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
-  import { pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
+  import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
+  import { pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from "../lib/conversation/pendingFiles";
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
