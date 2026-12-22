@@ -134,7 +134,7 @@ async function refusal(extra: Record<string, string>): Promise<number> {
   return (response as { statusCode: number }).statusCode;
 }
 
-test('the upgrade needs the login and an allowed origin, and a socket with no origin is native', async () => {
+test('the upgrade needs an allowed origin on every home and the login on a hosted one, and a socket with no origin is native', async () => {
   expect(await refusal({})).toBe(403);
   expect(await refusal(headers({ Origin: 'https://evil.example.test' }))).toBe(403);
   for (const origin of [WEB_ORIGIN, 'panels://app', undefined]) {
@@ -172,15 +172,12 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
     client.socket.close();
     await client.closed;
   }
-});
-
-// Distinct gap: a raw upgrade skips the request hooks, so the HTTP write test does not cover it.
-test('without Tailscale, the upgrade still needs the origin of the server or the desktop app', async () => {
+  // Without Tailscale, the address of the server is the Host. A raw upgrade skips the request
+  // hooks, so the HTTP write test does not cover it.
   config.trusted_ingress_provider = null;
-  const host = address.replace('ws://', '');
   for (const origin of ['https://other.example.test', 'null'])
     expect(await refusal({ Origin: origin })).toBe(403);
-  for (const origin of [`http://${host}`, 'panels://app', undefined]) {
+  for (const origin of [address.replace('ws:', 'http:'), 'panels://app', undefined]) {
     const client = connect(origin ? { Origin: origin } : {});
     await client.hello();
     expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
