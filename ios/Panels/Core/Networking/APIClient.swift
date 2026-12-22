@@ -120,23 +120,39 @@ struct APIClient: MessageTransport {
     var live: LiveSocket? = nil
     var homeCompatibility = HomeCompatibility()
 
+    func verifyHome(fresh: Bool) async throws {
+        guard SettingsServerAddress.latest(baseURL) == baseURL else { throw CancellationError() }
+        guard let saved = SettingsServerAddress.selection(), saved.address == baseURL, let known = saved.location else { return }
+        guard !known.needsUpdate else { throw APIError(status: 426, message: NativeBuildGate.message) }
+        let proof = try await homeCompatibility.verify(saved, session: HomeLocation.probeSession(session), fresh: fresh)
+        try await SettingsServerAddress.confirm(proof, replacing: saved)
+        if proof.needsUpdate { throw APIError(status: 426, message: NativeBuildGate.message) }
+    }
+
     private func admit(_ request: URLRequest) async throws {
         let path = request.url?.path
         let write = request.httpMethod != "GET" && request.httpMethod != "HEAD"
-        if write, SettingsServerAddress.latest(baseURL) != baseURL { throw CancellationError() }
-        if write, let saved = SettingsServerAddress.selection(), saved.address == baseURL, let known = saved.location {
-            guard !known.needsUpdate else { throw APIError(status: 426, message: NativeBuildGate.message) }
-            guard case .active(let proof) = try await HomeLocation.ask(baseURL, session: HomeLocation.probeSession(session)),
-                  saved.accepts(proof) else { throw URLError(.cannotConnectToHost) }
-            try await SettingsServerAddress.confirm(proof, replacing: saved)
-            if proof.needsUpdate { throw APIError(status: 426, message: NativeBuildGate.message) }
-        }
+        try await verifyHome(fresh: write)
         // The metadata check and existing owner-authorized home recovery stay reachable.
         if !write, path == "/api/meta" || path == "/api/updates" { return }
         if request.httpMethod == "POST", let path,
            path == "/api/updates/install" ||
             path.wholeMatch(of: #/\/api\/updates\/attempts\/[^\/]+\/retry/#) != nil { return }
         try await requireCompatibleHome(homeCompatibility, session: session, fresh: write)
+    }
+
+    private func checkResponse(_ response: URLResponse, saved: SavedHome?) async throws {
+        guard let saved, saved.address == baseURL else { return }
+        guard DeviceRemoval.answered(by: baseURL, response: response.url), let http = response as? HTTPURLResponse else {
+            throw URLError(.cannotConnectToHost)
+        }
+        if http.homeDidNotAnswer { return }
+        let named = HomeLocation.Answer.header(http)
+        if let proof = named?.active(at: baseURL, update: http.statusCode == 426) {
+            try await SettingsServerAddress.confirm(proof, replacing: saved)
+        } else if saved.location != nil && (http.statusCode != 503 || named != nil) {
+            throw URLError(.cannotConnectToHost)
+        }
     }
 
     private func cacheID(_ url: URL) -> String {
@@ -164,15 +180,7 @@ struct APIClient: MessageTransport {
             try await admit(request)
             let saved = SettingsServerAddress.selection()
             let result = try await session.data(for: request, delegate: DirectRequest.shared)
-            if let saved, saved.address == baseURL {
-                guard DeviceRemoval.answered(by: baseURL, response: result.1.url) else { throw URLError(.badServerResponse) }
-                let named = HomeLocation.Answer.header(result.1)
-                if let proof = named?.active(at: baseURL) {
-                    try await SettingsServerAddress.confirm(proof, replacing: saved)
-                } else if saved.location != nil && (result.1 as? HTTPURLResponse)?.statusCode != 503 {
-                    throw URLError(.badServerResponse)
-                }
-            }
+            try await checkResponse(result.1, saved: saved)
             await serverConnection?.answered(attempt, response: result.1)
             if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
                 DeviceRemoval.refused(by: baseURL, deviceID: NativeClientIdentity.deviceID(in: request))
@@ -191,7 +199,9 @@ struct APIClient: MessageTransport {
     func download(for request: URLRequest, arriving: @escaping DownloadArrival.Report = {}) async throws -> (URL, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
+        let saved = SettingsServerAddress.selection()
         let result = try await session.download(for: request, delegate: DownloadArrival(arriving))
+        try await checkResponse(result.1, saved: saved)
         await serverConnection?.answered(attempt, response: result.1)
         return result
     }
@@ -199,7 +209,9 @@ struct APIClient: MessageTransport {
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
+        let saved = SettingsServerAddress.selection()
         let result = try await session.upload(for: request, fromFile: file, delegate: DirectRequest.shared)
+        try await checkResponse(result.1, saved: saved)
         await serverConnection?.answered(attempt, response: result.1)
         if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
             DeviceRemoval.refused(by: baseURL, deviceID: NativeClientIdentity.deviceID(in: request))
@@ -210,7 +222,9 @@ struct APIClient: MessageTransport {
     func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse, ServerConnection.Attempt?) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
+        let saved = SettingsServerAddress.selection()
         let (bytes, response) = try await session.bytes(for: request, delegate: DirectRequest.shared)
+        try await checkResponse(response, saved: saved)
         await serverConnection?.answered(attempt, response: response)
         // A redirected stream cannot use its later lines as contact with this server.
         let sameServer = response.url.map { LocalStore.origin($0) == LocalStore.origin(baseURL) } == true

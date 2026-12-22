@@ -176,6 +176,7 @@ actor LiveSocket {
         lastSequence = 0
         opening = Task {
             do {
+                try await api.verifyHome(fresh: true)
                 try await api.requireCompatibleHome(api.homeCompatibility, session: api.session, fresh: true)
                 guard generation == self.generation, !Task.isCancelled else { return }
                 // An update restarts the home, so each connection reads the level again. It does

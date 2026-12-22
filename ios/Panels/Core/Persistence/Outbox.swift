@@ -388,6 +388,7 @@ import os
     private static func classify(_ error: Error) -> Failure {
         if let error = error as? APIError {
             if error.isUpdateRequired { return .updateRequired }
+            if error.beforeSend { return .later }
             if isRefusal(error) { return .refused("Not sent · " + error.message) }
             return error.status == 0 ? .refused(error.message) : .unsettled("Not sent · " + error.message)
         }

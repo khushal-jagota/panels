@@ -136,7 +136,7 @@ struct HomeLocation: Equatable, Codable, Sendable {
         }
 
         func active(at address: URL, update: Bool = false) -> HomeLocation? {
-            guard state == "active", !server_id.isEmpty, (0...9_007_199_254_740_991).contains(move_number) else { return nil }
+            guard address.scheme == "https", state == "active", !server_id.isEmpty, (0...9_007_199_254_740_991).contains(move_number) else { return nil }
             return HomeLocation(address: address, id: server_id, number: move_number, requiredBuild: update ? NativeBuildGate.build : nil)
         }
     }
@@ -171,15 +171,25 @@ struct HomeLocation: Equatable, Codable, Sendable {
     static func ask(_ home: URL, session: URLSession = anonymous) async throws -> Reply {
         guard home.scheme == "https", home.user == nil, home.password == nil else { throw URLError(.badURL) }
         let request = URLRequest(url: home.appending(path: "api/server-link"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        let (body, response) = try await session.data(for: request, delegate: DirectRequest.shared)
-        guard response.url == request.url, let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if http.statusCode == 426, let value = Answer.header(http)?.active(at: home, update: true) { return .active(value) }
-        let answer = try JSONDecoder().decode(Answer.self, from: body)
-        if http.statusCode == 200, let value = answer.active(at: home) { return .active(value) }
-        if http.statusCode == 503, answer.state == "moved", let text = answer.server_url, let next = destination(text) {
-            return .moved(answer, next)
+        let body: Data, response: URLResponse
+        do { (body, response) = try await session.data(for: request, delegate: DirectRequest.shared) }
+        catch {
+            try Task.checkCancellation()
+            // No work has left the phone, even if this lookup timed out during an upload.
+            throw URLError(.cannotConnectToHost)
         }
-        throw URLError(.badServerResponse)
+        guard response.url == request.url, let http = response as? HTTPURLResponse else { throw URLError(.cannotConnectToHost) }
+        if http.statusCode == 426, let value = Answer.header(http)?.active(at: home, update: true) { return .active(value) }
+        if let answer = try? JSONDecoder().decode(Answer.self, from: body) {
+            if http.statusCode == 200, let value = answer.active(at: home) { return .active(value) }
+            if http.statusCode == 503, answer.state == "moved", !answer.server_id.isEmpty,
+               (0..<9_007_199_254_740_991).contains(answer.move_number),
+               let text = answer.server_url, let next = destination(text) { return .moved(answer, next) }
+        }
+        if [502, 503, 504].contains(http.statusCode) {
+            throw APIError(status: http.statusCode, message: "Server returned HTTP \(http.statusCode).", homeDidNotAnswer: true, beforeSend: true)
+        }
+        throw URLError(.cannotConnectToHost)
     }
 
     /// The first moved answer still has the old number. Each later address must advance it.

@@ -57,7 +57,7 @@ enum HomeCheck {
             if status == 200, DeviceRemoval.answered(by: home, response: response.url),
                (try? JSONSerialization.jsonObject(with: data)) is [String: Any] {
                 let proof = HomeLocation.Answer.header(response)?.active(at: home)
-                if (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-panels-server-location") != nil,
+                if home.scheme == "https", (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-panels-server-location") != nil,
                    proof == nil { return .failed(.unreachable) }
                 return .answers(proof)
             }

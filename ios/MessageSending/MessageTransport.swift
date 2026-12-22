@@ -10,6 +10,8 @@ struct APIError: LocalizedError, Sendable {
     /// The proxy answered in place of the home, or the home said that it stops or starts. It is
     /// a lost connection.
     var homeDidNotAnswer = false
+    /// An identity lookup failed before the request carrying work could start.
+    var beforeSend = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
     }
@@ -276,6 +278,26 @@ enum HomeNeed: Equatable, Sendable {
     private let minimum: Int
     @ObservationIgnored private var checkedUntil: ContinuousClock.Instant?
     @ObservationIgnored private var probe: Task<Void, Error>?
+
+    @ObservationIgnored private var checkedHome: HomeLocation?
+    @ObservationIgnored private var identityProbe: Task<HomeLocation, Error>?
+
+    /// The first reads and the live socket can start together. Share their anonymous check.
+    func verify(_ saved: SavedHome, session: URLSession, fresh: Bool) async throws -> HomeLocation {
+        if !fresh, let checkedHome, saved.location == checkedHome { return checkedHome }
+        if let identityProbe { return try await identityProbe.value }
+        checkedHome = nil
+        let task = Task {
+            guard case .active(let proof) = try await HomeLocation.ask(saved.address, session: session),
+                  saved.accepts(proof) else { throw URLError(.cannotConnectToHost) }
+            return proof
+        }
+        identityProbe = task
+        defer { identityProbe = nil }
+        let proof = try await task.value
+        checkedHome = proof
+        return proof
+    }
 
     nonisolated init(minimum: Int = HomeCompatibility.minimumHomeLevel) {
         self.minimum = minimum
