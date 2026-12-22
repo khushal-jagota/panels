@@ -53,6 +53,9 @@ const host = create_machine_adapter_host({
   one_shot_children,
   worker_supervision: create_worker_supervision_runtime({ one_shot_children }),
 });
+const no_file = (): never => {
+  throw new Error('The release check sends no file');
+};
 const versions: Record<string, string> = {};
 for (const { driver_kind, manifest } of BUILT_IN_MANIFESTS) {
   if (!manifest.install?.release_check) continue;
@@ -63,7 +66,10 @@ for (const { driver_kind, manifest } of BUILT_IN_MANIFESTS) {
   });
   assert.equal(installed.exit_code, 0, installed.standard_error + installed.standard_output);
   const executable = machine.executable_path(name);
-  assert(executable?.startsWith(account + '/'), `${name} is not in the test account`);
+  assert(
+    executable !== null && executable.startsWith(account + '/'),
+    `${name} is not in the test account`,
+  );
   const answer = await machine.run([executable, '--version'], { timeout_seconds: 30 });
   const version = parse_version(answer.standard_output);
   assert(version, `${name} gives no version`);
@@ -80,11 +86,7 @@ for (const { driver_kind, manifest } of BUILT_IN_MANIFESTS) {
   const child = host.factory(start)({
     resolved_start: start,
     event_sink: { report: async () => {} },
-    message_files: {
-      read: async () => {
-        throw new Error('The release check sends no file');
-      },
-    },
+    message_files: { keep: no_file, read: no_file, media_type_of: no_file, path_of: no_file },
   });
   await child.start(start, { vendor_session_cursor: null });
   await child.stop();
