@@ -923,10 +923,10 @@ private struct RefreshFixture {
                 body = ["backends": cards]; break
             }
             body = ["epoch": epoch, "key": url.path + (machine.map { "?machine_id=" + $0 } ?? ""), "revision": revision, "body": ["backends": cards]] as [String: Any]
+        case "/api/meta": body = [String: Any]()
         case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName], ["machine_id": "studio", "name": "Second"]]]
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
-        case "/api/meta": body = [String: Any]()
         case "/api/executor/health":
             let present = url.query == "machine_id=studio"
             body = ["mode": "remote", "presence": present ? "present" : "asleep",
