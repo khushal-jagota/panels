@@ -49,7 +49,7 @@ export function acp_command(catalog: AcpCatalog, executable: string) {
 }
 
 /** How far a discovery probe reached before it failed. */
-export type CatalogProbePhase =
+type CatalogProbePhase =
   /** The failure arrived while the child environment was computed, before any process started. */
   | 'environment'
   /** The process started, but the ACP `initialize` request did not complete. */
@@ -58,7 +58,7 @@ export type CatalogProbePhase =
   | 'ready';
 
 /** Why a discovery probe failed, so the card diagnosis stays neutral and names no raw text. */
-export interface CatalogFailureContext {
+interface CatalogFailureContext {
   readonly phase: CatalogProbePhase;
   /** The probe's own time limit elapsed. */
   readonly timed_out: boolean;
@@ -75,7 +75,7 @@ export interface CatalogFailureContext {
  * credential, so the message claims neither. No error text, executable path, standard error or
  * wire data reaches the card.
  */
-export function classify_catalog_failure(
+function classify_catalog_failure(
   catalog: AcpCatalog,
   error: unknown,
   context: CatalogFailureContext,

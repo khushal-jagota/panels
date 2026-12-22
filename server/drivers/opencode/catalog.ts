@@ -50,7 +50,9 @@ async function read_models(
     });
   const entries = [];
   const efforts = new Set<string>();
-  const diagnoses: string[] = [];
+  // A model whose options the agent refused is left out. The rejected id and the error text are
+  // untrusted, so they never reach the card: one fixed diagnosis reports the incomplete list.
+  let incomplete = false;
   for (const { value, name } of models.values) {
     let options = initial;
     if (value !== models.current) {
@@ -58,7 +60,7 @@ async function read_models(
         options = (await choose(models.id, value)).configOptions;
       } catch (error) {
         if (!(error instanceof RequestError) || sign_in_error(error)) throw error;
-        diagnoses.push(`OpenCode refused ${value}: ${error.message}`);
+        incomplete = true;
         continue;
       }
     }
@@ -78,7 +80,9 @@ async function read_models(
     default_model_id: models.current,
     default_reasoning_effort: select(initial, 'thought_level')?.current ?? null,
     reasoning_effort_options: [...efforts],
-    complete: !diagnoses.length,
-    diagnoses,
+    complete: !incomplete,
+    diagnoses: incomplete
+      ? ['OpenCode could not read every model. Check your provider setup with `opencode models`.']
+      : [],
   });
 }
