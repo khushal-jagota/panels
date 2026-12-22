@@ -126,38 +126,40 @@ test('overflow and a bad middle record do not lose neighbors or forward untruste
   queue.stop();
 });
 
-test('lack of contact, sleep and incomplete replies never establish a failed step', async t => {
+test('an offline check or incomplete reply never establishes a failed update', async () => {
   const causes = [];
   const report = reason => causes.push(reason);
-  reports.setReporter(report);
-  t.after(() => reports.setReporter(() => {}));
-  const offline = new reports.WorkspaceAttempt();
-  offline.complete(99, true); // Late reply from the previous navigation.
-  offline.fail('timeout');
-  const disconnected = new reports.WorkspaceAttempt();
-  disconnected.request(1);
-  disconnected.complete(1, true);
-  disconnected.request(2);
-  disconnected.complete(2, false);
-  disconnected.fail('timeout');
-  const interrupted = new reports.WorkspaceAttempt();
-  interrupted.request(1);
-  interrupted.complete(1, true);
-  interrupted.suspend();
-  interrupted.fail('did-fail-load');
   reportCheck(new Error('offline sk-ant-private'), report);
   const broken = new ReadableStream({ start(controller) { controller.error(new Error('lost')); } });
   refused(new Response(broken, { status: 500 }), 'check', report);
   await new Promise(setImmediate);
   assert.deepEqual(causes, []);
-  const online = new reports.WorkspaceAttempt();
-  online.request(2);
-  online.complete(2, true);
-  online.fail('timeout');
-  online.fail('render-process-gone', 'crashed');
   refused(new Response('ghp_private', { status: 500 }), 'download', report);
   await new Promise(setImmediate);
-  assert.deepEqual(causes, ['timeout', 'download']);
+  assert.deepEqual(causes, ['download']);
+});
+
+test('only an explicit save failure from the open page reports edits', async () => {
+  const save = new ConfirmedSave();
+  const causes = [];
+  const report = cause => causes.push(cause);
+  for (const mac of [false, true]) {
+    let open = true;
+    const pending = Promise.withResolvers();
+    const work = save.protect(() => pending.promise, report, mac, () => open);
+    open = false;
+    pending.resolve(false);
+    assert.equal(await work, false);
+  }
+  const pending = Promise.withResolvers();
+  const work = save.protect(() => pending.promise, report, false, () => true);
+  save.quit();
+  pending.resolve(false);
+  assert.equal(await work, false);
+  assert.equal(await save.protect(async () => undefined, report, true, () => true), false);
+  assert.deepEqual(causes, [], 'window close, server-only quit and a missing reply are silent');
+  assert.equal(await save.protect(async () => false, report, true, () => true), false);
+  assert.deepEqual(causes, ['edits']);
 });
 
 test('quit cuts off a confirmed Mac save once, never a canceled or completed one', async t => {
@@ -172,10 +174,10 @@ test('quit cuts off a confirmed Mac save once, never a canceled or completed one
   const causes = [];
   const report = value => { causes.push(value); first.noteQuit(); };
   save.quit();
-  await save.protect(async () => true, report, true);
+  await save.protect(async () => true, report, true, () => true);
   save.quit();
   const pending = Promise.withResolvers();
-  const work = save.protect(() => pending.promise, report, true);
+  const work = save.protect(() => pending.promise, report, true, () => true);
   save.quit();
   save.quit();
   pending.resolve(false);

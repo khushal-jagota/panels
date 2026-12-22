@@ -35,7 +35,13 @@ export class WorkspaceAttempt {
       if (reason === 'crashed') this.report('crash');
       if (reason === 'oom') this.report('memory');
       if (reason === 'launch-failed') this.report('launch');
-    } else if (this.answered && !this.lost) this.report(event === 'timeout' ? 'timeout' : 'load');
+    } else if (event === 'did-fail-load') {
+      // The observer admits only local file errors.
+      this.report('load');
+    } else if (!this.lost && (this.answered || this.requests.size === 0)) {
+      // Before the first API request, readiness depends entirely on local files.
+      this.report('timeout');
+    }
   }
 }
 

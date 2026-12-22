@@ -55,7 +55,7 @@ import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
 import { isScreensDocument, observeScreenStart } from './screens/observer';
-import { reporter, startWorkspace } from './failures/report';
+import { reporter, startWorkspace, workspace } from './failures/report';
 import { endNetLog, selectFailureLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
 // The package supplies the visible name. Keep the original data folder across renames.
@@ -225,7 +225,7 @@ async function confirmUpdate(): Promise<DesktopUpdateView> {
   if (page) {
     protecting = true;
     try {
-      const saved = await confirmedSave.protect(() => prepareScreenReplacement(true), reporter(), offer.mac === 'available');
+      const saved = await prepareScreenReplacement({ mac: offer.mac === 'available' });
       if (modal !== page) return updateRun.view();
       if (!saved) {
         await cancelScreenReplacement();
@@ -248,15 +248,17 @@ function withUpdatedMark(url: string): string {
   return next.href;
 }
 
-/** Pause edits and save them. `restart`: the Mac app may restart next, so the screens also keep a
- *  copy that outlives their session. */
-async function prepareScreenReplacement(restart = false): Promise<boolean> {
+/** Confirmed updates need a copy of the edits that survives a restart. */
+async function prepareScreenReplacement(update?: { mac: boolean }): Promise<boolean> {
   const window = mainWindow;
   if (!window || !isScreensDocument(window.webContents.getURL())) return !modal;
   try {
-    const options = restart ? '{ restart: true }' : '';
-    const saved = await window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`);
-    return restart ? saved === true : saved !== false;
+    const options = update ? '{ restart: true }' : '';
+    const save = () => window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`);
+    if (!update) return (await save()) !== false;
+    const page = workspace;
+    return await confirmedSave.protect(save, reporter(), update.mac, () =>
+      mainWindow === window && !window.isDestroyed() && !window.webContents.isDestroyed() && workspace === page);
   } catch (error) {
     console.warn('Desktop screen handoff:', error);
     return false;
@@ -290,7 +292,7 @@ function checkConfirmedUpdate(): void {
       if (protecting || (updateRun.current() && updateRun.view().phase !== 'failed')) return false;
       protecting = true;
       paused = true;
-      return confirmedSave.protect(() => prepareScreenReplacement(true), reporter(), true);
+      return prepareScreenReplacement({ mac: true });
     }).finally(() => { if (paused) protecting = false; });
     if (result === 'adopted') {
       closeModal();

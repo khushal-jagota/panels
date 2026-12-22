@@ -35,19 +35,20 @@ export function refused(response: Response, cause: 'check' | 'download', report:
 // A confirmed update can be cut off while the workspace saves its edits.
 // Later waits have a saved receipt and resume. Native staging intercepts Quit.
 export class ConfirmedSave {
-  private pending?: Report;
+  private pending?: { report: Report; mac: boolean };
 
-  async protect(save: () => Promise<boolean>, report: Report, mac: boolean): Promise<boolean> {
-    this.pending = mac ? report : undefined;
+  async protect(save: () => Promise<unknown>, report: Report, mac: boolean, pagePresent: () => boolean): Promise<boolean> {
+    this.pending = { report, mac };
     try {
       const saved = await save();
-      if (!saved && (!mac || this.pending)) report('edits');
-      return saved;
+      // Only the original page can confirm that its edits failed to save.
+      if (saved === false && this.pending && pagePresent()) report('edits');
+      return saved === true;
     } finally { this.pending = undefined; }
   }
 
   quit(): void {
-    this.pending?.('interrupted');
+    if (this.pending?.mac) this.pending.report('interrupted');
     this.pending = undefined;
   }
 }
