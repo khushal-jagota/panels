@@ -4,15 +4,22 @@
   import StageMark from "./StageMark.svelte";
   import PairedIcon from "./PairedIcon.svelte";
   import { railMark } from "../lib/railMark";
+  import { waitingDecisions } from "../lib/review/decision";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
 
   let { ticket }: { ticket: WorkItemTicketFacts } = $props();
-  const mark = $derived(railMark(ticket));
+  const mark = $derived.by(() => {
+    const own = railMark(ticket);
+    return own?.kind === "review" && $waitingDecisions.some(decision => decision.ticketId === ticket.id)
+      ? { kind: "waiting" as const, name: "Decision waits to be sent" } : own;
+  });
 </script>
 
 <span class="rail-mark" data-rail-mark={mark?.kind}>
   {#if mark?.kind === "review" || mark?.kind === "agent_review"}
     <span class={`conversation-signal-marks rail-mark-icon ${mark.kind === "review" ? "rail-mark-icon--yours" : "rail-mark-icon--agent"}`} role="img" aria-label={mark.name} data-approval-mark={mark.kind === "review" ? "owner" : "agent"} data-conversation-id={ticket.conversation_id ?? undefined}><DestinationIcon name="review" /></span>
+  {:else if mark?.kind === "waiting"}
+    <span class="rail-mark-icon rail-mark-icon--waiting" role="img" aria-label={mark.name}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.75" /><path d="M12 7.75V12l2.75 1.75" /></svg></span>
   {:else if mark?.kind === "paired"}
     <span class="conversation-signal-marks rail-mark-icon rail-mark-icon--yours" role="img" aria-label={mark.name}><PairedIcon /></span>
   {:else if mark?.kind === "errored"}
@@ -37,10 +44,15 @@
   .rail-mark :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
   .rail-mark-icon--yours { color:var(--rail-mark-yours-shown, var(--accent-bright)); }
   .rail-mark-icon--errored { color:var(--accent-error); }
+  .rail-mark-icon--waiting { color:var(--tone-tertiary); }
   .rail-mark-icon--agent { color:var(--rail-tone-label); }
   /* The mark's name, after the pointer rests --rail-mark-name-delay on the mark itself. It shows nothing while a
      Mac's activity is unknown, when the working mark is not drawn. */
   .rail-mark-name { position:absolute; right:-6px; bottom:calc(100% + 4px); z-index:5; white-space:nowrap; padding:4px 8px; border-radius:6px; background:var(--surface-raised); box-shadow:var(--rail-preview-shadow); color:var(--rail-tone-bright); font-size:12px; font-weight:var(--weight-body); line-height:16px; opacity:0; pointer-events:none; transition:opacity var(--motion-fast) var(--motion-ease); }
+  /* With a mouse it looks like the one tooltip (Tooltip.svelte). */
+  @media (hover:hover) and (pointer:fine) {
+    .rail-mark-name { max-width:var(--tooltip-width); border-radius:var(--tooltip-radius); background:var(--popover-fill); box-shadow:var(--tooltip-shadow); color:var(--tone-primary); font:var(--weight-small) var(--type-small)/18px var(--font-ui); }
+  }
   .rail-mark:hover .rail-mark-name { opacity:1; transition-delay:var(--rail-mark-name-delay); }
   .rail-mark:has(:global([data-machine-activity-unknown="true"])) .rail-mark-name { display:none; }
 </style>

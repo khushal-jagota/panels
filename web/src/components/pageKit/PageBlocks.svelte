@@ -153,7 +153,7 @@
   }
   .callout[data-tone="attention"] .callout-title { color: var(--accent-bright); }
   .callout[data-tone="bad"] .callout-title { color: var(--accent-error); }
-  .callout[data-tone="good"] .callout-title { color: var(--accent-done); }
+  .callout[data-tone="good"] .callout-title { color: var(--accent-done-on-wash); }
   .callout-text {
     margin: 0;
     color: var(--text-default);
@@ -179,6 +179,7 @@
     padding: var(--space-5);
     border-radius: var(--page-card-radius);
     background: var(--page-card-fill);
+    box-shadow: var(--page-card-lift);
   }
   .metric-top {
     display: flex;
@@ -198,7 +199,7 @@
     flex: none;
     padding: 2px var(--space-2);
     border-radius: var(--radius-pill);
-    background: var(--surface-2);
+    background: var(--surface-chip);
     color: var(--text-muted);
     font-size: var(--type-xs);
     font-weight: var(--weight-small);
@@ -206,12 +207,12 @@
     line-height: 1.4;
   }
   .metric-change[data-tone="good"] {
-    background: color-mix(in srgb, var(--accent-done) 18%, var(--surface-2));
-    color: var(--accent-done);
+    background: color-mix(in srgb, var(--accent-done) 18%, var(--surface-chip));
+    color: var(--accent-done-on-wash);
   }
   .metric-change[data-tone="bad"] {
-    background: color-mix(in srgb, var(--accent-error) 18%, var(--surface-2));
-    color: var(--accent-error);
+    background: color-mix(in srgb, var(--accent-error) 18%, var(--surface-chip));
+    color: var(--accent-error-on-wash);
   }
   .metric-change[data-tone="attention"] {
     background: var(--accent-surface);
@@ -300,6 +301,7 @@
     gap: 0;
     background: var(--page-card-fill);
     border-radius: var(--page-card-radius);
+    box-shadow: var(--page-card-lift);
     overflow: hidden;
   }
   .grid[data-joined="true"] .grid-cell {

@@ -120,6 +120,7 @@ export async function createEnvironmentRuntime(
             const presence = read_presence(sql, machine.machine_id);
             return {
               machine_id: machine.machine_id,
+              is_home: machine.is_home,
               name: machine.name,
               platform: executor_platform(sql, machine.machine_id),
               present: judge_presence(presence, now_ms()).presence === 'present',

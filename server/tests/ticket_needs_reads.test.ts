@@ -62,7 +62,7 @@ async function setup() {
           terminal: false,
           machine_id: 'mac',
           blocked: false,
-          stage_ownership: 'agent',
+          stage_ownership: 'worker',
           created_at: value.updated_at,
           ...value,
         }),

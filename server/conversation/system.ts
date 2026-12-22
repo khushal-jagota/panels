@@ -587,9 +587,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   async interrupt(
     conversation_id: string,
     origin: CancellationOrigin = { reason: 'explicit_interrupt' },
+    turn_number?: number,
   ): Promise<void> {
     const state = this.conversation_state(conversation_id);
-    if (state) await own_settlement(state, controls.interrupt(this, state, origin));
+    if (state) await own_settlement(state, controls.interrupt(this, state, origin, turn_number));
   }
   async kill(
     conversation_id: string,
