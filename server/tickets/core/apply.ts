@@ -120,7 +120,7 @@ const INTENTS = {
     now: o.now,
     actor: o.principal,
   })),
-  manager_project_changed: intent(data.touch_manager_tickets, ([manager_id, now], sql) => ({
+  manager_project_changed: intent(data.follow_manager_project, ([manager_id, now], sql) => ({
     ticket_ids: sql
       .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
       .map((row) => row.id),

@@ -418,6 +418,13 @@ export function unresolved_notes(
     }));
 }
 
+export function is_step_opener(sql: ReadSql, sender_message_id: string | null): boolean {
+  return (
+    sql.get('SELECT 1 FROM ticket_step_attempts WHERE opener_message_id=?', [sender_message_id]) !==
+    undefined
+  );
+}
+
 /** The open attempt holds notes that have not reached the agent. */
 export function has_undelivered_notes(sql: ReadSql, ticket_id: string): boolean {
   const row = open_row(sql, ticket_id);
