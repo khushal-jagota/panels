@@ -1,6 +1,5 @@
 import { redirectedSettingsPath } from "./settings/address";
 
-/** Resolve supported historical addresses without losing Config detail selections. */
 export function canonicalShellHash(hash: string): string {
   const queryIndex = hash.indexOf("?");
   const path = queryIndex < 0 ? hash : hash.slice(0, queryIndex);

@@ -1,6 +1,6 @@
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { JsonNumber, parse_numeric_json } from '../core/http/numeric_json.ts';
 /** Manager and Chief document HTTP surface. */
 import { randomUUID } from 'node:crypto';
@@ -98,7 +98,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const configuration = parse_launch_configuration(raw);
     await discover_model(
       database,
-      HOME_MACHINE_ID,
+      database.read(home_machine_id),
       configuration.employee_backend,
       configuration.employee_launch_model,
     );
@@ -187,7 +187,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (configuration)
       await discover_model(
         database,
-        HOME_MACHINE_ID,
+        database.read(home_machine_id),
         configuration.employee_backend,
         configuration.employee_launch_model,
       );

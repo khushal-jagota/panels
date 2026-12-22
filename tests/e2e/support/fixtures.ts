@@ -1,12 +1,3 @@
-/**
- * Browser test fixtures. Import `test` and `expect` from here, not from @playwright/test.
- *
- * Each server fixture starts a fresh isolated server for the test and stops it after.
- * `server` runs the production entry, `server/main.ts`. `railServer` and `signalServer`
- * run `server/test_host.ts`, which adds scripted backends and the /api/test routes; they
- * differ only in their database file name. `newContext` makes browser contexts that keep
- * a trace, screenshots and page HTML when the test fails.
- */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test as base, expect, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
@@ -28,13 +19,9 @@ export * from './api.ts';
 export * from './agents.ts';
 
 interface Fixtures {
-  /** A fresh `server/main.ts`. */
   server: ServerHandle;
-  /** A fresh `server/test_host.ts` on `rail-proof.db`. */
   railServer: ServerHandle;
-  /** A fresh `server/test_host.ts` on `conversation-signals-proof.db`. */
   signalServer: ServerHandle;
-  /** Start more servers, or servers with special options. All stop after the test. */
   serverFactory: (options?: ServerOptions) => Promise<ServerHandle>;
   newContext: (options?: BrowserContextOptions) => Promise<BrowserContext>;
 }
@@ -45,7 +32,6 @@ export const test = base.extend<Fixtures>({
     await use(async (options) => {
       const handle = await startServer(options);
       handles.push(handle);
-      // The bare server has no executor. Keep its machine away with a known provider list.
       if (options?.host !== 'test_host')
         withDatabase(handle, (db) => db.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID, 0)));
       return handle;
@@ -95,10 +81,6 @@ export const test = base.extend<Fixtures>({
   },
 });
 
-/**
- * Open a page and wait until the change stream's first reconciliation has finished, so
- * the ready selector comes from the reconciled page rather than the first read.
- */
 export async function openPage(
   context: BrowserContext,
   server: ServerHandle,
@@ -120,12 +102,10 @@ export async function openPage(
   return page;
 }
 
-/** What Review shows now. While it moves, the item before it is still in the page on its way out,
- *  with its old text and buttons. */
+/** The item before it stays in the page while it leaves, with its old text and buttons. */
 export const REVIEW_FRONT = '[data-deck-item]:not([data-deck-leaving])';
 export const reviewFront = (page: Page) => page.locator(REVIEW_FRONT);
 
-/** Enter the new pass through the same summary control as the owner. */
 export async function startReviewNew(page: Page): Promise<void> {
   await reviewFront(page).locator('[data-review-return="new"]').click({ timeout: WAIT_MS });
   await page.locator('[data-review-empty]').waitFor({ state: 'detached', timeout: WAIT_MS });
@@ -138,7 +118,6 @@ export async function openReviewPass(context: BrowserContext, server: ServerHand
   return page;
 }
 
-/** Open the Workspace status group named by `key`. */
 export async function openStatusGroup(page: Page, key: string): Promise<void> {
   const group = `[data-bucket-key="${key}"]`;
   await page.waitForSelector(group, { timeout: WAIT_MS });
@@ -150,7 +129,6 @@ export async function openStatusGroup(page: Page, key: string): Promise<void> {
   );
 }
 
-/** Capture a review image only when PANELS_UI_PROOF_DIR asks for one. */
 export async function captureSuccess(page: Page, name: string): Promise<void> {
   const output = process.env.PANELS_UI_PROOF_DIR;
   if (!output) return;
@@ -158,10 +136,6 @@ export async function captureSuccess(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(output, name.split('/').pop()!), fullPage: true, animations: 'disabled' });
 }
 
-/**
- * Wait until every running finite animation on the page has finished, then one more frame.
- * A finished animation can start the next one, so this repeats until none is running.
- */
 export async function settleAnimations(page: Page): Promise<void> {
   await page.evaluate(async (timeout) => {
     const deadline = performance.now() + timeout;
@@ -181,9 +155,8 @@ export async function settleAnimations(page: Page): Promise<void> {
 }
 
 /**
- * Python's `assert actual == expected, response.text()`: the body is read only when the
- * check fails. A browser response body can be gone once the page moves on, so reading it
- * on success would fail a passing check.
+ * The body is read only when the check fails: it can be gone once the page moves on, so reading
+ * it on success would fail a passing check.
  */
 export async function expectResponse<T>(
   actual: T,

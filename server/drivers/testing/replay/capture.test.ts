@@ -1,6 +1,6 @@
 /**
- * A target's non-zero exit becomes a replayed crash only when it came before the driver began
- * its own stop. An exit the stop caused would otherwise replay as a mid-run crash.
+ * A target's non-zero exit is a replayed crash only if it preceded the driver's own stop;
+ * otherwise the stop's exit replays as a mid-run crash.
  */
 import { expect, test } from 'vitest';
 import { normalized_transcript, type TeeRecord } from './capture.ts';

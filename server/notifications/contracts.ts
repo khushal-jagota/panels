@@ -192,7 +192,6 @@ export interface WebPushAdapter {
     options: { subject: string },
   ): Promise<WebPushResult>;
 }
-/** One push to the Review Live Activity. The token is a start token or an update token. */
 export interface LiveActivityPush {
   token: string;
   bundle_id: string;
@@ -208,7 +207,10 @@ export interface APNsAdapter {
   close(): void | Promise<void>;
 }
 
-/** Review ActivityKit wire contract. Revisions belong to a device registration. */
+/**
+ * The iPhone app decodes this ActivityKit wire contract, and revisions belong to a device
+ * registration.
+ */
 export interface PhoneReviewActivity {
   id: string;
   generation: number | null;
@@ -226,13 +228,9 @@ export interface LiveActivityReport {
 export interface ReviewCardSummary {
   key: string;
   title: string;
-  /** The owner's shared skip holds this card, and it shows nothing newer. */
   skipped: boolean;
 }
-/**
- * The activity's `content-state`. `count` is every card, so a phone build that reads only
- * `count` still shows a true total. `skipped` is the part of it that is skipped.
- */
+/** count holds every card so an iPhone build that reads only count still shows the true total. */
 export interface ReviewActivityContent {
   count: number;
   skipped: number;

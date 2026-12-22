@@ -1,9 +1,3 @@
-/**
- * Prove that a skip survives a reload, sorts out into its own pass, and reaches every device.
- *
- * The server keeps the skips and marks each card skipped or new in its Review queue. Only a real browser (its reload and
- * its live revision check) against a real server (its skip list and queue read) shows them together.
- */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -11,11 +5,9 @@ import { api, decide, bindConversation, captureSuccess, connectedMessage, expect
 import { post } from './support/conversation.ts';
 
 const CARD = `${FRONT} [data-review-ticket-card]`;
-// The front card's line, its actions included, stands on the Stage's top line in the wide layout.
 const TOP_LINE = '[data-stage-top-line]';
 const SHOTS = process.env.REVIEW_SKIPPED_SHOTS;
 
-/** The colour and step the seams settle on (lib/stage/seams.ts), or null before they draw. */
 function seamColour(page: Page): Promise<string | null> {
   return page.evaluate(() => (document.querySelector('[data-seams-layer="tint"] .stage-seam-sheet') as HTMLElement | null)?.dataset.seamColour ?? null);
 }
@@ -60,7 +52,6 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await captureSuccess(page, 'review-skipped-stage-top-line.png');
   await shot('1-skipped-one-band-button');
 
-  // Reload: the skipped Ticket stays out of the main pass.
   await page.reload();
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('2 new, 1 skipped');
   await startReviewNew(page);
@@ -72,11 +63,9 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toBeVisible();
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect(reviewFront(page).locator('[data-review-return="new"]')).toHaveCount(0);
-  // Only skipped cards: the final page's blue rests at its deep step.
   await expect.poll(() => seamColour(page)).toBe('colour-steel-deep');
   await shot('2-final-only-skipped');
 
-  // The skipped pass holds the three, and "Review new" is not offered while nothing is new.
   await page.reload();
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toBeVisible();
   await reviewFront(page).locator('[data-review-return="skipped"]').click();
@@ -84,7 +73,6 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator('[data-review-pass]')).toHaveCount(0);
   await shot('3-skipped-pass');
 
-  // A new message on a skipped Ticket makes it new again, and the other skips stay.
   const changed = Number(first.replace('Ticket ', ''));
   await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'A second question?');
   await page.goto(`${server.base}/#/review`);
@@ -94,7 +82,6 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (2)');
   await shot('4-changed-item-is-new-again');
 
-  // The skipped pass offers the way back to the new card, and ends on a page with both buttons.
   await page.locator(`${TOP_LINE} [data-review-pass]`).first().click();
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review new');
   await expect(title()).not.toHaveText(first);
@@ -105,19 +92,15 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
   await expect(reviewFront(page).locator('[data-review-return="new"]')).toHaveText('Review new');
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toHaveText('Review skipped');
-  // A new card waits: the blue rises to its lit step.
   await expect.poll(() => seamColour(page)).toBe('colour-steel-lit');
   await shot('6-final-both-buttons');
   await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(title()).toHaveText(first);
 
-  // A second tab skips the card this tab is showing. The skip also reaches this tab through the
-  // shared storage, unlike another device. This tab keeps the card on screen, and its count follows.
   const other = await context.newPage();
   await other.goto(`${server.base}/#/review`);
   await startReviewNew(other);
   await other.locator('[data-review-card][data-review-loaded="true"]').first().waitFor();
-  // The card has arrived once its entry has finished, and only then takes the key.
   await settleAnimations(other);
   await other.keyboard.press('s');
   await expect(reviewFront(other).locator('[data-review-final-status]')).toContainText('3 skipped');
@@ -127,8 +110,6 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
 });
 
 test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_card_on_both', async ({ signalServer, newContext }) => {
-  // Two browser contexts share no storage, like two devices. The skip reaches the second one only
-  // through the server's list and the live revision check, which no unit test runs.
   const server = signalServer;
   const tickets = await waitingMessages(server, 2);
   const open = async () => {
@@ -143,14 +124,12 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   await expect(title(desk)).toHaveText(first);
   await phone.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(title(phone)).not.toHaveText(first);
-  // The other device keeps the card it shows, and its count follows without a reload.
   await expect(band(desk).first()).toHaveText('Review skipped (1)');
   await desk.reload();
   await startReviewNew(desk);
   await expect(title(desk)).not.toHaveText(first);
   await expect(band(desk).first()).toHaveText('Review skipped (1)');
 
-  // A new message on the skipped Ticket returns it on both devices.
   const changed = Number(first.replace('Ticket ', ''));
   await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'Another question?');
   for (const page of [phone, desk]) {
@@ -161,18 +140,14 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   }
 });
 
-/** The newest message to the owner in a ticket's conversation, as a queue read gives it. */
 function latestSequence(queue: { entries?: { kind: string; messages?: { conversation_id: string; latest_sequence: number | null }[] }[] }, conversation: string): number {
   for (const entry of queue.entries ?? [])
     for (const message of entry.messages ?? []) if (message.conversation_id === conversation) return message.latest_sequence ?? 0;
   return 0;
 }
 
-/** A message arrives while the card stays on screen, and the page's queue read holds it. */
 async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: string, ticket: string, text: string): Promise<void> {
   const before = latestSequence(await api.get(server, '/api/review/queue'), conversation);
-  // Watch the queue bodies the page itself receives. It reads the queue through
-  // `/api/resource-body?key=/api/review/queue`, which wraps it in `body`.
   await page.evaluate(() => {
     const state = window as unknown as { __queueBodies?: unknown[] };
     if (state.__queueBodies) return;
@@ -190,7 +165,6 @@ async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: 
   await connectedMessage(server, conversation, ticketPrincipal(ticket), text);
   await expect.poll(async () => Math.max(0, ...(await page.evaluate(() => (window as unknown as { __queueBodies: unknown[] }).__queueBodies))
     .map((body) => latestSequence(body as Parameters<typeof latestSequence>[0], conversation))), { timeout: WAIT_MS }).toBeGreaterThan(before);
-  // The page has the body. Let its query take it (the query library notifies on the next task) and draw.
   await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));
 }
 

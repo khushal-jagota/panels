@@ -1,4 +1,4 @@
-/** CLI transport to one owner-only Unix socket. A retry only inspects its original write. */
+/** A retry only inspects its original write. */
 import { Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
@@ -14,10 +14,7 @@ import {
 import { decode_json, decode_value, encode_frame, ExecutorValidationError } from '../protocol.ts';
 import type { IpcOperation, IpcResponse, JsonObject, MacLocalStatus } from '../wire.generated.ts';
 
-/**
- * The Ticket and message writes keep their transactional operations. A decision goes as its
- * route, and its operation id makes a retry safe.
- */
+/** A decision goes as its route, and its operation id makes a retry safe. */
 export function cli_mutation(method: string, path: string, body: unknown): [string, JsonObject] {
   const blocker = /^\/api\/collections\/blockers\/([^/]+)\/([^/]+)$/.exec(path);
   if (blocker && (method === 'PUT' || method === 'DELETE'))
@@ -39,7 +36,6 @@ export function cli_mutation(method: string, path: string, body: unknown): [stri
     return ['ticket.edit', { ticket_id: patch[1], body } as JsonObject];
   if (method === 'POST' && path === '/api/messages/send')
     return ['message.send', { body } as JsonObject];
-  // The home runs any other write as its ordinary route. The relay carries JSON only.
   if (body !== null && (typeof body !== 'object' || Array.isArray(body)))
     throw new ExecutorValidationError(
       `Machine code sends only a JSON object as a request body, so it cannot send ${method} ${path}`,
@@ -47,7 +43,6 @@ export function cli_mutation(method: string, path: string, body: unknown): [stri
   return ['cli.request', { method, path, body } as JsonObject];
 }
 
-/** Both runtimes use the OS monotonic clock for the deadline across this process boundary. */
 const monotonic = () => {
   const [seconds, nanoseconds] = process.hrtime();
   return seconds + nanoseconds / 1_000_000_000;
@@ -60,7 +55,6 @@ export async function request(
     result_seconds: CLI_RESULT_TIMEOUT_SECONDS,
     reserve_seconds: CLI_TRANSPORT_RESERVE_SECONDS,
   },
-  /** A write's request ID is its submission ID, so a caller may mint it to name the write. */
   request_id: string = randomUUID(),
 ): Promise<IpcResponse> {
   const deadline = monotonic() + limits.result_seconds;
@@ -69,7 +63,6 @@ export async function request(
   if (operation === 'write') decode_value(payload, 'IpcWritePayload');
   else if (operation === 'retry')
     submission_id = decode_value(payload, 'IpcRetryPayload').submission_id;
-  // Validation and frame limits precede socket creation and possible emission.
   const encoded = encode_frame(
     {
       request_id,
@@ -171,7 +164,8 @@ export async function request(
       try {
         socket.connect(socket_path, () => {
           if (finished) return;
-          // write can fail after a prefix. Never infer refusal from that failure.
+          // A socket write can fail after a prefix was sent, so never infer refusal from that
+          // failure.
           emission_possible = true;
           socket.write(encoded, (error) => {
             if (error) finish(error);

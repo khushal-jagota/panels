@@ -66,8 +66,8 @@ test('uses the actual installer lock and preserves a successor marker on termina
   }
 });
 
-// Distinct risk: the two former gates are one state now. Each step must refuse exactly the
-// work it refused before, and only the holder of a pause may reopen it.
+// Risk: Each step must refuse exactly the work it refused before, and only the holder of a pause
+// may reopen it.
 test('closes work by step and reopens only for the holder of the pause', async () => {
   const gate = new WriteAdmission(null);
   const admitted = () =>
@@ -77,7 +77,6 @@ test('closes work by step and reopens only for the holder of the pause', async (
   expect(admitted()).toEqual(['write', 'machine', 'save']);
   gate.close('update', 'writes_closed');
   expect(admitted()).toEqual(['save']);
-  // A move takes the pause over, and an update can neither reopen it nor take it back.
   gate.close('move', 'sealed', 'move-1');
   expect(admitted()).toEqual([]);
   expect(gate.reopen('update')).toBeNull();
@@ -86,7 +85,6 @@ test('closes work by step and reopens only for the holder of the pause', async (
   expect(gate.reason).toBe('move');
   expect(gate.reopen('move', 'move-1')).not.toBeNull();
   expect(gate.writes_admitted).toBe(true);
-  // A send that was admitted keeps its later starts until writes seal.
   await gate.lease('send', async () => {
     gate.close('update', 'sends_closed');
     expect(gate.admits('send')).toBe(true);
@@ -94,7 +92,6 @@ test('closes work by step and reopens only for the holder of the pause', async (
   });
   expect(gate.admits('send')).toBe(false);
   gate.reopen('update');
-  // A machine long poll is not workspace work, and shutdown refuses everything else.
   const poll = gate.lease('machine');
   expect(gate.active).toBe(false);
   expect(gate.drained).toBe(false);

@@ -110,6 +110,15 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
     observeUpdateAdmission(status(), false);
     expect(request).toHaveBeenCalledTimes(1);
   }
+
+  // Risk: a decision kept here too has two senders, and a second one with no answer shows as a problem.
+  request.mockClear();
+  request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
+    { status: 503, headers: { "X-Panels-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
+  const decision = clientFetch("/api/tickets/sample/decision-operations/one", { method: "POST", body: "{}" });
+  await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
+  observeUpdateAdmission(status(), false);
+  expect((await decision).status).toBe(200);
   expect(retainRefusedWrite).not.toHaveBeenCalled();
 });
 
@@ -148,6 +157,18 @@ it("keeps the progress-upload transport behind the same admission and explicit-r
   observeUpdateAdmission(status(), false);
   await expect(pending).resolves.toMatchObject({ upload_id: "upload" });
   expect(sent).toEqual([file, file]);
+  // A refusal says the server's own words, in each shape that the server answers with.
+  for (const [body, words] of [
+    ['{"detail":"The disk is full."}', "The disk is full."],
+    ['{"error":{"code":"not_found","message":"No such Ticket."}}', "No such Ticket."],
+    ["Internal Server Error", "Internal Server Error"],
+    ["word ".repeat(200), `${"word ".repeat(40).trim()}…`],
+    ["<html>Bad gateway</html>", "File upload failed."],
+    ['{"detail":[{"msg":"Input should be a valid dictionary"}]}', "File upload failed."]
+  ]) {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 500 })));
+    await expect(attachmentUploadAdapter.status("upload")).rejects.toThrow(new Error(words));
+  }
 });
 
 it("keeps a refused action in the handoff when renderer replacement aborts its caller", async () => {

@@ -22,7 +22,6 @@ const rates = parseRateTable({
   },
 });
 
-// Gap: base-rate comparisons do not prove the strict per-request context boundary.
 test('prompt categories select the long-context rates only above 272000 tokens', () => {
   const boundary = {
     ...EMPTY_TOTALS,
@@ -45,7 +44,6 @@ test('prompt categories select the long-context rates only above 272000 tokens',
   expect(priceUsage(partial, 'model', above, null).costUsd).toBe(1_087_945);
 });
 
-// Gap: flat cache-write rates do not prove duration splitting or override precedence.
 test('one-hour cache writes split existing totals and retain provider and override precedence', () => {
   const totals = { ...EMPTY_TOTALS, cacheCreationTokens: 10 };
   expect(priceUsage(rates, 'test-model', totals, null, undefined, 4).costUsd).toBe(46);
@@ -68,7 +66,6 @@ test('one-hour cache writes split existing totals and retain provider and overri
   });
 });
 
-// Gap: equal base rates can conceal conflicting context and cache-duration aliases.
 test('bare aliases remain unavailable when extended rates differ', () => {
   const rates = parseRateTable({
     'first/model': {

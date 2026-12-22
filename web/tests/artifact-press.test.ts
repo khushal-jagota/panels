@@ -1,10 +1,3 @@
-/** One rule for the press that opens an artifact where it was named.
- *
- * Every pane that shows a conversation used to carry its own copy of this, and the copies
- * disagreed: a Manager's pane claimed a press on a `.zip` and on a link marked as a
- * download, where the Ticket screen left both to the browser. The rule is one function
- * now, and these are its cases.
- */
 import { describe, expect, it } from "vitest";
 import { artifactForPressedLink } from "../src/lib/managedArtifactPress";
 

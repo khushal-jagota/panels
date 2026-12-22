@@ -14,7 +14,6 @@ import {
   TRUSTED_RELEASE_WORKFLOW,
 } from '../release/source.ts';
 
-/** Logs a failed body cancel. An abort is expected here because the request controller aborts first. */
 function cancel_failed(error: unknown): void {
   if (error instanceof Error && error.name === 'AbortError') return;
   console.warn('repository update response cancel failed', error);
@@ -249,8 +248,8 @@ export class GitHubUpdateProvider implements UpdateProvider {
     const request_signal = signal
       ? AbortSignal.any([controller.signal, signal])
       : controller.signal;
-    // httpx's streaming timeout bounds each network read, not the whole archive.
-    // Do not time a disk write or ask the network reader for another chunk during it.
+    // The timeout bounds each network read, not the whole archive; do not time a disk write or
+    // request another chunk during it.
     const network_read = async <T>(read: () => Promise<T>): Promise<T> => {
       const timer = setTimeout(() => controller.abort(), 60_000);
       try {

@@ -1,4 +1,3 @@
-/** Catalog absence is optional. Failed native cleanup retains its distinct ownership failure. */
 export class ModelCatalogCleanupFailed extends AggregateError {
   readonly primary: unknown;
   readonly cleanup_errors: readonly unknown[];
@@ -59,8 +58,7 @@ export async function retry_model_catalog_cleanup(
       failures.delete(failure);
     }),
   );
-  // A sibling can own the process-close barrier that this retry releases.
-  // Retain and join it even when the retry fails. A later stop can retry again.
+  // A sibling can own the process-close barrier, so a failed retry must still retain and join it.
   const sibling_results = await siblings;
   for (const result of [...results, ...sibling_results])
     if (result.status === 'rejected') remember_model_catalog_failure(history, result.reason);

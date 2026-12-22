@@ -1,4 +1,3 @@
-/** Durable attention for one dirty conversation on the source transaction. */
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { SignalDurableFacts } from '../contracts.ts';
 import { readDurableFactsFor } from './durable.ts';

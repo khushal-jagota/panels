@@ -1,16 +1,14 @@
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../contracts.ts';
 
 /**
- * The one skip rule. The server applies it for every client in `GET /api/review/queue`. The browser
- * merges its unsent skips with `merge_entry` from here. ios/Panels/Features/Review/ReviewSkips.swift
- * holds the same merge for the iPhone's unsent skips. `skip_rule_cases.json` tests this file.
+ * The iPhone's ios/Panels/Features/Review/ReviewSkips.swift holds the same merge rule as this
+ * file.
  */
 const later = (left: number | null, right: number | null): boolean =>
   left !== null && (right === null || left > right);
 const laterOrder = (left: [number, number], right: [number, number]): boolean =>
   left[0] > right[0] || (left[0] === right[0] && left[1] > right[1]);
 
-/** The card shows a proposal, message or ask that is newer than the marks, or that they never held. */
 export function shows_newer(marks: ReviewSkipMarks, card: ReviewSkipMarks): boolean {
   if (
     card.proposal &&
@@ -27,7 +25,6 @@ export function shows_newer(marks: ReviewSkipMarks, card: ReviewSkipMarks): bool
   );
 }
 
-/** The newer of each part. A skip made from an older view cannot make a newer one older. */
 export function merge_marks(left: ReviewSkipMarks, right: ReviewSkipMarks): ReviewSkipMarks {
   const messages = { ...left.messages };
   for (const [conversation, sequence] of Object.entries(right.messages))

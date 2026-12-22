@@ -2,16 +2,6 @@
   import LinkedText from "../../LinkedText.svelte";
   import { COPIED_MARK_MS } from "../../../lib/copiedMark";
   import { linkLabels } from "../../../lib/markdownLinks";
-  /** One conversation item: a row that reads as one sentence, icon · label · preview, and,
-   *  when it has more to say, the card it opens into.
-   *
-   *  The label is narration ink, the preview system ink, both at weight 400; the preview ends
-   *  in an ellipsis at 420 px. While the thing runs or waits, the ring takes the icon's slot;
-   *  when it is done, its icon comes back. An open row and its details are one card on the
-   *  well, and the row does not move when it opens: the card's background arrives around it,
-   *  and the details grow with a height animation. Inline notes keep their copy button available.
-   *
-   *  The row's words and details are the caller's: an item knows its layout, not its meaning. */
   import { untrack, type Snippet } from "svelte";
   import ConversationNote from "./ConversationNote.svelte";
   import ItemIcon, { type ItemIconName, type ToolGlyph } from "./ItemIcon.svelte";
@@ -40,34 +30,23 @@
     ...attributes
   }: {
     icon?: ItemIconName;
-    /** A tool's own glyph, in place of a named icon. */
     glyph?: ToolGlyph | null;
-    /** "running" and "waiting" put the ring in the icon's slot; "waiting" also lights the
-     *  label in the accent, for the one thing that needs the person. */
     status?: "done" | "running" | "waiting";
-    /** Whether the ring turns. A machine whose activity is unknown shows it still. */
     turning?: boolean;
     label: string;
     preview?: string | null;
-    /** The preview is the exact thing acted on (a command, a path): set in mono. */
     previewLiteral?: boolean;
     previewTitle?: string;
-    /** How it ended, after the preview ("2 matches", "Failed"), in system ink. */
     ended?: string | null;
     open?: boolean;
     onToggle?: () => void;
-    /** What the row opens onto. Without it the row is a still line. */
     details?: Snippet;
-    /** Always visible beneath the label, even when the row also opens a command. */
     note?: Snippet | string | null;
     detailsOutput?: string;
-    /** What the copy button copies, read when it is pressed. */
     copyText?: () => string;
-    /** A row that goes somewhere is a link (a Ticket the agent created). */
     href?: string;
     onclick?: (event: MouseEvent) => void;
     element?: HTMLElement | null;
-    /** A row inside another item's card (a step in "Several steps"): 28 tall, flush. */
     nested?: boolean;
     [attribute: `data-${string}`]: string | undefined;
   } = $props();
@@ -78,7 +57,6 @@
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const opens = $derived(details !== undefined || detailsOutput !== undefined);
-  // Drawn from the first open on, so closing has something to fold away.
   let drawn = $state(untrack(() => open));
   $effect.pre(() => {
     if (open) drawn = true;
@@ -134,7 +112,6 @@
 </div>
 
 <style>
-  /* The card: the row and its details, on the well while open. The row keeps its place. */
   .cv-item {
     position: relative;
     min-width: 0;
@@ -148,7 +125,6 @@
   .cv-item.is-nested > .cv-item-row { width: 100%; height: 28px; margin: 0; }
   .cv-item.is-nested.is-open { background: var(--cv-control); }
 
-  /* The row: 32 tall, one sentence. */
   .cv-item-row {
     display: flex;
     align-items: center;
@@ -174,8 +150,6 @@
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
   .cv-item-row.is-still { cursor: default; }
-  /* A touch leaves no hover behind: the fill is for a pointer that hovers. A row that opens its
-     details is a disclosure row, and app.css gives it the fill; a link row takes the same fill here. */
   @media (hover: hover) {
     @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { a.cv-item-row:hover { background: var(--cv-control); } }
     :is(button.cv-item-row, a.cv-item-row):hover .cv-item-label { color: var(--cv-ink); }
@@ -219,7 +193,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The details: they grow from nothing, and are out of reach while closed. */
   .cv-item-details {
     display: grid;
     grid-template-rows: 0fr;
@@ -239,7 +212,6 @@
       opacity var(--cv-dur-expand) var(--cv-ease-out);
   }
   .cv-item-details-inner { min-height: 0; overflow: hidden; }
-  /* Balance: each part of the card has the same space above its content as below it. */
   .cv-item-details-inner > :global(pre) {
     margin: var(--cv-s2) var(--cv-s4) var(--cv-s2) var(--cv-s5);
     max-height: 216px;

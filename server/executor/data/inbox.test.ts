@@ -1,7 +1,4 @@
 import { PROTOCOL_VERSION } from '../../execution_configuration.ts';
-/** Gap: a transient domain refusal must roll back without sealing an executor receipt.
- * Reuse the Ticket database and real inbox savepoint; file publication is outside this case.
- */
 import { expect, test, vi } from 'vitest';
 import { fixture, create, edit, propose, read, now } from '../../tests/ticket_fixture.ts';
 import { CHIEF, PlannerError } from '../../core/contracts.ts';
@@ -21,7 +18,6 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
     edit(database, create(database, { manager_kind: 'chief' }), { ceiling_holder: CHIEF }),
     'Review this proposal',
   );
-  // Reuse the existing decision-replay fixture's bound-session setup; no backend starts.
   database.write((tx) =>
     tx.run("UPDATE tickets SET conversation_id='review-conversation' WHERE id=?", [parked.id]),
   );
@@ -69,7 +65,6 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
     submission_id: 'send-back-once',
     file_dependencies: [],
   };
-  // check_files:false selects the existing transaction seam and invokes no file methods.
   const inbox = new InboxStore(database, { machine_id: ORIGINAL_MAC_MACHINE_ID } as FileStaging);
   const options = { identity, check_files: false };
   const config = loadConfig(undefined, {
@@ -119,8 +114,6 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
   ).toEqual(receipt);
 });
 
-// Gap: a durable receipt can precede completion of an item's post-commit work.
-// Hold that tail at the consumer seam; reuse the real inbox/database without a host.
 test('a duplicate reads its committed receipt while new work still waits for the original task', async () => {
   const database = fixture();
   const identity: ExecutorIdentity = {
@@ -183,7 +176,6 @@ test('a duplicate reads its committed receipt while new work still waits for the
     const initial = inbox.accept(envelope, identity, {
       retry_later_at: performance.now() / 1000 + 0.01,
     });
-    // Observe the failure before awaiting the commit, to avoid an unhandled rejection.
     const timed_out = expect(initial).rejects.toMatchObject({ code: 'retry_later' });
     await committed.promise;
     await timed_out;
@@ -200,7 +192,6 @@ test('a duplicate reads its committed receipt while new work still waits for the
         retry_later_at: performance.now() / 1000,
       }),
     ).rejects.toMatchObject({ code: 'retry_later' });
-    // Stop replays must still run their retained stop consequence through the normal path.
     await expect(
       inbox.accept({ ...envelope, kind: 'child_stopped' }, identity, {
         retry_later_at: performance.now() / 1000,

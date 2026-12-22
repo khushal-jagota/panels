@@ -1,4 +1,3 @@
-/** Staging gate: the branch's machine wire must stay compatible with the live release on main. */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { check_machine_wire } from './machine_wire_compatibility.ts';

@@ -1,12 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
-  /**
-   * The avatar editor (Felt 2): a popover under the title on a wide screen, a centred dialog on
-   * a narrow or short one. Every choice is a draft that every avatar on screen shows at once.
-   * Cancel, Escape and a press outside restore the saved avatar. Done saves it; a failed save
-   * keeps the editor open with the draft.
-   */
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { AVATAR_CHARACTERS, AVATAR_EYES, MANAGER_COLOURS, type Avatar, type AvatarColour } from "../../../../server/managers/logic/avatar";
@@ -15,15 +9,14 @@
   import { avatarLabel } from "../../lib/avatars/labels";
   import { canvasPixels, colourIndex, loadFelt, paintFelt } from "../../lib/avatars/felt";
   import { closeEditorMotion, liftAvatar, measureEditorHero, motionReduced, openEditorMotion, playAvatar, pressAvatar, windAvatar, type AvatarMotion } from "../../lib/avatars/motion";
+  import { desktopPopovers, openPopover, popoverOut } from "../../lib/motion/popover";
   import FeltAvatar from "./FeltAvatar.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
   let { owner, name, trigger, onClose }: {
     owner: AvatarOwner;
     name: string;
-    /** The title avatar that opened the editor: the editor sits under it and returns focus to it. */
     trigger: HTMLElement;
-    /** Whether a changed avatar was saved, and whether focus goes back to the trigger. */
     onClose: (saved: boolean, refocus: boolean) => void;
   } = $props();
 
@@ -76,7 +69,6 @@
     draft = next;
     status = `${avatarLabel(next.character)}, ${avatarLabel(next.eyes)}`;
   }
-  /** A character no other Manager in this colour uses, and new eyes. */
   function shuffle() {
     if (!draft || !entry || !source.data) return;
     const others = [source.data.chief, ...source.data.managers.filter((m) => m.id !== ownerKey(owner))]
@@ -94,7 +86,6 @@
     adjust(entry.avatar_default);
   }
 
-  /** Restores the saved avatar and closes, unless a save is under way. The trigger calls it too. */
   export function cancel(refocus = true) {
     if (saving) return;
     clearDraft(owner);
@@ -109,7 +100,6 @@
       clearDraft(owner);
       onClose(true, true);
     } catch (failure) {
-      // The draft stays on screen and in the editor, so Done can try again.
       error = failure;
       saving = false;
     }
@@ -131,7 +121,6 @@
     }
   }
 
-  // Every tile is this owner with one choice changed, in its colour.
   $effect(() => {
     if (!artReady || !draft || !entry) return;
     const colour = colourIndex(visibleColour);
@@ -183,7 +172,8 @@
     if (!pop) return;
     pop.showPopover();
     place();
-    if (!motionReduced()) {
+    if (desktopPopovers()) openPopover(pop, "bottom");
+    else if (!motionReduced()) {
       const style = getComputedStyle(document.documentElement);
       pop.animate([{ transform: "translateY(calc(-1 * var(--space-1))) scale(.985)", opacity: 0 }, { transform: "none", opacity: 1 }],
         { duration: parseFloat(style.getPropertyValue("--motion-base")) || 150, easing: style.getPropertyValue("--motion-ease").trim() || "ease-out" });
@@ -194,7 +184,6 @@
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("keydown", onDocumentKey, true);
     window.addEventListener("resize", place);
-    // The title scrolls with its page; the popover follows it.
     document.addEventListener("scroll", place, { capture: true, passive: true });
     narrowQuery.addEventListener("change", onNarrow);
     motionQuery.addEventListener("change", onMotionPreference);
@@ -208,12 +197,11 @@
     narrowQuery.removeEventListener("change", onNarrow);
     motionQuery.removeEventListener("change", onMotionPreference);
     closeEditorMotion();
-    // Leaving the page while editing is a cancel.
     clearDraft(owner);
   });
 </script>
 
-<div bind:this={pop} class="avatar-editor" popover="manual" role="dialog" aria-modal={narrow} aria-label={`Edit avatar for ${name}`} tabindex="-1"
+<div bind:this={pop} class="avatar-editor popover-panel" popover="manual" out:popoverOut|global role="dialog" aria-modal={narrow} aria-label={`Edit avatar for ${name}`} tabindex="-1"
   onscroll={measureEditorHero} data-avatar-editor>
   <div class="avatar-editor-head">
     <h2 class="avatar-editor-name" title={linkLabels(name)}>{linkLabels(name)}</h2>
@@ -287,7 +275,6 @@
 </div>
 
 <style>
-  /* The design's popover, in Panels tokens. Short and narrow screens tighten each measure. */
   .avatar-editor { --inset:var(--space-4); --thumb:var(--page-band-height); --tap:var(--button-main-height); --gap:var(--space-1); --section:var(--space-3); --lids:var(--stage-card-height);
     --portrait:clamp(var(--desktop-update-state-height), calc(100dvh - var(--setup-column-width)), calc(var(--setup-tile-height) + var(--space-6)));
     position:fixed; inset:auto; margin:0; box-sizing:border-box;

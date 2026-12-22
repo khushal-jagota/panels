@@ -1,8 +1,3 @@
-/**
- * Memory-loss reads that delivery uses for idle compaction, and the message ids of Worker steps and
- * memory notices. A compaction during a step's turn is an outcome on its attempt: see the
- * `memory_notice` need.
- */
 import { randomUUID } from 'node:crypto';
 import type { ReadSql } from '../core/database/contracts.ts';
 export const WORKER_STEP_MESSAGE_PREFIX = 'worker_step_message_';
@@ -54,7 +49,6 @@ export const MEMORY_NOTICE_MESSAGE_PREFIX = 'worker_step_memory_notice_';
 export function new_memory_notice_message_id(): string {
   return MEMORY_NOTICE_MESSAGE_PREFIX + randomUUID().replaceAll('-', '');
 }
-/** Delivery origin distinguishes maintenance from work, regardless of its text. */
 export function is_memory_notice_sender_message_id(sender_message_id: string | null): boolean {
   return sender_message_id !== null && sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX);
 }

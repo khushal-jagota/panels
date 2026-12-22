@@ -1,4 +1,3 @@
-/** Model choices come from the selected CLI's startup handshake, without a prompt. */
 import { model_name } from '../../../conversation/logic/model_name.ts';
 import { is_record as object } from '../../../core/records.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
@@ -32,7 +31,7 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
   return catalog;
 }
 
-/** Read the already open session. A missing menu must not break a conversation. */
+/** A missing menu must not break a conversation. */
 export function session_models(entries: readonly unknown[]): ClaudeModelCatalog {
   const models: ClaudeModel[] = [];
   const efforts = new Set<string>();
@@ -51,8 +50,8 @@ export function session_models(entries: readonly unknown[]): ClaudeModelCatalog 
       ? entry.supportedEffortLevels.filter((level): level is string => typeof level === 'string')
       : [];
     for (const level of levels) efforts.add(level);
-    // Several releases can have the same short label. Claude includes the
-    // versioned title before the separator in its own description.
+    // Several releases can have the same short label; Claude includes the versioned title before
+    // the separator in its description.
     const short = typeof entry.displayName === 'string' ? entry.displayName.trim() : '';
     const title =
       typeof entry.description === 'string' ? entry.description.split(' · ')[0]!.trim() : '';
@@ -83,6 +82,5 @@ export async function probe_claude_model_catalog(
     unavailable: ClaudeModelCatalogUnavailable,
     read: (cli): Promise<unknown> => cli.initializationResult(),
   });
-  // Startup failures are wrapped by the session. Catalog transformation errors keep their own type.
   return claude_model_catalog_from_init(info);
 }

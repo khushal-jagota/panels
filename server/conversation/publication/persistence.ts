@@ -1,4 +1,3 @@
-/** Producer-private state on the caller's ordinary source transaction. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { TicketChange } from '../../tickets/core/apply.ts';
 import type {
@@ -71,12 +70,6 @@ function associate(
   );
 }
 
-/**
- * The `apply()` observer for Ticket Signal sources. Every change to a Ticket asks for its
- * conversation's publication again, and the coordinator republishes only what differs. A
- * conversation that becomes or stops being the Ticket's current one, or one the Ticket gains or
- * loses, is an association change.
- */
 export function observe_ticket_signal_sources(tx: TransactionSql, change: TicketChange): void {
   for (const { ticket_id, before, after } of change.tickets) {
     const was = before?.conversation_id ?? null;
@@ -99,10 +92,6 @@ export function observe_ticket_signal_sources(tx: TransactionSql, change: Ticket
   }
 }
 
-/**
- * The published attention of each named conversation that has one. Every reader that needs
- * "what is the agent doing" reads it here, so no reader decides it again.
- */
 export function published_attention(
   sql: ReadSql,
   conversation_ids: Iterable<string>,

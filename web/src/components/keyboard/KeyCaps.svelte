@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** A shortcut's key caps, one per press, as the person's platform names them. Faint caps sit
-   *  on a control that carries its own key (the Review place's ⌘I). */
   import { shortcutCaps, type ShortcutId } from "../../lib/keyboard/shortcuts";
   let { id, faint = false }: { id: ShortcutId; faint?: boolean } = $props();
   const caps = $derived(shortcutCaps(id));

@@ -27,13 +27,12 @@ import {
   canonical_root,
   check_home_port,
   current_directory,
-  home_command_wrapper,
   home_settings,
   same_inode,
   write_service_files,
 } from './home.ts';
 import type { InstallationAttempt } from './home.ts';
-import { validate_home_host } from './logic/home.ts';
+import { home_command_wrapper, validate_home_host } from './logic/home.ts';
 import {
   MOVED_HOME_ENTRIES,
   move_install_request,

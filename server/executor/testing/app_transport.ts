@@ -1,7 +1,6 @@
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { requestContext } from '../../core/authority/identity.ts';
 import { legacyActor } from '../../core/contracts.ts';
-/** One owned HTTP host under the existing synthetic TLS proxy; no native backend. */
 import { existsSync, readFileSync, writeFileSync, readdirSync, readlinkSync } from 'node:fs';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
@@ -195,7 +194,6 @@ if (spec.auth_mode) {
     return payload;
   });
 }
-// The source raw-transport fixture uses this same recording allowlisted read.
 app.get('/api/tickets', async (request) => {
   const context = requestContext(request);
   if (request.headers['x-plan-actor'] !== undefined)
@@ -237,7 +235,6 @@ for await (const command of createInterface({ input: process.stdin })) {
       entered();
       return result.finally(finished);
     };
-    // This listener was bound and verified above; no input URL can select a target.
     const connection = http_request({
       host: address.address,
       port: address.port,
@@ -282,7 +279,6 @@ for await (const command of createInterface({ input: process.stdin })) {
     database.close();
     break;
   }
-  // The isolated catalog proof cannot prove facade ordering against mailbox sealing.
   const catalog_read = endpoint.catalog.snapshot(parse_backend_instance_id('codex'), {
     refresh: true,
   });

@@ -1,4 +1,3 @@
-/** These routes only read retained evidence. They never construct a host collector. */
 import { MAX_CLIENT_EVENT_BYTES } from '../../failure_records/configuration.ts';
 import { authenticate_machine_request } from '../../executor/app_transport.ts';
 import { failure_sources } from './data/failure_sources.ts';
@@ -148,7 +147,10 @@ function event_intake() {
   };
 }
 
-/** The local Unix socket admits only executor routes. Authenticate the machine, not a declared device id. */
+/**
+ * The local Unix socket admits only executor routes; authenticate the machine, not a declared
+ * device id.
+ */
 export function machine_event_routes(
   runtime: EventRecorder,
   services: Pick<AreaServices, 'database' | 'config'>,
@@ -239,7 +241,6 @@ export function create_metrics_routes(
         }),
       );
     });
-    // The records are about streams, so they live in the metrics store but not under its prefix.
     app.get<{
       Querystring: {
         since?: string;

@@ -1,8 +1,6 @@
-/** A Manager page whose charts show each state a chart card can be in. */
 import { api, cli } from './api.ts';
 import type { ServerHandle } from './server.ts';
 
-/** The test server's today, from FAKE_NOW. */
 const TODAY = '2026-07-04';
 
 const day = (back: number) => {
@@ -11,7 +9,6 @@ const day = (back: number) => {
   return date.toISOString().slice(0, 10);
 };
 
-/** Sixty days, oldest first. The last is today, so far. */
 const SPARSE = [0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,1,1,1,1,0,0,0,0,1,0,0,1,0,1,0,1,1,0];
 const BUSY = SPARSE.map((_, i) => i === 59 ? 38 : Math.round(70 + i * 1.3 + ((i + 3) % 7 < 5 ? 45 : 0) + 25 * Math.sin(i * 1.7) + (i % 11 === 0 ? 40 : 0)));
 const ZEROS = SPARSE.map(() => 0);
@@ -30,7 +27,6 @@ async function measure(server: ServerHandle, project: string, name: string, read
   return id;
 }
 
-/** Create a Manager whose page holds two columns of measure charts, one per state. */
 export async function seedChartStatesPage(server: ServerHandle): Promise<string> {
   const project = String((await cli(server, ['project', 'create', '--name', 'Chart states'])).id);
   const manager = String((await cli(server, ['manager', 'create', '--title', 'Chart states', '--project-id', project])).id);

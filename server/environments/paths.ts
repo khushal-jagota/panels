@@ -1,4 +1,3 @@
-/** Expand home prefixes and resolve environment paths, permitting missing tails. */
 import { lstat, readlink } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 import { homedir, userInfo } from 'node:os';
@@ -23,7 +22,7 @@ function account_home(username: string): string | undefined {
       ...(darwin ? { pw_expire: 'int64_t', pw_fields: 'int' } : {}),
     });
     const getpwnam = libc.func('getpwnam', koffi.pointer(passwd), ['str']);
-    // getpwnam's storage is static. Decode it synchronously before any other lookup.
+    // getpwnam's storage is static, so decode its result synchronously before any other lookup.
     named_home = (name) => {
       const pointer = getpwnam(name);
       return pointer === null ? undefined : (koffi.decode(pointer, passwd).pw_dir as string);
@@ -35,7 +34,6 @@ export function expand_path(path: string, home?: string): string {
   if (!path.startsWith('~')) return path;
   const slash = path.indexOf('/');
   const username = path.slice(1, slash < 0 ? undefined : slash);
-  // An explicitly empty HOME resolves bare '~' to root.
   if (!username && home === '') return slash < 0 ? '/' : path.slice(slash);
   const selected_home = username ? account_home(username) : (home ?? homedir());
   if (selected_home === undefined) throw new TypeError('Could not determine home directory.');

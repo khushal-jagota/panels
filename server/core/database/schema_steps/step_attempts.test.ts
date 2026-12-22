@@ -1,6 +1,6 @@
 /**
- * The Step Attempt step on the live claim shapes. The risk is live data: an in-flight opener
- * that loses its attempt can no longer return its decision notes, and the Ticket stalls.
+ * Live data risk: an in-flight opener that loses its attempt can no longer return its decision
+ * notes, and the Ticket stalls.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -42,13 +42,11 @@ it('converts each claim shape into one attempt and keeps the opener a late outco
   const opener = db.prepare(
     "INSERT INTO worker_step_dispatch_intents VALUES (?,?,?,'dispatch_started')",
   );
-  // [id, stage, pending proposal, claim, revision]
   ticket.run('t_out', 'needs_plan', 10, null, 'out', 4);
   opener.run('t_out', 3, 'worker_step_message_t_out:3');
   opener.run('t_out', 4, 'worker_step_message_t_out:4');
   ticket.run('t_errored', 'needs_plan', 11, null, 'errored', 6);
   opener.run('t_errored', 5, 'worker_step_message_t_errored:5');
-  // A paired-stage opener came back queued: the claim rested at the next revision.
   ticket.run('t_waiting', 'needs_talk', 12, null, 'none', 8);
   opener.run('t_waiting', 7, 'worker_step_message_t_waiting:7');
   db.prepare("INSERT INTO ticket_paired_stage_openers VALUES ('t_waiting','needs_talk',12)").run();
@@ -104,7 +102,6 @@ it('converts each claim shape into one attempt and keeps the opener a late outco
       },
     ],
   );
-  // New attempt ids continue above every old claim revision and worker-error notice.
   assert.deepEqual(
     after.prepare('SELECT MIN(attempt_id) AS first FROM ticket_step_attempts').get(),
     {

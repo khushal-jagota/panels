@@ -19,7 +19,6 @@ import { Deferred } from '../../core/deferred.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
 
 afterEach(() => vi.restoreAllMocks());
-/** A child on a fake client. `write_started` says whether the prompt's stream write began. */
 function synthetic_child(write_started: () => boolean) {
   const written = new Deferred<void>();
   const entered = new Deferred<void>();

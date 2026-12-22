@@ -27,8 +27,8 @@ import { device_id, inventory } from './simctl.ts';
 
 const ticket_pattern = new RegExp(`^${TICKET_ID_PATTERN}$`);
 
-// No secret on the Worker's filesystem. The home pins this executor's public
-// key before the first Ticket assignment. Later executors can verify receipts without access to the signing key.
+// No signing secret may sit on the Worker filesystem; the home pins this executor's public key
+// and verifies receipts.
 export class SimulatorClones {
   private readonly root: string;
   private readonly tickets: string;
@@ -95,8 +95,8 @@ export class SimulatorClones {
     return udid;
   }
 
-  // The receiving Worker owns disposal. Retire only the authenticated Ticket's
-  // receipt so that a later pass, including after a restart, cannot act on it.
+  // The receiving Worker owns disposal. Retire the receipt so a later pass, even after a restart,
+  // cannot act on the clone.
   async handoff(ticket_id: string, value: unknown): Promise<string> {
     const udid = device_id(value);
     const name = udid + '.json';
@@ -152,9 +152,7 @@ export class SimulatorClones {
       try {
         const receipt = this.read_record(entry.name);
         if (receipt) records.push(receipt);
-      } catch {
-        // An unreadable or incomplete record grants no ownership.
-      }
+      } catch {}
     }
     return records;
   }
@@ -191,8 +189,6 @@ export class SimulatorClones {
       const state = states.get(ticket_id);
       if (!state || (!state.deleted && state.done_at === null)) continue;
       try {
-        // Expiry only archives a local record. It needs neither the old issuer
-        // nor the root marker, and never authorizes a device operation.
         const path = join(this.root, udid + '.json');
         const since = Math.max(state.done_at ?? 0, receipt.record.created_at);
         if (now - since >= SIMULATOR_RETRY_SECONDS) {
@@ -207,7 +203,8 @@ export class SimulatorClones {
         if (!(await this.verified(receipt))) continue;
         await guard(state, { machine_id, workspace_id }, async (idle) => {
           if (!idle() || !this.current(receipt)) return;
-          // A device can boot during home approval. Inspect it only after that decision.
+          // A simulator can boot during home approval, so it must be inspected only after that
+          // decision.
           const action = simulator_action(await inventory(this.simctl), udid);
           if (action === 'wait' || !idle() || !this.current(receipt)) return;
           if (action !== 'absent') await this.simctl(action, udid);

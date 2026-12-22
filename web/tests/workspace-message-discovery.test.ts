@@ -84,7 +84,6 @@ describe("exact unread conversation discovery", () => {
     const quietSettled = {...settled,awaiting_reply:false};
     expect(workspaceChildMessageConversations(workspaceMessageConversations([active],[quietSettled]),quietSettled,[active])).toHaveLength(1);
 
-    // A stale child copy cannot bring a read canonical conversation back.
     const canonical = card("alias", {awaiting_reply:false,conversation_id:active.conversation_id});
     expect(workspaceSettledUnreadCount(workspaceMessageConversations([canonical], [{...settled,awaiting_reply:false}]), [settled])).toBe(0);
     expect(workspaceChildMessageConversations(workspaceMessageConversations([canonical],[{...settled,awaiting_reply:false}]),settled,[canonical])).toEqual([]);
@@ -120,7 +119,6 @@ describe("exact unread conversation discovery", () => {
     expect(workspaceChildMessageConversations(workspaceMessageConversations([], [read]),read)).toEqual([]);
   });
 
-  // The server's rail window leaves done Tickets out of the sidebar. Unread discovery still finds them.
   it("keeps completed unread discovery independent of sidebar membership", () => {
     const activeTickets = [card("active-done",{stage:"done",ticket_status:"empty",awaiting_reply:true,manager:{kind:"manager",id:"active"}}),
       card("active-unfinished",{stage:"needs_implementation",ticket_status:"empty",awaiting_reply:true,manager:{kind:"manager",id:"active"}})];

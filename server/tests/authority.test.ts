@@ -21,8 +21,7 @@ import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { send_message, sender_label } from '../message_delivery/service.ts';
 import { PromptDeliveryStarted, type ConversationSystem } from '../conversation/contracts.ts';
-// Distinct risk: a new area can bypass rank admission or lose matched parameter names.
-// Inject exercises Fastify's real plugin/hook boundary without a second server host.
+// Risk: A new area can bypass rank admission or lose matched parameter names.
 test('registered area applies rank admission for owner, Worker, Manager, and Chief', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'panels-authority-')),
     path = join(dir, 'db.sqlite');
@@ -54,8 +53,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
             const principal = services.identity(request).principal;
             const next = request.body?.manager?.id;
             if (next) {
-              // The first transaction hands off the Ticket. Both follow-up writes belong
-              // to this request, even though its caller no longer supervises the Ticket.
               services.database.write((tx) =>
                 tx.run("UPDATE tickets SET manager_id=? WHERE id='t'", [next]),
               );
@@ -69,7 +66,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
             return { principal };
           },
         );
-        // Stop between the HTTP check and the write. A completed handoff must win.
+        // Stop between the HTTP check and the write; a completed handoff must win.
         scope.post('/tickets/:ticket_id/backlog', async () => {
           admitted.resolve();
           await resume.promise;
@@ -97,7 +94,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   const workerHeaders = launch_headers(db, 'c_worker');
   const otherHeaders = launch_headers(db, 'c_other');
   try {
-    // Every operation resolves to one of these targets. Neither caller can speak for a Worker.
     const targets: Record<Target['kind'], Target> = {
       ticket: { kind: 'ticket', id: 't' },
       manager: { kind: 'manager', id: 'm' },
@@ -109,7 +105,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     for (const caller of [CHIEF, OWNER])
       for (const target of Object.values(targets))
         expect(db.read((sql) => isAbove(sql, caller, target))).toBe(target.kind !== 'author');
-    // A Ticket ID and its saved conversation must resolve to the same current supervisor.
     for (const headers of [chiefHeaders, managerHeaders, otherHeaders, workerHeaders]) {
       const response = await app.inject({
         method: 'POST',
@@ -147,7 +142,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       payload: { recap: 'mine' },
     });
     expect(worker.statusCode).toBe(200);
-    // The actual operation plugin retains float token spelling before admission.
     const float_revision = await app.inject({
       method: 'POST',
       url: '/api/tickets/t/decision-operations/numeric',
@@ -212,7 +206,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       updated_at: null,
     });
     db.write((tx) => tx.run("UPDATE tickets SET manager_id='m' WHERE id='t'"));
-    // Distinct credential risk: hashes persist, rotation revokes, and current associations govern authority.
+    // Risk: Credential  rotation must revoke, and current associations must govern authority.
     const original = chiefHeaders.authorization.slice('Bearer '.length);
     expect(
       db.read((sql) =>
@@ -254,8 +248,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       expect(response.statusCode).toBe(400);
       expect(response.json().error.code).toBe('agent_forbidden');
     }
-    // The same mounted admission host now exercises the hosted configuration.
-    // Existing rank cases do not prove that an unnamed hosted request is nobody.
     config.trusted_ingress_provider = 'tailscale';
     config.trusted_ingress_allowed_login = 'owner@example.test';
     config.trusted_ingress_canonical_origin = 'https://panels.example';
@@ -273,7 +265,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         'Help',
       ),
     ).rejects.toMatchObject({ code: 'validation', message: 'unsupported message principal kind' });
-    // A cached admission exercises the service exception without another host or a provider.
     const chief_recipient = { kind: 'chief' as const, id: 'chief' };
     const prior = {
       recipient: chief_recipient,
@@ -356,7 +347,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       principal: { kind: 'owner', id: 'owner' },
       conversationId: null,
     });
-    // The CLI on the owner's device is an external sender, not the owner.
     const cli_headers = {
       'tailscale-user-login': 'owner@example.test',
       'x-panels-client': JSON.stringify({ kind: 'cli', device_id: 'mac', version: 'development' }),
@@ -370,7 +360,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       payload: {},
     });
     expect(cli_write.json().error.code).toBe('agent_forbidden');
-    // Owner ingress wins legacy role claims on update routes too.
     const update = await app.inject({ url: '/api/updates/identity-proof', headers: owner_headers });
     expect(update.json()).toEqual({
       principal: { kind: 'owner', id: 'owner' },
@@ -382,7 +371,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     expect(owner_malformed.statusCode).toBe(422);
     expect(owner_malformed.json().detail[0].type).toBe('json_invalid');
-    // A Worker has no control over Panels settings or the owner's inbox.
     for (const url of ['/api/projects', '/api/review-skips'])
       expect(
         (
@@ -401,7 +389,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   }
 });
 
-// Distinct risk: the desktop app cannot write or stream, or another origin gains CORS access.
+// Distinct risk: the desktop app cannot write or stream, another origin gains CORS access, or
+// the home answers to a name that is not its own.
 // Existing cases send no Origin. Inject covers the real hook, including a hijacked stream.
 test('the desktop app origin may write and stream; other origins stay refused', async () => {
   const app = Fastify();
@@ -411,6 +400,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
   });
   installMiddleware(app, config);
   app.post('/api/write', async () => ({ ok: true }));
+  app.get('/api/read', async () => ({ ok: true }));
   app.get('/api/stream', async (_request, reply) => {
     reply.hijack();
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
@@ -456,7 +446,27 @@ test('the desktop app origin may write and stream; other origins stay refused', 
       });
       expect(foreign_preflight.statusCode).toBe(404);
       expect(allowed(foreign_preflight)).toBeUndefined();
-      // A home without Tailscale knows its own address only from the Host of the request.
+      config.home_name = null;
+      for (const [host, status] of [
+        ['127.0.0.1:8767', 200],
+        ['localhost:8767', 200],
+        ['[::1]:8767', 200],
+        ['192.168.1.20:8767', 200],
+        ['PANELS.example.:8443', hosted ? 200 : 403],
+        ['other.example', 403],
+        ['localhost.other.example', 403],
+      ] as const) {
+        const read = await app.inject({ url: '/api/read', headers: { host } });
+        expect(read.statusCode, `${host} hosted=${hosted}`).toBe(status);
+      }
+      const unnamed = await app.inject({ url: '/api/read', headers: { host: 'panels.example' } });
+      if (!hosted)
+        expect(unnamed.json().error.message).toContain('set home_name to panels.example');
+      const nameless = await app.inject({ url: '/api/read', headers: { host: ':' } });
+      expect(nameless.statusCode).toBe(403);
+      expect(nameless.json().error.message).not.toContain('home_name');
+      // A home without Tailscale answers to one more name when its owner sets it.
+      config.home_name = hosted ? null : 'Panels.example';
       for (const [origin, status] of [
         ['https://other.example', 403],
         ['null', 403],
