@@ -59,7 +59,7 @@ enum FormattedTextSource {
 
     /// The HTML that ends a paragraph. Another tag at the start of a line goes on with it.
     private static let blockTag = #"(?i)^\s*<([!?]|/?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr|track|ul)(\s|/?>|$))"#
-    private static let address = #"(?<![A-Za-z0-9])(https?://|www\.)[^\s<`]+"#
+    private static let address = #"(?<![A-Za-z0-9])(https?://(?=[A-Za-z0-9])|www\.)[^\s<`]+"#
 
     // MARK: Read
 
@@ -190,7 +190,7 @@ enum FormattedTextSource {
         for run in parsed.runs {
             let look = run.inlinePresentationIntent ?? [], words = String(parsed[run.range].characters).replacingOccurrences(of: " " + space, with: lineBreak)
             var link = run.link?.absoluteString
-            if let address = link, address == words || address == "mailto:" + words || address == "http://" + words { link = FormattedMarks.ownText }
+            if let address = link, address == words || address.removingPercentEncoding == words || address == "mailto:" + words || address == "http://" + words { link = FormattedMarks.ownText }
             append(.init(text: words, marks: .init(
                 bold: look.contains(.stronglyEmphasized), italic: look.contains(.emphasized),
                 strike: look.contains(.strikethrough), code: look.contains(.code), html: look.contains(.inlineHTML),
