@@ -527,7 +527,7 @@ struct ConversationTailWaits {
     /// The home holds these messages, so none of them is in doubt any more.
     private func confirmDelivered(_ ids: [String], server: String) {
         let open = ids.filter { id in
-            (try? store.outgoing.summary(server: server, id: id)).map { $0.possiblyArrived || ($0.sentFromReview && !$0.resultKnown) } == true
+            (try? store.outgoing.summary(server: server, id: id)).map { $0.possiblyArrived || $0.gaveUp || ($0.sentFromReview && !$0.resultKnown) } == true
         }
         if !open.isEmpty { try? store.outgoing.confirmDelivered(server: server, ids: open) }
     }
@@ -579,8 +579,8 @@ struct ConversationTailWaits {
             (try? store.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
         }
         var selected = read()
-        settle(selected.filter { ($0.state == "sent" || $0.possiblyArrived) && delivered.contains($0.id) }.map(\.id))
-        if selected.contains(where: { $0.possiblyArrived && delivered.contains($0.id) }) { selected = read() }
+        settle(selected.filter { ($0.state == "sent" || $0.gaveUp) && delivered.contains($0.id) }.map(\.id))
+        if selected.contains(where: { ($0.possiblyArrived || $0.gaveUp) && delivered.contains($0.id) }) { selected = read() }
         if !hasDraft, selected.contains(where: { $0.refused && $0.wordsInBox }) { reloadDraft() }
         outgoing = selected.compactMap { fact -> Outgoing? in
             guard !supersededIDs.contains(fact.id), fact.state != "sent" || !leaves(fact.id) else { return nil }

@@ -417,7 +417,7 @@ final class OutgoingStore {
             for id in ids {
                 guard let row = try metadata(server, id), row.kind == PendingWork.Kind.message.rawValue else { continue }
                 if !row.replyOutcomeKnown, row.state == PendingWork.State.sent.rawValue { row.replyOutcomeKnown = true }
-                guard Summary(row).possiblyArrived else { continue }
+                guard Summary(row).possiblyArrived || Summary(row).gaveUp else { continue }
                 row.state = PendingWork.State.sent.rawValue; row.deliveryUncertain = false; row.note = ""; row.unsettledAttempts = 0
                 row.replyOutcomeKnown = true
                 row.expiresAt = Self.expiry(row, state: .sent, completed: now)
@@ -834,6 +834,25 @@ final class OutgoingStore {
             successor.omitModel = chosen?.model == inherited?.model
             successor.omitEffort = chosen?.reasoningEffort == inherited?.reasoningEffort
             inherited = chosen
+        }
+    }
+    /// A failed share joins its chat. The sheet and the app can both hold it, so a share that
+    /// this phone already sends again stays as it is.
+    func takeFailedShare(_ share: FailedShare, server: String) throws {
+        let message = share.message
+        let work = PendingWork(id: message.senderMessageId, created: Date(timeIntervalSince1970: Double(message.sentAtUnixMilliseconds) / 1000),
+                               kind: .message, state: share.result == .uncertain ? .sent : .failed, note: share.note, owner: share.owner, message: message)
+        try transaction(server) {
+            let earlier = try metadata(server, work.id)
+            guard earlier == nil || earlier?.state == PendingWork.State.failed.rawValue else { return }
+            let sequence = earlier?.sequence
+            if earlier != nil { try delete(server: server, id: work.id) }
+            let row = try insert(work, server: server, sequence: sequence)
+            row.videoDelivery = try JSONEncoder().encode(VideoDeliveryState(uploads: share.uploads, frozenContent: share.sentContent))
+            // Try again keeps the ID, unless the home refused it or could not confirm it.
+            row.unsettledAttempts = [.neverLeft, .mayHaveArrived].contains(share.result) ? 1 : 0
+            row.attempted = share.result != .neverLeft
+            if share.result == .uncertain { Self.markUncertain(row) }
         }
     }
     func replace(server: String, id: String, with replacement: PendingWork, capturedDraft: DraftCapture? = nil) throws {

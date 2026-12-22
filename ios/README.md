@@ -1450,6 +1450,11 @@ sign in place of the check, and a tap on it shows the reason. Try again reuses t
 identity and finished uploads, so the server cannot record it twice. New text, another
 destination or a refusal makes a new message. If the home is not sure that it has the message, the sheet stays open and says so.
 
+The sheet saves a failure at once with its words, files, uploads and message ID in the App Group folder `FailedShares`
+(`PanelsShareGroup` in both `Info.plist` files). The app takes it into the outbox when it opens. It then shows in its chat
+as any refused or unconfirmed message, and only a tap sends it. Without the folder, for example in an unsigned Simulator
+build, the sheet keeps nothing and does not speak of the chat. Remove erases the folder.
+
 The extension keeps its own client identity and update latch, so the server lists it as a
 second iPhone client.
 

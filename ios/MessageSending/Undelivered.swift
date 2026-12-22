@@ -52,6 +52,8 @@ struct Undelivered: Equatable, Sendable {
     var place = Place.chat
     /// The menu can start a new conversation: this one is the active one.
     var offersNewConversation = false
+    /// The chat that keeps a share after the sheet closes.
+    var staysIn: String?
 
     /// `note` is the outbox's note or a reason of the home, with or without "Not delivered · ".
     init(cause: Cause, note: String, place: Place = .chat) {
@@ -95,7 +97,8 @@ struct Undelivered: Equatable, Sendable {
         case .refused, .file:
             rest = Self.sentence(error)
         }
-        return "\(title). \(rest)".trimmingCharacters(in: .whitespaces)
+        let kept = unconfirmed ? "" : staysIn.map { " If you close this, it stays in your chat with \($0)." } ?? ""
+        return "\(title). \(rest)".trimmingCharacters(in: .whitespaces) + kept
     }
 
     var actions: [Action] {
