@@ -16,6 +16,11 @@ export function backendCanBeSignedIn(snapshot: BackendSnapshot): boolean {
   return snapshot.can_sign_in === true && snapshot.installed;
 }
 
+/** Whether a sign-in can start with an install, because the machine has no such agent. */
+export function backendCanBeInstalled(snapshot: BackendSnapshot): boolean {
+  return !snapshot.installed && snapshot.can_install === true && snapshot.can_sign_in === true;
+}
+
 /** Whether a sign-in is still running, and so whether the page should keep watching it.
  *
  * Waiting for the browser's return address is still running: the page keeps asking, so it
@@ -105,9 +110,10 @@ export function loginSummary(entries: readonly MachineLoginEntry[]): string | nu
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-/** One machine a backend row can act on: it runs the backend, and Regular Staff can sign it in. */
+/** One machine a backend row can act on: Regular Staff can sign the backend in there, or install
+ *  it there first. */
 export type RowMachine = { machineId: string; available: boolean; snapshot: BackendSnapshot };
-export type RowMenuItem = "switch" | "sign_out" | "sign_in_again";
+export type RowMenuItem = "switch" | "sign_out" | "sign_in_again" | "sign_in_elsewhere";
 /**
  * What a backend row offers, from where its login stands on each machine.
  *
@@ -115,13 +121,18 @@ export type RowMenuItem = "switch" | "sign_out" | "sign_in_again";
  *   machines (`signIn`).
  * - A quiet menu while any available machine is not signed out: another account and sign-out,
  *   or, for an agent that cannot sign out, a fresh sign-in on those machines (`signedIn`).
+ * - An agent that no machine has gets Sign in too. One that some machine has gets a quiet menu
+ *   item for the machines without it (`missing`).
  */
 export function rowSignInActions(machines: readonly RowMachine[], signsOut: boolean): {
-  signIn: Set<string>; signedIn: Set<string>; menu: RowMenuItem[];
+  signIn: Set<string>; signedIn: Set<string>; missing: Set<string>; menu: RowMenuItem[];
 } {
-  const available = machines.filter(machine => machine.available);
+  const available = machines.filter(machine => machine.available && machine.snapshot.installed);
+  const missing = new Set(machines.filter(machine => machine.available && !machine.snapshot.installed).map(machine => machine.machineId));
+  if (!machines.some(machine => machine.snapshot.installed)) return { signIn: missing, signedIn: new Set(), missing, menu: [] };
   const signIn = new Set(available.filter(machine => machineNeedsSignIn(machine.snapshot)).map(machine => machine.machineId));
   const signedIn = new Set(available.filter(machine => machineLogin(machine.snapshot).state !== "out").map(machine => machine.machineId));
   const menu: RowMenuItem[] = signedIn.size === 0 ? [] : signsOut ? ["switch", "sign_out"] : ["sign_in_again"];
-  return { signIn, signedIn, menu };
+  if (missing.size > 0) menu.unshift("sign_in_elsewhere");
+  return { signIn, signedIn, missing, menu };
 }

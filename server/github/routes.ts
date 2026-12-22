@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { HttpError } from '../core/http/errors.ts';
-import { selected_machine } from '../conversation/snapshot/routes.ts';
+import { install_number, selected_machine } from '../conversation/snapshot/routes.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { MachineBackendControls } from '../executor/backend_control_relay.ts';
 import type { BackendRequest } from '../executor/wire.generated.ts';
@@ -43,6 +43,12 @@ export function create_github_routes({
       ask(request.query, {
         operation: 'sign_in_cancel',
         session_id: request.params.session_id,
+      }),
+    );
+    app.post('/github/install', (request) =>
+      ask(request.query, {
+        operation: 'install_backend',
+        update_id: install_number(services, request),
       }),
     );
     app.post('/github/git', (request) => ask(request.query, { operation: 'github_use_for_git' }));

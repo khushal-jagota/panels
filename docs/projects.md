@@ -18,7 +18,7 @@ The optional folder path on a Project is a stored note. The system does not crea
 
 A person can connect GitHub on each machine and choose code from a list. Each chosen repository becomes a Project, unless one has it already. The choice does not limit anyone. Agents run in the same account, so they can use the sign-in for every repository that the person can reach, also to change GitHub's automation files.
 
-GitHub's own tool, `gh`, does the sign-in and keeps it on the machine. Regular Staff stores no part of it. A machine where `gh` is signed in already counts as connected. Git keeps a sign-in of its own if GitHub still accepts it, and otherwise takes the one of `gh`. Sign-out ends the sign-in at GitHub, also for the person's terminal on that machine, and Git goes back to what it used before. Copilot does not see this sign-in.
+GitHub's own tool, `gh`, does the sign-in and keeps it on the machine. If it is missing, the sign-in [installs it](conversations.md#install-an-agent) first, as it does for an agent, and Workers find that copy too. Regular Staff stores no part of it. A machine where `gh` is signed in already counts as connected. Git keeps a sign-in of its own if GitHub still accepts it, and otherwise takes the one of `gh`. Sign-out ends the sign-in at GitHub, also for the person's terminal on that machine, and Git goes back to what it used before. Copilot does not see this sign-in.
 
 If a machine cannot get the code, the Ticket names the cause and the machine. Public code needs no sign-in for a copy, so a wrong account shows only when the Worker pushes.
 

@@ -1,6 +1,8 @@
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
-import type { BackendSignIn } from "../conversation/wire";
+import { installAgent } from "../conversation/agentInstall";
+import { request, type BackendSignIn } from "../conversation/wire";
+import { QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 import type { SheetPorts } from "../conversation/backendSignInSheet";
 
 export type GitHubStatus = {
@@ -46,7 +48,7 @@ export async function useForGit(machineId: string): Promise<void> {
 
 export function githubSheetPorts(reload: (machineId: string) => Promise<void>): SheetPorts {
   const signIn = <T,>(machineId: string, method: string, path = "") =>
-    fetchJson<{ sign_in: T }>(on(`/sign-in${path}`, machineId), { method, limitMs: MACHINE_LIMIT_MS });
+    request<{ sign_in: T }>(on(`/sign-in${path}`, machineId), { method }, MACHINE_LIMIT_MS);
   return {
     machine: machineId => ({
       start: () => signIn<BackendSignIn>(machineId, "POST"),
@@ -54,6 +56,11 @@ export function githubSheetPorts(reload: (machineId: string) => Promise<void>): 
       cancel: (_key, sessionId) => signIn<BackendSignIn>(machineId, "DELETE", `/${encodeURIComponent(sessionId)}`),
       submitReturnUrl: () => Promise.reject(new Error("GitHub gives nothing to paste."))
     }),
+    install: (_key, machineId, left) => {
+      const body = JSON.stringify({ install_id: crypto.randomUUID() });
+      return installAgent(() => request(on("/install", machineId),
+        { method: "POST", headers: { "Content-Type": "application/json" }, body }, QUEUED_BACKEND_UPDATE_LIMIT_MS), left);
+    },
     signOut: (_key, machineId) => signIn<null>(machineId, "DELETE"),
     reloadCards: reload,
     setTimer: (run, ms) => setTimeout(run, ms),

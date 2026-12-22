@@ -19,6 +19,12 @@ export const opencode_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_OPENCODE_EXECUTABLE', 'OPENCODE_CONFIG'],
     reserved_environment_prefixes: ['OPENCODE_'],
+    account_install: {
+      kind: 'npm',
+      package: '@opencode/cli',
+      runs_own_script: true,
+      vendor_path: '.opencode/bin/opencode',
+    },
     status_recipe: {
       executable_name: 'opencode',
       missing_binary_diagnosis: 'Install OpenCode and put `opencode` on PATH.',
@@ -33,7 +39,10 @@ export const opencode_driver: AgentDriver<null> = {
     },
     sign_in: {
       kind: 'command',
-      arguments: ['auth', 'login', '-p', 'openai', '-m', 'ChatGPT Pro/Plus (headless)'],
+      // Without `--standalone`, OpenCode 2 leaves a background service running after its login.
+      arguments: ['auth', 'login', 'openai', '--method', 'chatgpt-headless', '--standalone'],
+      // OpenCode 1, the `opencode-ai` package.
+      older_arguments: ['auth', 'login', '-p', 'openai', '-m', 'ChatGPT Pro/Plus (headless)'],
       link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
       code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },

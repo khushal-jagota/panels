@@ -54,6 +54,7 @@ export const codex_manifest: DriverManifest = {
       },
     ],
   },
+  account_install: { kind: 'npm', package: '@openai/codex' },
   read_only_prompt_arguments: [
     'exec',
     // The operating system sandbox refuses every write, whatever the model runs.

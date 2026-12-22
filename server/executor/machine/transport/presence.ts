@@ -227,6 +227,7 @@ export class MachineLeaseLoop {
       legacy_cleanup_notice: runner.legacy_cleanup_notice,
       driver_kinds: [...this.options.driver_kinds],
       backend_controls: true,
+      backend_installs: true,
       recorded_usage: true,
       github: true,
       ticket_previews: true,

@@ -86,6 +86,16 @@ The picker uses the tool’s names. A tool’s list can be short: Claude can sho
 
 If Claude or Codex itself answers that it cannot use the model, the agent continues in the same session with the newest model of the same line in the picker’s list. It never goes to an older version. Two models are of one line if their IDs differ only in the version, a release date or a variant in brackets. The chat shows the change, and the new model becomes the saved choice. A Worker’s step stays open and follows the next turn. If the list has no newer model of that line, the failed turn says so and the agent waits for a choice. Other tools show their own error.
 
+### Install an agent
+
+Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User can start an install. The request names an agent and a machine. It also carries a number that the page makes for this install, so a page that loses its connection can ask for the same install again.
+
+An agent's manifest says where it comes from: its npm package, an archive that its vendor publishes, or the vendor's install script. Everything comes over HTTPS. npm checks its packages, and Regular Staff checks an archive against the vendor's checksum. A script runs with a new, empty folder as its home, so it cannot change the person's shell files or settings. Hermes Agent, Mistral Vibe, Letta Code and your own ACP agent have no install here. Their rows say what to do.
+
+The copy goes under `~/.local/share/panels/backends/`, and it is the last place that a machine looks. A copy that the person has, or adds later, always wins. The person's own terminal does not find ours. No version is fixed: an install takes the current one, and Update later does the same again.
+
+Closing the sheet does not stop an install, but no sign-in starts after it. The row in Settings then shows the install. If an install fails, the machine remembers why until it restarts. An install, its downloads included, ends after 10 minutes. What a vendor's script leaves running ends with the script, except a process that opened its own session: that one can stay.
+
 ### Update a backend
 
 In Settings → Backends, select a machine. Choose Update beside the tool. The User and The Boss can update one tool at a time on the home or a connected machine.

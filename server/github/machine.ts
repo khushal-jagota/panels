@@ -2,6 +2,7 @@
 import { access, appendFile, mkdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { managed_root } from '../conversation/snapshot/bundled.ts';
 import { BackendCommands } from '../conversation/snapshot/commands.ts';
 import type { CommandOutcome } from '../conversation/snapshot/contracts.ts';
 import { driver_environment } from '../drivers/core/environment.ts';
@@ -133,7 +134,7 @@ export class GitHubMachine {
   /** `gh auth setup-git` would replace the person's own lines, so ours are in an included file. */
   async use_for_git(): Promise<void> {
     const file = this.git_settings_file();
-    const helper = `!${shell_quote(this.gh())} auth git-credential`;
+    const helper = `!${shell_quote(this.lasting_gh())} auth git-credential`;
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
     const settings = ['config', '--file', file];
     const key = `credential.https://${HOST}.helper`;
@@ -193,6 +194,11 @@ export class GitHubMachine {
     const path = this.options.executable_path('gh');
     if (path === null) throw new SignInUnavailable("GitHub's tool gh is missing on this machine.");
     return path;
+  }
+  /** Our own copy moves to a new folder with each version, and this link follows it. */
+  private lasting_gh(): string {
+    const copies = managed_root(join(this.home(), '.local'), 'gh');
+    return this.gh().startsWith(copies + '/') ? join(copies, 'current/bin/gh') : this.gh();
   }
   private async git_is_installed(): Promise<boolean> {
     const answer = await this.git(['--version']).catch((error: unknown) => {

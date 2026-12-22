@@ -484,6 +484,13 @@ export type BackendSnapshot = {
   refresh_failure?: BackendCardRefreshFailure | null;
   /** Panels can sign this backend in. The server always sends it. */
   can_sign_in?: boolean;
+  /** The machine has no such agent, and Regular Staff can install it there. */
+  can_install?: boolean;
+  /** What to do before this machine can install the agent. */
+  install_note?: string;
+  /** Why the last install on this machine failed. Null: none did. Absent: this read did not ask the
+   *  machine. It forgets the reason when it restarts. */
+  install_failure?: string | null;
   /** This backend reports allowance usage. The server always sends it. */
   reports_allowance_usage?: boolean;
 };
@@ -657,14 +664,14 @@ export async function mutateCredentialRequest(
   catch { throw new CredentialRequestWireError('The result could not be read. Check the conversation before another attempt.', false); }
 }
 
-async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
   if (init?.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
     init = { ...init, headers: await mutationHeaders(init.headers) };
   }
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(`${CONVERSATION_BASE}${path}`, init, limitMs);
+    response = await clientFetch(path.startsWith("/api/") ? path : `${CONVERSATION_BASE}${path}`, init, limitMs);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw new ConversationWireError(error.message, 0);
@@ -880,6 +887,14 @@ export function updateBackend(
   return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/update`, machineId), {
     method: "POST"
   }, BACKEND_UPDATE_LIMIT_MS);
+}
+
+/** Installs the agent for the machine's account, or says how the install with this number goes. */
+export function installBackend(
+  backendKey: ConversationBackendKey, machineId: string, installId: string
+): Promise<BackendUpdateResult> {
+  return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/install`, machineId),
+    postJson({ install_id: installId }), QUEUED_BACKEND_UPDATE_LIMIT_MS);
 }
 
 export function queuedBackendUpdate(

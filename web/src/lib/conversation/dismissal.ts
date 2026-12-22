@@ -1,5 +1,6 @@
 import type { RegisterManagedArtifactFrame } from "../managedArtifactPress";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
+import { watchFrameDocuments } from "../framePage";
 import { visualViewportClientRect } from "../keyboardViewport";
 
 /** Dismiss on the press origin so a selection may finish outside the card. On a wide
@@ -47,10 +48,9 @@ export function createConversationDismissal(dismiss: () => void) {
       current = frame.contentDocument;
       current?.addEventListener("pointerdown", press, { capture: true });
     }
-    frame.addEventListener("load", attach);
-    attach();
+    const stopWatching = watchFrameDocuments(frame, attach);
     function unregister() {
-      frame.removeEventListener("load", attach);
+      stopWatching();
       current?.removeEventListener("pointerdown", press, { capture: true });
       current = null;
       registrations.delete(unregister);
