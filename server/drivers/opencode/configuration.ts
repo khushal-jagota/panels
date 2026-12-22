@@ -1,6 +1,7 @@
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import { join } from 'node:path';
-import { provider_isolation } from '../core/provider_isolation.ts';
+import { path_is_within } from '../../core/path_containment.ts';
+import { provider_isolation, real_path } from '../core/provider_isolation.ts';
 
 /**
  * OpenCode keeps `auth.json` and its session database under its data root, and derives data, state,
@@ -28,7 +29,44 @@ import { provider_isolation } from '../core/provider_isolation.ts';
  */
 export const OPENCODE_ISOLATED_DIRECTORY_NAME = 'opencode';
 
+/** XDG base variable -> its private subroot name under the isolated home. */
+const XDG_PRIVATE_SUBROOTS = [
+  ['XDG_CONFIG_HOME', 'xdg-config'],
+  ['XDG_DATA_HOME', 'xdg-data'],
+  ['XDG_STATE_HOME', 'xdg-state'],
+  ['XDG_CACHE_HOME', 'xdg-cache'],
+] as const;
+
 export class OpencodeIsolationRefused extends Error {}
+
+/**
+ * Each XDG subroot, and the `opencode` store directory OpenCode creates beneath it, must stay
+ * physically inside the isolated home and must not collapse onto the home or onto each other. A
+ * symlink that redirects a storage path back to the shared account (or ties two apart-by-design
+ * stores together) is refused rather than silently honored.
+ */
+function verify_private_storage(home: string): void {
+  const resolved: string[] = [];
+  for (const [, subroot] of XDG_PRIVATE_SUBROOTS) {
+    const root = join(home, subroot);
+    const root_real = real_path(root);
+    if (root_real !== null && (root_real === home || !path_is_within(home, root_real)))
+      throw new OpencodeIsolationRefused(
+        `isolated OpenCode storage ${root} resolves outside its private root: ${root_real}`,
+      );
+    const store = join(root, 'opencode');
+    const store_real = real_path(store);
+    if (store_real !== null && !path_is_within(home, store_real))
+      throw new OpencodeIsolationRefused(
+        `isolated OpenCode store ${store} resolves outside its private root: ${store_real}`,
+      );
+    resolved.push(root_real ?? root);
+  }
+  if (new Set(resolved).size !== resolved.length)
+    throw new OpencodeIsolationRefused(
+      'isolated OpenCode XDG roots collapse onto the same directory',
+    );
+}
 
 export function configuration(
   environment: Readonly<NodeJS.ProcessEnv>,
@@ -44,12 +82,10 @@ export function configuration(
     );
   if (isolation.kind === 'isolated') {
     const home = isolation.home;
+    verify_private_storage(home);
     return [
       ['OPENCODE_CONFIG_DIR', home],
-      ['XDG_CONFIG_HOME', join(home, 'xdg-config')],
-      ['XDG_DATA_HOME', join(home, 'xdg-data')],
-      ['XDG_STATE_HOME', join(home, 'xdg-state')],
-      ['XDG_CACHE_HOME', join(home, 'xdg-cache')],
+      ...XDG_PRIVATE_SUBROOTS.map(([name, subroot]) => [name, join(home, subroot)] as const),
     ];
   }
   // Not isolated: pass through a normal or custom account's own config and data, unchanged.

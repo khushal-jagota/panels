@@ -22,17 +22,25 @@ export function acp_runtime(
     >,
     root?: string,
   ) {
-    const overrides = configuration(host.environment);
-    overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
-    if (root) overrides.push(worker_process_root_environment(root));
+    // Compute the child environment at launch, not at instance construction, so a driver that
+    // refuses an unsafe configuration (by throwing) fails only the conversation that launches it.
+    // A throw here would otherwise make this backend's registry entry unavailable, which the
+    // conversation core rejects for every backend at once (drivers/core/registry.ts build_entry;
+    // conversation/system.ts live-entry invariant). The throw surfaces in AcpBackendChild.start,
+    // which wraps it as BackendSpawnFailed.
     return create_acp_child_factory(
       {
         ...flavor,
-        launch: () => ({
-          argv: acp_command(source, host.executable),
-          environment_overrides: overrides,
-          inherited_environment: host.environment,
-        }),
+        launch: () => {
+          const overrides = configuration(host.environment);
+          overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
+          if (root) overrides.push(worker_process_root_environment(root));
+          return {
+            argv: acp_command(source, host.executable),
+            environment_overrides: overrides,
+            inherited_environment: host.environment,
+          };
+        },
       },
       host,
     );
