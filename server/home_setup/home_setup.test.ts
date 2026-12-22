@@ -38,9 +38,14 @@ test('only a new home has a setup, until it is finished', () => {
 });
 
 test('the chosen agent runs The Boss, new Managers and each Worker type whose agent is not ready', () => {
-  const database = createDatabase(new_home());
+  const path = new_home();
+  const database = createDatabase(path);
   try {
-    const services = { database, clock: { nowUnix: () => 1 } } as unknown as AreaServices;
+    const services = {
+      database,
+      clock: { nowUnix: () => 1 },
+      config: { db_path: path },
+    } as unknown as AreaServices;
     const card = (backend_key: string, status: string, models: string[], default_model: string) =>
       database.write((tx) =>
         tx.run(
@@ -63,8 +68,8 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     // This agent names a default that its account cannot use.
     card('opencode', 'unknown', ['free-model'], 'refused-model');
 
-    expect(() => choose_agent(services, 'codex')).toThrow('This agent is not ready yet.');
-    choose_agent(services, 'opencode');
+    expect(() => choose_agent(services, 'codex', '')).toThrow('This agent is not ready yet.');
+    choose_agent(services, 'opencode', '');
 
     const chosen = {
       employee_backend: 'opencode',
@@ -73,13 +78,22 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     };
     expect(database.read(read_chief_settings).launch_defaults).toEqual(chosen);
     expect(database.read(read_launch_defaults)).toEqual(chosen);
-    const agents = new Map(
-      database
-        .read(read_definitions)
-        .map((type) => [type.worker_type, type.worker_profile.default_backend]),
-    );
-    expect(agents.get('coding')).toBe('opencode');
-    expect(agents.get('research')).toBe('claude');
+    const agents = () =>
+      new Map(
+        database
+          .read(read_definitions)
+          .map(({ worker_type, worker_profile: { default_backend, default_model } }) => [
+            worker_type,
+            [default_backend, default_model],
+          ]),
+      );
+    expect(agents().get('coding')).toEqual(['opencode', 'free-model']);
+    expect(agents().get('research')).toEqual(['claude', '']);
+
+    // A second choice reaches the types that the first one changed, and no others.
+    choose_agent(services, 'opencode', 'other-model');
+    expect(agents().get('coding')).toEqual(['opencode', 'other-model']);
+    expect(agents().get('research')).toEqual(['claude', '']);
   } finally {
     database.close();
   }
