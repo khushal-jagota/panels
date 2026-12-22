@@ -211,8 +211,8 @@
   let visibleFateNote = $derived(fateNote);
   let errorNote = $state<string | null>(null);
   let askNote = $state<string | null>(null);
-  let askNoteSaved = $state(false);
-  const currentAskNote = $derived(askNoteSaved ? executorAnswerSentence("saved", destinationName) : askNote);
+  let askNoteSaved = $state<"answer" | "decline" | null>(null);
+  const currentAskNote = $derived(askNoteSaved ? executorAnswerSentence("saved", destinationName, askNoteSaved === "decline") : askNote);
   let askNoteKey = $state<string | null>(null);
   /** The asks that the server took an answer for. A card stays until the tail says that
    *  its ask is over, and a second press in that moment must not send a second answer. */
@@ -280,7 +280,7 @@
     askStatus?.pending_permission?.request_id === ask?.askId));
   let userInputAvailable = $derived(executorAnswerAvailable(view,"user_input",userInput?.requestId,locale,
     askStatus?.pending_user_input?.request_id === userInput?.requestId));
-  let executorAnswers = $derived(rows.filter(row => (row.kind === "permission_ask" || row.kind === "user_input") && row.answerFate).flatMap(row => { const sentence = executorAnswerSentence((row as {answerFate:"saved"|"applied"|"unconfirmed"}).answerFate, destinationName); return sentence === null ? [] : [{answerId:row.key,sentence}]; }));
+  let executorAnswers = $derived(rows.filter(row => (row.kind === "permission_ask" || row.kind === "user_input") && row.answerFate).flatMap(row => { const sentence = executorAnswerSentence((row as {answerFate:"saved"|"applied"|"unconfirmed"}).answerFate, destinationName, row.kind === "user_input" && row.state === "declined"); return sentence === null ? [] : [{answerId:row.key,sentence}]; }));
   const permissionCustomNote = $derived(askNoteKey === `permission:${ask?.askId}` ? currentAskNote : null);
   const userInputCustomNote = $derived(askNoteKey === `user_input:${userInput?.requestId}` ? currentAskNote : null);
   const permissionAvailabilityUnknown = $derived(permissionCustomNote === null && remote && !permissionAvailable);
@@ -863,7 +863,7 @@
     if (answeredPermissionAsk === askId) return;
     askNoteKey = `permission:${askId}`;
     askNote = null;
-    askNoteSaved = false;
+    askNoteSaved = null;
     busy = true;
     try {
       const pressedIn = openedId;
@@ -871,7 +871,7 @@
       // An answer that waited goes only to the ask it was pressed on.
       if (openedId !== pressedIn || ask?.askId !== askId) return;
       const { fate } = await answerPermissionAsk(pressedIn, askId, optionId);
-      askNoteSaved = fate === "saved";
+      askNoteSaved = fate === "saved" ? "answer" : null;
       askNote = fate !== "refused"
         ? null
         : "The backend did not take that answer. Cancelling the turn always works.";
@@ -890,7 +890,7 @@
     if (answeredUserInput === requestId) return false;
     askNoteKey = `user_input:${requestId}`;
     askNote = null;
-    askNoteSaved = false;
+    askNoteSaved = null;
     busy = true;
     try {
       const pressedIn = openedId;
@@ -898,7 +898,7 @@
       // Answers that waited go only to the question they were given for.
       if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
       const { fate } = await answerUserInput(pressedIn, requestId, answers);
-      askNoteSaved = fate === "saved";
+      askNoteSaved = fate === "saved" ? "answer" : null;
       askNote = fate !== "refused"
         ? null
         : "The backend did not take those answers. Try again or stop the turn.";
@@ -921,14 +921,14 @@
     if (answeredUserInput === requestId) return false;
     askNoteKey = `user_input:${requestId}`;
     askNote = null;
-    askNoteSaved = false;
+    askNoteSaved = null;
     busy = true;
     try {
       const pressedIn = openedId;
       await reachPanels(NOT_DONE_UNREACHABLE);
       if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
       const { fate } = await declineUserInput(pressedIn, requestId);
-      askNoteSaved = fate === "saved";
+      askNoteSaved = fate === "saved" ? "decline" : null;
       askNote = fate !== "refused"
         ? null
         : "The backend did not take that decline. Try again or stop the turn.";
@@ -970,7 +970,7 @@
     fateNote = null;
     errorNote = null;
     askNote = null;
-    askNoteSaved = false;
+    askNoteSaved = null;
   }
 
   /** Read the record again, and tell whatever is waiting on it what the record said.

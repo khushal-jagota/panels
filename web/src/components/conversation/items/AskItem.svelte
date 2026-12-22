@@ -79,10 +79,11 @@
     return null;
   });
 
+  const given = $derived(row.state === "declined" ? "Decline" : "Answer");
   /** Today's full sentence for an answer that has not reached the machine, in the details. */
   const fateSentence = $derived(
-    row.answerFate === "saved" ? `Answer saved at home; delivery to ${machine} is pending.`
-      : row.answerFate === "unconfirmed" ? `Answer was saved; application on ${machine} is unconfirmed.`
+    row.answerFate === "saved" ? `${given} saved at home; delivery to ${machine} is pending.`
+      : row.answerFate === "unconfirmed" ? `${given} was saved; application on ${machine} is unconfirmed.`
       : null
   );
 

@@ -299,6 +299,12 @@ describe("an own answer written in the composer", () => {
     expect(message.text).toBe("Check on mobile");
     expect(recallUserInputDraft("chat", request)).toBeNull();
 
+    // A decline sends no words, so the offered message stays and the question's draft goes.
+    rememberUserInputDraft("chat", offered);
+    finishUserInputDraft("chat", request, {}, "reply");
+    expect(message.text).toBe("Check on mobile");
+    expect(recallUserInputDraft("chat", request)).toBeNull();
+
     rememberUserInputDraft("chat", offered);
     finishUserInputDraft("chat", request, { style: { answers: ["Check on mobile"] } }, "reply");
     expect(message.text).toBe("");

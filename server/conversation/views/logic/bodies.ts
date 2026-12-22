@@ -382,7 +382,9 @@ export function row_body(
       const body = {
         kind: 'user_input',
         request_id: source.request_id,
-        can_decline: source.kind === 'user_input_requested' ? source.can_decline : false,
+        ...(source.kind === 'user_input_requested' && source.can_decline
+          ? { can_decline: true }
+          : {}),
         questions:
           source.kind === 'user_input_requested'
             ? source.questions.map((question) => ({

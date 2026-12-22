@@ -128,6 +128,7 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 | POST | `/conversations/:conversation_id/held-prompts/:held_prompt_id/promote` |
 | POST | `/conversations/:conversation_id/permission-answers` |
 | POST | `/conversations/:conversation_id/user-input-answers` |
+| POST | `/conversations/:conversation_id/user-input-declines` |
 
 The five record-owned `/view`, `/view/pages`, `/view/body`, `/view/receipts`, and `/view/body/content` routes remain on that same record runtime, store, and live tail. Startup reconciles once and rotates one epoch. Product routes do not create another store or rerun reconciliation.
 

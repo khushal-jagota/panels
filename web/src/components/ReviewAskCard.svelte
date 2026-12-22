@@ -50,6 +50,7 @@
     completeUserInputAnswers,
     filesRefusedNote,
     pendingAnswerAttachments,
+    clearUserInputDraft,
     emptyUserInputDraft,
     finishUserInputDraft,
     recallUserInputDraft,
@@ -79,9 +80,10 @@
   let busy = $state(false);
   let note = $state<string | null>(null);
   let noteSaved = $state(false);
+  let noteDeclined = $state(false);
   const machines = createQuery(() => ({ ...queries.machines(), enabled: !!view?.machine_id }));
   const destinationName = $derived(machineName(undefined, view?.machine_id, machines.data?.machines));
-  const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName) : note);
+  const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName, noteDeclined) : note);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
   let savedDraft: SavedUserInputDraft | null = null;
   let draftRequestId = $state("");
@@ -160,8 +162,9 @@
   /** The ask that the server took an answer for. The card can stay for a moment after
    *  that, and a second press must not send a second answer. */
   let answered: string | null = null;
-  function sentence(fate: "applied" | "saved" | "refused", refused: string): string | null {
+  function sentence(fate: "applied" | "saved" | "refused", refused: string, declined = false): string | null {
     noteSaved = fate === "saved";
+    noteDeclined = declined;
     return fate === "refused" ? refused : null;
   }
   /** The answer this card sent closed the ask. Only its own answer says so: a read that finds
@@ -209,8 +212,9 @@
       if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const { fate } = await declineUserInput(conversationId, request.request_id);
       if (fate !== "refused") answered = request.request_id;
-      note = sentence(fate, "The backend did not take that decline. Answer the question or open the conversation to stop the turn.");
+      note = sentence(fate, "The backend did not take that decline. Answer the question or open the conversation to stop the turn.", true);
       if (fate === "refused") return;
+      clearUserInputDraft(conversationId, request.request_id);
       releaseAttachments();
       await withinScreenWait(load());
       resolveIfClosed();

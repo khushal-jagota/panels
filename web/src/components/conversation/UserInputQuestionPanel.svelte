@@ -232,7 +232,30 @@
   async function decline(): Promise<void> {
     if (!onDecline || busy || submitting || declining || !answerAvailable) return;
     declining = true;
-    try { await onDecline(); } finally { declining = false; }
+    const letGo = holdRequestDrafts();
+    try {
+      // No answer went out, so the message this question borrowed stays in the box.
+      if (await onDecline() === true) letGo({});
+    } finally { declining = false; }
+  }
+
+  /** Remembers whose drafts these are before an answer or decline goes out, because the screen can
+   *  move to another request meanwhile. Call the result once the request took it. */
+  function holdRequestDrafts(): (answers: UserInputAnswers) => void {
+    const { requestId, questions } = request;
+    const conversationId = answerConversationId;
+    const key = messageKey;
+    const destinationId = uploadDestination.id;
+    const releaseComposer = onOwnAnswerUsed;
+    return (answers) => {
+      finishUserInputDraft(conversationId, { requestId, questions }, answers, key);
+      if ((request != null && request.requestId !== requestId) || answerConversationId !== conversationId) return;
+      releaseComposer?.(requestId, questions, answers);
+      completedRequest = true;
+      for (const each of questions) clearAttachmentDraft(`answer:${destinationId}:${requestId}:${each.question_id}`);
+      releaseStandalone();
+      attachmentDrafts = {};
+    };
   }
 
   function writeOther(value: string): void {
@@ -253,29 +276,18 @@
     const attachments = composerAnswers ? attachmentDrafts : allAttachments;
     const answers = completeUserInputAnswers(draft, request.questions, attachments);
     if (answers !== null) {
-      const submittedRequestId = request.requestId;
-      const submittedConversationId = answerConversationId;
-      const submittedKey = messageKey;
-      const submittedQuestionIds = request.questions.map((each) => each.question_id);
-      const submittedDestinationId = uploadDestination.id;
-      const releaseSubmittedDraft = onOwnAnswerUsed;
-      const submittedQuestions = request.questions;
+      const letGo = holdRequestDrafts();
       submitting = true;
       try {
-        const accepted = await onSubmit?.(answers);
-        if (accepted !== true) return;
-        finishUserInputDraft(submittedConversationId, { requestId: submittedRequestId, questions: submittedQuestions }, answers, submittedKey);
-        if ((request == null || request.requestId === submittedRequestId) && answerConversationId === submittedConversationId) {
-          releaseSubmittedDraft?.(submittedRequestId, submittedQuestions, answers);
-          completedRequest = true;
-          for (const questionId of submittedQuestionIds) clearAttachmentDraft(`answer:${submittedDestinationId}:${submittedRequestId}:${questionId}`);
-          releaseStandalone();
-          attachmentDrafts = {};
-        }
+        if (await onSubmit?.(answers) === true) letGo(answers);
       } finally { submitting = false; }
       return;
     }
-    const open = request.questions.findIndex((each) => userInputAnswerFor(draft, each).length === 0 && !(each.allow_other && attachments[each.question_id]?.length));
+    // Back to the first question that still needs the person: no answer yet, or files it cannot take.
+    const open = request.questions.findIndex((each) => {
+      const hasFiles = Boolean(attachments[each.question_id]?.length);
+      return each.text_only && hasFiles || userInputAnswerFor(draft, each).length === 0 && !(each.allow_other && hasFiles);
+    });
     if (open >= 0) selectStep(open);
   }
 

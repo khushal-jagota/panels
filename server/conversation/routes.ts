@@ -261,9 +261,8 @@ async function state_json(
       input instanceof UserInputRequestedEventPayload
         ? {
             request_id: input.request_id,
-            // Only a backend that can send a distinct decline sets this; an older reader that does
-            // not know the field simply shows no decline, and a form that cannot be declined omits it.
-            can_decline: input.can_decline,
+            // Present only when the backend can send a distinct decline. An older reader ignores it.
+            ...(input.can_decline ? { can_decline: true } : {}),
             questions: input.questions.map((question) => ({
               question_id: question.question_id,
               header: question.header,
