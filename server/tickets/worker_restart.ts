@@ -10,6 +10,7 @@ import { release_admission_leases } from '../runtime/admission_locks.ts';
  * fresh one. Only the mover starts it (incident #37).
  */
 import { PlannerError, type Principal } from '../core/contracts.ts';
+import { owned } from '../core/authority/logic.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
@@ -27,8 +28,14 @@ import {
   still_setting_up,
   WORKER_SETUP_RESTART_REFUSAL_SECONDS,
 } from '../ticket_workspaces/worker_setup.ts';
-export function require_restartable(sql: ReadSql, principal: Principal, ticket_id: string): Ticket {
-  requireAbove(sql, principal, { kind: 'ticket', id: ticket_id });
+export function require_restartable(
+  sql: ReadSql,
+  principal: Principal,
+  ticket_id: string,
+  rerun_command = false,
+): Ticket {
+  const target = { kind: 'ticket' as const, id: ticket_id };
+  requireAbove(sql, principal, rerun_command ? owned(target) : target);
   const ticket = tickets_data.read_ticket(sql, ticket_id);
   // A Worker that is setting up is alive. A setup that has outlived the bound may be stuck,
   // so restart stays available as the way out.
@@ -39,6 +46,11 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
       worker_setup: setup,
     });
   const ownership = stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow });
+  if (rerun_command && ownership !== 'command')
+    throw new PlannerError('validation', 'This Stage has no command to rerun', {
+      ticket_id,
+      stage: ticket.stage,
+    });
   if (
     ownership !== 'worker' &&
     ownership !== 'command' &&
@@ -58,7 +70,9 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
     const destination = read_machine(sql, ticket.machine_id);
     throw new PlannerError(
       'validation',
-      `Waiting for ${destination.name}: restart this Ticket once it is back`,
+      ownership === 'command'
+        ? `Waiting for ${destination.name}: rerun the command once it is back`
+        : `Waiting for ${destination.name}: restart this Ticket once it is back`,
       {
         ticket_id,
       },
@@ -68,6 +82,8 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
 }
 interface RestartOptions {
   now: () => number;
+  /** Only rerun the command of a command stage. The Ticket's own Worker can ask for this. */
+  rerun_command?: boolean;
   write_employee_configuration?: ((sql: TransactionSql, now: number) => void) | null;
 }
 export async function restart_worker(
@@ -83,10 +99,10 @@ export async function restart_worker(
   let step_queued = false;
   let reruns_command = false;
   // Refuse before the lock: a Home setup holds that lock until its Worker runs.
-  database.read((sql) => require_restartable(sql, principal, ticket_id));
+  database.read((sql) => require_restartable(sql, principal, ticket_id, options.rerun_command));
   await conversation_start.run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
     const ticket = database.read((sql) => {
-      const current = require_restartable(sql, principal, ticket_id);
+      const current = require_restartable(sql, principal, ticket_id, options.rerun_command);
       const refusal = conversation_start.configured_ticket_execution_refusal(
         database,
         sql,
@@ -96,20 +112,21 @@ export async function restart_worker(
       return current;
     });
     const target = { kind: 'ticket' as const, id: ticket_id };
-    // A command stage's restart runs the command again. The Worker's conversation stays, and the
+    // On a command stage this is a rerun of the command. The Worker's conversation stays, and the
     // mover stops a run that is still going before the next one starts.
     if (
       stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) === 'command'
     ) {
       reruns_command = true;
       step_queued = database.write((tx) => {
-        // As for a Worker, a restart takes the Ticket back from a move that failed.
+        // As for a Worker's restart, a rerun takes the Ticket back from a move that failed.
         finish_recipient_lifecycle(tx, target, begin_recipient_lifecycle(tx, target));
         // A new model or backend is for the later agent stages. The write refuses one while the
-        // Worker's conversation holds the old one, and then nothing restarts.
+        // Worker's conversation holds the old one, and then nothing reruns.
         options.write_employee_configuration?.(tx, options.now());
         apply(tx, 'worker_restarted', ticket_id, {
           killed_conversation_id: null,
+          rerun_by_worker: principal.kind === 'ticket',
           now: options.now(),
         });
         return step_attempts.read_open_attempt(tx, ticket_id)?.state === 'queued';

@@ -17,7 +17,7 @@
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
-  import { canSendBack } from "../lib/lifecycle";
+  import { canSendBack, isCommandStage } from "../lib/lifecycle";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
@@ -87,7 +87,7 @@
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
   let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
   // One restart for the red line and the conversation's "Not delivered" line.
-  const workerRestartAction = new WorkerRestart(() => stableId, () => Boolean(healthyTicket?.worker_error_reason));
+  const workerRestartAction = new WorkerRestart(() => stableId, () => Boolean(healthyTicket?.worker_error_reason) && !isCommandStage(healthyTicket));
   provideWorkerRestart(workerRestartAction);
   // What a conversation for this Ticket's worker would start on, asked of the server
   // because the server is what resolves it: the Worker type's launch defaults and

@@ -1,11 +1,13 @@
 <script lang="ts">
-  /* A Worker whose step errored: one red line, in the ErrorLine look. Pressed, it opens in
-     place into the same red surface: what happened, and Cancel and Restart and retry. */
+  /* A Worker or a command whose step errored: one red line, in the ErrorLine look. Pressed, it opens in
+     place into the same red surface: what happened, and Cancel and the button that
+     tries again. */
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "./Button.svelte";
   import DetailsChevron from "./conversation/DetailsChevron.svelte";
   import { queries } from "../lib/queryCatalogue";
   import { machineName } from "../lib/ticketMachines";
+  import { isCommandStage } from "../lib/lifecycle";
   import { errorMessage } from "../lib/ui";
   import { commandErrorWords, workerErrorWords } from "../lib/workerError";
   import type { WorkerRestart } from "../lib/workerRestart.svelte";
@@ -13,9 +15,8 @@
 
   let { ticket, restart }: { ticket: ValidWorkspaceTicket; restart: WorkerRestart } = $props();
   const machines = createQuery(() => queries.machines());
-  const runsCommand = $derived(ticket.workflow.stages.find(stage => stage.id === ticket.stage)?.ownership_mode === "command");
   const words = $derived(ticket.worker_error_reason
-    ? runsCommand ? commandErrorWords(ticket.worker_error_reason) : workerErrorWords(ticket.worker_error_reason, ticket.unresolved_decision_feedback ?? [], machineName(ticket.locale, ticket.machine_id, machines.data?.machines))
+    ? isCommandStage(ticket) ? commandErrorWords(ticket.worker_error_reason) : workerErrorWords(ticket.worker_error_reason, ticket.unresolved_decision_feedback ?? [], machineName(ticket.locale, ticket.machine_id, machines.data?.machines))
     : null);
   let open = $state(false);
   const uid = $props.id();
@@ -38,7 +39,7 @@
         {#if restart.error}<p class="worker-error-failure" role="alert">{errorMessage(restart.error)}</p>{/if}
         <div class="worker-error-actions">
           <Button variant="ghost" disabled={restart.busy} onclick={() => (open = false)}>Cancel</Button>
-          <Button variant="secondary" disabled={restart.busy} onclick={() => void restart.restart()} data-worker-restart>{restart.busy ? "Restarting…" : "Restart and retry"}</Button>
+          <Button variant="secondary" disabled={restart.busy} onclick={() => void restart.restart()} data-worker-restart>{restart.busy ? words.retry.busyLabel : words.retry.label}</Button>
         </div>
       </div>
     {/if}

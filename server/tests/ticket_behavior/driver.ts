@@ -132,6 +132,8 @@ export interface Actor {
   /** `panels ticket delete`. */
   delete(ticket: string, confirmation?: string): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
+  /** `panels ticket rerun`. */
+  rerun(ticket: string): Promise<Response>;
   /** Clear the Ticket's conversation, as the workspace's reset does. */
   reset_conversation(ticket: string): Promise<Response>;
   message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
@@ -610,6 +612,7 @@ export async function open_world(): Promise<World> {
             (confirmation === undefined ? '' : `?confirmation=${confirmation}`),
         ),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
+      rerun: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, { rerun_command: true }),
       reset_conversation: (ticket) => as('POST', `/tickets/${ticket}/conversation/reset`, {}),
       message(to, text) {
         // Without a message_id the route answers after delivery, with its fate.

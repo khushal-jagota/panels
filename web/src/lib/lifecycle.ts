@@ -242,10 +242,15 @@ export function lifecycleFor(
   return lc;
 }
 
+/** The Ticket is at a stage whose step is a command, not a Worker's turn. */
+export function isCommandStage(detail: Pick<TicketDetail, "stage" | "workflow"> | undefined): boolean {
+  return detail?.workflow?.stages.find(stage => stage.id === detail.stage)?.ownership_mode === "command";
+}
+
 /**
  * A send back needs somewhere to go: the Worker's conversation, or, on a command stage, the
  * command's next run, which takes the note in its context.
  */
 export function canSendBack(detail: Pick<TicketDetail, "conversation_id" | "stage" | "workflow">): boolean {
-  return Boolean(detail.conversation_id) || detail.workflow?.stages.find(stage => stage.id === detail.stage)?.ownership_mode === "command";
+  return Boolean(detail.conversation_id) || isCommandStage(detail);
 }

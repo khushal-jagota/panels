@@ -129,6 +129,13 @@ function caller(inv: Invocation): Caller {
   if (actor === 'manager' && mid) return { kind: 'manager', id: mid };
   return null;
 }
+function rerun_text(data: Body): string {
+  const id = scalar(data.ticket_id);
+  if (!data.step_queued)
+    return `${id}: a proposal waits for review, so its command does not rerun.`;
+  const waits = data.step_waits_for;
+  return `${id}: its command reruns.${waits === null ? '' : ` It waits: ${scalar(waits)}`}`;
+}
 function own_ticket(inv: Invocation): string {
   const self = caller(inv);
   if (self?.kind === 'ticket') return self.id;
@@ -1216,6 +1223,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         as_json,
         `Worker cleanup ${data.complete ? 'complete' : 'not proven'}: ${scalar(data.reason)}`,
       );
+    case 'ticket rerun':
+      data = await send(inv, 'POST', `/api/tickets/${ticket_id(inv, v.ticket_id)}/restart-worker`, {
+        json_body: { rerun_command: true },
+      });
+      return emit(data, as_json, rerun_text(data));
     case 'ticket restart-worker': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'restart-worker needs --backend and --model together, or neither');
@@ -1230,14 +1242,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/restart-worker`, {
         json_body: body,
       });
-      if (data.reruns_command) {
-        const human = !data.step_queued
-          ? `${scalar(v.ticket_id)}: no step is due at its current Stage.`
-          : data.step_waits_for === null
-            ? `${scalar(v.ticket_id)}: its command runs again.`
-            : `${scalar(v.ticket_id)}: its command runs again. It waits: ${scalar(data.step_waits_for)}`;
-        return emit(data, as_json, human);
-      }
+      if (data.reruns_command) return emit(data, as_json, rerun_text(data));
       const configuration = data.employee_configuration;
       const launch = `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}`;
       let human = data.step_queued

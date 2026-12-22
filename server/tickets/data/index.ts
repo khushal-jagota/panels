@@ -1098,12 +1098,13 @@ export function clear_ticket_conversation_link(
 export function restart_worker_step(
   tx: TransactionSql,
   id: string,
-  o: { killed_conversation_id: string | null; now: number },
+  o: { killed_conversation_id: string | null; rerun_by_worker?: boolean; now: number },
 ): void {
   const ticket = load_ticket_for_write(tx, id);
   const revision = step_attempts.current_send_back(tx, ticket);
   step_attempts.open_next_attempt(tx, id, o.now, {
     retry_uncertain: revision?.delivery !== 'unknown',
+    rerun_by_worker: o.rerun_by_worker,
   });
   // An older schema could drop the attempt's note while keeping the decision. A restart is
   // explicit authority to recover the reason when the old delivery no longer has evidence.

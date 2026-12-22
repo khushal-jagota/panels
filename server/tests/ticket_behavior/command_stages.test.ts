@@ -166,15 +166,44 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
   expect(world.take()).toEqual([]);
   expect(world.command_runs).toHaveLength(1);
 
-  // Restart is the explicit rerun, and its reply says so: no model, no turn to stop.
-  const restarted = await world.owner.restart_worker(ticket);
-  expect(restarted).toMatchObject({
-    status: 200,
-    body: { reruns_command: true, step_queued: true, step_waits_for: null },
-  });
+  // The Worker can rerun the command of its own Ticket, but no other act of a restart is its own.
+  // It asked, so it hears of the fail as well as the supervisor.
+  const reruns = { status: 200, body: { reruns_command: true, step_queued: true } };
+  const refused = { status: 400, body: { error: { code: 'agent_forbidden' } } };
+  const worker = world.worker(ticket);
+  expect(await worker.restart_worker(ticket)).toMatchObject(refused);
+  expect(await worker.rerun(ticket)).toMatchObject(reruns);
   await world.settle();
   expect(world.command_runs).toHaveLength(2);
-  expect(world.command_runs[1]!.context).toMatchObject({ decision_notes: [] });
+  expect(world.take()).toEqual([]);
+  world.end_command(ticket, { exit_status: 1, log_tail: 'E: still no disk' });
+  await world.settle();
+  const heard = world.take();
+  expect(heard.map(({ to, kind }) => `${to} ${kind}`).sort()).toEqual([
+    `manager:${manager} notice`,
+    `ticket:${ticket} notice`,
+  ]);
+  for (const { text } of heard) expect(text).toContain('E: still no disk');
+
+  // A supervisor's rerun fails to the supervisor only. An agent stage has no command to rerun.
+  expect(await world.manager(manager).rerun(ticket)).toMatchObject(reruns);
+  await world.settle();
+  world.end_command(ticket, { exit_status: 1 });
+  await world.settle();
+  expect(world.take()).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
+  const agent_stage = await world.create({ supervisor: { manager }, workflow: workflow() });
+  expect(await world.worker(agent_stage).rerun(agent_stage)).toMatchObject({
+    status: 400,
+    body: { error: { message: 'This Stage has no command to rerun' } },
+  });
+  expect(await world.worker(agent_stage).rerun(ticket)).toMatchObject(refused);
+  await world.settle();
+  world.take();
+
+  expect(await world.owner.restart_worker(ticket)).toMatchObject(reruns);
+  await world.settle();
+  expect(world.command_runs).toHaveLength(4);
+  expect(world.command_runs[3]!.context).toMatchObject({ decision_notes: [] });
 
   // Risk: a command that passes quietly, or prints more than a result carries, fails its stage
   // instead of filing what it has. A cut output must link the file that keeps the rest.
@@ -185,7 +214,7 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
   expect(await world.ticket(ticket), 'no output').toMatchObject({
     ticket_status: 'awaiting_approval',
     pending_proposal: {
-      body: `The command exited 0 with no output. Run record: ${record(1)}\n`,
+      body: `The command exited 0 with no output. Run record: ${record(3)}\n`,
       proposed_by: 'command',
     },
   });
@@ -197,7 +226,7 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
   expect(await world.ticket(ticket), 'output too large to carry').toMatchObject({
     ticket_status: 'awaiting_approval',
     pending_proposal: {
-      body: `Line 1 of many.\n\n*The output was cut here. The run record keeps the rest, up to 16 MB: ${record(2, 'output.md')}*\n`,
+      body: `Line 1 of many.\n\n*The output was cut here. The run record keeps the rest, up to 16 MB: ${record(4, 'output.md')}*\n`,
     },
   });
 });

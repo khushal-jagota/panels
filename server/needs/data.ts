@@ -66,6 +66,8 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     attempt_id: number | null;
     attempt_state: string | null;
     error_reason: string | null;
+    runs_command: number;
+    rerun_by_worker: number | null;
     opener_message_id: string | null;
     resumed_by_message: number | null;
     compacted_through_sequence: number | null;
@@ -75,7 +77,8 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
       't.ceiling_holder,t.manager_kind,t.manager_id,' +
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
-      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,a.compacted_through_sequence,' +
+      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.rerun_by_worker,a.opener_message_id,a.compacted_through_sequence,' +
+      "EXISTS (SELECT 1 FROM json_each(t.workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=a.stage AND json_extract(s.value,'$.ownership_mode')='command') AS runs_command," +
       '(a.turn_number IS NOT NULL AND a.opener_dispatch IS NULL) AS resumed_by_message,' +
       "(SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=t.id AND c.state='closed') AS last_closed_attempt_id " +
       "FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed' WHERE t.id=?",
@@ -104,6 +107,8 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
             attempt_id: Number(row.attempt_id),
             state: row.attempt_state!,
             error_reason: row.error_reason,
+            runs_command: !!row.runs_command,
+            rerun_by_worker: !!row.rerun_by_worker,
             opener_message_id: row.opener_message_id,
             resumed_by_message: !!row.resumed_by_message,
             compacted_through_sequence:
@@ -576,7 +581,7 @@ const OFFERABLE =
   "n.state='open' AND NOT EXISTS (SELECT 1 FROM needs w WHERE w.state='open' AND w.recipient_kind=n.recipient_kind AND w.recipient_id=n.recipient_id AND w.not_before>?) " +
   // While a superseded schedule notice is in delivery, keep only the latest replacement open.
   "AND (n.kind NOT IN ('schedule_wake','schedule_failure') OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
-  `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
+  `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind IN ('delivery_failure_notice','error_alert') AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
   `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))`;

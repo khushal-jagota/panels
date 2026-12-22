@@ -1179,6 +1179,13 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
+  command('ticket rerun', 'Rerun the command of a Ticket at a command stage.', [
+    argument('ticket_id', '[TICKET_ID]', text, {
+      envNames: ['PLAN_TICKET_ID'],
+      description: 'Default: your own Ticket.',
+    }),
+    json_output(),
+  ]);
   command('ticket resume', 'Resume automatic Worker steps under the existing gates.', [
     TICKET_ID(),
     json_output(),
