@@ -72,6 +72,9 @@ export function owner_send_outcome(
     refusal_reason: row.state === 'refused' ? text(answer.refusal_reason) : null,
     // A message withdrawn for editing names no reason, and its answer reads as refused.
     reason: ['refused', 'discarded'].includes(row.state) ? text(answer.reason) : null,
+    ...(row.state === 'refused' && answer.saved_session_missing === true
+      ? { saved_session_missing: true as const }
+      : {}),
   };
 }
 

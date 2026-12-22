@@ -1,5 +1,11 @@
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
-export type BackendUsageOutcome = 'succeeded' | 'unavailable' | 'unauthenticated' | 'failed';
+/**
+ * `unsupported` is a known active backend answering that it does not report allowance. It is a
+ * confirmed lack of the feature, not a failure. An offline machine, an absent source and an
+ * unknown key stay `unavailable`.
+ */
+export type BackendUsageOutcome =
+  'succeeded' | 'unavailable' | 'unauthenticated' | 'failed' | 'unsupported';
 export type BackendUsageWindowKind = 'five_hour' | 'seven_day';
 /** One allowance window as its provider reports it, in T3 Code's `ServerProviderUsageWindow` shape. */
 export interface BackendUsageWindow {
@@ -37,7 +43,7 @@ export interface CachedBackendUsage extends BackendUsageAccount {
 export interface FailedBackendUsage {
   /** The account at the time of the attempt, independent of the last good figures. */
   readonly account_label: string | null;
-  readonly outcome: Exclude<BackendUsageOutcome, 'succeeded'>;
+  readonly outcome: Exclude<BackendUsageOutcome, 'succeeded' | 'unsupported'>;
   readonly detail: string | null;
   readonly failed_at: Date;
 }

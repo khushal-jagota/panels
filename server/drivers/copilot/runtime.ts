@@ -1,9 +1,11 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
-import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
+import { MODEL_LEVEL_TIMEOUT_SECONDS } from '../../conversation/snapshot/configuration.ts';
 import type { AcpCatalog } from '../acp/catalog.ts';
+import type { CheckModels } from '../acp/model_list.ts';
 import { acp_runtime } from '../acp/runtime.ts';
+import { is_sign_in_error } from '../acp/sign_in_error.ts';
 import { copilot_driver } from './driver.ts';
 
 function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
@@ -22,10 +24,28 @@ function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, str
 }
 
 function sign_in_error(error: unknown) {
-  return error instanceof RequestError && error.code === -32000
+  return is_sign_in_error(error)
     ? 'GitHub Copilot CLI requires authentication. Run `copilot login` on this machine or configure a local provider.'
     : null;
 }
+
+// Copilot 1.0.125 offers Auto even to local providers that reject it.
+const check_auto: CheckModels = async (names, choose, checks, stop) => {
+  if (names.current === 'auto' || !names.entries.some(({ value }) => value === 'auto')) return;
+  checks.unread.add('auto');
+  const limit = AbortSignal.any([stop, AbortSignal.timeout(MODEL_LEVEL_TIMEOUT_SECONDS * 1000)]);
+  try {
+    await choose(names.option_id, 'auto', limit);
+  } catch (error) {
+    if (limit.aborted) return;
+    if (!(error instanceof RequestError) || !error.message.includes('Auto is unavailable')) {
+      checks.refused = true;
+      return;
+    }
+    checks.hidden.add('auto');
+  }
+  checks.unread.delete('auto');
+};
 
 export const catalog: AcpCatalog = {
   driver: copilot_driver,
@@ -34,33 +54,9 @@ export const catalog: AcpCatalog = {
   async environment(env) {
     return configuration(env);
   },
-  async read_models(session, choose) {
-    const option = session.configOptions?.find((o) => o.category === 'model');
-    if (option?.type !== 'select' || !option.options.length)
-      return answer({
-        diagnoses: [
-          'GitHub Copilot CLI offered no models. Check /model in Copilot on this machine.',
-        ],
-      });
-    let entries = option.options.flatMap((o) => ('value' in o ? [o] : o.options));
-    // Copilot 1.0.125 offers Auto even to local providers that reject it.
-    if (option.currentValue !== 'auto' && entries.some((o) => o.value === 'auto')) {
-      try {
-        await choose(option.id, 'auto');
-      } catch (error) {
-        if (!(error instanceof RequestError) || !error.message.includes('Auto is unavailable'))
-          throw error;
-        entries = entries.filter((o) => o.value !== 'auto');
-      }
-    }
-    return answer({
-      models: entries.map(({ value, name }) =>
-        model({ model_id: value, display_name: name, reasoning_effort_options: null }),
-      ),
-      default_model_id: option.currentValue,
-      complete: true,
-    });
-  },
+  no_models: 'GitHub Copilot CLI offered no models. Check /model in Copilot on this machine.',
+  refusal: 'GitHub Copilot CLI could not read every model.',
+  check_models: check_auto,
 };
 export const { executor, create_instance } = acp_runtime(
   catalog,

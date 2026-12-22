@@ -724,6 +724,26 @@ export function createConversationRoutes(
         }
       },
     );
+    app.post<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/user-input-declines',
+      async (request) => {
+        const fields = body_fields(request.body);
+        const request_id = fields.text('request_id');
+        const operation_id = answer_operation_id(fields);
+        fields.extras(['request_id', 'operation_id']);
+        fields.finish();
+        answerable_conversation(runtime, request.params.conversation_id, operation_id);
+        return {
+          fate: await answer_error(() =>
+            runtime.core.decline_user_input(
+              request.params.conversation_id,
+              request_id!,
+              operation_id,
+            ),
+          ),
+        };
+      },
+    );
     app.get<{ Params: { conversation_id: string; operation_id: string } }>(
       '/conversations/:conversation_id/answer-receipts/:operation_id',
       async (request) => {
