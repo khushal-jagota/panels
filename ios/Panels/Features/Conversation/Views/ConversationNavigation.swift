@@ -710,8 +710,9 @@ private struct ConversationControls: View {
             requestForm
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
+                    let showsWaitSubtitle = speech.phase == .saved && store.serverConnection.banner?.voiceWaitSubtitle != nil
                     ConversationQueueTray(model: model, keyboardUp: keyboardUp,
-                                          card: request != nil || ConversationLayout.usesCard(answer ?? model, speech),
+                                          card: request != nil || ConversationLayout.usesCard(answer ?? model, speech, showsWaitSubtitle: showsWaitSubtitle),
                                           changingID: changingQueue, change: changeQueue)
                         .transition(.queueFold)
                 }

@@ -24,6 +24,10 @@ import Observation
     private static var recordingID: String?
     private var work: PendingWork?
     private var api: APIClient?
+    /// The client bound when this recorder started or restored, so Stop can proceed without reading the view environment.
+    var boundAPI: APIClient? { api }
+    private var restoredDraftID: String?
+    private var recordedDuration: TimeInterval = 0
     @ObservationIgnored private let awake: KeepAwake
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private var meterTask: Task<Void, Never>?
@@ -56,12 +60,25 @@ import Observation
 
     func restore(api: APIClient, draftID: String?, savedWork: [PendingWork]) {
         guard recorder == nil, !fixtureRecording, let draftID else { return }
+        let previousWorkID = work?.id
+        let previousPhase = phase
+        let draftChanged = restoredDraftID != nil && restoredDraftID != draftID
+        restoredDraftID = draftID
         self.api = api
         work = savedWork.last { $0.kind == .voice && $0.draftID == draftID && $0.state != .sent }
         guard var saved = work else {
             endRing()
             phase = .idle
             savedDuration = 0
+            let emptyID = [previousWorkID, savedWork.last { $0.kind == .voice && $0.draftID == draftID && $0.state == .sent }?.id]
+                .compactMap { $0 }
+                .first { outbox.takeEmptyVoice($0) }
+            if emptyID != nil {
+                error = "No speech heard. Try again."
+                Haptics.play(.warning)
+            } else if draftChanged || previousPhase == .failed {
+                error = nil
+            }
             return
         }
         if saved.state == .recording, saved.id != Self.recordingID {
@@ -143,9 +160,9 @@ import Observation
             ])
             recorder.isMeteringEnabled = true
             guard recorder.record() else { throw APIError(status: 0, message: "Recording could not start. Use the keyboard.") }
-            self.work = saved; self.api = api
+            self.work = saved; self.api = api; self.restoredDraftID = draftID
             self.recorder = recorder; Self.recordingID = id
-            startedAt = Date(); savedDuration = 0; level = 0; phase = .recording; error = nil
+            startedAt = Date(); savedDuration = 0; recordedDuration = 0; level = 0; phase = .recording; error = nil
             awake.hold(self)
             startMetering()
             Haptics.play(.press)
@@ -167,10 +184,12 @@ import Observation
         awake.release(self)
         stopMetering()
         guard recorder != nil || fixtureRecording else { return }
-        let elapsed = recorder.map { max($0.currentTime, Date().timeIntervalSince(startedAt)) } ?? max(1, Date().timeIntervalSince(startedAt))
+        let recorded = recorder.map { max($0.currentTime, recordedDuration) }
+        recordedDuration = 0
         recorder?.stop(); recorder = nil; fixtureRecording = false; Self.recordingID = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         guard var work, let api else { return }
+        let elapsed = recorded.flatMap { $0 > 0 ? $0 : nil } ?? Self.fileDuration(work.audioFile) ?? max(1, Date().timeIntervalSince(startedAt))
         work.state = .waiting
         work.audioDuration = elapsed
         savedDuration = elapsed
@@ -187,23 +206,33 @@ import Observation
         return await transcribe(api: api)
     }
 
+    /// Synchronous first half of Stop for callers that need the saved/ring state immediately,
+    /// followed by `transcribe(api:)` in an async task.
+    func finishRecordingForStop() {
+        preserve()
+        beginRing()
+    }
+
     @discardableResult
     func transcribe(api: APIClient) async -> String? {
         guard let work else { return nil }
+        let itemID = work.id
         phase = .saved; error = nil
         let server = LocalStore.server(api.baseURL)
-        if outbox.work(server, id: work.id)?.state == .failed {
+        if outbox.work(server, id: itemID)?.state == .failed {
             beginRing()
-            await outbox.retry(work.id, api: api)
+            await outbox.retry(itemID, api: api)
         }
         await outbox.drain(api: api)
-        let current = outbox.work(server, id: work.id)
+        // Apply the outcome only if the recorder still holds this same item (or none) and is not recording a new one.
+        guard phase != .recording, !starting, self.work == nil || self.work?.id == itemID else { return nil }
+        let current = outbox.work(server, id: itemID)
         if current == nil || current?.state == .sent {
             endRing()
             phase = .idle
             self.work = nil
             savedDuration = 0
-            if outbox.takeEmptyVoice(work.id) {
+            if outbox.takeEmptyVoice(itemID) {
                 error = "No speech heard. Try again."
                 Haptics.play(.warning)
             }
@@ -257,7 +286,12 @@ import Observation
         meterTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(60))
-                guard let self, let recorder = self.recorder, self.phase == .recording else { break }
+                guard !Task.isCancelled, let self, let recorder = self.recorder, self.phase == .recording else { break }
+                if !recorder.isRecording {
+                    self.preserve()
+                    break
+                }
+                self.recordedDuration = max(self.recordedDuration, recorder.currentTime)
                 recorder.updateMeters()
                 let power = recorder.averagePower(forChannel: 0)
                 self.level = max(0, min(1, (power + 50) / 50))

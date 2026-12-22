@@ -2309,6 +2309,7 @@ import os
 /// The message box is a view, so the host tests do not build it.
 @MainActor final class ConversationComposerTests: XCTestCase {
     func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
+        let api = APIClient(baseURL: URL(string: "https://stop-\(UUID().uuidString.lowercased()).invalid")!)
         let turn = ConversationModel()
         turn.draft = "Chat"
         turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
@@ -2319,11 +2320,14 @@ import os
         let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
             replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
         XCTAssertTrue(box.primaryDisabled)
-        speech.phase = .recording
+        let live = PendingWork(id: "stop-test-\(UUID().uuidString)", created: .now, kind: .voice, state: .recording, audioFile: "stop.m4a", draftID: "stop-draft")
+        speech.simulateRecording(work: live, api: api)
         XCTAssertFalse(box.primaryDisabled)
         editor.draft = "First answer"
         XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
-        XCTAssertEqual(box.primary, .stopRecording)
+        box.primaryAction(box.primary)
+        XCTAssertEqual(speech.phase, .saved)
+        XCTAssertTrue(speech.showingRing)
     }
 
     func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {

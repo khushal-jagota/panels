@@ -69,6 +69,15 @@ enum ConnectionBannerState: Equatable {
     case homeBack
 
     var isNote: Bool { self == .backOnline || self == .homeBack }
+    /// The wait line shown on a saved voice recording when this connection banner is up.
+    var voiceWaitSubtitle: String? {
+        switch self {
+        case .offline: "Becomes words when you’re back online"
+        case .homeUnreachable: "Becomes words when it’s back"
+        case .tailscaleOff: "Becomes words when it’s back on"
+        default: nil
+        }
+    }
 }
 
 /// A banner changes only after its reason has held for a moment, so a flapping network

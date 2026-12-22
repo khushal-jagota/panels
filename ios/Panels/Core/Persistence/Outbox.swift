@@ -604,7 +604,9 @@ import os
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed, note: "The recording could not be read.") }
         } catch {
             let failure: Failure
-            if (error as? URLError)?.code == .timedOut, api.serverConnection?.answeredSince(attempt) == true {
+            if let apiError = error as? APIError, apiError.homeDidNotAnswer {
+                failure = .later
+            } else if (error as? URLError)?.code == .timedOut, api.serverConnection?.answeredSince(attempt) == true {
                 failure = .unsettled("The transcription took too long. Try again.")
             } else {
                 failure = Self.classify(error)

@@ -2385,6 +2385,68 @@ import XCTest
         XCTAssertEqual(model.draft, "")
     }
 
+    /// Risk: when the home is down (proxy 502/503/504 with `homeDidNotAnswer`), five tries
+    /// would stop in about a minute instead of keeping "Becomes words when it's back".
+    func testVoiceNoteWaitsWhenHomeDoesNotAnswerMoreThanFiveTimes() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outbox = Outbox(store: store)
+        try outbox.save(PendingWork(id: "home-down-voice", created: .now, kind: .voice, audioFile: file, draftID: "chat-draft"), server: server)
+        OfflineProtocol.state.voiceStatus = 502
+        for _ in 0..<(Outbox.unsettledAttemptBound + 2) {
+            await relaunch().drain(api: api)
+        }
+        let summary = try XCTUnwrap(try store.outgoing.summary(server: server, id: "home-down-voice"))
+        XCTAssertEqual(summary.state, PendingWork.State.waiting.rawValue)
+        XCTAssertEqual(summary.unsettledAttempts, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// Risk: answering one question by voice and starting a recording on the next question
+    /// before the first transcript arrives must keep both drafts and pending states isolated.
+    func testQuestionAnsweredByVoiceAndNextQuestionRecordedBeforeFirstArrives() async throws {
+        let file1 = "test-\(UUID()).m4a", file2 = "test-\(UUID()).m4a"
+        let url1 = LocalStore.directory.appendingPathComponent(file1)
+        let url2 = LocalStore.directory.appendingPathComponent(file2)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url1)
+        try Data([4, 5, 6]).write(to: url2)
+        defer { try? FileManager.default.removeItem(at: url1); try? FileManager.default.removeItem(at: url2) }
+        let outbox = Outbox(store: store)
+        let first = ConversationModel(outbox: outbox)
+        let second = ConversationModel(outbox: outbox)
+        first.restore(owner: .chief, api: api, draftID: "answer:q1", savedWork: [], recoverConversationID: false)
+        second.restore(owner: .chief, api: api, draftID: "answer:q2", savedWork: [], recoverConversationID: false)
+        try outbox.save(PendingWork(id: "q1-voice", created: .now, kind: .voice, state: .waiting, audioFile: file1, draftID: "answer:q1"), server: server)
+        let gate = DispatchSemaphore(value: 0)
+        OfflineProtocol.state.voiceGate = gate
+        let drainFirst = Task { await outbox.drain(api: api) }
+        for _ in 0..<500 where !outbox.transcriptionsInFlight.contains("q1-voice") { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(outbox.transcriptionsInFlight.contains("q1-voice"))
+
+        try outbox.save(PendingWork(id: "q2-voice", created: .now, kind: .voice, state: .recording, audioFile: file2, draftID: "answer:q2"), server: server)
+        XCTAssertTrue(first.hasPendingVoice)
+        XCTAssertTrue(second.hasPendingVoice)
+
+        gate.signal()
+        await drainFirst.value
+        XCTAssertEqual(first.draft, "Recorded words")
+        XCTAssertFalse(first.hasPendingVoice)
+        XCTAssertTrue(second.hasPendingVoice)
+        XCTAssertEqual(outbox.work(server, id: "q2-voice")?.state, .recording)
+
+        OfflineProtocol.state.voiceGate = nil
+        var q2Waiting = try XCTUnwrap(outbox.work(server, id: "q2-voice"))
+        q2Waiting.state = .waiting
+        try outbox.save(q2Waiting, server: server)
+        await outbox.drain(api: api)
+        XCTAssertEqual(second.draft, "Recorded words")
+        XCTAssertFalse(second.hasPendingVoice)
+    }
+
 #if os(iOS)
     /// Risk: a second box opened on the same draft must not treat a live recording as
     /// interrupted and send an unfinished file.
@@ -2409,6 +2471,108 @@ import XCTest
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "live-voice")?.state, .sent)
         XCTAssertEqual(store.draft(server: server, id: "shared-draft"), "Recorded words")
+    }
+
+    /// Risk: cancelling a slow transcription and starting a new recording must not let the
+    /// old drain (whether it succeeds or fails) clear or fail the new recording.
+    func testCancelDuringSlowTranscriptionAndNewRecordingIsNotWipedByOldResult() async throws {
+        func makeAudio(_ id: String) throws -> (PendingWork, URL) {
+            let file = "test-\(id)-\(UUID()).m4a"
+            let url = LocalStore.directory.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+            try Data([1, 2, 3]).write(to: url)
+            let work = PendingWork(id: id, created: .now, kind: .voice, state: .recording, audioFile: file, draftID: "race-draft")
+            return (work, url)
+        }
+        let (first, url1) = try makeAudio("first")
+        let (second, url2) = try makeAudio("second")
+        let (third, url3) = try makeAudio("third")
+        defer {
+            try? FileManager.default.removeItem(at: url1)
+            try? FileManager.default.removeItem(at: url2)
+            try? FileManager.default.removeItem(at: url3)
+        }
+        let outbox = Outbox(store: store)
+        let recorder = VoiceRecorder(outbox: outbox)
+        defer { recorder.cancel() }
+
+        // Old request succeeds while a new recording is active.
+        try outbox.save(first, server: server)
+        recorder.simulateRecording(work: first, api: api)
+        let gate1 = DispatchSemaphore(value: 0)
+        OfflineProtocol.state.voiceGate = gate1
+        let stop1 = Task { await recorder.stop(api: api) }
+        for _ in 0..<500 where !outbox.transcriptionsInFlight.contains("first") { try await Task.sleep(for: .milliseconds(10)) }
+        recorder.cancel()
+        try outbox.save(second, server: server)
+        recorder.simulateRecording(work: second, api: api)
+        gate1.signal()
+        _ = await stop1.value
+        XCTAssertEqual(recorder.phase, .recording)
+        XCTAssertEqual(outbox.work(server, id: "second")?.state, .recording)
+
+        // Old request fails while a newer recording is active.
+        let gate2 = DispatchSemaphore(value: 0)
+        OfflineProtocol.state.voiceGate = gate2
+        OfflineProtocol.state.voiceStatus = 400
+        let stop2 = Task { await recorder.stop(api: api) }
+        for _ in 0..<500 where !outbox.transcriptionsInFlight.contains("second") { try await Task.sleep(for: .milliseconds(10)) }
+        recorder.cancel()
+        try outbox.save(third, server: server)
+        recorder.simulateRecording(work: third, api: api)
+        gate2.signal()
+        _ = await stop2.value
+        XCTAssertEqual(recorder.phase, .recording)
+        XCTAssertNil(recorder.error)
+        XCTAssertEqual(outbox.work(server, id: "third")?.state, .recording)
+    }
+
+    /// Risk: when the last composer showing a recorder leaves mid-recording, the audio must
+    /// be preserved and transcribed into the draft.
+    func testComposerLeavingDuringRecordingPreservesAndTranscribesIntoDraft() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outbox = Outbox(store: store)
+        let recorder = VoiceRecorder(outbox: outbox)
+        let composerID = UUID()
+        recorder.shown(by: composerID)
+        let live = PendingWork(id: "leaving-voice", created: .now, kind: .voice, state: .recording, audioFile: file, draftID: "leaving-draft")
+        try outbox.save(live, server: server)
+        recorder.simulateRecording(work: live, api: api)
+        recorder.hidden(by: composerID)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "leaving-voice")?.state, .sent)
+        XCTAssertEqual(store.draft(server: server, id: "leaving-draft"), "Recorded words")
+    }
+
+    /// Risk: a silent recording that waited offline must still show "No speech heard. Try again."
+    /// when it finishes later, and must not leak that error onto another draft.
+    func testEmptyTranscriptAfterOfflineWaitShowsNoSpeechSentence() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outbox = Outbox(store: store)
+        let recorder = VoiceRecorder(outbox: outbox)
+        try outbox.save(PendingWork(id: "silent-voice", created: .now, kind: .voice, state: .waiting, audioFile: file, draftID: "silent-draft"), server: server)
+        OfflineProtocol.state.offline = true
+        await outbox.drain(api: api)
+        recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
+        XCTAssertEqual(recorder.phase, .saved)
+
+        OfflineProtocol.state.offline = false
+        OfflineProtocol.state.voiceTranscript = ""
+        await outbox.drain(api: api)
+        recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
+        XCTAssertEqual(recorder.phase, .idle)
+        XCTAssertEqual(recorder.error, "No speech heard. Try again.")
+
+        recorder.restore(api: api, draftID: "other-draft", savedWork: [])
+        XCTAssertNil(recorder.error)
     }
 #endif
 }
@@ -2461,6 +2625,8 @@ private final class OfflineState: @unchecked Sendable {
         /// Holds a transcription request open until the test signals it.
         var voiceGate: DispatchSemaphore?
         var voiceTimeout = false
+        var voiceStatus = 200
+        var voiceTranscript = "Recorded words"
         var onVoiceAttempt: (@Sendable () -> Void)?
         var uploadStatuses: [String: [String: Any]] = [:]
         var uploadReservations = 0
@@ -2496,6 +2662,8 @@ private final class OfflineState: @unchecked Sendable {
     var loseDecisionAfterCommit: Bool { get { value(\.loseDecisionAfterCommit) } set { store(\.loseDecisionAfterCommit, newValue) } }
     var voiceGate: DispatchSemaphore? { get { value(\.voiceGate) } set { store(\.voiceGate, newValue) } }
     var voiceTimeout: Bool { get { value(\.voiceTimeout) } set { store(\.voiceTimeout, newValue) } }
+    var voiceStatus: Int { get { value(\.voiceStatus) } set { store(\.voiceStatus, newValue) } }
+    var voiceTranscript: String { get { value(\.voiceTranscript) } set { store(\.voiceTranscript, newValue) } }
     var onVoiceAttempt: (@Sendable () -> Void)? { get { value(\.onVoiceAttempt) } set { store(\.onVoiceAttempt, newValue) } }
     var interruptUpload: Bool { get { value(\.interruptUpload) } set { store(\.interruptUpload, newValue) } }
     var dropEveryUpload: Bool { get { value(\.dropEveryUpload) } set { store(\.dropEveryUpload, newValue) } }
@@ -2539,6 +2707,7 @@ private final class OfflineState: @unchecked Sendable {
     func status(_ request: URLRequest) -> Int {
         lock.withLock {
             let path = request.url!.path
+            if path.hasSuffix("voice-transcriptions") { return values.voiceStatus }
             return path.hasSuffix("/send") ? values.messageStatus : path.hasSuffix("-answers") ? values.answerStatus : 200
         }
     }
@@ -2654,8 +2823,10 @@ private final class OfflineState: @unchecked Sendable {
             }
             if path.hasSuffix("voice-transcriptions") {
                 if values.voiceTimeout { throw URLError(.timedOut) }
+                if values.voiceStatus == 502 { return Data() }
+                if values.voiceStatus >= 400 { return Data(#"{"error":{"message":"Voice transcription rejected."}}"#.utf8) }
                 values.writes.append("voice")
-                return try respond(Data(#"{"transcript":"Recorded words"}"#.utf8))
+                return try respond(JSONSerialization.data(withJSONObject: ["transcript": values.voiceTranscript]))
             }
             let id = body["sender_message_id"] as! String
             values.writes.append(id); values.messageBodies.append((id, data))

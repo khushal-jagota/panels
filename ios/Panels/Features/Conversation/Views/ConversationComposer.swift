@@ -53,19 +53,15 @@ struct ConversationComposer: View {
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
     private var voiceWaitSubtitle: String? {
-        switch store.serverConnection.banner {
-        case .offline: "Becomes words when you’re back online"
-        case .homeUnreachable: "Becomes words when it’s back"
-        case .tailscaleOff: "Becomes words when it’s back on"
-        default: nil
-        }
+        guard speech.phase == .saved else { return nil }
+        return store.serverConnection.banner?.voiceWaitSubtitle
     }
     private var showingVoiceRing: Bool { speech.phase == .saved && speech.showingRing && voiceWaitSubtitle == nil }
     private var showsVoiceChip: Bool { speech.phase == .failed || (speech.phase == .saved && !showingVoiceRing) }
     private var hasPendingVoice: Bool { speech.phase != .idle || model.hasPendingVoice }
     private var canStop: Bool { (waiting || turn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
     private var stopsTurn: Bool { canStop && !card }
-    private var card: Bool { waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: voiceWaitSubtitle != nil) }
+    private var card: Bool { waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: speech.phase == .saved && voiceWaitSubtitle != nil) }
     private var capturingSpeech: Bool { speech.starting || speech.phase == .recording || showingVoiceRing }
     private var replySending: Bool { reviewReply && model.sending }
 
@@ -90,7 +86,7 @@ struct ConversationComposer: View {
             if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
         }
         .onChange(of: model.voiceDraftID) { _, _ in restoreVoice() }
-        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in restoreVoice() }
+        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.refreshPendingVoice(); restoreVoice() }
         .onChange(of: store.baseURL) { _, _ in speech.preserve(); restoreVoice() }
         .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
             ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
@@ -306,7 +302,7 @@ struct ConversationComposer: View {
                         }
                     }.foregroundStyle(PanelsTheme.ink)
                         .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
-                        .opacity(primaryDisabled ? 0.38 : 1)
+                        .opacity(hasPendingVoice && speech.phase != .recording ? 0.38 : 1)
                         .frame(width: 44, height: 44)
                 }
                     // A press cannot finish on a different editor or change from Send to Stop.
@@ -365,7 +361,11 @@ struct ConversationComposer: View {
     func primaryAction(_ action: Primary) {
         guard action == primary, !primaryDisabled else { return }
         switch action {
-        case .stopRecording: Haptics.play(.press); Task { _ = await speech.stop(api: store.client) }
+        case .stopRecording:
+            Haptics.play(.press)
+            speech.finishRecordingForStop()
+            let api = speech.boundAPI ?? store.client
+            Task { _ = await speech.transcribe(api: api) }
         case .record: startVoice()
         case .stopTurn: stopTurn()
         case .answer:

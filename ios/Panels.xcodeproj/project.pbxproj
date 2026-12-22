@@ -1792,7 +1792,7 @@
 					483F462F46F8347C2004F926 = {
 						DevelopmentTeam = FB99BBDJBA;
 						ProvisioningStyle = Automatic;
-						SystemCapabilities = "[\"com.apple.Push\": [\"enabled\": true]]";
+						SystemCapabilities = { com.apple.Push = { enabled = 1; }; };
 					};
 					6FB2F211AFC142A3DEE685C9 = {
 						DevelopmentTeam = FB99BBDJBA;

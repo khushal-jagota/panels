@@ -28,6 +28,7 @@ import SwiftData
 @MainActor protocol DraftTextPage: AnyObject {
     var textDraft: LocalStore.FilesDraft { get }
     func showDraft(_ text: String)
+    func refreshPendingVoice()
 }
 
 /// Cached reads are evictable by count and size. Finished outgoing work is cleared by
@@ -184,6 +185,9 @@ import SwiftData
         if !failedSaves.isEmpty { settled(taken.flatMap { [Self.key(server, "draft", $0), Self.key(server, "attachments", $0)] }) }
         outgoingRevisions[server, default: 0] += 1
         workRevision += 1
+        for case let page as any DraftTextPage in draftPages.allObjects where page.textDraft.server == server {
+            page.refreshPendingVoice()
+        }
         if saveError == outgoingError { saveError = failedSaves.values.first }
         outgoingError = nil
     }

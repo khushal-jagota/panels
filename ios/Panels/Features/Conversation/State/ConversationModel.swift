@@ -58,11 +58,11 @@ import UniformTypeIdentifiers
         restoring = false
     }
     /// True while this draft holds a recording that is live, waiting or failed.
-    var hasPendingVoice: Bool {
-        guard let api = persistenceAPI else { return false }
+    private(set) var hasPendingVoice = false
+    func refreshPendingVoice() {
+        guard let api = persistenceAPI else { hasPendingVoice = false; return }
         let server = LocalStore.server(api.baseURL)
-        _ = store.outgoingRevision(server)
-        return ((try? store.outgoing.summaries(server: server, draftID: draftKey)) ?? [])
+        hasPendingVoice = ((try? store.outgoing.summaries(server: server, draftID: draftKey)) ?? [])
             .contains { $0.kind == PendingWork.Kind.voice.rawValue && $0.holdsDraft }
     }
     private func saveDraft() {
@@ -80,6 +80,7 @@ import UniformTypeIdentifiers
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
         store.openFilesPage(self)
         store.openDraftPage(self)
+        refreshPendingVoice()
         defer { restoring = false }
         restoreLens()
         items = []; expandedBodies = [:]; status = nil; older = nil
@@ -1999,6 +2000,7 @@ import UniformTypeIdentifiers
 
     /// Saves the box's words and files in the outbox, which sends them. A send succeeds when it is saved.
     @discardableResult func send(to owner: ConversationOwner) async -> Bool {
+        refreshPendingVoice()
         guard let api = persistenceAPI, !sending, !preparingPhoto, !hasPendingVoice,
               !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
         composerError = nil
