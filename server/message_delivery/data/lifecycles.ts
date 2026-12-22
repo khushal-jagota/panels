@@ -16,16 +16,29 @@ function archived_manager(sql: ReadSql, target: Principal): { id: string; title:
 export function recipient_is_available(sql: ReadSql, target: Principal): boolean {
   return !recipient_lifecycle(sql, target).retiring && archived_manager(sql, target) === null;
 }
-/** The Tickets that wait for their delete with their Manager, one set for each running delete. */
-const tickets_being_deleted = new Set<ReadonlySet<string>>();
+interface HeldTickets {
+  readonly ticket_ids: ReadonlySet<string>;
+  readonly conversation_ids: ReadonlySet<string | null>;
+}
+/** The Tickets that wait for their delete with their Manager, one entry for each running delete. */
+const tickets_being_deleted = new Set<HeldTickets>();
 /**
  * Take no message and start no work on these Tickets until the release. This is not stored, so a
  * delete that fails or a server that stops leaves no Ticket closed.
  */
-export function hold_tickets_for_deletion(ticket_ids: readonly string[]): () => void {
-  const held = new Set(ticket_ids);
+export function hold_tickets_for_deletion(
+  tickets: readonly { id: string; conversation_id: string | null }[],
+): () => void {
+  const held = {
+    ticket_ids: new Set(tickets.map((ticket) => ticket.id)),
+    conversation_ids: new Set(tickets.map((ticket) => ticket.conversation_id)),
+  };
   tickets_being_deleted.add(held);
   return () => tickets_being_deleted.delete(held);
+}
+/** Messages that already wait in this conversation stay there: its Ticket can remain. */
+export function conversation_waits_for_deletion(conversation_id: string): boolean {
+  return [...tickets_being_deleted].some((held) => held.conversation_ids.has(conversation_id));
 }
 export function recipient_lifecycle(
   sql: ReadSql,
@@ -34,7 +47,7 @@ export function recipient_lifecycle(
   const stored = stored_lifecycle(sql, target);
   if (target.kind === 'ticket')
     for (const held of tickets_being_deleted)
-      if (held.has(target.id)) return { ...stored, retiring: 1 };
+      if (held.ticket_ids.has(target.id)) return { ...stored, retiring: 1 };
   return stored;
 }
 function stored_lifecycle(

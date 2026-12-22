@@ -1,4 +1,6 @@
 import { PlannerError, type Principal } from '../core/contracts.ts';
+import { observe_promise } from '../core/promise_observer.ts';
+import { MANAGER_STOP_LIMIT_SECONDS } from './configuration.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -73,9 +75,9 @@ export function run_manager_retirement<T>(id: string, operation: () => Promise<T
 /**
  * Stop the Manager for good or until a restore. Its fence stays up while the stop is not
  * confirmed, and an explicit retry proves it. After a confirmed stop, a refused write lifts the
- * fence, so the Manager stays usable.
+ * fence, so the Manager stays usable. A stop that takes too long is a stop that is not confirmed.
  */
-function retire_manager<T>(
+async function retire_manager<T>(
   system: ConversationSystem,
   database: Database,
   id: string,
@@ -92,7 +94,15 @@ function retire_manager<T>(
     not_stopped?: (cause: unknown) => PlannerError;
   },
 ): Promise<T> {
-  return manager_lifecycle_lock(id).run(() =>
+  const not_stopped = (cause?: unknown) =>
+    steps.not_stopped?.(cause) ??
+    new PlannerError(
+      'retry_later',
+      'Regular Staff cannot confirm that the Manager stopped. Check the Manager before you try again.',
+      { manager_id: id },
+    );
+  const deadline = performance.now() + MANAGER_STOP_LIMIT_SECONDS * 1000;
+  const retirement = manager_lifecycle_lock(id).run(() =>
     run_recipient_lifecycle(`agent:manager_${id}`, async () => {
       database.read(steps.check);
       const target = { kind: 'manager' as const, id };
@@ -112,6 +122,8 @@ function retire_manager<T>(
         }
         try {
           const outcome = database.write((tx) => {
+            // A late proof archives and deletes nothing: the caller already heard that it failed.
+            if (performance.now() >= deadline) throw not_stopped();
             steps.check(tx);
             const linked =
               tx.get<{ conversation_id: string | null }>(
@@ -136,6 +148,10 @@ function retire_manager<T>(
       }
     }),
   );
+  // Look a little after the deadline, so a write that was in time is never reported as a failure.
+  const observed = await observe_promise(retirement, deadline - performance.now() + 100);
+  if (observed.completed) return observed.value;
+  throw not_stopped();
 }
 
 export function archive_manager(

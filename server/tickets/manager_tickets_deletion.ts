@@ -10,7 +10,8 @@ import { run_recipient_lifecycle } from '../runtime/conversation_start.ts';
 import { busy_workspace_tickets } from '../ticket_workspaces/data.ts';
 import { apply } from './core/apply.ts';
 import { read_deletion_subject } from './data/index.ts';
-import { WORKERS_STOPPED_TOGETHER } from './deletion_configuration.ts';
+import { WORKERS_STOP_LIMIT_SECONDS, WORKERS_STOPPED_TOGETHER } from './deletion_configuration.ts';
+import { observe_promise } from '../core/promise_observer.ts';
 
 export interface StoppedManagerTickets {
   /** In the write that deletes the Manager. A Ticket that moved away stays. */
@@ -60,11 +61,13 @@ export async function with_manager_tickets_stopped<T>(
 ): Promise<T> {
   const { database, conversations, principal, manager_id, ticket_ids } = target;
   const stopped = new Map<string, { conversation_id: string; worker: StoppedWorker }>();
-  /** Workers that were in a turn. The others lost nothing. */
+  /** Workers that had a turn or a background task. The others lost nothing. */
   const interrupted = new Set<string>();
-  const refusal = (id: string, title: string, cause?: unknown) =>
+  /** `more` counts the other Workers that this delete tried to stop without a proof. */
+  const refusal = (id: string, title: string, cause?: unknown, more = 0) =>
     nothing_deleted(
-      `the Worker on Ticket "${title}"`,
+      `the Worker on Ticket "${title}"` +
+        (more ? ` and ${more} more ${more === 1 ? 'Worker' : 'Workers'}` : ''),
       interrupted.size - Number(interrupted.has(id)),
       'other ',
       { ticket_id: id },
@@ -80,32 +83,47 @@ export async function with_manager_tickets_stopped<T>(
   async function stop_workers(): Promise<void> {
     const busy = database.read((sql) => busy_workspace_tickets(sql));
     const waiting = ticket_ids.values();
-    let failure: { id: string; title: string; cause?: unknown } | undefined;
+    /** Stops that began and have no proof, the failed ones with their cause. */
+    const unconfirmed = new Map<string, { title: string; cause?: unknown }>();
+    let failed = false;
     async function stop_next(): Promise<void> {
       for (const id of waiting) {
-        if (failure) return;
-        const ticket = database.read((sql) => read_agreed(sql, id));
+        if (failed) return;
+        const { ticket, working } = database.read((sql) => ({
+          ticket: read_agreed(sql, id),
+          working: busy_workspace_tickets(sql, { include_attempts: false }).has(id),
+        }));
         if (ticket === null) continue;
         const { title, conversation_id } = ticket;
         if (conversation_id === null) {
-          if (busy.has(id)) failure ??= { id, title };
-          continue;
+          if (!busy.has(id)) continue;
+          unconfirmed.set(id, { title });
+          failed = true;
+          return;
         }
+        unconfirmed.set(id, { title });
         try {
-          const in_turn = await conversations.is_running(conversation_id);
           const worker = await conversations.stop_worker(conversation_id, id, {
             reason: 'ticket_deleted',
             principal,
           });
+          unconfirmed.delete(id);
           stopped.set(id, { conversation_id, worker });
-          if (in_turn) interrupted.add(id);
+          if (working) interrupted.add(id);
         } catch (cause) {
-          failure ??= { id, title, cause };
+          unconfirmed.set(id, { title, cause });
+          failed = true;
         }
       }
     }
-    await Promise.all(Array.from({ length: WORKERS_STOPPED_TOGETHER }, stop_next));
-    if (failure) throw refusal(failure.id, failure.title, failure.cause);
+    const stops = Promise.all(Array.from({ length: WORKERS_STOPPED_TOGETHER }, stop_next));
+    await observe_promise(stops, deadline - performance.now());
+    const [first] = unconfirmed;
+    if (first === undefined) return;
+    // The stops that have no answer go on, but no other stop starts.
+    failed = true;
+    const [id, { title, cause }] = first;
+    throw refusal(id, title, cause, unconfirmed.size - 1);
   }
 
   let deleted: string[] = [];
@@ -143,19 +161,33 @@ export async function with_manager_tickets_stopped<T>(
       nothing_deleted('the Manager', interrupted.size, '', { manager_id }, cause),
   };
 
-  const lock_from = (index: number): Promise<T> =>
-    index < ticket_ids.length
-      ? run_recipient_lifecycle(`ticket:${ticket_ids[index]}`, () => lock_from(index + 1))
-      : (async () => {
-          // Messages get their refusal now. They do not wait for the stops.
-          release_admission_leases();
-          await stop_workers();
-          return delete_with(tickets);
-        })();
-  const release = hold_tickets_for_deletion(ticket_ids);
-  try {
-    return await lock_from(0);
-  } finally {
-    release();
+  const deadline = performance.now() + WORKERS_STOP_LIMIT_SECONDS * 1000;
+  async function lock_from(index: number): Promise<T> {
+    const id = ticket_ids[index];
+    if (id !== undefined)
+      return run_recipient_lifecycle(`ticket:${id}`, async () => {
+        // Another restart or delete of this Ticket held it too long. The caller is gone by now.
+        const late = performance.now() > deadline && database.read((sql) => read_agreed(sql, id));
+        if (late) throw refusal(id, late.title);
+        return lock_from(index + 1);
+      });
+    // Every Ticket is locked, so no message is on its way to one of them.
+    const release = hold_tickets_for_deletion(
+      database.read((sql) =>
+        ticket_ids.flatMap((id) => {
+          const ticket = read_agreed(sql, id);
+          return ticket === null ? [] : [{ id, conversation_id: ticket.conversation_id }];
+        }),
+      ),
+    );
+    try {
+      // Messages get their refusal now. They do not wait for the stops.
+      release_admission_leases();
+      await stop_workers();
+      return await delete_with(tickets);
+    } finally {
+      release();
+    }
   }
+  return lock_from(0);
 }

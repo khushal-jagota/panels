@@ -23,11 +23,27 @@ import { configured_worker_type_registry } from '../worker_types/configuration.t
 import { setup } from './conversation_core_fixture.ts';
 import { advance, create, edit, now, propose, read, worker } from './ticket_fixture.ts';
 
+const limits = vi.hoisted(() => ({ together: 32, workers: 200, manager: 60 }));
+vi.mock('../tickets/deletion_configuration.ts', () => ({
+  get WORKERS_STOPPED_TOGETHER() {
+    return limits.together;
+  },
+  get WORKERS_STOP_LIMIT_SECONDS() {
+    return limits.workers;
+  },
+}));
+vi.mock('../managers/configuration.ts', () => ({
+  get MANAGER_STOP_LIMIT_SECONDS() {
+    return limits.manager;
+  },
+}));
+
 const clock = new TestClock(new Date(now * 1000).toISOString());
 const time = () => now + 5;
 let running: ReturnType<typeof setup> | undefined;
 afterEach(async () => {
   vi.restoreAllMocks();
+  Object.assign(limits, { together: 32, workers: 200, manager: 60 });
   await running?.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   running = undefined;
 });
@@ -53,8 +69,8 @@ function home() {
     orchard: manager('Orchard'),
     folder,
     quarantine: join(files, '.manager-quarantine'),
-    say: (to: Principal, text = 'Start.') =>
-      send_message(f.core, db, clock, { principal: OWNER, conversationId: null }, to, text),
+    say: (to: Principal, text = 'Start.', mode?: 'queue') =>
+      send_message(f.core, db, clock, { principal: OWNER, conversationId: null }, to, text, mode),
     preview: () => db.read((sql) => preview_manager_deletion(sql, garden)),
     remove: (confirmation?: string) =>
       delete_manager(f.core, db, garden, f.database_path, {
@@ -206,7 +222,7 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     preview: 'manager not found',
     'second delete': 'manager not found',
   });
-});
+}, 20_000);
 
 // Distinct risk: a delete that cannot finish loses work, or leaves its Tickets or its Manager
 // closed. The other delete tests all reach the end, or refuse before the first stop.
@@ -274,6 +290,46 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
   expect(read(db, paths).conversation_id).not.toBeNull();
   expect((await say(worker(beds), 'Go on.')).conversation_id).toBe(read(db, beds).conversation_id);
 
+  // A machine that is away never answers. The delete gives up in time, and a late answer deletes
+  // nothing. A message that waited for a Worker still reaches it.
+  await say(worker(seeds));
+  const [away, next] = [beds, seeds, paths].sort().map((id) => read(db, id));
+  await say(worker(next!.id), 'And then this.', 'queue');
+  let answer = () => {};
+  vi.mocked(f.core.stop_worker).mockImplementation(async (...args) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return stop(...args);
+  });
+  Object.assign(limits, { together: 1, workers: 1 });
+  const gave_up = expect(remove()).rejects.toMatchObject({
+    code: 'retry_later',
+    message: `Nothing was deleted, because Regular Staff cannot confirm that the Worker on Ticket "${away!.title}" stopped. Try again.`,
+  });
+  await vi.waitFor(() =>
+    expect(f.core.stop_worker).toHaveBeenCalledWith(
+      away!.conversation_id,
+      away!.id,
+      expect.anything(),
+    ),
+  );
+  await f.core.interrupt(next!.conversation_id!);
+  expect(await f.core.is_running(next!.conversation_id!)).toBe(false);
+  await gave_up;
+  await vi.waitFor(async () => expect(await f.core.is_running(next!.conversation_id!)).toBe(true));
+  // Every Worker without an answer counts, not only the one that has its name in the text.
+  const first_answer = answer;
+  Object.assign(limits, { together: 32, workers: 0.3 });
+  await expect(remove()).rejects.toMatchObject({
+    message: expect.stringContaining(
+      `Worker on Ticket "${away!.title}" and 2 more Workers stopped. Try again.`,
+    ),
+  });
+  limits.workers = 200;
+  first_answer();
+  await vi.waitFor(async () => expect(await f.core.is_running(away!.conversation_id!)).toBe(false));
+  nothing_gone();
+  await say(worker(away!.id), 'Go on again.');
+
   // The Manager itself does not stop. A review that arrives then waits, and it hears it later.
   vi.mocked(f.core.stop_worker).mockImplementation(stop);
   const reviewed = edit(db, create(db, { title: 'Reviewed', manager_id: garden }), {
@@ -297,6 +353,17 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
     cause: expect.objectContaining({ message: 'the stop was not confirmed' }),
   });
   nothing_gone();
+  let late_stop = () => {};
+  vi.mocked(f.core.kill).mockImplementationOnce(
+    () => new Promise<void>((resolve) => (late_stop = resolve)),
+  );
+  limits.manager = 0.5;
+  await expect(remove()).rejects.toMatchObject({
+    message: expect.stringContaining('cannot confirm that the Manager stopped'),
+  });
+  limits.manager = 60;
+  late_stop();
+  nothing_gone();
   expect(review_notice()).toEqual({ state: 'open' });
   const { moved_ticket_ids } = await archive_manager(f.core, db, garden, {
     tickets_to: { kind: 'chief', id: 'chief' },
@@ -311,7 +378,7 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
   const done = advance(db, create(db, { title: 'Done', manager_id: garden })).id;
   expect((await remove()).deleted_ticket_ids).toEqual([done]);
   expect(() => db.read((sql) => read_manager(sql, garden))).toThrow('manager not found');
-});
+}, 20_000);
 
 // Distinct risk: a crash between the move of the files and the save loses the files of a Manager
 // that remains, or keeps those of a deleted one. Nothing else reads the quarantine at startup.
