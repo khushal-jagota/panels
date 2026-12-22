@@ -113,7 +113,8 @@ final class TextSelectionTests: XCTestCase {
         conversationRow.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")
-        let message = readable("Plain update 59", in: app)
+        // The message's paragraphs are one text.
+        let message = app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@", "Plain update 59")).firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         // At the end of this transcript the bar can cover part of update 59 even
         // when XCTest reports it as hittable. Bring its selection handles clear.

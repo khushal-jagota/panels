@@ -77,7 +77,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     let drawing: AnyHashable
     @ViewBuilder let cell: (Entry) -> Cell
     // What the rows use from the page. A hosted row gets the system's own values, such as the text
-    // size, from its cell. A copy of the page's whole environment hides from VoiceOver that a button is disabled.
+    // size, from its cell. A copy of the page's whole environment hides from VoiceOver that a button is
+    // disabled, and the rows do not see the measured replies in it.
     @Environment(AppStore.self) private var store: AppStore?
     @Environment(\.openURL) private var openURL
     @Environment(\.openRoute) private var openRoute
