@@ -16,7 +16,8 @@ import {
   sent_files,
   stored_proposal_files,
 } from '../tickets/proposal_files.ts';
-import { create, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
+import { ticket_json } from '../tickets/views.ts';
+import { create, edit, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
 
 const structure: ProposalStructure = [
   { id: 'idea', kind: 'text', label: 'The idea', guidance: 'What changes.', max_characters: 20 },
@@ -35,7 +36,9 @@ test('a proposal in parts keeps its own files, and later filings change only wha
   const uploads = new AttachmentUploadService(database, db_path, { now: () => now });
   const structured = () => {
     const { id, workflow, stage } = create(database);
-    const stages = workflow.stages.map((s) => (s.id === stage ? { ...s, structure } : s));
+    const stages = workflow.stages.map((s) =>
+      s.id === stage ? { ...s, structure, design: {} } : s,
+    );
     database.write((tx) =>
       tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [
         JSON.stringify({ ...workflow, stages }),
@@ -135,6 +138,45 @@ test('a proposal in parts keeps its own files, and later filings change only wha
   );
   expect(shown()).toBeUndefined();
 
+  // Below the ceiling the parts settle at once. Then plain text cannot replace them, because the
+  // card would still show the old parts.
+  edit(database, read(database, other), { ceiling: 'needs_implementation' });
+  file(whole, { 'artifacts/a.png': await upload(other) }, other);
+  const settled = read(database, other);
+  expect(settled.stage).toBe('needs_implementation');
+  expect(database.read((sql) => has_current_filed_text(sql, settled, field))).toBe(true);
+  expect(() =>
+    edit(database, settled, {
+      field_values: { [field]: 'New' },
+      replaced_field_values: { [field]: settled.field_values[field]! },
+    }),
+  ).toThrow('Text cannot replace it');
+  // The Worker reads the parts, and not how the card looks.
+  const { stages } = (ticket_json(settled) as { workflow: { stages: object[] } }).workflow;
+  expect(stages.filter((s) => 'structure' in s)).toHaveLength(1);
+  expect(stages.filter((s) => 'design' in s)).toEqual([]);
+
+  // A Brief that comes with its Ticket passes the same check. No file can come with it.
+  const brief_parts = (parts: ProposalStructure, brief: string) =>
+    create(database, {
+      settle_kickoff: false,
+      brief,
+      workflow: {
+        ...workflow,
+        specialist_skill: null,
+        stages: workflow.stages.map(({ structure: _, design: __, ...s }, i) =>
+          i ? s : { ...s, structure: parts },
+        ),
+      },
+    });
+  const briefed = brief_parts([structure[0]!, structure[2]!], '=== idea\nGo\n=== demo\n<p>x</p>');
+  expect(briefed.pending_proposal?.body ?? briefed.field_values.brief).toMatch(
+    /^### The idea\n\nGo\n\n### Try it\n\n\[Open the HTML\]/,
+  );
+  expect(() => brief_parts([structure[1]!], '=== screens\n![T](artifacts/a.png)')).toThrow(
+    'Leave its Brief empty',
+  );
+
   // The copies stay while a text names them, and leave after their Ticket does.
   const folder = join(dirname(db_path), 'files', 'proposal-files', id);
   const clean = () =>
@@ -144,7 +186,7 @@ test('a proposal in parts keeps its own files, and later filings change only wha
   expect(readdirSync(folder)).toEqual([stored]);
   database.write((tx) => tx.run('DELETE FROM tickets WHERE id=?', [id]));
   await clean();
-  expect(readdirSync(dirname(folder))).toEqual([]);
+  expect(readdirSync(dirname(folder))).toEqual([other]);
 });
 
 // Risk: a proposal that shows code or Markdown loses the lines that look like headings. The case

@@ -74,16 +74,18 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
   };
 }
 export function ticket_json(ticket: Ticket, _now = 0): Json {
+  const workflow = workflow_manifest(
+    ticket.workflow,
+    ticket.worker_type,
+    ticket.workflow.specialist_skill,
+  );
   return {
     is_backlogged: ticket.is_backlogged,
     id: ticket.id,
     title: ticket.title,
     worker_type: ticket.worker_type,
-    workflow: workflow_manifest(
-      ticket.workflow,
-      ticket.worker_type,
-      ticket.workflow.specialist_skill,
-    ),
+    // The Worker reads this too. How the card of a proposal looks is not its concern.
+    workflow: { ...workflow, stages: workflow.stages.map(({ design: _design, ...s }) => s) },
     locale: ticket.locale,
     machine_id: ticket.machine_id,
     employee_backend: ticket.employee_backend,

@@ -33,7 +33,7 @@ import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
 import { StoredTicketIntegrityError, TITLE_MAX_CHARS } from '../contracts.ts';
 import * as blocks from './blocks.ts';
-import { keep_filed_text, stage_structure } from './filed_texts.ts';
+import { has_current_filed_text, keep_filed_text, stage_structure } from './filed_texts.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
@@ -957,6 +957,9 @@ export function edit_ticket(
   if (e.field_values && Object.keys(e.field_values).length) {
     let d = t;
     for (const [field, body] of Object.entries(e.field_values)) {
+      // The new text would have no parts, and the card would still show the old ones.
+      if (has_current_filed_text(tx, t, field))
+        throw new PlannerError('validation', 'This result has parts. Text cannot replace it.');
       const decision = decisions.decide_edit_settled_field(d, {
         field,
         new_body: body,

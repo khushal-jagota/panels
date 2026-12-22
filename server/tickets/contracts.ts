@@ -141,7 +141,7 @@ export interface Ticket extends EmployeeLaunchConfiguration {
 export interface SentFile {
   readonly media_type: string;
   readonly byte_count: number;
-  read(): Buffer;
+  text(): string;
   /** Keep a copy under this ID, which its row then names. */
   keep(stored_file_id: string, name: string): void;
 }

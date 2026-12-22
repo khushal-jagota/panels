@@ -70,9 +70,12 @@ function is_current(ticket: Ticket, field: string, filed: FiledText): boolean {
   return plain == null || sha256(plain) === filed.plain_sha256;
 }
 
-/** True after Send back, and while a proposal waits: Panels holds a text for the current stage. */
-export function has_current_filed_text(sql: ReadSql, ticket: Ticket): boolean {
-  const field = gating_field(ticket.workflow, ticket.stage);
+/** True when Panels holds the parts of a result: settled, waiting, or returned by Send back. */
+export function has_current_filed_text(
+  sql: ReadSql,
+  ticket: Ticket,
+  field = gating_field(ticket.workflow, ticket.stage),
+): boolean {
   const filed = field && read_filed_texts(sql, ticket.id).get(field);
   return !!filed && is_current(ticket, field, filed);
 }
@@ -151,7 +154,7 @@ export function keep_filed_text(
     const bytes = html === undefined ? sent!.byte_count : Buffer.byteLength(html);
     if (bytes > HTML_PART_LIMIT_BYTES)
       return `${path} has ${Math.ceil(bytes / 1024)} KB. The limit is ${HTML_PART_LIMIT_BYTES / 1024} KB. Make the pictures inside it smaller.`;
-    if (html === undefined) new_html.set(path, (html = sent!.read().toString('utf8')));
+    if (html === undefined) new_html.set(path, (html = sent!.text()));
     return /<[a-z!]/i.test(html) ? null : `${path} holds no HTML.`;
   };
   const filing = read_filing(o.structure, o.body, {

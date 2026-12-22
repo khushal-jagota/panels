@@ -4,7 +4,7 @@
  * folder, so an approved card stays as it was when that folder is cleared.
  */
 import { linkSync, mkdirSync, readFileSync } from 'node:fs';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { AttachmentUploadError } from '../conversation/attachment_uploads/contracts.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
@@ -44,7 +44,7 @@ export function sent_files(
     files.set(path, {
       media_type: upload.media_type,
       byte_count: upload.byte_count,
-      read: () => readFileSync(upload.path),
+      text: () => readFileSync(upload.path, 'utf8'),
       keep(stored_file_id, name) {
         const folder = join(root(uploads.db_path), ticket_id, stored_file_id);
         mkdirSync(folder, { recursive: true });
@@ -114,6 +114,7 @@ export async function remove_unnamed_proposal_files(
       await rm(path, { recursive: true, force: true });
       left -= 1;
     }
-    if (left === 0) await rm(join(folder, ticket_id), { recursive: true, force: true });
+    // A copy that arrived in the meantime keeps the folder.
+    if (left === 0) await rmdir(join(folder, ticket_id)).catch(() => {});
   }
 }
