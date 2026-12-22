@@ -79,18 +79,37 @@ test('preset saves keep independent model and workflow edits and reject competin
       ]),
     );
     const model = (name: string) => ({ ...defaults, employee_launch_model: name });
-    for (const [method, target, make] of [
-      ['PATCH', '/api/skills/panels-manager', (text: string) => ({ markdown_body: `\n${text}\n` })],
-      ['PATCH', '/api/skills/panels-manager', (text: string) => ({ description: text })],
-      ['PUT', '/api/workers/chief-of-staff/launch-defaults', model],
-      ['PUT', '/api/managers/launch-defaults', model],
+    for (const [method, target, thing, detail, make] of [
+      [
+        'PATCH',
+        '/api/skills/panels-manager',
+        'skill',
+        { skill_name: 'panels-manager', field: 'markdown_body' },
+        (text: string) => ({ markdown_body: `\n${text}\n` }),
+      ],
+      [
+        'PATCH',
+        '/api/skills/panels-manager',
+        'skill',
+        { skill_name: 'panels-manager', field: 'description' },
+        (text: string) => ({ description: text }),
+      ],
+      ['PUT', '/api/workers/chief-of-staff/launch-defaults', 'model choice', {}, model],
+      ['PUT', '/api/managers/launch-defaults', 'model choice', {}, model],
     ] as const) {
       const send = (payload: object) => app.inject({ method, url: target, payload });
       expect((await send(make('opened'))).statusCode, target).toBe(200);
       expect((await send({ ...make('newer'), edited_from: make('opened') })).statusCode).toBe(200);
       const late = await send({ ...make('late'), edited_from: make('opened') });
       expect(late.statusCode, target).toBe(409);
-      expect(late.json().error.code).toBe('revision_conflict');
+      // The web and the iPhone read this exact refusal.
+      expect(late.json()).toEqual({
+        error: {
+          code: 'revision_conflict',
+          message: `This ${thing} changed since you opened it. Reload it to see the saved version, then make your edit again.`,
+          detail,
+        },
+      });
       // The save from the current version works only if the refused save changed nothing.
       expect((await send({ ...make('next'), edited_from: make('newer') })).statusCode).toBe(200);
     }
