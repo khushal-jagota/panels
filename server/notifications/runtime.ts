@@ -9,6 +9,7 @@ import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
 import { live_activity_payload, read_review_cards } from './live_activity.ts';
+import { next_refused_reply_push, record_refused_reply_push } from './refused_replies.ts';
 import { task_alert_is_current } from './attention.ts';
 import { desktop_notification_streams } from './desktop_streams.ts';
 export interface NotificationLoopOptions {
@@ -96,6 +97,21 @@ export class NotificationLoop {
           const result = await apns_adapter.send(delivery, { server_url: origin, now: send_now });
           if (this.expired) return sent;
           database.write((sql) => apns_data.record_result(sql, delivery, result, send_now));
+        }
+        for (let after = 0; !this.stop_requested;) {
+          const send_now = clock.nowUnix();
+          const push = database.read((sql) => next_refused_reply_push(sql, after, send_now));
+          if (push === null) break;
+          after = push.message_order;
+          sent++;
+          const result = await apns_adapter.send(push.delivery, {
+            server_url: origin,
+            now: send_now,
+          });
+          if (this.expired) return sent;
+          database.write((sql) =>
+            record_refused_reply_push(sql, after, push.delivery, result, send_now),
+          );
         }
       }
       if (apns_adapter && !this.stop_requested)

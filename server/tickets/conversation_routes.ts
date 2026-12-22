@@ -21,6 +21,7 @@ import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
 import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { declared_client } from '../client_versions/identity.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
 import * as data from './data/index.ts';
 import { keep_proposal_message } from '../proposal_editor/messages.ts';
@@ -298,6 +299,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             ...delivery_fate_json(delivered.fate),
           };
         },
+        declared_client(request.headers['x-panels-client']),
       );
     });
   }

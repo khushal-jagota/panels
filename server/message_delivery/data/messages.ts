@@ -38,6 +38,7 @@ import {
   settle_submission,
   write_delivery_failure_notice,
 } from '../../needs/data.ts';
+import { push_refused_reply } from '../../notifications/refused_replies.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import { MAX_PENDING_AGENT_MESSAGES, MAX_PENDING_AGENT_MESSAGE_BYTES } from '../configuration.ts';
 import { RecipientDeliveryStale, type MessageAttempt } from '../contracts.ts';
@@ -734,8 +735,11 @@ function tell_of_outcome(
     before !== undefined &&
     !FINAL.includes(before.state) &&
     (state === 'refused' || state === 'discarded')
-  )
+  ) {
     tell_the_sender_it_failed(tx, before, state, reason, now);
+    // A message that the User withdrew has no reason.
+    if (state === 'refused' || reason !== null) push_refused_reply(tx, before.message_order);
+  }
 }
 /** The User sees each outcome on screen, and Panels' own messages carry no sender. */
 function tell_the_sender_it_failed(

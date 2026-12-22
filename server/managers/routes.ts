@@ -420,6 +420,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             ...delivery_fate_json(delivered.fate),
           };
         },
+        declared_client(request.headers['x-panels-client']),
       );
     },
   );

@@ -13,6 +13,11 @@ import {
   recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { notification_payload } from '../notifications/apns.ts';
+import { register_device } from '../notifications/apns_data.ts';
+import type { PendingAPNsDelivery } from '../notifications/contracts.ts';
+import { initialize_notifications } from '../notifications/data.ts';
+import { NotificationLoop } from '../notifications/runtime.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
 import { read_conversation_state } from '../conversation/reads.ts';
@@ -928,6 +933,8 @@ function owner_sender(
     id: string,
     options: {
       owner_read_through_sequence?: number;
+      reconciles_sequence?: number;
+      device_id?: string;
       after_admission?: () => void;
     } = {},
   ) =>
@@ -947,7 +954,8 @@ function owner_sender(
         mode: 'queue',
         sender_message_id: id,
         sent_at_unix_milliseconds: null,
-        reconciles_sequence: null,
+        reconciles_sequence: options.reconciles_sequence ?? null,
+        ...(options.device_id && { notification_name: 'The Boss' }),
         provided_fields: new Set(),
       },
       async (body, recording_receipt) => {
@@ -981,6 +989,7 @@ function owner_sender(
           ...delivery_fate_json(delivered.fate),
         };
       },
+      options.device_id ? { kind: 'ios', device_id: options.device_id, version: '1' } : null,
     );
 }
 
@@ -1183,6 +1192,8 @@ test('a message taken from the queue stays listed until it settles', async () =>
 // Risk: an owner reply answered at acceptance no longer marks what the owner read when its row
 // lands, or marks it on a refusal that comes later. Gap: the earlier owner test names no read
 // boundary. Reuse the scripted core with a Chief conversation that already has rows.
+// Risk: a closed iPhone hears nothing of a late refusal, or another device hears of it. The end of
+// this case sends the push of a reply that came from a notification.
 test('owner read-through applies when an accepted reply lands or is refused later', async () => {
   const f = setup();
   await f.start();
@@ -1194,11 +1205,21 @@ test('owner read-through applies when an accepted reply lands or is refused late
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','core')"),
   );
   const target = { kind: 'chief' as const, id: 'chief' };
-  const owner_send = owner_sender(
-    f,
-    buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
-    target,
-  );
+  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const owner_send = owner_sender(f, clock, target);
+  f.database.write((tx) => {
+    for (const [device_token, client_device_id] of [
+      ['aa', 'sender-phone'],
+      ['bb', 'other-phone'],
+    ] as const)
+      register_device(tx, {
+        device_token,
+        client_device_id,
+        bundle_id: 'invalid.panels',
+        environment: 'development',
+        now: 1,
+      });
+  });
   const read_through = () => f.store.read_conversation('core')!.owner_read_through_sequence;
   const latest = () => f.store.read_conversation('core')!.latest_sequence;
   const settled = (id: string, outcome: string) =>
@@ -1223,6 +1244,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     expect(later).toBeGreaterThan(boundary);
     expect(
       await owner_send('refused-reply', {
+        device_id: 'sender-phone',
         after_admission: () =>
           f.database.write((tx) =>
             tx.run(
@@ -1233,6 +1255,55 @@ test('owner read-through applies when an accepted reply lands or is refused late
     ).toMatchObject({ fate: 'accepted' });
     await settled('refused-reply', 'refused');
     expect(read_through()).toBe(later);
+    const has_push = () =>
+      owner_send_outcome(f.database, target, 'refused-reply')!.refusal_has_push;
+    expect(has_push()).toBe(true);
+    f.database.write((tx) => initialize_notifications(tx, 1));
+    const sent: PendingAPNsDelivery[] = [];
+    const loop = new NotificationLoop({
+      database: f.database,
+      clock,
+      canonical_origin: 'https://x.invalid',
+      adapter: { send: async () => ({ delivered: true }) },
+      apns_adapter: {
+        send: async (push) => {
+          sent.push(push);
+          return { delivered: false, retryable: true };
+        },
+        send_live_activity: async () => ({ delivered: false }),
+        close: () => {},
+      },
+    });
+    await loop.poll_once();
+    const refusals = sent.filter((push) => push.intent.title === 'Reply not delivered');
+    expect(refusals.map((push) => push.device.device_token)).toEqual(['aa']);
+    expect(
+      JSON.parse(notification_payload(refusals[0]!.intent, 'https://x.invalid').toString()),
+    ).toEqual({
+      aps: {
+        alert: { title: 'Reply not delivered', body: 'The Boss' },
+        sound: 'default',
+        'thread-id': 'reply-failed-refused-reply',
+      },
+      server_url: 'https://x.invalid',
+      route: '/#/agents/chief-of-staff',
+      failed_reply_conversation: 'core',
+    });
+    // Apple did not take it, so the next pass tries again, until a resend names the refused row.
+    sent.length = 0;
+    await loop.poll_once();
+    expect(sent.some((push) => push.intent.tag === 'reply-failed-refused-reply')).toBe(true);
+    const refused_row = f.store
+      .read_events_after('core', 0)
+      .find((row) => row.kind === 'prompt_delivery_refused')!;
+    f.database.write((tx) =>
+      tx.run("UPDATE agents SET conversation_id='core' WHERE agent_key='manager_chief'"),
+    );
+    await owner_send('resent', { reconciles_sequence: refused_row.sequence });
+    sent.length = 0;
+    await loop.poll_once();
+    expect(sent.filter((push) => push.intent.title === 'Reply not delivered')).toEqual([]);
+    expect(has_push()).toBeUndefined();
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
