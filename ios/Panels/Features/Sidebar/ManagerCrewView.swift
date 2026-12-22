@@ -9,6 +9,8 @@ struct ManagerCrewView: View {
     let tickets: [String]?
     let placement: CrewPlacement
     let clock: SidebarCrewClock
+    /// True while this card is inside the visible scroll viewport.
+    let visible: Bool
     /// True while scrolling or while the sidebar is opening, so arriving crews show at once.
     let suppressMotion: Bool
 
@@ -16,9 +18,32 @@ struct ManagerCrewView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var seats: [String?] = CrewSeats.empty()
-    @State private var arrived = false
+    @State private var seats: [String?]
+    @State private var arrived: Bool
     @State private var staggerTask: Task<Void, Never>?
+
+    init(
+        cardId: String,
+        look: AvatarLook?,
+        tickets: [String]?,
+        placement: CrewPlacement,
+        clock: SidebarCrewClock,
+        visible: Bool,
+        suppressMotion: Bool
+    ) {
+        self.cardId = cardId
+        self.look = look
+        self.tickets = tickets
+        self.placement = placement
+        self.clock = clock
+        self.visible = visible
+        self.suppressMotion = suppressMotion
+        let initial = tickets.map {
+            CrewSeats.apply(CrewSeats.changes(from: CrewSeats.empty(), to: $0), to: CrewSeats.empty())
+        } ?? CrewSeats.empty()
+        _seats = State(initialValue: initial)
+        _arrived = State(initialValue: tickets != nil)
+    }
 
     private var serial: Int { CrewLayout.serial(for: cardId) }
     private var layout: CrewPlaces { CrewLayout.places(for: placement, serial: serial) }
@@ -40,6 +65,7 @@ struct ManagerCrewView: View {
                         dark: dark,
                         scale: displayScale,
                         present: present,
+                        visible: visible,
                         reduceMotion: reduceMotion || suppressMotion,
                         nodState: clock.nodState(cardId: cardId, seat: index)
                     )
@@ -56,10 +82,13 @@ struct ManagerCrewView: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear {
-            applyTickets(tickets, immediate: true)
+            syncClockSeats(placeCount: currentLayout.places.count)
+        }
+        .onChange(of: currentLayout.places.count) { _, count in
+            syncClockSeats(placeCount: count)
         }
         .onChange(of: tickets) { _, next in
-            applyTickets(next, immediate: !arrived || reduceMotion || suppressMotion)
+            applyTickets(next, immediate: !arrived || reduceMotion || suppressMotion, placeCount: currentLayout.places.count)
         }
         .onDisappear {
             staggerTask?.cancel()
@@ -68,25 +97,32 @@ struct ManagerCrewView: View {
         }
     }
 
-    private func applyTickets(_ next: [String]?, immediate: Bool) {
+    private func syncClockSeats(placeCount: Int) {
+        guard placeCount > 0 else {
+            clock.updateSeats([], for: cardId)
+            return
+        }
+        clock.updateSeats(Array(seats.prefix(placeCount)), for: cardId)
+    }
+
+    private func applyTickets(_ next: [String]?, immediate: Bool, placeCount: Int) {
         staggerTask?.cancel()
         staggerTask = nil
         guard let next else {
-            seats = CrewSeats.empty()
-            clock.updateSeats(seats, for: cardId)
+            setSeatsWithoutAnimation(CrewSeats.empty(), placeCount: placeCount)
             return
         }
         let changes = CrewSeats.changes(from: seats, to: next)
         if immediate || changes.isEmpty {
-            seats = CrewSeats.apply(changes, to: seats)
+            let updated = CrewSeats.apply(changes, to: seats)
+            setSeatsWithoutAnimation(updated, placeCount: placeCount)
             arrived = true
-            clock.updateSeats(seats, for: cardId)
             return
         }
         arrived = true
         let apart = min(CrewConfig.staggerApart, CrewConfig.staggerInAll / Double(max(1, changes.count)))
         seats = CrewSeats.apply([changes[0]], to: seats)
-        clock.updateSeats(seats, for: cardId)
+        syncClockSeats(placeCount: placeCount)
         guard changes.count > 1 else { return }
         let remaining = Array(changes.dropFirst())
         staggerTask = Task {
@@ -98,9 +134,18 @@ struct ManagerCrewView: View {
                 }
                 guard !Task.isCancelled else { return }
                 seats = CrewSeats.apply([change], to: seats)
-                clock.updateSeats(seats, for: cardId)
+                syncClockSeats(placeCount: placeCount)
             }
         }
+    }
+
+    private func setSeatsWithoutAnimation(_ next: [String?], placeCount: Int) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            seats = next
+        }
+        syncClockSeats(placeCount: placeCount)
     }
 }
 
@@ -112,11 +157,12 @@ private struct CrewFigureView: View {
     let dark: Bool
     let scale: CGFloat
     let present: Bool
+    let visible: Bool
     let reduceMotion: Bool
     let nodState: CrewSeatNod
 
+    /// Keeps the last painted bitmap so an LRU cache eviction or dark/light switch never leaves the figure blank.
     @State private var rendered: CGImage?
-    @State private var renderedKey = ""
 
     private var pixels: Int { CrewPainter.pixelSize(points: size, scale: scale, dark: dark) }
     private var cacheKey: String { "\(character).\(colour).\(eyes).\(dark).\(pixels)" }
@@ -127,14 +173,16 @@ private struct CrewFigureView: View {
     }
 
     var body: some View {
-        let image = CrewPainter.shared.cached(
+        let cached = CrewPainter.shared.cached(
             character: character,
             colour: colour,
             eyes: eyes,
             dark: dark,
             points: size,
             scale: scale
-        ) ?? (renderedKey == cacheKey ? rendered : nil)
+        )
+        let image = cached ?? rendered
+        let shown = present && image != nil
 
         Group {
             if let image {
@@ -161,37 +209,33 @@ private struct CrewFigureView: View {
                 CubicKeyframe(0, duration: CrewConfig.nodDuration * 0.30)
             }
         }
-        .opacity(present ? 1 : 0)
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: present)
-        .offset(y: present ? 0 : size * 0.7)
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: present)
-        .task(id: present ? cacheKey : "") {
-            guard present else { return }
-            let key = cacheKey
-            if CrewPainter.shared.cached(
+        .opacity(shown ? 1 : 0)
+        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: shown)
+        .offset(y: shown ? 0 : size * 0.7)
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: shown)
+        .task(id: (present && visible) ? cacheKey : "") {
+            guard present, visible else { return }
+            if let hit = CrewPainter.shared.cached(
                 character: character,
                 colour: colour,
                 eyes: eyes,
                 dark: dark,
                 points: size,
                 scale: scale
-            ) != nil {
+            ) {
+                rendered = hit
                 return
             }
-            let (character, colour, eyes, dark, size, scale) = (character, colour, eyes, dark, size, scale)
-            let painted = await Task.detached(priority: .utility) {
-                try? CrewPainter.shared.image(
-                    character: character,
-                    colour: colour,
-                    eyes: eyes,
-                    dark: dark,
-                    points: size,
-                    scale: scale
-                )
-            }.value
+            let painted = await CrewPainter.shared.loadImage(
+                character: character,
+                colour: colour,
+                eyes: eyes,
+                dark: dark,
+                points: size,
+                scale: scale
+            )
             if let painted, !Task.isCancelled {
                 rendered = painted
-                renderedKey = key
             }
         }
     }

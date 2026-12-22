@@ -19,6 +19,7 @@ struct SidebarView: View {
     private var avatars: ResourceHandle<AvatarsResponse> { store.resources.handle(AvatarResources.all) }
     @State private var crewClock = SidebarCrewClock()
     @State private var scrolling = false
+    @State private var visibleCards = Set<String>()
     /// The card open above the bottom row, one at a time.
     @State private var drawer: SidebarDrawer?
     /// What the box holds: the open card, or the one closing, so it closes with its content.
@@ -35,14 +36,16 @@ struct SidebarView: View {
     @State private var slotHeight: CGFloat = 0
 
     var body: some View {
+        let workingCrews = store.resolvedWorkingCrews
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
                     card("sidebar-chief", owner: .chief, title: store.chief?.label ?? "The Boss",
-                         signal: store.chiefSignal, destination: .chief)
+                         signal: store.chiefSignal, destination: .chief, workingCrews: workingCrews)
                     ForEach(store.managers) { manager in
                         card("sidebar-manager-\(manager.id)", owner: .manager(manager.id), title: manager.title,
-                             signal: manager.conversationSignal, destination: .manager(manager.id))
+                             signal: manager.conversationSignal, destination: .manager(manager.id),
+                             workingCrews: workingCrews)
                     }
                 }.padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
             }
@@ -99,15 +102,19 @@ struct SidebarView: View {
         .onChange(of: scenePhase == .active && !reduceMotion, initial: true) { _, active in
             crewClock.setActive(active)
         }
+        .onChange(of: workingCrews, initial: true) { _, next in
+            store.rememberWorkingCrews(next)
+        }
         .onDisappear {
             store.setNavigationDemand("sidebar.settled", nil)
             crewClock.stop()
+            CrewPainter.shared.cancelPending()
         }
         .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0 }
     }
 
     private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
-                      destination: AppDestination) -> some View {
+                      destination: AppDestination, workingCrews: [String: [String]?]?) -> some View {
         let title = InlineMarkdown.label(title)
         let selected = current == destination
         let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
@@ -116,17 +123,19 @@ struct SidebarView: View {
         case .manager(let id): Principal(kind: "manager", id: id)
         }
         let busy = actions.isBusy(target.id)
-        let crewTickets = store.workingCrew(for: target.id)
+        let crewTickets = WorkingCrewsResolver.crew(for: target.id, in: workingCrews)
+        let isVisible = visibleCards.contains(target.id)
         return Button { select(destination) } label: { Text(title) }
             .buttonStyle(SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
                                               signal: signal, crewTickets: crewTickets, crewClock: crewClock,
-                                              suppressCrewMotion: scrolling || opening))
+                                              crewVisible: isVisible, suppressCrewMotion: scrolling || opening))
             .accessibilityLabel(title)
             .accessibilityValue(CrewWords.cardAccessibilityValue(spokenSignal: signal?.spokenState,
                                                                  workingCount: crewTickets?.count))
             .accessibilityIdentifier(identifier)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if visible { visibleCards.insert(target.id) } else { visibleCards.remove(target.id) }
                 crewClock.setCardVisible(target.id, visible: visible)
             }
             .pageActionMenu(PageAction.agentMenu(settled: owner == .chief ? nil : false), radius: PanelsTheme.Web.cardRadius,
@@ -561,6 +570,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
     let signal: ConversationSignal?
     let crewTickets: [String]?
     let crewClock: SidebarCrewClock
+    let crewVisible: Bool
     let suppressCrewMotion: Bool
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @Environment(\.accessibilityReduceMotion) private var still
@@ -647,7 +657,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
                             )
                             ManagerCrewView(cardId: cardId, look: look, tickets: crewTickets,
                                             placement: placement, clock: crewClock,
-                                            suppressMotion: suppressCrewMotion)
+                                            visible: crewVisible, suppressMotion: suppressCrewMotion)
                         }
                     }
             }

@@ -95,11 +95,12 @@ import SwiftUI
         return resources.handle(ChiefResources.executorHealth(machineId)).value
     }
 
-    /// Working Ticket IDs for The Boss (`"chief"`) or a Manager ID.
-    /// Returns nil when the home does not send the list or before live updates arrive.
-    func workingCrew(for parentId: String) -> [String]? {
-        let resolved = WorkingCrewsResolver.resolve(
+    /// Resolved working crews for every card, computed once per sidebar body without mutating state.
+    /// While disconnected (`!followsChanges`), returns the last known crews unchanged.
+    var resolvedWorkingCrews: [String: [String]?]? {
+        WorkingCrewsResolver.resolve(
             tickets: workingTickets,
+            connected: followsChanges,
             machineState: { [self] machineId in
                 if machinesResource.value == nil && machinesResource.failure == nil {
                     return .pending
@@ -113,8 +114,12 @@ import SwiftUI
             },
             previous: lastWorkingCrews
         )
-        if let resolved { lastWorkingCrews = resolved }
-        return WorkingCrewsResolver.crew(for: parentId, in: resolved)
+    }
+
+    /// Saves the latest connected crews so a temporary connection drop keeps them intact.
+    func rememberWorkingCrews(_ crews: [String: [String]?]?) {
+        guard followsChanges, let crews else { return }
+        lastWorkingCrews = crews
     }
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
@@ -443,6 +448,7 @@ import SwiftUI
         chiefSignal = presentation.chief?.signal.conversationSignal
         counts = snapshot.content.counts
         workingTickets = snapshot.content.workingTickets
+        rememberWorkingCrews(resolvedWorkingCrews)
         let stamps = Dictionary(snapshot.content.records.compactMap { record in record.stamp.map { (record.key, $0) } }, uniquingKeysWith: { _, latest in latest })
         if stamps != recordStamps { recordStamps = stamps }
         self.presentation = presentation

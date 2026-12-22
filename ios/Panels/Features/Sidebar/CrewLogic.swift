@@ -92,8 +92,8 @@ enum CrewLayout {
                     + (pitch > 12 ? shift * 4 : 0) - spec.size / 2
                 let rawBottom = clip + spec.up - spec.size * 0.16 + abs(shift) * 2
                 result.append(CrewPlace(
-                    left: rawLeft.rounded(),
-                    bottom: rawBottom.rounded(),
+                    left: floor(rawLeft + 0.5),
+                    bottom: floor(rawBottom + 0.5),
                     size: spec.size,
                     depth: 3 - rowIndex
                 ))
@@ -179,9 +179,11 @@ enum WorkingCrewsResolver {
 
     static func resolve(
         tickets: [ViewWorkingTicket]?,
+        connected: Bool = true,
         machineState: (String) -> MachineHealthState,
         previous: [String: [String]?]?
     ) -> [String: [String]?]? {
+        guard connected else { return previous }
         guard let tickets else { return nil }
         var next: [String: [String]?] = [:]
         var waiting = Set<String>()

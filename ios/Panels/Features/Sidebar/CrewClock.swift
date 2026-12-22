@@ -83,7 +83,7 @@ import Observation
         seatNods.removeAll()
     }
 
-    private func beat() {
+    func beat() {
         var candidates: [SeatKey] = []
         for cardId in visibleCards {
             guard let seats = occupiedSeats[cardId] else { continue }

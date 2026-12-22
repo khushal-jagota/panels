@@ -35,6 +35,7 @@ final class CrewPainter: @unchecked Sendable {
     private var cutoutOrder: [CutoutKey] = []
     private var pictures: [Key: CGImage] = [:]
     private var pictureOrder: [Key] = []
+    private var inFlight: [Key: Task<CGImage?, Never>] = [:]
     private let felt: FeltPainter
 
     private let maxCutouts = CrewConfig.eyes.count
@@ -70,6 +71,36 @@ final class CrewPainter: @unchecked Sendable {
             : try renderOnPaper(character: character, colour: colour, eyes: eyes, pixels: pixels)
         lock.withLock { storePicture(rendered, for: key) }
         return rendered
+    }
+
+    /// Loads a figure bitmap off the main thread, sharing one in-flight task per picture key.
+    func loadImage(character: String, colour: String, eyes: String, dark: Bool, points: CGFloat, scale: CGFloat) async -> CGImage? {
+        let pixels = Self.pixelSize(points: points, scale: scale, dark: dark)
+        let key = Key(character: character, colour: colour, eyes: eyes, dark: dark, pixels: pixels)
+        if let hit = lock.withLock({ touchPicture(key) }) {
+            return hit
+        }
+        let task: Task<CGImage?, Never> = lock.withLock {
+            if let existing = inFlight[key] { return existing }
+            let created = Task.detached(priority: .utility) { [self] () -> CGImage? in
+                defer { self.lock.withLock { _ = self.inFlight.removeValue(forKey: key) } }
+                guard !Task.isCancelled else { return nil }
+                return try? self.image(character: character, colour: colour, eyes: eyes, dark: dark, points: points, scale: scale)
+            }
+            inFlight[key] = created
+            return created
+        }
+        return await task.value
+    }
+
+    /// Cancels any unfinished background figure painting when the sidebar closes.
+    func cancelPending() {
+        let tasks = lock.withLock { () -> [Task<CGImage?, Never>] in
+            let current = Array(inFlight.values)
+            inFlight.removeAll()
+            return current
+        }
+        for task in tasks { task.cancel() }
     }
 
     // MARK: Cache helpers (call under lock)

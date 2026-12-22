@@ -53,7 +53,37 @@ final class WorkingCrewsTests: XCTestCase {
         XCTAssertNil(olderHome.content.workingTickets)
     }
 
-    func testWorkingCrewsResolverFiltersAwayMachinesAndHoldsPending() {
+    func testMalformedWorkingTicketsStillDecodesNavigationViewWithNoCrew() throws {
+        // A bad entry inside working_tickets must not break snapshot decoding.
+        let badEntry = try decodeSnapshotRaw(workingTickets: [["id": 123, "parent_kind": "manager"]])
+        XCTAssertNil(badEntry.content.workingTickets)
+        XCTAssertEqual(badEntry.content.counts.review, 0)
+
+        // A non-array working_tickets value must not break snapshot decoding.
+        let wrongType = try decodeSnapshotRaw(workingTickets: "not-an-array")
+        XCTAssertNil(wrongType.content.workingTickets)
+
+        // A malformed working_tickets in a patch must not break frame decoding.
+        let badPatch = try decodeFrame([
+            "event": "patch",
+            "previous_coverage": coverage("0"),
+            "coverage": coverage("1"),
+            "previous_content_version": "v0",
+            "content_version": "v1",
+            "upserts": [],
+            "evictions": [],
+            "windows": [],
+            "counts": counts(),
+            "working_tickets": [["broken": true]],
+        ])
+        if case .patch(let patch) = badPatch {
+            XCTAssertNil(patch.workingTickets)
+        } else {
+            XCTFail("Expected patch frame")
+        }
+    }
+
+    func testWorkingCrewsResolverFiltersAwayMachinesHoldsPendingAndKeepsCrewWhenDisconnected() {
         let tickets = [
             ViewWorkingTicket(id: "t_home", parentKind: "manager", parentId: "m_1", machineId: "home", locale: "vps"),
             ViewWorkingTicket(id: "t_mac_ok", parentKind: "manager", parentId: "m_1", machineId: "mac_ok", locale: "external"),
@@ -63,6 +93,7 @@ final class WorkingCrewsTests: XCTestCase {
         let previous: [String: [String]?] = ["m_2": ["t_prev"]]
         let resolved = WorkingCrewsResolver.resolve(
             tickets: tickets,
+            connected: true,
             machineState: { id in
                 switch id {
                 case "mac_ok": .present
@@ -76,8 +107,18 @@ final class WorkingCrewsTests: XCTestCase {
         XCTAssertEqual(WorkingCrewsResolver.crew(for: "m_2", in: resolved), ["t_prev"])
         XCTAssertEqual(WorkingCrewsResolver.crew(for: "chief", in: resolved), [])
 
+        // A lost connection keeps the last known crews even when health reads fail.
+        let disconnected = WorkingCrewsResolver.resolve(
+            tickets: tickets,
+            connected: false,
+            machineState: { _ in .away },
+            previous: resolved
+        )
+        XCTAssertEqual(WorkingCrewsResolver.crew(for: "m_1", in: disconnected), ["t_home", "t_mac_ok"])
+        XCTAssertEqual(WorkingCrewsResolver.crew(for: "m_2", in: disconnected), ["t_prev"])
+
         // Older home (nil list) returns nil for every card.
-        let older = WorkingCrewsResolver.resolve(tickets: nil, machineState: { _ in .present }, previous: previous)
+        let older = WorkingCrewsResolver.resolve(tickets: nil, connected: true, machineState: { _ in .present }, previous: previous)
         XCTAssertNil(WorkingCrewsResolver.crew(for: "m_1", in: older))
     }
 
@@ -100,40 +141,78 @@ final class WorkingCrewsTests: XCTestCase {
         XCTAssertEqual(full.compactMap { $0 }.count, CrewConfig.mostFigures)
     }
 
-    func testCrewLayoutUsesWholePixelsAndRespectsStackedGround() {
+    func testCrewLayoutMatchesDesktopFixedPositionsAndHidesBelow14Pt() {
         let serial = CrewLayout.serial(for: "m_rbufeqz9")
-        XCTAssertEqual(serial, CrewLayout.serial(for: "m_rbufeqz9"))
+        XCTAssertEqual(serial, 8)
 
-        let inline = CrewLayout.places(
+        // Exact positions from web/src/lib/crew/logic/places.ts for a normal card (340 x 104, name 24).
+        let normal = CrewLayout.places(
             for: CrewPlacement(width: 340, height: 104, nameHeight: 24, stacked: false, narrow: false),
             serial: serial
         )
-        XCTAssertEqual(inline.places.count, CrewConfig.mostFigures)
-        XCTAssertEqual(inline.clip, 0)
-        for place in inline.places {
-            XCTAssertEqual(place.left, place.left.rounded())
-            XCTAssertEqual(place.bottom, place.bottom.rounded())
-        }
+        XCTAssertEqual(normal.clip, 0)
+        XCTAssertEqual(normal.places.count, CrewConfig.mostFigures)
+        XCTAssertEqual(normal.places[0], CrewPlace(left: 107, bottom: -3, size: 24, depth: 3))
+        XCTAssertEqual(normal.places[1], CrewPlace(left: 135, bottom: -4, size: 24, depth: 3))
+        XCTAssertEqual(normal.places[7], CrewPlace(left: 121, bottom: 5, size: 19, depth: 2))
+        XCTAssertEqual(normal.places[19], CrewPlace(left: 223, bottom: 12, size: 15, depth: 1))
 
+        // Exact positions from web/src/lib/crew/logic/places.ts for a stacked card (260 x 140, name 32).
         let stacked = CrewLayout.places(
             for: CrewPlacement(width: 260, height: 140, nameHeight: 32, stacked: true, narrow: true),
             serial: serial
         )
         XCTAssertEqual(stacked.clip, 56)
-        XCTAssertEqual(stacked.places.first?.size, 24)
+        XCTAssertEqual(stacked.places.count, CrewConfig.mostFigures)
+        XCTAssertEqual(stacked.places[0], CrewPlace(left: 85, bottom: 53, size: 24, depth: 3))
+        XCTAssertEqual(stacked.places[1], CrewPlace(left: 106, bottom: 52, size: 24, depth: 3))
+        XCTAssertEqual(stacked.places[7], CrewPlace(left: 98, bottom: 61, size: 19, depth: 2))
+        XCTAssertEqual(stacked.places[19], CrewPlace(left: 201, bottom: 68, size: 15, depth: 1))
 
-        let tight = CrewLayout.places(
+        // 14 pt free fits one row of 14 pt.
+        let oneRow = CrewLayout.places(
             for: CrewPlacement(width: 340, height: 96, nameHeight: 68, stacked: false, narrow: false),
             serial: serial
         )
-        XCTAssertEqual(tight.places.first?.size, 14)
+        XCTAssertEqual(oneRow.places.first?.size, 14)
 
-        // When less than 14 pt is free below a tall or wrapped name, no crew is shown.
-        let tooTight = CrewLayout.places(
+        // 12 pt free (less than 14 pt) shows no crew at all.
+        let twelveFree = CrewLayout.places(
             for: CrewPlacement(width: 340, height: 96, nameHeight: 72, stacked: false, narrow: false),
             serial: serial
         )
-        XCTAssertTrue(tooTight.places.isEmpty)
+        XCTAssertTrue(twelveFree.places.isEmpty)
+    }
+
+    @MainActor func testOneBeatTriggersExactlyOneFigureNod() {
+        let clock = SidebarCrewClock()
+        let a0 = clock.nodState(cardId: "m_a", seat: 0)
+        let a1 = clock.nodState(cardId: "m_a", seat: 1)
+        let b0 = clock.nodState(cardId: "m_b", seat: 0)
+        let hidden0 = clock.nodState(cardId: "m_hidden", seat: 0)
+        let empty0 = clock.nodState(cardId: "m_empty", seat: 0)
+
+        clock.setCardVisible("m_a", visible: true)
+        clock.setCardVisible("m_b", visible: true)
+        clock.setCardVisible("m_hidden", visible: false)
+        clock.setCardVisible("m_empty", visible: true)
+
+        clock.updateSeats(["t1", "t2"], for: "m_a")
+        clock.updateSeats(["t3"], for: "m_b")
+        clock.updateSeats(["t4"], for: "m_hidden")
+        clock.updateSeats([], for: "m_empty")
+
+        clock.beat()
+        let afterFirst = [a0.token, a1.token, b0.token]
+        XCTAssertEqual(afterFirst.reduce(0, +), 1, "One beat must trigger exactly one figure nod")
+        XCTAssertEqual(hidden0.token, 0, "A hidden card must never nod")
+        XCTAssertEqual(empty0.token, 0, "A card with no drawn seats must never nod")
+
+        clock.beat()
+        let afterSecond = [a0.token, a1.token, b0.token]
+        XCTAssertEqual(afterSecond.reduce(0, +), 2, "Two beats must trigger exactly two total nods")
+        XCTAssertEqual(hidden0.token, 0)
+        XCTAssertEqual(empty0.token, 0)
     }
 
     func testCardAccessibilityValueCombinesSignalAndCrewOrOmitsForOlderHome() {
@@ -163,6 +242,10 @@ final class WorkingCrewsTests: XCTestCase {
     }
 
     private func decodeSnapshot(workingTickets: [[String: Any]]?) throws -> ViewSnapshot {
+        try decodeSnapshotRaw(workingTickets: workingTickets)
+    }
+
+    private func decodeSnapshotRaw(workingTickets: Any?) throws -> ViewSnapshot {
         var content: [String: Any] = ["records": [], "windows": [], "counts": counts()]
         if let workingTickets { content["working_tickets"] = workingTickets }
         let json: [String: Any] = [
