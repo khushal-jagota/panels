@@ -39,7 +39,8 @@ export const opencode_driver: AgentDriver<null> = {
     },
     sign_in: {
       kind: 'command',
-      arguments: ['auth', 'login', 'openai', '--method', 'chatgpt-headless'],
+      // Without `--standalone`, OpenCode 2 leaves a background service running after its login.
+      arguments: ['auth', 'login', 'openai', '--method', 'chatgpt-headless', '--standalone'],
       // OpenCode 1, the `opencode-ai` package.
       older_arguments: ['auth', 'login', '-p', 'openai', '-m', 'ChatGPT Pro/Plus (headless)'],
       link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
