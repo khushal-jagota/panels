@@ -17,6 +17,9 @@ export function toggleStageSidebar(): void {
   stageSidebar.hidden = !stageSidebar.hidden;
 }
 
+/** The color of the open package in Settings, which has no Manager of its own. */
+export const stagePackageColour = $state<{ current: string | null }>({ current: null });
+
 type Lifted = { id: number; snippet: Snippet };
 let nextLiftId = 0;
 const topLines = $state<Lifted[]>([]);

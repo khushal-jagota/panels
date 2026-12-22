@@ -42,7 +42,7 @@ The Manager can edit its own page directly. A captured document revision protect
 A package is a ready Manager for one kind of work: its name, look, goal and instructions, its questions for a new person, and its [types of Ticket](worker-types.md). It is text only.
 
 - **Add** saves the types, creates the Manager without a project and writes its instructions in its home. The new Manager speaks first, through the [mover](needs.md). Then it is an ordinary Manager and gets no updates. A person's own type keeps its name, and the new one gets another. The model is a suggestion. A package cannot hold a [command stage](worker-steps.md#command-stages).
-- **Make** starts when the User tells a Manager to turn itself into a package. `panels package guide` tells it how. Only the User can publish the draft.
+- **Make** starts when the User tells a Manager to turn itself into a package. `panels package guide` tells it how. The first draft puts its card in the chat, and the card and its page then show each later draft. Only the User can publish the draft, on that page.
 
 ```
  official packages (in the release) ──────────┐
@@ -51,6 +51,8 @@ A package is a ready Manager for one kind of work: its name, look, goal and inst
 ```
 
 The list service at `packages.regularstaff.com` holds the packages of other people. An author needs no account. The official packages also ship in each release, so a home can add them when the service is away. Only that shipped list gives the official mark. Coding is the first one (`server/packages/coding/`). The key that lets a home publish again is in the database. After the User removes a package from the list, its Manager cannot publish it again.
+
+Settings → Packages shows the official packages first, then the search and all others. The page of a package holds all its text, so a person can read it before Add. Text that Markdown would hide, and each picture, shows there as its source (`web/src/lib/packages/wholeText.ts`). A package cannot hold a character that nobody can see. Add on that page installs only the text that the page showed. The list is read again when that page opens. `PackageCard.svelte` in `web/src/components/packages/` works alone, so other places can show it too.
 
 ## Schedules
 

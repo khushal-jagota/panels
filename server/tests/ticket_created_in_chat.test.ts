@@ -1,18 +1,24 @@
-/** Risk: An agent-created Ticket can leave no chat entry, or an entry for a refused creation. */
+/** Risk: An agent-created Ticket can leave no chat entry, or an entry for a refused creation. A drafted
+ *  package can leave no card or a card for each draft, or an open page can miss the new draft. */
 import { expect, test } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { loadConfig } from '../core/config.ts';
+import { RealClock } from '../core/clock.ts';
+import { manager_agent_key } from '../managers/supervisors.ts';
+import { create_manager } from '../managers/data.ts';
+import { CODING_PACKAGE } from '../packages/coding/package.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket, read_ticket_by_conversation_id } from '../tickets/data/index.ts';
+import { routes as packages } from '../packages/routes.ts';
 import { routes } from '../tickets/routes.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
-import { manager } from './ticket_fixture.ts';
 import { setup } from './conversation_core_fixture.ts';
 
 test('an agent creation records the real Ticket in the chat that asked, and only there', async () => {
-  const f = setup();
+  let changes = 0;
+  const f = setup({ database: { onChange: () => (changes += 1) } });
   const conversation_id = 'creating-chat';
   await f.core.start_conversation(
     new ConversationStartRequest({ conversation_id, model: 'model', workspace_folder: '/w' }),
@@ -25,7 +31,11 @@ test('an agent creation records the real Ticket in the chat that asked, and only
   );
   const app = await createApp(
     loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
-    { database: f.database, conversationSystem: f.core, areas: [{ prefix: '/api', routes }] },
+    {
+      database: f.database,
+      conversationSystem: f.core,
+      areas: [routes, packages].map((area) => ({ prefix: '/api', routes: area })),
+    },
   );
   const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
   const create = (payload: Record<string, unknown>, as: Record<string, string>) =>
@@ -39,7 +49,11 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     expect((await create({ ...ticket, worker_type: 'absent' }, headers)).statusCode).toBe(400);
     expect((await create(ticket, {})).statusCode).toBe(200);
     expect(entries()).toEqual([]);
-    const supervisor = { kind: 'manager', id: manager(f.database, 'Orchard') };
+    const orchard = f.database.write((tx) => {
+      tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','model','medium')");
+      return create_manager(tx, { title: 'Orchard', project_id: null, clock: new RealClock() }).id;
+    });
+    const supervisor = { kind: 'manager', id: orchard };
     const created = await create(
       { ...ticket, manager: supervisor, ceiling_holder: supervisor, ceiling: 'what_changes' },
       headers,
@@ -138,6 +152,36 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       { kind: 'proposal_decided', ...named, decision: 'send_back' },
     ]);
     expect(f.store.read_events_after(chat, 0)).toHaveLength(3);
+
+    const author = 'author-chat';
+    await f.core.start_conversation(
+      new ConversationStartRequest({
+        conversation_id: author,
+        model: 'model',
+        workspace_folder: '/w',
+      }),
+    );
+    f.database.write((tx) =>
+      tx.run('UPDATE agents SET conversation_id=? WHERE agent_key=?', [
+        author,
+        manager_agent_key(orchard),
+      ]),
+    );
+    const { avatar: _avatar, colour: _colour, ...draft } = CODING_PACKAGE;
+    for (const line of ['First line', 'Second line']) {
+      const before = changes;
+      const saved = await app.inject({
+        method: 'PUT',
+        url: `/api/managers/${orchard}/package`,
+        headers: { Authorization: `Bearer ${issue_launch_token(f.database, author)}` },
+        payload: { ...draft, line },
+      });
+      expect(saved.json().draft.line).toBe(line);
+      expect(changes).toBeGreaterThan(before);
+    }
+    expect(f.store.read_events_after(author, 0).map((row) => row.payload)).toEqual([
+      { kind: 'package_drafted', manager_id: orchard, title: 'Coding' },
+    ]);
 
     f.core.write_admission.close('update', 'sealed');
     const brief = f.database.read((sql) => read_ticket(sql, delegated.json().id));

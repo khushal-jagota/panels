@@ -22,7 +22,8 @@ import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 import { order_manager } from './order.ts';
-import { read_avatars } from './avatars.ts';
+import { read_avatars, read_manager_avatar } from './avatars.ts';
+import { renew_draft_for_look } from '../packages/data.ts';
 import { parse_avatar_choice, parse_colour } from './logic/avatar_choice.ts';
 import {
   parse_launch_configuration,
@@ -517,7 +518,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         edits.project_id =
           resolveProject(tx, body_opt_str(body, 'project_id'), body_opt_str(body, 'project'))?.id ??
           null;
-      data.update_manager(tx, request.params.item_id, { edits, clock, avatar, colour });
+      const { item_id } = request.params;
+      const look = () => JSON.stringify(read_manager_avatar(tx, item_id));
+      const look_before = avatar === undefined && colour === undefined ? null : look();
+      data.update_manager(tx, item_id, { edits, clock, avatar, colour });
+      if (look_before !== null && look() !== look_before) renew_draft_for_look(tx, item_id);
       return views.manager_detail(tx, request.params.item_id);
     });
   });
