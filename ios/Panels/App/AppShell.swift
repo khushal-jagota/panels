@@ -12,6 +12,7 @@ struct AppShell: View {
     @State private var updateRequired = false
     @State private var savedReviewWork = ReviewSavedWork()
     @State private var reviewSession = ReviewSession()
+    @State private var rowActions = RowActions()
     @State private var destination: AppDestination = .review
     @State private var paths: [AppDestination: [AppRoute]] = [:]
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
@@ -94,6 +95,7 @@ struct AppShell: View {
         // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
+        .environment(rowActions)
         .resourceDemand(store.healthResources)
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
@@ -131,7 +133,7 @@ struct AppShell: View {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
         .modifier(SharePortraits())
-        .modifier(RowActionSheets(actions: store.rowActions, client: store.client))
+        .modifier(RowActionSheets(actions: rowActions, client: store.client))
         .onReceive(NotificationCenter.default.publisher(for: ConnectionTestHooks.changed)) { _ in
             fakeNetwork = ConnectionTestHooks.networkAvailable
         }

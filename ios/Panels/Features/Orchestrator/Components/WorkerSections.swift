@@ -53,7 +53,7 @@ struct WorkerRows<T: GroupedWorker>: View {
     private var decidedTickets: Set<String> {
         ReviewSavedWork.decidedTickets(in: store.review?.items ?? [], decisions: savedWork?.decisions(LocalStore.server(store.baseURL)) ?? [])
     }
-    private var actions: RowActions { store.rowActions }
+    @Environment(RowActions.self) private var actions
     var body: some View {
         let decided = decidedTickets
         VStack(spacing: 0) {

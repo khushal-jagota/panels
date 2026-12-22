@@ -24,7 +24,6 @@ import SwiftUI
     var restartingWorkers: Set<String> = []
     var sidebarCards = SidebarCards()
     let updateActions = UpdateActionsState()
-    let rowActions = RowActions()
     let serverConnection: ServerConnection
     private(set) var homeCompatibility: HomeCompatibility
     var contentCovered: Bool {
