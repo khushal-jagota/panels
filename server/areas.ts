@@ -1,4 +1,5 @@
 import { routes as schedules } from './schedules/routes.ts';
+import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
 import { Runtime as SourceRuntime } from './measure_sources/runtime/supervisor.ts';
@@ -199,6 +200,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: credentials },
         { prefix: '/api', routes: managers },
         { prefix: '/api', routes: schedules },
+        { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
         { prefix: '/api', routes: devices },
         { prefix: '/api', routes: workMoves },

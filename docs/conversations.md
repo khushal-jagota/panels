@@ -187,7 +187,11 @@ A busy agent is not a refusal. The sender picks how a busy agent meets the messa
 
 The recipient's machine prepares and verifies all attachments before the steer deadline starts. Text steers and turn completion can proceed during the transfer. If the same turn still accepts the message, it receives the original text and attachments. If the turn changes, the same message waits for the next eligible prompt. Older machines hold attachment messages until the turn ends.
 
-A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn. For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay.
+A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn.
+
+An agent can take a steer and not read it before an interrupt. Claude and Codex then name the steers that they did not read. Each one waits in the queue again, in its old place, and goes out one time. After **Send now**, the new message goes first. A new conversation or a Worker restart discards them with the rest of the queue. If the agent gives no such answer, for example because it crashed, nothing goes out again. A steer then counts as read only if a tool call ended after it and the agent wrote a message after that. The record of each other steer says uncertain, and the note of a decision in it counts as not received.
+
+For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay.
 
 Regular Staff saves who requested a turn cancellation and why before it acts. The record names the exact turn, the child when known, and the executor command when present. The home keeps the record and command outcome across restarts and machine journal compaction. The owner and Chief can read it with `panels conversation cancellations CONVERSATION_ID`. A waiting or delivered command is pending until the executor settles it. Older commands without attribution show an unknown origin and reason.
 
@@ -200,7 +204,7 @@ Every send returns a fate. An accepted message's ID also names its later outcome
 | accepted | Home holds the message and owns its delivery. Its outcome comes later. |
 | started | The prompt reached a live backend. |
 | queued | Regular Staff is holding it until the agent is free. |
-| injected | A steer was admitted into the running turn. |
+| injected | The running turn took the steer. If an interrupt drops it unread, it returns to the queue. |
 | refused | Delivery did not happen, and the reason says why. |
 | uncertain | The prompt may have crossed the wire. Regular Staff does not retry it. |
 | suppressed | Dropped on purpose before the wire, usually because a notice went stale. |

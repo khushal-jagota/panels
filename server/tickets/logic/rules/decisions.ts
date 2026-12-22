@@ -1,7 +1,3 @@
-/**
- * What each Ticket decision does to its stage, fields, proposal, ceiling and holder. Pure: the
- * write layer applies a Decision, and these functions only compute it.
- */
 import { run_proposal_checks } from './proposal_checks.ts';
 import { OWNER, legacyActor, PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
@@ -32,7 +28,6 @@ export function from_ticket(ticket: Ticket): Decision {
     ceiling_holder: ticket.ceiling_holder,
   };
 }
-/** Agents may propose only the current stage's field, and never on a terminal stage. */
 export function check_agent_proposal(
   stage: string,
   field: string,
@@ -173,7 +168,6 @@ export function decide_edit_settled_field(
   o: Definition & {
     field: string;
     new_body: string;
-    /** The settled text the editor read. The edit is refused if the field changed since. */
     replaced_body: string | undefined;
   },
 ): Decision {

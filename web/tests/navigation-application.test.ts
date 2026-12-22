@@ -85,7 +85,7 @@ describe('application presentation',()=>{
         history,{kind:'address',id:'history-address',value:{owner_kind:'ticket',owner_id:'a',conversation_id:'history',current:false,parent_kind:'manager',parent_id:'parent'}},
         {kind:'manager',id:'lean',value:{title:'Lean row',created_at:2,updated_at:2,settled:true,conversation_id:null}}] as ViewRecord[];
       const publication={...base,records:scopedRecords,view:{id:'scoped',scopeGeneration:1,contentVersion:'one',orderingGeneration:'fixture',
-        windows:[window,{...window,window_id:'global-unread',request:{...window.request,owner:null,limit:0},members:[],total:7}],counts:{running_conversations:1,out_claims:0,review:0,unread:7,settled:2}}};
+        windows:[window,{...window,window_id:'global-unread',request:{...window.request,owner:null,limit:0},members:[],total:7}],counts:{running_conversations:1,out_claims:0,review:0,unread:7,settled:2},workingTickets:[]}};
       const effective=knowledge.accept(publication),first=presentationFor(effective);
       expect(presentationFor(effective)).toBe(first);
       expect(first.unreadConversationIdsByWindow.get('parent-unread')).toEqual(new Set(['history']));

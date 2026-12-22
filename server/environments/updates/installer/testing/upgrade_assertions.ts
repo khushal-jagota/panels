@@ -414,6 +414,31 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270113_manager_packages(tx) {
+    // An older step can rename Manager IDs, so the titles are compared.
+    const before = tx.all('SELECT title FROM managers ORDER BY title');
+    const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
+    if (present)
+      tx.run(
+        "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at) VALUES('moss-pending','review_notice','chief','chief','Moss','in_flight','moss-offer',12,10,11)",
+      );
+    return {
+      read: (sql) => ({
+        managers: sql.all('SELECT title FROM managers ORDER BY title'),
+        packages: sql.all('SELECT manager_id FROM manager_packages'),
+        notices: sql.all(
+          "SELECT summary,state,submission_id,not_before FROM needs WHERE need_key='moss-pending'",
+        ),
+      }),
+      expected: {
+        managers: before,
+        packages: [],
+        notices: present
+          ? [{ summary: 'Moss', state: 'in_flight', submission_id: 'moss-offer', not_before: 12 }]
+          : [],
+      },
+    };
+  },
   ts_20270109_ticket_list_index(tx) {
     // The index is new and every Ticket survives. A list reads the index and never the Ticket row.
     tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
@@ -438,6 +463,49 @@ const assertions: Record<string, UpgradeAssertion> = {
           { id: 'sorrel', title: 'sorrel', stage: 'done', updated_at: 30 },
         ],
         plan: 'SEARCH tickets USING COVERING INDEX idx_tickets_list (manager_id=?)',
+      },
+    };
+  },
+  ts_20270114_ticket_text_search(tx) {
+    // Every older Ticket survives, and a search finds its text in the column that holds
+    // it. A field name is not text of the Ticket.
+    tx.run(`INSERT INTO tickets (id,title,recap,field_values,pending_proposal,employee_backend,stage,ceiling,created_at,updated_at,workflow_json)
+      SELECT value->>0,value->>1,value->>2,value->>3,value->>4,'codex','needs_brief','none',1,30,
+      '{"stages":[{"id":"last","gating_field":"report"},{"id":"done"}]}'
+      FROM json_each(json_array(
+        json_array('yarrow','Quince tree','Quill','{"brief":"Quarry\\nwall","plan":"Quiver"}','{"body":"Quartz"}'),
+        json_array('bracken','Quoin','','{}',NULL)))`);
+    return {
+      read: (sql) => ({
+        tickets: sql.all(
+          "SELECT id,title,recap,field_values,pending_proposal FROM tickets WHERE id IN ('yarrow','bracken') ORDER BY id",
+        ),
+        found: sql
+          .all<{ entry: string }>(
+            `SELECT (SELECT group_concat(d.ticket_id||(s.rowid%4)) FROM ticket_search s
+              JOIN ticket_search_documents d ON d.id=s.rowid/4 WHERE s.body MATCH '"'||value||'"') AS entry
+             FROM json_each('["uince","QUILL","arry","quiver","quartz","quoin","brief"]')`,
+          )
+          .map((row) => row.entry),
+      }),
+      expected: {
+        tickets: [
+          {
+            id: 'bracken',
+            title: 'Quoin',
+            recap: '',
+            field_values: '{}',
+            pending_proposal: null,
+          },
+          {
+            id: 'yarrow',
+            title: 'Quince tree',
+            recap: 'Quill',
+            field_values: '{"brief":"Quarry\\nwall","plan":"Quiver"}',
+            pending_proposal: '{"body":"Quartz"}',
+          },
+        ],
+        found: ['yarrow0', 'yarrow1', 'yarrow2', 'yarrow2', 'yarrow3', 'bracken0', null],
       },
     };
   },

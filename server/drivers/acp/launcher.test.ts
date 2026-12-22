@@ -199,7 +199,7 @@ test('a failed stderr reader retains complete lines and logs once while cleanup 
   expect(errors).toHaveLength(1);
 });
 
-// Risk: A non-Worker launch must not escape custody or take the Worker settings.
+// Risk: a non-Worker launch escapes custody or takes the Worker settings.
 test('a Chief launch carrying a Ticket is supervised by its conversation, without Worker settings', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'acp-chief-'));
   const child_processes = new ChildProcesses();

@@ -28,7 +28,6 @@ export function backend_resource_key(
     (selection.machine_id === home ? '' : `?machine_id=${encodeURIComponent(selection.machine_id)}`)
   );
 }
-/** Saved facts only. Cold hydration stays in the asynchronous backend HTTP routes. */
 export class BackendPickerResources implements ResourceProvider {
   private readonly runtime: BackendHttpRuntime;
   constructor(runtime: BackendHttpRuntime) {
@@ -58,7 +57,6 @@ export class BackendPickerResources implements ResourceProvider {
         'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
         [machine_id, backend_key],
       );
-      // A failed cold discovery remains retryable through the ordinary backend route.
       const snapshot: BackendSnapshot | null = row
         ? decode_machine_snapshot(row.snapshot_json)
         : this.runtime.machine_backends === undefined

@@ -1,9 +1,3 @@
-/**
- * The target machine's side of one server move. A lease notice starts the run once. The run
- * copies the old server's state, installs the new server around it, proves it, and switches.
- * Each step is saved in `<executor root>/server-move/<move_id>/run.json`, so a restart either
- * finishes a committed switch or removes what the run made.
- */
 import { lstat, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -70,12 +64,9 @@ import type { ServerPlace } from './old_servers.ts';
 import { SERVER_FILE_SHA256_HEADER, ServerMoveRequests } from './requests.ts';
 
 export interface ServerMoveRunnerOptions {
-  /** The executor root. */
   readonly root: string;
-  /** This machine's id: the held marker's target machine. */
   readonly machine_id: string;
   readonly platform: ServerMovePlatform;
-  /** The account home, for the platform default installation root. */
   readonly home: string;
   /** The server folders that this machine works in, when it was installed with its server. */
   readonly saved_folders: ServerFolders | null;
@@ -89,24 +80,17 @@ export interface ServerMoveRunnerOptions {
     | 'atomic_runtime_record'
     | 'remove_runtime_record'
   >;
-  /** This machine's own credential headers. */
   authentication_headers(): Readonly<Record<string, string>>;
-  /** The current server address. */
   server_address(): string;
-  /** A session to the current server address that sends and checks the saved server identity. */
   server_session(): HttpSessions;
-  /** A plain session to one address. It sends no saved server identity. */
   session(address: string): HttpSessions;
-  /** Probes the address and saves it as this machine's server address. */
   save_server_address(address: string, signal: AbortSignal): Promise<MachineServerRecord>;
-  /** Safe extraction of the checked package into a folder that does not exist yet. */
   extract(
     archive: string,
     destination: string,
     server_package: ServerMovePackage,
     signal: AbortSignal,
   ): Promise<void>;
-  /** Runs the payload's installer and returns its standard output. */
   installer(
     payload: string,
     request: ServerMoveInstallRequest | ServerMoveRemoveRequest,
@@ -125,7 +109,6 @@ async function exists(path: string): Promise<boolean> {
     throw error;
   }
 }
-/** Relative names of every entry that is not a directory, below `root`. */
 async function staged_names(root: string, prefix = ''): Promise<string[]> {
   const names: string[] = [];
   for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
@@ -159,13 +142,11 @@ function parse_run_record(value: Record<string, unknown> | null): ServerMoveRunR
 export class MachineServerMove {
   private readonly options: ServerMoveRunnerOptions;
   private readonly cancellation = new AbortController();
-  /** Moves this process started. A notice starts each one at most once. */
   private readonly started_runs = new Set<string>();
   /** Why a run failed, while the old server has not taken the report. Each notice sends it again. */
   private readonly unreported = new Map<string, string>();
   private task: Promise<void> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
-  /** Move folders may remain from a restart or a failed cleanup. */
   private recovery_needed = true;
   private started = false;
   private closed = false;
@@ -178,7 +159,6 @@ export class MachineServerMove {
   private get work_root(): string {
     return join(this.options.root, SERVER_MOVE_WORK_DIRECTORY);
   }
-  /** Begins with the folders that an earlier process left. */
   start(): void {
     if (this.closed) throw new ServerLifecycleError('Server move runner is stopped.');
     this.started = true;
@@ -274,9 +254,8 @@ export class MachineServerMove {
     }
   }
   /**
-   * One download into a new file. The package has a known digest and size. A state file has
-   * no announced size and carries its digest in a header, which must equal `sha256` when
-   * given. A mismatch leaves no file.
+   * A state file has no announced size and carries its digest in a header, which must equal
+   * `sha256` when given. A mismatch leaves no file.
    */
   private async receive(
     requests: ServerMoveRequests,
@@ -330,11 +309,8 @@ export class MachineServerMove {
     });
   }
   /**
-   * Copies every listed file that is not staged with its digest. Before the pause it returns
-   * the files it missed. In the pause every file must match the list, except a served file
-   * under `files/`: machine code on the old machine still works there, so the file route's
-   * digest replaces the listed one, and a 404 drops the path. The returned list is the one
-   * the staged folder must equal.
+   * In the pause, old machine code still changes served files under files/, so the file route's
+   * digest replaces the listed one.
    */
   private async stage(
     requests: ServerMoveRequests,
@@ -389,8 +365,7 @@ export class MachineServerMove {
       throw new ServerMoveFailure(`A server is already installed at ${root}.`);
   }
   /**
-   * Before the pause: the new root must not exist, and the installer's rename of the staged
-   * folder into it must stay on one filesystem.
+   * The installer's rename of the staged folder into the new root must stay on one filesystem.
    */
   private async require_install_root(root: string): Promise<void> {
     await this.require_no_server(root);
@@ -402,7 +377,6 @@ export class MachineServerMove {
         `The new server folder ${root} is on another filesystem than ${this.work_root}.`,
       );
   }
-  /** Removes staged files that the complete list no longer has, then checks the exact set. */
   private async check_staged(data: string, manifest: ChecksumManifest): Promise<void> {
     if (!manifests_equal(await relative_manifest(data, { strict: true }), manifest))
       throw new ServerMoveFailure('The copied files do not match the complete list.');
@@ -552,8 +526,8 @@ export class MachineServerMove {
     }
   }
   /**
-   * Tell the old server, then remove what this run made. An old server already past the point
-   * of no return answers commit: true, and the run switches instead.
+   * An old server past the point of no return answers commit: true, and the run then switches
+   * instead of removing what it made.
    */
   private async fail(work: string, record: ServerMoveRunRecord, reason: string): Promise<void> {
     const move_id = record.instruction.move_id;
@@ -574,10 +548,7 @@ export class MachineServerMove {
     await this.save(work, committed);
     return this.switch(work, committed);
   }
-  /**
-   * After `checked` without a clear answer: the old server's phase decides. Committing or
-   * moved switches, failed or gone cleans up, and a pause that outlives its limit is reported.
-   */
+  /** Without a clear answer after `checked`, the old server's phase decides. */
   private async follow_old_server(work: string, record: ServerMoveRunRecord): Promise<void> {
     const move_id = record.instruction.move_id;
     const limit =
@@ -610,10 +581,7 @@ export class MachineServerMove {
     if (await exists(work)) await remove_owned_tree(work);
     this.options.log(`Server move: removed ${work}.`);
   }
-  /**
-   * After commit: S_B takes the next move number, this machine saves S_B's local link as its
-   * server address, and the old server hears the last notice. Each step can repeat.
-   */
+  /** After commit, each step can repeat. */
   private async switch(work: string, record: ServerMoveRunRecord): Promise<void> {
     const { instruction, installation } = record;
     const link = installation?.executor_link;
@@ -653,7 +621,8 @@ export class MachineServerMove {
           `Server move ${instruction.move_id}: ${old_command_note(command.path)} ${failure_detail(error)}`,
         ),
       );
-    // The old address, without the new identity: the old server refuses a newer move number.
+    // The old server refuses a newer move number, so the switch notice must go to the old address
+    // without the new identity.
     await this.with_requests(this.options.session(record.old_address), (old) =>
       old.switched(instruction.move_id),
     ).catch((error: unknown) => {
@@ -662,10 +631,8 @@ export class MachineServerMove {
         `Server move ${instruction.move_id}: the old server did not take the switch notice: ${failure_detail(error)}`,
       );
     });
-    // The installer moved the staged data. The package and payload are no longer needed.
     await remove_owned_tree(work);
   }
-  /** One leftover move folder: finish its switch, or remove it when its run cannot go on. */
   private async settle(move_id: string): Promise<void> {
     const work = join(this.work_root, move_id);
     const record = parse_run_record(
