@@ -14,6 +14,7 @@ import {
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
+import { Deferred } from '../core/deferred.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 
 // Existing control tests exercise prompted turns only. Reuse their process and real record host.
@@ -291,7 +292,7 @@ async function native_inbox(f = setup()) {
 }
 
 // Prior coverage keeps only prompt-issued run tokens. Reuse the existing record host and real native inbox.
-// Gap: no case stops the server between two items of one batch.
+// Gap: no case stops the server between two items of one batch, or while an item waits.
 test('an accepted native agent turn and a batch cut by a server stop survive startup reconciliation with their receipts', async () => {
   const { retained_open_runs } = await import('../conversation/runtime/remote.ts');
   const { adopted_running_turn } = await import('../conversation/logic/retained_turn.ts');
@@ -350,17 +351,31 @@ test('an accepted native agent turn and a batch cut by a server stop survive sta
         .read_events_after('core', 0)
         .flatMap((row) => (row.kind === 'system_notice' ? [row.payload] : []))
         .map((payload) => (payload as unknown as { notice_text: string }).notice_text);
-    const sending = home.accept_items(identity, 'core', batch);
-    while (saved().length < 2) await new Promise<void>((resolve) => setImmediate(resolve));
+    const other_work = async (turns: number, until = () => false) => {
+      for (let turn = 0; turn < turns && !until(); turn++)
+        await new Promise<void>((resolve) => setImmediate(resolve));
+    };
+    const first = home.accept_items(identity, 'core', batch);
+    await other_work(1000, () => saved().length >= 2);
+    // A message into the running turn holds the next item. The machine's second send waits behind it.
+    f.core.conversations.get('core')!.steer_settlements.add(new Deferred<void>());
+    const second = home.accept_items(identity, 'core', batch);
+    await other_work(20);
     // A server stop closes the machine channel and the conversations together.
     const stop = { deadline: performance.now() / 1000 + 10 };
-    await Promise.all([home.stop(stop), f.core.shutdown(stop)]);
-    const cut = await sending;
+    const [cut, cut_again] = await Promise.all([
+      first,
+      second,
+      home.stop(stop),
+      f.core.shutdown(stop),
+    ]);
     const kept = saved();
     expect(kept.length).toBeLessThan(texts.length);
     expect(kept).toEqual(texts.slice(0, kept.length));
-    expect(cut.receipts.map((item) => item.submission_id)).toEqual(kept);
-    expect(cut.stop).toMatchObject({ reason: 'retry_later', sequence: kept.length + 2 });
+    for (const reply of [cut, cut_again]) {
+      expect(reply.receipts.map((item) => item.submission_id)).toEqual(kept);
+      expect(reply.stop).toMatchObject({ reason: 'retry_later', sequence: kept.length + 2 });
+    }
     const factory = Object.assign(
       () => {
         throw new Error('reconciliation starts no child');

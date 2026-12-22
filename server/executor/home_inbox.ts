@@ -130,6 +130,7 @@ function storage_error(error: unknown): boolean {
 function retry(message: string): PlannerError {
   return new PlannerError('retry_later', message);
 }
+const STOPPING = 'The server is stopping; send this item again';
 function is_validation_failure(error: unknown): error is Error {
   return error instanceof ExecutorValidationError || error instanceof TypeError;
 }
@@ -212,20 +213,8 @@ export class MachineInbox {
     const receipts: Receipt[] = [];
     for (const item of batch.items) {
       const envelope = item.envelope;
-      if (receipts.length) {
-        // Saves hold the server's only thread. The pause stays between items, never inside one.
-        await let_other_work_run();
-        if (this.stopping)
-          return {
-            receipts,
-            stop: {
-              sequence: envelope.sequence,
-              reason: 'retry_later',
-              message: 'The server is stopping; send this item again',
-              missing_files: [],
-            },
-          };
-      }
+      // Saves hold the server's only thread. The pause stays between items, never inside one.
+      if (receipts.length) await let_other_work_run();
       try {
         receipts.push(
           item.sender_refusal != null
@@ -359,6 +348,7 @@ export class MachineInbox {
         this.still_settling.delete(id);
       }
       this.admit();
+      if (this.stopping) throw retry(STOPPING);
       const wait = WAITS.track(
         'machine_item_still_saving',
         `${id}:${envelope.sender_id}:${envelope.sequence}`,
@@ -380,6 +370,7 @@ export class MachineInbox {
       try {
         result = await observe_promise(task, Math.max(deadline * 1000 - performance.now(), 0));
       } catch (error) {
+        if (this.stopping && is_shutdown_business_cancellation(error)) throw retry(STOPPING);
         if (storage_error(error))
           throw retry(`The VPS could not save this item yet: ${(error as Error).message}`);
         throw error;
@@ -704,7 +695,7 @@ export class MachineInbox {
     return decode_value(accepted.result, 'AcceptanceReceipt');
   }
   /**
-   * The server stop began. A started item can finish, but no batch starts another one: the
+   * The server stop began. A started item can finish, but no other item starts: the
    * conversations are closed, so the inbox would record the item as refused and lose it.
    */
   begin_stop(): void {
