@@ -11,7 +11,6 @@ struct PageChecklist: View {
     @State private var completedOpen = false
     @State private var held: Set<String> = []
     @State private var optimistic: [String: Bool] = [:]
-    /// The checklist starts in the state it shows, so nothing turns or folds as it appears.
     init(block: PageJSON, session: PageSession, supplementary: Bool = false, preview: Bool = false) {
         self.block = block; self.session = session; self.supplementary = supplementary; self.preview = preview
         _opened = State(initialValue: !supplementary)
@@ -117,10 +116,8 @@ struct PageChecklist: View {
         optimistic[item.id] = done; if done { held.insert(item.id) }
         Task {
             await session.updateBlock(block.id) { old in old.setting("items", .array(old["items"].array.map { $0.id == item.id ? $0.setting("state", .string(done ? "done" : "open")) : $0 })) }
-            // A failed write plays its error where the page shows it (PageSaveFailure).
             guard session.saveError == nil else { optimistic[item.id] = nil; held.remove(item.id); return }
             if done, items.allSatisfy({ optimistic[$0.id] ?? ($0["state"].text == "done") }) { Haptics.play(.success) }
-            // PageChecklist.svelte holds a ticked item for 720 ms once its write is accepted.
             if done, !reduceMotion { try? await Task.sleep(for: .seconds(PanelsTheme.PageKit.checkedHold)) }
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) {

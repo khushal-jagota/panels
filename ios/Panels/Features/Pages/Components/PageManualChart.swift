@@ -4,10 +4,8 @@ private struct PageManualCounter: View {
     let block: PageJSON
     let value: Double?
     var size: CGFloat = 32
-    /// The folded summary keeps the unit in the counter; the inline value shows it beside the number.
     var unit = false
     private var displayBlock: PageJSON {
-        // The web's inline counter carries no unit; a reading's unit sits beside it (`.unit`).
         unit ? block : block.setting("unit", .string("")).setting("format", (block["format"].isNull ? .object([:]) : block["format"]).setting("suffix", .string("")))
     }
     var body: some View {
@@ -17,8 +15,6 @@ private struct PageManualCounter: View {
     }
 }
 
-/// The web's inline value (manual-measurements.tsx): the shared rolling counter,
-/// so an accepted increment rolls from the old reading to the new one.
 struct PageManualValue: View {
     let editor: PageManualEditor
     let block: PageJSON
@@ -121,7 +117,6 @@ struct PageManualChart: View {
             }
         }
     }
-    /// The web's completion line under a cumulative gauge.
     private var completion: String {
         guard let current, let target, PageChartPresentation.tone(block, headline: .init(value: current, target: target)) == "good" else { return "" }
         if current == target { return "Target reached" }
@@ -148,7 +143,6 @@ struct PageManualChart: View {
     }
 }
 
-/// The web's add buttons: the first one inverted, each pressing to 97% at once.
 private struct PageAddButtonStyle: ButtonStyle {
     let primary: Bool
     @Environment(\.isEnabled) private var enabled
@@ -180,7 +174,6 @@ struct PageManualFailure: View {
                 }.font(.footnote)
             }
         }
-        // A reading the owner wrote failed to save; a failed read stays silent.
         .onChange(of: editor.error) { _, error in if error != nil, editor.pending != nil { Haptics.play(.error) } }
     }
     /// A retry that fails for the same reason leaves the reason unchanged, so it plays here.
@@ -193,8 +186,6 @@ struct PageManualFailure: View {
     }
 }
 
-/// The web's manual daily bars (manual-measurements.tsx): bars against a scale from
-/// zero to the largest reading or target, with height and colour on the move timing.
 struct PageManualBars: View {
     let block: PageJSON
     let data: [PageChartDatum]
@@ -216,7 +207,6 @@ struct PageManualBars: View {
         }
         return PageChartPresentation.number(number, decimals: magnitude < 10 ? 1 : 0, trim: true)
     }
-    /// The web's manual dates: "29 Oct".
     static func dayMonth(_ day: String) -> String {
         let parts = PagePresentation.date(day).split(separator: " ")
         return parts.count == 2 ? "\(parts[1]) \(parts[0])" : day
@@ -327,8 +317,6 @@ struct PageManualBars: View {
     }
 }
 
-/// The web's cumulative ring (GaugeVisual, `.radial`): the fill runs along the dial on
-/// the move timing, changing colour with it, around the inline value.
 private struct PageManualGauge: View {
     let block: PageJSON
     let editor: PageManualEditor

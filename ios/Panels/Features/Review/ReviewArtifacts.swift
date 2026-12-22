@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// A Review card's own dock under an artifact opened from it: the proposal's note and
-/// decision row, or the message's reply and Mark read, on the card's shared decision. Only
-/// the viewer on top mounts it. A decision, Return, Skip, reply or Mark read here closes
-/// every artifact viewer back to Review, and the queue moves on as if the card did it. The
-/// viewers also close when the card stops being the one Review shows.
 struct ReviewArtifactDock: ViewModifier {
     let itemID: String
     let isMessage: Bool
@@ -18,7 +13,6 @@ struct ReviewArtifactDock: ViewModifier {
     @State private var sheet: DecisionSheet?
     @State private var busyAction: String?
     @State private var messageActions = ReviewMessageActions()
-    /// The card whose decision is saved, held by the queue until it leaves.
     @State private var held: ReviewItem?
     @State private var left = false
     private var item: ReviewItem? { session?.shown.flatMap { $0.id == itemID ? $0 : nil } }
@@ -33,16 +27,14 @@ struct ReviewArtifactDock: ViewModifier {
             .onAppear { visible = true; presentation = session?.exits }
             .onDisappear {
                 visible = false
-                // Removed under an open sheet after the save: the card still leaves.
+                // A card removed under an open sheet after the save must still leave.
                 if let held, let session { resolve(held, session: session, afterExit: nil) }
             }
-            // Also on appear: a page path restored on return can hold a card that has gone.
             .onChange(of: session?.shown?.id, initial: true) { _, shown in
                 if session != nil, shown != itemID { closeArtifacts() }
             }
-            // Opened before the card's first read finished, which the push cancelled: the dock
-            // reads the run itself, so Reply works. Mark read waits for Back, where the card
-            // shows the run.
+            // If the push cancelled the card's first read, the dock reads the run itself; Mark
+            // read waits for Back, where the card shows it.
             .task(id: "\(visible)|\(store.connectionSession)") {
                 guard visible, isMessage, let session, let savedWork, let item else { return }
                 let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
@@ -56,7 +48,6 @@ struct ReviewArtifactDock: ViewModifier {
         let refusal = session.refusalNotes[item.id]
         if isMessage {
             let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
-            // A refused reply shows its reason in its composer; a refused Mark read here.
             if let refusal, decision.attempt?.state != .failed { notes { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) } }
             ReviewMessageDock(item: item, isActive: scenePhase == .active && !store.contentCovered, decision: decision, actions: messageActions,
                               markReadAllowed: decision.presentedThrough != nil,

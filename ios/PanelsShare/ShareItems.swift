@@ -4,56 +4,38 @@ import ImageIO
 import LinkPresentation
 import UniformTypeIdentifiers
 
-/// The share sheet's copies of shared files. The system removes the extension's
-/// temporary folder; the sheet also clears it when it closes.
 enum ShareFiles {
     static let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PanelsShare", isDirectory: true)
     static func clear() { try? FileManager.default.removeItem(at: directory) }
 }
 
-/// One shared thing, as the sheet shows it.
 struct ShareItem: Identifiable, Sendable {
     enum Kind: Sendable { case link, text, photo, video, file }
     let id = UUID()
     let kind: Kind
     var name: String
-    /// A link or text joins the message text. Every other kind becomes one message piece.
     var text: String? = nil
     var piece: ConversationSend.Piece? = nil
-    /// Compressed bytes until the size of the whole batch is known.
     var photo: ConversationImagePreparation.Photo? = nil
-    /// Why this item is left out of the message.
     var error: String? = nil
-    /// The item is left out because it is too large, which the sheet names.
     var tooLarge = false
-    /// True until the item is ready to send. Send waits for it.
     var preparing = false
-    /// A photo's or video's picture, small enough for the sheet.
     var preview: CGImage? = nil
-    /// A video's length in seconds.
     var duration: Double? = nil
-    /// A link's page title and site icon, when they are known.
     var title: String? = nil
     var icon: CGImage? = nil
-    /// A file's type and size, for example "PDF · 2.4 MB".
     var detail: String? = nil
 
     var isMedia: Bool { kind == .photo || kind == .video }
 }
 
-/// Item providers are not Sendable, so they stay on the main actor. The heavy work runs
-/// off it: photo and video preparation in their own tasks, and file reads in a detached task.
 @MainActor enum ShareItems {
-    /// The total bytes of file pieces in one share. File pieces travel base64-encoded in the
-    /// message body, which the server limits to 20 MiB. Base64 adds a third, and photos can
-    /// take 4 MiB of it, so 12 MB of files fits. It also bounds the extension's memory.
+    /// Files travel base64-encoded in a message body the server limits to 20 MiB, so the file
+    /// budget stays at 12 MB.
     static let combinedFileBytes = 12_000_000
-    /// The longest side of a preview, in pixels: one item shows 176 pt tall, and a grid tile
-    /// about 90 pt, at 3x. Small grid previews keep fourteen items inside the memory limit.
+    /// Small grid previews keep fourteen items inside the share extension's memory limit.
     nonisolated static func previewPixels(mediaCount: Int) -> Int { mediaCount > 1 ? 270 : 528 }
 
-    /// What was shared, from the providers' declared types alone, so the sheet can draw
-    /// every item before any of them loads. A link or text is read here too: it is small.
     static func placeholders(_ providers: [NSItemProvider]) -> [ShareItem] {
         providers.map { provider in
             let kind = kind(of: provider)
@@ -61,9 +43,6 @@ struct ShareItem: Identifiable, Sendable {
         }
     }
 
-    /// Reads and prepares each item with the composer's preparation, and hands each one back
-    /// as it changes: photos use the photo budget, videos stay file-backed, and other files
-    /// become file pieces. A preview arrives before its item is ready to send.
     static func prepare(_ providers: [NSItemProvider], as placeholders: [ShareItem], titles: [String?] = [],
                         update: @escaping @MainActor (Int, ShareItem) -> Void) async {
         var items = placeholders
@@ -95,8 +74,7 @@ struct ShareItem: Identifiable, Sendable {
                 }
             }
         }
-        // A large video can take a minute to compress, so videos go last and the other
-        // previews do not wait behind it.
+        // A large video can take a minute to compress, so videos go last.
         let videos = items.indices.filter { items[$0].kind == .video }
         for index in items.indices where items[index].kind != .video { await prepareItem(index) }
         let photos = items.indices.filter { items[$0].photo != nil }
@@ -158,7 +136,6 @@ struct ShareItem: Identifiable, Sendable {
             } catch { item.error = error.localizedDescription }
             return item
         case .file:
-            // A file provider can also list its file URL; the file's own type names the piece.
             let type = provider.registeredContentTypes.first { !$0.conforms(to: .url) } ?? .data
             return await loadCopy(provider, type: type, item, fallbackName: name ?? "File") { copy in
                 var item = item
@@ -208,7 +185,6 @@ struct ShareItem: Identifiable, Sendable {
         return item
     }
 
-    /// A photo's preview, read at preview size without decoding the whole photo.
     private nonisolated static func picture(_ url: URL, pixels: Int) async -> CGImage? {
         await Task.detached(priority: .userInitiated) {
             autoreleasepool {
@@ -220,7 +196,6 @@ struct ShareItem: Identifiable, Sendable {
         }.value
     }
 
-    /// A video's first picture and its length.
     private nonisolated static func frame(_ url: URL, pixels: Int) async -> (CGImage?, Double?) {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
@@ -238,7 +213,6 @@ struct ShareItem: Identifiable, Sendable {
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// A link's page title and site icon, with a short time limit. Send never waits for it.
     private static func linkSummary(_ url: URL) async -> (title: String?, icon: CGImage?) {
         let metadata = LPMetadataProvider()
         metadata.timeout = 4
@@ -256,7 +230,8 @@ struct ShareItem: Identifiable, Sendable {
         return (title, icon)
     }
 
-    /// The provider's file lives only during its callback, so the copy is made there.
+    /// The provider's file exists only during its loadFileRepresentation callback, so the copy
+    /// must be made there.
     private static func copyFile(_ provider: NSItemProvider, type: UTType) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadFileRepresentation(for: type, openInPlace: false) { url, _, error in

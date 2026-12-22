@@ -18,8 +18,6 @@ struct VPSView: View {
 
     var body: some View {
         List {
-            // A failed refresh keeps the readings with no note: the status line already says
-            // "No feed". A first read that fails says why in the spinner's place.
             if let latest {
                 if let sample = latest.sample {
                     Section {
@@ -43,14 +41,12 @@ struct VPSView: View {
                         Picker("Window", selection: $window) { ForEach(VPSWindow.allCases, id: \.self) { Text($0.rawValue) } }.accessibleSegmentedPicker()
                         if let history, !history.points.isEmpty {
                             Chart(Array(history.points.enumerated()), id: \.offset) { _, point in
-                                // Points remain separate so collection gaps are never drawn as measured activity.
                                 if let value = point.value {
                                     PointMark(x: .value("Time", Date(timeIntervalSince1970: point.timestamp)), y: .value("CPU", value))
                                         .foregroundStyle(PanelsTheme.accent).symbolSize(8)
                                 }
                             }.chartYScale(domain: 0...100).frame(height: 120).accessibilityLabel("Machine CPU history, percent of total capacity")
                         } else if history == nil, let historyError {
-                            // In the place of "Reading history…"; a chart already shown stays with no note.
                             RowLoadError(message: historyError) { await loadHistory() }
                         } else { MoreSelectableText(history == nil ? "Reading history…" : "No samples in this window", color: PanelsTheme.muted) }
                     } header: { MoreSelectableText("CPU History", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
@@ -61,7 +57,6 @@ struct VPSView: View {
                         if sample.services.isEmpty { MoreSelectableText("No service readings", color: PanelsTheme.muted) }
                     } header: { MoreSelectableText("Services", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
                     Section {
-                        // In the place of the rows; rows already shown stay with no note.
                         if processes.isEmpty, let processError { RowLoadError(message: processError) { await loadProcesses(reset: true) } }
                         ForEach(processes) { process in
                             workload(name: process.name, detail: "PID \(process.identity.pid)", cpu: process.metrics["cpu_percent"]?.value, memory: process.metrics["rss_bytes"]?.value, cores: sample.coreCount)
@@ -132,7 +127,6 @@ struct VPSView: View {
             let sequence = reset ? latest?.sequence : processSequence
             var page = try await store.client.vpsProcesses(sequence: sequence, offset: reset ? 0 : nextOffset ?? 0)
             var rows = page.processes
-            // Keep the user's loaded window when the next machine sample arrives.
             while reset, let offset = page.nextOffset, rows.count < loadedCount {
                 page = try await store.client.vpsProcesses(sequence: sequence, offset: offset)
                 rows += page.processes

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The web's dial (gauge-geometry.ts): a 270° ring open at the bottom, in a 100 × 90 box.
+/// The web's dial (gauge-geometry.ts).
 enum PageGaugeGeometry {
     static func point(_ fraction: Double, radius: Double, scale: CGFloat) -> CGPoint {
         let angle = (-135 + 270 * fraction) * Double.pi / 180
@@ -16,8 +16,6 @@ enum PageGaugeGeometry {
 
 private struct GaugeBand: Equatable { let from: Double; let tone: String; let label: String }
 
-/// The arc and number move together. The label changes when the number
-/// on screen crosses a threshold.
 @MainActor @Observable private final class PageGaugeMotion {
     private(set) var animating = false
     private(set) var filled = false
@@ -69,7 +67,6 @@ private struct GaugeBand: Equatable { let from: Double; let tone: String; let la
         return (sweep.value(at: time), current, digitsWidth.map { CGFloat($0.value(at: time)) })
     }
     private var resting: Bool { sweep.resting && count.resting && (digitsWidth?.resting ?? true) && toneMix.resting }
-    /// A changed comparison re-reads the band at the number on screen, even when the count stays still.
     func rebandLive() { if filled { liveBand = band(at: count.value(at: PageLineMotion.now())) } }
     private func schedule(_ change: @escaping @MainActor () -> Void) { Task { @MainActor in change() } }
 }
@@ -182,7 +179,6 @@ struct PageGauge: View {
     }
 }
 
-/// Copy that swaps in place: it rises from the side the value moved toward, out of a blur.
 struct PageSwapState: ViewModifier {
     let y: CGFloat
     let blur: CGFloat

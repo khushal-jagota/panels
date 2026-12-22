@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// A notification callback can repeat after a launch. The same reply always owns
-/// the same outgoing identity, without keeping a second copy of its text.
+/// iOS can repeat a notification callback after a launch, so one reply must keep the same
+/// outgoing identity.
 enum NotificationReplies {
     enum ReplyError: LocalizedError {
         case invalidReply, anotherServer

@@ -1,8 +1,7 @@
 import Foundation
 
-// Wire contract: server/navigation/views/contracts.ts and server/navigation/contracts.ts.
-// Only the subset the phone reads is decoded; unknown fields are ignored and
-// unknown record kinds are kept by identity so a patch can still evict them.
+// Wire contract with server/navigation/views/contracts.ts and server/navigation/contracts.ts;
+// unknown record kinds are kept by identity so a patch can evict them.
 enum NavigationViewVersion {
     static let projection = 8
     static let wire = 3
@@ -22,8 +21,8 @@ struct RecordKey: Codable, Hashable, Sendable {
     let id: String
 }
 
-/// Server-defined membership. Every key is sent, with explicit nulls, because the
-/// server refuses a request whose field set differs from the contract.
+/// Every key is sent with explicit nulls, because the server refuses a request whose field set
+/// differs from the contract.
 struct ViewWindowRequest: Codable, Equatable, Sendable {
     var section: String
     var owner: ViewOwner?
@@ -36,7 +35,6 @@ struct ViewWindowRequest: Codable, Equatable, Sendable {
     init(section: String, owner: ViewOwner? = nil, anchor: String? = nil, direction: String = "after", limit: Int = 30) {
         self.section = section; self.owner = owner; self.anchor = anchor; self.direction = direction; self.limit = limit
     }
-    /// The server's window identity: one window per section, owner, group and filter.
     var identity: String { [section, owner?.kind ?? "", owner?.id ?? "", group, childFilter].joined(separator: "\u{1f}") }
 
     enum CodingKeys: String, CodingKey { case section, owner, group, childFilter, anchor, direction, limit }
@@ -72,7 +70,6 @@ struct ViewRequest: Encodable, Equatable, Sendable {
         if let selectedConversationId { try c.encode(selectedConversationId, forKey: .selectedConversationId) } else { try c.encodeNil(forKey: .selectedConversationId) }
         try c.encode(windows, forKey: .windows)
     }
-    /// Compact JSON, as the `view` query parameter of the snapshot and events doors.
     func encoded() throws -> String {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
@@ -86,7 +83,6 @@ struct ViewRequest: Encodable, Equatable, Sendable {
 struct ViewPrincipal: Codable, Hashable, Sendable { let kind: String; let id: String }
 struct ViewContentReference: Codable, Sendable { let version: String; let utf8Bytes: Int }
 struct ViewIntegrityIssue: Codable, Sendable { let reason: String }
-/// The Ticket's Worker is setting up: its machine prepares the workspace, then launches the agent.
 struct ViewWorkerSetup: Codable, Sendable { let step: String; let beganAt: Double; let machineId: String }
 
 // BEGIN GENERATED TICKET CONTRACT
@@ -127,7 +123,6 @@ struct ViewTicketValue: Codable, Sendable {
     let recapReference: ViewContentReference?
     let integrityError: ViewIntegrityIssue?
     let workerSetup: ViewWorkerSetup?
-    /// What the server decided about the Ticket. Every Ticket the view sends carries it.
     let group: String?
     let awaitingApproval: Bool?
     let awaitingAgentApproval: Bool?
@@ -138,7 +133,6 @@ struct ViewTicketValue: Codable, Sendable {
 }
 // END GENERATED TICKET CONTRACT
 
-/// A settled-only manager row carries no recap or project; `isLean` marks it.
 struct ViewManagerValue: Codable, Sendable {
     let title: String
     let createdAt: Double
@@ -160,7 +154,6 @@ struct ViewAttention: Codable, Sendable {
         let signal: Signal
         let awaitingAnswer: Bool
         let lastTurnFailed: Bool
-        /// What the agent is doing now, as the server decides it.
         let activity: ConversationActivity
         enum CodingKeys: String, CodingKey { case signal, awaitingAnswer, lastTurnFailed, activity }
     }
@@ -170,8 +163,8 @@ struct ViewAttention: Codable, Sendable {
 }
 
 extension ViewAttention.Current {
-    /// An older server sends no activity, and this build may not name a newer one: the
-    /// signal and the last turn's failure then decide, as before.
+    /// An older server sends no activity, and a newer one may send an activity this build cannot
+    /// name.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         signal = try c.decode(ViewAttention.Signal.self, forKey: .signal)
@@ -184,17 +177,13 @@ extension ViewAttention.Current {
 
 struct ViewConversationValue: Codable, Sendable {
     let firstUnreadOwnerMessageAt: Double?
-    /// When the newest ask began to wait.
     var latestAskAt: Double? = nil
     let ownerReadThroughSequence: Int
     let errorAcknowledgedThroughSequence: Int
     let attention: ViewAttention
-    /// The newest message to the owner.
     var latestOwnerMessageSequence: Int? = nil
 }
 
-/// The view's `pending_ask`: the conversation route's permission ask or question with a kind,
-/// or a pending key request with the body its card draws.
 struct ViewPendingAsk: Codable, Equatable, Sendable {
     let permission: ReviewAskState.Permission?
     let userInput: ReviewAskState.UserInput?
@@ -217,9 +206,6 @@ struct ViewPendingAsk: Codable, Equatable, Sendable {
         else if let userInput { try container.encode("user_input", forKey: .kind); try userInput.encode(to: encoder) }
         else if let keyRequest { try container.encode("credential_request", forKey: .kind); try container.encode(keyRequest, forKey: .request) }
     }
-    /// The view only carries a turn's ask while the turn waits on it. Nil for a key request, or
-    /// when this build could not read the ask, so the card falls back to the conversation read
-    /// and its saved copy.
     var state: ReviewAskState? {
         guard permission != nil || userInput != nil else { return nil }
         return ReviewAskState(isRunning: true, pendingPermissionAsk: permission, pendingUserInput: userInput)
@@ -242,7 +228,6 @@ enum ViewRecord: Codable, Sendable {
     case conversation(String, ViewConversationValue)
     case address(String, ViewAddressValue)
     case project(String, ViewProjectValue)
-    /// Any later kind: retained by identity, not interpreted.
     case other(RecordKey)
 
     var key: RecordKey {
@@ -334,7 +319,6 @@ struct ViewContent: Codable, Sendable {
     var counts: ViewCounts
 }
 
-/// One coherent bounded view: records, window membership and global counts.
 struct ViewSnapshot: Codable, Sendable {
     let wireVersion: Int
     let projectionVersion: Int
@@ -353,7 +337,6 @@ struct ViewSnapshot: Codable, Sendable {
 }
 
 extension ViewSnapshot {
-    /// Saved display keeps durable attention, never current runtime authority.
     var savedDisplay: ViewSnapshot {
         var snapshot = self
         snapshot.content.records = content.records.map { record in
@@ -416,7 +399,6 @@ enum ViewFrame: Decodable, Sendable {
 }
 
 extension ViewFrame {
-    /// The scope a frame answers; a reset names no scope the phone checks.
     var scopeGeneration: Int? {
         switch self {
         case .snapshot(let value): value.scopeGeneration
@@ -440,8 +422,6 @@ extension APIClient {
         snapshot.wireVersion == NavigationViewVersion.wire && snapshot.projectionVersion == NavigationViewVersion.projection && snapshot.mode == "current"
     }
 
-    /// One bounded snapshot for the phone's current scope. Returns the raw body too,
-    /// so the last coherent view can be restored at launch.
     func navigationViewSnapshot(_ request: ViewRequest) async throws -> (ViewSnapshot, Data) {
         var urlRequest = try self.request(try navigationViewURL("/api/navigation/view/snapshot", request))
         urlRequest.cachePolicy = .reloadIgnoringLocalCacheData
@@ -453,10 +433,8 @@ extension APIClient {
         return (snapshot, data)
     }
 
-    /// The scope's navigation subscription: a snapshot first, then patch, checkpoint and reset
-    /// frames. Each frame comes with its raw body, so a snapshot is saved as it was read.
-    /// The server ends the subscription instead of sending a frame when its source changes.
-    /// Frames are decoded off the main actor and none is dropped: each patch follows the last.
+    /// Frames are decoded off the main actor, and none may be dropped, since each patch applies
+    /// to the one before it.
     func navigationViewEvents(_ request: ViewRequest) -> AsyncThrowingStream<(ViewFrame, Data), Error> {
         let view: String
         do { view = try request.encoded() } catch { return AsyncThrowingStream { $0.finish(throwing: error) } }

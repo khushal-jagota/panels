@@ -70,7 +70,6 @@ enum VPSPresentation {
         guard let total, let available, total > 0 else { return nil }
         return max(0, total - available)
     }
-    // Process/service CPU is one core; the machine figure is already total capacity.
     static func cpuShare(_ percent: Double?, cores: Int) -> Double? {
         guard let percent, cores > 0 else { return nil }
         return percent / Double(cores)

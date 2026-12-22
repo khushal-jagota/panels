@@ -1,7 +1,7 @@
 import Foundation
 
-/// Conversation facts from one current view, as web/src/lib/navigation/knowledge.ts
-/// accepts them. `nil` is unknown: it never becomes an idle or read fact.
+/// Fields mirror web knowledge.ts, and nil means unknown: it must never become an idle or read
+/// fact.
 struct ConversationKnowledge: Equatable, Sendable {
     let activity: ConversationActivity?
     let awaitingAnswer: Bool?
@@ -14,7 +14,6 @@ struct ConversationKnowledge: Equatable, Sendable {
     }
 }
 
-/// A partial conversation signal: only known facts are present.
 struct NavigationSignal: Equatable, Sendable {
     var activity: ConversationActivity?
     var messageForOwner: Bool?
@@ -29,7 +28,6 @@ struct NavigationTicket: Sendable {
     let workerType: String?
     let stage: String
     let ticketStatus: String
-    /// Where the server placed the Ticket.
     let group: String?
     let isBacklogged: Bool
     let blocked: Bool
@@ -116,7 +114,6 @@ struct NavigationPresentation: Sendable {
             let parent = row.managerKind == "chief" ? nil : row.managerId
             let manager = parent.map { Principal(kind: "manager", id: $0) } ?? Principal(kind: "chief", id: "chief")
             let parentRow = parent.flatMap { rawManagersById[$0] }
-            // A Ticket's Project is its parent's when it has one, as the web masthead joins it.
             let projectId = parent == nil ? row.projectId : parentRow?.projectId
             let project = projectId.flatMap { projects[$0] }
             if row.integrityError != nil {

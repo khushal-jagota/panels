@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// Inline catalog shared by Ticket and Orchestrator disclosures.
 struct ArtifactListView: View {
     let owner: ArtifactOwner
     var directory: String = ""
-    /// The owner's file count from its detail read. A changed count reads the list again;
-    /// file writes have no database change of their own.
+    /// A changed file count reads the list again, because file writes have no database change of
+    /// their own.
     var count: Int?
     @Environment(AppStore.self) private var store
     @State private var entries: [ArtifactEntry] = []
@@ -61,7 +60,6 @@ struct ArtifactListView: View {
     }
     private func load(more: Bool = false) async {
         guard !isLoading else { return }
-        // The list this phone read last draws at once, so a saved artifact opens offline.
         if !more, !hasLoaded, let saved = store.client.cachedArtifacts(owner: owner, directory: directory) {
             entries = saved.entries; nextOffset = saved.offset + saved.entries.count
             total = saved.total; revision = saved.revision; hasLoaded = true
@@ -71,7 +69,7 @@ struct ArtifactListView: View {
         do {
             var page = try await store.client.artifacts(owner: owner, directory: directory, offset: more ? nextOffset : 0)
             try Task.checkCancellation()
-            // A filesystem edit can reorder the directory between pages. Restart that window.
+            // A filesystem edit can reorder the directory between pages, so restart that window.
             let append = more && page.revision == revision
             if more && !append { page = try await store.client.artifacts(owner: owner, directory: directory) }
             try Task.checkCancellation()

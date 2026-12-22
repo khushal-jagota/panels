@@ -1,11 +1,9 @@
 import Foundation
 
-/// Owns a temporary file for the lifetime of its preview and share sheet.
 final class ArtifactDocument: Sendable {
     let localURL: URL
     let remoteURL: URL
     let text: String?
-    /// The server's version of these bytes, when it sent one.
     let etag: String?
     init(localURL: URL, remoteURL: URL, text: String?, etag: String? = nil) {
         self.localURL = localURL; self.remoteURL = remoteURL; self.text = text; self.etag = etag
@@ -27,20 +25,16 @@ extension APIClient {
         return try url(target.owner.fileRoot + target.path)
     }
 
-    /// Reads the file, and keeps a copy of a kind the phone saves.
     func artifactDocument(_ target: ArtifactTarget) async throws -> ArtifactDocument {
         try await artifactDocument(target, unlessUnchanged: nil)!
     }
 
-    /// Reads the file again for a document already on screen. Nil means the server's file
-    /// is the one shown, so nothing needs to draw again.
     func refreshedArtifactDocument(_ target: ArtifactTarget, shown: ArtifactDocument?) async throws -> ArtifactDocument? {
         guard let fresh = try await artifactDocument(target, unlessUnchanged: shown?.etag) else { return nil }
         if let shown, shown.hasSameBytes(as: fresh) { return nil }
         return fresh
     }
 
-    /// The copy of an artifact this phone opened before, as its own temporary document.
     func savedArtifactDocument(_ target: ArtifactTarget) async -> ArtifactDocument? {
         guard ArtifactCopies.keeps(target.path), let remoteURL = try? artifactURL(target) else { return nil }
         let server = LocalStore.server(baseURL)
@@ -67,7 +61,6 @@ extension APIClient {
         let (download, response) = try await self.download(for: request)
         defer { try? FileManager.default.removeItem(at: download) }
         if etag != nil, (response as? HTTPURLResponse)?.statusCode == 304 { return nil }
-        // The server no longer has this artifact: its copy leaves, and the caller shows why.
         if (response as? HTTPURLResponse)?.statusCode == 404 {
             await ArtifactCopies.shared.remove(server: LocalStore.server(baseURL), id: target.id)
         }
@@ -90,9 +83,6 @@ extension APIClient {
         }
     }
 
-    /// Saves an HTML page that just loaded from the server, off the main thread: the page,
-    /// then the files in `files` that it loaded from its own owner. A page the server no
-    /// longer has loses its copy. Returns whether anything changed, or nil when a read failed.
     func refreshPageCopy(_ target: ArtifactTarget, files: [URL]) async -> Bool? {
         guard let page = try? artifactURL(target) else { return nil }
         let server = LocalStore.server(baseURL)
@@ -121,8 +111,6 @@ extension APIClient {
         return changed
     }
 
-    /// One conditional read into the copy. True when the saved file changed or left. A file
-    /// the server says is over the size limit is not read at all.
     private func refreshCopyFile(_ target: ArtifactTarget, main: String, path: String, url: URL, etag: String?) async -> Bool? {
         let server = LocalStore.server(baseURL)
         let copies = ArtifactCopies.shared
@@ -176,7 +164,6 @@ extension APIClient {
         var text: String?
         if [.markdown, .text].contains(kind) {
             let size = try localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            // Large source files remain shareable without allocating an unbounded text view.
             if kind == .text {
                 let handle = try FileHandle(forReadingFrom: localURL)
                 defer { try? handle.close() }
@@ -189,8 +176,6 @@ extension APIClient {
     }
 }
 
-/// Draws the saved copy first when nothing is on screen, then the file again when it
-/// changed. A read that fails after a copy drew throws, and the caller keeps the copy.
 @MainActor func loadArtifact(_ target: ArtifactTarget, client: APIClient, shown: ArtifactDocument?,
                              draw: (ArtifactDocument) async throws -> Void) async throws {
     var current = shown

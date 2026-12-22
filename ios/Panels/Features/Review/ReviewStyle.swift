@@ -7,8 +7,6 @@ enum ReviewStyle {
     static let swipeFraction: CGFloat = 0.30
 }
 
-/// Review's two button tiers, equal width in a row: the quiet secondary fill, and the
-/// accent fill with inverse ink for the one action that moves work forward.
 struct ReviewButtonStyle: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var isEnabled
@@ -25,7 +23,6 @@ struct ReviewButtonStyle: ButtonStyle {
     }
 }
 
-/// The visible scroll boundary already excludes the dock and keyboard.
 private struct DecisionScrollBottomKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
@@ -47,7 +44,6 @@ struct DecisionScrollViewport: ViewModifier {
     }
 }
 
-/// Mask the foreground before its card background, so text fades into that exact fill.
 struct DecisionForegroundFade: ViewModifier {
     @Environment(\.decisionScrollBottom) private var bottom
     @ViewBuilder func body(content: Content) -> some View {
@@ -68,7 +64,6 @@ struct DecisionForegroundFade: ViewModifier {
     }
 }
 
-/// A continuous opaque surface below the scroll fade, above the keyboard and home indicator.
 struct ReviewDock<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
@@ -79,7 +74,6 @@ struct ReviewDock<Content: View>: View {
     }
 }
 
-/// Equal-width buttons in one row; stacked at accessibility sizes.
 struct ReviewButtonRow<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -89,7 +83,6 @@ struct ReviewButtonRow<Content: View>: View {
     }
 }
 
-/// A note on the card itself, never a banner: a refusal, or a proposal that moved.
 struct ReviewInlineNote: View {
     enum Tone { case refused, info }
     let tone: Tone
@@ -138,7 +131,8 @@ struct ReviewerKey: View {
         .systemCopyText("Reviewer \(reviewer)")
         .accessibilityLabel("Reviewer \(reviewer)")
         .accessibilityIdentifier("decision.reviewer")
-        // A handoff changes the draft identity. Wait for any voice note on this proposal.
+        // A reviewer handoff changes the draft identity, so wait for any voice note on this
+        // proposal.
         .disabled(voicePending)
         .onChange(of: "\(server)|\(draft ?? "")|\(LocalStore.shared.outgoingRevision(server))", initial: true) { _, _ in
             guard let draft else { voicePending = false; return }
@@ -156,7 +150,6 @@ struct ProposalText: View {
     }
 }
 
-/// A note and two explicit decisions. Files can carry the entire revision request.
 struct DecisionNoteActions: View {
     @Binding var note: String
     let showsSendBack: Bool
@@ -166,7 +159,6 @@ struct DecisionNoteActions: View {
     var error: String? = nil
     var noteEnabled = true
     var accessory: AnyView? = nil
-    /// The note's pictures and files, where the note takes them (Review and the Ticket page).
     var attachments: ConversationModel? = nil
     var focusRequest = 0
     var blurRequest = 0
@@ -250,13 +242,11 @@ struct DecisionNoteActions: View {
             .modifier(NotePaste(model: attachments))
             .screenTextInput(inputID)
     }
-    /// The decision's mark, a return arrow or a tick, before its word, in the word's font and colour.
     private func actionLabel(_ title: String, systemImage: String, active: Bool) -> some View {
         HStack(spacing: 6) { Image(systemName: systemImage).accessibilityHidden(true); Text(title) }.opacity(active ? 0 : 1).overlay { if active { RingSpinner(size: .compact, color: PanelsTheme.Web.text) } }
     }
 }
 
-/// Pasted pictures join the note, as they join a message.
 private struct NotePaste: ViewModifier {
     let model: ConversationModel?
     @ViewBuilder func body(content: Content) -> some View {

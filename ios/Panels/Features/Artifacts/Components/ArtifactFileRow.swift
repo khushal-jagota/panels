@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Shared entry row for Ticket, Orchestrator and Chief pages. The caller owns its catalog count.
 struct ArtifactsRow: View {
     let owner: ArtifactOwner
     let count: Int

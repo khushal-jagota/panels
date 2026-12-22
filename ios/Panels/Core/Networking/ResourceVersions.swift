@@ -1,7 +1,7 @@
 import Foundation
 
-// Wire contract: planner/resource_versions/contracts.py. Body and revision must
-// come from one read; a probe must never be attached to a separately fetched body.
+// Body and revision must come from one read; a probe must never be attached to a separately
+// fetched body.
 struct ResourceVersions: Decodable, Sendable {
     let epoch: String
     let resources: [Resource]
@@ -35,8 +35,6 @@ extension APIClient {
         let (data, _) = try await responseData("/api/resource-body", query: [.init(name: "key", value: key)])
         let result = try Self.decoder().decode(ResourceBody<T>.self, from: data)
         guard result.key == key else { throw URLError(.badServerResponse) }
-        // Shared ordinary ownership persists admitted envelopes. This low-level read
-        // never creates a second raw cache entry with independent freshness.
         return result
     }
 }

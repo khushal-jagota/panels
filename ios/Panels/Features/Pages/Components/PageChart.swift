@@ -12,15 +12,13 @@ struct PageChart: View {
     @State private var drawnRange: String?
     @State private var memo = PageChartMemo()
     private var projection: PageJSON { session.readings?.charts[block.id] ?? .null }
-    /// A holder page reads its charts in parts. A chart whose part has not come draws nothing.
-    /// An answer without a chart list holds every chart, as from a server before parts.
+    /// A server from before chart parts sends no chart list, so an answer without one must hold
+    /// every chart.
     private var arrived: Bool {
         guard let readings = session.readings else { return false }
         return readings.chartIds?.contains(block.id) ?? true
     }
-    /// The viewer's choice where this chart offers it, else Month or its smallest unit.
     private var wanted: String { choices.isEmpty ? preference.range : PageChartPresentation.chosenRange(preference.range, choices.map(\.0)) }
-    /// A range still on its way keeps the last drawn one on screen. Nothing empty shows.
     private var range: String {
         let ids = projection["ranges"].array.map(\.id)
         guard projection.kind == "category", !ids.contains(wanted) else { return wanted }
@@ -33,10 +31,7 @@ struct PageChart: View {
         let shown = supporting && !preference.expanded ? nil : active
         return memo.value("headline:" + (shown ?? ""), key(range)) { PageChartPresentation.headline(block, data: data, active: shown, projection: projection, range: range) }
     }
-    /// Each chart offers its own choices. A bound chart's come with its readings.
     private var choices: [(String, String)] { memo.value("choices", key("")) { PageChartPresentation.rangeChoices(block, projection: projection) } }
-    /// A full chart whose range on screen holds no readings, or only zeros, shows one line, not a flat plot.
-    /// No readings is missing data; all zeros is a real reading.
     private var quiet: String? {
         guard !supporting, ["line", "bar"].contains(block.kind) else { return nil }
         let readings = data.flatMap { $0.values.filter { $0.key != "target" }.values }
@@ -44,8 +39,6 @@ struct PageChart: View {
         return readings.isEmpty ? "No data yet" : "0 in this range"
     }
     private var hasRange: Bool { choices.count > 1 }
-    /// The switch has one place on every chart: under the chart, in reach of the thumb while the
-    /// chart stays in view. A folded supporting chart keeps it inside its open body.
     @ViewBuilder private var rangeSwitch: some View {
         if hasRange {
             PageRangeSwitch(choices: choices, selection: Binding(get: { projection.kind == "category" ? PageChartPresentation.categoryRange(projection, range)["id"].string ?? range : range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
@@ -117,7 +110,6 @@ struct PageChart: View {
     }
     private var chartBody: some View {
         VStack(alignment: .leading, spacing: 20) {
-            // A held column's popup can reach below the plot, over the range switch.
             if quiet == nil { plot.zIndex(1) }
             if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
             rangeSwitch
@@ -155,8 +147,6 @@ struct PageChart: View {
     }
 }
 
-/// What a chart works out from its readings, kept until the page, its readings or the range change.
-/// A press or slide changes only the held column, so each step redraws from these and rebuilds none.
 @MainActor final class PageChartMemo {
     struct Key: Equatable { var readings: [Int]; var block: String; var range: String }
     private var slots: [String: (key: Key, value: Any)] = [:]
