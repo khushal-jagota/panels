@@ -105,6 +105,8 @@
   --surface-1: #121212;
   --surface-2: #1a1a1a;
   --surface-recessed: #0e0e0e;
+  /* A small quiet fill that stands on a card: a pill, a chip, an attachment. */
+  --surface-chip: var(--surface-2);
   /* The workspace rail: one close step above the page; the step alone divides them. */
   --surface-rail: #1b1b1b;
   /* The secondary action's fill (Direction v2: 13% white, no border). Older callers that
@@ -232,6 +234,7 @@
   --chart-series-sky: #438cbf;
   --chart-series-magenta: #872c8a;
   --chart-primary: var(--chart-series-blue);
+  --usage-near-white: #e6e6e6; /* Codex's own colour in usage charts */
   --chart-good: #248346;
   --chart-bad: #ad2d27;
   --chart-attention: #af7402;
@@ -242,6 +245,9 @@
   --chart-inactive-opacity: .45;
   --accent-done: #7fa564;  /* the green done marks */
   --accent-error: #c97c77; /* red marks for errored ticket stages */
+  /* Good and bad words on a wash of their own colour, as in a metric's change. */
+  --accent-done-on-wash: var(--accent-done);
+  --accent-error-on-wash: var(--accent-error);
   /* The one pure white in the palette: the row dot for a worker waiting on a permission
    * ask. Nothing else is this bright, so "only you can answer this" reads at a glance. */
   --accent-needs-me: #fff;
@@ -623,6 +629,8 @@
   --key-press-shadow: inset 0 1px 2px rgb(0 0 0 / 34%), inset 0 0 0 1px rgb(255 255 255 / 2%), 0 0 0 1px rgb(0 0 0 / 35%), 0 0 1px rgb(0 0 0 / 30%), 0 1px 2px -1px rgb(0 0 0 / 30%);
   /* Selected, or its menu is open: held down, and quieter than a hover. */
   --key-held: rgb(255 255 255 / 3.5%);
+  /* The same fill for a key that is a whole card on the frame. One plain color, so that it can ease. */
+  --key-held-card: var(--key-held);
   --key-held-shadow: inset 0 1px 2px rgb(0 0 0 / 38%);
   /* A thing with a bright color of its own keeps that color under a full shadow. */
   --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 6%), 0 0 0 1px rgb(0 0 0 / 35%), 0 2px 3px rgb(0 0 0 / 45%), 0 10px 18px -6px rgb(0 0 0 / 70%);
@@ -820,6 +828,8 @@
   --page-card-wash: rgb(255 255 255 / 4.5%);
   --page-card-fill: var(--page-card-wash);
   --page-card-edge: transparent;
+  /* What lifts a card off the page. The dark page needs nothing: the fill separates it. */
+  --page-card-lift: none;
   --page-card-radius: 12px;
   --page-card-pad: 20px;
   /* A page list row: the rail's row at body size. Its fill reaches this far past the
@@ -869,7 +879,8 @@
   /* Small text: headings, eyebrows, meta, dates, axes. At least 4.5:1 on every surface it
    * sits on: 5.6 on the page, 5.1 on a card, 4.6 on the raised plane. */
   --tone-tertiary: #8c8c8c;
-  --tone-faint: #626262;     /* 32%: placeholders and disabled only */
+  --tone-faint: #626262;     /* 32%: disabled only */
+  --tone-faint-words: var(--tone-faint); /* faint words that must still be read: placeholders, steps to come */
   --type-body: 14px;         /* 400, line-height 1.55 */
   --type-row: 13.5px;        /* 400; 500 when the item needs the person */
   --type-small: 12.5px;      /* 450, tabular numerals */
@@ -899,6 +910,8 @@
   --cv-raised: #212121;  /* what the person must act on: the drop face over the composer */
   --cv-control: #2a2a2a; /* secondary button, selected segment/option */
   --cv-control-hover: #333333;
+  --cv-list-card: var(--cv-well); /* an open group in a page list, an open key request */
+  --cv-field: var(--cv-canvas); /* a field on that card */
   --cv-float: #262626;   /* popovers, menus, tooltips: the only planes with a shadow */
   --cv-line: rgb(255 255 255 / 7%);
   --cv-line-strong: rgb(255 255 255 / 12%);
@@ -1001,6 +1014,10 @@
   --cv-ask-well: #141414;
   --cv-ask-edge: #333333;
   --cv-disabled-ink: #7a7a7a;
+  /* The edge of an answer that is chosen or has the keyboard. */
+  --cv-ask-selected-edge: rgb(188 203 240 / 55%);
+  --cv-ask-row: var(--cv-control);
+  --cv-ask-row-selected: var(--surface-input-hover);
   /* The bright band that sweeps across a waiting line, and the placeholder shimmer. */
   --cv-shimmer-peak: #fafafa;
   --shimmer-base: #1d1d1d;
@@ -1076,45 +1093,60 @@
 }
 
 /* === Light =================================================================================
-   The one light theme (owner, 19 Dec: "sort of like how Claude's light mode is", warm and soft,
-   no variants; 21 Dec: a little softer and more beige, to sit with the landing page). Every
-   neutral moved by one rule: hue towards the landing beige, a little more colour, the page a
-   touch darker. Text, accent and status colours kept at least their earlier contrast on the
-   page, cards and sidebar. lib/appearance.svelte.ts sets data-theme on <html>: System follows the device,
-   Light and Dark hold. Each token below takes its light value here; every token not named keeps
-   its dark value, because it reads the same on both grounds (the bright set, chart series,
-   media overlays, spacing, type and motion). */
+   The one light theme (owner, 22 Dec: "it needs to feel as good as most light modes", close to
+   Claude's, with a little of its warmth). One rule: nearer is lighter. The ground is the darkest,
+   the page stands on it, a card stands on the page, and a well goes back down. Each level that
+   goes down is also a little warmer, so the page stays quiet and the paper shows in its shadows.
+   The levels are written once, below. Every surface token takes one of them.
+   lib/appearance.svelte.ts sets data-theme on <html>: System follows the device, Light and Dark
+   hold. Each token below takes its light value here; every token not named keeps its dark value,
+   because it reads the same on both grounds (the bright set, chart series, media overlays,
+   spacing, type and motion). */
 :root { color-scheme: dark; }
 :root[data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces: a warm beige paper page on a slightly darker warm ground. Menus and the composer
-     are near-white cream, the one raised plane. */
-  --stage-ground: #eadcca;
-  --surface-1: #faefe3;
-  --surface-2: #f2e6d7;
-  --surface-recessed: #f1e4d4;
-  --surface-rail: #f3e7d8;
-  --surface-code: rgb(40 32 20 / 5%);
-  --surface-raised: #fefaf5;
-  --surface-hover: #ecdecd;
-  --popover-choice-fill: var(--surface-raised);
-  --popover-button-fill: var(--surface-hover);
-  --surface-input-hover: #e4d5c2;
-  --surface-selected: #e3d4c1;
-  --border-raised: rgb(40 32 20 / 10%);
-  --surface-input: #eee0cf;
+  /* The levels, nearest first, and the warm ink that every line, lift and shadow is made of. */
+  --paper-card: #fffefd;
+  --paper-page: #fbf8f3;     /* desktop/src/main.ts opens its window on this same value */
+  --paper-hover: #f2eee6;
+  --paper-well: #f4f0e9;
+  --paper-control: #ece7de;
+  --paper-selected: #e6e1d7;
+  --paper-control-hover: #e2ddd2;
+  --paper-ground: #e5e0d6;
+  --paper-edge: #d7d1c5;
+  --lift-rgb: 42 35 24;
+
+  /* Surfaces. A menu, a tooltip and a preview are the sidebar's own paper, lifted by a shadow,
+     so the row under the pointer still has white to rise to. */
+  --stage-ground: var(--paper-ground);
+  --surface-1: var(--paper-page);
+  --surface-2: var(--paper-card);
+  --surface-recessed: var(--paper-well);
+  --surface-rail: var(--paper-page);
+  --surface-chip: var(--paper-well);
+  --surface-code: rgb(var(--lift-rgb) / 6%);
+  --surface-raised: var(--paper-page);
+  --surface-hover: var(--paper-hover);
+  --popover-choice-fill: var(--paper-card);
+  --popover-button-fill: var(--paper-control);
+  --surface-input-hover: var(--paper-control-hover);
+  --surface-selected: var(--paper-selected);
+  --border-raised: rgb(var(--lift-rgb) / 10%);
+  --surface-input: var(--paper-control);
   --surface-ink: #1a1611;
-  --interaction-hover: linear-gradient(rgb(40 32 20 / 5%), rgb(40 32 20 / 5%));
-  --scrim: rgb(40 34 26 / 28%);
+  --interaction-hover: linear-gradient(rgb(var(--lift-rgb) / 4%), rgb(var(--lift-rgb) / 4%));
+  --scrim: rgb(34 30 24 / 24%);
   --link-artifact: #385598;
 
   /* Text: warm near-black down to a warm grey. Tertiary keeps 4.5:1 on the page and cards. */
-  --tone-strong: #1a1611;
-  --tone-primary: #312c25;
-  --tone-secondary: #61584d;
-  --tone-tertiary: #6f6559;
-  --tone-faint: #a19585;
+  --tone-strong: #1b1812;
+  --tone-primary: #302c24;
+  --tone-secondary: #5f594d;
+  --tone-tertiary: #6a6457;
+  --tone-faint: #a49d8e;
+  --tone-faint-words: var(--tone-tertiary);
 
   /* The accent ("needs you") and the status marks, deep enough to read on paper. */
   --accent-bright: #4761a0;
@@ -1125,220 +1157,230 @@
   --accent-attention: #945e03;
   --accent-done: #49772e;
   --accent-error: #ac423a;
+  --accent-done-on-wash: #406428;
+  --accent-error-on-wash: #963c34;
   --accent-needs-me: #1a1611;
 
   /* Charts: cards, grid and tracks on paper. The series keep their dark-theme hues. */
-  --chart-surface: #f2e6d7;
-  --chart-surface-raised: #ecdecd;
-  --chart-surface-muted: #f3e7d8;
-  --chart-grid: rgb(40 32 20 / 10%);
-  --chart-grid-faint: rgb(40 32 20 / 6%);
-  --chart-border-strong: rgb(40 32 20 / 16%);
+  --chart-surface: var(--paper-card);
+  --chart-surface-raised: var(--paper-well);
+  --chart-surface-muted: var(--paper-page);
+  --chart-grid: rgb(var(--lift-rgb) / 9%);
+  --chart-grid-faint: rgb(var(--lift-rgb) / 6%);
+  --chart-border-strong: rgb(var(--lift-rgb) / 16%);
   --chart-reference: #8a7e6f;
-  --chart-sample-control: #e7d9c7;
-  --chart-meter-track: #e7d9c7;
-  --chart-budget-track: #d6c7b3;
+  --chart-sample-control: var(--paper-control);
+  --chart-meter-track: var(--paper-control);
+  --chart-budget-track: var(--paper-edge);
   --chart-budget-remaining: #aea08e;
+  --usage-near-white: #1f1e1c;
 
   /* Links in text: a deeper rose at rest. The cobalt hover block keeps white words. */
   --link-ink: #aa3463;
   --link-underline: color-mix(in srgb, #aa3463 45%, transparent);
 
-  --skeleton-line: rgb(40 32 20 / 6%);
-  --skeleton-block: rgb(40 32 20 / 4%);
-  --border-color: rgb(40 32 20 / 10%);
-  --border-hover: rgb(40 32 20 / 16%);
-  --shadow-float: 0 4px 16px rgb(40 32 20 / 10%), 0 1px 2px rgb(40 32 20 / 6%);
-  --page-swipe-shade: rgb(40 32 20 / 12%);
-  --page-swipe-shadow: 0 0 0 1px rgb(40 32 20 / 10%), 0 0 32px rgb(40 32 20 / 16%);
-  --setup-inset-shadow: inset 0 1px 3px rgb(40 32 20 / 14%);
-  --desktop-icon-ring: inset 0 0 0 1px rgb(40 32 20 / 8%);
-  --desktop-icon-shadow: 0 8px 24px rgb(40 32 20 / 14%);
+  --skeleton-line: rgb(var(--lift-rgb) / 6%);
+  --skeleton-block: rgb(var(--lift-rgb) / 4%);
+  --border-color: rgb(var(--lift-rgb) / 10%);
+  --border-hover: rgb(var(--lift-rgb) / 18%);
+  --shadow-float: 0 0 0 1px rgb(var(--lift-rgb) / 5%), 0 10px 28px -4px rgb(var(--lift-rgb) / 20%), 0 2px 4px rgb(var(--lift-rgb) / 6%);
+  --page-swipe-shade: rgb(var(--lift-rgb) / 12%);
+  --page-swipe-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 10%), 0 0 32px rgb(var(--lift-rgb) / 16%);
+  --setup-inset-shadow: inset 0 1px 3px rgb(var(--lift-rgb) / 14%);
+  --desktop-icon-ring: inset 0 0 0 1px rgb(var(--lift-rgb) / 8%);
+  --desktop-icon-shadow: 0 8px 24px rgb(var(--lift-rgb) / 14%);
 
   /* Controls: primary is still inverse, now dark on paper; a hover still adds one step. */
-  --state-step: rgb(40 32 20 / 6%);
+  --state-step: rgb(var(--lift-rgb) / 5%);
   --button-primary-fill: rgb(26 22 17 / 92%);
   --button-primary-fill-hover: rgb(26 22 17 / 100%);
-  --button-primary-ink: #faefe3;
+  --button-primary-ink: var(--paper-page);
 
   /* The key on paper: a cream step, a warm press and softer shadows. */
-  --key-step: rgb(255 252 247 / 48%);
+  --key-step: rgb(255 254 251 / 88%);
   --key-step-press: rgb(255 255 255 / 0%);
-  --key-step-raised: rgb(255 252 247 / 48%);
+  --key-step-raised: rgb(255 254 251 / 72%);
   --key-step-raised-press: rgb(255 255 255 / 0%);
-  --key-press-fill: #ecdfce;
-  --key-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(40 32 20 / 7%), 0 1px 2px rgb(40 32 20 / 8%), 0 5px 10px -5px rgb(40 32 20 / 16%);
-  --key-press-shadow: inset 0 1px 2px rgb(40 32 20 / 14%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(40 32 20 / 9%), 0 0 1px rgb(40 32 20 / 10%), 0 1px 2px -1px rgb(40 32 20 / 12%);
-  --key-held: rgb(40 32 20 / 3.5%);
-  --key-held-shadow: inset 0 1px 2px rgb(40 32 20 / 13%);
-  --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(40 32 20 / 14%), 0 2px 3px rgb(40 32 20 / 18%), 0 10px 18px -6px rgb(40 32 20 / 38%);
-  --key-bright-press-shadow: inset 0 0 0 99px rgb(0 0 0 / 14%), inset 0 1px 2px rgb(0 0 0 / 26%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(40 32 20 / 14%), 0 0 1px rgb(40 32 20 / 12%), 0 1px 2px -1px rgb(40 32 20 / 16%);
-  --key-card-fill: #fffcf7;
-  --key-card-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(40 32 20 / 9%), 0 2px 3px rgb(40 32 20 / 12%), 0 10px 18px -6px rgb(40 32 20 / 28%);
-  --key-card-press-shadow: inset 0 0 0 99px rgb(40 32 20 / 3%), inset 0 1px 3px rgb(40 32 20 / 30%), inset 0 0 0 1px rgb(40 32 20 / 6%), 0 0 0 1px rgb(40 32 20 / 9%), 0 0 1px rgb(40 32 20 / 10%), 0 1px 2px -1px rgb(40 32 20 / 12%);
-  --key-card-held-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 3px rgb(40 32 20 / 38%), inset 0 0 0 1px rgb(40 32 20 / 10%), 0 0 0 1px rgb(0 0 0 / 0%), 0 0 0 rgb(0 0 0 / 0%), 0 0 0 rgb(0 0 0 / 0%);
+  --key-press-fill: var(--paper-well);
+  --key-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 7%), 0 1px 2px rgb(var(--lift-rgb) / 8%), 0 5px 10px -5px rgb(var(--lift-rgb) / 16%);
+  --key-press-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 14%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 0 1px rgb(var(--lift-rgb) / 10%), 0 1px 2px -1px rgb(var(--lift-rgb) / 12%);
+  --key-held: rgb(var(--lift-rgb) / 6%);
+  --key-held-card: color-mix(in srgb, rgb(var(--lift-rgb)) 6%, var(--paper-page));
+  --key-held-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 13%);
+  --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 2px 3px rgb(var(--lift-rgb) / 18%), 0 10px 18px -6px rgb(var(--lift-rgb) / 38%);
+  --key-bright-press-shadow: inset 0 0 0 99px rgb(0 0 0 / 14%), inset 0 1px 2px rgb(0 0 0 / 26%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 0 1px rgb(var(--lift-rgb) / 12%), 0 1px 2px -1px rgb(var(--lift-rgb) / 16%);
+  --key-card-fill: var(--paper-card);
+  --key-card-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 2px 3px rgb(var(--lift-rgb) / 12%), 0 10px 18px -6px rgb(var(--lift-rgb) / 28%);
+  --key-card-press-shadow: inset 0 0 0 99px rgb(var(--lift-rgb) / 3%), inset 0 1px 3px rgb(var(--lift-rgb) / 30%), inset 0 0 0 1px rgb(var(--lift-rgb) / 6%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 0 1px rgb(var(--lift-rgb) / 10%), 0 1px 2px -1px rgb(var(--lift-rgb) / 12%);
+  --key-card-held-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 3px rgb(var(--lift-rgb) / 38%), inset 0 0 0 1px rgb(var(--lift-rgb) / 10%), 0 0 0 1px rgb(0 0 0 / 0%), 0 0 0 rgb(0 0 0 / 0%), 0 0 0 rgb(0 0 0 / 0%);
 
   /* The sidebar and the page system. */
-  --wash-context: rgb(40 32 20 / 3%);
-  --rail-tone-bright: #1a1611;
-  --rail-tone-rest: #6d6357;
-  --rail-tone-title: #443c33;
-  --rail-tone-label: #6f6559;
-  --rail-preview-shadow: 0 0 0 1px rgb(40 32 20 / 8%), 0 6px 16px rgb(40 32 20 / 10%);
-  --rail-preview-surface: #fefaf5;
-  --rail-preview-well: var(--surface-2);
-  --page-card-wash: rgb(40 32 20 / 4%);
-  --page-ring-fill: #27211b;
-  --page-ring-track: rgb(40 32 20 / 12%);
-  --composer-quiet-tone: #6f6559;
+  --wash-context: rgb(var(--lift-rgb) / 3%);
+  --rail-tone-bright: var(--tone-strong);
+  --rail-tone-rest: #655f52;
+  --rail-tone-title: #38332a;
+  --rail-tone-label: var(--tone-tertiary);
+  --rail-preview-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 12px 32px -6px rgb(var(--lift-rgb) / 24%), 0 2px 5px rgb(var(--lift-rgb) / 7%);
+  --rail-preview-surface: var(--paper-card);
+  --rail-preview-well: var(--paper-well);
+  --page-card-wash: var(--paper-card);
+  /* Every card wears the same thin edge, whatever draws it. */
+  --page-card-lift: 0 0 0 1px rgb(var(--lift-rgb) / 8%), 0 1px 2px rgb(var(--lift-rgb) / 5%);
+  --page-ring-fill: #28231a;
+  --page-ring-track: rgb(var(--lift-rgb) / 12%);
+  --composer-quiet-tone: var(--tone-tertiary);
+
+  /* The picture on a sidebar card at rest (WorkspaceRailCard): paper and soft grey ink. Pointed at
+     or open, the picture takes the Manager's colour instead. */
+  --scene-paper-depth: #d0c8bb;
+  --scene-paper-ink: #d5cdc0;
+  --scene-paper-mid: #e0d9cd;
+  --scene-paper-aqua: #e5ded3;
+  --scene-paper-dusk: #e7e0d5;
+  --scene-paper-gleam: #ada394;
+  --scene-paper-cream: #bbb1a3;
 
   /* Colour steps on paper. The page takes a step through colourStep (lib/stage/seams.ts), which
-     reads --light-theme-<colour>-<step> here before the dark step. The order turns round: deep
-     (the frame) is a pale wash of the fill, rest and lit come up towards it, and light, the step
+     reads --light-theme-<colour>-<step> here before the dark step. Each step has one lightness for
+     every colour and a set share of the colour's own strength, up to a limit, so no Manager is
+     louder than another. The order turns round: deep (the frame) is the palest, and light, the step
      that stands out most, goes darker than the fill. The fill is shared by both themes. The Felt 2
      avatars read the dark steps in both themes: the felt is an object, the same on any ground. */
-  --light-step-paper: #fbefe1;
-  --light-step-shade: #0b0602;
-  --light-step-deep: 22%;
-  --light-step-rest: 46%;
-  --light-step-lit: 70%;
-  --light-step-light: 78%;
-  --light-theme-colour-1-deep: color-mix(in oklab, var(--colour-1-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-1-rest: color-mix(in oklab, var(--colour-1-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-1-lit: color-mix(in oklab, var(--colour-1-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-1-light: color-mix(in oklab, var(--colour-1-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-2-deep: color-mix(in oklab, var(--colour-2-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-2-rest: color-mix(in oklab, var(--colour-2-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-2-lit: color-mix(in oklab, var(--colour-2-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-2-light: color-mix(in oklab, var(--colour-2-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-3-deep: color-mix(in oklab, var(--colour-3-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-3-rest: color-mix(in oklab, var(--colour-3-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-3-lit: color-mix(in oklab, var(--colour-3-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-3-light: color-mix(in oklab, var(--colour-3-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-4-deep: color-mix(in oklab, var(--colour-4-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-4-rest: color-mix(in oklab, var(--colour-4-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-4-lit: color-mix(in oklab, var(--colour-4-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-4-light: color-mix(in oklab, var(--colour-4-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-5-deep: color-mix(in oklab, var(--colour-5-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-5-rest: color-mix(in oklab, var(--colour-5-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-5-lit: color-mix(in oklab, var(--colour-5-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-5-light: color-mix(in oklab, var(--colour-5-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-6-deep: color-mix(in oklab, var(--colour-6-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-6-rest: color-mix(in oklab, var(--colour-6-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-6-lit: color-mix(in oklab, var(--colour-6-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-6-light: color-mix(in oklab, var(--colour-6-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-7-deep: color-mix(in oklab, var(--colour-7-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-7-rest: color-mix(in oklab, var(--colour-7-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-7-lit: color-mix(in oklab, var(--colour-7-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-7-light: color-mix(in oklab, var(--colour-7-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-8-deep: color-mix(in oklab, var(--colour-8-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-8-rest: color-mix(in oklab, var(--colour-8-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-8-lit: color-mix(in oklab, var(--colour-8-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-8-light: color-mix(in oklab, var(--colour-8-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-9-deep: color-mix(in oklab, var(--colour-9-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-9-rest: color-mix(in oklab, var(--colour-9-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-9-lit: color-mix(in oklab, var(--colour-9-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-9-light: color-mix(in oklab, var(--colour-9-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-10-deep: color-mix(in oklab, var(--colour-10-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-10-rest: color-mix(in oklab, var(--colour-10-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-10-lit: color-mix(in oklab, var(--colour-10-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-10-light: color-mix(in oklab, var(--colour-10-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-11-deep: color-mix(in oklab, var(--colour-11-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-11-rest: color-mix(in oklab, var(--colour-11-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-11-lit: color-mix(in oklab, var(--colour-11-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-11-light: color-mix(in oklab, var(--colour-11-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-12-deep: color-mix(in oklab, var(--colour-12-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-12-rest: color-mix(in oklab, var(--colour-12-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-12-lit: color-mix(in oklab, var(--colour-12-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-12-light: color-mix(in oklab, var(--colour-12-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-13-deep: color-mix(in oklab, var(--colour-13-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-13-rest: color-mix(in oklab, var(--colour-13-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-13-lit: color-mix(in oklab, var(--colour-13-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-13-light: color-mix(in oklab, var(--colour-13-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-gold-deep: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-gold-rest: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-gold-lit: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-gold-light: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-steel-deep: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-steel-rest: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-steel-lit: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-steel-light: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-1-deep: oklch(from var(--colour-1-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-2-deep: oklch(from var(--colour-2-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-3-deep: oklch(from var(--colour-3-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-4-deep: oklch(from var(--colour-4-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-5-deep: oklch(from var(--colour-5-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-6-deep: oklch(from var(--colour-6-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-7-deep: oklch(from var(--colour-7-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-8-deep: oklch(from var(--colour-8-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-9-deep: oklch(from var(--colour-9-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-10-deep: oklch(from var(--colour-10-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-11-deep: oklch(from var(--colour-11-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-12-deep: oklch(from var(--colour-12-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-13-deep: oklch(from var(--colour-13-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-gold-deep: oklch(from var(--colour-gold-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-steel-deep: oklch(from var(--colour-steel-fill) .898 min(c * .20, .034) h);
+  --light-theme-colour-1-rest: oklch(from var(--colour-1-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-2-rest: oklch(from var(--colour-2-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-3-rest: oklch(from var(--colour-3-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-4-rest: oklch(from var(--colour-4-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-5-rest: oklch(from var(--colour-5-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-6-rest: oklch(from var(--colour-6-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-7-rest: oklch(from var(--colour-7-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-8-rest: oklch(from var(--colour-8-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-9-rest: oklch(from var(--colour-9-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-10-rest: oklch(from var(--colour-10-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-11-rest: oklch(from var(--colour-11-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-12-rest: oklch(from var(--colour-12-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-13-rest: oklch(from var(--colour-13-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-gold-rest: oklch(from var(--colour-gold-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-steel-rest: oklch(from var(--colour-steel-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-1-lit: oklch(from var(--colour-1-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-2-lit: oklch(from var(--colour-2-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-3-lit: oklch(from var(--colour-3-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-4-lit: oklch(from var(--colour-4-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-5-lit: oklch(from var(--colour-5-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-6-lit: oklch(from var(--colour-6-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-7-lit: oklch(from var(--colour-7-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-8-lit: oklch(from var(--colour-8-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-9-lit: oklch(from var(--colour-9-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-10-lit: oklch(from var(--colour-10-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-11-lit: oklch(from var(--colour-11-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-12-lit: oklch(from var(--colour-12-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-13-lit: oklch(from var(--colour-13-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-gold-lit: oklch(from var(--colour-gold-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-steel-lit: oklch(from var(--colour-steel-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-1-light: oklch(from var(--colour-1-fill) .42 c h);
+  --light-theme-colour-2-light: oklch(from var(--colour-2-fill) .42 c h);
+  --light-theme-colour-3-light: oklch(from var(--colour-3-fill) .42 c h);
+  --light-theme-colour-4-light: oklch(from var(--colour-4-fill) .42 c h);
+  --light-theme-colour-5-light: oklch(from var(--colour-5-fill) .42 c h);
+  --light-theme-colour-6-light: oklch(from var(--colour-6-fill) .42 c h);
+  --light-theme-colour-7-light: oklch(from var(--colour-7-fill) .42 c h);
+  --light-theme-colour-8-light: oklch(from var(--colour-8-fill) .42 c h);
+  --light-theme-colour-9-light: oklch(from var(--colour-9-fill) .42 c h);
+  --light-theme-colour-10-light: oklch(from var(--colour-10-fill) .42 c h);
+  --light-theme-colour-11-light: oklch(from var(--colour-11-fill) .42 c h);
+  --light-theme-colour-12-light: oklch(from var(--colour-12-fill) .42 c h);
+  --light-theme-colour-13-light: oklch(from var(--colour-13-fill) .42 c h);
+  --light-theme-colour-gold-light: oklch(from var(--colour-gold-fill) .42 c h);
+  --light-theme-colour-steel-light: oklch(from var(--colour-steel-fill) .42 c h);
 
   /* The conversation system. */
-  --cv-canvas: #faefe3;
-  --cv-well: #f2e6d7;
-  --cv-raised: #fefaf5;
-  --cv-control: #ecdecd;
-  --cv-control-hover: #e4d5c2;
-  --cv-float: #fefaf5;
-  --cv-line: rgb(40 32 20 / 9%);
-  --cv-line-strong: rgb(40 32 20 / 15%);
-  --cv-shadow-float: 0 12px 32px rgb(40 32 20 / 12%), 0 1px 3px rgb(40 32 20 / 8%);
-  --cv-t1: #1a1611;
-  --cv-t2: #312c25;
-  --cv-t3: #61584d;
-  --cv-placeholder: #8a7e6f;
+  --cv-canvas: var(--paper-page);
+  --cv-well: var(--paper-well);
+  --cv-raised: var(--paper-card);
+  --cv-control: var(--paper-control);
+  --cv-control-hover: var(--paper-control-hover);
+  --cv-list-card: var(--paper-card);
+  --cv-field: var(--paper-well);
+  --cv-float: var(--paper-page);
+  --cv-line: rgb(var(--lift-rgb) / 9%);
+  --cv-line-strong: rgb(var(--lift-rgb) / 15%);
+  --cv-shadow-float: 0 12px 32px rgb(var(--lift-rgb) / 12%), 0 1px 3px rgb(var(--lift-rgb) / 8%);
+  --cv-t1: var(--tone-strong);
+  --cv-t2: var(--tone-primary);
+  --cv-t3: var(--tone-secondary);
+  --cv-placeholder: #736c5e;
   --cv-accent: #385598;
   --cv-accent-wash: rgb(56 85 152 / 10%);
   --cv-accent-line: rgb(56 85 152 / 40%);
   --cv-danger: #ac423a;
   --cv-caution: #8f5d07;
   --cv-primary-fill: #1a1611;
-  --cv-primary-ink: #faefe3;
-  --cv-link-underline: rgb(40 32 20 / 30%);
-  --cv-chart-grid: rgb(40 32 20 / 8%);
+  --cv-primary-ink: var(--paper-page);
+  --cv-link-underline: rgb(var(--lift-rgb) / 30%);
+  --cv-chart-grid: rgb(var(--lift-rgb) / 8%);
   --cv-code-ink: #2c261f;
   --cv-syntax-keyword: #7444b8;
-  --cv-syntax-string: #44772b;
-  --cv-syntax-number: #a4560c;
+  --cv-syntax-string: #3d7026;
+  --cv-syntax-number: #984e08;
   --cv-syntax-type: #2a6a96;
-  --cv-syntax-comment: #837869;
-  --cv-system-ink: #6f6559;
-  --cv-system-action-ink: #312c25;
+  --cv-syntax-comment: #6d6658;
+  --cv-system-ink: var(--tone-tertiary);
+  --cv-system-action-ink: var(--tone-primary);
   --cv-failure-ink: #b13126;
-  --lift-rgb: 40 32 20;
   --cv-send-fill: #1a1611;
   --cv-send-fill-hover: #000000;
-  --cv-send-ink: #faefe3;
-  --cv-ask-well: #fefaf5;
-  --cv-ask-edge: #d6c7b3;
-  --cv-disabled-ink: #a19585;
+  --cv-send-ink: var(--paper-page);
+  --cv-ask-well: var(--paper-card);
+  --cv-ask-edge: var(--paper-edge);
+  --cv-ask-selected-edge: rgb(56 85 152 / 70%);
+  --cv-ask-row: var(--paper-well);
+  --cv-ask-row-selected: #e9ecf4;
+  --cv-disabled-ink: var(--tone-faint);
   --cv-shimmer-peak: #b4a898;
-  --shimmer-base: #efe2d2;
-  --shimmer-peak: #e1d2bf;
-  --shadow-dialog: 0 24px 64px rgb(40 32 20 / 18%), 0 0 0 1px rgb(40 32 20 / 6%);
-}
-/* The softer cobalt and magenta of the gutter belong to the dark ground. */
-:root[data-theme="light"] :is([data-stage-seams], [data-review-count]) {
-  --light-theme-colour-6-deep: color-mix(in oklab, var(--colour-6-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-9-deep: color-mix(in oklab, var(--colour-9-fill) var(--light-step-deep), var(--light-step-paper));
+  --shimmer-base: var(--paper-well);
+  --shimmer-peak: var(--paper-control-hover);
+  --shadow-dialog: 0 24px 64px rgb(var(--lift-rgb) / 18%), 0 0 0 1px rgb(var(--lift-rgb) / 6%);
 }
 :root[data-theme="light"] :is(.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-proposal-header], [data-composer]) {
   --cv-accent: #385598;
   --cv-accent-wash: rgb(56 85 152 / 10%);
   --cv-accent-line: rgb(56 85 152 / 40%);
   --cv-danger: #ac423a;
-  --cv-t3: #61584d;
-  --cv-placeholder: #8a7e6f;
-  --cv-ink: #1a1611;
+  --cv-t3: var(--tone-secondary);
+  --cv-placeholder: #736c5e;
+  --cv-ink: var(--tone-strong);
   --cv-hover-ink: #000000;
   --cv-quiet-ink: #564d42;
   --cv-narration-ink: #534b40;
   --cv-narration-code-ink: #38312a;
   --cv-narration-compact-ink: #5b5246;
-  --cv-list-marker: #8a7e6f;
-  --cv-inline-code-surface: #ecdecd;
+  --cv-list-marker: #857d6d;
+  --cv-inline-code-surface: var(--paper-well);
   --cv-inline-code-ink: #2c261f;
-  --cv-surface: #fefaf5;
-  --cv-bubble: #eee0cf;
+  --cv-surface: var(--paper-card);
+  --cv-bubble: var(--paper-card);
   --cv-bubble-own: #254fc3;
-  --cv-bubble-own-ink: #fefaf5;
+  --cv-bubble-own-ink: #fff;
   --cv-queued-ink: #254fc3;
-  --cv-surface-edge: #e3d4c1;
-  --cv-code-surface: #f2e6d7;
-  --cv-control-edge: #d6c7b3;
-  --cv-media-edge: rgb(40 32 20 / 14%);
-  --cv-spinner-track: #d6c7b3;
+  --cv-surface-edge: rgb(var(--lift-rgb) / 13%);
+  --cv-code-surface: var(--paper-well);
+  --cv-control-edge: var(--paper-edge);
+  --cv-media-edge: rgb(var(--lift-rgb) / 14%);
+  --cv-spinner-track: var(--paper-edge);
   --cv-data-1: #385598;
   --cv-data-2: #b07a1f;
 }
