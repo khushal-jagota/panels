@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Native anchoring owns ordinary scrollback and history prepends.
+  /** Native anchoring owns ordinary scrollback except at scroll offset zero.
    * Entry and accepted sends retain their destination until presentation is ready.
    * Layout preserves the newest line or a held target without travel. Only actual
    * arriving stream text funds line travel, so a relayout cannot replay a backlog.
@@ -1098,6 +1098,21 @@
     });
   });
 
+  // At scrollTop zero the browser does not anchor prepends. Without a fixed
+  // row the older edge stays in view and can pull in page after page.
+  async function keepTopRow(thread: HTMLDivElement): Promise<void> {
+    const row = [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
+      .find(node => node.getBoundingClientRect().height > 0);
+    if (!row) return;
+    const before = row.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+    const startedIn = generation;
+    await tick();
+    if (startedIn !== generation || !thread.contains(row) || thread.scrollTop > 0 ||
+        !controller.history || !placed() || !canMeasure()) return;
+    const now = row.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+    if (now > before) place(thread, { kind: 'kept', nowAt: now, wantedAt: before });
+  }
+
   /** Read the thread as it is now, before this update is written into it. */
   $effect.pre(() => {
     rows;
@@ -1125,6 +1140,8 @@
     outgoingMessages;
     threadElement;
     untrack(() => {
+      if (reader && controller.history && placed() && canMeasure() && threadElement && threadElement.scrollTop === 0)
+        void keepTopRow(threadElement);
       noteMessageArrivals();
       requestReconciliation();
     });
@@ -1370,7 +1387,7 @@
   }
   /* An empty conversation takes the whole view, so its one line stands in the middle. */
   .chat-thread-content:has(> :global([data-conversation-empty])) { flex: 1 0 auto; justify-content: center; }
-  /* Answer room is not content and never shrinks to make room for content. The browser keeps
-     the reader's place when history arrives above them; nothing here competes with it. */
+  /* Answer room is not content and never shrinks to make room for content. Keep it out of the
+     browser's choice of scroll anchor. */
   .c2-reserved { flex: none; overflow-anchor: none; }
 </style>
