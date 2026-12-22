@@ -1,5 +1,9 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { open_world, type World } from './driver.ts';
+
+// Each world starts a server and its database reader thread and commits many times to the disk.
+// That work alone takes five seconds on a busy runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 async function open_final_stage(world: World, tickets: string[]): Promise<void> {
   await world.settle();
@@ -75,7 +79,7 @@ test('the Manager hears about automatic acceptance but never its own approval, a
   expect(await world.ticket(automatic)).toMatchObject({ stage: 'done' });
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket: automatic }]);
-  expect(notices[0]!.text).toContain('Panels accepted automatically. Automatic result.');
+  expect(notices[0]!.text).toContain('Regular Staff accepted automatically. Automatic result.');
 
   // The note waits behind the Manager's turn when the Manager is archived.
   await world.work(unheard, 'Landed.');

@@ -15,6 +15,8 @@ export class WorkerSupervisionRuntime {
   readonly primitives: WorkerProcessPrimitives;
   readonly cgroups: WorkerCgroupPrimitives | undefined;
   readonly jobs: WorkerJobPrimitives | undefined;
+  /** A process record keeps the same Ticket for the lifetime of its unique path. */
+  readonly record_tickets = new Map<string, string>();
   readonly active_jobs = new Set<string>();
   /** Records whose cleanup is still open, with the time of the next try. */
   readonly unfinished = new Map<string, { readonly delay: number; readonly due: number }>();

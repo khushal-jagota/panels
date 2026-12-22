@@ -6,7 +6,7 @@ import type { AgentIdentity } from './contracts.ts';
 
 export function actor_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'User';
-  if (principal.kind === 'chief') return 'Chief';
+  if (principal.kind === 'chief') return 'The Boss';
   if (principal.kind === 'manager') {
     const row = sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [principal.id]);
     return row ? `Manager ${row.title}` : 'Manager';

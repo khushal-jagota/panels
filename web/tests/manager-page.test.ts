@@ -26,7 +26,7 @@ describe("complete manager page groups", () => {
       ticket("answer",{group:"awaiting_answer"}), ticket("approval",{group:"awaiting_approval"}),
       ticket("owner",{group:"assigned"}), ticket("empty",{group:"empty"}), ticket("held",{group:"backlog"})];
     const groups = workItemWorkGroups(rows);
-    expect(groups.map((group)=>group.key)).toEqual(["awaiting_approval","awaiting_answer","assigned","errored","backlog","empty","blocked","done"]);
+    expect(groups.map((group)=>group.key)).toEqual(["awaiting_approval","awaiting_answer","assigned","errored","empty","blocked","backlog","done"]);
     expect(groups.flatMap((group)=>group.tickets)).toHaveLength(rows.length);
     expect(groups.at(-1)?.label).toBe("Done");
     expect(groups.at(-1)?.tickets[0]).toBe(rows[0]);

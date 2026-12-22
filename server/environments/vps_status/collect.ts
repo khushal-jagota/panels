@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { applicationRootFromEnvironment } from '../../core/config.ts';
 import { JsonNumber } from '../../core/http/numeric_json.ts';
@@ -7,7 +7,7 @@ import {
   is_directory,
   is_symlink,
   resolved_path,
-  verified_snapshots,
+  type CheckedSnapshot,
 } from '../backup/evidence.ts';
 import { collect_cleanup_inventory, candidate_body } from './cleanup.ts';
 import {
@@ -41,8 +41,9 @@ export async function resolve_status_application_root(
   const path = expand_path(applicationRootFromEnvironment(environment), home);
   return resolved_path(admit_path?.(path) ?? path, home);
 }
-export async function backup_section(
+async function backup_section(
   root: string,
+  snapshots: readonly CheckedSnapshot[],
   now: string,
   policy: VpsStatusPolicy,
 ): Promise<StatusSection> {
@@ -53,18 +54,6 @@ export async function backup_section(
       verified_snapshot_count: 0,
       latest_verified_at: null,
     };
-  let snapshots: readonly string[];
-  try {
-    snapshots = await verified_snapshots(root);
-  } catch (error) {
-    console.warn('VPS status: verified backup evidence could not be inspected', error);
-    return {
-      state: 'unavailable',
-      summary: 'verified backup evidence could not be inspected',
-      verified_snapshot_count: 0,
-      latest_verified_at: null,
-    };
-  }
   if (!snapshots.length)
     return {
       state: 'critical',
@@ -74,15 +63,8 @@ export async function backup_section(
     };
   let created: string, age: number;
   try {
-    const metadata: unknown = JSON.parse(await readFile(snapshots[0] + '/metadata.json', 'utf8'));
-    if (
-      metadata === null ||
-      typeof metadata !== 'object' ||
-      !('created_at' in metadata) ||
-      typeof metadata.created_at !== 'string'
-    )
-      throw new Error('missing backup timestamp');
-    created = utc_iso(metadata.created_at);
+    if (!snapshots[0].created) throw new Error('missing backup timestamp');
+    created = utc_iso(snapshots[0].created);
     age = Number(instant(now) - instant(created)) / 1_000_000;
     if (age < 0) throw new Error('verified backup timestamp is in the future');
   } catch (error) {
@@ -252,7 +234,7 @@ export async function collect_vps_status(
     config.app_sha === null
       ? { state: 'review_needed', summary: 'app identity is not configured', sha: null }
       : { state: 'healthy', summary: 'configured app identity', sha: config.app_sha };
-  const backup = await backup_section(backupRoot, now, policy);
+  const backup = await backup_section(backupRoot, inventory.snapshots, now, policy);
   const disk = await disk_section(runtimeRoot, dependencies, policy);
   const workloads = await workloads_section(dependencies);
   const worktrees = await worktrees_section(

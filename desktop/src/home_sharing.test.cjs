@@ -17,6 +17,10 @@ const LOGIN = 'mira@example.com';
 /** Which local server answers at a Tailscale address. Tailscale adds the login there. */
 const tailnet = new Map();
 const cleared = [];
+/** Clears the opened files. A test can hold it. */
+let clearFiles = async () => {};
+/** Whether each request to a home may use a copy of an opened file. */
+const copies = [];
 /** Node freezes the headers of an answer. Electron does not. */
 const open = async (url, init) => { const answer = await fetch(url, init); return new Response(answer.body, answer); };
 const electron = {
@@ -24,6 +28,7 @@ const electron = {
   net: {
     fetch: async (url, init = {}) => {
       const { origin, pathname } = new URL(url);
+      copies.push(init.cache);
       if (!origin.endsWith('.ts.net')) return open(url, init);
       const home = tailnet.get(origin);
       if (!home) throw new Error('net::ERR_CONNECTION_REFUSED');
@@ -35,6 +40,7 @@ const electron = {
   netLog: {}, powerMonitor: { on() {} }, Notification: class {},
   protocol: { handle() {} },
   session: { defaultSession: {
+    clearCache: () => clearFiles(),
     clearStorageData: async (options) => { cleared.push(options); },
     webRequest: { onBeforeRequest() {}, onCompleted() {}, onErrorOccurred() {} },
   } },
@@ -86,7 +92,7 @@ const stored = (name) => (existsSync(join(folder, name)) ? JSON.parse(readFileSy
 const servers = [];
 /** A home as the Mac app sees it: who the owner is, its shared address and its identity. */
 async function home({ id, trusts = null, onSettings } = {}) {
-  const state = { id, trusts, asked: 0, messages: [], linkStatus: 200 };
+  const state = { id, trusts, asked: 0, messages: [], linkStatus: 200, fileStatus: 200 };
   const server = createServer(async (request, response) => {
     let text = '';
     for await (const part of request) text += part;
@@ -94,6 +100,7 @@ async function home({ id, trusts = null, onSettings } = {}) {
     const refuse = (code, message) => answer(400, { error: { code, message } });
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
     if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
+    if (request.url.startsWith('/files/')) return answer(state.fileStatus, {});
     if (request.url === '/api/server-link') await state.held;
     if (request.url === '/api/server-link' && state.linkStatus !== 200) return answer(state.linkStatus, { error: { code: 'other', message: 'Update the app.' } });
     if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, state: 'active' }) : answer(404, {});
@@ -115,6 +122,22 @@ async function home({ id, trusts = null, onSettings } = {}) {
   return { address: `http://127.0.0.1:${server.address().port}`, state };
 }
 after(() => { for (const server of servers) { server.closeAllConnections(); server.close(); } rmSync(folder, { recursive: true, force: true }); });
+
+/** Change the server while the clear of the opened files hangs. `look` sees what the Mac has then. */
+async function duringClear(change, look) {
+  let finish, ended = false;
+  const started = new Promise((resolve) => {
+    clearFiles = () => new Promise((done) => { finish = done; resolve(); });
+  });
+  const changed = change().finally(() => { ended = true; });
+  await started;
+  await new Promise(setImmediate);
+  look();
+  assert.equal(ended, false, 'the change waits for the clear');
+  finish();
+  clearFiles = async () => {};
+  return changed;
+}
 
 let reopened = 0;
 const host = { sharing: () => false, screensOpen: () => true, leaveScreens: async () => {}, changeCounted: () => {}, changed: () => {}, reopen: () => { reopened += 1; } };
@@ -261,6 +284,13 @@ test('drafts follow the server, not its address', async () => {
   assert.equal(cleared.length, 0, 'the same home at a new address keeps its drafts');
 
   const next = await home({ id: 'another home' });
+  const change = await duringClear(() => switchServer(next.address, host), () => {
+    assert.equal(serverAddress(), SHARED);
+    assert.equal(stored('last_session.json').id, 'home');
+  });
+  assert.equal(change.ok, true);
+  await switchServer(SHARED, host);
+  cleared.length = 0;
   tailnet.set(SHARED, next.address);
   assert.equal((await switchServer(SHARED, host)).ok, true);
   assert.equal(cleared.length, 1, 'a new home at the same address gets none of them');
@@ -295,7 +325,9 @@ test('a new home that takes over the address gets no session, and a home that is
   serverLost();
   tailnet.set(SHARED, next.address);
   writeFileSync(join(folder, 'home_sharing.json'), JSON.stringify({ login: LOGIN, origin: SHARED, home: SHARED, purpose: 'iphone' }));
-  assert.deepEqual(await Promise.all([compareServer(host), compareServer(host)]), ['replaced', 'replaced']);
+  const both = await duringClear(() => Promise.all([compareServer(host), compareServer(host)]),
+    () => assert.equal(reopened, 0, 'the screens stay closed until the old opened files are gone'));
+  assert.deepEqual(both, ['replaced', 'replaced']);
   assert.equal(cleared.length, 1);
   assert.equal(reopened, 1);
   assert.equal(stored('home_sharing.json'), null);
@@ -410,6 +442,38 @@ test('a message never goes to a server that took over the address or did not say
     silent.state.linkStatus = 200;
     assert.equal(await liveServerAddress(host), null, 'the app still knows whose session it is');
   } finally { rmSync(join(folder, 'last_session.json.next'), { recursive: true }); }
+});
+
+test('only a file of a home that says who it is may come from a copy', async () => {
+  handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
+  const read = async (path, init) => {
+    const url = new URL(`panels://app${path}`);
+    await forward(new Request(url, init), url);
+    return copies.at(-1);
+  };
+  const page = '/files/tickets/one/artifacts/page.html';
+  const known = await home({ id: 'home' });
+  tailnet.set(SHARED, known.address);
+  await switchServer(SHARED, host);
+  assert.equal(await read(page), 'no-cache', 'the home is asked on each open');
+  for (const [path, init] of [['/api/messages'], ['/files/../api/messages'], [page, { method: 'HEAD' }], [page, { headers: { range: 'bytes=0-' } }]])
+    assert.equal(await read(path, init), 'no-store', path);
+  let clears = 0;
+  clearFiles = async () => { clears += 1; };
+  for (const [status, times] of [[404, 0], [401, 1]]) {
+    known.state.fileStatus = status;
+    await read(page);
+    assert.equal(clears, times, `after ${status}`);
+  }
+  clearFiles = async () => {};
+  known.state.linkStatus = 500;
+  serverLost();
+  assert.equal(await read(page), 'no-store', 'it no longer says who it is');
+
+  const old = await home();
+  tailnet.set(SHARED, old.address);
+  await switchServer(SHARED, host);
+  assert.equal(await read(page), 'no-store', 'a home without an identity');
 });
 
 test('a change to a server that does not say who it is keeps the session', async () => {

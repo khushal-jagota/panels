@@ -1,9 +1,11 @@
+import { name_list, SHOWN_NAMES } from '../../files/logic/name_list.ts';
 import type { ServerLocation } from '../../server_link/contracts.ts';
 import type {
   ServerMoveAttempt,
   ServerMoveHeldIdentity,
   ServerMoveHeldMarker,
   ServerMoveInstruction,
+  ServerMoveLeftOut,
   ServerMovePhase,
   ServerMovePlatform,
   ServerMoveReport,
@@ -38,6 +40,24 @@ export function old_command_note(command: string): string {
   return `The command ${command} on this machine still opens the old server.`;
 }
 
+export function local_settings_note(names: readonly string[]): string {
+  return `These settings name a service on the old machine, so the new server does not have them: ${names.join(', ')}.`;
+}
+
+export function left_out_list(paths: readonly string[]): { left_out?: ServerMoveLeftOut } {
+  return paths.length === 0
+    ? {}
+    : { left_out: { count: paths.length, names: paths.slice(0, SHOWN_NAMES) } };
+}
+export function parse_left_out(value: unknown): ServerMoveLeftOut | undefined {
+  const { count, names } = (value ?? {}) as Partial<Record<keyof ServerMoveLeftOut, unknown>>;
+  if (!Number.isSafeInteger(count) || !Array.isArray(names)) return undefined;
+  return { count: count as number, names: names.map(String).slice(0, SHOWN_NAMES) };
+}
+export function left_out_note({ count, names }: ServerMoveLeftOut): string {
+  return `${count} ${count === 1 ? 'link or special file was' : 'links or special files were'} not copied to the new server. They stay on the old machine: ${name_list(names, count)}.`;
+}
+
 export interface ServerMoveStartFacts {
   readonly update_running: boolean;
   readonly move_running: boolean;
@@ -49,6 +69,8 @@ export interface ServerMoveStartFacts {
   readonly target_platform: string | null;
   readonly server_revision: string | null;
   readonly server_active: boolean;
+  /** Why the homes of moved agents hold the server here. */
+  readonly homes_that_move: string | null;
   readonly requested_url: string;
   readonly own_addresses: readonly (string | null)[];
 }
@@ -57,6 +79,7 @@ export function start_refusal(facts: ServerMoveStartFacts): string | null {
   if (facts.update_running) return 'An update is running. Move the server after it ends.';
   if (facts.move_running) return 'Another server move is running.';
   if (!facts.server_active) return 'This server has already moved.';
+  if (facts.homes_that_move !== null) return facts.homes_that_move;
   if (!facts.target_known) return 'This machine is unknown.';
   if (facts.own_addresses.includes(facts.requested_url))
     return 'This address is the address of this server. Give the address of the new server.';
@@ -115,6 +138,8 @@ export function new_attempt(input: {
   readonly revision: string;
   readonly location: ServerLocation;
   readonly trusted_ingress: ServerMoveAttempt['trusted_ingress'];
+  readonly settings: ServerMoveAttempt['settings'];
+  readonly local_settings: ServerMoveAttempt['local_settings'];
   readonly now_ms: number;
 }): ServerMoveAttempt {
   return {
@@ -133,6 +158,8 @@ export function new_attempt(input: {
     move_number: input.location.move_number,
     package: null,
     trusted_ingress: input.trusted_ingress,
+    settings: input.settings,
+    local_settings: input.local_settings,
     paused_at_ms: null,
   };
 }
@@ -188,6 +215,8 @@ export function instruction_of(attempt: ServerMoveAttempt): ServerMoveInstructio
     move_number: attempt.move_number,
     package: attempt.package,
     trusted_ingress: attempt.trusted_ingress,
+    settings: attempt.settings,
+    local_settings: attempt.local_settings,
   };
 }
 

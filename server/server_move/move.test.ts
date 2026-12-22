@@ -5,12 +5,21 @@
  * its limit, its failures and its snapshot under check-ins. Reuses the Ticket database seed,
  * a private temporary server folder, and Fastify with one loopback and one socket listener.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  existsSync,
+  readFileSync,
+  symlinkSync,
+} from 'node:fs';
 import type { SpawnOptions } from 'node:child_process';
 import { request as http_request } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
 import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
@@ -34,6 +43,7 @@ import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { initialize_server_location, read_server_location } from '../server_link/data.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { start_home_labels } from '../tickets/core/home_labels.ts';
+import { record_checker_heartbeat } from '../stalls/checker.ts';
 import { due_alarms, read_database } from '../stalls/watchdog.ts';
 import type { ServerMoveHeldMarker } from './contracts.ts';
 import {
@@ -45,6 +55,7 @@ import {
 } from './contracts.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import { HeldServerMove } from './held_service.ts';
+import { secrets_to_move } from './composition.ts';
 import { SERVER_MOVE_AWAKE_STEP_SECONDS } from './configuration.ts';
 import { startup_move_hold } from './hold.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
@@ -107,7 +118,12 @@ function coordinator(
   folder: Folder,
   probe: (origin: string) => Promise<unknown>,
   held_answers: () => boolean = () => true,
-  options: { copy_state?: StateCopy; now?: () => number } = {},
+  options: {
+    copy_state?: StateCopy;
+    now?: () => number;
+    secrets?: () => Promise<Record<string, Buffer>>;
+    emit_change?: () => void;
+  } = {},
 ) {
   const archive = join(folder.root, 'package.tar.gz');
   writeFileSync(archive, 'package');
@@ -132,6 +148,11 @@ function coordinator(
     revision,
     trusted_ingress: null,
     canonical_origin: 'https://old.example',
+    settings: {
+      settings: { apns_key_id: 'KEY1' },
+      local_settings: ['package_list_url'],
+    },
+    secrets: options.secrets ?? (async () => ({})),
     write_admission: folder.admission,
     update_running: () => false,
     packages,
@@ -143,7 +164,7 @@ function coordinator(
         : held_answers()
           ? { move_id: move.view()?.move_id }
           : null,
-    emit_change: () => {},
+    emit_change: options.emit_change ?? (() => {}),
   });
   return move;
 }
@@ -173,14 +194,38 @@ test('the pause holds the server and lists the database copy with every earlier 
   const folder = await server_folder();
   let answer: unknown = { ...folder.location, server_url: 'https://new.example' };
   let held_answers = true;
-  const move = coordinator(
+  // The Apple key of an old service can be anywhere on its machine, and the voice key is a variable.
+  const apple_key = join(folder.root, '../', `${basename(folder.root)}.p8`);
+  folders.push(apple_key);
+  const states: (string | undefined)[] = [];
+  const move: ServerMoveCoordinator = coordinator(
     folder,
     async () => answer,
     () => held_answers,
+    {
+      secrets: () =>
+        secrets_to_move(
+          {
+            credential_key_path: join(folder.root, 'credential-secrets/key'),
+            apns: { key_path: apple_key, key_id: 'KEY1', team_id: 'T', bundle_ids: ['b'] },
+            voice_transcription_base_url: 'https://voice.example',
+            voice_transcription_api_key: 'voice secret',
+          },
+          null,
+        ),
+      emit_change: () => states.push(folder.database.read(read_server_location)?.state),
+    },
   );
   expect(() =>
     move.start(folder.target.machine_id, { server_url: 'https://old.example', port: 8767 }),
   ).toThrow(/address of this server/);
+  // The home of an agent goes to this server now. The copy of the database would miss it.
+  const start = () =>
+    move.start(folder.target.machine_id, { server_url: 'https://new.example', port: 8767 });
+  move.homes_collected = () => ['chief'];
+  expect(start).toThrow(/^These agents move now: ".+" on .+\./);
+  move.homes_collected = () => [];
+  expect(move.is_running()).toBe(false);
   const view = move.start(folder.target.machine_id, {
     server_url: 'https://new.example',
     port: 8767,
@@ -188,10 +233,18 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(() =>
     move.start(folder.target.machine_id, { server_url: 'https://new.example', port: 8767 }),
   ).toThrow(/Another server move/);
+  expect(move.is_running()).toBe(true);
   await until(() => move.view()?.phase === 'copying');
   expect(move.notice(folder.target.machine_id)).toEqual({ move_id: view.move_id });
   expect(move.notice(HOME_MACHINE_ID)).toBeNull();
   await expect(move.files(HOME_MACHINE_ID, view.move_id)).rejects.toThrow(/No active server move/);
+  // A secret that cannot be read is found while the server still works.
+  await expect(move.files(folder.target.machine_id, view.move_id)).rejects.toThrow(/could not be/);
+  writeFileSync(apple_key, 'apple key');
+  expect(move.instruction(folder.target.machine_id)).toMatchObject({
+    settings: { apns_key_id: 'KEY1' },
+    local_settings: ['package_list_url'],
+  });
   const running = await move.files(folder.target.machine_id, view.move_id);
   expect(running.complete).toBe(false);
   expect(Object.keys(running.manifest)).toEqual([
@@ -202,6 +255,7 @@ test('the pause holds the server and lists the database copy with every earlier 
     /not listed/,
   );
 
+  symlinkSync('plan.md', join(folder.root, 'files/tickets/t_1/artifacts/link.md'));
   // Check-ins go on in the pause. The copy holds every write from before it.
   const before_pause = 50;
   let count = 0,
@@ -218,6 +272,7 @@ test('the pause holds the server and lists the database copy with every earlier 
     await new Promise((resolve) => setImmediate(resolve));
   }
   const files = await pausing;
+  expect(files.left_out).toEqual({ count: 1, names: ['files/tickets/t_1/artifacts/link.md'] });
   expect(during_copy).toBeGreaterThan(0);
   expect(last_check_in(folder, folder.database)).toBe(count);
   expect(await move.pause(folder.target.machine_id, view.move_id)).toBe(files);
@@ -225,11 +280,23 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(move.holds_work()).toBe(true);
   expect(move.update_refusal()).toMatch(/server move is running/);
   expect(files.complete).toBe(true);
-  expect(Object.keys(files.manifest)).toEqual([
+  expect(Object.keys(files.manifest).sort()).toEqual([
     'files/tickets/t_1/artifacts/plan.md',
     'planner.db',
+    'secrets/apns-key.p8',
+    'secrets/voice-transcription-key',
     'skills/example/SKILL.md',
   ]);
+  for (const [path, text] of [
+    ['secrets/apns-key.p8', 'apple key'],
+    ['secrets/voice-transcription-key', 'voice secret\n'],
+  ] as const) {
+    const secret = move.file(folder.target.machine_id, view.move_id, path);
+    expect(readFileSync(secret.path, 'utf8')).toBe(text);
+    expect(await sha256_file(secret.path)).toBe(files.manifest[path]);
+    expect(statSync(secret.path).mode & 0o077).toBe(0);
+  }
+  expect(readFileSync(join(folder.root, SERVER_MOVE_ATTEMPT_FILE), 'utf8')).not.toContain('secret');
   const database_file = move.file(folder.target.machine_id, view.move_id, 'planner.db');
   expect(database_file.path).not.toBe(folder.database_path);
   expect(await sha256_file(database_file.path)).toBe(files.manifest['planner.db']);
@@ -279,6 +346,8 @@ test('the pause holds the server and lists the database copy with every earlier 
     expect.stringMatching(/^checker_heartbeat_stale/),
   ]);
   await move.switched(folder.target.machine_id, second.move_id);
+  // This signal ends the live connections, so the new state must be readable by then.
+  expect(states.at(-1)).toBe('moved');
   expect(alarms()).toEqual([]);
   expect(folder.database.read(read_server_location)).toEqual({
     ...folder.location,
@@ -288,6 +357,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(move.view()?.phase).toBe('moved');
   expect(folder.admission.writes_closed && move.holds_work()).toBe(true);
   await move.stop();
+  expect(existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, second.move_id))).toBe(false);
 });
 
 test('a restart fails a paused run and lifts nothing; a committing run stays held and follows the new address', async () => {
@@ -538,6 +608,11 @@ process.kill(process.pid, 'SIGKILL');
 `,
   );
   const children = new OneShotChildren();
+  let reads = 0;
+  const lost_secret = async () => {
+    if (++reads > 1) throw new Error('the secret is gone');
+    return {};
+  };
   const no_program = {
     spawn: (_command: string, args: readonly string[], options: SpawnOptions) =>
       children.spawn(join(folder.root, 'no-program'), args, options),
@@ -546,8 +621,13 @@ process.kill(process.pid, 'SIGKILL');
     [state_copy_in_child(children, crash), /without an answer \(SIGKILL\)/],
     [state_copy_in_child(children, join(folder.root, 'no-entry.mjs')), /without an answer \(1\)/],
     [state_copy_in_child(no_program), /without an answer/],
+    [undefined, /the secret is gone/],
   ] as const) {
-    const failed = await copying_move(folder, { copy_state });
+    const failed = await copying_move(
+      folder,
+      copy_state ? { copy_state } : { secrets: lost_secret },
+    );
+    if (!copy_state) await failed.move.files(folder.target.machine_id, failed.move_id);
     await expect(failed.move.pause(folder.target.machine_id, failed.move_id)).rejects.toThrow(
       failure,
     );
@@ -662,10 +742,13 @@ test('a held server answers only its target on the local link, and its commit ta
     machine_id: folder.target.machine_id,
   });
   /** One pass of the correction that each server runs beside its work. */
-  const correct_labels = async (admission: WriteAdmission) => {
+  const correct_labels = async (admission: WriteAdmission, corrected: () => void) => {
     const stop = start_home_labels(folder.database, admission);
-    await new Promise((done) => setTimeout(done, 50));
-    stop();
+    try {
+      await vi.waitFor(corrected, WAIT);
+    } finally {
+      stop();
+    }
   };
   const labels = () =>
     folder.database.read((sql) =>
@@ -696,6 +779,9 @@ test('a held server answers only its target on the local link, and its commit ta
   });
   held.recover();
   expect(folder.admission.writes_closed).toBe(true);
+  // Its checker does not run yet, and the copied heartbeat gets old. That is no fault.
+  folder.database.write((tx) => record_checker_heartbeat(tx, 1));
+  expect(due_alarms(read_database(folder.database_path), now_ms())).toEqual([]);
   const app = await machine_routes(
     folder,
     coordinator(folder, async () => null),
@@ -735,11 +821,16 @@ test('a held server answers only its target on the local link, and its commit ta
     const reply = await local_request(socket_path, port, commit, folder.target, {
       move_id: 'move-1',
       old_command: '/home/a/.local/bin/panels',
+      left_out: { count: 21, names: ['files/chief/AGENTS.md'] },
+      local_settings: ['package_list_url'],
     });
+    // The copied heartbeat is the old checker's. The watchdog must wait for the new one.
+    expect(due_alarms(read_database(folder.database_path), now_ms())).toEqual([]);
+    expect(due_alarms(read_database(folder.database_path), now_ms() + 3_600_000)).toHaveLength(1);
     expect(held.result()).toMatchObject({
       phase: 'moved',
       target_machine_id: folder.target.machine_id,
-      note: 'The command /home/a/.local/bin/panels on this machine still opens the old server.',
+      note: 'The command /home/a/.local/bin/panels on this machine still opens the old server. 21 links or special files were not copied to the new server. They stay on the old machine: "files/chief/AGENTS.md" and 20 more. These settings name a service on the old machine, so the new server does not have them: package_list_url.',
     });
     expect(reply.body).toEqual({
       server_id: folder.location.server_id,
@@ -756,19 +847,21 @@ test('a held server answers only its target on the local link, and its commit ta
     // Each Ticket stays on its machine. Only the label "on the home" changes, also for the other
     // Tickets when one is refused. The next pass corrects that one.
     const expected_failure = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await correct_labels(folder.admission);
-    expect(expected_failure).toHaveBeenCalledTimes(1);
+    await correct_labels(folder.admission, () => {
+      expect(expected_failure).toHaveBeenCalledTimes(1);
+      expect(labels()).toEqual([
+        [HOME_MACHINE_ID, 'vps'],
+        [folder.target.machine_id, 'vps'],
+      ]);
+    });
     expected_failure.mockRestore();
-    expect(labels()).toEqual([
-      [HOME_MACHINE_ID, 'vps'],
-      [folder.target.machine_id, 'vps'],
-    ]);
     folder.database.write((tx) => tx.run('DROP TRIGGER refuses'));
-    await correct_labels(folder.admission);
-    expect(labels()).toEqual([
-      [HOME_MACHINE_ID, 'external'],
-      [folder.target.machine_id, 'vps'],
-    ]);
+    await correct_labels(folder.admission, () =>
+      expect(labels()).toEqual([
+        [HOME_MACHINE_ID, 'external'],
+        [folder.target.machine_id, 'vps'],
+      ]),
+    );
     expect(existsSync(join(folder.root, SERVER_MOVE_HELD_FILE))).toBe(false);
     expect(!folder.admission.writes_admitted).toBe(false);
     expect((await local_request(socket_path, port, probe, folder.target)).status).toBe(404);
@@ -819,10 +912,11 @@ test('a held server answers only its target on the local link, and its commit ta
   });
   expect(returned.commit(first.machine_id, { move_id }).move_number).toBe(location.move_number + 1);
   expect(returned.result()).toBeNull();
-  await correct_labels(admission);
-  expect(labels()).toEqual([
-    [HOME_MACHINE_ID, 'vps'],
-    [folder.target.machine_id, 'external'],
-  ]);
+  await correct_labels(admission, () =>
+    expect(labels()).toEqual([
+      [HOME_MACHINE_ID, 'vps'],
+      [folder.target.machine_id, 'external'],
+    ]),
+  );
   await back.stop();
 });

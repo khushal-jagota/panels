@@ -13,6 +13,8 @@ import type {
   QueuedEnvelope,
 } from '../../wire.generated.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
+import type { ItemRow } from '../storage/contracts.ts';
+import { stored_payload } from '../storage/delivery.ts';
 import { row_envelope } from '../storage/envelopes.ts';
 import {
   MAX_ITEM_BATCH_BYTES,
@@ -20,6 +22,7 @@ import {
   OUTBOX_ITEM_DELIVERY_SECONDS,
   OUTBOX_RETRY_INITIAL_SECONDS,
   OUTBOX_RETRY_MAX_SECONDS,
+  RELAYED_COMMAND_LIMIT_SECONDS,
 } from '../configuration.ts';
 import type { MachineHttpClient } from './http.ts';
 import { ExecutorHttpError } from './errors.ts';
@@ -52,6 +55,16 @@ export interface OutboxSenderOptions {
   readonly on_failure: (error: unknown) => void;
 }
 class RetryLater extends Error {}
+
+/** An old command can undo what a person did since, such as a restart by hand. */
+function late_command_refusal(row: ItemRow): string | null {
+  if (row.kind !== 'cli_write') return null;
+  const relayed_at_ms = stored_payload(row).relayed_at_ms;
+  return relayed_at_ms !== undefined &&
+    Date.now() - relayed_at_ms > RELAYED_COMMAND_LIMIT_SECONDS * 1000
+    ? `This command did not reach Home within ${RELAYED_COMMAND_LIMIT_SECONDS / 60} minutes, so it did not run. Check the current state before you give it again.`
+    : null;
+}
 
 /**
  * A home that is closed for an update accepts leases but refuses the whole request, before it
@@ -111,7 +124,7 @@ export class MachineOutboxSender {
     let size = encode_bounded(batch, 'ItemBatch').byteLength;
     for (const row of store.pending(conversation_id)) {
       const envelope = row_envelope(store.sender_id, row);
-      const item = { envelope, sender_refusal: null };
+      const item = { envelope, sender_refusal: late_command_refusal(row) };
       const bytes =
         encode_bounded(item, 'ItemSubmission', { limit: MAX_ITEM_BATCH_BYTES }).byteLength + 1;
       if (batch.items.length && size + bytes > MAX_ITEM_BATCH_BYTES) break;

@@ -169,8 +169,7 @@ async function execute(action: JournalAction): Promise<unknown> {
       schedule_compaction();
       return;
     case 'cleanup_evidence':
-      require_cursor();
-      return cursor(engine!.cleanup_evidence());
+      return engine!.cleanup_evidence(action.query);
     case 'unpublished':
       require_cursor();
       return cursor(engine!.unpublished());

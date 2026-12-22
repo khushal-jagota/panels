@@ -1,8 +1,7 @@
 /** Mac-owned runtime settings. Protocol types remain with the shared wire owner. */
-import { isIP } from 'node:net';
 import fs from 'node:fs';
 import { ExecutorValidationError } from '../protocol_errors.ts';
-import { local_server_address } from '../../server_link/logic.ts';
+import { validate_server_address } from '../../server_link/logic.ts';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { homedir } from 'node:os';
@@ -31,6 +30,8 @@ export const TRANSFER_CHUNK_BYTES = 64 * 1024;
 export const SIMULATOR_RETRY_SECONDS = 14 * 24 * 60 * 60;
 // Five minutes offline, then two minutes for discovery, retry backoff, and the answer.
 export const CLI_RESULT_TIMEOUT_SECONDS = 420;
+// Above the time that the CLI waits, so an agent that still waits never gets this refusal.
+export const RELAYED_COMMAND_LIMIT_SECONDS = 600;
 export const CLI_READ_RETRY_SECONDS = 1;
 export const CLI_TRANSPORT_RESERVE_SECONDS = 5;
 export const REQUEST_TIMEOUT_SECONDS = 30;
@@ -44,6 +45,10 @@ export const MOVE_QUESTION_GAP_SECONDS = 10;
 export const MAX_ARTIFACT_UPLOADS = 2;
 /** Tries to bring a moved Ticket's files in one start. The next start tries again. */
 export const TICKET_FILES_MAX_ATTEMPTS = 4;
+/** Where a moved home is built, below the home itself. */
+export const HOME_ARRIVING_FOLDER = '.arriving-files/home';
+/** The longest name of one file on Linux and macOS. */
+export const MAX_NAME_BYTES = 255;
 /** A moved Ticket's files leave at least this much disk free on the new machine. */
 export const TICKET_FILES_FREE_BYTES = 1024 ** 3;
 // Contact with the home that one bad item can use before later items pass it.
@@ -229,66 +234,6 @@ export function executor_paths(environment: NodeJS.ProcessEnv = process.env): Ex
   return new ExecutorPaths(resolved);
 }
 
-/** An HTTPS origin, with urlsplit's validation and no WHATWG normalization, or a link path. */
-export function validate_server_url(value: string): string {
-  const local = local_server_address(value);
-  if (local !== null) return local;
-  if (/[\u0000-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u.test(value))
-    refuse_configuration('executor server URL contains whitespace or control characters');
-  const parsed =
-    /^(?:([A-Za-z][A-Za-z0-9+.-]*):)?(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/u.exec(
-      value,
-    );
-  const authority = parsed?.[2] ?? '';
-  const host_port = authority.slice(authority.lastIndexOf('@') + 1);
-  if (authority.includes('[') !== authority.includes(']')) refuse_configuration('Invalid IPv6 URL');
-  let host: string;
-  let port_text: string;
-  if (authority.includes('[')) {
-    if (!host_port.startsWith('[')) refuse_configuration('Invalid IPv6 URL');
-    const end = host_port.indexOf(']');
-    host = host_port.slice(1, end);
-    const suffix = host_port.slice(end + 1);
-    if (suffix && !suffix.startsWith(':')) refuse_configuration('Invalid IPv6 URL');
-    if (host.startsWith('v')) {
-      if (!/^v[0-9A-Fa-f]+\..+$/u.test(host)) refuse_configuration('IPvFuture address is invalid');
-    } else {
-      const scope = host.indexOf('%');
-      const family = isIP(host.split('%', 1)[0]!);
-      if (
-        family === 0 ||
-        (scope >= 0 &&
-          (family !== 6 || !host.slice(scope + 1) || host.slice(scope + 1).includes('%')))
-      )
-        refuse_configuration(`'${host}' does not appear to be an IPv4 or IPv6 address`);
-      if (family === 4) refuse_configuration('An IPv4 address cannot be in brackets');
-    }
-    port_text = suffix.slice(1);
-  } else {
-    const colon = host_port.indexOf(':');
-    host = colon < 0 ? host_port : host_port.slice(0, colon);
-    port_text = colon < 0 ? '' : host_port.slice(colon + 1);
-  }
-  const normalized = authority.replace(/[@:#?]/gu, '').normalize('NFKC');
-  if (normalized !== authority.replace(/[@:#?]/gu, '') && /[/?#@:]/u.test(normalized))
-    refuse_configuration(
-      `netloc '${authority}' contains invalid characters under NFKC normalization`,
-    );
-  if (port_text && (!/^[0-9]+$/u.test(port_text) || Number(port_text) > 65535))
-    refuse_configuration('executor server URL has invalid port');
-  if (
-    !parsed ||
-    (parsed[1] ?? '').toLowerCase() !== 'https' ||
-    !host ||
-    authority.includes('@') ||
-    !['', '/'].includes(parsed[3]!) ||
-    parsed[4] ||
-    parsed[5] ||
-    (port_text && Number(port_text) < 1)
-  )
-    refuse_configuration('executor server URL must be an HTTPS origin or an absolute socket path');
-  return value.replace(/\/+$/u, '');
-}
 export function validate_executor_launch(
   executor_id: string,
   application_revision: string,
@@ -296,5 +241,5 @@ export function validate_executor_launch(
 ): void {
   if (!/^[A-Za-z0-9_.:-]{1,128}(?![\s\S])/u.test(executor_id) || !application_revision.trim())
     refuse_configuration('invalid explicit executor HTTPS launch configuration');
-  validate_server_url(server_url);
+  validate_server_address(server_url);
 }
