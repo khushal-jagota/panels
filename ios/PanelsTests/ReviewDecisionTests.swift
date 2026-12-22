@@ -214,7 +214,9 @@ import UniformTypeIdentifiers
 
             ReviewStub.state.updateHome()
             await card.load(item: item, api: api)
-            XCTAssertNil(refusal.shown(on: card.ticket))
+            // These words can also come from a home with review plans, about a field of a later app.
+            XCTAssertEqual(refusal.shown(on: card.ticket)?.text, carriesPlan ? "Regular Staff couldn’t save it." : nil)
+            XCTAssertEqual(refusal.reason(ReturnedDecision.decided, on: card.ticket), "The proposal was already decided.", "The real reason stays")
             XCTAssertNil(card.olderHome)
             XCTAssertNil(card.error)
             XCTAssertEqual(card.revisionDraft, "Keep the wide layout")
@@ -223,6 +225,18 @@ import UniformTypeIdentifiers
             await settle(api)
             XCTAssertEqual(try LocalStore.shared.outgoing.decisionSummaries(server: server, ticketID: ticket.id).last?.state, "sent")
         }
+    }
+
+    /// Risk: a card that Review read ahead keeps Approve off after the home is updated, because
+    /// its Ticket did not change.
+    func testACardReadAheadFromAnOlderHomeIsReadAgain() async throws {
+        let (decision, api, item) = try await setupOlderHome(next: "needs_implementation", field: "implementation")
+        XCTAssertNotNil(decision.approvalOff)
+        XCTAssertFalse(decision.isReadAhead)
+        ReviewStub.state.updateHome()
+        await decision.load(item: item, api: api)
+        XCTAssertNil(decision.approvalOff)
+        XCTAssertTrue(decision.isReadAhead)
     }
 
     /// Risk: a plan with no Reviewer in it reads as an older home, and Approve goes off on a home that takes it.

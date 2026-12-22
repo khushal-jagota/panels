@@ -315,9 +315,11 @@ extension MessageTransport {
     func requireCompatibleHome(_ compatibility: HomeCompatibility, session: URLSession, fresh: Bool = false) async throws {
         try await compatibility.require(fresh: fresh) { try await homeMetadata(session: session) }
     }
-    /// For the actions that need a level. The app stays open below it.
+    /// For the actions that need a level. The app stays open below it. A failure is read once
+    /// more, because the call can have joined a read that a lost connection left behind.
     func readHomeLevel(_ compatibility: HomeCompatibility, session: URLSession) async throws {
-        try await compatibility.readLevel(fresh: true) { try await homeMetadata(session: session) }
+        do { try await compatibility.readLevel(fresh: true) { try await homeMetadata(session: session) } }
+        catch { try await compatibility.readLevel(fresh: true) { try await homeMetadata(session: session) } }
     }
     private func homeMetadata(session: URLSession) async throws -> Data {
         var request = try self.request(self.url("/api/meta"))

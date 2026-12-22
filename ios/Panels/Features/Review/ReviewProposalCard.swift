@@ -81,7 +81,7 @@ struct ReviewProposalCard: View {
             guard isActive else { return }
             if refusal != nil { decision.restoreRefusedNote(api: store.client, item: item) }
             let firstAppearance = !appeared; appeared = true
-            if firstAppearance, decision.proposal != nil, decision.loadedStamp == stamp { return }
+            if firstAppearance, decision.isReadAhead, decision.loadedStamp == stamp { return }
             guard sheet == nil, busyAction == nil, notice == nil || decision.proposal == nil else { return }
             await load()
         }

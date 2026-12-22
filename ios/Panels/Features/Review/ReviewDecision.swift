@@ -199,6 +199,9 @@ struct ReviewFailedRead: Equatable {
     private(set) var resolved = false
 
     var proposal: TicketProposal? { ticket?.pendingProposal }
+    /// The card can start with this copy. A copy from an older home is read again: that home can
+    /// be updated by now, and its Ticket keeps the same stamp.
+    var isReadAhead: Bool { proposal != nil && ticket?.reviewerOff == nil }
     var canReturn: Bool { proposal?.field != "brief" && ticket?.conversationId != nil }
     var nextStage: String? { manifest?.advance[ticket?.stage ?? ""] }
     var approvalStages: [ReviewWorkerManifest.Stage] { manifest?.approvalBoundaries ?? [] }

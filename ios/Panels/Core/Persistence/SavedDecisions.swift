@@ -96,7 +96,7 @@ struct ReturnedDecision: Equatable, Sendable {
     let approval: Bool
     /// The reason as the outbox saved it.
     let note: String
-    let text: String
+    private(set) var text: String
     /// The home was too old for the decision. The words leave with that home.
     var homeTooOld: Bool { text == HomeNeed.message }
     /// One refusal of one decision.
@@ -112,15 +112,29 @@ struct ReturnedDecision: Equatable, Sendable {
     }
     /// What the homes before review plans answer to an approval without a Reviewer, and to one
     /// that carries a plan. Those releases do not change, and older builds saved these words.
-    private static let olderHomeRefusals = ["approval requires next_holder", "unknown decision command fields"]
+    private static let olderHomeRefusals = ["approval requires next_holder", unknownFields]
+    private static let unknownFields = "unknown decision command fields"
     /// The line on this Ticket, or nil when an updated home sent it: Approve works again there.
-    func shown(on ticket: TicketDetail?) -> ReturnedDecision? { homeTooOld && ticket?.reviewerOff == nil && ticket != nil ? nil : self }
+    /// A home with review plans can also refuse a field of a later app, so that line stays, with
+    /// words that do not name the home's age.
+    func shown(on ticket: TicketDetail?) -> ReturnedDecision? {
+        guard homeTooOld, let ticket, ticket.reviewerOff == nil else { return self }
+        guard note.hasSuffix(Self.unknownFields) else { return nil }
+        var line = self
+        line.text = Self.notSaved
+        return line
+    }
     /// The words for a card of its own. The saved reason stays when nothing better is known, when
     /// the Ticket was deleted, and when home failed: then the decision was not too late. This
     /// card has no proposal to decide again, so it does not say "Try again."
     func reason(_ settled: String?) -> String {
         guard note != Self.deleted, let settled, !(gaveUp && settled == Self.decided) else { return gaveUp ? Self.notSaved : text }
         return settled
+    }
+    /// The same words on a Ticket. Nil only when they are about a home that is updated since.
+    func reason(_ settled: String?, on ticket: TicketDetail?) -> String? {
+        let words = reason(settled)
+        return words == HomeNeed.message ? shown(on: ticket)?.text : words
     }
     func title(ends: Bool) -> String { approval ? ApprovalWords(ends: ends).returned : "Not sent back" }
     private static let prefix = "Not sent · "
