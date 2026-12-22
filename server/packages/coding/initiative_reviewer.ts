@@ -53,21 +53,21 @@ Also write down one clear decision for this version: go, go with later improveme
       result: 'followups',
       label: 'Follow-ups',
       owner: 'worker',
-      instructions: `Turn the agreed comments into Tickets. Put comments with one purpose together. Separate what must be done first from what can come later. Do not add work that the User did not agree to.
+      instructions: `Turn the agreed comments into Tickets. Put comments with one purpose together. Do not add work that the User did not agree to.
 
-Load and follow \`panels-ticket-creation\`. Read each new Ticket back.
-
-The proposal shows where each comment went.`,
+For each Ticket, give its title, its type, what it is for and which comments it answers. Separate what must be done before the result goes further from what can come later. Show where each comment went, also if it needs no Ticket. Create nothing yet.`,
     },
     {
       result: 'consequences',
       label: 'Consequences',
       owner: 'worker',
-      instructions: `If the User said go and nothing blocks it, bring in exactly the version that was reviewed, in the way that the repository uses. If that changes the result in an important way, stop and return to Review.
+      instructions: `Create exactly the approved Tickets, also if the User did not say go. The ones that must be done first are then the next work. Load and follow \`panels-ticket-creation\`, and read each new Ticket back.
+
+If the User said go and nothing blocks it, bring in exactly the version that was reviewed, in the way that the repository uses. If that changes the result in an important way, stop and return to Review.
 
 If the User did not say go, or something still blocks it, change nothing in the target.
 
-Do not release to the people who use the product unless the User said so clearly. Report what happened, how you checked it, and what comes next.`,
+Do not release to the people who use the product unless the User said so clearly. Report the Tickets that you created, what happened to the result, how you checked it, and what comes next.`,
     },
   ],
 });
