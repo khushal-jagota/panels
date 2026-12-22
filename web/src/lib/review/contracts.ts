@@ -37,4 +37,13 @@ export type SavedDecision = {
   /** Without `attachments`: their bytes are too large for local storage and wait in the draft store. */
   command: Omit<DecisionCommand, "attachments">;
   attachmentCount?: number;
+  /** When the last send started. Null means that none did, so Undo is still exact. An entry from
+   *  an older version has no such field: it counts as sent. */
+  lastTryAt?: number | null;
+  /** How many answers were errors of the server. */
+  serverErrors?: number;
+  /** The server wants an update or a sign-in first, so no timer runs until the next connection. */
+  held?: boolean;
 };
+/** A decision that did not count. It waits, with its reason, until the owner decides again. */
+export type ReturnedDecision = SavedDecision & { reason: { code: string; message: string } };
