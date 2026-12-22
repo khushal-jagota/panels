@@ -1,9 +1,3 @@
-/** The artifact viewer as a small browser: which presses and keys inside the artifact are the
- *  viewer's and what its bar names.
- *
- * The frame wiring needs a real browser. These are the decisions it makes, each of which can
- * send a reader to the wrong place: an outside page into the frame, a screenshot into Chrome,
- * or a Back key into a text field. */
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_FRAME_STATE,
@@ -77,8 +71,7 @@ describe("a key pressed while the viewer is open", () => {
     expect(viewerKeyAction(key("ArrowLeft", { metaKey: true, shiftKey: true }), false, true)).toBeNull();
   });
 
-  // Distinct risk: a key pressed inside the frame never reaches the page, so without this
-  // ⌘↩ in an artifact's own field, or ⌘K anywhere in it, does nothing.
+  // A key pressed inside the frame never reaches the page.
   it("hands the app's ⌘ keys to the page, also from a text field, in the browser and the app", () => {
     expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, true, true)).toBe("page");
     expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, false, true)).toBe("page");

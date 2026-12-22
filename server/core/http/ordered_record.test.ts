@@ -1,8 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { ordered_record } from './ordered_record.ts';
 
-// Populated route comparisons cover known fields. This pure check catches new fields
-// that fixed projections previously dropped, without another server fixture.
 test('unknown record fields survive production and fail loudly in test mode', () => {
   const record = { known: 1, future_column: null };
   try {

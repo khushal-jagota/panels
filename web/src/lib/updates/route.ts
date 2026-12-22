@@ -1,6 +1,7 @@
-/** Where an Update press goes. In the Mac app the bundled update page covers the server, its
- *  machines and the Mac app. The web install covers only the server and machines, so a Mac app
- *  whose bridge fails must not fall back to it. */
+/**
+ * The web install covers only the server and machines, so a Mac app whose bridge fails must not
+ * fall back to it.
+ */
 export type UpdateRoute = "native" | "web" | "bridge_failed";
 
 interface UpdateBridge {

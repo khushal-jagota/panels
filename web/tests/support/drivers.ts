@@ -1,6 +1,5 @@
 import type { DriverPresentation } from "../../src/lib/drivers/contracts";
 
-/** The server's driver list as GET /api/drivers sends it, in its order. */
 export const DRIVERS: readonly DriverPresentation[] = [
   {
     driver_kind: "codex", label: "Codex", accent_color: "#e6e6e6", checks_for_updates: true,

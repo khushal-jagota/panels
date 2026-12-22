@@ -5,9 +5,8 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { AVATAR_CHARACTERS } from '../../server/managers/logic/avatar';
 
-// The painter (src/lib/avatars/felt.ts) fetches ./felt/<key>.felt for each catalog key and
-// refuses a file that is not four full 344 × 344 planes. A renamed or damaged file would show
-// a blank avatar only for the Managers who have that character, so check every one here.
+// A renamed or damaged felt file shows a blank avatar only for Managers with that character, so
+// check every one.
 describe('Felt 2 artwork', () => {
   it('has four complete planes for every character and the moon', () => {
     for (const name of [...AVATAR_CHARACTERS, 'moon']) {

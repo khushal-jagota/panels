@@ -16,12 +16,11 @@ export function paintPlainEditable(element: HTMLElement, value: unknown): void {
 export function readPlainEditable(element: HTMLElement, multiline = false): string {
   const text = element.textContent || "";
   if (!multiline || !text) return text;
-  // Select-all/delete can leave the accepted trailing newline as an empty
-  // caret line. Treat a document containing only line breaks as cleared text.
+  // Select-all and delete can leave the accepted trailing newline as an empty caret line, so
+  // line-break-only text is cleared.
   if (!text.replace(/[\r\n]/g, "")) return "";
-  // Native plain editors use div/p boundaries for Enter and br for Shift+Enter.
-  // A final br only holds the caret on an empty line. innerText counts that
-  // placeholder as another break under pre-wrap, so read these boundaries once.
+  // Under pre-wrap, innerText counts a final br placeholder as another break, so the boundaries
+  // are read by hand.
   function read(parent: Node): string {
     let raw = "";
     let previousBlock = false;

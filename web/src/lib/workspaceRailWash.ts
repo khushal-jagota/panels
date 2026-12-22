@@ -3,13 +3,8 @@
 type Box = { left: number; top: number; width: number; height: number; radius?: string };
 type Layer = { node: HTMLDivElement; box: string; animation: Animation | null; fade: Animation | null; arrival: number };
 type Host = { node: HTMLElement; origin: HTMLDivElement; item: Layer; focus: Layer };
-// Card-local layers sit above the card bubble and below its words.
-// `group` is the Manager block the row sits in: moving within one block glides the fill.
 type Target = { node: HTMLElement; host: Host; group: HTMLElement | null; itemBox: Box };
 const properties = ['left', 'top', 'width', 'height'] as const;
-/* Each row is one element. The wash draws that element's box, and the same element owns
- * the row's hover, click and preview, so the washed area and the area that responds are
- * one area. Selection and keyboard focus are marked on a control inside some rows. */
 const rows = '.identity, .worker-row, .settled-row';
 const marks = '.item-head, .worker-row, .settled-title';
 const rowOf = (mark: HTMLElement | null) => mark?.closest<HTMLElement>(rows) ?? null;
@@ -23,8 +18,6 @@ export function workspaceRailWash(root: HTMLElement) {
   let followUntil = 0;
   let disposed = false;
   const observed = new Set<Element>();
-  // The motion tokens do not change while the page runs. A read forces a style pass, and the
-  // sidebar asks on every change, a page change too, so each is read once.
   const tokens = new Map<string, string>();
   const css = (name: string) => {
     let value = tokens.get(name);
@@ -43,9 +36,8 @@ export function workspaceRailWash(root: HTMLElement) {
     if (kind === 'focus') host.append(node); else host.prepend(node);
     return { node, box: '', animation: null, fade: null, arrival: 0 };
   }
-  /* Where the host's layers are placed from: a zero-size mark at the host's padding-box origin,
-   * which scrolls with its content. Measuring from it (not from the host's border box) keeps
-   * every fill on its row whatever gutter the host keeps for a scrollbar, on either side. */
+  /* Measure from the host's padding-box origin, not its border box, so fills stay on their rows
+   * whatever scrollbar gutter the host keeps. */
   function originOf(host: HTMLElement): HTMLDivElement {
     const node = document.createElement('div');
     node.className = 'rail-wash-origin';
@@ -86,11 +78,7 @@ export function workspaceRailWash(root: HTMLElement) {
     if (!host || !root.contains(node) || !node.getClientRects().length) return null;
     const base = host.origin.getBoundingClientRect();
     const local = (rect: DOMRect): Box => ({left:rect.left-base.left,top:rect.top-base.top,width:rect.width,height:rect.height});
-    // Only the open item is lit; the Manager you are inside has no mark of its own (owner).
     const group = node.closest<HTMLElement>('.manager-card');
-    // Every fill is its row's own box with the row's own radius. The node is the row itself,
-    // the same element that owns its hover, click and preview: a Manager's header is its
-    // project eyebrow, its name and its headline tag together, as one block.
     const itemBox: Box = {...local(visibleRect(node)), radius:getComputedStyle(node).borderRadius};
     return {node,host,group,itemBox};
   }
@@ -166,7 +154,6 @@ export function workspaceRailWash(root: HTMLElement) {
     const focusNode=rowOf(root.querySelector<HTMLElement>(marks.split(', ').map(s=>`${s}:focus-visible`).join(', ')));
     const focus=focusNode?geometry(focusNode):null;
     for (const host of hosts.values()) {
-      // The layer takes the control's own box; its outline stands the focus offset clear of it.
       if (focus?.host===host) {draw(host.focus,focus.itemBox);host.focus.node.hidden=false;} else hide(host.focus);
     }
   }
@@ -190,7 +177,7 @@ export function workspaceRailWash(root: HTMLElement) {
     if(records.some(record=>!(record.target instanceof Element && record.target.closest('.rail-wash'))))update();
   });
   observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-current','class','style','data-rail-motion-busy']});
-  // A resize is placed in the frame that caused it. Waiting for the next frame left a sliding group's fill one frame behind its row.
+  // Waiting for the next frame left a sliding group's fill one frame behind its row.
   const resize=new ResizeObserver(()=>{if(disposed)return;discover();decorate();update();});resize.observe(root);
   root.addEventListener('focusin',update);root.addEventListener('focusout',update);
   root.addEventListener('scroll',update,true);window.addEventListener('resize',update);media.addEventListener('change',preferenceChanged);

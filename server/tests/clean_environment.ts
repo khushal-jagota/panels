@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 
-/** Every variable through which a built-in driver's provider home reaches its CLI. */
 const PROVIDER_HOME_NAMES: readonly string[] = BUILT_IN_MANIFESTS.flatMap(({ manifest }) =>
   manifest.home === undefined
     ? []

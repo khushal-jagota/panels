@@ -1,27 +1,16 @@
 <script lang="ts">
-  /** The seams' one owner (lib/stage/seams.ts): a layer inside the Stage's ground, under every card
-   *  and the page, so it shows only in the gaps. Callers give intents only: the place's colour
-   *  (the colour prop) and what Review shows (reviewSeams). This component alone decides how the
-   *  colour moves. Two layers, bottom to top:
-   *    - the colour that stays: one step of one colour, for the place, the Review card on
-   *      screen, or Review's final page;
-   *    - Review's pulse as a card lands after another card.
-   *  Every change of colour or step crossfades on the colour timing (lib/motion); the first paint
-   *  and reduced motion show at once. */
   import { onMount, untrack } from "svelte";
   import { move } from "../../lib/motion/engine";
   import { ARRIVAL_DELAY_MS } from "../../lib/review/deckMotion";
   import { colourStep, pulseKeyframes, pulseTiming, reducedMotion, reviewCardLanded, reviewSeams, SEAM_PULSE_STEP, seamTarget, type ReviewSeamView, type SeamTarget } from "../../lib/stage/seams";
 
   let { colour }: {
-    /** The colour of where you are; null for a page that leaves the ground as it is. */
     colour: string | null;
   } = $props();
 
   let host = $state<HTMLDivElement | null>(null);
   let baseLayer = $state<HTMLDivElement | null>(null);
   let pulseLayer = $state<HTMLDivElement | null>(null);
-  // What Review shows: read now, so a Stage that arrives during Review draws it at its first paint.
   let review = $state.raw<ReviewSeamView>(reviewSeams.current());
 
   function sheet(layer: HTMLElement, background: string, opacity: number, underneath = false): HTMLDivElement {
@@ -33,18 +22,13 @@
     return node;
   }
 
-  /** Take a sheet away on the colour timing, from wherever it is, or at once with reduced
-   *  motion. */
   function fadeAway(node: HTMLElement): void {
     if (reducedMotion()) { node.remove(); return; }
     const from = { opacity: Number(getComputedStyle(node).opacity) };
     void move(node, { opacity: 0 }, "colour", { from, hold: true }).finished.then(() => node.remove());
   }
 
-  // ---------------------------------------------------------------- the tint that stays
   let settled: { target: SeamTarget; node: HTMLElement } | null = null;
-  /** The one move: the new colour goes underneath, fully there, and the old one fades off the top.
-   *  A colour still fading from an earlier move stays above and finishes on its own. */
   function settle(target: SeamTarget): void {
     if (!baseLayer) return;
     if (settled && settled.target.colour === target.colour && settled.target.step === target.step) return;
@@ -56,11 +40,7 @@
     if (previous) fadeAway(previous);
   }
 
-  // ---------------------------------------------------------------- Review's pulse
   let pulseSheets: HTMLElement[] = [];
-  /** Review's pulse, in the colour of the card that landed, as the card lands: every seam from
-   *  the card's deep step up to its SEAM_PULSE_STEP, in fast, a short hold, out slowly. An
-   *  earlier pulse goes at this one's peak, so two never stack. */
   function pulse(colour: string): void {
     if (!pulseLayer || reducedMotion()) return;
     const timing = pulseTiming(host!);
@@ -93,9 +73,7 @@
 </div>
 
 <style>
-  /* Inside the Stage's isolated shell, over its ground and under every card and the page. */
   .stage-seams { position:absolute; inset:0; z-index:-1; pointer-events:none; overflow:hidden; }
   .stage-seams > div, .stage-seams :global(.stage-seam-sheet) { position:absolute; inset:0; }
-  /* A phone has no ground between panels. */
   @media (max-width:720px) { .stage-seams { display:none; } }
 </style>

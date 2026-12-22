@@ -1,10 +1,8 @@
-/** A test-only chain on top of the Python baseline. Releases never ship this folder. */
 import { PYTHON_BASELINE_SEED } from '../baseline.ts';
 import type { SchemaStep } from '../contracts.ts';
 
 export const BASELINE_SEED = PYTHON_BASELINE_SEED;
 
-/** A probe table with a CHECK, a child that references it, and rows in both. */
 export const probe_step: SchemaStep = {
   revision: 'ts_test_0001_probe',
   previous_revision: BASELINE_SEED.alembicRevision,
@@ -21,7 +19,6 @@ export const probe_step: SchemaStep = {
   },
 };
 
-/** Rebuild the probe table without its CHECK, the way a real step drops a closed list. */
 export const rebuild_step: SchemaStep = {
   revision: 'ts_test_0002_rebuild',
   previous_revision: probe_step.revision,
@@ -38,7 +35,6 @@ export const rebuild_step: SchemaStep = {
 
 export const TEST_SCHEMA_STEPS: readonly SchemaStep[] = [probe_step, rebuild_step];
 
-/** Throws after its DDL ran. */
 export const failing_step: SchemaStep = {
   revision: 'ts_test_0002_failing',
   previous_revision: probe_step.revision,
@@ -48,7 +44,6 @@ export const failing_step: SchemaStep = {
   },
 };
 
-/** Leaves a row whose parent does not exist. */
 export const dangling_fk_step: SchemaStep = {
   revision: 'ts_test_0002_dangling',
   previous_revision: probe_step.revision,

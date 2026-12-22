@@ -1,8 +1,3 @@
-/**
- * Antigravity's 5-hour and weekly windows, read from agy itself: `agy -p "/usage"` prints them as
- * JSON, signed in through agy's own login wherever agy keeps it (a file on headless Linux, the OS
- * keyring on macOS). Panels reads no token. The account email comes from agy's own log.
- */
 import { closeSync, openSync, readSync, readdirSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,12 +22,11 @@ const USAGE_OUTPUT_LIMIT_BYTES = 1_048_576;
 const UNREACHABLE_MESSAGE = 'Antigravity usage could not be reached. Try again.';
 
 /**
- * Runs `agy -p "/usage" --output-format json` and returns its standard output. It runs no model
- * turn. Throws when agy cannot be started, exits with an error, or does not answer in time.
+ * agy's /usage command runs no model turn, so the runner must never send a model prompt, which
+ * costs money.
  */
 export type AntigravityUsageRunner = (signal?: AbortSignal) => Promise<string>;
 
-/** The runner on agy's own home, in a scratch folder, through the one-shot child owner. */
 export function antigravity_usage_runner(
   options: Omit<AntigravityLaunchOptions, 'executable'>,
   executable: () => string,
@@ -91,15 +85,10 @@ export function antigravity_usage_runner(
   };
 }
 
-/** agy's ACP server logs begin with the sign-in line, so this much of a log is enough. */
 const LOG_HEAD_BYTES = 65_536;
 const SIGNED_IN_LINE = /OAuth: authenticated successfully as (\S+@\S+)/g;
 
-/**
- * The Google account agy signed in as, from the sign-in line of its newest ACP server log in
- * `log_directory`. Null when there is no log or no such line: agy's log text is not a contract, and
- * an older log is never used. Only the email leaves this reader.
- */
+/** Only the signed-in email leaves this reader, since agy's log text is not a stable contract. */
 export function read_antigravity_account_email(log_directory: string): string | null {
   try {
     const newest = readdirSync(log_directory)
@@ -153,9 +142,7 @@ export class AntigravityUsageAdapter implements BackendUsageAdapter {
     let body: unknown = null;
     try {
       body = JSON.parse(output);
-    } catch {
-      // The output names no windows below.
-    }
+    } catch {}
     const windows = parse_usage_windows(body);
     if (!windows.length)
       return result('unavailable', 'Antigravity did not return usable quota information.');
@@ -169,22 +156,16 @@ export class AntigravityUsageAdapter implements BackendUsageAdapter {
   }
 }
 
-/**
- * A group's display name without its trailing "models": "Gemini Models" is Gemini, "Claude and
- * GPT models" is Claude and GPT, and "Gemini 4 Argon" stays as it is.
- */
 function scope_label_of_group(display_name: unknown): string | null {
   if (typeof display_name !== 'string') return null;
   return display_name.trim().replace(/\s+models$/i, '') || null;
 }
-/** A bucket outside any named group, by its id: `gemini-5h` is Gemini, `3p-weekly` is Claude and GPT. */
 function family_of_bucket(bucket_id: string): string {
   if (bucket_id.startsWith('3p-')) return 'Claude and GPT';
   if (bucket_id.startsWith('gemini-')) return 'Gemini';
   return bucket_id;
 }
 
-/** Quota buckets as agy's `/usage` JSON names them: `command.data.groups[].buckets[]`. */
 function parse_usage_windows(body: unknown): BackendUsageWindow[] {
   if (!object(body) || !object(body.command) || !object(body.command.data)) return [];
   const data = body.command.data;
@@ -201,7 +182,8 @@ function parse_usage_windows(body: unknown): BackendUsageWindow[] {
         bucket.window === '5h' ? 'five_hour' : bucket.window === 'weekly' ? 'seven_day' : null;
       const remaining = bucket.remaining_fraction;
       if (kind === null || typeof remaining !== 'number' || !Number.isFinite(remaining)) continue;
-      // An untouched bucket answers the Unix epoch, which means it names no reset.
+      // agy answers an untouched bucket with the Unix epoch as its reset time, which means no
+      // reset.
       const reset = parse_datetime(bucket.reset_time);
       windows.set(
         bucket_id,

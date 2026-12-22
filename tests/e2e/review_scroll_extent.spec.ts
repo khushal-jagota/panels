@@ -1,12 +1,3 @@
-/**
- * Prove that scrolling past the end of a Review card moves nothing above the card's scroll area.
- *
- * Review's scroll area sits inside the destination pane's fill wrapper. That wrapper once had
- * room to scroll: hidden 1px loading-status spans stood far down the card, outside the scroll
- * area. When the card reached its end, the wheel scrolled the wrapper, and the whole page moved
- * up over a blank pane. Only a real browser lays the page out and scrolls it, so only a real
- * browser can show that no box above the card moves. See the .shell rule in assets/app.css.
- */
 import {
   api,
   decide,
@@ -44,7 +35,6 @@ for (const desktopWindow of [false, true]) {
       next_holder: { kind: 'owner', id: 'owner' },
     });
     await proposeAsWorker(server, id, LONG_PROPOSAL);
-    // A card with a message as well as a proposal: the case that left the page blank below.
     await post(server, '/api/test/signals/sig-a/start');
     await post(server, '/api/test/signals/sig-a/finish');
     await bindConversation(server, 'ticket', id, 'sig-a');
@@ -52,7 +42,6 @@ for (const desktopWindow of [false, true]) {
 
     const context = await newContext();
     if (desktopWindow) {
-      // What the desktop app's preload does on macOS (desktop/src/preload.ts).
       await context.addInitScript(() => {
         const mark = () => document.documentElement.toggleAttribute('data-desktop-window', true);
         if (document.documentElement) mark();
@@ -65,7 +54,6 @@ for (const desktopWindow of [false, true]) {
     const scroller = page.locator('[data-deck-scroll]');
     await expect(scroller).toBeVisible();
 
-    // Watch the page take each wheel, and every box that scrolls until its scroll has ended.
     await page.evaluate(() => {
       const state = window as unknown as { __wheels: number; __scrolling: Set<EventTarget> };
       state.__wheels = 0;
@@ -74,14 +62,12 @@ for (const desktopWindow of [false, true]) {
       document.addEventListener('scroll', (event) => state.__scrolling.add(event.target!), { capture: true, passive: true });
       document.addEventListener('scrollend', (event) => state.__scrolling.delete(event.target!), { capture: true });
     });
-    // Wheel well past the end of the card, over the card, one wheel after the page took the last.
     const box = (await scroller.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     for (let step = 1; step <= 20; step += 1) {
       await page.mouse.wheel(0, 400);
       await page.waitForFunction((step) => (window as unknown as { __wheels: number }).__wheels >= step, step);
     }
-    // The card reaches its end, and every scroll the wheels started has ended.
     await expect.poll(() => scroller.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await page.waitForFunction(() => (window as unknown as { __scrolling: Set<EventTarget> }).__scrolling.size === 0);
@@ -97,7 +83,6 @@ for (const desktopWindow of [false, true]) {
       if (root && (root.scrollTop !== 0 || root.scrollLeft !== 0)) moved.push(`document top=${root.scrollTop}`);
       return { moved, own: node.scrollTop, end: node.scrollHeight - node.clientHeight };
     });
-    // The wheel reached the card's own end, so it had the chance to spill over.
     expect(result.end).toBeGreaterThan(0);
     expect(result.own).toBeGreaterThanOrEqual(result.end - 1);
     expect(result.moved, 'no box above the card scroll area has a scroll position').toEqual([]);

@@ -1,4 +1,3 @@
-/** Hand-written reverse transport. No HTTP or WS handshake precedes socket proof. */
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import net from 'node:net';
 import { once } from 'node:events';
@@ -232,8 +231,8 @@ export class PreviewTransport {
     generation: string,
   ): Promise<void> {
     if (this.closed) throw new Error('Preview transport admission is closed');
-    // Fastify's request hook already admitted this HTTP request. Shutdown seals
-    // new requests, but cannot revoke this request after a body/inspection await.
+    // Fastify's request hook already admitted this request, so shutdown cannot revoke it after a
+    // body or inspection await.
     return this.lifetime.track('Preview HTTP relay', 'request', () =>
       this.http_owned(request, response, ticket_id, generation),
     );
@@ -479,7 +478,6 @@ export class PreviewTransport {
         throw new Error('Preview WebSocket admission is closed');
       if (peer.readyState !== WebSocket.OPEN)
         throw new PreviewError('Preview WebSocket application disconnected.', 410);
-      // Match only the subprotocol that the verified upstream accepted.
       const accepted = peer.protocol;
       if (accepted) request.headers['sec-websocket-protocol'] = accepted;
       else delete request.headers['sec-websocket-protocol'];

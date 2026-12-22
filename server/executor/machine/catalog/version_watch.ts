@@ -6,8 +6,8 @@ import type {
   BackendSnapshot,
 } from '../../../conversation/snapshot/contracts.ts';
 
-// A stable launcher can point through a separate "current" link. A switch of that
-// link changes neither the launcher nor the old target. Watch each link by name.
+// A switch of a "current" link changes neither the launcher nor the old target, so each link is
+// watched by name.
 function watch_links(path: string, files: Set<string>) {
   let parent = '/';
   const parts = path.split('/').filter(Boolean);
@@ -24,13 +24,13 @@ function watch_links(path: string, files: Set<string>) {
       parts.unshift(...absolute(parent, readlinkSync(file)).split('/').filter(Boolean));
       parent = '/';
     }
-  } catch {
-    // The launcher can disappear between the probe and watch registration.
-  }
+  } catch {}
 }
 
-/** Watch names in their parent directories. The executable itself can be replaced by rename.
- * The launch check also covers filesystems that do not deliver watch events. */
+/**
+ * Watch names in parent directories, because a rename can replace the executable and some
+ * filesystems deliver no watch events.
+ */
 export class VersionWatch {
   private readonly paths = new Map<BackendInstanceId, FSWatcher[]>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
@@ -43,8 +43,8 @@ export class VersionWatch {
   observe(source: BackendCardSource, card: BackendSnapshot, resolve: (path: string) => string) {
     const key = source.instance_id;
     const path = source.status.local_executable ?? card.executable_path;
-    // A package manager can remove the launcher before it installs the replacement.
-    // Keep its parent watch so recreation can restore a temporary missing card.
+    // A package manager can remove the launcher before installing its replacement, so the parent
+    // watch must stay.
     if (!card.installed || !path || this.controller.signal.aborted) return;
     for (const watcher of this.paths.get(key) ?? []) watcher.close();
     const watchers: FSWatcher[] = [];
@@ -52,7 +52,6 @@ export class VersionWatch {
     const resolved = resolve(path);
     const files = new Set([path, resolved]);
     if (path !== resolved) watch_links(path, files);
-    // Managed launches use the immutable release path instead of the link.
     const managed = /^(.*\/share\/panels\/backends\/[^/]+)\/release-[^/]+\/bin\//.exec(path);
     if (managed?.[1]) files.add(join(managed[1], 'current'));
     const pkg = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(resolved)?.[1];
@@ -68,16 +67,14 @@ export class VersionWatch {
       }
       this.schedule(key);
     };
-    // kqueue can miss in-place writes when only the parent is watched. Watch the
-    // file inode too. Its parent still reports replacements and lets us reattach.
+    // kqueue can miss in-place writes when only the parent is watched, so the file inode is
+    // watched too.
     for (const file of [resolved, ...(pkg ? [join(pkg, 'package.json')] : [])]) {
       try {
         const watcher = watch(file, { persistent: false }, event);
         watcher.on('error', () => watcher.close());
         watchers.push(watcher);
-      } catch {
-        // The parent watch below covers a temporary removal.
-      }
+      } catch {}
     }
     for (const file of files) {
       try {

@@ -9,7 +9,6 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
 
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
 
-// A review reply used to go as `queue`, so a busy Chief held it until its turn ended.
 it('posts a review reply as a steer that never waits on the running turn', async () => {
   tabStorage();
   const composer = new ReviewReplyComposer({

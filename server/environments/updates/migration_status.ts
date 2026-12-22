@@ -1,4 +1,3 @@
-/** Readonly candidate schema decisions, without an installer or migration writer. */
 import { createReadAccess, is_sqlite_error } from '../../core/database/index.ts';
 import { AppValidationError } from '../release/contracts.ts';
 import { node_schema_steps_pending, read_node_schema_frontier } from '../release/migrations.ts';

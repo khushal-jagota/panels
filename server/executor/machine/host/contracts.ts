@@ -52,7 +52,6 @@ export interface MachineHostContext extends MachineInvocation {
   request_exit(code: number): void;
   on_failure(error: Error): void;
 }
-/** Constructors stay inert. The host starts the resulting loops after journal replay. */
 export interface MachineHostBindings {
   adapters(invocation: MachineInvocation): MachineAdapterHost;
   catalog(

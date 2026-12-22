@@ -1,4 +1,3 @@
-/** node-tar owns TAR decoding. This layer owns admission policy and inspection. */
 import { posix } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -100,7 +99,6 @@ export class ArchiveMembers {
     this.#parser.on('meta', (data: string) => {
       this.#count();
       this.#account(Buffer.byteLength(data));
-      // Sparse maps alter the meaning of the body. They are not an admitted payload.
       if (/(?:^|\n)\d+ (?:GNU\.sparse\.|SCHILY\.filetype=sparse)/.test(data))
         refuse('app archive contains sparse metadata');
     });
@@ -246,7 +244,6 @@ export class ArchiveMembers {
         'refusal',
         'The Linux runtime lacks its native Node metadata or executable.',
       );
-    // Decode failures retain the existing strict JSON/encoding error categories.
     const app = decode_mac_manifest(document),
       actual = decode_mac_manifest(payload);
     try {
@@ -287,7 +284,6 @@ export class ArchiveMembers {
         return;
       }
       chunk = prefix;
-      // The caller already inflated and counted raw TAR bytes. Do not inflate twice.
       if (chunk[0] === 0x1f && chunk[1] === 0x8b) refuse('app archive contains nested gzip data');
       this.#started = true;
       this.#prefix = Buffer.alloc(0);

@@ -42,7 +42,6 @@ function targetPath(root: string, path: string, label: string): string {
   const target = join(root, path);
   let parent = dirname(target);
   try {
-    // Path.resolve(strict=False) resolves each existing ancestor.
     while (!existsSync(parent)) parent = dirname(parent);
     inside(root, realpathSync(parent));
     parent = dirname(target);

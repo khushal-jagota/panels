@@ -1,4 +1,3 @@
-/** Existing Python bounds, plus bounded forced cleanup of an owned process group. */
 export const METHOD_NOT_FOUND_ERROR_CODE = -32601;
 export const CHILD_OUTPUT_LINE_LIMIT_BYTES = 50 * 1024 * 1024;
 export const STANDARD_ERROR_RING_BUFFER_BYTES = 64 * 1024;

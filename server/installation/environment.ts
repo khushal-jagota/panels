@@ -1,4 +1,3 @@
-/** Deliberate service environment, independent of the installer's runtime settings. */
 import { dirname, join, resolve } from 'node:path';
 import { find_release_executable } from '../environments/release/process.ts';
 import { resolved_path } from '../environments/paths.ts';
@@ -65,8 +64,8 @@ export async function machine_service_environment(
   for (const { manifest } of BUILT_IN_MANIFESTS) {
     const home = manifest.home;
     if (!home) continue;
-    // A set variable makes macOS Claude read a suffixed Keychain item, which hides the login the
-    // owner already saved. Leave it unset unless the owner set it or the providers are isolated.
+    // On macOS, a set variable makes Claude read a suffixed Keychain item, which hides the
+    // owner's saved login.
     if (
       host.system === 'darwin' &&
       home.leave_unset_on_macos &&
@@ -82,7 +81,6 @@ export async function machine_service_environment(
         });
     environment[home.environment_name] = await resolved_path(configured, host.account_home);
   }
-  // An executable override is kept only on macOS.
   if (host.system === 'darwin')
     for (const { manifest } of BUILT_IN_MANIFESTS) {
       const variable = manifest.executable.override_environment_name;

@@ -88,7 +88,6 @@ async function sample_loop(): Promise<void> {
       cadence = active ? boot.config.active_seconds : boot.config.idle_seconds;
       if (active && !was_active) next_sample = tick;
       was_active = active;
-      // A pass already inside collect settles once after stop, as Python's thread does.
       if (tick >= next_sample) {
         const sample = await collector!.collect({ include_slow: tick >= next_slow });
         sample.expected_interval = float(cadence);

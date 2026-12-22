@@ -1,5 +1,4 @@
 import { LINUX_HOME } from './contracts.ts';
-/** Real child closure cannot be proved by a mocked process result. */
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -72,14 +71,14 @@ test.skipIf(process.platform !== 'linux')(
         await expect(run('process.stderr.write("rejected");process.exitCode=7')).rejects.toThrow(
           'rejected',
         );
-        expect(signals).not.toHaveBeenCalled(); // Rejection after close never signals a reaped group.
+        expect(signals).not.toHaveBeenCalled();
       } finally {
         signals.mockRestore();
       }
       const reason = new Error('Recorded build abort');
       spawned.mockImplementationOnce((command, args, options) => {
         const child = native_spawn(command, args, options);
-        controller.abort(reason); // Abort before the caller receives its actual handle.
+        controller.abort(reason);
         return child;
       });
       await expect(run('setInterval(()=>{},1000)')).rejects.toBe(reason);
@@ -111,7 +110,6 @@ test.skipIf(process.platform !== 'linux')(
   20_000,
 );
 
-// The shared command case cannot prove the archive caller's own output cleanup boundary.
 test('source export retains its original deadline through spool cleanup and removes output', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-source-cleanup-'));
   const owner = new ChildProcesses(),
@@ -144,7 +142,6 @@ test('source export retains its original deadline through spool cleanup and remo
   }
 }, 15_000);
 
-// Reuse the real builder, owner, and mocked cleanup boundary in this host.
 test('builder isolates npm configuration and retains its deadline through final cleanup', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-build-cleanup-'));
   const owner = new ChildProcesses();
@@ -158,7 +155,6 @@ test('builder isolates npm configuration and retains its deadline through final 
     candidate = join(root, 'candidate');
   try {
     await mkdir(join(source, 'server/cli'), { recursive: true });
-    // Official CLI bytes are source input only. This fixture never executes them.
     await writeFile(
       join(source, 'server/cli/main.ts'),
       await readFile(new URL('../../cli/main.ts', import.meta.url)),
@@ -215,8 +211,6 @@ test('builder isolates npm configuration and retains its deadline through final 
         execution,
       )
     ).stdout.trim();
-    // Real npm proves this lifecycle's private configuration cleanup.
-    // Deliberately stop at the web build, before native package compilation.
     pending = build_exported_app(
       source,
       {

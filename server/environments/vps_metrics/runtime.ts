@@ -24,7 +24,6 @@ export interface MetricsRuntimeOptions {
   collector: CollectorFactory | null;
   wall_clock?: () => number;
 }
-/** This runtime owns only its sidecar. It never receives the application database. */
 export class MetricsRuntime {
   readonly path: string;
   readonly config: MetricsConfig;
@@ -122,7 +121,6 @@ export class MetricsRuntime {
       this.stopped = true;
       worker.postMessage({ type: 'stop' });
       await this.close_readers();
-      // A factory still under construction remains referenced and owned until exit.
       throw error;
     }
   }
@@ -137,7 +135,6 @@ export class MetricsRuntime {
       result.collection = { ...this.failure, last_sample_at: result.collection.last_sample_at };
     return result;
   }
-  /** Best effort and never awaited. A record sent while the runtime is down is dropped. */
   record_stream_close(record: StreamCloseRecord): void {
     if (!this.ready || this.stopped) return;
     this.worker?.postMessage({ type: 'stream_close', record });
@@ -196,7 +193,6 @@ export class MetricsRuntime {
       reject(error);
     }
   }
-  /** Deadline uses the server's monotonic seconds convention. */
   stop(options: StopOptions): Promise<void> {
     if (this.stopping) return this.stopping;
     this.stopped = true;
@@ -211,8 +207,8 @@ export class MetricsRuntime {
         this.starting?.catch(() => {}),
         this.exited,
       ]);
-      // A deadline can reserve termination after the first snapshot. Its real
-      // result is joined only after the exact worker's exit, never in place of it.
+      // A deadline can reserve termination after the first snapshot; join its result only after
+      // the exact worker's exit, never instead of it.
       results.push(...(await Promise.allSettled([this.terminating])));
       const failures = results.filter((result) => result.status === 'rejected');
       if (failures.length)
@@ -242,7 +238,6 @@ export class MetricsRuntime {
     }
     return this.stopping;
   }
-  /** Reader reap and collector exit remain owned beyond a caller's deadline. */
   settled(): Promise<void> {
     return (
       this.shutdown_settlement ??

@@ -1,6 +1,6 @@
 /**
- * Risk: the card is the one source of update words for web, iPhone and the desktop page. A
- * wrong rule hides an action, claims a finished update, or misses a device that must update.
+ * Risk: A wrong rule hides an action, claims a finished update, or misses a device that must
+ * update.
  */
 import { expect, test } from 'vitest';
 import { installed_update_labels } from '../../release/testing/installed_update_labels.ts';

@@ -1,9 +1,3 @@
-/**
- * Launch the built desktop app (`desktop/build`) under Playwright's Electron driver.
- *
- * Each launch gets its own data folder, so runs share no stored server address or window
- * place. The app's outside opens are recorded instead of reaching a browser.
- */
 import { mkdtempSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -17,14 +11,11 @@ export interface DesktopApp {
   app: ElectronApplication;
   window: Page;
   userData: string;
-  /** Every URL the app handed to the default browser. */
   openedOutside(): Promise<string[]>;
 }
 
 export interface DesktopLaunch {
-  /** The address the app tries first, instead of the default local port. */
   localServerAddress: string;
-  /** Reuse the data folder of an earlier launch. */
   userData?: string;
 }
 
@@ -38,10 +29,7 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
   const executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string;
   const app = await _electron.launch({
     executablePath,
-    // The VPS and CI runners have no setuid sandbox helper. The page keeps Electron's
-    // own sandbox, context isolation and no Node, which the app sets per window.
-    // A run on a Mac with someone at the screen names a hook that keeps the window behind
-    // every other and out of focus, and no restore dialog follows the quit.
+    // The VPS and CI runners have no setuid sandbox helper.
     args: hook ? ['-r', hook, DESKTOP, '-ApplePersistenceIgnoreState', 'YES'] : [DESKTOP, '--no-sandbox'],
     env: {
       ...process.env,
@@ -66,7 +54,6 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
   };
 }
 
-/** Wait until the screens are up and their change stream has reconciled once. */
 export async function waitForScreens(window: Page, readySelector: string): Promise<void> {
   await window.waitForSelector(readySelector, { timeout: WAIT_MS * 2 });
   await window.waitForFunction(

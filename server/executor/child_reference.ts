@@ -1,4 +1,3 @@
-/** Both executor peers compare the complete retained child identity. */
 import type { ChildReference } from './wire.generated.ts';
 
 export function same_reference(left: ChildReference | null, right: ChildReference): boolean {

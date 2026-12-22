@@ -1,4 +1,3 @@
-/** What Antigravity's `agy acp` tells the shared ACP backend child. */
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import { ConversationAccess } from '../../../conversation/contracts.ts';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
@@ -20,27 +19,20 @@ import {
 
 export const ANTIGRAVITY_SIGN_IN_REQUIRED =
   'Antigravity is not signed in. Sign in to Antigravity from Regular Staff.';
-/** ACP's auth_required: a signed-out agy answers `session/new` with it. */
 const AUTH_REQUIRED_CODE = -32000;
 
 export interface AntigravityLaunchOptions {
   readonly executable: string;
-  /** Absolute. */
   readonly home: string;
   readonly worker_process_root?: string;
   readonly panels_server_url: string;
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
 }
-/**
- * The launch every `agy acp` Panels starts shares: conversations, the model catalog, sign-in and
- * sign-out alike. It uses agy's default app data directory, so it runs on the CLI's own login.
- */
 export function antigravity_acp_launch(options: AntigravityLaunchOptions): AcpLaunch {
   return {
     argv: [options.executable, 'acp', '--gemini-dir', options.home, '--disable-telemetry'],
     environment_overrides: [
       ['GEMINI_HOME', options.home],
-      // No browser can open here.
       ['BROWSER', 'false'],
       ['PLAN_SERVER_URL', options.panels_server_url],
       ...(options.worker_process_root === undefined
@@ -62,7 +54,6 @@ export function antigravity_requires_sign_in(error: unknown): string | null {
     ? ANTIGRAVITY_SIGN_IN_REQUIRED
     : null;
 }
-/** `one_shot_children` runs the `agy --version` floor check when no verdict is kept for the file. */
 export function create_antigravity_flavor(
   options: AntigravityLaunchOptions,
   one_shot_children: OwnedOneShotChildren,
@@ -73,7 +64,6 @@ export function create_antigravity_flavor(
     background_task_description: antigravity_background_task_description,
     schedules_native_timer: antigravity_schedules_native_timer,
     async launch(start) {
-      // As Codex and Claude do before each launch. The card's read normally left a verdict.
       await ensure_cli_compatible(antigravity_driver.driver_kind, options.executable, {
         children: one_shot_children,
         environment: antigravity_probe_environment(launch),

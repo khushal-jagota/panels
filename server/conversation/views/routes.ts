@@ -1,4 +1,3 @@
-/** The six selected-conversation view routes. */
 import { is_record as object } from '../../core/records.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { Readable } from 'node:stream';
@@ -73,7 +72,6 @@ function fail(status: number, detail: string): never {
 function text(value: unknown): value is string {
   return typeof value === 'string';
 }
-// Route integers permit underscores in the integer part, but not fractional zeros.
 function normalized_integer_text(raw: string): string {
   const point = raw.indexOf('.');
   const whole = point < 0 ? raw : raw.slice(0, point);
@@ -147,7 +145,6 @@ function decode<T>(raw: string | undefined, valid: (value: unknown) => value is 
     if (!valid(value)) {
       throw new Error('invalid');
     }
-    // TypeAdapter(TypedDict) removes unrecognized keys from accepted cursors.
     if (valid === reference) {
       const decoded = value as ViewBodyReference;
       return {
@@ -254,7 +251,6 @@ function is_message_outcome(kind: ViewRowKind): kind is ViewMessageReceipt['fate
   return ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(kind);
 }
 
-// Full already excludes withdrawn drafts and attempts replaced beyond this event page.
 export function history_message_rows(
   runtime: Pick<ConversationViewRuntime, 'database'>,
   conversation_id: string,
@@ -430,7 +426,6 @@ export function conversation_view_changes(
 function frame(kind: string, value: unknown): LiveFrame {
   return { event: kind, data: encode_wire(value) };
 }
-/** The frames of one view tail. A null is a quiet keep-alive. */
 export async function* conversation_view_frames(
   runtime: ConversationViewRuntime,
   conversation_id: string,
@@ -568,8 +563,8 @@ export async function* conversation_view_frames(
         return;
       }
       after = result.coverage.through_sequence;
-      // A resumed subscription has no base, even if its cursor is current. Phones
-      // and older clients require a complete status on every frame.
+      // A resumed subscription has no base, because phones and older clients require a complete
+      // status on every frame.
       const base = previous;
       if (base) {
         const { status, ...rows } = result;
@@ -589,10 +584,6 @@ export async function* conversation_view_frames(
     control.close = undefined;
   }
 }
-/**
- * Opens one view tail for the event stream and for the socket. A failure is an
- * `HttpFailure`, which the route answers as an HTTP status.
- */
 async function open_view_tail(
   runtime: ConversationViewRuntime,
   conversation_id: string,

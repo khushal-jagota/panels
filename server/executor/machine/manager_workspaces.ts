@@ -1,6 +1,3 @@
-/** A stopped machine can bind a Manager's new identity to its existing private workspace.
- * The provider still sees exactly the same working directory and session cursor.
- */
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { is_record } from '../../core/records.ts';

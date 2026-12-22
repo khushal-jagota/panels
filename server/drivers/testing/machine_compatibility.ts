@@ -1,8 +1,6 @@
-/** Scripted provider setup for the hosted cross-version machine proof. */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/** Historical Linux runtimes support this provider's explicit executable setting. */
 export const SCRIPTED_MACHINE_BACKEND = 'claude';
 
 export async function prepare_machine_providers(input: {
