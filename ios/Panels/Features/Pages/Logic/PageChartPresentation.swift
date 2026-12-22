@@ -44,7 +44,14 @@ enum PageChartPresentation {
     }
     static func format(_ block: PageJSON, _ value: Double?, trim: Bool = false) -> String {
         guard let value, value.isFinite else { return "—" }
-        return block["format"]["prefix"].text + number(value, decimals: Int(block["format"]["decimals"].number ?? 0), trim: trim) + suffix(block)
+        let reading = block["format"]["decimals"].number.map { number(value, decimals: Int($0), trim: trim) } ?? written(value)
+        return block["format"]["prefix"].text + reading + suffix(block)
+    }
+    /// A value as its author wrote it. The formatter rounds the last digit of the largest whole
+    /// numbers when it allows fraction digits. Fifteen digits drop the remainder of 0.1 + 0.2.
+    private static func written(_ value: Double) -> String {
+        if value == value.rounded() { return number(value) }
+        return number(Double(String(format: "%.15g", value)) ?? value, decimals: 20, trim: true)
     }
     private static func manualPrecision(_ block: PageJSON, value: Double) -> Int {
         let parts = String(value).lowercased().split(separator: "e")

@@ -153,12 +153,8 @@ struct ArtifactChart: Equatable, Sendable {
     var isLine: Bool { block.kind == "line" }
     var stacked: Bool { block["stacked"].bool == true }
     var title: String { block["title"].string ?? "Reading" }
-    /// A reading, with the spec's prefix, suffix or unit. It has the spec's decimals, or else those the message wrote.
     func reading(_ value: Double?) -> String {
-        guard let value else { return "No reading" }
-        guard block["format"]["decimals"].number == nil else { return PageChartPresentation.format(block, value) }
-        // With fraction digits allowed, the formatter rounds the last digit of the largest whole numbers.
-        return block["format"]["prefix"].text + PageChartPresentation.number(value, decimals: value == value.rounded() ? 0 : 20, trim: true) + PageChartPresentation.suffix(block)
+        value == nil ? "No reading" : PageChartPresentation.format(block, value)
     }
     /// An axis label: abbreviated, and showing the unit only with a prefix or a percent sign.
     func tick(_ value: Double) -> String { PageChartPresentation.axisTick(block, value) }
