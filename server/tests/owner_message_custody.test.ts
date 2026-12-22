@@ -19,7 +19,7 @@ import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_ide
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import type { FileStaging } from '../executor/home_files.ts';
 import type { QueuedEnvelope } from '../executor/wire.generated.ts';
-import { read_agent_message } from '../message_delivery/data/agent_acceptances.ts';
+import { message_from } from '../message_delivery/data/messages.ts';
 import { MessageToOwnerEventPayload } from '../conversation/events.ts';
 
 const clock = { nowUnix: () => 100 } as Clock;
@@ -188,11 +188,11 @@ test('owner event, acceptance, and sender advance commit or roll back together',
   };
   const send = () => writes.accept(envelope, identity);
   const acceptance = () =>
-    f.database.read((sql) => read_agent_message(sql, envelope.submission_id));
+    f.database.read((sql) => message_from(sql, envelope.submission_id, sender));
   try {
     fail_commit = true;
     await expect(send()).rejects.toThrow('Disk full');
-    expect(acceptance()).toBeNull();
+    expect(acceptance()).toBeUndefined();
     expect(f.store.read_events_after('core', 0)).toEqual([]);
     expect(
       f.database.read((sql) => sql.get('SELECT * FROM machine_inbox_positions')),
@@ -215,7 +215,7 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     fail_commit = false;
     const receipt = await send();
     expect(receipt.disposition).toBe('accepted');
-    expect(acceptance()?.receipt).toEqual(receipt);
+    expect(JSON.parse(acceptance()!.receipt!)).toEqual(receipt);
     expect(await send()).toEqual(receipt);
     expect(f.store.read_events_after('core', 0)).toHaveLength(1);
     expect(published).toHaveLength(1);

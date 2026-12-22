@@ -4,7 +4,7 @@ import type { CancellationOrigin } from '../conversation/cancellations.ts';
  *
  * `reconcile_ticket_needs` runs inside `apply()` after every intent, for each Ticket the intent
  * touched. It diffs the needs that the rule set derives against the stored rows. The mover takes
- * open needs, marks them in flight under one submission, and the recipient ledger settles them
+ * open needs, marks them in flight under one submission, and the message record settles them
  * through `settle_submission`, in the same write as the ledger's own settle.
  */
 import { randomUUID } from 'node:crypto';
@@ -724,9 +724,8 @@ export function claim_notice_submission(
   };
 }
 
-/** The submission reached the recipient ledger, which records every message before it is sent. */
-const IN_LEDGER =
-  "EXISTS (SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)";
+/** The submission reached the message record, which records every message before it is sent. */
+const IN_LEDGER = 'EXISTS (SELECT 1 FROM messages m WHERE m.message_id=needs.submission_id)';
 
 /** A derived need is kept as done; a written one has nothing left to do and goes. */
 function finish(tx: TransactionSql, submission_id: string, now: number): void {
@@ -801,7 +800,7 @@ export function waiting_recipients(
       "FROM chief_settings c WHERE n.recipient_kind='chief')," +
       '(SELECT json_array(a.machine_id,a.conversation_id) FROM agents a ' +
       "WHERE a.agent_key=CASE n.recipient_kind WHEN 'manager' THEN 'manager_'||n.recipient_id WHEN 'chief' THEN ? END)," +
-      '(SELECT COUNT(*) FROM recipient_deliveries r ' +
+      '(SELECT COUNT(*) FROM messages r ' +
       "WHERE r.recipient_kind=n.recipient_kind AND r.recipient_id=n.recipient_id AND r.state='delivered')," +
       "(SELECT json_group_array(e.backend_key||' '||e.model_id) FROM backend_model_enablement e WHERE e.enabled=0)" +
       ") AS depends_on FROM needs n WHERE n.state='open' AND n.not_before>?",
@@ -818,11 +817,11 @@ export function end_wait(tx: TransactionSql, recipient: NoticeRecipient): void {
 }
 
 /**
- * The recipient ledger settled a prompt. A step opener's fate goes to the attempt that sent it,
+ * The message record settled a prompt. A step opener's fate goes to the attempt that sent it,
  * through `apply()`. `joined` means that a running turn took the prompt. Notices settle here:
  * delivered, joined and uncertain finish them (an uncertain notice may have arrived, so it is not
- * sent again), a refusal or a drop returns them to wait. Called in the same write as the ledger's
- * settle.
+ * sent again), a refusal or a drop returns them to wait. Called in the same write as the
+ * settle of the message.
  */
 export function settle_submission(
   tx: TransactionSql,
@@ -999,7 +998,7 @@ export function take_memory_notice(
 
 /**
  * Notices that a stopped process took and never handed to delivery are open again. A notice that
- * reached the recipient ledger stays in flight: the ledger's own recovery settles it.
+ * reached the message record stays in flight: the ledger's own recovery settles it.
  */
 export function release_unsent_submissions(tx: TransactionSql): void {
   tx.run(
