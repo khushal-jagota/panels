@@ -509,8 +509,7 @@ export class AcpBackendChild implements BackendChild {
         throw new PromptWriteRefused(error.message, { cause: error });
       }
     }
-    // An agent that cannot read an attachment would answer without it. Refuse the whole prompt here, before any file read, model change or wire write, so nothing is sent in part. The
-    // message is fixed and names no file, so no backend detail or file name can reach the client.
+    // Refuse before any file read, model change or wire write, so nothing is sent in part.
     if (
       content.some(
         (piece) =>
