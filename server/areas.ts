@@ -57,6 +57,7 @@ import { routes as tickets } from './tickets/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
 import type { Config } from './core/config.ts';
 import { initialize_worker_settings } from './worker_settings/startup.ts';
+import { routes as proposalEditor } from './proposal_editor/routes.ts';
 import { routes as workerSettings } from './worker_settings/routes.ts';
 import type { Area } from './core/authority/register.ts';
 import type { Database, CommitStep } from './core/database/index.ts';
@@ -198,6 +199,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: projects },
         { prefix: '/api', routes: reviewSkips },
         { prefix: '/api', routes: workerSettings },
+        { prefix: '/api', routes: proposalEditor },
         {
           prefix: '/api',
           routes: createResourceRoutes([

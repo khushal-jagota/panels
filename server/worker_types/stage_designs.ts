@@ -44,12 +44,14 @@ export function keep_stage_designs<
   return { ...workflow, stages };
 }
 
-/** Remove the designs that no Worker type, Ticket or schedule names. Runs when the server starts. */
+/** Remove the designs that no Worker type, Ticket, schedule or change of The Boss names. Runs when the server starts. */
 export function remove_unused_stage_designs(tx: TransactionSql): void {
   tx.run(
     `DELETE FROM stage_designs WHERE NOT EXISTS (
        SELECT 1 FROM tickets WHERE instr(workflow_json,stage_designs.sha256)
        UNION ALL SELECT 1 FROM worker_types WHERE instr(definition_json,stage_designs.sha256)
-       UNION ALL SELECT 1 FROM manager_schedules WHERE instr(ticket,stage_designs.sha256))`,
+       UNION ALL SELECT 1 FROM manager_schedules WHERE instr(ticket,stage_designs.sha256)
+       UNION ALL SELECT 1 FROM proposal_messages
+         WHERE instr(before_json,stage_designs.sha256) OR instr(after_json,stage_designs.sha256))`,
   );
 }
