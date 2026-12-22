@@ -19,7 +19,6 @@ const schema = z.strictObject({
   series: z.array(series).min(1)
 }).refine(value => value.kind === 'bar' || value.stacked === undefined);
 
-/** Invalid authored data stays ordinary code, including unsupported nested options. */
 export function parseChatChart(source: string): ChartBlock | null {
   let raw: unknown;
   try { raw = JSON.parse(source); } catch { return null; }

@@ -1,4 +1,3 @@
-/** Kernel advisory locks shared with Python and the Mac executor. */
 import { constants } from 'node:os';
 import koffi from 'koffi';
 
@@ -6,7 +5,6 @@ const libc = koffi.load(process.platform === 'darwin' ? '/usr/lib/libSystem.B.dy
 const native_flock = libc.func('int flock(int fd, int operation)');
 const flags = { exclusive: 2, 'try-exclusive': 2 | 4, unlock: 8 } as const;
 
-/** Return zero on success or the native errno. Callers own contention and file policy. */
 export function flock(descriptor: number, operation: keyof typeof flags): number {
   for (;;) {
     if (native_flock(descriptor, flags[operation]) === 0) return 0;
@@ -15,7 +13,6 @@ export function flock(descriptor: number, operation: keyof typeof flags): number
   }
 }
 
-/** Atomic exchange for the one-time conversion of a nonempty installed directory to a link. */
 export function exchange_names(left: string, right: string): void {
   // Darwin RENAME_SWAP and Linux RENAME_EXCHANGE both have value 2.
   const result =

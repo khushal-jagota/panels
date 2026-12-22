@@ -1,9 +1,6 @@
 import { SourceScheduleParticipant } from './scheduling.ts';
 import { save, schedule } from '../schedules/data.ts';
 import { CHIEF } from '../core/contracts.ts';
-/** Gap: route admission cannot prove concurrent execution ownership or shutdown drains.
- * Reuse the shared Ticket schema and a deferred runtime, without a browser or child host.
- */
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -156,8 +153,8 @@ test('two source executions retain per-source exclusion and drain cancellation b
   await dispatcher.stop({ deadline: performance.now() / 1000 + 5 });
   expect(database.read((sql) => read_run(sql, b.id)).status).toBe('interrupted');
   expect(database.read((sql) => read_run(sql, blocked.id)).status).toBe('interrupted');
-  // A runtime that ignores cancellation reaches the same shared deadline. The
-  // lifecycle retains ownership on this failure, so its final write remains legal.
+  // A runtime that ignores cancellation reaches the same shared deadline; the lifecycle retains
+  // ownership on this failure, so its final write remains legal.
   const late = enqueue(first.id);
   let finishLate!: (value: RunResult) => void;
   const uncooperative = new SourceDispatcher({
@@ -233,7 +230,6 @@ test('a new dispatcher interrupts an abandoned run before it admits another exec
   await dispatcher.stop({ deadline: performance.now() / 1000 + 5 });
 });
 
-/** Gap: the dispatcher tests do not cross production composition admission. */
 test('source clock is off by default and shares dispatcher ownership and the stop deadline', async () => {
   const database = fixture();
   const context: OwnedAreaContext = {

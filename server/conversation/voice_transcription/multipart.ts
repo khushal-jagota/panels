@@ -1,4 +1,3 @@
-/** Match HTTPX's data-before-files multipart encoding. */
 import { randomBytes } from 'node:crypto';
 import type { VoiceTranscriptionRequest } from './contracts.ts';
 function parameter(value: string): string {

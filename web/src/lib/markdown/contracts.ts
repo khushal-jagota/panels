@@ -1,4 +1,3 @@
-/** Sanitized logical document exchanged with the Markdown parser worker. */
 export type MarkdownTreeNode = {
   position?: { start: { offset?: number }; end: { offset?: number } };
   type: string;

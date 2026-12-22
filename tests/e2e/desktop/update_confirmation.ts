@@ -14,8 +14,6 @@ export async function openOffer(workspace: Page) {
 
 export const draft = 'Keep the studio open until Friday.';
 
-/** Compare the visible crop in each real renderer, including the dialog's normal dim.
- * Average small tiles so a blink or a glance does not count as a new portrait. */
 async function checkFrame(page: Page, evidence: string, name: string, reference: string, source = page, dim = false) {
   assert.equal(await page.locator('[data-update-cover][open], [data-update-pause][open]').count(), 0, name);
   assert.equal(await source.locator('[data-update-cover][open]').count(), 0, name);
@@ -43,7 +41,6 @@ async function checkFrame(page: Page, evidence: string, name: string, reference:
     }
     const before = await pixels(reference, !!dialog);
     const after = await pixels(frame, false);
-    // Some portrait positions fall partly under the dialog. Only its exposed tiles show the dim.
     let sum = 0, channels = 0;
     for (let tile = 0; tile < 32 * 32; tile++) {
       const x = square.left + (tile % 32 + 0.5) * width / 32;
@@ -78,7 +75,6 @@ export async function checkDismissals(workspace: Page, evidence: string,
     hold(false);
     const dialog = modal.getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.waitFor();
-    // An open dialog can still have a nearly transparent scrim. Compare the settled colors.
     await dialog.evaluate(async element => {
       await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished));
     });
@@ -86,7 +82,6 @@ export async function checkDismissals(workspace: Page, evidence: string,
     assertIdle();
     const closed = modal.waitForEvent('close');
     if (action === 'save-failure') {
-      // Fail a real restart copy. The next update uses the original IndexedDB method.
       await workspace.evaluate(() => {
         const put = IDBObjectStore.prototype.put;
         IDBObjectStore.prototype.put = function (...args) {

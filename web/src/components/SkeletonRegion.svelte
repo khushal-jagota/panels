@@ -15,8 +15,6 @@
   let mounted = $state(false);
   let visible = $state(false);
   let announced = $state(false);
-  // A placeholder that drew stays for --skeleton-hold, so content that lands just after it never
-  // makes it flash.
   let holding = $state(false);
   let shownAt = 0;
   let wait = $state(0);
@@ -42,7 +40,6 @@
     timers = [];
   }
 
-  // The mounted region owns the effective token, including inherited overrides.
   function duration(name: string): number {
     const token = getComputedStyle(region).getPropertyValue(name).trim();
     return Math.max(0, parseFloat(token) || 0) * (token.endsWith("ms") ? 1 : 1000);
@@ -90,8 +87,8 @@
   });
 </script>
 
-<!-- Keep the live announcement outside the busy subtree. Its stable node also
-     announces later waits after an idle interval. -->
+<!-- Keep the live announcement outside the busy subtree; its stable node also announces later
+     waits after an idle interval. -->
 <span class="skeleton-status" role="status">{(loading || holding) && announced ? loadingText : ""}</span>
 <svelte:element this={shape === "inline" ? "span" : "div"} bind:this={region} class="resource skeleton-region" class:skeleton-region--fill={layout === "fill"}
   class:skeleton-region--inline={shape === "inline"} data-active={loading || holding || undefined}

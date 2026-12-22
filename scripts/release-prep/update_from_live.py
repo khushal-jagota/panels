@@ -55,7 +55,7 @@ wall["record_written"] = time.time()
 steps["stage"] = timed([live_node, f"{live_upd}/snapshot_stage_main.ts", db, backups])
 staged = steps["stage"]["stdout"].strip()
 update_record(staged_snapshot=staged, snapshot_seconds={"staged_copy": steps["stage"]["seconds"]})
-time.sleep(15)  # let the open page read the update state
+time.sleep(15)
 wall["stop_start"] = time.time()
 steps["stop"] = json.loads(subprocess.run(["python3", "-I", f"{scripts}/stop_copy.py", root, port, f"{evidence}/stop-live-home.json"],
                                           capture_output=True, text=True, check=True).stdout)

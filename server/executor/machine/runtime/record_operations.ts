@@ -1,4 +1,3 @@
-/** Runtime record byte work stays in the retained FilesService thread. */
 import { randomUUID } from 'node:crypto';
 import { constants, fstatSync, readFileSync, writeSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
@@ -15,7 +14,6 @@ import {
 } from '../platform.ts';
 
 if (isMainThread) throw new Error('Runtime record operations require the owned files worker.');
-// A failed native close retains its capability for the worker's next cleanup attempt.
 const handles = new Map<number, number>();
 function retain(fd: number): number {
   handles.set(fd, fd);
@@ -32,7 +30,6 @@ export function cleanup_record_handles(): void {
   const failure = close_retained(handles, close_native_descriptor);
   if (failure !== undefined) throw failure;
 }
-/** Preserve the primary failure alongside every close failure. */
 function owned<T>(fd: number, work: () => T): T {
   let result: T;
   try {

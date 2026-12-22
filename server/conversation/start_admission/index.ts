@@ -1,6 +1,5 @@
 /** Admission owns pending launch reservations, independently of running turns. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import type { ChildReference, TurnToken } from '../backends/contracts.ts';
 import {
   AUTOMATIC_START_INTERVAL_SECONDS,
@@ -13,6 +12,7 @@ import type {
   ReservationPhase,
   StartRequest,
   StartSnapshot,
+  UserDecisionStart,
   WorkClass,
 } from './contracts.ts';
 
@@ -25,9 +25,14 @@ interface Reservation {
   phase: ReservationPhase;
   permit: string | null;
   managed: boolean;
-  /** Its message starts no program, or brings what the User decided or wrote. */
+  /** Its message goes to a program that runs. */
   needs_no_place: boolean;
+  from_user: boolean;
+  waited_for_machine: boolean;
+  /** Its command is in the mailbox, and the machine did not fetch it yet. */
+  in_mailbox: boolean;
   eligible_order: number | null;
+  asked: number;
   asked_at: number;
   held_since: number;
   long_hold_logged: boolean;
@@ -43,14 +48,24 @@ function reservation(request: StartRequest): Reservation {
     permit: null,
     managed: false,
     needs_no_place: false,
+    from_user: false,
+    waited_for_machine: false,
+    in_mailbox: false,
     eligible_order: null,
+    asked: 0,
     asked_at: -Infinity,
     held_since: 0,
     long_hold_logged: false,
   };
 }
+/** Who goes first in the line. */
+function rank(entry: Reservation): number {
+  return entry.from_user ? 0 : entry.request.work_class === 'supervisor' ? 1 : 2;
+}
 /** What a place that is still taken waits for. */
-function hold_reason(entry: Reservation): string {
+function hold_reason(entry: Reservation, reachable: boolean): string {
+  if (!reachable) return 'its machine is away';
+  if (entry.in_mailbox) return 'the machine did not fetch its command from the mailbox';
   if (entry.uncertain) return 'the delivery of its message is uncertain';
   if (entry.phase === 'attempted') return 'the agent shows no activity yet';
   return 'its message has not reached the agent program';
@@ -70,7 +85,9 @@ export class AutomaticStartAdmission {
   readonly #last_permit = new Map<string, string>();
   readonly #observed_turns = new Map<string, number>();
   #eligibility_sequence = 0;
-  #reachable: (destination: string) => boolean = (destination) => destination === HOME_MACHINE_ID;
+  #ask_sequence = 0;
+  /** The host tells which machines are present before the first start. */
+  #reachable: (destination: string) => boolean = () => true;
   constructor(
     options: {
       limit?: number;
@@ -94,6 +111,7 @@ export class AutomaticStartAdmission {
     return [...(this.#destinations.get(destination)?.values() ?? [])];
   }
   #put(entry: Reservation): Reservation {
+    if (!this.#reachable(entry.request.destination)) entry.waited_for_machine = true;
     this.#requests.set(entry.request.identity, entry);
     let members = this.#destinations.get(entry.request.destination);
     if (!members) this.#destinations.set(entry.request.destination, (members = new Map()));
@@ -133,17 +151,18 @@ export class AutomaticStartAdmission {
       entry.eligible_order = ++this.#eligibility_sequence;
   }
   /**
-   * The one rule that gives a place back: a start holds it only while its machine is here and its
-   * turn is open. So no way to end a turn, a program or a start has to remember the place.
+   * The one rule that gives a place back: a start with a turn holds it while that turn is open,
+   * also when its machine is away. So no way to end a turn has to remember the place. A start
+   * without a turn sent nothing yet, and needs its machine.
    */
   #refresh(destination?: string): void {
     const members =
       destination === undefined ? this.#requests.values() : this.#members(destination);
     for (const entry of members) {
-      if (
-        !this.#reachable(entry.request.destination) ||
-        (entry.active && entry.turn && this.#turn_is_over(entry.turn))
-      ) {
+      const reachable = this.#reachable(entry.request.destination);
+      const holds_turn = entry.active && entry.turn !== null;
+      if (holds_turn ? this.#turn_is_over(entry.turn!) : !reachable) {
+        if (!reachable) entry.waited_for_machine = true;
         entry.active = false;
         entry.eligible_order = null;
       } else if (entry.phase === 'eligible') this.#mark_eligible(entry);
@@ -159,19 +178,44 @@ export class AutomaticStartAdmission {
       ? `${entry.turn.conversation_id} turn=${entry.turn.turn_number}`
       : 'none yet';
     console.error(
-      `a start place is taken for ${Math.round(held / 60)} minutes: ${hold_reason(entry)} ` +
+      `a start place is taken for ${Math.round(held / 60)} minutes: ${hold_reason(entry, this.#reachable(entry.request.destination))} ` +
         `(start=${entry.request.identity} class=${entry.request.work_class} ` +
         `machine=${entry.request.destination} conversation=${turn})`,
     );
   }
-  /** The oldest start goes first, but only while it still asks: one that cannot go stops nobody. */
-  #waits_ahead(entry: Reservation, work_class: WorkClass, order = Infinity): boolean {
+  /** It asked since the last pass of this asker, or lately. One that cannot go stops nobody. */
+  #still_waits(entry: Reservation, last_ask: number): boolean {
     return (
-      entry.request.work_class === work_class &&
       !entry.active &&
       entry.eligible_order !== null &&
-      entry.eligible_order < order &&
-      this.#clock() - entry.asked_at < STILL_ASKS_SECONDS
+      (entry.asked > last_ask || this.#clock() - entry.asked_at < STILL_ASKS_SECONDS)
+    );
+  }
+  /** The User's decisions go first, then supervisors, then Workers, and the oldest of each. */
+  #line_lets(entries: Reservation[], members: Reservation[], last_ask: number): boolean {
+    const destination = entries[0]!.request.destination;
+    const active = new Map(
+      members.filter((entry) => entry.active).map((entry) => [entry.permit, entry]),
+    );
+    if (
+      active.size >= this.limit ||
+      this.#clock() < (this.#next_start.get(destination) ?? -Infinity)
+    )
+      return false;
+    // Each machine keeps its last start slot for a supervisor.
+    const workers_full =
+      [...active.values()].filter((entry) => entry.request.work_class === 'worker').length >=
+      this.limit - 1;
+    if (workers_full && entries.every((entry) => entry.request.work_class === 'worker'))
+      return false;
+    const first = Math.min(...entries.map(rank));
+    const order = Math.min(...entries.map((entry) => entry.eligible_order ?? Infinity));
+    return !members.some(
+      (entry) =>
+        this.#still_waits(entry, last_ask) &&
+        // A Worker that cannot take the kept slot does not hold it back.
+        !(workers_full && entry.request.work_class === 'worker') &&
+        (rank(entry) < first || (rank(entry) === first && entry.eligible_order! < order)),
     );
   }
   #entries(identities: Iterable<string | null>): Reservation[] {
@@ -188,18 +232,34 @@ export class AutomaticStartAdmission {
       }
     }
   }
-  register_queued(request: StartRequest): void {
+  register_queued(request: StartRequest, decision?: UserDecisionStart): void {
     if (!this.#requests.has(request.identity)) this.#put(reservation(request));
+    this.user_decided(request.identity, decision);
     this.queue(request.identity);
     this.#requests.get(request.identity)!.managed = false;
   }
-  try_start(request: StartRequest): boolean {
+  user_decided(identity: string | null, decision: UserDecisionStart | undefined): void {
+    if (decision === undefined) return;
+    for (const entry of this.#entries([identity])) {
+      entry.from_user = true;
+      entry.waited_for_machine ||= decision.waited_for_machine;
+    }
+  }
+  /** The User wrote to this conversation. The messages that wait there go with his. */
+  user_wrote(identities: Iterable<string | null>): void {
+    for (const entry of this.#entries(identities)) {
+      entry.from_user = true;
+      entry.waited_for_machine = false;
+    }
+  }
+  try_start(request: StartRequest, decision?: UserDecisionStart): boolean {
     let entry = this.#requests.get(request.identity) ?? this.#put(reservation(request));
     // The agent moved to another machine while it waited.
     if (!entry.active && entry.request.destination !== request.destination) {
       this.#remove(request.identity);
       entry = this.#put(reservation(request));
     }
+    this.user_decided(request.identity, decision);
     return (
       entry.phase !== 'queued' && entry.phase !== 'failed' && this.#admit_group([request.identity])
     );
@@ -213,37 +273,18 @@ export class AutomaticStartAdmission {
     this.#refresh(destination);
     const members = this.#members(destination);
     if (!entries.every((entry) => this.#reachable(entry.request.destination))) return false;
+    const last_ask = Math.max(...entries.map((entry) => entry.asked));
+    const ask = ++this.#ask_sequence;
     for (const entry of entries) {
+      entry.asked = ask;
       entry.asked_at = this.#clock();
       if (!entry.active) this.#mark_eligible(entry);
     }
     let permit = entries.find((entry) => entry.active)?.permit;
     if (permit === undefined) {
-      const active = new Map(
-        members.filter((entry) => entry.active).map((entry) => [entry.permit, entry]),
-      );
-      if (
-        active.size >= this.limit ||
-        this.#clock() < (this.#next_start.get(destination) ?? -Infinity)
-      )
-        return false;
-      const supervisor = entries.some((entry) => entry.request.work_class === 'supervisor');
-      if (!supervisor) {
-        // Each machine keeps its last start slot for a supervisor.
-        if (
-          [...active.values()].filter((entry) => entry.request.work_class === 'worker').length >=
-          this.limit - 1
-        )
-          return false;
-        if (members.some((entry) => this.#waits_ahead(entry, 'supervisor'))) return false;
-      }
-      const work_class = supervisor ? 'supervisor' : 'worker';
-      const order = Math.min(
-        ...entries.flatMap((entry) =>
-          entry.eligible_order === null ? [] : [entry.eligible_order],
-        ),
-      );
-      if (members.some((entry) => this.#waits_ahead(entry, work_class, order))) return false;
+      // A decision of the User does not wait, but it counts, so automatic starts wait for it.
+      const at_once = entries.some((entry) => entry.from_user && !entry.waited_for_machine);
+      if (!at_once && !this.#line_lets(entries, members, last_ask)) return false;
       permit = entries[0].request.identity;
       this.#last_permit.set(destination, permit);
       this.#next_start.set(destination, this.#clock() + AUTOMATIC_START_INTERVAL_SECONDS);
@@ -392,7 +433,10 @@ export class AutomaticStartAdmission {
     for (const entry of this.#for_turn(turn)) this.#remove(entry.request.identity);
   }
   allow_dispatch(turn: TurnToken): boolean {
-    return this.#admit_group(this.#for_turn(turn).map((entry) => entry.request.identity));
+    const entries = this.#for_turn(turn);
+    if (!this.#admit_group(entries.map((entry) => entry.request.identity))) return false;
+    for (const entry of entries) entry.in_mailbox = false;
+    return true;
   }
   snapshots(): readonly StartSnapshot[] {
     this.#refresh();
@@ -453,13 +497,28 @@ export class AutomaticStartAdmission {
       ),
     );
   }
+  /** A start had its place before the home restarted, and keeps it while its turn is open. */
   restore_bindings(sql: ReadSql, turn: TurnToken): void {
-    for (const request of sql.all<StartRequest>(
+    const requests = sql.all<StartRequest>(
       'SELECT identity,work_class,destination FROM automatic_start_bindings WHERE conversation_id=? AND turn_number=?',
       [turn.conversation_id, turn.turn_number],
-    ))
+    );
+    const in_mailbox =
+      sql.get("SELECT 1 FROM executor_commands WHERE conversation_id=? AND state='waiting'", [
+        turn.conversation_id,
+      ]) !== undefined;
+    for (const request of requests)
       if (!this.#requests.has(request.identity))
-        this.#put({ ...reservation(request), turn, phase: 'attempted', managed: true });
+        this.#put({
+          ...reservation(request),
+          turn,
+          phase: 'attempted',
+          managed: true,
+          active: true,
+          permit: requests[0]!.identity,
+          held_since: this.#clock(),
+          in_mailbox,
+        });
   }
   accept(database: AdmissionDatabase, turn: TurnToken): void {
     if (this.#observed_turns.get(turn.conversation_id) === turn.turn_number) return;
@@ -477,6 +536,7 @@ export class AutomaticStartAdmission {
     );
   }
   bind_child(database: AdmissionDatabase, turn: TurnToken, child: ChildReference): void {
+    for (const entry of this.#for_turn(turn)) entry.in_mailbox = true;
     database.write((tx) =>
       tx.run(
         'UPDATE automatic_start_bindings SET executor_incarnation=?,child_id=? WHERE conversation_id=? AND turn_number=?',

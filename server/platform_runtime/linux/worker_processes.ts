@@ -1,4 +1,3 @@
-/** Linux process evidence and signals bound to one process incarnation. */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { getPriority, setPriority } from 'node:os';
 import { join } from 'node:path';
@@ -55,8 +54,8 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
     const boot = readFileSync(join(this.#proc_root, 'sys/kernel/random/boot_id'), 'utf8');
     return { host: `linux:${machine.trim()}`, boot: boot.trim() };
   }
-  // Reads are synchronous on purpose: an awaited read returns only when the busy main thread
-  // returns, so the deadline would measure main-thread load instead of /proc work.
+  // Keep /proc reads synchronous: an awaited read returns only when the busy main thread returns,
+  // so the deadline would measure main-thread load.
   #read(pid: number): WorkerProcess | null {
     try {
       return parse_linux_worker_process(

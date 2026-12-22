@@ -1,4 +1,3 @@
-/** One lifecycle for the fixed build and receipt entries, without module-load work. */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -88,7 +87,6 @@ export async function with_publication_entry(
       owner.spawn = spawn;
       controller.signal.throwIfAborted();
       await action({ child_processes: owner, signal: controller.signal, deadline }, (directory) => {
-        // Fixed entry glue registers only a newly created output after its producer returns.
         output = directory;
       });
     } catch (error) {
@@ -137,9 +135,7 @@ export async function with_publication_entry(
             maxStringLength: null,
           }) + '\n',
         );
-      } catch {
-        /* Original signal still owns termination. */
-      }
+      } catch {}
       process.kill(process.pid, interrupted);
       return 1;
     }

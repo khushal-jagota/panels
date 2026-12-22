@@ -25,7 +25,6 @@ function fixture(): string {
   return path;
 }
 const sqlite = createRequire(import.meta.url).resolve('better-sqlite3');
-/** Read through a connection in another process, which sees only committed rows. */
 function rowsFromProcess(path: string, table: 'source' | 'derived'): number[] {
   return JSON.parse(
     execFileSync(
@@ -102,8 +101,6 @@ test('failed commit step or asynchronous work rolls the whole transaction back a
   expect(signals).toBe(0);
 });
 
-// The push loop wakes only on this notice, so a lost notice delays a push until the timer, and a
-// notice from a rolled-back write wakes it for nothing. No other case proves the door's order.
 test('a commit notice is announced once after its commit, also from a silent write, and never after a rollback', () => {
   const path = fixture();
   const heard: string[] = [];
@@ -170,8 +167,6 @@ test('read scopes cannot write or retain SQL access; transaction control stays i
   expect(rowsFromProcess(path, 'source')).toEqual([2]);
 });
 
-// Existing whole-write rollback coverage does not prove that a refusal receipt can
-// commit after a nested domain rollback, or that nested capabilities expire.
 test('savepoints isolate nested failures and reject asynchronous or expired scopes', () => {
   const database = own(createDatabase(fixture()));
   let retained: TransactionSql | undefined;

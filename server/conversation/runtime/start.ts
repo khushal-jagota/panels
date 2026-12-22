@@ -6,6 +6,9 @@ import type { TurnToken } from '../backends/contracts.ts';
 import type { ConversationStartRequest } from '../contracts.ts';
 import { resolve_conversation_start_request } from '../logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
+import { conversation_machine_id } from '../../machines/conversation_machine.ts';
+import { machine_was_away_since } from '../../tickets/locale_configuration.ts';
+import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 
 export async function automatic_start_request(
   host: SqliteProcessConversationSystem,
@@ -16,30 +19,51 @@ export async function automatic_start_request(
   return host.options.store.automatic_start_request(identity, conversation_id);
 }
 
-/** The User wrote this message, or decided what it tells the agent. */
-function comes_from_the_user(message: Message): boolean {
-  return (
-    message.sender?.kind === 'owner' ||
-    message.step_decisions?.some((decision) => decision.decided_by.kind === 'owner') === true
-  );
+function brings_user_decision(message: Message): boolean {
+  return message.step_decisions?.some((decision) => decision.decided_by.kind === 'owner') === true;
 }
 
 /**
  * A place is only for the start of an agent program, and a program that runs needs none. What the
- * User writes or decides never waits behind an automatic message of the same conversation.
+ * User writes never waits behind an automatic message of the same conversation. His decision
+ * starts at once, unless it waited for its machine.
  */
 export function admit_messages(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   messages: readonly Message[],
 ): boolean {
+  const starts = host.start_admission;
   const identities = messages.map((message) => message.sender_message_id);
-  if (!has_agent_program(state)) {
-    if (host.start_admission.begin_queued(identities)) return true;
-    if (![...messages, ...state.held_prompts].some(comes_from_the_user)) return false;
+  if (has_agent_program(state)) {
+    starts.pass_without_place(identities);
+    return true;
   }
-  host.start_admission.pass_without_place(identities);
-  return true;
+  for (const message of messages)
+    if (brings_user_decision(message))
+      starts.user_decided(message.sender_message_id, {
+        waited_for_machine: waited_for_machine(host, state, message),
+      });
+  if ([...messages, ...state.held_prompts].some((message) => message.sender?.kind === 'owner'))
+    starts.user_wrote(identities);
+  return starts.begin_queued(identities);
+}
+
+/** A held message knows since when it waits. */
+function waited_for_machine(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+): boolean {
+  const held_at = message.held_prompt_id ? message.snapshot_sent_at_unix_milliseconds : 0;
+  if (!held_at) return false;
+  return host.options.store.start_admission_database.read((sql) =>
+    machine_was_away_since(
+      sql,
+      held_at,
+      conversation_machine_id(sql, state.record.conversation_id) ?? HOME_MACHINE_ID,
+    ),
+  );
 }
 
 /** After a restart, held automatic messages ask for a place again. No sender means automatic. */
@@ -50,13 +74,7 @@ export function register_held_automatic(
 ): void {
   for (const message of messages) {
     const id = message.sender_message_id;
-    if (
-      id === null ||
-      message.sender !== null ||
-      comes_from_the_user(message) ||
-      host.start_admission.has_requests([id])
-    )
-      continue;
+    if (id === null || message.sender !== null || host.start_admission.has_requests([id])) continue;
     host.start_admission.register_queued(
       host.options.store.automatic_start_request(id, state.record.conversation_id),
     );

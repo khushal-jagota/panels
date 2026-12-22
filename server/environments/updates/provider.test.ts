@@ -1,4 +1,3 @@
-/** Durable publications need no retained Actions metadata; old pinned downloads still use Actions. */
 import { afterEach, expect, test } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

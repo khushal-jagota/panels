@@ -1,4 +1,3 @@
-/** A manifest's semantic identity does not depend on JSON member order. */
 import { as_object } from './protocol.ts';
 import type { FileManifest } from './wire.generated.ts';
 

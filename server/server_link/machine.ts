@@ -194,7 +194,8 @@ export class MachineServerLink implements ServerLinkAdmission {
     this.update(location, origin);
     if (follows_announced_address(location, origin))
       await this.prepare(probe, location.server_url!);
-    // A target probe can raise the floor above this response. Recheck before consumption.
+    // A target probe can raise the move floor above this response, so recheck before consuming
+    // it.
     this.verify(header, origin);
   }
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
+  import { openPopover, popoverOut, type PopoverSide } from "../lib/motion/popover";
   import { untrack } from "svelte";
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
   import { isDesktopWindow } from "../lib/stage/frame.svelte";
@@ -16,9 +17,6 @@
     type LinkNames
   } from "../lib/linkHover.svelte";
 
-  /** The link pop-up for the whole window. It listens to the Panels page here, for written
-   *  links only; the artifact viewer reports the links inside an artifact. A screen without
-   *  hover has no pop-up. */
   const navigation = navigationApplication();
   const desktop = isDesktopWindow();
 
@@ -31,8 +29,6 @@
     return effective ? navigation!.presentationFor(effective) : null;
   }
 
-  /** How long after one pop-up closes the next link still shows at once, so a move along a
-   *  row of links does not wait again on each. */
   const SWITCH_GRACE_MS = 300;
 
   let shown = $state<{ link: HoveredLink; description: LinkDescription; title: string | null } | null>(null);
@@ -41,7 +37,6 @@
 
   $effect(() => {
     const link = linkHover.link;
-    // What is on screen now is read, not followed: only a new link starts this again.
     const wasShown = untrack(() => shown !== null);
     if (!link) {
       if (wasShown) lastShownAt = Date.now();
@@ -75,29 +70,32 @@
     const element = panel;
     const link = shown?.link;
     if (!element || !link) return;
-    if (!element.matches(":popover-open")) element.showPopover();
+    const opens = !element.matches(":popover-open");
+    if (opens) element.showPopover();
+    let placed = false;
     const reference = { getBoundingClientRect: link.rect };
     const stop = autoUpdate(reference, element, () => {
       void computePosition(reference, element, {
         strategy: "fixed",
         placement: "bottom-start",
         middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })]
-      }).then(({ x, y }) => {
+      }).then(({ x, y, placement }) => {
         element.style.left = `${x}px`;
         element.style.top = `${y}px`;
+        if (opens && !placed) openPopover(element, placement.split("-")[0] as PopoverSide);
+        placed = true;
       });
     }, { ancestorScroll: false, elementResize: false, layoutShift: false });
     return stop;
   });
 
-  // The Panels page itself. The artifact viewer watches the links inside an artifact.
   $effect(() => {
     if (linkHoverAvailable()) return watchLinkHover(window, "written");
   });
 </script>
 
 {#if shown}
-  <div class="link-hover" popover="manual" role="tooltip" bind:this={panel} data-link-hover>
+  <div class="link-hover popover-panel" popover="manual" out:popoverOut role="tooltip" bind:this={panel} data-link-hover>
     <div class="link-hover-what">{linkLabels(shown.title ?? shown.description.what)}</div>
     {#if shown.description.detail}<div class="link-hover-detail">{linkLabels(shown.description.detail)}</div>{/if}
     {#if shown.description.address}<div class="link-hover-address">{shown.description.address}</div>{/if}

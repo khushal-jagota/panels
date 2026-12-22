@@ -11,7 +11,6 @@ export interface Parsed {
   values: Record<string, any>;
   help: string;
 }
-/** Resolve the Ticket from an argument or the Worker environment. */
 export function ticket_argument(
   positional: string | null | undefined,
   environment: NodeJS.ProcessEnv,
@@ -50,8 +49,8 @@ export function parse(
       current = command;
       const values: Record<string, any> = {};
       let index = 0;
-      // Commander owns syntax and eager help. Convert admitted values only after
-      // that phase, so invalid semantic values do not prevent explicit help.
+      // Convert values only after Commander has parsed, so an invalid value cannot block an
+      // explicit help request.
       for (const input of command.inputs) {
         if (input instanceof CliOption && input.inverse) continue;
         const raw =
@@ -93,7 +92,6 @@ export function parse(
           ),
         );
       }
-      // A bare group prints its help.
       if (error instanceof CommanderError && error.code === 'commander.help')
         return { command: current, values: {}, help: help_for(current, current.helpInformation()) };
       throw new CliFailure(human_error(current, stderr || error.message, 2));
@@ -102,13 +100,11 @@ export function parse(
   }
   if (!selected) return { command: root, values: {}, help: help_for(root, root.helpInformation()) };
   return selected;
-  /** Root help for an agent is its role card. Every other help is Commander's. */
   function help_for(command: CliCommand, commander_help: string): string {
     const role = role_of(environment);
     return command === root && role ? role_card(root, role) : commander_help;
   }
 }
-/** A removed name prints its stated replacement. Any other unknown name lists the group. */
 function unknown_command(group: CliCommand, commander_message: string) {
   const word = group.args[0];
   const removed = removed_command([...group.path, ...group.args]);

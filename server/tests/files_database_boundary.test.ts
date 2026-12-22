@@ -2,7 +2,6 @@ import { expect, test } from 'vitest';
 import { fixture } from './ticket_fixture.ts';
 import { registerReadFunction } from '../core/database/index.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-// The catalog needs Python-equivalent Unicode rules inside bounded SQL windows.
 // A retained registration must not keep a callback alive after its read snapshot.
 test('catalog SQL functions follow the lifetime of their read snapshot', () => {
   const database = fixture();

@@ -256,8 +256,8 @@
 <style>
   /* The card: the row and, while it waits open, the form, on the well. The geometry is the
      conversation item's (items/ConversationItem.svelte), so the row never moves. */
-  .key-request{position:relative;min-width:0;margin:0 calc(var(--cv-s2) * -1);padding:0 var(--cv-s2);border-radius:var(--cv-r-lg);overflow-wrap:anywhere;font-family:var(--cv-font);transition:background-color var(--cv-dur-expand) var(--cv-ease-out),margin-bottom var(--cv-dur-expand) var(--cv-ease-out)}
-  .key-request.is-open{background:var(--cv-well);margin-bottom:var(--cv-s1)}
+  .key-request{position:relative;min-width:0;margin:0 calc(var(--cv-s2) * -1);padding:0 var(--cv-s2);border-radius:var(--cv-r-lg);overflow-wrap:anywhere;font-family:var(--cv-font);transition:background-color var(--cv-dur-expand) var(--cv-ease-out),box-shadow var(--cv-dur-expand) var(--cv-ease-out),margin-bottom var(--cv-dur-expand) var(--cv-ease-out)}
+  .key-request.is-open{background:var(--cv-list-card);box-shadow:var(--page-card-lift);margin-bottom:var(--cv-s1)}
 
   /* The row: 32 tall, one sentence. */
   .k-row{display:flex;align-items:center;gap:var(--cv-s2);box-sizing:border-box;width:calc(100% + var(--cv-s4));min-width:0;height:32px;margin:0 calc(var(--cv-s2) * -1);padding:0 var(--cv-s2);border:0;border-radius:var(--cv-r-md);background:transparent;color:var(--cv-t3);font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);text-align:start;cursor:pointer;transition:background-color var(--cv-dur-fast) var(--cv-ease-out)}
@@ -281,11 +281,12 @@
   .k-body p{margin:0}
   .k-field{display:flex;flex-direction:column;gap:6px;min-width:0}
   .k-label{color:var(--cv-t2);font:var(--cv-weight-label) var(--cv-type-code)/var(--cv-leading-meta) var(--cv-font)}
-  .k-input{display:flex;align-items:center;box-sizing:border-box;height:36px;min-width:0;padding:0 var(--cv-s1) 0 var(--cv-s3);border-radius:var(--cv-r-md);background:var(--cv-canvas);box-shadow:inset 0 0 0 1px transparent;transition:box-shadow var(--cv-dur-fast) var(--cv-ease-out)}
+  .k-input{display:flex;align-items:center;box-sizing:border-box;height:36px;min-width:0;padding:0 var(--cv-s1) 0 var(--cv-s3);border-radius:var(--cv-r-md);background:var(--cv-field);box-shadow:inset 0 0 0 1px transparent;transition:box-shadow var(--cv-dur-fast) var(--cv-ease-out)}
   .k-input:focus-within{box-shadow:inset 0 0 0 1px var(--cv-accent-line)}
   .k-input input{all:unset;flex:1;min-width:0;height:100%;color:var(--cv-t1);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
   /* The design's placeholder grey: the pane's placeholder token is lighter than drawn. */
   .k-input input::placeholder{color:var(--cv-disabled-ink);font-family:var(--cv-font)}
+  :global(html[data-theme=light]) .k-input input::placeholder{color:var(--cv-placeholder)}
   .k-input input:disabled{opacity:.6}
   .k-fixed-name{align-self:flex-start;padding:2px var(--cv-s2);border-radius:var(--cv-r-sm);background:var(--cv-control);color:var(--cv-t1);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
   .k-reveal{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--cv-r-sm);background:transparent;color:var(--cv-t3);cursor:pointer;transition:background-color var(--cv-dur-fast) var(--cv-ease-out)}

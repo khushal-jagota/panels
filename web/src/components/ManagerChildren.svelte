@@ -32,12 +32,9 @@
   const colour = $derived(seamColourOf(chief ? null : principal.id, avatars.data));
   let scope = $derived(`${principal.kind}:${principal.id}`);
   let owner = $derived({ kind: chief ? "chief" as const : "manager" as const, id: principal.id });
-  // The reader's open and closed groups last for the visit, and are not stored.
   let opened = $state<Record<string, boolean>>({});
   let pages = $state<Record<string, Page>>({});
   const isOpen = (key: string) => ticketsCardGroupOpen(key, opened);
-  // A closing group keeps its rows until its fold has shut, so the card never folds over an
-  // empty box.
   let closing = $state<Record<string, boolean>>({});
   const isShown = (key: string) => isOpen(key) || closing[key] === true;
   function toggle(key: string, open: boolean): void {
@@ -47,7 +44,6 @@
 
   let backlogWindow = $derived(navigationWindow(shared, "children", owner, "backlogged"));
   let doneWindow = $derived(navigationWindow(shared, "children", owner, "done"));
-  // Each active group has its own total and requests its page when opened.
   let groupWindows = $derived(TICKETS_CARD_ACTIVE_GROUPS.map(({ key }) => ({ key, window: navigationWindow(shared, "children", owner, "active", key) })));
   const windowRows = (window: ViewWindow | undefined) => window?.members.flatMap(({ id }) => { const row = shared?.ticketsById.get(id); return row ? [row] : []; }) ?? [];
   // A count arrives before its rows: a window asks for rows only once it knows it has some.
@@ -55,9 +51,6 @@
   const folder = (window: ViewWindow | undefined) => ({ tickets: window?.request.child_filter === "done" ? windowRows(window) : windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
   let groups = $derived(ticketsCardGroups<WorkItemTicketFacts, ViewWindow>(
     groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow)));
-  // The card first draws whole: its group counts and the rows of the groups that start open come
-  // first, so it never shows rows that wait inside a card that waits. A group opened later loads
-  // its rows in place.
   let countsKnown = $derived(backlogWindow !== undefined && doneWindow !== undefined
     && groupWindows.every(({ window }) => window !== undefined));
   let settled = $state(false);
@@ -118,8 +111,6 @@
             <div use:navigationScrollWindow={paging(group, isShown(group.key))}>
               <div class="group-body">
                 {#if groupLoading(group, open)}
-                  <!-- One placeholder row for each row on its way, in the row's own box, so the
-                       card has its final height before the rows come and does not jump. -->
                   <div class="skeleton" aria-busy="true">
                     {#each { length: requests.get(group.key)?.limit ?? 0 } as _, index}<div class="page-line ticket skeleton-ticket"><span class="skeleton-line" style:width={SKELETON_WIDTHS[index % SKELETON_WIDTHS.length]}></span></div>{/each}
                   </div>
@@ -145,10 +136,7 @@
 </div>
 
 <style>
-  /* Until the card has drawn it cannot take its height, so what stands under it on the page waits
-     unseen: it shows where it stays, and is never pushed down the screen. */
   :global(.manager-workers:has([data-tickets-loading]) ~ :is(.manager-content, .manager-bands)) { visibility:hidden; }
-  /* Let the first row name its mark above the fold without exposing rows as it closes. */
   .page-fold.open:has(:global(.rail-mark:hover)) { overflow:visible; }
   .list-card + .list-card { margin-top:var(--cv-s2); }
   .page-line.group-head { font:var(--cv-weight-label) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font); color:var(--cv-t2); }
@@ -165,9 +153,6 @@
   .ticket:first-child { margin-top:calc(-1 * var(--row-pad)); }
   .ticket:last-child { margin-bottom:calc(-1 * var(--row-pad)); }
   .manager-workspace-empty { padding:var(--space-1) var(--space-3) var(--space-2); color:var(--tone-tertiary); font-size:var(--type-small); line-height:20px; }
-  /* Loading: the card's own shape, three headings' worth. A row is --cv-s6 tall: its padding
-     and its line add up to that. */
-  /* Like every placeholder, it shows only for a wait of a second or more (--skeleton-delay). */
   .skeleton { -webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); mask-image:linear-gradient(to bottom,#000 40%,transparent 96%);
     animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--timing-ease) var(--skeleton-delay) both; }
   @media (prefers-reduced-motion:reduce) { .skeleton { animation:none; } }

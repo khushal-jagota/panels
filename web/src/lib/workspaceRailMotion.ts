@@ -4,12 +4,9 @@ import type { ViewWindow } from "./navigation/contracts";
 import { blend, hold, isMoving, move, release } from "./motion/engine";
 import { MAKE_ROOM_MS, TIMINGS, type TimingName } from "./motion/timings";
 
-/** Rendered structure travels together, including independently discovered messages. */
 export type WorkspaceRailPresentation = {
   rail: WorkspaceRail;
-  /** Whether Settled is open in the sidebar's bottom card, so its rows are in the rail. */
   settledOpen: boolean;
-  /** Metadata travels with its rows through hover freeze and the structural queue. */
   scrollPublication?: { publicationId: number | null; windows: readonly ViewWindow[] };
 };
 
@@ -18,7 +15,6 @@ type Part = { surface: MotionSurface; node: HTMLElement; rect: DOMRect; color: s
 function snapshot(root: HTMLElement | null): Map<string, Part> {
   if (!root || typeof document === "undefined") return new Map();
   // Resolve the complete batch before motion classes alter any ancestor surface.
-  // Canvas composites transparent CSS colors over their real ancestor backgrounds.
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -46,14 +42,12 @@ function snapshot(root: HTMLElement | null): Map<string, Part> {
   }));
 }
 
-/** Defer structure during motion or hover; conversation facts stay live during hover. */
 export function createRailMotionController(root: () => HTMLElement | null,
   read: () => WorkspaceRailPresentation, apply: (presentation: WorkspaceRailPresentation) => void,
   flushPageRestoration: () => boolean = () => false,
   capturePageRestoration: () => void = () => {}) {
   let pending: WorkspaceRailPresentation | null = null;
   let frozen = false;
-  // Hover holds structure still.
   const holding = () => frozen;
   let busy = false;
   let disposed = false;
@@ -68,9 +62,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
     surfaces = new Map([...parts.values()].map((part) => [part.node, part.surface]));
     return parts;
   }
-  /** Move one rail part, from where it is now. While it moves it paints the surface it
-   *  had, so a row that travels between cards does not take on the colour of the card it
-   *  crosses. */
   const railMoves = new Map<HTMLElement, number>();
   function moveRailPart(node: HTMLElement, to: Parameters<typeof move>[1], name: TimingName, options: Parameters<typeof move>[3] = {}, travelling = false): Promise<void> {
     const surface = surfaces.get(node);
@@ -92,9 +83,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
       if (travellingCard && !travellingCard.querySelector(".rail-travelling")) travellingCard.classList.remove("rail-travelling-card");
     });
   }
-  /** A new change never waits for the last one to end. Rows that leave fade first, while the
-   *  old space still exists. Then everything still moving is measured where it is, the new
-   *  structure is laid out, and each part moves on from where it stood. */
   async function drain(): Promise<void> {
     if (busy || holding() || disposed || !pending) return;
     busy = true;
@@ -107,11 +95,9 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (next.settledOpen) for (const item of next.rail.settledItems) remaining.add(`settled:${item.id}`);
     const exits = [...beforeExit].filter(([key]) => !remaining.has(key));
     for (const [, part] of exits) void moveRailPart(part.node, { opacity: 0 }, "state", { hold: true });
-    // Leaving rows have their beat. Either way a pointer that arrives now is honoured below.
     if (exits.length) await new Promise((done) => setTimeout(done, TIMINGS.state.duration * 1000));
     else await Promise.resolve();
     if (disposed) return;
-    // A pointer can arrive during an exit: the leaving rows come back, and the structure waits.
     if (holding()) {
       for (const [, part] of exits) void moveRailPart(part.node, { opacity: 1 }, "state");
       pending ??= next;
@@ -123,7 +109,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
     // New input can supersede the destination during the exits.
     const newest = pending as WorkspaceRailPresentation | null;
     if (newest) { next = {...newest, rail:stabilizeWorkspaceRail(newest.rail, read().rail)}; pending = null; }
-    // Where everything is on screen now, moves included; then the same nodes without their moves.
     const first = measure();
     for (const part of first.values()) {
       hold(part.node);
@@ -136,7 +121,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (disposed) return;
     const deferredPageRestoration = flushPageRestoration();
     const last = measure();
-    // A part that left is gone from the page: end its move, so nothing keeps it or its card's mark.
     for (const part of first.values()) if (!part.node.isConnected) release(part.node);
     const isRow = (key: string) => key.startsWith("row:") || key.startsWith("settled:");
     for (const [key, part] of last) {
@@ -162,7 +146,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
       }
       if (Object.keys(to).length) {
         const options = { from: { x, y, height: old.rect.height } };
-        // Cards and their rows move on the same timing, so a row keeps its place in its card.
         void moveRailPart(part.node, to, "move", options, travelling).then(() => {
           const slot = part.node.parentElement;
           if (!railMoves.has(part.node) && slot?.classList.contains("manager-card-slot")) slot.style.removeProperty("height");

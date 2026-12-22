@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// The log is the only record of why a stream ended, so its bound and its hand-off to the
-// server are checked here. The server and Chromium parts are checked in the real desktop app.
 const store = new Map<string, string>();
 const requests: { body: { version: number; events: unknown[] }; headers: Record<string, string> }[] = [];
 let answer = 200;
@@ -32,7 +30,7 @@ it("records the cause with its context, keeps the newest 200, and sends once a c
   watch.opened();
   await vi.advanceTimersByTimeAsync(4_000);
   watch.ended("close", { close_code: 1006, last_seq: 41 });
-  watch.ended("close"); // one stream end is one event
+  watch.ended("close");
   expect(log()).toHaveLength(1);
   expect(log()[0]).toMatchObject({ kind: "stream_ended", stream: "/api/live", reason: "close", close_code: 1006, last_seq: 41, open_ms: 4_000, online: true, visible: false, drift_ms: 0, at: expect.any(Number) });
 
@@ -42,7 +40,6 @@ it("records the cause with its context, keeps the newest 200, and sends once a c
   for (let i = 0; i < CONNECTION_LOG_MAX_EVENTS + 5; i++) watchStream("/api/live").ended("close");
   expect(log()).toHaveLength(CONNECTION_LOG_MAX_EVENTS);
 
-  // A refused send keeps the events. The next return, after the gap, sends them and clears them.
   answer = 503;
   flushConnectionEvents();
   await vi.advanceTimersByTimeAsync(0);

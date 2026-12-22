@@ -6,9 +6,9 @@ import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 /**
- * The per-Ticket start of a Worker step: conversation busy check, one guarded write that makes the
- * queued Step Attempt active, start or reuse the Ticket's conversation, compose the opener with
- * the attempt's decision notes, send. The mover calls it for each open step opener, and an
+ * The per-Ticket start of a Worker step: one guarded write that makes the queued Step Attempt
+ * active, start or reuse the Ticket's conversation, compose the opener with the attempt's
+ * decision notes, send. The mover calls it for each open step opener, and an
  * explicit start calls it directly.
  */
 import { ConversationStartAborted, observe_conversation_operation } from './abort.ts';
@@ -44,6 +44,7 @@ import * as worker_memory from './worker_memory.ts';
 import * as needs from '../needs/data.ts';
 import { can_execute_machine, machine_was_away_since } from '../tickets/locale_configuration.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
+import { latest_ended_stage_run } from '../command_runs/home.ts';
 import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
@@ -170,7 +171,7 @@ async function _admitted_start_ready_worker_step(
   // The connection capability is borrowed. Its application owner closes it.
   const database = options.connect_database();
   const system = options.conversation_system;
-  let starts = system.start_admission;
+  const starts = system.start_admission;
   let automatic_identity: string | null = null;
   let automatic_sent = false;
   try {
@@ -180,16 +181,20 @@ async function _admitted_start_ready_worker_step(
         database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
       )
         return new WorkerStepStartResult({ started: false });
-      // A decision of the User asks for no place, as his chat messages do. One that waited for its
-      // machine does ask, so a machine that comes back does not start all of them at once.
+      // A decision of the User starts at once. One that waited for its machine goes through the line.
       const decided_at = database.read((sql) =>
         step_attempts.user_decision_to_deliver_at(sql, ticket),
       );
-      if (
-        decided_at !== null &&
-        !database.read((sql) => machine_was_away_since(sql, decided_at * 1000, ticket.machine_id))
-      )
-        starts = undefined;
+      const user_decision =
+        decided_at === null
+          ? undefined
+          : {
+              waited_for_machine: database.read((sql) =>
+                machine_was_away_since(sql, decided_at * 1000, ticket.machine_id),
+              ),
+            };
+      // A busy conversation does not hold the step back. The opener goes in Queue mode, so the
+      // conversation holds it until the turn ends, and delivery drops it if its attempt ended.
       let conversation_id = ticket.conversation_id;
       const conversation_is_running =
         conversation_id !== null &&
@@ -203,11 +208,6 @@ async function _admitted_start_ready_worker_step(
           () => system.agent_program_runs(conversation_id!),
           options.signal,
         ));
-      // Only a send-back reopens work in a turn that is already running.
-      const ready: typeof worker_step_readiness.is_ready_for_worker_step = (sql, current, o) =>
-        worker_step_readiness.is_ready_for_worker_step(sql, current, o) &&
-        (!conversation_is_running || step_attempts.opener_carries_send_back(sql, current));
-      if (conversation_is_running) starts?.finish_unbound(`worker-preparation:${ticket.id}`);
       if (
         database.read((sql) =>
           conversation_start.configured_ticket_execution_refusal(database, sql, ticket),
@@ -218,7 +218,7 @@ async function _admitted_start_ready_worker_step(
       }
       if (
         !database.read((sql) =>
-          ready(sql, ticket, {
+          worker_step_readiness.is_ready_for_worker_step(sql, ticket, {
             worker_type_definition: ticket.workflow,
           }),
         )
@@ -227,11 +227,14 @@ async function _admitted_start_ready_worker_step(
       if (starts && !program_runs) {
         automatic_identity = `worker-preparation:${ticket.id}`;
         if (
-          !starts.try_start({
-            identity: automatic_identity,
-            work_class: 'worker',
-            destination: ticket.machine_id,
-          })
+          !starts.try_start(
+            {
+              identity: automatic_identity,
+              work_class: 'worker',
+              destination: ticket.machine_id,
+            },
+            user_decision,
+          )
         ) {
           automatic_identity = null;
           return new WorkerStepStartResult({ started: false });
@@ -239,7 +242,10 @@ async function _admitted_start_ready_worker_step(
       }
       const started = database.write((sql) =>
         apply(sql, 'start_step', ticket_id, {
-          readiness_check: ready,
+          // The stage can change between the mover's choice of this start and the lock.
+          readiness_check: (sql, current, checked) =>
+            stage_ownership_mode(current.stage, checked) !== 'command' &&
+            worker_step_readiness.is_ready_for_worker_step(sql, current, checked),
           now: options.now(),
         }),
       );
@@ -250,6 +256,9 @@ async function _admitted_start_ready_worker_step(
         stage_ownership_mode(claimed.stage, { worker_type_definition: claimed.workflow }) ===
         'user';
       const sender_message_id = started.opener_message_id;
+      const joins_running_turn =
+        conversation_is_running &&
+        database.read((sql) => step_attempts.opener_carries_send_back(sql, claimed));
       const request = {
         identity: sender_message_id,
         work_class: 'worker' as const,
@@ -258,7 +267,7 @@ async function _admitted_start_ready_worker_step(
       let dispatch_admitted = true;
       if (starts && program_runs) {
         // A program that runs needs no place. If it stops before delivery, the opener asks for one.
-        starts.register_queued(request);
+        starts.register_queued(request, user_decision);
         automatic_identity = sender_message_id;
       } else if (starts && automatic_identity !== null) {
         dispatch_admitted = starts.transfer(automatic_identity, request);
@@ -302,10 +311,17 @@ async function _admitted_start_ready_worker_step(
             // Read the complete current Brief after any wait for conversation setup.
             const prompt = database.read((sql) => {
               const current_ticket = tickets_data.read_ticket(sql, ticket_id);
+              const stages = claimed.workflow.stages;
+              const before =
+                stages[stages.findIndex((stage) => stage.id === current_ticket.stage) - 1];
               return compose_worker_step_prompt(current_ticket, {
                 worker_type_definition: claimed.workflow,
                 resume_reason: step_attempts.resume_reason(sql, attempt_id),
                 read_send_back: step_attempts.current_send_back(sql, current_ticket) !== null,
+                previous_command_run:
+                  before?.ownership_mode === 'command'
+                    ? latest_ended_stage_run(sql, ticket_id, before.id)
+                    : null,
               });
             });
             const text = text_message_content(
@@ -340,7 +356,8 @@ async function _admitted_start_ready_worker_step(
             conversation_id: claimed.conversation_id,
             created_conversation_id: conversation_start.new_conversation_id(),
             sender_label: WORKER_STEP_SENDER_LABEL,
-            mode: conversation_is_running ? 'steer' : 'queue',
+            // Only a send back changes the work of the turn that runs. Any other opener waits.
+            mode: joins_running_turn ? 'steer' : 'queue',
             sender_message_id,
             step_decisions: recorded_decisions,
             recording_receipt: {

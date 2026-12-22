@@ -1,4 +1,3 @@
-/** Payload-free, best-effort notification. SQLite remains the source of truth. */
 export class Signal {
   #subscribers = new Set<() => void>();
 
@@ -20,11 +19,8 @@ export class Signal {
   }
 }
 
-/** The commit notice that a write leaves when it changes what asks for the owner's attention. */
 export const ATTENTION_CHANGED = 'attention_changed';
 
-/** Every commit that wrote something. */
 export class ChangeSignal extends Signal {
-  /** Only the commits that left `ATTENTION_CHANGED`. Notifications wake on these. */
   readonly attention = new Signal();
 }

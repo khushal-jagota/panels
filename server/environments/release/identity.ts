@@ -1,4 +1,3 @@
-/** Manifest and tree identity. Runtime structure is separate from offline admission. */
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, lstat, readdir, readFile, readlink, stat } from 'node:fs/promises';
@@ -46,7 +45,6 @@ function compare_names(a: string, b: string): number {
     if (left[i] !== right[i]) return left[i] - right[i];
   return left.length - right.length;
 }
-/** sorted(Path.rglob): component order, with no recursion through directory links. */
 export async function app_tree_paths(root: string): Promise<string[]> {
   const paths: string[] = [];
   async function visit(directory: string): Promise<void> {
@@ -113,7 +111,6 @@ export async function validate_app_tree(root: string): Promise<void> {
     if ((await lstat(path)).isSymbolicLink()) await assert_link(root, path);
   }
 }
-/** The release's own launch entry points, which the updater and service run. */
 async function validate_runtime_tree(root: string): Promise<void> {
   for (const name of NODE_RUNTIME_EXECUTABLES) {
     const path = join(root, name);

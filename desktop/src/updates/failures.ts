@@ -1,7 +1,7 @@
 import type { Cause, Report } from '../failures/contracts';
 
-// The UI keeps the original error. Only proven local failures and complete replies
-// can supply a diagnostic. Unknown transport errors include ordinary loss of contact.
+// Only proven local failures and complete replies can supply a diagnostic, because unknown
+// transport errors include ordinary loss of contact.
 export class UpdateFault extends Error {
   constructor(readonly failure: Cause, message: string, cause?: unknown) {
     super(message, { cause });
@@ -32,8 +32,8 @@ export function refused(response: Response, cause: 'check' | 'download', report:
   void response.body.pipeTo(new WritableStream()).then(() => report(cause), () => {});
 }
 
-// A confirmed update can be cut off while the workspace saves its edits.
-// Later waits have a saved receipt and resume. Native staging intercepts Quit.
+// A confirmed update can be cut off while the workspace saves its edits, and native staging
+// intercepts Quit.
 export class ConfirmedSave {
   private pending?: { report: Report; mac: boolean };
 

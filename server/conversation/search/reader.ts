@@ -14,7 +14,6 @@ process.once('message', ({ database_path, caller, query }: SearchRequest) => {
     const results = search_messages(database_path, caller, query);
     response = results === null ? { error: 'stale_cursor' } : { results };
   } catch (error) {
-    // Send an error code rather than query text, database rows, or filesystem paths.
     response = { error: (error as NodeJS.ErrnoException).code ?? 'search_failed' };
   }
   process.send!(response, undefined, undefined, () => process.disconnect());

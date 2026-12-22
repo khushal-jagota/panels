@@ -1,4 +1,3 @@
-/** Card model faces and effort controls come from the drivers' rules, as the apps drew them. */
 import { expect, it } from 'vitest';
 import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
@@ -6,7 +5,6 @@ import { model } from './catalogs/readers.ts';
 import type { BackendModel } from './contracts.ts';
 import { snapshot_json } from './presentation.ts';
 
-/** The card's models as the apps read them: id, face and descriptors. */
 function card_models(backend_key: string, models: BackendModel[]) {
   const card = snapshot_json(
     {
@@ -36,7 +34,6 @@ function card_models(backend_key: string, models: BackendModel[]) {
     option_descriptors: entry.option_descriptors,
   }));
 }
-// The same model can arrive with a local handle and a distinct provider label.
 it('titles a model with a provider ID by its reported name or by that ID, and one without an ID by nothing', () => {
   const rows: [string | null, string | null, string | null][] = [
     ['vendor/custom', 'Ocean 9', 'Ocean 9'],

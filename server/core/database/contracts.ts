@@ -1,4 +1,3 @@
-/** The only SQL capability that a state transition or commit step receives. */
 export type SqlValue = string | number | bigint | Buffer | null;
 export type SqlParameters = readonly SqlValue[] | Record<string, SqlValue>;
 export interface RunResult {
@@ -11,7 +10,6 @@ export interface ReadSql {
 }
 export interface TransactionSql extends ReadSql {
   run(sql: string, parameters?: SqlParameters): RunResult;
-  /** A synchronous nested write scope. A failure rolls back only this scope. */
   savepoint<T>(work: (tx: TransactionSql) => T): T;
 }
 export type CommitStep = (tx: TransactionSql) => void;
@@ -27,7 +25,6 @@ export interface ReadAccess {
   close(): void;
 }
 export interface Database extends WriteDoor, ReadAccess {}
-/** Cleanup ownership can cross an opening failure without exposing a connection. */
 export interface DatabaseCloseHandle {
   close(): void;
 }
@@ -36,16 +33,13 @@ export interface DurableSidecarOpenFailure extends Error {
   cleanup_error: unknown;
 }
 
-/** Build-time DDL only. Generated identities and domain rows never enter this artifact. */
 export interface ApplicationSchemaSeed {
   readonly statements: readonly string[];
   readonly alembicRevision: string;
 }
 
-/** Synchronous domain bootstrap, after DDL and its frontier in the same write scope. */
 export type FreshDatabaseBootstrap = (tx: TransactionSql) => void;
 
-/** Dedicated domain storage uses the same writer engine without app projections. */
 export interface AuxiliaryDatabaseOptions {
   schemaVersion: number;
   initialize(tx: TransactionSql): void;
@@ -54,7 +48,6 @@ export interface AuxiliaryDatabaseOptions {
 }
 /** A frozen durable format. Existing version zero is incompatible, not a fresh store. */
 export interface DurableSidecarDatabaseOptions {
-  /** Use native numbers when the sidecar has no nanosecond metadata. */
   safeIntegers?: boolean;
   schemaVersion: number;
   initialize(tx: TransactionSql): void;

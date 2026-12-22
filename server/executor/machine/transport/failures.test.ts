@@ -6,7 +6,6 @@ import { MachineFailures, note_failed_start } from './failures.ts';
 import { MACHINE_RUNTIME_UPDATE_EXIT_CODE } from '../configuration.ts';
 import type { FailureRecord } from '../../../failure_records/contracts.ts';
 
-// The outbox tests do not exercise this independent queue. Use real disk and a controlled HTTP reply.
 test('a stalled report survives an update and a bad record cannot block newer failures', async () => {
   const root = await mkdtemp(join(tmpdir(), 'machine-failures-'));
   const file = join(root, 'failure-records.json');

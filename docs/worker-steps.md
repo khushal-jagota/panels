@@ -1,6 +1,6 @@
 # Worker steps
 
-A Worker step is one prompt that asks a Ticket's Worker to fill the current stage, or to revise a proposal that was sent back. Each open attempt has a step-opener [need](needs.md), and the mover carries it out. The job is narrow: notice that a Ticket is ready, start its queued attempt, and send that prompt into the Ticket's conversation. It does not watch the turn, decide the proposal, or advance the stage.
+A Worker step is one prompt that asks a Ticket's Worker to fill the current stage, or to revise a proposal that was sent back. On a [command stage](#command-stages), the step is one run of the stage's command instead. Each open attempt has a step-opener [need](needs.md), and the mover carries it out. The job is narrow: notice that a Ticket is ready, start its queued attempt, and send that prompt into the Ticket's conversation. It does not watch the turn, decide the proposal, or advance the stage.
 
 That narrowness is the design. A Worker can run for a long time, a person can talk to it in the same conversation, and the stage moves only when a proposal is filed or a parked proposal is decided. See [Ticket lifecycle](tickets.md#how-a-stage-advances).
 
@@ -35,25 +35,25 @@ All of these must hold:
 
 The Reviewer determines what happens after a proposal. A Worker can start the stage before review. Manager settlement does not gate a step either.
 
-A regular step opener waits until its conversation is idle. A send-back with guidance can join the turn that already runs. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
+A busy conversation does not hold a step back. A send-back with guidance joins the turn that already runs. The conversation holds any other opener until the turn ends. If the attempt ends or the Ticket pauses while its opener waits, delivery drops the opener when that turn ends. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
 
-A start place is only for the start of an agent program, so that a machine that comes back does not start all its waiting work at once. A message to a program that already runs needs no place. A decision or a chat message of the User never waits for one. The exception is a decision that waited for an absent machine: it starts inside the limit when the machine returns.
+A start place is only for the start of an agent program, so that a machine that comes back does not start all its waiting work at once. A message to a program that already runs needs no place. A decision of the User starts at once and still counts, so automatic starts wait for it. A decision that waited for an absent machine goes through the line when the machine returns, in front of automatic starts.
 
 Automatic starts share one gate with supervisor notices and recovery notices. Each destination has its own pacing and pending capacity. Each destination reserves capacity for the Chief and Managers that run there. A busy or absent destination cannot consume another destination's permits.
 
-Positive agent activity, a definite refusal or any end of the turn releases a slot. A wire write or a local queue position alone does not prove acceptance. Messages behind a turn or quarantine hold no start slot. At dequeue, a combined prompt takes one slot. Active turns have no limit from this gate. A slot that stays taken for 20 minutes gets one line in the server log. Time alone never releases it.
+Positive agent activity, a definite refusal or any end of the turn releases a slot. A wire write or a local queue position alone does not prove acceptance. A start that already has its turn keeps its slot while its machine is away, also across a home restart, so the starts that wait in the machine's mailbox go first when it returns. At dequeue, a combined prompt takes one slot. Active turns have no limit from this gate. A slot that stays taken for 20 minutes gets one line in the server log. Time alone never releases it.
 
-The oldest waiting start goes first, and a supervisor goes before a Worker, but only while they still ask for a slot. A start that cannot go holds up nobody. A deferred preparation loses its place when its Ticket no longer meets readiness or its conversation becomes busy.
+A message behind a busy turn or a quarantine holds no slot. It asks for one only if it must start a program. The oldest waiting start goes first, but only while it still asks: one that did not ask since the last pass holds up nobody. A deferred preparation loses its place when its Ticket no longer meets readiness.
 
-Automatic admission carries the same stable machine ID as the Ticket. A rename never changes a deferred start or attempt. An absent executor holds no shared slot. Its pending starts retain their attempts and command identities until receipts and ownership evidence settle them. On return, pending starts pass through the gate again. Durable bindings preserve this rule across a home restart. Control commands can pass unfetched deferred work without a new prompt or a change to conversation order.
+Automatic admission carries the same stable machine ID as the Ticket. A rename never changes a deferred start or attempt. Slots belong to one machine, so an absent executor holds none of another. Its pending starts retain their attempts and command identities until receipts and ownership evidence settle them. Control commands can pass unfetched deferred work without a new prompt or a change to conversation order.
 
 ## How a step is sent
 
-Regular Staff saves the decision and opens a step in one write. Review returns once that write commits. The step opener carries the full attributed guidance and its attachments. With a running Worker, the opener uses Steer. With an idle Worker, it starts the next step. If a steer must wait, the same prompt remains in the queue.
+Regular Staff saves the decision and opens a step in one write. Review returns once that write commits. The step opener carries the full attributed guidance and its attachments. With a running Worker, a send-back's opener uses Steer. With an idle Worker, it starts the next step. If a steer must wait, the same prompt remains in the queue.
 
-A replacement proposal needs a confirmed receipt for the applicable send-back. A queued, refused, discarded, or uncertain prompt leaves the proposal gate closed. The recipient ledger settles delivery, and the attempt keeps the receipt with the decision notes. A definite refusal can return the notes for retry. An uncertain result requires an explicit restart before the notes can travel again.
+A replacement proposal needs a confirmed receipt for the applicable send-back. A queued, refused, discarded, or uncertain prompt leaves the proposal gate closed. The recipient ledger settles delivery, and the attempt keeps the receipt with the decision notes. A definite refusal can return the notes for retry. An uncertain result requires an explicit restart before the notes can travel again. If the turn was cut off, its resume carries them.
 
-A send-back without guidance or an approval to Done asks the mover to interrupt the current turn. Done opens no new step. See [Review](review.md).
+A send-back without guidance or an approval to Done asks the mover to interrupt the current turn. The stop keeps the turn that ran when the decision was made, so a late stop never ends the next step's turn. Done opens no new step. See [Review](review.md).
 
 One guarded write repeats every readiness check and moves the queued attempt to active, so two passes cannot both win. The loop starts or reuses the conversation and builds its opener from the current Ticket and saved workflow. The idle path uses Queue mode, so it waits if a turn starts before delivery. Recipient custody saves the opener and its decision notes before native preparation starts. It releases the admission lock at that boundary. Acceptance alone does not complete the attempt or prove a turn started. The recipient restores waiting input after a restart and preserves uncertain attempts without automatic replay.
 
@@ -75,9 +75,37 @@ The first turn includes the shared skills, the specialist skill and the Ticket�
 
 Each step opens with the current Brief. If it is too long, the Worker reads it in full through the CLI. Older Tickets without a Brief start with the workflow. After context recovery the Worker reads the Ticket and skills again. Each step tells the Worker to do the work of the stage before it proposes, and not to repeat an external action that is already complete.
 
+## Command stages
+
+A command stage's step is one run of its command, not a prompt. The mover starts it in place of an opener, with the same readiness checks, except that a command needs no model. It does not wait for the Worker's turn. The run goes into the machine's mailbox with a context: the Ticket and stage, the accepted fields, the attempt and its deadline, and the notes of the decisions before it. The context never holds a secret value or a sent-back file. See [Executor](executor.md#command-runs) for the run itself.
+
+```
+ mover ──► command run in the mailbox ──► machine code runs it
+                                                 │
+ apply(command_run_ended) ◄── result, by attempt ┘
+   pass ──► apply(propose): checks, then the ceiling
+   fail ──► errored attempt, one notice to the supervisor,
+            and one to a Worker that asked for this run
+   interrupted, safe to rerun ──► the recovery rule below
+```
+
+The home's one receiver judges each result. Exit 0 is a pass: the output becomes the stage's proposal through the same checks and ceiling as a Worker's, with a link to its run record. A nonzero exit, a timeout, a folder that could not be prepared, or output that a check refuses is a fail. A fail errors the attempt, shows its reason on the Ticket, and tells the supervisor once. The reason holds the last lines of the command's log, or of its output when the log is empty, and the path of that file. An interrupted command that is safe to rerun goes through the recovery rule below. Any other interruption is a fail, so a command that sends or deploys never acts twice by accident. A run with proof that it never started is due again. The Worker or a supervisor can also file the stage's proposal, and the card shows who did.
+
+**A rerun is explicit.** Rerun on the web page and `panels ticket rerun` run the command again. The supervisor can ask for it. So can the Ticket's own Worker, but only at a command stage: it cannot restart itself or act on another Ticket. Whoever asked hears of the fail, so a rerun that the Worker asked for also tells the Worker. No other fail wakes the Worker, because an automatic fix-and-rerun is a loop.
+
+**One rule stops a run.** Each run has a row that stays unfinished until its machine reports the end. The mover stops an unfinished run whose attempt is no longer active, whatever ended the attempt: a send back, a rerun, a move, a delete or a proposal that someone filed. No step starts in that folder, and no cleanup clears it, until the run ends. A move waits for that end before it checks the folder, as it does for a Worker.
+
+A send back runs the command again with the note in its context. The pass that becomes the proposal is the receipt for that note, so a failed or stopped run leaves the note for the next one. A note on an approval is for the next Worker too, so it goes on to the next opener. That opener also names the command stage and its run record, because a row is not the Worker's context.
+
+### Ready commands
+
+A ready command is a command that Panels ships, so a stage can call it by name: `panels ready-command <name>`. It is an ordinary `panels` command in the release, so machine code at the same revision brings it, and the runner treats it like any other command. The context file names the branch the checkout started from, as well as the fields above.
+
+There is one so far. `panels ready-command external-review --agent codex|claude` reviews the Ticket's commits against the merge base with that branch. It runs the named agent's CLI once, without a conversation, with the machine's normal login. The agent's own flags make it read-only: Codex runs in its `read-only` sandbox without user configuration or rules, and Claude runs restricted, with only its Read, Grep and Glob tools. The prompt gives the agent the accepted fields and the patch. A send back's note goes first, as what the human asked the reviewer to focus on. The review is the output, so findings go in the proposal and the ceiling holder decides. Any agent that can review may review, the Worker's own included, though another agent gives a more independent read. The command fails only when the review cannot run: the agent fails, or it returns nothing.
+
 ## Where it shows up
 
-The working mark comes from the conversation's one activity value, not the attempt. See [Conversations](conversations.md#what-comes-back-out). A waiting attempt on a Staff owned stage still shows as Staff owned while the Ticket waits for a proposal. A Worker can have good reasons to stop, so Regular Staff does not prompt or error it. An errored attempt shows as one red line on the Ticket page, in plain words: who decided what and that it did not reach the Worker, never the stored reason. The line opens into a card with Cancel and Restart and retry. The card warns that the Worker may receive a message twice only when the message may already have arrived. In the conversation, a step opener that did not arrive keeps its decision rows, with a "Not delivered" line and Try again, which is the same restart. The errored attempt also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)", "delivery uncertain" or a failed turn's summary. A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself. A restart proves that the old Worker stopped, then reports it through `apply()`: the old attempt closes whatever its state, and a fresh one queues. Only the mover starts it, so the restart's reply says the step is queued, or names what holds it. A turn that someone asked to stop leaves the attempt waiting.
+The working mark comes from the conversation's one activity value, not the attempt. See [Conversations](conversations.md#what-comes-back-out). A waiting attempt on a Staff owned stage still shows as Staff owned while the Ticket waits for a proposal. A Worker can have good reasons to stop, so Regular Staff does not prompt or error it. An errored attempt shows as one red line on the Ticket page, in plain words: who decided what and that it did not reach the Worker, never the stored reason. The line opens into a card with Cancel and Restart and retry. On a command stage, the web card shows how the command ended, and its button is Rerun. The iPhone still shows the words of a Worker there. The card warns that the Worker may receive a message twice only when the message may already have arrived. In the conversation, a step opener that did not arrive keeps its decision rows, with a "Not delivered" line and Try again, which is the same restart. The errored attempt also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)", "delivery uncertain" or a failed turn's summary. A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself. A restart proves that the old Worker stopped, then reports it through `apply()`: the old attempt closes whatever its state, and a fresh one queues. Only the mover starts it, so the restart's reply says the step is queued, or names what holds it. A turn that someone asked to stop leaves the attempt waiting.
 
 **Recovery.** One rule in the core handles cut-off work. When the runner reports an interruption, the attempt closes and a resume attempt queues for the same stage. The resume opener carries its undelivered decision notes. It tells the Worker why the turn ended and asks it to inspect the work before it repeats an external action. A deploy, a home crash, a lost process and an executor restart all reach this rule.
 
@@ -102,6 +130,10 @@ Database work runs on the server's main thread, so it delays every request until
 
 - `server/runtime/worker_step_readiness.ts`: the readiness decision.
 - `server/runtime/worker_step_start.ts`: one step's start.
+- `server/runtime/command_step_start.ts`: a command stage's start, and the receiver of its result.
+- `server/command_runs/`: the run's row, its result, and the machine's side.
+- `server/tickets/data/command_results.ts`: what a run's result does to its attempt.
+- `server/ready_commands/`: the ready commands, such as the external reviewer.
 - `server/needs/mover.ts`: the mover, which starts each ready step and stops turns.
 - `server/runtime/worker_memory.ts`: the memory-loss note's text and message id.
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.

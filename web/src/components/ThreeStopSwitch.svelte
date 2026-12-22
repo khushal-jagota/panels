@@ -1,20 +1,13 @@
 <script lang="ts">
-  /** A knob on a track with three stops: the sidebar's Focus switch and a conversation's lens
-   *  switch. A press moves the knob one stop right, and Focus after the last; a drag, a click
-   *  on a stop and the arrow keys put it where they point. It shows no words. Screen readers
-   *  name the stop it is at, and so does the shortcut's hover card where `named` is set. The
-   *  look is `.focus-switch` in assets/app.css. */
   import { shortcutAttributes, type ShortcutId } from "../lib/keyboard/shortcuts";
   import { pulseTiming, reducedMotion } from "../lib/stage/seams";
 
   type Stop = 0 | 1 | 2;
   let { setting, names, label, shortcut, named = false, select, ...attributes }: {
     setting: Stop;
-    /** Each stop's name, left to right. */
     names: readonly [string, string, string];
     label: string;
     shortcut: ShortcutId;
-    /** The hover card names the stop it is at, rather than the switch. */
     named?: boolean;
     select: (stop: Stop) => void;
     [attribute: `data-${string}`]: unknown;
@@ -27,9 +20,6 @@
   const move = (stop: Stop) => { if (stop !== setting) select(stop); };
   const cycle = () => select(next[setting]);
 
-  // Each new position pulses its deep colour, then goes back (assets/app.css): the colour comes
-  // in over the pulse's in and holds (data-fresh), then goes over its out (data-settling).
-  // Reduced motion keeps today's look.
   let pulsePhase = $state<"fresh" | "settling" | null>(null);
   let shownSetting: Stop | null = null;
   $effect(() => {

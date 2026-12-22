@@ -1,5 +1,4 @@
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
-/** Unique storage risks; populated parity and process-crash checks live in the direct driver. */
 import {
   mkdirSync,
   mkdtempSync,
@@ -256,7 +255,6 @@ test('an old waiting item hands its files to the file sync, and old file copies 
   store.record_home_file('ticket', { ...held, ...waiting });
   store.record_home_file('ticket', { ...held, ...delivered });
   await store.stop(deadline());
-  // An older runtime leaves this state: the item still owns a file that never reached the home.
   const old = new BetterSqlite3(join(spool, DATABASE_NAME));
   old
     .prepare('INSERT INTO item_files VALUES(?,?,?,?)')
@@ -289,7 +287,7 @@ test('real file-worker loss seals writes and a failed database close retains the
   store.append(columns('before_loss'), payload, () => {});
   expect(worker).toBeDefined();
   const exited = new Promise<void>((resolve) => worker!.once('exit', () => resolve()));
-  worker!.postMessage({ operation: 'stop' }); // Unexpected real exit, with the worker's own descriptor cleanup.
+  worker!.postMessage({ operation: 'stop' });
   await exited;
   expect(() => store.append(columns('after_loss'), payload, () => {})).toThrow();
   expect(on_failure).toHaveBeenCalledTimes(1);

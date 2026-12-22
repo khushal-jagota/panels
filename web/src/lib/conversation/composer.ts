@@ -1,14 +1,3 @@
-/** What the composer is allowed to offer right now, worked out away from any markup.
- *
- * Two decisions live here and neither belongs in a template.
- *
- * Only the agent's own choices can answer a permission ask. Stop remains separate.
- *
- * **What a picker changes.** Nothing, until a message is sent. Browsing a model list is
- * browsing; the value rides the next delivery or it never happens at all. When a steer
- * carries a change, the server queues that message so the next turn can apply it.
- */
-
 import type {
   ConversationEvent,
   OwnerSendBody,
@@ -22,8 +11,6 @@ import type { ProviderOptionDescriptor, SelectProviderOptionDescriptor } from ".
 import type { TranscriptRow } from "./transcript";
 import { messageNotDelivered, refusalSentence } from "./transcript";
 import { latestMessageOutcomes } from "./messageOutcome";
-
-// --- what an ask offers ------------------------------------------------------------------
 
 /** Reserve key 1 for one-time approval. A broader grant never inherits that shortcut. */
 export function permissionAnswerRows(ask: { options: readonly PermissionAskOption[] }) {
@@ -46,27 +33,18 @@ function isReject(option: PermissionAskOption): boolean {
   return option.option_kind.startsWith("reject");
 }
 
-// --- what a picker changes ---------------------------------------------------------------
-
-/** What a conversation runs under now, or before there is one what starting it would use.
- *  Any part the record has not said is null. */
 export type RunValues = {
   backendKey: ConversationBackendKey | null;
   model: string | null;
   reasoningEffort: string | null;
 };
 
-/** The owner's pick: the backend, the model and the effort, always together. A null effort
- *  is the model's own default. A conversation that exists cannot move to another backend,
- *  so there the backend is always its own. */
 export type RunSelection = Readonly<{
   backendKey: ConversationBackendKey;
   model: string;
   reasoningEffort: string | null;
 }>;
 
-/** The pick a message carries: the whole pick when it differs from what runs now, and
- *  otherwise none. A pick equal to what runs now changes nothing, so it is not one. */
 export function runSelectionToSend(
   runsNow: RunValues,
   selection: RunSelection | null
@@ -78,18 +56,10 @@ export function runSelectionToSend(
   return unchanged ? null : selection;
 }
 
-/** The whole body of a send, pick and all. One place builds it, so one place decides.
- *
- * The message is built from the copy this browser already drew, so what goes out is what
- * is on screen: the same pieces, under the same id, stamped with the same instant. With no
- * pick, the body names no backend, model or effort, and the conversation keeps what it
- * runs, or a new one starts on the stored choice.
- */
 export function sendBodyFor(input: {
   message: { content: SentMessagePiece[]; senderLabel: string; mode: PromptDeliveryMode; messageId: string;
     sentAtUnixMilliseconds: number; reconcilesSequence?: number };
   runsNow: RunValues;
-  /** The owner's pick for this message, or null for none. */
   selection: RunSelection | null;
   conversationId: string | null;
 }): OwnerSendBody {
@@ -121,7 +91,6 @@ export function modelDisplayName(
   return model_name(value, match?.resolved_display_name ?? match?.display_name);
 }
 
-/** What this model really is, when the catalog says. Absent stays absent. */
 export function modelDetail(
   models: readonly { model_id: string; detail?: string | null }[],
   value: string | null
@@ -130,15 +99,6 @@ export function modelDetail(
   return models.find((model) => model.model_id === value)?.detail ?? null;
 }
 
-/** The value a selector shows when nobody has picked anything.
- *
- * "Default" is not a value and is never offered as one — it is a word for whichever
- * concrete value is already in force. So the face shows that concrete value: what the
- * conversation is actually running if the record says, otherwise what a conversation
- * started here right now would run, which its owner resolves. Where nobody can say —
- * an owner yet to answer, a backend that names no model of its own — the face is left
- * empty rather than filled with an invented word, which is the honest end of it.
- */
 export function preselectedValue(
   currentValue: string | null,
   whatItWouldStartOn: string | null | undefined
@@ -146,7 +106,6 @@ export function preselectedValue(
   return currentValue ?? whatItWouldStartOn ?? null;
 }
 
-/** The model's reasoning-effort option: its select descriptor whose role is "reasoning". */
 export function reasoningDescriptor(
   model: { option_descriptors?: readonly ProviderOptionDescriptor[] }
 ): SelectProviderOptionDescriptor | null {
@@ -156,12 +115,6 @@ export function reasoningDescriptor(
   ) ?? null;
 }
 
-/** The reasoning efforts on offer for the model actually in force.
- *
- * A selected model uses only its own reasoning descriptor. Unknown support does not
- * inherit a sibling model's efforts. Without a selected model, backend defaults remain
- * available for the unselected control.
- */
 export function effortOptionsFor(
   models: readonly { model_id: string; option_descriptors?: readonly ProviderOptionDescriptor[] }[],
   modelInForce: string | null,
@@ -173,15 +126,7 @@ export function effortOptionsFor(
   return descriptor?.options.map((option) => ({ value: option.id, name: option.label })) ?? [];
 }
 
-// --- what shape of ask this is -------------------------------------------------------------
-
-/** The three kinds of thing an agent can stop and wait for.
- *
- * ``permission`` is the ask this pane was built for: the backend offers answers that
- * allow or refuse something. ``question`` is an ask whose options are real choices —
- * answering it is picking one, not approving it, so approving language would be wrong.
- * ``shapeless`` is an ask carrying nothing to pick at all, which must still be escapable.
- */
+/** A shapeless ask must still be escapable, or the person is left with no way out of a wait. */
 export type AskShape = "permission" | "question" | "shapeless";
 
 export function askShape(ask: { options?: readonly PermissionAskOption[] } | null): AskShape {
@@ -196,8 +141,6 @@ export function askShape(ask: { options?: readonly PermissionAskOption[] } | nul
 export type AskQuestionChoice = {
   optionId: string;
   label: string;
-  /** The number key that picks this one, for the first nine. Past that there is no key —
-   *  the choice is still there and still clickable, it just has no shortcut. */
   shortcutDigit: number | null;
 };
 
@@ -211,7 +154,6 @@ export function askQuestionChoices(
   }));
 }
 
-/** The choice a number key picks, or nothing if that key picks none. */
 export function askChoiceForDigit(
   ask: { options?: readonly PermissionAskOption[] } | null,
   digit: number
@@ -220,23 +162,8 @@ export function askChoiceForDigit(
   return askQuestionChoices(ask)[digit - 1] ?? null;
 }
 
-/** What a delivery's fate says, in the words a person reads under the composer.
- *
- * An accepted fate says nothing: the message itself says it is waiting for delivery. A
- * started fate says nothing: the turn is already visible as itself — the prompt row,
- * the working header, the stop button — and a note repeating it would outlive the turn
- * and go stale. A refusal is a fate like any other and is reported as one — the text
- * did not get anywhere, and the sentence says why. It is never dressed up as a failed
- * request.
- */
-/** How one send from the composer ended, which decides what the composer does next.
- *
- * ``accepted``: home holds the message, so the box empties and moves on. ``refused``: the
- * message got nowhere, so its words come back to the box and the reason shows under it.
- * ``uncertain``: the agent may or may not have it, so the words come back to the box. */
 export type ConversationSendOutcome = "accepted" | "refused" | "uncertain";
 
-/** The composer's outcome for a send answer. Every success fate is ``accepted``. */
 export function conversationSendOutcomeOfFate(fate: PromptDeliveryFate): ConversationSendOutcome {
   switch (fate.fate) {
     case "accepted":
@@ -270,7 +197,6 @@ export function fateSentence(fate: PromptDeliveryFate): string | null {
   }
 }
 
-/** Project the composer from this message's record, preserving an unanswered response. */
 export function recordedMessageFateSentence(
   events: readonly ConversationEvent[], messageId: string | null, fallback: string | null
 ): string | null {

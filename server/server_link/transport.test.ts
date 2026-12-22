@@ -1,4 +1,3 @@
-/** Real TLS proves saved-link reuse and authority refusal before effects or work consumption. */
 import { test, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:https';
@@ -17,7 +16,6 @@ import {
 import { HttpSessions, read_bounded } from '../executor/machine/transport/sessions.ts';
 import { CONNECTORS } from '../executor/machine/transport/http.ts';
 
-// One fixture supplies both endpoints. No application/backend host is needed.
 test('TLS link follows a moved pointer, fences uploads, and adopts lease address replies without deadlock', async () => {
   const root = mkdtempSync(join(tmpdir(), 'server-link-tls-'));
   const key = join(root, 'key.pem'),
@@ -231,7 +229,6 @@ test('TLS link follows a moved pointer, fences uploads, and adopts lease address
     expect(consumed).toBe(7);
     const restart = new MachineServerLink(join(root, 'fresh-machine'), old_origin);
     expect(restart.current_url).toBe(new_origin);
-    // A proxy's temporary 503 page is availability failure, not a corrupt server identity.
     mode = 'probe_unavailable';
     const waiting_link = new MachineServerLink(join(root, 'restart-machine'), old_origin);
     const waiting_owner = make_owner(waiting_link);

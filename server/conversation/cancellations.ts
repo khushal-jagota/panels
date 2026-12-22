@@ -101,7 +101,6 @@ export function finish_cancellation(
   );
 }
 
-/** The home mailbox keeps the durable result. The machine can compact its command body. */
 export function read_cancellations(
   sql: ReadSql,
   conversation_id: string,

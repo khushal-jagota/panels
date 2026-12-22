@@ -1,4 +1,3 @@
-/** Full chart validation extends the shared page-kit preparer without flattening numbers. */
 import {
   is_json_record as object,
   numeric_kind,
@@ -18,7 +17,6 @@ type Schema = string | { [key: string]: Schema } | readonly Schema[] | { union: 
 const point: Schema = { label: 'string', value: { union: ['number', 'null'] }, 'axis?': 'string' };
 const series: Schema = {
   'key?': 'string',
-  // The three blues, then the line palette's hues (assets/tokens.css, --chart-series-*).
   'color?': 'blue|blue-muted|blue-dark|orange|sky|red|teal|plum|green|violet|ochre|magenta',
   'dashed?': 'boolean',
   name: 'string',
@@ -189,7 +187,6 @@ export function blocks(page: PageDocument): Block[] {
   visit(page.blocks);
   return found;
 }
-/** The headline block of a page, when its page names one. */
 export function headline_block(page: PageDocument): ChartBlock | ChecklistBlock | null {
   const id = page.headline?.block_id;
   if (id === undefined) return null;

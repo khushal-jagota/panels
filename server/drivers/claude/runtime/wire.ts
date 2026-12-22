@@ -13,7 +13,6 @@ export function raw_user_message_uuids(message: Record<string, unknown>): Set<st
   return values;
 }
 
-/** Deliver nonblank, right-trimmed stderr lines. */
 export class ObservedStderr {
   private readonly decoder = new StringDecoder('utf8');
   private pending = '';
@@ -28,9 +27,7 @@ export class ObservedStderr {
     if (!stripped) return;
     try {
       this.callback(stripped);
-    } catch {
-      /* A failed callback cannot stop later diagnostics. */
-    }
+    } catch {}
   }
   private take_text(text: string): void {
     const pieces = text.split('\n');

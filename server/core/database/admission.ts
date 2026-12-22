@@ -1,14 +1,11 @@
-/** An existing database must match this application's committed schema frontier. */
 import { readFileSync } from 'node:fs';
 import { createReadAccess } from './index.ts';
 import type { ApplicationSchemaSeed, ReadAccess } from './contracts.ts';
 
-/** This application's seed. Its revision is the only one startup admits. */
 export const application_schema_seed = JSON.parse(
   readFileSync(new URL('./application_schema.json', import.meta.url), 'utf8'),
 ) as ApplicationSchemaSeed;
 
-/** The alembic_version rows through a reader that never writes. Null when the table is missing. */
 export function read_schema_revisions(database_path: string): string[] | null {
   let reader: ReadAccess | undefined;
   try {
@@ -27,7 +24,6 @@ export function read_schema_revisions(database_path: string): string[] | null {
   }
 }
 
-/** Refuse a database at any revision other than `expected`. */
 export function require_schema_revision(database_path: string, expected: string): void {
   let actual: string[] | null;
   try {

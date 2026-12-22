@@ -1,4 +1,3 @@
-/** Bounded prior-conversation metadata in one read-only database snapshot. */
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { PAGE_MAX_BYTES, PAGE_SIZE } from '../../files/catalog/config.ts';
@@ -80,8 +79,6 @@ export function read_history_page(sql: ReadSql, input: HistoryPageInput): Conver
         let continuation: HistoryRow | null = null;
         for (let begin = first; begin < end;) {
           const batch_size = Math.min(PAGE_SIZE, end - begin);
-          // Pay the initial rank offset once per range. Later batches seek from
-          // the last indexed tuple instead of revisiting every earlier row.
           const rows: HistoryRow[] =
             continuation === null
               ? sql.all<HistoryRow>(

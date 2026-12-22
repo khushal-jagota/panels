@@ -1,4 +1,3 @@
-/** Test-only controls for the shared scripted process and exact committed record rows. */
 import type { Area } from '../../core/authority/register.ts';
 import type { TestCompositionContext } from '../../core/start.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -91,8 +90,6 @@ export function scriptedConversationControls(
           ticket_choice_fault.close();
           await pending.close();
           await terminal.close();
-          // HTTP close runs beside the core's shutdown, which detaches each scripted
-          // child. Terminate only the children that remain after that shutdown.
           await core.settled().catch(() => {});
           await registry.close();
         });
@@ -195,7 +192,6 @@ export function scriptedConversationControls(
           if (request.body?.only_if_running === true && !(await core.is_running(id)))
             return { ok: true };
           const child = registry.child(id);
-          // A failed ending with the agent's words, as a signed-out agent's turn ends.
           await child.finish({
             ending: request.body?.ending,
             error_summary: request.body?.error_summary,

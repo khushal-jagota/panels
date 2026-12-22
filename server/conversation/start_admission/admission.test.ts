@@ -1,4 +1,3 @@
-/** No engine existed to prove pending-start fairness or durable admission. */
 import { expect, test, vi } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
@@ -31,7 +30,7 @@ function setup(limit = 4) {
 
 // Risk: the oldest start cannot go and stops all others, as on 12 November, or it asks after the
 // new ones at each pass and never gets its turn. New Tickets do ask before an older Worker.
-test('reachable eligible order and supervisor priority hold only while a waiting start still asks', () => {
+test('the line keeps its order, its priorities and the last slot while a waiting start still asks', () => {
   const { admission: a, request: r, tick } = setup();
   let reachable = false;
   a.configure_destinations((destination) => destination === HOME_MACHINE_ID || reachable);
@@ -59,6 +58,36 @@ test('reachable eligible order and supervisor priority hold only while a waiting
     expect(a.try_start(r(`new ${pass}`))).toBe(false);
     expect(a.try_start(r('old'))).toBe(pass === 2);
   }
+  // A pass can take longer than any fixed time. The one that asked in the last pass still waits.
+  expect(a.try_start(r('next old'))).toBe(false);
+  for (const holder of ['starts', 'old']) {
+    a.finish(holder);
+    tick(60);
+  }
+  expect(a.try_start(r('new in a slow pass'))).toBe(false);
+  expect(a.try_start(r('next old'))).toBe(true);
+
+  // Each machine keeps its last slot for a supervisor.
+  const { admission: b, request: q, tick: later } = setup(2);
+  b.configure_destinations((destination) => destination === HOME_MACHINE_ID || reachable);
+  expect(b.try_start(q('worker', 'away'))).toBe(true);
+  later();
+  expect(b.try_start(q('second worker', 'away'))).toBe(false);
+  expect(b.try_start(q('manager', 'away', 'supervisor'))).toBe(true);
+  // A decision of the User starts at once, also when all slots are taken, and automatic starts
+  // wait for it. One that waited for its machine goes first in the line.
+  expect(b.try_start(q('decision', 'away'), { waited_for_machine: false })).toBe(true);
+  for (const done of ['worker', 'manager']) b.finish(done);
+  later();
+  expect(b.try_start(q('second worker', 'away'))).toBe(false);
+  expect(b.try_start(q('waited', 'away'), { waited_for_machine: true })).toBe(false);
+  b.finish('decision');
+  expect(b.try_start(q('second worker', 'away'))).toBe(false);
+  expect(b.try_start(q('waited', 'away'), { waited_for_machine: true })).toBe(true);
+  // An agent that moves while its machine is away starts on its new machine.
+  reachable = false;
+  expect(b.try_start(q('moves', 'away'))).toBe(false);
+  expect(b.try_start(q('moves'))).toBe(true);
 });
 
 test('queueing refunds only unattempted latest grants and a batch shares one permit', () => {
@@ -129,17 +158,4 @@ test('failed preparation retries while attempted delivery stays uncertain until 
   expect(a.has_requests(['prepare'])).toBe(true);
   a.retire_source(db, source);
   expect(a.snapshots()).toEqual([]);
-});
-
-// Gap: only the home kept its last slot for a supervisor. The Chief and Managers can now run elsewhere.
-test('every machine keeps its last start slot for a supervisor', () => {
-  const { admission: a, request: r, tick } = setup(2);
-  // An agent that moves while its machine is away starts on its new machine.
-  expect(a.try_start(r('moves', 'away'))).toBe(false);
-  expect(a.try_start(r('moves'))).toBe(true);
-  a.configure_destinations(() => true);
-  expect(a.try_start(r('worker', 'away'))).toBe(true);
-  tick();
-  expect(a.try_start(r('second worker', 'away'))).toBe(false);
-  expect(a.try_start(r('manager', 'away', 'supervisor'))).toBe(true);
 });

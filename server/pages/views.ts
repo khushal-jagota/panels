@@ -297,10 +297,6 @@ export function document_readings_json(
       : {}),
   };
 }
-/**
- * The status the headline's own rule gives. A chart reads its projection or its
- * measure values. A checklist has a status only with a deadline.
- */
 function headline_status(
   page: ReadingSubject['page'],
   projections: Record<string, ChartProjection>,
@@ -325,7 +321,6 @@ function headline_status(
     values.filter((value) => value.measure_id === block.measure_id),
   );
 }
-/** The ranges each chart offers. A chart of a weekly dataset has no Daily. */
 function range_choices_of(sql: ReadSql): (chart: ChartBlock) => readonly ChartRangeId[] {
   const reports = new Map<string, DatasetReportsEvery>();
   return (chart) => {
@@ -336,7 +331,6 @@ function range_choices_of(sql: ReadSql): (chart: ChartBlock) => readonly ChartRa
     return range_choices(chart, reports.get(binding.dataset_id));
   };
 }
-/** The subject with only the charts of one part. Other blocks are not read. */
 function shown_subject(subject: ReadingSubject, show: ChartSelection): ReadingSubject {
   return {
     ...subject,
@@ -346,10 +340,6 @@ function shown_subject(subject: ReadingSubject, show: ChartSelection): ReadingSu
     },
   };
 }
-/**
- * Charts that cut one data set carry the same raw results. A selected read sends each
- * result once, beside the charts, and each chart's own list stays empty.
- */
 function hoist_dataset_results(
   categories: Record<string, CategoryChartProjection>,
   projections: Record<string, ChartProjection>,
@@ -364,19 +354,12 @@ function hoist_dataset_results(
 }
 const CHART_RANGES: readonly ChartRangeId[] = [...DAY_RANGES, ...CHART_PERIODS];
 /**
- * One part of a page's charts read. Part 0 is what the page shows when it opens: the
- * charts outside tabs and in each first tab, each in its chosen range. Part 1 is the
- * other ranges of those charts. Each later part is one other tab, in every range.
- *
- * A current client names its choices with `chart_ranges`, and each chart offers its own
- * range choices: Daily, Weekly and Monthly on a date axis. A chart not named opens on
- * Month or on its smallest unit. Older iPhone builds name theirs with `ranges`, or with
- * nothing, and read Week, Month and All time, where a chart not named opens on Month.
+ * Older iPhone builds send `ranges` or nothing, and read Week, Month and All time; a chart not
+ * named opens on Month.
  */
 export interface PagePart {
   part: number;
   ranges: Readonly<Record<string, string>>;
-  /** True when the client reads each chart's own range choices. */
   range_choices: boolean;
 }
 function chosen_map(
@@ -387,9 +370,7 @@ function chosen_map(
   let chosen: unknown = null;
   try {
     chosen = JSON.parse(text);
-  } catch {
-    /* Refused below. */
-  }
+  } catch {}
   if (
     typeof chosen !== 'object' ||
     chosen === null ||
@@ -423,7 +404,6 @@ export function page_part_query(
         range_choices: false,
       };
 }
-/** The charts of each tab group: group 0 shows on open, each later group is one tab. */
 function chart_groups(page: ReadingSubject['page']): ChartBlock[][] {
   const groups: ChartBlock[][] = [[]];
   const visit = (items: Block[], group: number): void => {
@@ -458,7 +438,6 @@ export function part_selection(
   };
   if (part === 0) for (const chart of groups[0]!) show.set(chart.id, new Set([chosen(chart)]));
   else if (part === 1) {
-    // Only a bound chart has ranges on the server. Others came whole in part 0.
     for (const chart of groups[0]!)
       if (chart.binding)
         show.set(chart.id, new Set(choices(chart).filter((range) => range !== chosen(chart))));

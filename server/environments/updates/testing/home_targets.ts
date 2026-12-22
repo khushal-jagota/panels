@@ -1,4 +1,3 @@
-/** Reuse the archive child and recorded admission, without a service or candidate execution. */
 import { createWriteStream } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';

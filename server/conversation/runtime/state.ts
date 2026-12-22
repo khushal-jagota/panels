@@ -104,6 +104,8 @@ export class ConversationState {
   readonly steer_settlements = new Set<Deferred<void>>();
   late_steer_generation = 0;
   readonly late_steers = new Set<Promise<void>>();
+  /** Cancel commands whose answer can name unread steers. A discarded queue discards those too. */
+  readonly cancelled_steers = new Map<string, { answered: Deferred<void>; discard: boolean }>();
   readonly background_tasks_stopped_since_the_agent_last_acted = new Map<string, string>();
   child_is_quarantined = false;
   stop_hold:

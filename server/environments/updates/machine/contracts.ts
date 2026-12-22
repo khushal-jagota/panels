@@ -1,4 +1,3 @@
-/** Existing VPS/Mac update wire channel. */
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { MachineUpdateOperations } from '../contracts.ts';
 import type { PresenceJudgement, PresenceRecord } from '../../../executor/contracts.ts';

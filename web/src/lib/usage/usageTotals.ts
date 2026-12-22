@@ -72,7 +72,6 @@ function bucketTokens(bucket: UsageBucket): number {
   );
 }
 
-/** Calculate the page totals from the local server's selected usage summary. */
 export function calculateUsageTotals(summary: UsageSummary): UsageTotals {
   let costUsd = 0;
   let uncachedInputTokens = 0;

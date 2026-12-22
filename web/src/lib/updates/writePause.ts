@@ -1,17 +1,11 @@
 import { get, writable } from "svelte/store";
 import type { UpdateStatus } from "./contracts";
 
-/** Why the page holds writes: the server's reason, or this page opening newer screens. */
 export type UpdatePauseReason = "update" | "move" | "screens";
 export type UpdatePause = { blocked: boolean; reason: UpdatePauseReason | null };
 export type UpdateRefusal = "update_in_progress" | "screens_outdated";
-/** What the page does once the server admits its writes again. */
 export type UpdateResume = "reload" | "recover" | null;
 
-/**
- * The page's one write pause. The server's admission owns it. A refusal holds it until the next
- * status read, and the status polls while the page is paused.
- */
 export function createUpdateWritePause() {
   const state = writable<UpdatePause>({ blocked: false, reason: null });
   // Publish only a change: the status read that observes the pause also polls from it.
@@ -24,7 +18,7 @@ export function createUpdateWritePause() {
       set(true, "screens");
       return null;
     }
-    // A missing status keeps the pause. The status poll brings the next answer.
+    // A missing status keeps the pause.
     if (!status) return null;
     if (status.writes_admitted === false) {
       set(true, status.write_pause_reason ?? "update");

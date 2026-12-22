@@ -18,7 +18,6 @@ function empty_attention(): Omit<TicketPresentation, 'group' | 'needs'> {
     agent_state: 'idle',
   };
 }
-/** Done and backlogged Tickets wait on no one, so their need never reads a conversation. */
 function settled(record: Record<string, unknown>): boolean {
   return !('integrity_error' in record) && (!!record.is_backlogged || ticketIsTerminal(record));
 }
@@ -37,7 +36,6 @@ export async function add_work_attention(
 ): Promise<void> {
   database.read((sql) => apply_work_attention(sql, tickets, managers));
 }
-/** `add_work_attention` inside a read that is already open. */
 export function apply_work_attention(
   sql: ReadSql,
   tickets: Record<string, unknown>[] = [],
@@ -81,8 +79,6 @@ export function apply_work_attention(
         records.set(row.id, { ...JSON.parse(row.value), parent_settled: row.parent_settled });
     }
     const conversation_ids = new Set(links.values());
-    // A requested row still shows its conversation's signal. A child counted only for its
-    // Manager's needs reads no conversation when it is done or backlogged.
     for (const [id, row] of records) {
       if (typeof row.conversation_id === 'string' && (requested.has(id) || !settled(row)))
         conversation_ids.add(row.conversation_id);

@@ -1,4 +1,3 @@
-/** Generate TypeScript types from the native executor wire schema. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { format } from 'prettier';
@@ -126,7 +125,6 @@ export async function generate_types(schema: WireSchema): Promise<string> {
     'export type WireRootName = keyof WireTypes;\n';
   return await format(source, { parser: 'typescript', printWidth: 100, singleQuote: true });
 }
-/** One definition per line keeps a regenerated schema diff local and deduplicated. */
 export function schema_text(schema: WireSchema): string {
   schema = canonical(schema) as WireSchema;
   return (

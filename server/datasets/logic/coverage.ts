@@ -12,7 +12,6 @@ export function dataset_coverage(
     const start = local_midnight(day, result.output.timezone);
     const day_end =
       day < '9999-12-31' ? local_midnight(offset_date(day, 1), result.output.timezone) : Infinity;
-    // A weekly reporting cadence also accepts sources that take a one-day reading each week.
     const week_interval = reports_every === 'week' && result.query_end_at > day_end;
     const end = week_interval
       ? day > '9999-12-24'

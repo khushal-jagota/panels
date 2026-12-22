@@ -1,4 +1,3 @@
-/** The server keeps preview destinations; native process evidence stays on the machine. */
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -17,7 +16,6 @@ export interface PreviewMachine {
   readonly incarnation: string;
   readonly protocol: string;
   readonly require_current: () => void;
-  /** Whether the machine's presence still holds it present. */
   readonly present: () => boolean;
 }
 interface Entry {
@@ -70,7 +68,6 @@ export class RemotePreviews {
   private latest(ticket_id: string): Entry | undefined {
     return [...this.entries.values()].reverse().find((e) => e.record.ticket_id === ticket_id);
   }
-  /** Reserve a fresh generation on the Ticket's machine. It replaces the Ticket's previous one. */
   prepare(ticket_id: string, machine: PreviewMachine): object {
     this.eligible(ticket_id, machine);
     const previous = this.latest(ticket_id);
@@ -93,7 +90,6 @@ export class RemotePreviews {
     this.entries.set(record.generation, { record, machine });
     return this.result(record);
   }
-  /** The Ticket's latest generation, or null. A registration request names this one. */
   prepared(ticket_id: string): PreviewRecord {
     const entry = this.latest(ticket_id);
     if (!entry || entry.record.state !== 'prepared')
@@ -106,13 +102,10 @@ export class RemotePreviews {
     if (entry.record.state === 'active') {
       try {
         this.check(ticket_id, entry.record.generation);
-      } catch {
-        // check() ended it and recorded why.
-      }
+      } catch {}
     }
     return this.result(entry.record);
   }
-  /** End one generation if it is still current, leaving any newer one alone. */
   withdraw(generation: string, reason: string): void {
     const entry = this.entries.get(generation);
     if (entry) this.end(entry, reason);

@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** Review's top line: the shown card's owner on the left, its actions on the right.
-   * Skip and the menu keep their places even when the pass or Open has to fold. */
   import { getContext, type Snippet } from "svelte";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
@@ -26,7 +24,6 @@
   let cleanupNote = $state<string | null>(null);
   let error = $state<unknown>(null);
 
-  // Measure the actual labels, including their gaps, even while folded.
   let width = $state(0);
   let fixedWidth = $state(0);
   let openWidth = $state(0);
@@ -76,7 +73,6 @@
   .fixed { gap:var(--space-1); }
   .optional { padding-right:var(--space-1); }
   .folded { position:absolute; visibility:hidden; }
-  /* Move machine in the menu still opens the move's current status. */
   .fixed :global([data-work-move]) { display:none; }
   p { color:var(--tone-tertiary); font-size:var(--type-small); }
   @media (max-width:720px) {

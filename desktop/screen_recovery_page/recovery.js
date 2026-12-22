@@ -1,4 +1,3 @@
-// This page belongs to the native shell, outside the failed screen copy.
 const workspace = location.search === '?workspace';
 document.querySelector('h1').textContent = workspace
   ? 'Regular Staff could not reopen the workspace'

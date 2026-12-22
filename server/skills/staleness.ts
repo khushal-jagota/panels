@@ -9,7 +9,6 @@ import type { CommandNode, StaleReference } from './contracts.ts';
 import { PACKAGED_SKILLS_ROOT, read_all_skill_sources } from './data.ts';
 import { RETIRED_PANELS_SKILL_NAMES } from './sources.ts';
 const CREATE_KEYS = new Set<string>(TICKET_CREATE_KEYS);
-/** The names this build's CLI declares, hidden commands included. A leaf is null. */
 function command_tree(command: Command): CommandNode | null {
   if (!command.commands.length) return null;
   return Object.fromEntries(command.commands.map((child) => [child.name(), command_tree(child)]));
@@ -51,9 +50,7 @@ export function ticket_create_examples(text: string): Record<string, unknown>[] 
     try {
       const data: unknown = JSON.parse(body.slice(1, -1).join('\n'));
       if (is_record(data)) result.push(data as Record<string, unknown>);
-    } catch {
-      /* Nonliteral examples do not declare a contract. */
-    }
+    } catch {}
   }
   return result;
 }

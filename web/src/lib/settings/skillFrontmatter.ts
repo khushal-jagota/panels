@@ -1,14 +1,6 @@
-/** A managed skill's Markdown body, split into its leading frontmatter and the instructions.
- *
- * The server keeps a skill's own frontmatter apart from `markdown_body`, but some stored
- * bodies still begin with a copy of it, sometimes two: a `---` line, YAML keys, a closing
- * `---` line. Rendered as Markdown, that copy reads as a broken heading. Settings shows and
- * edits `body` only, and writes `frontmatter + body` back, so a save changes nothing the
- * person did not see.
- *
- * `frontmatter` is every leading block, with the blank lines around them, so that
- * `frontmatter + body` is always the original string. A block counts only when it closes
- * and its first line is a `key:`; a body that opens with a Markdown rule is left alone.
+/**
+ * Some stored skill bodies begin with a copy of their frontmatter, so saving must write
+ * frontmatter plus body back unchanged.
  */
 export function splitSkillFrontmatter(markdown: string): { frontmatter: string; body: string } {
   let offset = skipBlankLines(markdown, 0);
@@ -34,7 +26,6 @@ function skipBlankLines(text: string, start: number): number {
   return cursor;
 }
 
-/** Where the frontmatter block starting at `start` ends, or null if none starts there. */
 function blockEnd(text: string, start: number): number | null {
   if (start >= text.length) return null;
   const open = lineAt(text, start);

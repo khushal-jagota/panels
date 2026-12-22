@@ -1,4 +1,3 @@
-// GitHub is confined to this adapter. Generic feeds let the proof use private signed builds.
 import { reporter } from '../failures/report';
 import { refused, UpdateFault } from './failures';
 import { app, net } from 'electron';
@@ -23,7 +22,7 @@ export async function updateFeed(): Promise<string> {
 
   const releases: DesktopRelease[] = [];
   const feeds = new Map<string, string>();
-  // GitHub returns creation order, which need not equal desktop version order.
+  // GitHub returns releases in creation order, which need not equal desktop version order.
   for (let page = 1; ; page++) {
     const response = await net.fetch(`${REPOSITORY_API}/releases?per_page=100&page=${page}`, {
       headers: { Accept: 'application/vnd.github+json' },

@@ -13,7 +13,6 @@ import { noteServerTime } from "../src/lib/serverClock";
 
 const attempt = { attempt_id: "a1", from_sha: "1".repeat(40), to_sha: "2".repeat(40),
   state: "failed" as const, completed_at: new Date(0).toISOString(), detail: null, deadline_at: null, interruption: null };
-// The server builds the card from the rest of the status, so every fixture carries the server's card.
 const withCard = (value: Omit<UpdateStatus, "card">): UpdateStatus => ({ ...value, card: update_card(value) });
 const status: UpdateStatus = withCard({ state: "available", allowed_actions: ["update"], writes_admitted: true, write_pause_reason: null,
   client_versions: [], machines: [], available_machines: [], interruption: { stops_agents: false, agents: [], machine_ids: [] },
@@ -101,7 +100,6 @@ describe("the update cover and sidebar", () => {
   it("keeps a known restart covered after connection loss, an expired deadline, and screen replacement", () => {
     expect(desktopUpdateCover({ phase: "running", step: "machines", status: null, startedAt: 1, serverAnswers: true }, null))
       .toMatchObject({ phase: "updating", step: "machines", startedAt: 1 });
-    // A relaunch waits for the server. A restart it saw begin says so while the server is away.
     const away = { phase: "running", step: "server", startedAt: 1, serverAnswers: false } as const;
     expect(desktopUpdateCover({ ...away, status: null }, null)?.step).toBe("waiting");
     const stopping = at("updating", { attempt: { ...attempt, state: "installing", step: "pausing" } });
@@ -118,8 +116,6 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...lost, status: active, now: 4999 })?.phase).toBe("updating");
     const late = updateCoverView({ ...lost, status: active, now: 5000 });
     expect(late).toMatchObject({ phase: "late", lead: "Taking longer than usual.", step: "waiting" });
-    // The time counts on this device's clock: from the press here, or from the server's start
-    // corrected by the server's own time. A device a minute behind still counts from the start.
     const restarting = at("updating", { attempt: { ...attempt, state: "installing", step: "restarting", started_at: new Date(100_000).toISOString() } });
     expect(updateCoverView({ ...cover, status: restarting, pressedAt: 7 })?.startedAt).toBe(7);
     noteServerTime(160_000, "heartbeat", 100_000);
@@ -134,7 +130,6 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...lost, session: handoff, status: undefined, now: 5000 })).toEqual(late);
     expect(updateCoverView({ ...cover, session: handoff, status: undefined, now: 4999 })?.phase).toBe("updating");
     expect(updateCoverView({ ...cover, session: handoff, status: recovered, behind: true })?.phase).toBe("updating");
-    // A server receipt alone cannot finish the handoff. Release the page for a machine retry.
     const desk = { ...machine("Desk", "updating"), attempt_id: attempt.attempt_id };
     const current = { ...desk, state: "current" as const, changed: false, build_id: "new" };
     const returned = (row: MachineUpdateState) => at("up_to_date", { ...recovered, machines: [
@@ -153,7 +148,6 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...cover, session: handoff, status: ready })?.phase).toBe("done");
     expect(updateCoverView({ ...cover, session: { ...handoff, observedAttempt: "previous" }, status: ready })).toBeNull();
     expect(updateCoverView({ ...cover, session: handoff, status: returned({ ...current, target_build_id: null }) })?.phase).toBe("done");
-    // Back on the new version, the take-over says Updated, holds it, then hands back.
     const done = updateCoverView({ ...cover, session: handoff, status: recovered });
     expect(done).toMatchObject({ phase: "done", title: "Updated.", lead: "Opening Regular Staff." });
     const holding = { ...handoff, progress: { ...handoff.progress, view: done!, doneAt: 1000 } };
@@ -261,11 +255,9 @@ describe("owner update actions", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { answer = resolve; })));
     const pressed = performUpdateAction(status, { action: "install" });
     expect(get(updateStarting)).not.toBeNull();
-    // A second press while the first is in flight sends nothing.
     await performUpdateAction(status, { action: "install" });
     answer(new Response("{}"));
     await pressed;
-    // The attempt can land just after the route answers. The old answer keeps the press.
     settleUpdateStarting(status);
     expect(get(updateStarting)).not.toBeNull();
     settleUpdateStarting(at("updating", { attempt }));
