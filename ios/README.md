@@ -672,7 +672,9 @@ delivery says why the message was not delivered. Only the full conversation show
 the queue above the composer. Long queues scroll in place. After a relaunch,
 the queue still offers Steer in and removal for each message the server holds.
 Receipts settle delivery even when
-the corresponding row falls outside the loaded window.
+the corresponding row falls outside the loaded window. An uncertain receipt
+adds no caption to a message or Worker step and leaves Focus and Latest alone.
+Staff messages keep their sender without a claim that the message arrived.
 System and other-agent prompts retain their sender labels in the thread and latest
 line; only owner prompts are attributed to You. Conversation pages share one refresh
 error inside the composer; a read that cannot reach the server shows none. Speech errors, attachments and retry controls also stay

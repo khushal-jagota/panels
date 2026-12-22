@@ -132,7 +132,7 @@ import XCTest
     func testUnsettledRetryResendsOriginalAndLeavesNewerDraft() async throws {
         let api = makeAPI()
         ReviewChiefProtocol.state.reset(pointer: "original")
-        ReviewChiefProtocol.state.fate = "accepted"
+        ReviewChiefProtocol.state.fate = "uncertain"
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("phone.store")))
@@ -149,10 +149,17 @@ import XCTest
         page.restore(api: api)
         page.composer.draft = "Newer words"
         XCTAssertTrue(page.canRetrySend)
+        XCTAssertEqual(page.note, ConversationDelivery.unconfirmedNote)
         page.retrySend()
         await outbox.drain(api: api)
         page.refreshAttempt()
         XCTAssertEqual(page.attempt?.state, "sent")
+        XCTAssertEqual(page.attempt?.note, ConversationDelivery.unconfirmedNote)
+        XCTAssertNil(page.note)
+        let restored = ReviewChiefMessageModel(outbox: outbox)
+        restored.restore(api: api)
+        XCTAssertNil(restored.note)
+        XCTAssertFalse(restored.canRetrySend)
         XCTAssertEqual(page.composer.draft, "Newer words")
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
         let post = try XCTUnwrap(ReviewChiefProtocol.state.posts.first)

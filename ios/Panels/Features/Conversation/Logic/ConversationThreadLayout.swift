@@ -153,7 +153,7 @@ extension ConversationRow {
     /// A brief delivery update that clears on its own, "Delivery unconfirmed", draws no line and
     /// no gap, and is not new output for Latest (the User's rule, 21 Dec).
     var drawnNote: String? {
-        guard let note, body?.workerStep != nil || (own && note != ConversationDelivery.unconfirmedNote) else { return nil }
+        guard let note, note != ConversationDelivery.unconfirmedNote, own || body?.workerStep != nil else { return nil }
         return note
     }
 }

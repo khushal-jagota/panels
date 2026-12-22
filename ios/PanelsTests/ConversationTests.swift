@@ -939,7 +939,21 @@ import UniformTypeIdentifiers
 
     /// The User's rule (21 Dec): an update that clears on its own in about a second leaves no line
     /// and no gap under the message, and does not mark Latest. Failures and longer waits stay.
-    func testOnlyLastingNotesAreDrawnUnderTheUsersMessage() {
+    func testOnlyLastingNotesAreDrawnUnderMessagesAndSteps() throws {
+        var body = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt_uncertain"}"#.utf8))
+        let staff = ConversationItemPresentation.messageReceived(body, name: "The Boss")
+        XCTAssertEqual(staff.label, "Message")
+        XCTAssertEqual(staff.preview, "from The Boss")
+        XCTAssertNil(staff.ended)
+        let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
+        XCTAssertEqual(staff, ConversationItemPresentation.messageReceived(accepted, name: "The Boss"))
+        body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])
+        let step = ConversationRow(id: "step", text: "Start", own: false, note: ConversationDelivery.unconfirmedNote, body: body)
+        XCTAssertNil(step.drawnNote)
+        var refused = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt_refused"}"#.utf8))
+        XCTAssertEqual(ConversationItemPresentation.messageReceived(refused, name: "The Boss").ended, "Not delivered")
+        refused.workerStep = body.workerStep
+        XCTAssertEqual(ConversationRow(id: "step", text: "Start", own: false, note: "Not delivered", body: refused).drawnNote, "Not delivered")
         XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationDelivery.unconfirmedNote).drawnNote)
         XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered").drawnNote, "Not delivered")
         XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationItemPresentation.discardedNote).drawnNote,
@@ -948,7 +962,7 @@ import UniformTypeIdentifiers
         XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Delivery unconfirmed").drawnNote, "Only the User's messages and steps carry notes")
     }
 
-    /// Uncertain, and a fate this build does not know, show "Delivery unconfirmed" and never retry.
+    /// Uncertain, and a fate this build does not know, keep the outcome without a caption or retry.
     func testUncertainOrUnknownSendShowsUnconfirmedAndDoesNotRetry() async {
         let blankModel = ConversationModel()
         blankModel.draft = " \n "
