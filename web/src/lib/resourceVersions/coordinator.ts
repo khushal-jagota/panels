@@ -104,6 +104,14 @@ export function createResourceCoordinator(client: QueryClient) {
   }
 
   return {
+    /** Read one shown body now, without a revision check. Its change is already known. */
+    readNow(queryKey: readonly unknown[]): void {
+      const query = client.getQueryCache().find({ queryKey, exact: true });
+      if (!query?.isActive()) return;
+      const started = reading.get(query);
+      if (started) started.wanted = true;
+      else read(query, generation);
+    },
     refresh(): Promise<void> {
       pending = true;
       if (!probing) {

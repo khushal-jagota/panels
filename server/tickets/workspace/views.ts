@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { reviewChoices } from '../logic/review_choices.ts';
 import type {
   WorkspaceFieldBody,
@@ -14,6 +15,7 @@ import * as step_attempts from '../data/step_attempts.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import type { Principal } from '../../core/contracts.ts';
 import type { Ticket } from '../contracts.ts';
+import { ticket_state } from './state.ts';
 
 /** Who decided what in a stuck note, so the Ticket page names the decider, not the reader. */
 function decision_of(sql: ReadSql, ticket: Ticket, operation_id: string) {
@@ -40,10 +42,16 @@ function decision_of(sql: ReadSql, ticket: Ticket, operation_id: string) {
   };
 }
 
+/**
+ * Everything the Ticket page shows, except the text of settled stages. `held` is the `text_sha256`
+ * of the long text that the reader has: the `body` and `card` of the proposal, and `field_values`.
+ * If it is still current, `text_unchanged` says so and those keys are absent.
+ */
 export function workspace_ticket(
   sql: ReadSql,
   ticket_id: string,
   reader: Principal,
+  held?: string,
 ): WorkspaceTicket {
   const broken = broken_ticket(sql, ticket_id);
   if (broken) return broken as unknown as WorkspaceTicket;
@@ -62,16 +70,26 @@ export function workspace_ticket(
   );
   const card = pending && read_card(sql, ticket, ticket.pending_proposal!.field, reader);
   const summary = blocker_summary(sql, ticket_id);
+  const { body, ...proposal } = pending ?? {};
+  const proposal_text = pending && { body, ...(card ? { card: card.card } : {}) };
+  const field_values = gate ? { [gate]: ticket.field_values[gate] ?? '' } : {};
+  const text_sha256 = createHash('sha256')
+    .update(JSON.stringify([proposal_text, field_values]))
+    .digest('hex');
+  const unchanged = held === text_sha256;
+  const { field_values: _values, ...facts } = detail;
   return {
-    ...detail,
+    ...facts,
+    pending_proposal: pending && { ...proposal, ...(unchanged ? {} : proposal_text) },
+    ...(unchanged ? { text_unchanged: true } : { field_values }),
+    text_sha256,
+    ...ticket_state(sql, ticket, summary.blocked),
     // Only the Ticket page reads this, to say that a recap it asked for is being written.
     recap_requested_at: sql.get<{ recap_requested_at: number | null }>(
       'SELECT recap_requested_at FROM tickets WHERE id=?',
       [ticket_id],
     )!.recap_requested_at,
     workflow,
-    pending_proposal: card ? { ...pending, card: card.card } : pending,
-    field_values: gate ? { [gate]: ticket.field_values[gate] ?? '' } : {},
     field_summaries: Object.fromEntries(
       sql
         .all<{ field: string; revision: number; byte_count: number }>(
