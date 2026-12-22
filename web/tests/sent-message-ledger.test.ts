@@ -377,7 +377,7 @@ describe('the ledger', () => {
       message({ kind: 'sending' }, { messageId: 'in-flight' }),
       message({ kind: 'waiting' }, { messageId: 'unsent' }),
       message({ kind: 'waiting' }, { messageId: 'reply', sentFrom: 'review' })
-    ])]], 'tab');
+    ])]]);
     const recalled = await recallSentMessages('reload');
     expect(recalled.map(entry => [entry.messageId, entry.fate, entry.restored])).toEqual(expect.arrayContaining([
       ['in-flight', { kind: 'checking' }, true],
@@ -440,15 +440,15 @@ describe('the ledger', () => {
       message({kind:'waiting'}, {postedAtUnixMilliseconds: 10}),
       message({kind:'waiting', paused:'Kept'}, {messageId:'p'})
     ])]];
-    await moveEntries(source, 'first');
-    await moveEntries(source, 'first');
+    await moveEntries(source);
+    await moveEntries(source);
     const ledger = new SentMessageLedger('move', null);
     await ledger.load();
     expect(ledger.find('m')?.fate.kind).toBe('checking');
     expect(ledger.find('p')?.fate).toEqual({kind:'waiting', paused:'Kept'});
     await ledger.apply(answer({fate:'started'}));
     await ledger.discard('p');
-    await moveEntries(source, 'duplicated');
+    await moveEntries(source);
     expect(await recallSentMessages('move')).toEqual([]);
   });
 });

@@ -58,16 +58,21 @@ async function old(database: string, table: string, key: string, remove = false)
   } finally { db.close(); }
 }
 
-// A pre-outbox text draft has no ID. Recognize copies without keeping its words
-// in the move record. On HTTP the staging batch still identifies interrupted work.
-async function draftSource(key: string, value: Draft, batch: string): Promise<string> {
-  if (!globalThis.crypto?.subtle) return batch + ":" + key;
-  const content = JSON.stringify([key, value.words, value.files.map(identity)]);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+// A pre-outbox text draft has no ID. Its mark must survive a copied tab, even
+// on HTTP. The mark identifies a snapshot without retaining the original words.
+async function draftSource(key: string, value: Draft): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify([key, value.words, value.files.map(identity)]));
+  if (globalThis.crypto?.subtle) {
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  // HTTP lacks SubtleCrypto. Use a 64-bit FNV-1a checksum for local deduplication.
+  let checksum = 0xcbf29ce484222325n;
+  for (const byte of bytes) checksum = BigInt.asUintN(64, (checksum ^ BigInt(byte)) * 0x100000001b3n);
+  return key + ":" + bytes.length + ":" + checksum.toString(16);
 }
 
-export async function moveEntries(source: Source, batch: string): Promise<void> {
+export async function moveEntries(source: Source): Promise<void> {
   const attachments = new Set<string>();
   const pointers = new Set<string>();
   const session = source.find(([key]) => key.startsWith(UPLOAD))?.[1];
@@ -129,7 +134,7 @@ export async function moveEntries(source: Source, batch: string): Promise<void> 
     }
   }
   for (const [key, value] of drafts) {
-    const id = value.edit?.operationId ?? await draftSource(key, value, batch);
+    const id = value.edit?.operationId ?? await draftSource(key, value);
     await moveOnce(draftPrefix(key) + value.id, "draft:" + id, value, await bytes([...value.files, ...value.edit?.files ?? []]));
   }
   // Old databases can still serve another tab. Retire only the rows we have moved.
@@ -147,7 +152,7 @@ export async function moveStagedMessages(scope: string, storage: Storage): Promi
     if (!name.startsWith(prefix)) continue;
     const text = storage.getItem(name);
     if (!text) continue;
-    await moveEntries(JSON.parse(text), name);
+    await moveEntries(JSON.parse(text));
     storage.removeItem(name);
   }
 }

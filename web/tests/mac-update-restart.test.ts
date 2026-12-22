@@ -33,7 +33,7 @@ describe("Mac app restart handoff", () => {
     const edit = { words: "Check the invoice", files: [{fileKey:"one",fileName:"invoice.pdf", uploadId:"ready", phase:"ready"}],
       operationId:"withdraw-once", messageId:"message", conversationId:"chat", heldPromptId:"held" };
     const source: [string,string][] = [['panels.held-edit:["owner:chief","chat"]', JSON.stringify(edit)]];
-    await moveEntries(source, "old window");
+    await moveEntries(source);
     before.setItem("password", "private");
 
     before.setItem("panels:composer-draft:owner:chief", "half a thought");
@@ -59,7 +59,7 @@ describe("Mac app restart handoff", () => {
     expect(withdraw).toHaveBeenCalledExactlyOnceWith("held", "withdraw-once");
     await saveDraft("owner:chief", {edit:undefined, words:resumed.words, files:resumed.files});
     window.dispatchEvent(new Event("pagehide"));
-    await moveEntries(source, "duplicated");
+    await moveEntries(source);
     vi.resetModules();
     const restarted = await import("../src/lib/outbox/drafts");
     expect(await restarted.savedEdit("owner:chief")).toBeUndefined();
@@ -67,6 +67,11 @@ describe("Mac app restart handoff", () => {
     expect(restarted.draftFiles.get("owner:chief")).toMatchObject([{fileName:"invoice.pdf", uploadId:"ready"}]);
     const { list } = await import("../src/lib/outbox/storage");
     expect(await list(restarted.draftPrefix("owner:chief"))).toHaveLength(1);
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    const oldDraft: [string, string][] = [["panels:composer-draft:owner:manager:team", "Check the schedule"]];
+    await moveEntries(oldDraft);
+    await moveEntries(oldDraft);
+    expect(await list(restarted.draftPrefix("owner:manager:team"))).toHaveLength(1);
     expect(after.getItem("password")).toBeNull();
     expect(after.getItem("panels:composer-draft:owner:chief")).toBe("typed after the restart");
     expect(after.getItem("panels.update-session:https://home")).toBe("write-session");

@@ -28,7 +28,7 @@ it("reopens an uncertain outgoing send with the same exact run intent and old ab
     const looseWhole = sent("loose-whole", "loose whole", {}, {picks: {model:"sample-large",reasoningEffort:null,effortIsSet:true,backendKey:"claude"}} as Partial<SentMessage>);
     const looseModelOnly = sent("loose-model", "loose model", {}, {picks: {model:"sample-large",reasoningEffort:"high"}} as Partial<SentMessage>);
     const resend = sent("resend", "resent words", {reconciles_sequence: 41});
-    await moveEntries([["panels.sent-messages.owner:chief",JSON.stringify([message, old, fourth, resend, looseWhole, looseModelOnly])]],"tab");
+    await moveEntries([["panels.sent-messages.owner:chief",JSON.stringify([message, old, fourth, resend, looseWhole, looseModelOnly])]]);
     const recalled = await recallSentMessages("owner:chief");
     const [reopened, historical, heldForFourth, reopenedResend] =
       [message, old, fourth, resend].map(item => recalled.find(entry => entry.messageId === item.messageId)!);
