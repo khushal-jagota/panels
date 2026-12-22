@@ -107,7 +107,7 @@ extension APIClient {
     /// messages that the owner has never seen.
     private(set) var presentedThrough: Int?
     func present(through: Int) { presentedThrough = through }
-    /// Until a read works, use the newest message to the owner when the
+    /// Offline, before a read works, use the newest message to the owner when the
     /// saved view was built. The card shows only its title and recap, and Mark read reads
     /// through this bound, so a later message stays unread. A read run always wins.
     private(set) var windowBound: Int?
@@ -190,8 +190,12 @@ extension APIClient {
             guard !incoming.isEmpty else {
                 // A failed refresh cannot confirm an empty read-ahead.
                 loaded = false
-                if windowBound == nil, let bound = item.latestOwnerMessageSequence,
-                   bound > item.ownerReadThroughSequence { windowBound = bound }
+                if note == nil || error is URLError {
+                    if windowBound == nil, let bound = item.latestOwnerMessageSequence,
+                       bound > item.ownerReadThroughSequence { windowBound = bound }
+                } else {
+                    windowBound = nil
+                }
                 return
             }
         }
@@ -314,5 +318,31 @@ extension APIClient {
         if let saved = locallySavedReply, saved.id == attempt.id, saved.revision != composer.composerRevision { return }
         composer.draft = ""
         composer.attachments = []
+    }
+}
+
+/// One screen's reply and Mark read on a message card. The card and an artifact opened from
+/// it each own one on the card's shared ReviewMessageDecision, so a covered card never
+/// finishes for the screen on top.
+@MainActor @Observable final class ReviewMessageActions {
+    var capturing = false
+    private(set) var finished = false
+    func locks(_ decision: ReviewMessageDecision) -> Bool { decision.busy || capturing || finished }
+
+    func markRead(_ decision: ReviewMessageDecision, onResolve: @escaping Resolution,
+                  feedback: @escaping (Bool) -> Void) {
+        let through = decision.markReadThrough
+        Task {
+            let saved = await decision.markRead(through: through)
+            feedback(saved)
+            if saved { finish(onResolve: onResolve, coverage: .markRead(through: through)) }
+        }
+    }
+
+    typealias Resolution = (ReviewQueue.Coverage, (() -> Void)?) -> Void
+    func finish(onResolve: Resolution, coverage: ReviewQueue.Coverage = .card, afterExit: (() -> Void)? = nil) {
+        guard !finished else { return }
+        finished = true
+        onResolve(coverage, afterExit)
     }
 }

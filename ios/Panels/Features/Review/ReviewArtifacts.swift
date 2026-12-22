@@ -72,7 +72,7 @@ struct ReviewArtifactDock: ViewModifier {
             ReviewMessageDock(item: item, isActive: scenePhase == .active && !store.contentCovered, decision: decision, actions: messageActions,
                               markReadAllowed: decision.presentedThrough != nil,
                               onSkip: { skip(item, session: session) },
-                              onResolve: { through, afterExit in resolve(item, session: session, afterExit: afterExit, replyThrough: through) })
+                              onResolve: { coverage, afterExit in resolve(item, session: session, afterExit: afterExit, coverage: coverage) })
         } else {
             let decision = session.decisions.decision(for: item)
             let refusal = session.returnedDecision(item.id), returned = refusal?.shown(on: decision.ticket)
@@ -118,10 +118,10 @@ struct ReviewArtifactDock: ViewModifier {
 
     /// Handled here, in the card's order within one turn: the queue holds the card, the
     /// viewers close, then its exit finishes, so the card below never acts on it as well.
-    private func resolve(_ item: ReviewItem, session: ReviewSession, afterExit: (() -> Void)?, replyThrough: Int? = nil) {
+    private func resolve(_ item: ReviewItem, session: ReviewSession, afterExit: (() -> Void)?, coverage: ReviewQueue.Coverage = .card) {
         guard !left, session.presents(item, at: presentation ?? -1) else { afterExit?(); return }
         left = true
-        session.resolve(item, replyThrough: replyThrough)
+        session.resolve(item, coverage: coverage)
         closeArtifacts()
         afterExit?()
         withoutAnimation { session.finishExit(item) }

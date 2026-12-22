@@ -48,7 +48,7 @@ import XCTest
         await fulfillment(of: [heldSend.started], timeout: 3)
 
         let bound = try XCTUnwrap(decision.acceptedReplyThrough)
-        session.resolve(shown, replyThrough: bound)
+        session.resolve(shown, coverage: .reply(through: bound))
         var newer = shown
         newer.latestOwnerMessageSequence = 67
         XCTAssertEqual(newer.id, shown.id)
@@ -271,20 +271,26 @@ import XCTest
         XCTAssertNil(reopened.error)
     }
 
-    func testUnreadFaultKeepsQueueBoundOrSavedText() async throws {
+    func testUnreadFaultDisablesUnseenMarkReadAndKeepsSavedText() async throws {
         let api = makeAPI()
         let stub = ReviewMessageProtocol.state
         stub.reset()
         defer { clean(api) }
         var queued = item()
         queued.latestOwnerMessageSequence = 70
-        stub.readStatus = 500
         let decision = ReviewMessageDecision()
+        stub.offline = true
         await decision.load(item: queued, api: api)
-        XCTAssertNotNil(decision.error)
-        XCTAssertFalse(decision.loaded)
         XCTAssertEqual(decision.markReadThrough, 70)
-        XCTAssertEqual(decision.skipThrough, 70)
+        stub.offline = false
+        for status in [404, 500] {
+            stub.readStatus = status
+            await decision.load(item: queued, api: api)
+            XCTAssertNotNil(decision.error)
+            XCTAssertFalse(decision.loaded)
+            XCTAssertEqual(decision.markReadThrough, 0)
+            XCTAssertEqual(decision.skipThrough, 0)
+        }
         stub.readStatus = 200
         await decision.load(item: queued, api: api)
         XCTAssertNil(decision.error)
@@ -314,7 +320,8 @@ import XCTest
              "owner_read_through_sequence":2,"recap":"Saved","skipped":false,"skip_mark":{"messages":{"c":7},"asks":{}}}}]}
         """#.utf8)
         let saved = try ReviewQueueResponse.decode(queue)
-        let card = try XCTUnwrap(saved.reviewResponse(current: false)?.items.first)
+        let review = try XCTUnwrap(saved.reviewResponse(current: false))
+        let card = try XCTUnwrap(review.items.first)
         let page = Data(#"""
         {"events":[{"sequence":5,"kind":"message_to_owner","payload":{"text":"Saved text"}},
                    {"sequence":6,"kind":"agent_message","payload":{"text":"Internal"}}]}
@@ -329,6 +336,35 @@ import XCTest
         decision.present(through: decision.through)
         XCTAssertEqual(decision.markReadThrough, 5)
         XCTAssertEqual(decision.skipThrough, 5)
+
+        // The saved text ends at 5, but the saved queue already knows about 7.
+        let session = ReviewSession()
+        let app = AppStore(baseURL: api.baseURL)
+        let work = ReviewSavedWork()
+        session.update(review: review, store: app, savedWork: work, session: 0, connected: false)
+        session.startPass(.new)
+        XCTAssertEqual(session.shown?.latestOwnerMessageSequence, 7)
+        let delivery = ReviewRequestGate("owner-read")
+        stub.hold(send: delivery)
+        defer { delivery.release.signal() }
+        let resolved = expectation(description: "Mark read leaves the card")
+        ReviewMessageActions().markRead(decision, onResolve: { coverage, _ in
+            session.resolve(card, coverage: coverage)
+            session.finishExit(card)
+            resolved.fulfill()
+        }, feedback: { XCTAssertTrue($0) })
+        await fulfillment(of: [resolved, delivery.started], timeout: 3)
+        XCTAssertTrue(session.cards.isEmpty)
+        let server = LocalStore.server(api.baseURL)
+        XCTAssertEqual(Outbox.shared.entries(server).first?.readThroughSequence, 5)
+        var remaining = card
+        remaining.ownerReadThroughSequence = 5
+        session.update(review: .init(items: [remaining]), store: app, savedWork: work, session: 1, connected: true)
+        XCTAssertEqual(session.cards, [remaining], "Only the tapped mark can release the rest of the card")
+        delivery.release.signal()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while stub.bodies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(stub.bodies.first?["through_sequence"] as? Int, 5)
     }
 
     func testRefusedReplyKeepsDraftAttachmentAndRetryBoundaryAcrossRecreation() async throws {
