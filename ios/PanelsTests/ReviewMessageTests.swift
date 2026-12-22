@@ -436,7 +436,8 @@ import XCTest
         let request = try XCTUnwrap(chat.pendingRequests.first)
         let decision = try XCTUnwrap(chat.askDecision)
         await decision.loadChat(request, id: "spoken", owner: .chief, api: api)
-        XCTAssertNotNil(decision.error)
+        XCTAssertNil(decision.error, "The banner gives the reason")
+        XCTAssertTrue(decision.readLost)
         let failedRead = chat.askReadRevision
         ReviewMessageProtocol.state.offline = false
         _ = await chat.applyTail(.snapshot(snapshot), using: api)
