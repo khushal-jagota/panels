@@ -216,8 +216,21 @@ final class FormattedTextView: UITextView {
         bar.tintColor = UIColor(PanelsTheme.text)
         bar.sizeToFit()
         inputAccessoryView = bar
+        textDragInteraction?.isEnabled = false
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    /// Plain words go to the clipboard. The marks of this editor mean nothing outside it.
+    override func copy(_ sender: Any?) {
+        let words = (text as NSString).substring(with: selectedRange).replacingOccurrences(of: FormattedTextSource.lineBreak, with: "\n")
+        if !words.isEmpty { UIPasteboard.general.string = words }
+    }
+
+    override func cut(_ sender: Any?) {
+        copy(sender)
+        // Through the delegate, so a table stays as it is.
+        if selectedRange.length > 0, delegate?.textView?(self, shouldChangeTextIn: selectedRange, replacementText: "") != false { deleteBackward() }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
