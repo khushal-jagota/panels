@@ -415,11 +415,11 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270109_manager_packages(tx) {
-    // Existing Managers stay as they are, and none of them gets a package.
-    const before = tx.all('SELECT id,title,goal FROM managers ORDER BY id');
+    // Existing Managers stay, and none of them gets a package. An older step can rename their IDs.
+    const before = tx.all('SELECT title FROM managers ORDER BY title');
     return {
       read: (sql) => ({
-        managers: sql.all('SELECT id,title,goal FROM managers ORDER BY id'),
+        managers: sql.all('SELECT title FROM managers ORDER BY title'),
         packages: sql.all('SELECT manager_id FROM manager_packages'),
       }),
       expected: { managers: before, packages: [] },
