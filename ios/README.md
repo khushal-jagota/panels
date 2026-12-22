@@ -352,7 +352,12 @@ walks into one walk. Use host or model tests for logic, state, wording, and layo
 Use one-off Simulator reviews for appearance and visual polish.
 
 `PanelsNotifications` runs `PanelsTests` and the five permanent methods in
-`PanelsNotificationUITests`. `Panels` runs the unit target. The permanent list is:
+`PanelsNotificationUITests`. `Panels` runs the unit target.
+
+Put each new unit test file in `ios/scripts/test-offline.sh`. If it needs an iPhone
+screen, put it in the simulator list in `ios/scripts/check-test-files.sh` instead. Both
+host scripts fail when a file is in neither. Run it with `--simulator` to print each
+file and test that only a simulator runs. The permanent list is:
 
 | Method | Core journey |
 | --- | --- |
@@ -910,7 +915,7 @@ the recording and keeps the words heard so far in the draft. Only Cancel discard
 them. Nothing sends automatically. Reduce Motion removes the composer shape animation. Navigation transitions follow
 the system accessibility setting.
 
-`ios/scripts/test-conversation.sh` runs the Foundation host checks.
+`ios/scripts/test-offline.sh` runs the Foundation host checks.
 `ios/scripts/test-conversation-simulator.py` provides an opt-in loopback stub and
 UI scenarios in the same host for the keyboard, scroll position, delivery transitions, model
 sheet, voice-draft flow, page opening/closing, queue controls after relaunch,

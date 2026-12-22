@@ -26,6 +26,22 @@ LANE = os.environ.get("PANELS_PUSH_LANE", "PanelsLaneB")
 PORT = 18763
 
 
+def wait_for_notifications(device):
+    """Wait until the Simulator answers a push. On a busy Mac, iOS can start its notification
+    service minutes after it boots. Until then a push and a permission request get no answer."""
+    payload = json.dumps(dict(aps=dict(alert="Is the notification service ready?")))
+    # iOS drops this push, because nobody gave Reminders permission in a test Simulator.
+    command = ["xcrun", "simctl", "push", device, "com.apple.reminders", "-"]
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        try:
+            subprocess.run(command, input=payload, text=True, capture_output=True, timeout=15)
+            return
+        except subprocess.TimeoutExpired:
+            print("Waiting for the Simulator's notification service", flush=True)
+    raise SystemExit("The Simulator's notification service did not start in ten minutes.")
+
+
 def main():
     if "--review" not in sys.argv:
         raise SystemExit("Notification delivery is a one-off check. Run with --review.")
@@ -50,6 +66,7 @@ def main():
     if len(lane) != 1 or lane[0]["state"] != "Booted":
         raise SystemExit(f"Exactly one {LANE} must already be booted by its owner.")
     device = lane[0]["udid"]
+    wait_for_notifications(device)
     output = Path(os.environ["PANELS_PUSH_TEST_OUTPUT"]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     base = f"http://127.0.0.1:{PORT}"
@@ -410,6 +427,8 @@ def main():
                 "NO",
                 "-maximum-concurrent-test-simulator-destinations",
                 "1",
+                "-collect-test-diagnostics",
+                "never",
                 "PANELS_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
                 "CODE_SIGNING_ALLOWED=NO",
                 "-only-testing:PanelsReviewUITests/NotificationDeliveryTests/testDeliveryRepliesAndPreferences",
