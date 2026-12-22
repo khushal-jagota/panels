@@ -401,14 +401,14 @@ private struct ConversationSurface: View {
                 defer { fallback.cancel() }
                 do {
                     for try await frame in await store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
-                        let before = configurationFacts
                         guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
                             break
                         }
                         // The waiting messages, the read boundary and the running model change with
                         // the server's own count, a new owner message or a turn edge, and are read
                         // once per connection.
-                        if !applied || configurationFacts != before { await readConfiguration() }
+                        let api = store.client
+                        model.followConfiguration(owner, using: api, firstFrame: !applied) { api.baseURL == store.baseURL }
                         applied = true
                     }
                 } catch {
@@ -433,10 +433,6 @@ private struct ConversationSurface: View {
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.syncOutbox() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
         .onChange(of: store.baseURL) { _, _ in speech.cancel() }
-    }
-
-    private var configurationFacts: String {
-        "\(model.status?.rest.latestOwnerMessageSequence ?? -1)|\(model.status?.turnRunning.map(String.init) ?? "unknown")|\(model.status?.waitingMessagesRevision ?? -1)"
     }
 
     private func readConfiguration() async {

@@ -431,9 +431,12 @@ struct ConversationConfiguration: Decodable, Sendable {
     struct HeldPrompt: Equatable, Decodable, Sendable {
         let heldPromptId: String
         let senderMessageId: String?
-        let content: [ConversationBody.Piece]
-        let senderLabel: String?
-        var queueSender: String? { otherSenderLabel(senderLabel) }
+        /// The message as its row will hold it.
+        let body: ConversationBody
+        var content: [ConversationBody.Piece] { body.content ?? [] }
+        var queueSender: String? { otherSenderLabel(body.senderLabel) }
+        /// The same message after it left the queue.
+        var taken: PendingMessage? { senderMessageId.map { PendingMessage(senderMessageId: $0, body: body) } }
         var queueLabel: String {
             content.compactMap { part in
                 if part.piece == "text" { return part.text }
@@ -447,10 +450,6 @@ struct ConversationConfiguration: Decodable, Sendable {
         let senderMessageId: String
         /// The message as its row will hold it.
         let body: ConversationBody
-        /// Full shows each message, Team also another agent's, and every lens the owner's, as on the web.
-        func isShown(in lens: ConversationLens) -> Bool {
-            lens == .full || body.isOwnerPrompt || (lens == .team && body.sender != nil)
-        }
     }
     enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
     init(from decoder: Decoder) throws {
@@ -467,33 +466,40 @@ struct ConversationConfiguration: Decodable, Sendable {
         pendingMessages = try values.decodeIfPresent([PendingMessage].self, forKey: .pendingMessages) ?? []
     }
 }
-private extension KeyedDecodingContainer {
-    /// The server writes a message of plain text as `text`, and any other message as `content` pieces.
-    func messageContent(_ content: Key, text: Key) throws -> [ConversationBody.Piece] {
-        if let pieces = try decodeIfPresent([ConversationBody.Piece].self, forKey: content) { return pieces }
-        return [.init(piece: "text", text: try decode(String.self, forKey: text), fileName: nil)]
+extension ConversationBody {
+    private enum WaitingKeys: String, CodingKey { case senderLabel, sender, recipient, content, text }
+    /// A message that has no row yet, as its row will hold it. The server writes a message of
+    /// plain text as `text`, and any other message as `content` pieces.
+    fileprivate init(waiting decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: WaitingKeys.self)
+        let content = try values.decodeIfPresent([Piece].self, forKey: .content)
+            ?? [.init(piece: "text", text: try values.decode(String.self, forKey: .text), fileName: nil)]
+        self.init(kind: "prompt", content: content, title: nil, detail: nil,
+            state: nil, ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil,
+            senderLabel: try values.decodeIfPresent(String.self, forKey: .senderLabel),
+            sender: try values.decodeIfPresent(Principal.self, forKey: .sender),
+            recipient: try values.decodeIfPresent(Principal.self, forKey: .recipient))
+    }
+    /// Whether a lens shows this message before it has a row. Full shows each message, Team also
+    /// another agent's, and every lens the owner's, as on the web.
+    func isShownWaiting(in lens: ConversationLens) -> Bool {
+        lens == .full || isOwnerPrompt || (lens == .team && sender != nil)
     }
 }
 extension ConversationConfiguration.PendingMessage {
-    private enum Keys: String, CodingKey { case senderMessageId, senderLabel, sender, recipient, content, text }
+    private enum Keys: String, CodingKey { case senderMessageId }
     init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: Keys.self)
-        senderMessageId = try values.decode(String.self, forKey: .senderMessageId)
-        body = ConversationBody(kind: "prompt", content: try values.messageContent(.content, text: .text), title: nil, detail: nil,
-            state: nil, ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil,
-            senderLabel: try values.decodeIfPresent(String.self, forKey: .senderLabel),
-            sender: try values.decodeIfPresent(ConversationBody.Principal.self, forKey: .sender),
-            recipient: try values.decodeIfPresent(ConversationBody.Principal.self, forKey: .recipient))
+        senderMessageId = try decoder.container(keyedBy: Keys.self).decode(String.self, forKey: .senderMessageId)
+        body = try ConversationBody(waiting: decoder)
     }
 }
 extension ConversationConfiguration.HeldPrompt {
-    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, senderLabel, content, text }
+    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
-        senderLabel = try values.decodeIfPresent(String.self, forKey: .senderLabel)
         heldPromptId = try values.decode(String.self, forKey: .heldPromptId)
         senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
-        content = try values.messageContent(.content, text: .text)
+        body = try ConversationBody(waiting: decoder)
     }
 }
 struct ConversationRow: Identifiable, Equatable {

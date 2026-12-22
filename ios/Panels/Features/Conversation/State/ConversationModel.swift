@@ -56,7 +56,7 @@ import UniformTypeIdentifiers
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
         draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; pendingMessages = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
+        outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
         composerError = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
@@ -127,7 +127,7 @@ import UniformTypeIdentifiers
         liveConversationID = nil; displayByteSizes = [:]; lastDisplaySave = .distantPast
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
-        heldPrompts = []; pendingMessages = []; machineWaitingReason = nil; error = nil; loadingOlder = false
+        heldPrompts = []; pendingMessages = []; seenInQueue = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
         outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
@@ -679,12 +679,35 @@ import UniformTypeIdentifiers
     private(set) var pendingMessages: [ConversationConfiguration.PendingMessage] = [] { didSet { if oldValue != pendingMessages { projectionRevision += 1 } } }
     /// A read of the queue that is ahead of the thread. A message that left the queue has a row
     /// that is not here yet, so the queue changes when the thread reaches that row.
-    @ObservationIgnored private var queueAhead: ConversationConfiguration?
-    private func admitQueue(_ read: ConversationConfiguration) {
-        if let coverage = tailCoverage, let latest = read.latestSequence, latest > coverage { queueAhead = read; return }
+    @ObservationIgnored private var queueAhead: (read: ConversationConfiguration, revision: Int?)?
+    /// A message that waited in the queue, with the server's count of queue changes when a read
+    /// last named it there.
+    private struct SeenInQueue { let message: ConversationConfiguration.PendingMessage; let revision: Int }
+    @ObservationIgnored private var seenInQueue: [SeenInQueue] = []
+    private func admitQueue(_ read: ConversationConfiguration, revision: Int?) {
+        if let coverage = tailCoverage, let latest = read.latestSequence, latest > coverage { queueAhead = (read, revision); return }
         queueAhead = nil
+        // While an agent starts, an older home names the message that it took in neither list. The
+        // server counts one change when the agent takes a message, and one more for its outcome.
+        // So a message that no read names stays only until the second change, or its row.
+        let named = Set(read.heldPrompts.compactMap(\.senderMessageId) + read.pendingMessages.map(\.senderMessageId))
+        let received = Set(items.compactMap(\.senderMessageId))
+        var taken: [SeenInQueue] = [], waiting: [SeenInQueue] = []
+        if let revision {
+            taken = seenInQueue.filter {
+                let id = $0.message.senderMessageId
+                return !named.contains(id) && !received.contains(id) && (0...1).contains(revision - $0.revision)
+            }
+            waiting = read.heldPrompts.compactMap(\.taken).map { SeenInQueue(message: $0, revision: revision) }
+        }
+        seenInQueue = taken + waiting
         heldPrompts = read.heldPrompts
-        pendingMessages = read.pendingMessages
+        pendingMessages = taken.map(\.message) + read.pendingMessages
+    }
+    /// The User removed this message from the queue, or the server dropped it.
+    private func leaveQueue(_ senderID: String) {
+        heldPrompts.removeAll { ($0.senderMessageId ?? $0.heldPromptId) == senderID }
+        seenInQueue.removeAll { $0.message.senderMessageId == senderID }
     }
     var older: ConversationCursor?
     /// The last read of the conversation failed. The next read that works clears it.
@@ -1057,26 +1080,30 @@ import UniformTypeIdentifiers
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
         // The server's order, as the web draws it: its rows by (sequence, slot), then the
-        // messages it accepted without a row, then this phone's messages in the order they were
-        // sent, then streaming text.
+        // messages it accepted without a row, then this phone's other messages in the order they
+        // were sent, then streaming text.
         // A queued message waits in the tray above the composer until the agent takes it, as on the web.
         let queued = Set(heldPrompts.map { $0.senderMessageId ?? $0.heldPromptId })
-        let local = Set(outgoing.map(\.id))
-        let pending = pendingMessages.filter {
-            $0.isShown(in: lens) && !received.contains($0.senderMessageId) && !local.contains($0.senderMessageId) && settledMessageIDs[$0.senderMessageId] == nil
-        }.map { message in
+        var local = outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }
+        func localRow(_ message: Outgoing) -> ConversationRow {
+            ConversationRow(id: retryAliases[message.id] ?? message.id, text: message.text, own: true, note: message.note,
+                retryID: message.retryable ? message.id : nil, failedID: message.savedFailure ? message.id : nil,
+                editableID: message.editable ? message.id : nil, attachments: message.attachments)
+        }
+        // The server's list orders the messages that have no row, this phone's among them.
+        let pending = pendingMessages.compactMap { message -> ConversationRow? in
+            if let at = local.firstIndex(where: { $0.id == message.senderMessageId }) { return localRow(local.remove(at: at)) }
+            guard message.body.isShownWaiting(in: lens), !received.contains(message.senderMessageId),
+                  settledMessageIDs[message.senderMessageId] == nil else { return nil }
             // The row that the server writes for this message takes its place under the same ID.
-            ConversationRow(id: message.senderMessageId, text: message.body.text, own: message.body.isOwnerPrompt, note: nil,
+            return ConversationRow(id: message.senderMessageId, text: message.body.text, own: message.body.isOwnerPrompt, note: nil,
                 senderLabel: message.body.isOwnerPrompt ? nil : message.body.senderLabel,
                 item: ConversationItem(kind: "row", key: message.senderMessageId, senderMessageId: message.senderMessageId, turnKey: nil,
                     sourceSequence: nil, body: .init(kind: "inline", value: message.body, reference: nil), rowKind: message.body.kind),
                 body: message.body, pieces: message.body.content ?? [])
         }
         var combined = remote + pending
-        combined += outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }.map {
-            ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil,
-                failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
-        }
+        combined += local.map(localRow)
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
         if lens == .focus { return combined }
         // An agent message straight after an agent message in the same turn draws a short break
@@ -1108,15 +1135,17 @@ import UniformTypeIdentifiers
     var latestMessage: ConversationRow? {
         rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
     }
-    /// The queue as the tray shows it: a held prompt whose row has arrived is in the thread.
+    /// The queue as the tray shows it: the messages that the lens shows, as on the web. A held
+    /// prompt whose row has arrived is in the thread.
     var waitingPrompts: [ConversationConfiguration.HeldPrompt] {
         let received = Set(items.compactMap(\.senderMessageId))
-        return heldPrompts.filter { !received.contains($0.senderMessageId ?? $0.heldPromptId) }
+        return heldPrompts.filter { $0.body.isShownWaiting(in: lens) && !received.contains($0.senderMessageId ?? $0.heldPromptId) }
     }
-    func applyConfiguration(_ configuration: ConversationConfiguration) {
+    /// `revision` is the server's count of queue changes that this phone knew when the read began.
+    func applyConfiguration(_ configuration: ConversationConfiguration, revision: Int? = nil) {
         conversationMachineId = configuration.machineId
         machineWaitingReason = configuration.machineWaitingReason
-        admitQueue(configuration)
+        admitQueue(configuration, revision: revision)
         if readPositionConversationID != conversationID {
             readPositionConversationID = conversationID
             readThroughSequence = 0
@@ -1135,14 +1164,54 @@ import UniformTypeIdentifiers
         // Steer is not offered for this backend, so the choice it would keep becomes Queue.
         if !supportsSteer && deliveryMode == "steer" { deliveryMode = "queue" }
     }
-    /// Reads the queue, the read point and what the conversation runs on. `isCurrent` is false
-    /// when the page left the server that this read asked.
-    func readConfiguration(_ owner: ConversationOwner, using api: APIClient, isCurrent: () -> Bool = { true }) async {
+    /// The status facts that say when the queue, the read point or the running model can change.
+    private struct ConfigurationFacts: Equatable {
+        let latestOwnerMessage: Int?, turnRunning: Bool?, queueRevision: Int?
+        init(_ status: ConversationStatus?) {
+            latestOwnerMessage = status?.rest.latestOwnerMessageSequence
+            turnRunning = status?.turnRunning
+            queueRevision = status?.waitingMessagesRevision
+        }
+    }
+    /// The facts of the read that runs now, and of the last read that worked.
+    @ObservationIgnored private var factsReading: ConfigurationFacts?
+    @ObservationIgnored private var factsRead: ConfigurationFacts?
+    @ObservationIgnored private var configurationRead: Task<Void, Never>?
+    @ObservationIgnored private var nextConfigurationRead: (@MainActor () async -> Void)?
+
+    /// Each frame of the open tail comes here. A frame never waits for the read, so a slow read
+    /// cannot hold back live text. The comparison is with the last read that worked, so a change
+    /// that another read brought first, or a read that failed, is not missed.
+    func followConfiguration(_ owner: ConversationOwner, using api: APIClient, firstFrame: Bool, isCurrent: @escaping @MainActor () -> Bool) {
+        guard firstFrame || ConfigurationFacts(status) != (factsReading ?? factsRead) else { return }
+        Task { await readConfiguration(owner, using: api, isCurrent: isCurrent) }
+    }
+    /// Reads the queue, the read point and what the conversation runs on. One read runs at a
+    /// time, with one follow-up for what was asked after it began. `isCurrent` is false when the
+    /// page left the server that this read asked.
+    func readConfiguration(_ owner: ConversationOwner, using api: APIClient, isCurrent: @escaping @MainActor () -> Bool = { true }) async {
+        nextConfigurationRead = { [weak self] in await self?.readConfigurationOnce(owner, using: api, isCurrent: isCurrent) }
+        if configurationRead == nil {
+            configurationRead = Task { [weak self] in
+                while let read = self?.nextConfigurationRead {
+                    self?.nextConfigurationRead = nil
+                    await read()
+                }
+                self?.configurationRead = nil
+            }
+        }
+        await configurationRead?.value
+    }
+    private func readConfigurationOnce(_ owner: ConversationOwner, using api: APIClient, isCurrent: @MainActor () -> Bool) async {
         let id = conversationID, generation = readerGeneration
+        let facts = ConfigurationFacts(status)
+        factsReading = facts
+        defer { factsReading = nil }
         do {
             let configuration = try await api.conversationConfiguration(owner, id: id)
             guard !Task.isCancelled, isCurrent(), generation == readerGeneration, id == conversationID else { return }
-            applyConfiguration(configuration)
+            factsRead = facts
+            applyConfiguration(configuration, revision: facts.queueRevision)
         } catch {
             // A configuration this build cannot read says so, as any other failed read does.
             guard !Task.isCancelled, generation == readerGeneration, id == conversationID else { return }
@@ -1211,9 +1280,10 @@ import UniformTypeIdentifiers
     }
 
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
+        if result.discarded == true || result.fate == "suppressed" { leaveQueue(senderID) }
         if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
         else if result.fate == "suppressed", !outgoing.contains(where: { $0.id == senderID }) {
-            // Another device queued this message, and the server writes no row for it.
+            // Another device queued this message. Its row does not say why the server dropped it.
             composerError = ConversationDelivery.suppressedNote(result.reason)
         } else if let fate = result.fate {
             applyDelivery(ConversationDelivery(conversationId: nil, fate: fate, refusalReason: result.refusalReason, reason: result.reason), id: senderID)
@@ -1295,7 +1365,7 @@ import UniformTypeIdentifiers
 
     /// The open tail's cursor and the first order of its window, both from its last snapshot.
     private var tailCoverage: Int? {
-        didSet { if tailCoverage != nil, let queueAhead { admitQueue(queueAhead) } }
+        didSet { if tailCoverage != nil, let queueAhead { admitQueue(queueAhead.read, revision: queueAhead.revision) } }
     }
     private var tailTranscript: Bool?
     private var tailFirstOrder: ConversationCursor.Order?
@@ -1625,6 +1695,7 @@ import UniformTypeIdentifiers
     private func reconcileItems() {
         let received = Set(items.compactMap(\.senderMessageId))
         pendingMessages.removeAll { received.contains($0.senderMessageId) }
+        seenInQueue.removeAll { received.contains($0.message.senderMessageId) }
         let local = Set(outgoing.map(\.id))
         settle(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId).filter { local.contains($0) })
         // A settled message leaves with the update that brings its row, or that passes it.
