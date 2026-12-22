@@ -1,12 +1,13 @@
 <script module lang="ts">
   import { SvelteMap } from "svelte/reactivity";
-  /** What is typed but not saved, by Ticket and stage. It outlives a closed popover and a skipped card. */
+  /** What is typed but not saved, by proposal. It outlives a closed popover and a skipped card. */
   const unsavedNotes = new SvelteMap<string, string>();
 </script>
 
 <script lang="ts">
   /** The Reviewer key of a waiting proposal, and the popover that moves its review. The User can
    *  say what the new Reviewer must check, so the move goes with Save, not with the pick. */
+  import { tick } from "svelte";
   import type { TicketDetail } from "../lib/types";
   import { holderFromValue, holderOptionsFor, holderValue, reviewerLabel } from "../lib/ceilingHolder";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
@@ -33,7 +34,7 @@
   /** The Boss or the Manager: the one the User can hand this review to. */
   const agent = $derived(options.find((option) => option.value !== "owner")!);
   const agentName = $derived(agent.label === "Manager" ? "the Manager" : agent.label);
-  const draftKey = $derived(`${detail.id}:${stage}`);
+  const draftKey = $derived(`${detail.id}:${stage}:${detail.pending_proposal?.proposal_id}`);
   const note = $derived(unsavedNotes.get(draftKey) ?? "");
 
   let key = $state<HTMLButtonElement>();
@@ -43,7 +44,9 @@
   let failed = $state(false);
   /** Kept while its line folds away. */
   let error = $state<unknown>(null);
-  let choice = $state("owner");
+  let toAgent = $state(true);
+  /** Follows the Ticket's Manager if that changes while the popover is open. */
+  const choice = $derived(toAgent ? agent.value : "owner");
   /** The Reviewer when the popover opened. */
   let from = $state("owner");
   let shownReviewers: TicketDetail["stage_reviewers"];
@@ -55,7 +58,7 @@
 
   function show(): void {
     from = saved;
-    choice = saved === "owner" ? agent.value : saved;
+    toAgent = true;
     shownReviewers = detail.stage_reviewers;
     failed = false;
     open = true;
@@ -67,21 +70,31 @@
   }
   async function saveMove(): Promise<void> {
     if (saving || !moves) return;
+    const to = choice, draft = draftKey;
+    // The radios are disabled while it saves, and a disabled radio drops the focus to the page.
+    // There Ctrl+Enter approves the proposal, so the panel holds the focus.
+    const radio = panel?.querySelector<HTMLElement>("input:focus");
+    if (radio) panel!.focus({ preventScroll: true });
     saving = true;
     failed = false;
     try {
       await reachPanels(NOT_DONE_UNREACHABLE);
       await save({
-        stage_reviewers: { [stage]: holderFromValue(choice) },
+        stage_reviewers: { [stage]: holderFromValue(to) },
         expected_stage_reviewers: shownReviewers,
-        ...(choice !== "owner" && note.trim() ? { review_note: note } : {})
+        ...(from === "owner" && note.trim() ? { review_note: note } : {})
       });
-      unsavedNotes.delete(draftKey);
+      unsavedNotes.delete(draft);
       saving = false;
-      movedTo = choice;
+      movedTo = to;
       close(true);
-    } catch (problem) { error = problem; failed = true; }
-    finally { saving = false; }
+    } catch (problem) {
+      error = problem;
+      failed = true;
+      saving = false;
+      await tick();
+      if (document.activeElement === panel) radio?.focus({ preventScroll: true });
+    }
   }
   /** The key widens or narrows to the name that rolls in. */
   function followName(node: HTMLElement, _name: string) {
@@ -104,7 +117,10 @@
   function onkeydown(event: KeyboardEvent): void {
     if (event.isComposing) return;
     if (event.key === "Escape") close(true);
-    else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void saveMove();
+    else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      // With Shift it is the key for Send back, which is not in here.
+      if (!event.shiftKey) void saveMove();
+    }
     else if (event.key === "Tab") {
       // Tab goes around inside the popover: the choice, the note, Save.
       const stops = [...panel!.querySelectorAll<HTMLElement>("input:checked, textarea, button")].filter((stop) => !stop.closest("[inert]"));
@@ -133,10 +149,11 @@
     data-ceiling-picker-panel bind:this={panel} {onkeydown} in:arrive={{ from: { ...SHEET_AWAY, scale: 0.96 } }} out:leave={{ to: SHEET_AWAY }}
     {@attach floatingPanel(key, "bottom-end", () => panel?.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true }))}>
     <div class="choice" role="radiogroup" aria-label="Reviewer" class:second={choice !== "owner"}>
-      {#each [options[0], agent] as option (option.value)}
+      <!-- No key: a changed Manager keeps the radio, and the focus with it. -->
+      {#each [options[0], agent] as option}
         <label data-scope-holder={option.value} title={option.detail}>
           <input type="radio" name={`${id}-reviewer`} value={option.value} checked={choice === option.value} disabled={saving}
-            onchange={() => { choice = option.value; failed = false; }} />
+            onchange={() => { toAgent = option.value !== "owner"; failed = false; }} />
           {#if option.value !== "owner"}
             <FeltAvatar owner={option.value === "chief" ? { kind: "chief" } : { kind: "manager", id: option.value }} size={24} role="still" />
           {/if}
@@ -170,7 +187,7 @@
   /* The name that rolls out takes no room. */
   .name > :global([inert]) { position:absolute; left:0; top:0; }
   .reviewer-key:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
-  .review-move { width:340px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-3); overflow:auto; background:var(--surface-raised); border-radius:calc(var(--radius-lg) + var(--space-1)); box-shadow:0 0 0 1px var(--border-raised),var(--shadow-float); font-family:var(--font-ui); transform-origin:calc(100% - 48px) 0; }
+  .review-move { outline:0; width:340px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-3); overflow:auto; background:var(--surface-raised); border-radius:calc(var(--radius-lg) + var(--space-1)); box-shadow:0 0 0 1px var(--border-raised),var(--shadow-float); font-family:var(--font-ui); transform-origin:calc(100% - 48px) 0; }
   .choice { position:relative; display:grid; grid-template-columns:1fr 1fr; padding:3px; border-radius:var(--radius-lg); background:var(--cv-well); }
   /* The fill slides to the choice. */
   .choice::before { content:""; position:absolute; inset:3px 50% 3px 3px; border-radius:9px; background:var(--popover-choice-fill); box-shadow:var(--popover-choice-shadow); transition:transform var(--timing-move-duration) var(--timing-ease); }
