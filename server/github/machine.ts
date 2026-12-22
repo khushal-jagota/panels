@@ -33,7 +33,7 @@ const LIST_SECONDS = 100;
 const GITHUB_ANSWER_SECONDS = 15;
 /** Git's own words when GitHub wants a sign-in, or hides the repository from the one it got. */
 const REFUSED =
-  /could not read (?:Username|Password)|Authentication failed|Invalid username or (?:password|token)|Repository not found|returned error: 40[13]\b|Write access to repository not granted/i;
+  /could not read (?:Username|Password)|Authentication failed|Invalid username or (?:password|token)|Repository not found|fatal: repository '[^']*' not found|returned error: 40[13]\b|Write access to repository not granted/i;
 
 type GitSignIn =
   /** Git has no saved sign-in for GitHub, or GitHub refuses the one it has. */
