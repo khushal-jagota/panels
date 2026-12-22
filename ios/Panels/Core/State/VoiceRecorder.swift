@@ -224,8 +224,8 @@ import Observation
             await outbox.retry(itemID, api: api)
         }
         await outbox.drain(api: api)
-        // Apply the outcome only if the recorder still holds this same item (or none) and is not recording a new one.
-        guard phase != .recording, !starting, self.work == nil || self.work?.id == itemID else { return nil }
+        // Apply the outcome only if the recorder still holds this same item and is not recording a new one.
+        guard phase != .recording, !starting, self.work?.id == itemID else { return nil }
         let current = outbox.work(server, id: itemID)
         if current == nil || current?.state == .sent {
             endRing()

@@ -2556,7 +2556,8 @@ import XCTest
         try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
         try Data([1, 2, 3]).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        let outbox = Outbox(store: store)
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
         let recorder = VoiceRecorder(outbox: outbox)
         try outbox.save(PendingWork(id: "silent-voice", created: .now, kind: .voice, state: .waiting, audioFile: file, draftID: "silent-draft"), server: server)
         OfflineProtocol.state.offline = true
@@ -2564,6 +2565,7 @@ import XCTest
         recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
         XCTAssertEqual(recorder.phase, .saved)
 
+        clock += 6
         OfflineProtocol.state.offline = false
         OfflineProtocol.state.voiceTranscript = ""
         await outbox.drain(api: api)
