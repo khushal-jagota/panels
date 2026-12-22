@@ -298,12 +298,7 @@ export class LettaChild implements BackendChild {
     if (msg.type === 'system' && msg.subtype === 'init')
       throw new Error('Letta Code changed sessions.');
     const turn = this.turn;
-    if (!turn) return;
     const sink = this.options.event_sink;
-    if (msg.type === 'queue_item_enqueued') {
-      turn.accepted.resolve();
-      return;
-    }
     if (msg.type === 'control_request') {
       const { request_id, request } = msg;
       const identity = JSON.parse(this.identity);
@@ -312,6 +307,17 @@ export class LettaChild implements BackendChild {
         (msg.conversation_id !== undefined && msg.conversation_id !== identity.conversation_id)
       )
         return;
+      // A background script can ask after its originating turn ended.
+      if (!turn) {
+        if (
+          typeof request_id === 'string' &&
+          request_id.trim() &&
+          is_record(request) &&
+          request.subtype === 'can_use_tool'
+        )
+          await this.reply(request_id, false);
+        return;
+      }
       if (typeof request_id !== 'string' || !request_id.trim()) throw new Error(unresolved);
       // A repeated wire ID cannot distinguish two tools. Retire the earlier choice too.
       const duplicate = turn.permissions.has(request_id);
@@ -350,6 +356,11 @@ export class LettaChild implements BackendChild {
       const event = manual_permission('Letta Code', detail);
       turn.permissions.set(request_id, { id: event.ask.ask_id, allow: !!detail });
       await sink.report(turn.token, event);
+      return;
+    }
+    if (!turn) return;
+    if (msg.type === 'queue_item_enqueued') {
+      turn.accepted.resolve();
       return;
     }
     if (
@@ -395,6 +406,7 @@ export class LettaChild implements BackendChild {
       if (!turn.ended || msg.subtype !== 'success' || cursor_for(start, msg) !== this.identity)
         throw new Error(unresolved);
       turn.accepted.resolve();
+      await this.deny_pending(turn);
       if (typeof msg.result === 'string' && msg.result)
         await sink.report(
           turn.token,
@@ -486,10 +498,7 @@ export class LettaChild implements BackendChild {
   async cancel_running_turn(): Promise<CancellationResult> {
     // The CLI acknowledges interrupt before the provider stops. Leave the marker in place.
     this.interrupted = true;
-    for (const [request_id, pending] of this.turn?.permissions ?? []) {
-      if (pending) void this.reply(request_id, false).catch(() => {});
-    }
-    this.turn?.permissions.clear();
+    if (this.turn) void this.deny_pending(this.turn).catch(() => {});
     if (this.owned)
       void this.send({
         type: 'control_request',
@@ -502,6 +511,14 @@ export class LettaChild implements BackendChild {
     return new BackendSteerRefused({
       refusal_reason: PromptDeliveryRefusalReason.backend_cannot_steer,
     });
+  }
+  private async deny_pending(turn: Turn) {
+    const replies = [];
+    for (const [request_id, pending] of turn.permissions) {
+      if (pending) replies.push(this.reply(request_id, false));
+    }
+    turn.permissions.clear();
+    await Promise.all(replies);
   }
   private reply(request_id: string, allow: boolean) {
     return this.send({
