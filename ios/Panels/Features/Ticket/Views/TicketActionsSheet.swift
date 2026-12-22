@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The rare Ticket actions.
 struct TicketActionsSheet: View {
@@ -10,7 +9,6 @@ struct TicketActionsSheet: View {
     let refresh: () async -> Void
     @State private var action = SheetAction()
     @State private var running: String?
-    @State private var deletion: TicketDeletion?
     @State private var progress: String?
     @State private var opened: PageAction?
     @State private var moveStarted = false
@@ -27,22 +25,25 @@ struct TicketActionsSheet: View {
             Section {
                 if canChange {
                     row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
-                    row(ticket.isBacklogged ? "Resume ticket" : "Backlog ticket", systemImage: ticket.isBacklogged ? "play" : "pause", id: "backlog", work: setBacklog)
                 }
-                ForEach(PageAction.ticket(canChange: canChange)) { pageAction($0) }
-                Button { copyLink() } label: { Label("Copy link", systemImage: "doc.on.doc") }
+                ForEach(PageAction.ticket(canChange: canChange, backlogged: ticket.isBacklogged).flatMap { $0 }) { item in
+                    if item == .backlog || item == .resume {
+                        row(item.title, systemImage: item.systemImage, id: "backlog", work: setBacklog)
+                    } else { pageAction(item) }
+                }
+                Button { copyLink() } label: { Label(PageAction.copyLink.title, systemImage: PageAction.copyLink.systemImage) }
                     .foregroundStyle(.primary).accessibilityIdentifier("ticket-action-copy-link")
             } footer: {
                 if let cleanup { Text(cleanup).textSelection(.enabled).foregroundStyle(cleanupFailed ? PanelsTheme.error : PanelsTheme.muted).accessibilityIdentifier("ticket-cleanup-result") }
             }
             Section {
                 Button(role: .destructive) {
-                    perform("Checking Ticket…") { await client.previewDeletion(ticket.id) }
+                    Task { if await client.deleteTicketAfterQuestion(ticket.id, title: InlineMarkdown.label(ticket.title), progress: { progress = $0 }) { onDeleted() } }
                 } label: {
                     if let progress {
                         HStack { ProgressView(); Text(progress) }
                     } else {
-                        Label("Delete ticket", systemImage: "trash")
+                        Label(PageAction.delete.title, systemImage: PageAction.delete.systemImage)
                     }
                 }
                 .tint(PanelsTheme.error)
@@ -64,37 +65,6 @@ struct TicketActionsSheet: View {
         }
         .disabled(progress != nil)
         .interactiveDismissDisabled(progress != nil || action.busy)
-        .alert(deletion?.title ?? "", isPresented: Binding(
-            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
-        ), presenting: deletion) { result in
-            switch result {
-            case .confirm(let preview, _):
-                Button("Cancel", role: .cancel) {}
-                Button(preview.stopRequired ? "Stop and delete" : "Delete", role: .destructive) {
-                    perform(preview.stopRequired ? "Stopping Worker and deleting Ticket…" : "Deleting Ticket…") {
-                        await client.deleteTicket(ticket.id, confirmed: preview)
-                    }
-                }
-            case .unknown:
-                Button("Cancel", role: .cancel) {}
-                Button("Check again") {
-                    perform("Checking Ticket…") { await client.previewDeletion(ticket.id, reason: .check) }
-                }
-            case .refused, .deleted:
-                Button("Close", role: .cancel) {}
-            }
-        } message: { result in Text(result.message) }
-    }
-
-    private func perform(_ label: String, work: @escaping @MainActor () async -> TicketDeletion) {
-        guard progress == nil else { return }
-        progress = label
-        Task {
-            let result = await work()
-            progress = nil
-            if case .deleted = result { onDeleted() }
-            else { deletion = result }
-        }
     }
 
     private func row(_ title: String, systemImage: String, id: String, work: @escaping () async throws -> Void) -> some View {
@@ -118,6 +88,7 @@ struct TicketActionsSheet: View {
                 case .moveMachine: value(TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
                 case .startingBranch: value(ticket.startingBranch ?? "Project default")
                 case .recheckCleanup: if rechecking { ProgressView() }
+                default: EmptyView()
                 }
             }.contentShape(Rectangle())
         }.disabled(item == .recheckCleanup && rechecking).foregroundStyle(.primary).accessibilityIdentifier("ticket-action-\(item.id)")
@@ -135,7 +106,7 @@ struct TicketActionsSheet: View {
             cleanup = answer; cleanupFailed = false; Haptics.play(.success)
         } catch {
             guard !Task.isCancelled else { return }
-            cleanup = error.localizedDescription; cleanupFailed = true; Haptics.play(.error)
+            cleanup = ServerActionFailure.message(error); cleanupFailed = true; Haptics.play(.error)
         }
         rechecking = false
     }
@@ -152,10 +123,37 @@ struct TicketActionsSheet: View {
     }
 
     private func copyLink() {
-        var components = URLComponents(url: client.baseURL, resolvingAgainstBaseURL: false)
-        components?.fragment = "/workspace/\(ticket.id)"
-        UIPasteboard.general.url = components?.url
-        Haptics.play(.success); dismiss()
+        PageAction.copyLink(to: Principal(kind: "ticket", id: ticket.id), baseURL: client.baseURL)
+        dismiss()
+    }
+}
+
+extension APIClient {
+    /// Checks, asks and deletes. The ••• sheet and the long-press menu share it. The question has its
+    /// own window, so it shows over any page or sheet. True when the Ticket is gone.
+    /// `progress` gets the work that runs now, and nil while the question waits.
+    @MainActor func deleteTicketAfterQuestion(_ id: String, title: String, progress: (String?) -> Void = { _ in }) async -> Bool {
+        defer { progress(nil) }
+        progress("Checking Ticket…")
+        var result = await previewDeletion(id)
+        while true {
+            progress(nil)
+            let message = result.message(for: title)
+            switch result {
+            case .deleted: return true
+            case .refused:
+                await ConnectQuestion.tell(result.title, message)
+                return false
+            case .confirm(let preview, _):
+                guard await ConnectQuestion.confirm(result.title, message, button: preview.stopRequired ? "Stop and delete" : "Delete", style: .destructive) else { return false }
+                progress(preview.stopRequired ? "Stopping Worker and deleting Ticket…" : "Deleting Ticket…")
+                result = await deleteTicket(id, confirmed: preview)
+            case .unknown:
+                guard await ConnectQuestion.confirm(result.title, message, button: "Check again") else { return false }
+                progress("Checking Ticket…")
+                result = await previewDeletion(id, reason: .check)
+            }
+        }
     }
 }
 
@@ -169,7 +167,8 @@ private extension TicketDeletion {
         }
     }
 
-    var message: String {
+    /// The question has the title in its heading. The other answers name the Ticket here.
+    func message(for name: String) -> String {
         switch self {
         case .confirm(let preview, let changed):
             var text = changed ? "The Ticket changed. Check the details again.\n\n" : ""
@@ -180,8 +179,8 @@ private extension TicketDeletion {
                 text += "\n\nThis removes a block on \(titles). Work can start if all other checks pass."
             }
             return text
-        case .refused(let reason): return reason
-        case .unknown: return "Regular Staff lost the connection before it could check the result. Check again when you reconnect."
+        case .refused(let reason): return "“\(name)”\n\n\(reason)"
+        case .unknown: return "“\(name)”\n\nRegular Staff lost the connection before it could check the result. Check again when you reconnect."
         case .deleted: return ""
         }
     }

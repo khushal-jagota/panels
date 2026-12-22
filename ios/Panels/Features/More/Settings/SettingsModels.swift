@@ -133,7 +133,7 @@ enum SettingsResources {
             resources.handle(SettingsResources.dangerousMode).accept(result)
         } catch {
             guard generation == resources.admissionGeneration else { return }
-            self.error = error.localizedDescription
+            self.error = ServerActionFailure.message(error)
             failedChange = enabled
         }
     }
@@ -172,7 +172,7 @@ enum SettingsResources {
             resources.handle(SettingsResources.notifications).accept(result)
         } catch {
             guard generation == resources.admissionGeneration else { return }
-            self.error = error.localizedDescription
+            self.error = ServerActionFailure.message(error)
             failedChange = change
         }
     }

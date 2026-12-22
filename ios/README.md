@@ -83,7 +83,14 @@ Ordinary responses have one shared owner per server and exact resource key. Moun
 screens acquire handles for their documents. A payload-free change signal probes
 active keys and reads changed bodies. Each body carries its own epoch and revision.
 Generation checks reject late responses after a newer probe or server change.
-Explicit refresh and confirmed writes reconcile affected reads immediately.
+A change can arrive while a read of the same key runs, and that read can be older than
+the change. Who caused the change decides what happens. A person's action (a pull, a
+save, a menu action) stops the running read and reads again at once, so nobody waits for
+a read that hangs. A server signal (a Manager's record moved) lets the running read end
+and then reads once more, because many signals can otherwise stop every read. Many
+signals during one read give one more read. A caller waits for the running read and for at
+most one read after it, so more signals never extend the wait.
+Page opens and views that ask together know of no change, so they share one read.
 Typed decoding and response-cache reads run off the main actor. Handles reuse
 accepted decoded values, and identical response bytes do not republish content.
 Foreground return and reconnect reconcile active demand. Headlines and page readings
@@ -386,7 +393,14 @@ pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
 machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
-Move machine. `PageAction` holds the page actions, so that a second menu can offer the same ones.
+Move machine. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
+
+A long press on a Ticket row, a Manager card, The Boss card or a Settled row opens the iOS
+context menu with the actions that a right-click has on the web. Copy is first. Delete ticket is
+last, in red, in its own group. The shell owns `RowActions`, which runs the actions, and shows their sheets. So an answer still comes after the User leaves the page or closes the Sidebar.
+A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
+as on the web. Failures, the cleanup answer and the Delete question name their row and show one
+after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
 A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
@@ -559,7 +573,7 @@ The Manager list is always in the navigation view scope through a permanent dema
 so opening the Sidebar does not change the stream. Opening the Settled card adds its window
 while it is open. The whole card opens the holder's page.
 A card or a Settled row shows its pressed look while the finger is down, as a normal
-button does. A long press on it opens Copy for its title and does not open the page.
+button does. A long press on it opens its menu and does not open the page.
 
 A Ticket link, from a notification, from `/#/review?ticket=…` or from
 Review's Open ticket, opens on top of Review, and Back returns to Review. A Chief or
@@ -589,6 +603,16 @@ artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
 PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
 supported files use Quick Look. Text wraps and previews at most 256 KB.
+`FileWait` says what stands in the place of a file that is not there yet, in the words of the
+web: nothing for a second, then the ring, and a message with Try again if the read fails.
+After 30 seconds with no answer the message comes too, while the read goes on, so a late file
+still appears. Once bytes arrive the ring stays. A file that the server does not serve has no
+Try again. While the connection banner explains a loss, the place says only that the file did
+not load, and a picture or video in Markdown shows nothing. When the connection or the app
+returns, a file with a message loads again, and a download that runs goes on. The viewer,
+pictures and videos in Markdown, and the full-screen attachment viewer use it. An HTML page
+is there once its text is in. The small chat previews, Review message pictures and list
+thumbnails keep their own fixed forms.
 Sharing sends the downloaded file through the system share sheet. Temporary files
 are removed when their preview and share sheet release them. Files too large for the Markdown or original sandboxed HTML preview remain available to Quick Look or sharing. Copy link
 copies the web preview address. Artifact pushes and zooms are silent; Copy link

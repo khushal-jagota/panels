@@ -38,6 +38,10 @@ struct ArtifactWebView: UIViewRepresentable {
     var desktopPreview = false
     var reloadSignal = 0
     let failed: (String) -> Void
+    /// The first bytes of a page are in, and WebKit can draw them.
+    let arriving: () -> Void
+    /// The text and layout of a page are in. Its pictures can still be on their way.
+    let textReady: () -> Void
     let ready: () -> Void
     let reload: () -> Void
     let navigated: (URL) -> Void
@@ -45,17 +49,26 @@ struct ArtifactWebView: UIViewRepresentable {
     /// A swipe from the leading edge does what Back does. Hiding the system Back turns off the
     /// system swipe, so the page carries its own.
     let edgeSwipe: () -> Void
-    /// The load of the artifact's own page failed; true when it could not reach the server.
+    /// The load of the artifact's own page failed, or the server refused the page.
     /// Other navigations, such as a followed link, never report here.
-    var pageFailed: (Bool) -> Void = { _ in }
+    var pageFailed: (any Error) -> Void = { _ in }
+    /// Another navigation of the page failed, such as a followed link or a download.
+    var otherFailed: (any Error) -> Void = { _ in }
+    /// The system ended the web process of the page, and the page is blank.
+    var processEnded: () -> Void = {}
     /// A page finished: its address and the files it loaded (images, styles, scripts).
     var loaded: (URL, [URL]) -> Void = { _, _ in }
 
-    func makeCoordinator() -> Coordinator { Coordinator(baseURL: baseURL, failed: failed, ready: ready, reload: reload, navigated: navigated, openExternal: openExternal, edgeSwipe: edgeSwipe, pageFailed: pageFailed, loaded: loaded) }
+    func makeCoordinator() -> Coordinator { Coordinator(baseURL: baseURL, failed: failed, arriving: arriving, textReady: textReady, ready: ready, reload: reload, navigated: navigated, openExternal: openExternal, edgeSwipe: edgeSwipe, pageFailed: pageFailed, otherFailed: otherFailed, processEnded: processEnded, loaded: loaded) }
     func makeUIView(context: Context) -> ArtifactWebContainer {
         let configuration = WKWebViewConfiguration()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         if let source { configuration.setURLSchemeHandler(source, forURLScheme: ArtifactPageSource.scheme) }
+        // It runs in the app's own script world, so the page cannot see or call it.
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: "webkit.messageHandlers.\(Coordinator.textMessage).postMessage(null)",
+            injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        configuration.userContentController.add(context.coordinator, contentWorld: .defaultClient, name: Coordinator.textMessage)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
         view.backgroundColor = .clear
@@ -89,12 +102,15 @@ struct ArtifactWebView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate {
+        static let textMessage = "panelsTextReady"
         var url: URL?
         let baseURL: URL
         var reloadSignal = 0
         /// The navigation that loads the artifact's own page.
-        weak var pageNavigation: WKNavigation?
+        weak var pageNavigation: WKNavigation? { didSet { refusedPage = false } }
+        /// The server refused the page, which was reported. WebKit then also reports the load as failed.
+        private var refusedPage = false
         weak var mainView: WKWebView?
         private var urlObservation: NSKeyValueObservation?
         func observeNavigation(in view: WKWebView) {
@@ -107,12 +123,16 @@ struct ArtifactWebView: UIViewRepresentable {
         private var downloads: [ObjectIdentifier: URL] = [:]
         private weak var hostView: WKWebView?
         let failed: (String) -> Void
+        let arriving: () -> Void
+        let textReady: () -> Void
         let ready: () -> Void
         let reload: () -> Void
         let navigated: (URL) -> Void
         let openExternal: (URL) -> Void
         let edgeSwipe: () -> Void
-        let pageFailed: (Bool) -> Void
+        let pageFailed: (any Error) -> Void
+        let otherFailed: (any Error) -> Void
+        let processEnded: () -> Void
         let loaded: (URL, [URL]) -> Void
         @objc func refresh(_ control: UIRefreshControl) { reload(); control.endRefreshing() }
         @objc func swipedFromEdge(_ gesture: UIScreenEdgePanGestureRecognizer) {
@@ -132,10 +152,10 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         /// The page keeps its own scrolling and taps while the edge swipe watches.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-        init(baseURL: URL, failed: @escaping (String) -> Void, ready: @escaping () -> Void, reload: @escaping () -> Void, navigated: @escaping (URL) -> Void, openExternal: @escaping (URL) -> Void, edgeSwipe: @escaping () -> Void,
-             pageFailed: @escaping (Bool) -> Void, loaded: @escaping (URL, [URL]) -> Void) {
-            self.baseURL = baseURL; self.failed = failed; self.ready = ready; self.reload = reload; self.navigated = navigated; self.openExternal = openExternal; self.edgeSwipe = edgeSwipe
-            self.pageFailed = pageFailed; self.loaded = loaded
+        init(baseURL: URL, failed: @escaping (String) -> Void, arriving: @escaping () -> Void, textReady: @escaping () -> Void, ready: @escaping () -> Void, reload: @escaping () -> Void, navigated: @escaping (URL) -> Void, openExternal: @escaping (URL) -> Void, edgeSwipe: @escaping () -> Void,
+             pageFailed: @escaping (any Error) -> Void, otherFailed: @escaping (any Error) -> Void, processEnded: @escaping () -> Void, loaded: @escaping (URL, [URL]) -> Void) {
+            self.baseURL = baseURL; self.failed = failed; self.arriving = arriving; self.textReady = textReady; self.ready = ready; self.reload = reload; self.navigated = navigated; self.openExternal = openExternal; self.edgeSwipe = edgeSwipe
+            self.pageFailed = pageFailed; self.otherFailed = otherFailed; self.processEnded = processEnded; self.loaded = loaded
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
@@ -152,8 +172,17 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
+            // The server's refusal of the artifact's own page is its error text, not a page to show.
+            if navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse,
+               http.statusCode >= 400, http.statusCode != 426, http.url?.path == url?.path {
+                refusedPage = true
+                decisionHandler(.cancel)
+                pageFailed(APIError(status: http.statusCode, message: "Server returned HTTP \(http.statusCode)."))
+                return
+            }
             decisionHandler(navigationResponse.canShowMIMEType ? .allow : .download)
         }
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { textReady() }
         func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
             hostView = webView
             download.delegate = self
@@ -183,7 +212,7 @@ struct ArtifactWebView: UIViewRepresentable {
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
             if let url = downloads.removeValue(forKey: ObjectIdentifier(download)) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
             Haptics.play(.error)
-            failed(error.localizedDescription)
+            failed(ServerActionFailure.readMessage(error))
         }
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -228,17 +257,19 @@ struct ArtifactWebView: UIViewRepresentable {
             presenter.present(alert, animated: true)
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            if let note = ServerReadFailure.note(error) { failed(note) }
             pageFailure(navigation, error)
         }
         private func pageFailure(_ navigation: WKNavigation?, _ error: Error) {
-            guard let navigation, navigation === pageNavigation, (error as NSError).code != NSURLErrorCancelled else { return }
-            pageFailed(ServerReadFailure.isPassing(error))
+            // A cancelled load gave way to a newer one, which has its own end.
+            guard let navigation, (error as NSError).code != NSURLErrorCancelled else { return }
+            if refusedPage { refusedPage = false }
+            else if navigation === pageNavigation { pageFailed(error) }
+            else { otherFailed(error) }
         }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            if let note = ServerReadFailure.note(error) { failed(note) }
             pageFailure(navigation, error)
         }
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { arriving() }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if webView === mainView, let url = webView.url {
                 navigated(url)
@@ -251,7 +282,7 @@ struct ArtifactWebView: UIViewRepresentable {
             }
             ready()
         }
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed("The preview stopped. Try loading it again.") }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { processEnded() }
     }
 }
 

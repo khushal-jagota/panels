@@ -3,12 +3,13 @@ import Foundation
 /// A failed request is not proof that the server itself cannot be reached.
 struct ServerReadFailure: LocalizedError, Sendable {
     let isServerUnreachable: Bool
-    /// A passing transport failure: no network, a dropped connection, a timeout or a
-    /// cancel. TLS, ATS and malformed URL or response errors do not pass by themselves.
+    /// A passing transport failure: no network, a dropped connection, a timeout, a
+    /// cancel, a lost live socket, or an answer from the proxy and not from the home. TLS,
+    /// ATS and malformed URL or response errors do not pass by themselves.
     let cannotReach: Bool
     let message: String
-    /// A failed read emits no local connection note. The shared connection owner
-    /// decides whether sustained loss requires the full-screen cover.
+    /// A read that a lost connection failed emits no local note. The shared connection
+    /// owner decides when a loss shows its banner.
     var note: String? { cannotReach ? nil : message }
     /// The host lookups are here too: the server is reached over Tailscale, and when
     /// Tailscale drops, its MagicDNS name stops resolving. That is the same as offline.
@@ -18,6 +19,20 @@ struct ServerReadFailure: LocalizedError, Sendable {
         if error is CancellationError { return true }
         let error = error as NSError
         return error.domain == NSURLErrorDomain && passingCodes.contains(URLError.Code(rawValue: error.code))
+    }
+    /// The live socket reports a drop below the web request layer: the system's own socket
+    /// errors, a close by the home, for example at its restart, or a skipped frame. These
+    /// leave no note. They are not in `isPassing`, which also decides what the outbox sends again.
+    private static func isLiveSocketLoss(_ error: any Error) -> Bool {
+        switch error as? LiveSocketError {
+        case .closed, .sequenceGap: return true
+        case .malformed: return false
+        case nil: break
+        }
+        let error = error as NSError
+        guard error.domain == NSPOSIXErrorDomain, let code = POSIXErrorCode(rawValue: Int32(clamping: error.code)) else { return false }
+        return [.ENOTCONN, .ECONNRESET, .ECONNABORTED, .ECONNREFUSED, .EPIPE, .ENETDOWN, .ENETUNREACH,
+                .ENETRESET, .EHOSTDOWN, .EHOSTUNREACH, .ETIMEDOUT].contains(code)
     }
     var errorDescription: String? { message }
     static func note(_ error: any Error) -> String? { ServerReadFailure(error).note }
@@ -29,8 +44,66 @@ struct ServerReadFailure: LocalizedError, Sendable {
         } else {
             isServerUnreachable = false
         }
-        cannotReach = Self.isPassing(error)
+        cannotReach = Self.isPassing(error) || Self.isLiveSocketLoss(error) || (error as? APIError)?.homeDidNotAnswer == true
         message = error.localizedDescription
+    }
+}
+
+/// What a failed action says beside its control. A lost answer is not a failure: the home may
+/// have done the work.
+enum ServerActionFailure {
+    static let notDone = "Not done: can't reach Regular Staff."
+    static let notConfirmed = "Not confirmed. It may be done."
+
+    /// The change left the phone and the home's answer never came.
+    static func mayBeDone(_ error: any Error) -> Bool {
+        if error is UnconfirmedAction || (error as? APIError)?.homeDidNotAnswer == true { return true }
+        guard let error = error as? URLError else { return false }
+        return error.code == .timedOut || error.code == .networkConnectionLost
+    }
+    static func message(_ error: any Error) -> String {
+        mayBeDone(error) ? notConfirmed : readMessage(error)
+    }
+    /// For an action that only reads, such as Share: a lost answer changed nothing.
+    static func readMessage(_ error: any Error) -> String {
+        let failure = ServerReadFailure(error)
+        let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
+        return failure.cannotReach && !cancelled ? notDone : failure.message
+    }
+}
+
+/// The home could not say what it recorded, so nothing was sent again.
+struct UnconfirmedAction: Error {}
+
+/// One action that a repeat would harm. After a lost answer the next press first reads what
+/// the home recorded. It sends again only if the home did not record the first press.
+@MainActor final class ConfirmedAction {
+    private(set) var unconfirmed = false
+
+    /// Nil when the home had recorded the earlier press, so nothing was sent.
+    func run<T: Sendable>(recorded: () async throws -> Bool, send: () async throws -> T) async throws -> T? {
+        if unconfirmed {
+            let done: Bool
+            do { done = try await recorded() }
+            catch { throw ServerReadFailure(error).cannotReach ? UnconfirmedAction() : error }
+            unconfirmed = false
+            if done { return nil }
+        }
+        do { return try await send() }
+        catch { unconfirmed = ServerActionFailure.mayBeDone(error); throw error }
+    }
+}
+
+/// Reports the first bytes of a download. The async download call itself returns only at the end.
+final class DownloadArrival: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    typealias Report = @MainActor @Sendable () -> Void
+    private let report: Report
+    private var received: NSKeyValueObservation?
+    init(_ report: @escaping Report) { self.report = report }
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        received = task.observe(\.countOfBytesReceived, options: [.old]) { [report] _, change in
+            if change.oldValue == 0 { Task { @MainActor in report() } }
+        }
     }
 }
 
@@ -74,6 +147,9 @@ struct APIClient: MessageTransport {
             if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
                 DeviceRemoval.refused(by: baseURL, deviceID: NativeClientIdentity.deviceID(in: request))
             }
+            if navigation, let http = result.1 as? HTTPURLResponse, http.homeDidNotAnswer {
+                await serverConnection?.failed(APIError(status: http.statusCode, message: "", homeDidNotAnswer: true), attempt: attempt)
+            }
             return result
         } catch {
             if navigation, !Task.isCancelled { await serverConnection?.failed(error, attempt: attempt) }
@@ -81,10 +157,11 @@ struct APIClient: MessageTransport {
         }
     }
 
-    func download(for request: URLRequest) async throws -> (URL, URLResponse) {
+    /// `arriving` runs once, when the first bytes of the file are in.
+    func download(for request: URLRequest, arriving: @escaping DownloadArrival.Report = {}) async throws -> (URL, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
-        let result = try await session.download(for: request)
+        let result = try await session.download(for: request, delegate: DownloadArrival(arriving))
         await serverConnection?.answered(attempt, response: result.1)
         return result
     }
@@ -193,7 +270,7 @@ extension APIClient {
         }
         let (data, response) = try await self.data(for: request)
         do { try Self.validate(response, data: data) }
-        catch let error as APIError {
+        catch let error as APIError where !error.homeDidNotAnswer {
             // This route says why in `detail`, for example that the machine is unavailable.
             guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let detail = answer["detail"] as? String else { throw error }

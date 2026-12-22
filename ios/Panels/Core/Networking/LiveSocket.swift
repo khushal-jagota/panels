@@ -72,7 +72,17 @@ struct URLSessionLiveTransport: LiveSocketTransport {
     }
     private struct Connection: LiveSocketConnection, @unchecked Sendable {
         let task: URLSessionWebSocketTask
-        func send(_ text: String) async throws { try await task.send(.string(text)) }
+        func send(_ text: String) async throws {
+            do { try await task.send(.string(text)) } catch {
+                if let proxyAnswer { throw proxyAnswer }
+                throw error
+            }
+        }
+        /// The proxy refused the handshake, because the home behind it did not answer.
+        private var proxyAnswer: APIError? {
+            guard let http = task.response as? HTTPURLResponse, http.homeDidNotAnswer else { return nil }
+            return APIError(status: http.statusCode, message: "Server returned HTTP \(http.statusCode).", homeDidNotAnswer: true)
+        }
         func receive() async throws -> String {
             do {
                 switch try await task.receive() {
@@ -81,6 +91,7 @@ struct URLSessionLiveTransport: LiveSocketTransport {
                 @unknown default: throw LiveSocketError.malformed
                 }
             } catch {
+                if let proxyAnswer { throw proxyAnswer }
                 // A close frame ends `receive`; the code is on the task.
                 let code = task.closeCode.rawValue
                 // Only the home itself can remove this iPhone. A close from where a redirect led is a drop.
@@ -219,7 +230,9 @@ actor LiveSocket {
             struct Ended: Decodable { let status: Int?; let detail: AnyDetail? }
             let ended = envelope.data.flatMap { try? JSONDecoder().decode(Ended.self, from: $0) }
             if let status = ended?.status {
-                subscription.continuation.finish(throwing: APIError(status: status, message: ended?.detail?.message ?? "Server returned HTTP \(status)."))
+                let message = ended?.detail?.message
+                let refusal = status == 503 ? message.map(APIError.unavailable) : nil
+                subscription.continuation.finish(throwing: refusal ?? APIError(status: status, message: message ?? "Server returned HTTP \(status)."))
             } else { subscription.continuation.finish() }
             return
         }

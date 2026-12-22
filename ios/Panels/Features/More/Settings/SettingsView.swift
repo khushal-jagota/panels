@@ -121,7 +121,7 @@ struct SettingsView: View {
                         }
                     }
                     .tint(PanelsTheme.error)
-                    .systemCopyText(["Dangerous mode", dangerousModeEditor.error.map { "Not saved: " + $0 } ?? Self.dangerousModeWarning].joined(separator: "\n"))
+                    .systemCopyText(["Dangerous mode", dangerousModeEditor.error.map { SettingsSwitchDetail.words($0, mark: ": ") } ?? Self.dangerousModeWarning].joined(separator: "\n"))
                     .disabled(dangerousModeEditor.isSaving)
                     .accessibilityIdentifier("settings-dangerous-mode")
                 } header: { MoreSelectableText("Permissions", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
@@ -155,7 +155,7 @@ struct SettingsView: View {
                                 }
                             }
                             .tint(PanelsTheme.accent)
-                            .systemCopyText(preference.label + "\n" + (failure.map { "Not saved: " + $0 } ?? preference.description))
+                            .systemCopyText(preference.label + "\n" + (failure.map { SettingsSwitchDetail.words($0, mark: ": ") } ?? preference.description))
                             .disabled(notificationEditor.isSaving)
                             .accessibilityIdentifier("notification-preference-\(subject.key)-\(preference.id)")
                         }
@@ -167,11 +167,11 @@ struct SettingsView: View {
     @MainActor private func load() async {
         switch section {
         case "Config":
-            async let workers: Void = workerResource.refresh()
-            async let skills: Void = skillResource.refresh()
-            async let dangerousMode: Void = dangerousModeResource.refresh()
+            async let workers: Void = workerResource.refreshNow()
+            async let skills: Void = skillResource.refreshNow()
+            async let dangerousMode: Void = dangerousModeResource.refreshNow()
             _ = await (workers, skills, dangerousMode)
-        default: await notificationResource.refresh()
+        default: await notificationResource.refreshNow()
         }
     }
 
@@ -186,6 +186,11 @@ private struct SettingsSwitchDetail: View {
     let retryIdentifier: String
     let retry: () async -> Void
 
+    /// The words for a lost connection already say what happened to the change.
+    static func words(_ failure: String, mark: String) -> String {
+        [ServerActionFailure.notDone, ServerActionFailure.notConfirmed].contains(failure) ? failure : "Not saved" + mark + failure
+    }
+
     var body: some View {
         // Full width, so a short description still leaves the failure the whole line.
         Text(description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
@@ -195,9 +200,9 @@ private struct SettingsSwitchDetail: View {
             .overlay(alignment: .topLeading) {
                 if let failure {
                     HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                        Text("Not saved · \(failure)").foregroundStyle(PanelsTheme.error)
+                        Text(Self.words(failure, mark: " · ")).foregroundStyle(PanelsTheme.error)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityLabel("Not saved. \(failure)")
+                            .accessibilityLabel(Self.words(failure, mark: ". "))
                         // Borderless, so a tap on the rest of the row does not retry.
                         // The save clears the failure as it starts, so the description returns at once.
                         Button("Try again") { Task { await retry() } }

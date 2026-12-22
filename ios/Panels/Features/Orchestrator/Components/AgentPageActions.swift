@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The page actions button for Chief and Manager pages. It opens the actions sheet.
 struct AgentPageMenu: View {
@@ -37,21 +36,11 @@ struct AgentActionsSheet: View {
         SheetForm(title: target.kind == "chief" ? "The Boss" : "Manager", action: action) {
             Section {
                 row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
-                if let settled {
-                    row(settled ? "Reopen" : "Settle", systemImage: "checkmark", id: "settle", work: setSettled)
-                }
                 ForEach(PageAction.agent(settled: settled)) { item in
-                    Button { opened = item } label: {
-                        HStack {
-                            Label(item.title, systemImage: item.systemImage)
-                            Spacer()
-                            if let name = store.machines.first(where: { $0.machineId == machineID })?.name {
-                                Text(name).foregroundStyle(PanelsTheme.muted).lineLimit(1)
-                            }
-                        }.contentShape(Rectangle())
-                    }.foregroundStyle(.primary).accessibilityIdentifier("agent-action-\(item.id)")
+                    if item == .moveMachine { moveRow }
+                    else { row(item.title, systemImage: item.systemImage, id: "settle", work: setSettled) }
                 }
-                Button { copyLink() } label: { Label("Copy link", systemImage: "doc.on.doc") }
+                Button { copyLink() } label: { Label(PageAction.copyLink.title, systemImage: PageAction.copyLink.systemImage) }
                     .foregroundStyle(.primary).accessibilityIdentifier("agent-action-copy-link")
             }
         }.presentationDetents([.medium])
@@ -59,6 +48,19 @@ struct AgentActionsSheet: View {
             .sheet(item: $opened, onDismiss: { if moveStarted { dismiss() } }) { _ in
                 WorkMoveSheet(owner: WorkMoveOwner(target), currentMachineID: machineID) { moveStarted = true }
             }
+    }
+
+    private var moveRow: some View {
+        let item = PageAction.moveMachine
+        return Button { opened = item } label: {
+            HStack {
+                Label(item.title, systemImage: item.systemImage)
+                Spacer()
+                if let name = store.machines.first(where: { $0.machineId == machineID })?.name {
+                    Text(name).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+                }
+            }.contentShape(Rectangle())
+        }.foregroundStyle(.primary).accessibilityIdentifier("agent-action-\(item.id)")
     }
 
     private func row(_ title: String, systemImage: String, id: String, work: @escaping () async throws -> Void) -> some View {
@@ -83,9 +85,7 @@ struct AgentActionsSheet: View {
     }
 
     private func copyLink() {
-        var url = URLComponents(url: store.baseURL, resolvingAgainstBaseURL: false)
-        url?.fragment = target.kind == "chief" ? "/workspace/chief-of-staff" : "/workspace/manager/\(target.id)"
-        UIPasteboard.general.url = url?.url
-        Haptics.play(.success); dismiss()
+        PageAction.copyLink(to: target, baseURL: store.baseURL)
+        dismiss()
     }
 }

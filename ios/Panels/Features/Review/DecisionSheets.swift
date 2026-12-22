@@ -66,13 +66,16 @@ extension View {
     func decisionSheets(_ sheet: Binding<DecisionSheet?>, ticket: TicketDetail?, manifest: ReviewWorkerManifest?, note: String?,
                         onDismiss: @escaping () -> Void,
                         approve: @escaping (String?, Principal?) async throws -> Void,
-                        setReviewer: ((TicketDetail, Principal) async throws -> Void)? = nil) -> some View {
+                        setReviewer: ((TicketDetail, Principal) async throws -> Void)? = nil,
+                        reviewerFound: @escaping (TicketDetail, Principal) -> Void = { _, _ in }) -> some View {
         self.sheet(item: sheet, onDismiss: onDismiss) { kind in
             if let ticket, let manifest {
                 if kind == .reviewer, let setReviewer {
-                    StageReviewerSheet(ticket: ticket, stage: ticket.stage) { original, reviewer in
+                    StageReviewerSheet(ticket: ticket, stage: ticket.stage, save: { original, reviewer in
                         if let reviewer { try await setReviewer(original, reviewer) }
-                    }
+                    }, found: { fresh, reviewer in
+                        if let reviewer { reviewerFound(fresh, reviewer) }
+                    })
                 } else {
                     ApprovalSheet(ticket: ticket, manifest: manifest, note: note, approve: approve)
                 }

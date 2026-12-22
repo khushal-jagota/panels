@@ -7,6 +7,9 @@ import Observation
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
+    /// The proxy answered in place of the home, or the home said that it stops or starts. It is
+    /// a lost connection.
+    var homeDidNotAnswer = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
     }
@@ -14,6 +17,30 @@ struct APIError: LocalizedError, Sendable {
         status == 400 && message.hasPrefix("the visible proposal changed; read it again before ")
     }
     var errorDescription: String? { isChangedProposal ? "This changed, review again" : message }
+}
+
+extension APIError {
+    /// What the home says in a 503 that passes by itself: while it stops or starts, or while its
+    /// navigation changes. Over HTTP and over the live socket.
+    private static let stopNotes: Set<String> = ["the server is shutting down", "navigation view is unavailable",
+                                                 "navigation publication is not ready"]
+
+    /// A 503 with a plain `detail`. Each other text says why the home refused, for example that
+    /// a machine is unavailable, which can last for hours.
+    static func unavailable(_ detail: String) -> APIError {
+        let stops = stopNotes.contains(detail)
+        return APIError(status: 503, message: stops ? "Server returned HTTP 503." : detail, homeDidNotAnswer: stops)
+    }
+}
+
+extension HTTPURLResponse {
+    /// Tailscale Serve stands before the home. While the home restarts, it answers 502, 503 or
+    /// 504 itself. The home writes its own errors as JSON, and its one empty 503 has a
+    /// Cache-Control header. The headers alone tell, so uploads, downloads and streams can ask too.
+    var homeDidNotAnswer: Bool {
+        guard [502, 503, 504].contains(statusCode), value(forHTTPHeaderField: "Cache-Control") == nil else { return false }
+        return value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("json") != true
+    }
 }
 
 /// What a message send needs from a connection to the server.
@@ -81,7 +108,11 @@ extension MessageTransport {
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
             let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
-            throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).")
+            if message == nil, http.statusCode == 503, let detail = (try? JSONDecoder().decode(PlainDetail.self, from: data))?.detail {
+                throw APIError.unavailable(detail)
+            }
+            throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).",
+                           homeDidNotAnswer: message == nil && http.homeDidNotAnswer)
         }
     }
 
@@ -155,6 +186,7 @@ private struct ErrorEnvelope: Decodable {
     struct Detail: Decodable { let code: String?; let message: String? }
     let error: Detail
 }
+private struct PlainDetail: Decodable { let detail: String }
 private struct VideoUploadReservation: Encodable {
     let destination: VideoUploadDestination
     let filename: String
