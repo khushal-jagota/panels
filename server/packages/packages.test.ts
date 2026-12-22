@@ -12,12 +12,8 @@ import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ownerRoot } from '../files/managed_files.ts';
 import { claim_notice_submission } from '../needs/data.ts';
 import { listProjects } from '../projects/data/index.ts';
-import {
-  create_manager,
-  delete_manager_rows,
-  manager_agent_key,
-  update_manager,
-} from '../managers/data.ts';
+import { create_manager, delete_manager_rows, update_manager } from '../managers/data.ts';
+import { manager_agent_key } from '../managers/supervisors.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import { fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
 import { routes as worker_settings } from '../worker_settings/routes.ts';

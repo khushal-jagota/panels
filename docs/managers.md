@@ -148,6 +148,7 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 ## Code
 
 - `server/managers/`: the record, settlement, archive and deletion (`service.ts`), launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
+- `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and the way back from both.
 - `server/pages/`: page charts, readings, and headlines.
 - `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.

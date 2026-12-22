@@ -1,4 +1,5 @@
 /** Read-only capture under the caller's existing snapshot or write transaction. */
+import { CHIEF_AGENT_KEY } from '../../managers/supervisors.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
 import { CaptureValidationError } from './contracts.ts';
@@ -94,10 +95,10 @@ export function read_unresolved_turns(
       "SELECT h.owner_id,m.title FROM conversation_history_catalog h JOIN managers m ON m.id=h.owner_id WHERE h.conversation_id=? AND h.owner_kind='manager' LIMIT 1",
       [conversation_id],
     );
-    const chief = sql.get(
-      "SELECT 1 FROM agents WHERE agent_key='chief_of_staff' AND conversation_id=?",
-      [conversation_id],
-    );
+    const chief = sql.get('SELECT 1 FROM agents WHERE agent_key=? AND conversation_id=?', [
+      CHIEF_AGENT_KEY,
+      conversation_id,
+    ]);
     captured.push({
       ...turn,
       display_name:
