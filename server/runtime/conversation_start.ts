@@ -533,9 +533,7 @@ export async function send_to_ticket_conversation(
       if (error instanceof ConversationStartAborted) throw error;
       if (
         is_shutdown_business_cancellation(error) &&
-        database.read((sql) =>
-          conversation_has_open_messages(sql, making),
-        )
+        database.read((sql) => conversation_has_open_messages(sql, making))
       )
         throw error;
       await let_go_ticket(system, database, ticket_id, making, options.now);
@@ -740,9 +738,7 @@ export async function send_to_agent_conversation(
       } catch (error) {
         if (
           is_shutdown_business_cancellation(error) &&
-          database.read((sql) =>
-            conversation_has_open_messages(sql, making),
-          )
+          database.read((sql) => conversation_has_open_messages(sql, making))
         )
           throw error;
         if (!options.retain_created_conversation)

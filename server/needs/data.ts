@@ -710,8 +710,7 @@ export function claim_notice_submission(
 }
 
 /** The submission reached the recipient ledger, which records every message before it is sent. */
-const IN_LEDGER =
-  'EXISTS (SELECT 1 FROM messages m WHERE m.message_id=needs.submission_id)';
+const IN_LEDGER = 'EXISTS (SELECT 1 FROM messages m WHERE m.message_id=needs.submission_id)';
 
 /** A derived need is kept as done; a written one has nothing left to do and goes. */
 function finish(tx: TransactionSql, submission_id: string, now: number): void {

@@ -172,7 +172,9 @@ export class HomeExecutor {
   /** Messages accepted while this machine was away wait in order. Its return delivers them. */
   private deliver_held_messages(conversations: SqliteProcessConversationSystem): void {
     const conversation_ids = this.database.read((sql) =>
-      conversations_with_queues(sql).filter((id) => conversation_machine_id(sql, id) === this.machine_id),
+      conversations_with_queues(sql).filter(
+        (id) => conversation_machine_id(sql, id) === this.machine_id,
+      ),
     );
     for (const conversation_id of conversation_ids) {
       const state = conversations.conversation_state(conversation_id);
