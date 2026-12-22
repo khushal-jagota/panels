@@ -109,7 +109,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
       url: '/api/conversation/voice-transcriptions',
       payload: { audio: 'aGVsbG8=', media_type: 'audio/webm' },
     });
-    expect(voice.statusCode).toBe(503);
+    expect(voice.statusCode).toBe(501);
     expect(voice.json()).toEqual({
       detail: 'voice transcription needs PLAN_GROQ_API_KEY, which is not set',
     });
