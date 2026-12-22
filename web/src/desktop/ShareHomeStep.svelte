@@ -40,7 +40,18 @@
     finally { running = false; }
   }
 
-  $effect(() => { canCancel = !running && !continuing && !(result !== null && "changed" in result && result.changed === true); });
+  async function openMoved(address: string): Promise<void> {
+    if (running) return;
+    running = true;
+    try {
+      const opened = await desktopBridge().useServerAddress(address);
+      if (!opened.ok) result = { kind: "problem", problem: opened.problem };
+    }
+    catch { result = { kind: "problem", problem: "The app could not connect. Try again." }; }
+    finally { running = false; }
+  }
+
+  $effect(() => { canCancel = !running && (!continuing || result?.kind === "moved") && !(result !== null && "changed" in result && result.changed === true); });
   onMount(() => { if (resuming) void share(false); });
 </script>
 
@@ -48,13 +59,22 @@
   lead={`${purpose === "iphone" ? "Your iPhone reaches" : "Your other computers reach"} this Mac through Tailscale. Only devices signed in to your Tailscale account get in. Regular Staff restarts once, which takes about a minute.`}>
   {#if result?.kind === "https-off"}
     <p class="office-problem" role="alert">Your Tailscale account needs MagicDNS and HTTPS certificates. Turn both on in <a href={result.settings} target="_blank" rel="noreferrer">Tailscale’s DNS settings</a>, then try again.</p>
+  {:else if result?.kind === "moved"}
+    <p class="moved" role="status">Regular Staff moved from this Mac to {result.address}. Share it from there.</p>
   {:else if result?.kind === "problem"}
     <p class="office-problem" role="alert">{result.problem}</p>
   {:else if started}
     <div role="status"><OfficeLine state="runs">Setting up sharing…</OfficeLine></div>
   {/if}
   {#snippet buttons()}
-    {#if !running}<button type="button" class="button button--primary" onclick={() => void share()}>{started ? "Try again" : "Turn on sharing"}</button>{/if}
+    {#if result?.kind === "moved"}
+      {@const address = result.address}
+      <button type="button" class="button button--primary" disabled={running} onclick={() => void openMoved(address)}>{running ? "Connecting…" : "Open it there"}</button>
+    {:else if !running}<button type="button" class="button button--primary" onclick={() => void share()}>{started ? "Try again" : "Turn on sharing"}</button>{/if}
     {#if canCancel}<button type="button" class="button button--secondary" onclick={oncancel}>{purpose === "iphone" ? "Not now" : "Cancel"}</button>{/if}
   {/snippet}
 </OfficeStep>
+
+<style>
+  .moved { margin: 0; color: var(--tone-primary); font-size: 16px; line-height: 24px; overflow-wrap: anywhere; }
+</style>

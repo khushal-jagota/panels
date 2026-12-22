@@ -143,6 +143,14 @@
       if (!result.ok) {
         problem = result.problem;
         canContinueSharing = result.canContinueSharing === true;
+        // One more press opens the new address.
+        if (result.movedTo) {
+          address = result.movedTo;
+          if (thisMac?.page === "found") {
+            thisMac = { page: "found", view: { ...thisMac.view, address: result.movedTo, moved: true } };
+            problem = "";
+          }
+        }
       }
     } catch { problem = "The app could not connect. Try again."; }
     finally {
@@ -220,10 +228,10 @@
       </OfficeStep>
     {:else if thisMac?.page === "found"}
       {@const view = thisMac.view}
-      <OfficeStep name="found" title="It is already there." onback={busy || settingUp ? undefined : toWhere}>
-        {#if problem}{@render problemText(problem)}{:else}<p class="result">Regular Staff already runs on this Mac.</p>{/if}
+      <OfficeStep name="found" title={view.moved ? "It has moved." : "It is already there."} onback={busy || settingUp ? undefined : toWhere}>
+        {#if problem}{@render problemText(problem)}{:else}<p class="result">{view.moved ? `Regular Staff moved from this Mac to ${view.address}.` : "Regular Staff already runs on this Mac."}</p>{/if}
         {#snippet buttons()}
-          <button type="button" class="button button--primary" disabled={busy || settingUp} onclick={() => problem && !canContinueSharing ? void setUpThisMac() : void connect(view.address ?? "")}>{busy || settingUp ? "Checking…" : canContinueSharing ? "Continue sharing" : problem ? "Try again" : "Connect to it"}</button>
+          <button type="button" class="button button--primary" disabled={busy || settingUp} onclick={() => problem && !canContinueSharing && !view.moved ? void setUpThisMac() : void connect(view.address ?? "")}>{busy || settingUp ? "Checking…" : canContinueSharing ? "Continue sharing" : problem && !view.moved ? "Try again" : "Connect to it"}</button>
           {@render cancelButton()}
         {/snippet}
       </OfficeStep>
@@ -295,7 +303,7 @@
 <style>
   .now { margin-left: var(--space-2); color: var(--tone-secondary); font-size: var(--type-small); font-variant-numeric: tabular-nums; }
   .quiet { margin: var(--space-2) 0 0 28px; color: var(--tone-secondary); font-size: var(--type-small); }
-  .result { margin: 0; color: var(--tone-primary); font-size: 16px; line-height: 24px; }
+  .result { overflow-wrap: anywhere; margin: 0; color: var(--tone-primary); font-size: 16px; line-height: 24px; }
   label { display: block; color: var(--tone-secondary); font-size: var(--type-small); margin-bottom: 6px; }
   input { box-sizing: border-box; width: 100%; height: 42px; padding: 0 14px; background: var(--surface-1); color: var(--tone-strong); border: 0; border-radius: var(--radius-md); font: 14px var(--font-ui); }
   input::placeholder { color: var(--office-card-secondary); }

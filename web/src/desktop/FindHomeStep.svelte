@@ -50,7 +50,11 @@
     problem = "";
     try {
       const result = await desktopBridge().useServerAddress(chosen);
-      if (!result.ok) problem = result.problem;
+      if (!result.ok) {
+        problem = result.problem;
+        // One more press opens the new address.
+        if (result.movedTo) chosen = result.movedTo;
+      }
     } catch { problem = "The app could not connect. Try again."; }
     finally { connecting = false; }
   }
