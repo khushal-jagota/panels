@@ -88,6 +88,21 @@ function move_note(source: WorkMoveSource, machine: string): string | undefined 
     );
   return parts.length ? parts.join(' ') : undefined;
 }
+/** The record holds the full reason, such as the file of a home that did not arrive. */
+function refusal_words(
+  database: Database,
+  conversation_id: string,
+  { refusal_reason }: PromptDeliveryRefused,
+): string {
+  const refused = database.read((sql) =>
+    sql.get<{ detail: string | null }>(
+      "SELECT json_extract(payload,'$.refusal_detail') AS detail FROM conversation_events " +
+        "WHERE conversation_id=? AND kind='prompt_delivery_refused' ORDER BY sequence DESC LIMIT 1",
+      [conversation_id],
+    ),
+  );
+  return refused?.detail ?? refusal_reason;
+}
 /** A stopped command ends within its machine's own stop budget. */
 const COMMAND_STOP_LIMIT_MS = 30_000;
 /**
@@ -269,7 +284,7 @@ export async function move_work(
           if (fate instanceof PromptDeliveryRefused)
             throw new PlannerError(
               'validation',
-              `The work moved, but its new conversation refused the recovery prompt: ${fate.refusal_reason}`,
+              `The work moved, but its new conversation refused the recovery prompt: ${refusal_words(database, conversation_id, fate)}`,
             );
         } else {
           const values =
@@ -302,7 +317,7 @@ export async function move_work(
           if (delivered.fate instanceof PromptDeliveryRefused)
             throw new PlannerError(
               'validation',
-              `The work moved, but its new conversation refused the recovery prompt: ${delivered.fate.refusal_reason}`,
+              `The work moved, but its new conversation refused the recovery prompt: ${refusal_words(database, created_conversation_id, delivered.fate)}`,
             );
         }
         return {
