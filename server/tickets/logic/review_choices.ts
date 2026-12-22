@@ -30,6 +30,8 @@ export function reviewChoices(ticket: Ticket) {
   const approves = (stage: string, intent: PendingCeilingIntent) =>
     pendingCeilingApproves({ stageOrder }, ticket.stage, ticket.ceiling, stage, true, intent);
   return {
+    /** What the User asked the Reviewer of this stage to check. */
+    review_note: ticket.workflow.stages[start]?.review_note ?? null,
     review_choices: stageOrder.slice(start).map((stage) => ({
       stage,
       approve: approves(stage, 'approve'),

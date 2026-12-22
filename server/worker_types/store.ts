@@ -72,6 +72,12 @@ function stage(raw: unknown): StageDefinition {
     ...(questions.length ? { review_questions: questions } : {}),
   };
 }
+/** A workflow copied from another Ticket leaves that Ticket's review note behind. */
+function ticket_stage(raw: unknown, saved: boolean): StageDefinition {
+  if (!record(raw) || !('review_note' in raw)) return stage(raw);
+  const { review_note, ...rest } = raw;
+  return saved ? { ...stage(rest), review_note: text(review_note, 'review note') } : stage(rest);
+}
 function field(raw: unknown): FieldDefinition {
   const p = exact(raw, ['id', 'label'], 'field');
   return { id: text(p.id, 'field id'), label: text(p.label, 'field label') };
@@ -256,7 +262,7 @@ function workflow_from_dict(
   const result = {
     label: text(p.label, 'workflow label'),
     guidance: p.guidance,
-    stages: p.stages.map(stage),
+    stages: p.stages.map((s) => ticket_stage(s, saved)),
     fields: p.fields.map(field),
     specialist_skill,
   };

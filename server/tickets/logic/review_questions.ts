@@ -59,7 +59,25 @@ export function questions_for_review(
   workflow: WorkflowDefinition,
   stage: string,
 ): readonly string[] {
-  return workflow.stages.find((s) => s.id === stage)?.review_questions ?? [];
+  const { review_questions = [], review_note = '' } =
+    workflow.stages.find((s) => s.id === stage) ?? {};
+  const lines = review_note.split(/\r?\n/).filter((line) => line.trim());
+  return [...review_questions, ...lines.map((line) => `${line.trim()} (from the User)`)];
+}
+
+/** Each move of a review replaces its note, so a new Reviewer never gets an old one. */
+export function with_review_note(
+  workflow: TicketWorkflowDefinition,
+  stage: string,
+  note: string,
+): TicketWorkflowDefinition {
+  return {
+    ...workflow,
+    stages: workflow.stages.map(({ review_note, ...s }) => {
+      const kept = s.id === stage ? note : review_note;
+      return kept ? { ...s, review_note: kept } : s;
+    }),
+  };
 }
 
 export function review_questions_text(questions: readonly string[], indent = ''): string {
