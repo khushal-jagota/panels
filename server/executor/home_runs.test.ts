@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { fixture, fixture_path, create, read } from '../tests/ticket_fixture.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
+import { executor_remote_recovery } from '../lifecycle/production.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
@@ -1012,9 +1013,10 @@ async function home_with_a_mac() {
   });
   const runs = new MachineRuns(database, presence, mailbox);
   const factory = runs.as_factory();
-  const f = setup({
+  const f: ReturnType<typeof setup> = setup({
     restart_of: database,
     core: {
+      remote_recovery: executor_remote_recovery(database, () => f.core),
       backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
     },
   });
@@ -1110,6 +1112,8 @@ async function home_with_a_mac() {
     await Promise.all([runs.settled(), presence.settled(), mailbox.settled(), f.core.settled()]);
   };
   presence.leased = () => runs.stop_revoked_agents();
+  presence.incarnation_replaced = (replaced, current) =>
+    runs.incarnation_replaced(replaced, current);
   const lease = () =>
     presence.accept_lease({
       identity,
@@ -1355,17 +1359,20 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
       expect(f.database.read((sql) => sql.all('SELECT id FROM managers'))).toEqual([]);
     }
 
-    // The Mac is back and can answer now. It hears of all eight again, and then none is left.
-    delete answers.stop;
-    mac.held_stops.length = 0;
-    f.database.write((tx) =>
-      tx.run('UPDATE executor_commands SET finished_at_ms=finished_at_ms-60000'),
-    );
+    // The Mac is back with a new process, so no old agent runs. None is left open or starts again.
+    const sent = () =>
+      f.database.read((sql) => sql.all('SELECT command_id FROM executor_commands')).length;
+    const sent_before = sent();
+    mac.identity.executor_incarnation = '99999999-9999-4999-8999-999999999999';
+    mac.identity.connection_generation = 2;
     await mac.come_back();
-    await vi.waitFor(() => expect(mac.held_stops).toHaveLength(8), 5_000);
-    for (const stop of mac.held_stops) await mac.prove_stop(stop);
     const open = 'SELECT child_id FROM executor_child_assignments WHERE closed_at_ms IS NULL';
-    await vi.waitFor(() => expect(f.database.read((sql) => sql.all(open))).toEqual([]));
+    await vi.waitFor(() => expect(f.database.read((sql) => sql.all(open))).toEqual([]), 5_000);
+    const states_of_chats = [...f.core.conversations.values()];
+    await vi.waitFor(() =>
+      expect(states_of_chats.every((chat) => chat.retirement_task === null)).toBe(true),
+    );
+    expect(sent()).toBe(sent_before);
   };
   await Promise.race([check_deletes(), mac.poll_loop]);
 });

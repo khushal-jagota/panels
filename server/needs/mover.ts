@@ -237,8 +237,11 @@ async function send_submission(
         check();
         // A recipient that is about to stop refuses every message. Its notices wait: it can stay.
         if (database.read((sql) => recipient_lifecycle(sql, recipient).retiring)) {
-          give_back(true);
-          return false;
+          database.write(
+            (tx) => needs.return_submission(tx, submission.submission_id, now(), { wait: 'short' }),
+            { changeSignal: 'silent' },
+          );
+          return 'not_sent';
         }
         const current = route.current();
         if (starts !== undefined) {
