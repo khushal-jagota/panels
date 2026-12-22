@@ -86,7 +86,7 @@ async function savedSession(page: Page): Promise<string> {
   );
 }
 
-type ServerChange = { sent: string[]; cleared: number; release: () => void };
+type ServerChange = { sent: string[]; cleared: number; release: () => void; dropStream: () => void };
 
 /** What the screens keep in this window, read on a file of their origin that runs no script. */
 async function keptByScreens(desktop: DesktopApp) {
@@ -111,7 +111,7 @@ async function keepForRestart(page: Page): Promise<boolean | undefined> {
 /** Record each message that the app forwards. The old server never answers one, so the next one waits. */
 async function recordServerChange(desktop: DesktopApp, oldServer: string): Promise<void> {
   await desktop.app.evaluate(({ net }, old) => {
-    const state: ServerChange = { sent: [], cleared: 0, release: () => {} };
+    const state: ServerChange = { sent: [], cleared: 0, release: () => {}, dropStream: () => {} };
     (globalThis as { serverChange?: ServerChange }).serverChange = state;
     const fetchFromServer = net.fetch.bind(net);
     net.fetch = (input: string | Request, init?: RequestInit) => {
@@ -696,9 +696,15 @@ test('the app reopens with the last session, marks it until the server replaces 
       (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications = shown;
       Notification.prototype.show = function (this: RecordedNotification) { shown.push(this); };
       const nativeFetch = globalThis.fetch;
-      globalThis.fetch = async (input, init) => String(input) === `${oldServer}/api/notifications/desktop`
-        ? new Response(`data: ${JSON.stringify({ title: 'Old', body: 'Old', route: '/#/workspace/chief-of-staff', tag: 'old' })}\n\n`)
-        : nativeFetch(input, init);
+      globalThis.fetch = async (input, init) => {
+        const url = String(input);
+        if (url === `${oldServer}/api/notifications/desktop`)
+          return new Response(`data: ${JSON.stringify({ title: 'Old', body: 'Old', route: '/#/workspace/chief-of-staff', tag: 'old' })}\n\n`);
+        if (!url.endsWith('/api/notifications/desktop')) return nativeFetch(input, init);
+        const drop = new AbortController();
+        (globalThis as unknown as { serverChange: ServerChange }).serverChange.dropStream = () => drop.abort();
+        return nativeFetch(input, { ...init, signal: AbortSignal.any([init!.signal!, drop.signal]) });
+      };
     }, server.base);
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
     await expect(railRow(page)).toBeVisible();
@@ -795,6 +801,23 @@ test('the app reopens with the last session, marks it until the server replaces 
     for (const name of ['server.json', 'last_session.json', 'connection-events.json'])
       expect(appFile(third, name), name).toBeNull();
     expect(appFile(third, 'client-identity.json')?.device_id).not.toBe(identity);
+
+    // With no window open, as on a Mac after its window closes, only the notification stream hears Remove.
+    await third.app.evaluate(async ({ BrowserWindow }) => { await BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'); });
+    await connectLocal(page, other.base);
+    await waitForScreens(page, WORKSPACE);
+    const next = appFile(third, 'client-identity.json').device_id;
+    await third.app.evaluate(({ app, BrowserWindow }) => {
+      app.removeAllListeners('window-all-closed');
+      app.on('window-all-closed', () => {});
+      BrowserWindow.getAllWindows()[0]!.close();
+    });
+    const setup = third.app.waitForEvent('window', { timeout: 40_000 });
+    expect((await fetch(`${other.base}/api/devices/desktop/${next}`, { method: 'DELETE' })).ok).toBe(true);
+    // The stream ends at its next keep-alive. Drop it now, so the app connects again and hears the refusal.
+    await third.app.evaluate(() => (globalThis as unknown as { serverChange: ServerChange }).serverChange.dropStream());
+    await (await setup).waitForURL('panels://setup/#removed');
+    expect(appFile(third, 'server.json')).toBeNull();
   } finally {
     await third.app.close();
   }
