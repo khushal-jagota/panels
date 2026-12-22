@@ -1,7 +1,7 @@
 import { messageUploads, requestContent } from "../src/lib/conversation/sentMessages/parts";
 import { expect, it, vi } from "vitest";
 import { sendBodyFor } from "../src/lib/conversation/composer";
-import { recallSentMessages, resetSentMessageBytesForTest, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
+import { recallSentMessages, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 
 // The sent-message store is the durable browser boundary used after transport uncertainty.
@@ -13,7 +13,6 @@ it("reopens an uncertain outgoing send with the same exact run intent and old ab
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)
   }});
-  resetSentMessageBytesForTest();
   try {
     const sent = (messageId: string, text: string, request: Partial<SentMessage["request"]>, extra: Partial<SentMessage> = {}): SentMessage => ({
       messageId, restored: false, conversationId: null, content: [{piece:"text",text}], senderLabel: "owner", mode: "queue",
@@ -56,5 +55,5 @@ it("reopens an uncertain outgoing send with the same exact run intent and old ab
     expect(byId("loose-whole").runSelection).toEqual({backendKey:"claude",model:"sample-large",reasoningEffort:null});
     expect(byId("loose-model").runSelection).toBeUndefined();
     expect(reopenedResend!.request).toMatchObject({reconciles_sequence:41});
-  } finally {resetSentMessageBytesForTest();vi.unstubAllGlobals();}
+  } finally {vi.unstubAllGlobals();}
 });
