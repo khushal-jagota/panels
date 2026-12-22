@@ -1,5 +1,43 @@
+import CoreGraphics
 import Foundation
 import Observation
+
+/// Decide once at the start, even if the strip moves or reaches its end.
+/// A web region must answer for this drag before the card can take it.
+enum ReviewSwipe: Equatable {
+    enum Region: Equatable {
+        case strip(CGRect)
+        case web(CGRect, answer: Answer?)
+    }
+    struct Answer: Equatable {
+        let touch: UUID
+        let ownsSwipe: Bool
+    }
+    case card, strip, web(UUID)
+
+    init(start: CGPoint, regions: [Region]) {
+        for region in regions {
+            switch region {
+            case .strip(let frame) where frame.contains(start): self = .strip; return
+            case .web(let frame, _) where frame.contains(start): self = .web(UUID()); return
+            default: continue
+            }
+        }
+        self = .card
+    }
+
+    func movesCard(in regions: [Region]) -> Bool {
+        switch self {
+        case .card: return true
+        case .strip: return false
+        case .web(let touch):
+            return regions.contains { region in
+                guard case .web(_, let answer?) = region else { return false }
+                return answer.touch == touch && !answer.ownsSwipe
+            }
+        }
+    }
+}
 
 /// A refused decision, reply or mark read. Its card comes back to the front with the
 /// server's reason and the saved note.

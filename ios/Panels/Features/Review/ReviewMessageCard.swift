@@ -188,7 +188,7 @@ private struct ReviewMessageContent: View {
                 if let text = piece.text {
                     PanelsMarkdown(source: text, baseURL: store.baseURL)
                 } else if let id = piece.storedFileId {
-                    ReviewAttachment(conversationID: conversationID, id: id, piece: piece)
+                    ReviewAttachment(conversationID: conversationID, id: id, piece: piece).id(id)
                 }
             }
         }
@@ -201,7 +201,7 @@ private struct ReviewAttachment: View {
     let piece: ReviewMessageEvent.Piece
     @Environment(AppStore.self) private var store
     @State private var showing = false
-    private var isImage: Bool { piece.piece == "image" }
+    private var isImage: Bool { piece.piece == "image" || piece.mediaType?.hasPrefix("image/") == true }
     private var name: String { piece.fileName ?? (isImage ? "Message image" : "File") }
 
     var body: some View {
@@ -210,16 +210,17 @@ private struct ReviewAttachment: View {
                 AsyncImage(url: try? store.client.conversationFileURL(conversationID, storedFileID: id)) { phase in
                     switch phase {
                     case .empty: RingSpinner()
-                    case .success(let image): image.resizable().scaledToFit()
+                    case .success(let image):
+                        image.resizable().scaledToFit()
+                            .accessibilityLabel("Open \(name) full screen")
                     case .failure: Label("Image unavailable", systemImage: "photo")
                     @unknown default: EmptyView()
                     }
                 }
             } else {
-                Text(name).systemCopyText(piece.fileName ?? id)
+                Text(name).accessibilityLabel("Open \(name)").systemCopyText(piece.fileName ?? id)
             }
         }
-        .accessibilityLabel(isImage ? "Open \(name) full screen" : "Open \(name)")
         .fullScreenCover(isPresented: $showing) {
             ConversationMediaViewer(name: name, isImage: isImage, isVideo: piece.mediaType?.hasPrefix("video/") == true) {
                 try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name)

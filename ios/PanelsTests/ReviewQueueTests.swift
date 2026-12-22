@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import XCTest
 @testable import Panels
@@ -9,6 +10,23 @@ final class ReviewQueueTests: XCTestCase {
     private let ticketMessage = ReviewItem(reviewItemType: "message", title: "A", waitingSince: 2, conversationId: "a-conversation", ownerKind: "ticket", ownerId: "a")
     private let chiefMessage = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 3, conversationId: "chief", ownerKind: "chief", ownerId: "chief")
     private let ask = ReviewItem(reviewItemType: "ask", title: "Manager", waitingSince: 4, conversationId: "manager", ownerKind: "manager", ownerId: "m")
+
+    func testSwipeBelongsToTheStripOrToOneWebTouch() throws {
+        let rect = CGRect(x: 20, y: 80, width: 300, height: 60)
+        let inside = CGPoint(x: 30, y: 90)
+        let strip = ReviewSwipe(start: inside, regions: [.strip(rect)])
+        XCTAssertFalse(strip.movesCard(in: []), "The strip keeps the drag even at its end")
+        XCTAssertTrue(ReviewSwipe(start: inside, regions: []).movesCard(in: []), "A table that fits reports no strip")
+        XCTAssertTrue(ReviewSwipe(start: .zero, regions: [.strip(rect)]).movesCard(in: [.strip(rect)]))
+
+        let web = ReviewSwipe(start: inside, regions: [.web(rect, answer: nil)])
+        guard case .web(let touch) = web else { return XCTFail("Expected a web touch") }
+        XCTAssertFalse(web.movesCard(in: [.web(rect, answer: nil)]))
+        XCTAssertFalse(web.movesCard(in: [.web(rect, answer: .init(touch: touch, ownsSwipe: true))]))
+        let reply: [ReviewSwipe.Region] = [.web(rect, answer: .init(touch: touch, ownsSwipe: false))]
+        XCTAssertTrue(web.movesCard(in: reply))
+        XCTAssertFalse(ReviewSwipe(start: inside, regions: reply).movesCard(in: reply))
+    }
 
     func testRecapRequestTargetsTheWorkShownOnTheCard() {
         XCTAssertEqual(proposal.recapTarget, Principal(kind: "ticket", id: "a"))

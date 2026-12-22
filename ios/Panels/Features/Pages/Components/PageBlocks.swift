@@ -23,7 +23,9 @@ private struct PageBlock: View {
         switch block.type {
         case "text": text(block["text"].text, markdown: true)
         case "chart": PageChart(block: block, session: session)
-        case "checklist": PageChecklist(block: block, session: session, supplementary: true)
+        case "checklist":
+            // Block IDs are local to the page. Back retains the same holder and item.
+            PageChecklist(block: block, session: session, supplementary: true).id(session.holder)
         case "grid": PageBlocks(blocks: block["blocks"].array, session: session)
         case "section":
             VStack(alignment: .leading, spacing: 20) {

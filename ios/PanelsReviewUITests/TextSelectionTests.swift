@@ -10,7 +10,7 @@ final class TextSelectionTests: XCTestCase {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/review-owner/ticket-split")!)
+        let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/copy-walk")!)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-stub", base]
@@ -78,6 +78,28 @@ final class TextSelectionTests: XCTestCase {
         clear(note, expected: "Offline recovery proof", in: app)
         dismissKeyboard(in: app)
 
+        // A rejected save must leave the only copy of the draft under the User's control.
+        app.buttons["ticket-step-research"].tap()
+        let edit = app.buttons["Edit Research"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        let editor = app.textViews["Research"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText(" revised")
+        let draft = editor.value as? String
+        XCTAssertTrue(draft?.contains("revised") == true)
+        app.buttons["sheet-confirm"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["sheet-error"].waitForExistence(timeout: 5))
+        app.navigationBars["Research"].swipeDown()
+        XCTAssertEqual(editor.value as? String, draft)
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Keep editing"].tap()
+        XCTAssertEqual(editor.value as? String, draft)
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Discard edit"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+
         app.backButton.tap()
         XCTAssertTrue(app.buttons["review.openTicket"].waitForExistence(timeout: 5))
 
@@ -102,6 +124,18 @@ final class TextSelectionTests: XCTestCase {
         capture(app, "review-message-copied-and-pasted")
         clear(reply, expected: "First unread message", in: app)
         dismissKeyboard(in: app)
+
+        // A missing image settles. The file and photograph open inside the app.
+        XCTAssertTrue(app.buttons["Image unavailable"].firstMatch.waitForExistence(timeout: 8))
+        for label in ["Open notes.json", "Open photo.png full screen"] {
+            let attachment = app.buttons[label].firstMatch
+            XCTAssertTrue(attachment.waitForExistence(timeout: 8))
+            attachment.tap()
+            let close = app.buttons["conversation-media-close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 8))
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        }
 
         // Open this same Ticket from the message card before the conversation visit.
         // That visit earns read credit, so it follows the Review message copy proof.
