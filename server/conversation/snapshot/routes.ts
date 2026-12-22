@@ -406,6 +406,27 @@ async function in_force(operation: () => Promise<SignInSession>): Promise<SignIn
     throw error;
   }
 }
+/** The page's own number for an install, which only the User can ask for. */
+export function install_number(
+  services: Pick<AreaServices, 'identity'>,
+  request: FastifyRequest,
+): string {
+  const caller = services.identity(request).principal;
+  if (caller.kind !== 'owner')
+    throw new PlannerError('agent_forbidden', 'Only the User can install an agent', {
+      principal_kind: caller.kind,
+    });
+  const { install_id, ...more } = object(request.body) ? request.body : {};
+  const query = scalarQueries(object(request.query) ? request.query : {});
+  if (
+    typeof install_id !== 'string' ||
+    !INSTALL_ID.test(install_id) ||
+    Object.keys(more).length > 0 ||
+    Object.keys(query).some((name) => name !== 'machine_id')
+  )
+    throw new HttpError(422, 'An install names an agent, a machine and its own number only.');
+  return install_id;
+}
 export interface BackendRouteOptions {
   readonly available: boolean;
   readonly writes: ConversationHttpWriteScope;
@@ -607,21 +628,8 @@ export function createBackendRoutes(
     // fixed list, one machine and the page's own number for the install, and nothing else. The
     // same request again asks how that install goes.
     app.post('/backends/:backend_key/install', async (request) => {
-      const caller = services.identity(request).principal;
-      if (caller.kind !== 'owner')
-        throw new PlannerError('agent_forbidden', 'Only the User can install an agent', {
-          principal_kind: caller.kind,
-        });
+      const install_id = install_number(services, request);
       const key = backend(runtime, request.params);
-      const { install_id, ...more } = object(request.body) ? request.body : {};
-      const query = scalarQueries(object(request.query) ? request.query : {});
-      if (
-        typeof install_id !== 'string' ||
-        !INSTALL_ID.test(install_id) ||
-        Object.keys(more).length > 0 ||
-        Object.keys(query).some((name) => name !== 'machine_id')
-      )
-        throw new HttpError(422, 'An install names an agent, a machine and its own number only.');
       if (runtime.driver_of(key)?.manifest.account_install === undefined)
         throw new HttpError(404, `${key} cannot be installed from Regular Staff`);
       return decode_machine_update(

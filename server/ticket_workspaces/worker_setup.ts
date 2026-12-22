@@ -1,4 +1,5 @@
 import type { ReadSql } from '../core/database/contracts.ts';
+import { TICKET_PROJECT_ID } from '../tickets/data/project.ts';
 
 export const WORKER_SETUP_STEPS = ['preparing_workspace', 'starting_worker'] as const;
 export type WorkerSetupStep = (typeof WORKER_SETUP_STEPS)[number];
@@ -6,6 +7,8 @@ export interface WorkerSetup {
   readonly step: WorkerSetupStep;
   readonly began_at: number;
   readonly machine_id: string;
+  /** The machine has no copy of this code yet, so the first one can take minutes. */
+  readonly first_copy?: true;
 }
 /**
  * Restart Worker refuses setups under 15 minutes, since a hung or vanished machine never settles
@@ -14,11 +17,27 @@ export interface WorkerSetup {
 export const WORKER_SETUP_RESTART_REFUSAL_SECONDS = 15 * 60;
 
 export function read_worker_setup(sql: ReadSql, ticket_id: string): WorkerSetup | null {
+  const setup = sql.get<WorkerSetup>(
+    'SELECT step,began_at,machine_id FROM ticket_worker_setups WHERE ticket_id=?',
+    [ticket_id],
+  );
+  if (setup === undefined) return null;
+  return setup.step === 'preparing_workspace' && is_first_copy(sql, ticket_id, setup.machine_id)
+    ? { ...setup, first_copy: true }
+    : setup;
+}
+
+/** A workspace is registered only once its copy is complete, so a failed one does not count. */
+function is_first_copy(sql: ReadSql, ticket_id: string, machine_id: string): boolean {
+  const repository_url = (ticket: string) =>
+    `(SELECT p.repository_url FROM projects p WHERE p.id=(SELECT ${TICKET_PROJECT_ID} FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=${ticket}))`;
   return (
-    sql.get<WorkerSetup>(
-      'SELECT step,began_at,machine_id FROM ticket_worker_setups WHERE ticket_id=?',
-      [ticket_id],
-    ) ?? null
+    sql.get(
+      `SELECT 1 WHERE ${repository_url('?')} IS NOT NULL AND NOT EXISTS (` +
+        'SELECT 1 FROM ticket_workspace_conversations w JOIN conversations c ON c.conversation_id=w.conversation_id ' +
+        `WHERE c.machine_id=? AND ${repository_url('w.ticket_id')}=${repository_url('?')})`,
+      [ticket_id, machine_id, ticket_id],
+    ) !== undefined
   );
 }
 

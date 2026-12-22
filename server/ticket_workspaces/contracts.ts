@@ -46,6 +46,11 @@ export interface WorkspaceOptions {
     readonly children: OwnedOneShotChildren;
     readonly pending_mirror?: (url: string) => Promise<void> | undefined;
     readonly environment: Readonly<NodeJS.ProcessEnv>;
+    /** 'retry' once Git got a sign-in that it lacked, or null when no person can cure this. */
+    readonly explain_refused_clone?: (
+      repository_url: string,
+      stderr: string,
+    ) => Promise<'retry' | { readonly sentence: string } | null>;
   };
   snapshot_ticket_scratch?: (ticket_id: string) => MaybePromise<readonly string[]>;
   prune_ticket_scratch?: (ticket_id: string, names: readonly string[]) => MaybePromise<boolean>;
