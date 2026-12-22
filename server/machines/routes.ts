@@ -58,6 +58,11 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   app.get('/machines', () => machine_views(services));
+  /* The address other devices use to reach this home: its Tailscale Serve origin, or null when
+     the home has none. "Add iPhone" puts it in the code that the iPhone scans. */
+  app.get('/machines/home-address', () => ({
+    home_address: services.config.trusted_ingress_canonical_origin,
+  }));
   app.patch<{ Params: { machine_id: string } }>('/machines/:machine_id', async (request) => {
     const body = request.body;
     if (!is_record(body) || body instanceof JsonNumber)

@@ -159,6 +159,8 @@ export interface TicketEdit {
   replaced_field_values?: TicketFieldValues;
   ceiling?: string;
   ceiling_holder?: Principal;
+  /** What the User asks the new Reviewer of the waiting proposal to check. */
+  review_note?: string;
 }
 export interface TicketDeletionPreview {
   title: string;

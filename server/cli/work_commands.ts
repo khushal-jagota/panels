@@ -373,7 +373,7 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     await ticket_parts(inv, data, positional, !named || reader?.kind === 'ticket'),
     positional,
     human,
-    reviewing ? questions_for_review(data.workflow, data.stage) : [],
+    reviewing ? questions_for_review(data.workflow, data.stage, data.review_note) : [],
   );
 }
 /** skill edit and worker-type skill: a description, a body, or both. */
