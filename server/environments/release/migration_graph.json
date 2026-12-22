@@ -297,8 +297,11 @@
     "ts_20270108_manager_schedules": [
       "ts_20270106_one_attention"
     ],
-    "ts_20270109_manager_packages": [
+    "ts_20270109_ticket_list_index": [
       "ts_20270108_manager_schedules"
+    ],
+    "ts_20270110_manager_packages": [
+      "ts_20270109_ticket_list_index"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

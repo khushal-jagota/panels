@@ -19,7 +19,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 A recap is 80 characters at most. The server refuses a recap that names an internal ID: a Ticket or Manager ID, a Git commit hash, or a UUID. The refusal is one line that says what to rewrite. Manager and Chief recaps follow the same rule. Recaps stored before the rule stay as they are, and an empty recap is always allowed.
 
 The Ticket page shows one row per result on desktop and iPhone. The current row opens first.
-The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. Select a Reviewer to change only that stage.
+The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. Select a Reviewer to change only that stage. The Review card has the same header.
 Each completed result opens for review or correction.
 
 ## How a stage advances
@@ -45,7 +45,7 @@ Every new workflow starts at Brief. When a Worker creates a Ticket, it must supp
 
 Other creators can leave the Brief blank for the Worker to draft. They can set all Reviewers at creation. At least one stage must require review. The default requests review at every stage. A creation ceiling sets earlier stages to None and applies the same Reviewer from the chosen stage onward.
 
-A Manager or The Boss gets the stage’s review questions with the proposal notice, even after a transfer. They require no answers. User Review omits them.
+A Manager or The Boss gets the stage’s review questions with the proposal notice, even after a transfer. They require no answers. User Review omits them. When the User moves a waiting review to a Manager or The Boss, a note can go with it. Each line of the note joins those questions as “(from the User)”. The Worker does not see it. The note stays when that Reviewer sends the work back, and ends when the review moves or the stage is approved. It is part of the Ticket's own copy of the workflow.
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 
@@ -115,7 +115,7 @@ Deletion permanently removes the Ticket and its proposals. The [next safe cleanu
 
 The destination defaults to the home. At creation, move, and launch, the machine’s latest report must list the selected provider. A new machine must connect first. Regular Staff checks the model separately. If a machine that reported support is away, the Ticket waits for that machine.
 
-The User, The Boss or current Manager can move a Ticket to another registered machine. The source must prove that the old agent stopped and that repository work is clean, with every commit already on origin. An untouched Ticket can move even when its branch does not exist on origin. A fresh conversation starts from the same Ticket record, branch, and exact source revision. The stage, proposal, review plan, assignment and backlog state stay. Private agent memory does not transfer. Settings → Machines edits its name, icon, and color. These display edits never move work. The browser and iPhone show the stored machine name on work and conversation surfaces. A rename follows the shared machines read. Older or unmatched records retain their locale label. The Chief and Managers record their own machine. See [Managers](managers.md).
+The User, The Boss or current Manager can move a Ticket to another registered machine. The source must prove that the old agent stopped and that repository work is clean, with every commit already on origin. It must also finish sending the Ticket's files. An untouched Ticket can move even when its branch does not exist on origin. A fresh conversation starts from the same Ticket record, branch, and exact source revision. The stage, proposal, review plan, assignment and backlog state stay. Private agent memory does not transfer. Settings → Machines edits its name, icon, and color. These display edits never move work. The browser and iPhone show the stored machine name on work and conversation surfaces. A rename follows the shared machines read. Older or unmatched records retain their locale label. The Chief and Managers record their own machine. See [Managers](managers.md).
 
 The browser accepts a move before it completes. Regular Staff stores its progress, so the owner can leave and return. The move dialog shows five phases for one piece of work, or one row per item for Move everything, with a clock in tenths of a second. It draws each time from the phases the server recorded, and it ends in a finish mark. A refusal or startup failure shows its reason and a next step. A finished move shows once, then the dialog opens idle again. The page button shows the move while the dialog is closed. A server interruption ends the progress with an explicit failure rather than replaying a partial move. The command line keeps its final-result response.
 

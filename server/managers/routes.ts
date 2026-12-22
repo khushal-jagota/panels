@@ -8,6 +8,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { TestClock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { check_edited_from } from '../core/stale_save.ts';
 import {
   dictionaryBody,
   integerQuery,
@@ -86,16 +87,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.put('/managers/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const configuration = parse_launch_configuration(request.body);
+    const { edited_from, ...raw } = request.body;
+    const configuration = parse_launch_configuration(raw);
     await discover_model(
       database,
       HOME_MACHINE_ID,
       configuration.employee_backend,
       configuration.employee_launch_model,
     );
-    return database.write((tx) =>
-      launch_configuration_json(data.update_launch_defaults(tx, configuration)),
-    );
+    return database.write((tx) => {
+      check_edited_from(edited_from, data.read_launch_defaults(tx), configuration, 'model choice');
+      return launch_configuration_json(data.update_launch_defaults(tx, configuration));
+    });
   });
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/launch-defaults', async (request) =>
     database.read((sql) =>

@@ -529,6 +529,7 @@ test('provider update crosses the backend relay and executes in the machine acco
       },
       async wait_result(_id, seconds, options) {
         wait_seconds = seconds;
+        if (admitted?.operation === 'sign_in_start') return null;
         return {
           command_id: 'update',
           child_outcome: null,
@@ -557,6 +558,16 @@ test('provider update crosses the backend relay and executes in the machine acco
     relay.request({ backend_key: key, operation: 'capabilities' }),
   ).resolves.toMatchObject({ can_sign_in: false });
   expect(wait_seconds).toBe(60);
+  // The web app reads 504 as "it can still run", and any other refusal as "it did not start".
+  for (const [taken_back, statusCode] of [
+    [false, 504],
+    [true, 503],
+  ] as const) {
+    withdraw.mockResolvedValueOnce(taken_back);
+    await expect(
+      relay.request({ backend_key: key, operation: 'sign_in_start' }),
+    ).rejects.toMatchObject({ statusCode });
+  }
   expect(environment.commands).toEqual([]);
   peer = peer_at_version(27);
   const result = decode_machine_update(

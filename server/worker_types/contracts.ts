@@ -20,6 +20,8 @@ export interface StageDefinition {
   readonly ownership_mode: StageOwnershipMode | null;
   readonly instructions: string;
   readonly review_questions?: readonly string[];
+  /** What the User asked the Reviewer to check in this review. Only a saved Ticket workflow has it. */
+  readonly review_note?: string;
 }
 export interface FieldDefinition {
   readonly id: string;

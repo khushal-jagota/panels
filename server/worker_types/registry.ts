@@ -58,7 +58,8 @@ export function workflow_manifest(
     worker_type,
     label: definition.label,
     guidance: definition.guidance,
-    stages: definition.stages.map((s) => ({ ...s })),
+    // The User's note is for the Reviewer. Every reader of a workflow gets this, the Worker too.
+    stages: definition.stages.map(({ review_note: _note, ...s }) => s),
     fields: definition.fields.map((f) => ({ ...f })),
     advance: Object.fromEntries(
       definition.stages.flatMap((s, i) =>

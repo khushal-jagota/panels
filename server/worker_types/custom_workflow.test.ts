@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   add_review_questions,
   parse_stage_review_questions,
+  with_review_note,
 } from '../tickets/logic/review_questions.ts';
 import { custom_workflow_from_dict } from './store.ts';
 import { workflow_manifest } from './registry.ts';
@@ -28,6 +29,9 @@ test('the documented workflow round trips, and stale values or a Brief out of pl
   expect(() => parse_stage_review_questions({ [stage.id]: [' '] })).toThrow('one nonempty line');
   const shown = workflow_manifest(parsed);
   expect(custom_workflow_from_dict(shown)).toEqual(parsed);
+  // An agent can copy a Ticket's shown workflow. The User's note was for that Ticket only.
+  const noted = with_review_note({ ...parsed, specialist_skill: null }, stage.id, first);
+  expect(custom_workflow_from_dict(workflow_manifest(noted))).toEqual(parsed);
   const adapted = workflow_manifest(parsed, 'coding', null);
   expect(custom_workflow_from_dict(adapted, 'coding', 'panels-worker-coding')).toEqual(parsed);
   expect(() => custom_workflow_from_dict({ ...shown, default_ceiling: 'done' })).toThrow(
