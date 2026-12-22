@@ -17,6 +17,7 @@ import { resolveProject } from '../projects/data/index.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { parse_manager, parse_principal } from './logic/principals.ts';
 import { parse_stage_review_questions } from './logic/review_questions.ts';
+import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
 import { discover_model } from '../conversation/backend_state.ts';
@@ -177,8 +178,10 @@ export function write_create_ticket(
   now: number,
   saved_preset?: TicketWorkflowDefinition,
 ): Json {
+  const options = ticket_creation_options(sql, raw, principal, now);
   const ticket = apply(sql, 'create', {
-    ...ticket_creation_options(sql, raw, principal, now),
+    ...options,
+    workflow: options.workflow && keep_stage_designs(sql, options.workflow),
     saved_preset,
   });
   return ticket_creation_json(sql, ticket, now);
@@ -218,25 +221,30 @@ export function write_patch_ticket(
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');
   if ('review_note' in body) edit.review_note = body_str(body, 'review_note').trim();
-  if ('field_values' in body) {
-    const raw = body.field_values;
-    if (!record(raw) || !Object.keys(raw).length)
-      throw new PlannerError('validation', 'field_values requires a non-empty object');
-    const definition = data.read_ticket(sql, ticket_id).workflow,
-      values: Record<string, string> = {};
-    for (const [field, value] of Object.entries(raw)) {
-      if (typeof value !== 'string')
-        throw new PlannerError('validation', 'a field value must be a string', { field });
-      validate_field(definition, field);
-      values[field] = value;
+  for (const [key, replaced_key] of [
+    ['field_values', 'replaced_field_values'],
+    ['filed_texts', 'replaced_filed_texts'],
+  ] as const) {
+    if (key in body) {
+      const raw = body[key];
+      if (!record(raw) || !Object.keys(raw).length)
+        throw new PlannerError('validation', `${key} requires a non-empty object`);
+      const definition = data.read_ticket(sql, ticket_id).workflow,
+        values: Record<string, string> = {};
+      for (const [field, value] of Object.entries(raw)) {
+        if (typeof value !== 'string')
+          throw new PlannerError('validation', 'a field value must be a string', { field });
+        validate_field(definition, field);
+        values[field] = value;
+      }
+      edit[key] = values;
     }
-    edit.field_values = values;
-  }
-  if ('replaced_field_values' in body) {
-    const raw = body.replaced_field_values;
-    if (!record(raw) || Object.values(raw).some((value) => typeof value !== 'string'))
-      throw new PlannerError('validation', 'replaced_field_values must map fields to text');
-    edit.replaced_field_values = raw as Record<string, string>;
+    if (replaced_key in body) {
+      const raw = body[replaced_key];
+      if (!record(raw) || Object.values(raw).some((value) => typeof value !== 'string'))
+        throw new PlannerError('validation', `${replaced_key} must map fields to text`);
+      edit[replaced_key] = raw as Record<string, string>;
+    }
   }
   return ticket_json(
     apply(sql, 'edit', ticket_id, {
@@ -538,7 +546,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/tickets/:ticket_id/workspace/fields/:field',
     async (request) =>
       services.database.read((sql) =>
-        workspace_field(sql, request.params.ticket_id, request.params.field),
+        workspace_field(
+          sql,
+          request.params.ticket_id,
+          request.params.field,
+          requestContext(request, sql).principal,
+        ),
       ),
   );
 };

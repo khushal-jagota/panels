@@ -67,8 +67,7 @@ export async function run_package_command(inv: Invocation): Promise<CommandResul
       return emit(data, v.as_json, json(data, { indent: 2 }));
     }
     case 'add': {
-      const body = v.project == null ? {} : { project: v.project };
-      const data = await send(inv, 'POST', `${listed}/add`, { json_body: body });
+      const data = await send(inv, 'POST', `${listed}/add`, { json_body: {} });
       return emit(data, v.as_json, `Added · ${data.manager.title} · ${data.manager.id}`);
     }
     default: {

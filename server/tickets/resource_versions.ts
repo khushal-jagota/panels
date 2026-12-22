@@ -7,7 +7,6 @@ import { ticket_run_choice } from './data/index.ts';
 import type { EmployeeLaunchConfiguration } from './contracts.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { TICKET_PROJECT_ID } from './data/project.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
 import * as step_attempts from './data/step_attempts.ts';
 import { list_ticket_summaries_by_flags } from './views.ts';
@@ -49,11 +48,13 @@ export class TicketWorkspaceResources implements ResourceProvider {
     if (match[2] !== undefined) {
       const field = decodeURIComponent(match[2]),
         revision = field_revision(sql, ticket_id, field);
-      return { revision, read: () => workspace_field(sql, ticket_id, field) };
+      return {
+        revision,
+        read: () => workspace_field(sql, ticket_id, field, requestContext(request, sql).principal),
+      };
     }
     const row = sql.get<{ manager_id: string | null; project_id: string | null }>(
-      `SELECT t.manager_id, ${TICKET_PROJECT_ID} AS project_id
-       FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=?`,
+      'SELECT manager_id, project_id FROM tickets WHERE id=?',
       [ticket_id],
     );
     if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id });

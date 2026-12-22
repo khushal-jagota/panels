@@ -32,10 +32,7 @@ function destinations(sql: ReadSql): Map<string, Destination> {
     title: string;
     project_id: string | null;
     manager_id: string | null;
-  }>(
-    `SELECT t.id,t.title,CASE WHEN t.manager_kind='manager' THEN m.project_id ELSE t.project_id END project_id,t.manager_id
-    FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id`,
-  ))
+  }>('SELECT id,title,project_id,manager_id FROM tickets'))
     add(
       destination('ticket', row.id, row.title, `/#/workspace/${row.id}`, {
         project_id: row.project_id,

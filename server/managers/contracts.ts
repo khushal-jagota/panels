@@ -20,8 +20,8 @@ export interface Manager {
   goal: string;
   recap: string;
   recap_updated_at: number | null;
-  project_id: string;
-  project_name: string;
+  project_id: string | null;
+  project_name: string | null;
   manager_launch_configuration: ManagerLaunchConfiguration;
   settled: boolean;
   archived_at: number | null;

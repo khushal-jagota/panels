@@ -477,6 +477,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
         ['http://panels.example', hosted ? 403 : 200],
         [undefined, 200],
         [undefined, 403, 'cross-site'],
+        [undefined, 403, 'same-site'],
       ] as [string | undefined, number, string?][]) {
         const response = await app.inject({
           method: 'POST',
