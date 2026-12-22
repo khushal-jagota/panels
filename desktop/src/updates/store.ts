@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readJson, removeJson, writeJson } from '../stored_json';
+import { jsonNames, readJson, removeJson, writeJson } from '../stored_json';
 import type { ConfirmedUpdate, UpdateStore } from './contracts';
 import { desktopRelease } from './logic';
 
@@ -10,6 +10,13 @@ function file(address: string | null): string {
 
 function handledFile(address: string): string {
   return `handled-update-${createHash('sha256').update(address).digest('hex')}.json`;
+}
+
+/** Each record names a server's address. After a change of server or Remove, delete the others. */
+export function forgetOtherUpdates(address: string | null): void {
+  const kept = [file(address), ...(address ? [handledFile(address)] : [])];
+  for (const name of jsonNames())
+    if (/^(confirmed|handled)-update-/.test(name) && !kept.includes(name)) removeJson(name);
 }
 
 function text(value: unknown): value is string {

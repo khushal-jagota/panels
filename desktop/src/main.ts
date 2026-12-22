@@ -50,7 +50,7 @@ import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } f
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { ConfirmedSave } from './updates/failures';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
-import { updateStore } from './updates/store';
+import { forgetOtherUpdates, updateStore } from './updates/store';
 import { updateModal } from './updates/modal';
 import { desktopUpdateRun } from './updates/run';
 import { desktopUpdateServer } from './updates/server';
@@ -455,6 +455,7 @@ const serverChangeHost: ServerChangeHost = {
     selectFailureLog();
     holdNotificationStream(openRoute);
     updateRun.stop();
+    forgetOtherUpdates(serverAddress());
     shellUpdates?.serverChanged();
   },
   reopen: () => { void openScreensWindow(lastScreenUrl, true); },
