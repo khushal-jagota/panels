@@ -455,7 +455,8 @@
     if (message.fromServer && message.shownInLenses && !message.shownInLenses.includes(lens)) return false;
     if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
-    if (openedId !== null) return message.conversationId === openedId && !admittedMessageIds.has(message.messageId);
+    if (openedId !== null) return message.conversationId === openedId
+      && !(refusedRowIds.has(message.messageId) && madeItsConversation(message));
     return !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
   }));
   // The ledger hears what the record says: the server's held and pending lists on each read
