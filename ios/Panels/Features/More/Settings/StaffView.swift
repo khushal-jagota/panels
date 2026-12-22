@@ -76,6 +76,7 @@ struct StaffMemberView: View {
     @Environment(AppStore.self) private var store
     @State private var edit: SkillEdit?
     @State private var choosingModel = false
+    @State private var confirmsDiscard = false
     private var workersResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
     private var skillsResource: ResourceHandle<SettingsSkills> { store.resources.handle(SettingsResources.skills) }
     private var managerResource: ResourceHandle<EmployeeConfiguration> { store.resources.handle(SettingsResources.managerDefaults) }
@@ -145,10 +146,15 @@ struct StaffMemberView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg).background(PanelsTheme.surface)
             }
         }
-        .navigationBarBackButtonHidden(instructions != nil)
+        // Without Back there is no edge swipe either, so only Cancel leaves a changed text.
+        .navigationBarBackButtonHidden(instructions != nil || edit?.changed == true)
+        .alert("Discard edit?", isPresented: $confirmsDiscard) {
+            Button("Discard edit", role: .destructive) { edit = nil }
+            Button("Keep editing", role: .cancel) {}
+        }
         .toolbar {
             if let instructions {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { edit = nil }.disabled(instructions.isSaving) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel).disabled(instructions.isSaving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(instructions.isSaving ? "Saving…" : "Save") { Task { await save(instructions) } }
                         .disabled(!instructions.changed || instructions.isSaving).accessibilityIdentifier("staff.save-instructions")
@@ -194,7 +200,7 @@ struct StaffMemberView: View {
                 }
             }
             if let edit, edit.field == .description {
-                SkillDescriptionFields(edit: edit) { Task { await save(edit) } } cancel: { self.edit = nil }
+                SkillDescriptionFields(edit: edit) { Task { await save(edit) } } cancel: { cancel() }
             } else {
                 InlineProse(skill.description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
             }
@@ -206,8 +212,12 @@ struct StaffMemberView: View {
         Haptics.play(saved ? .success : .error)
         guard saved else { return }
         await load()
-        // The keyboard stays open during the save, so there can be newer words.
-        if !edit.changed { self.edit = nil }
+        // By now there can be newer words, or another edit.
+        if self.edit === edit, !edit.changed { self.edit = nil }
+    }
+
+    private func cancel() {
+        if edit?.changed == true { confirmsDiscard = true } else { edit = nil }
     }
 
     @MainActor private func load() async {

@@ -102,7 +102,10 @@ private struct BackendMachineList: View {
     private func row(_ backend: Row) -> some View {
         let key = backend.id
         let card = own(key)
-        let updating = model.updating.contains(key), result = model.results[key]
+        let updating = model.updating.contains(key), missing = card?.installed == false && !updating
+        let lastInstall = missing ? card?.installFailure.map { "The last install failed. " + $0 } : nil
+        // The machine's own reason is newer than the result that this page saw.
+        let result = lastInstall == nil ? model.results[key] : nil
         let actions = BackendRowActions(machines(key, .signIn), signsOut: store.drivers?.driver(key)?.signsOut == true, chosen: machine.machineId)
         let status = BackendWords.status(card, checksForUpdates: backend.checksForUpdates, refreshing: model.refreshing, checkFailed: model.checkError != nil)
         let logins = BackendWords.logins(store.machines.map { machine in
@@ -114,9 +117,11 @@ private struct BackendMachineList: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(backend.label).foregroundStyle(PanelsTheme.text)
                 note(status)
+                if let lastInstall { note(lastInstall) }
+                if missing, let first = card?.installNote { note(first) }
                 if let logins { note(logins) }
                 if card?.refreshFailure != nil, !model.refreshing { note(BackendWords.readFailure(backend.label, machine: machine.name, readAt: card?.readAt)) }
-            }.systemCopyText([backend.label, status, logins].compactMap { $0 }.joined(separator: "\n"))
+            }.systemCopyText([backend.label, status, lastInstall, missing ? card?.installNote : nil, logins].compactMap { $0 }.joined(separator: "\n"))
         } menu: {
             if !actions.menu.isEmpty { menu(backend, actions) }
         } below: {
@@ -166,8 +171,9 @@ private struct BackendMachineList: View {
                         .accessibilityIdentifier("backends.update.\(backend.id)")
                 }
                 if signIn, actions.nowhere {
-                    Button("Sign in") { open(backend, .signIn, ticked: actions.needSignIn) }
-                        .accessibilityLabel("Sign in to \(backend.label)").accessibilityIdentifier("backends.sign-in.\(backend.id)")
+                    let again = card?.installFailure != nil
+                    Button(again ? "Try again" : "Sign in") { open(backend, .signIn, ticked: actions.needSignIn) }
+                        .accessibilityLabel((again ? "Try again. " : "") + "Sign in to \(backend.label)").accessibilityIdentifier("backends.sign-in.\(backend.id)")
                 } else if signIn {
                     Button { open(backend, .signIn, ticked: actions.needSignIn) } label: { Text("Sign in").foregroundStyle(PanelsTheme.surface) }
                         .buttonStyle(.borderedProminent).tint(PanelsTheme.strong)
@@ -192,6 +198,7 @@ private struct BackendMachineList: View {
     }
 
     private func open(_ backend: Row, _ action: BackendSignInAction, ticked: Set<String>? = nil) {
+        model.dropFailure(backend.id)
         sheet = .init(backend: backend.id, label: backend.label, action: action, machines: machines(backend.id, action), ticked: ticked)
     }
 }
