@@ -236,17 +236,6 @@ function listed_where(listed: ListedTickets): { where: string; params: string[] 
 function text_index_match(search: string): string | null {
   return [...search].length < 3 || /[\n\0]/.test(search) ? null : quote_search_term(search);
 }
-/** The text index already answered a search that it can match. */
-function matches_search(row: SummaryRecord, title: unknown, search: string | null): boolean {
-  if (!search || text_index_match(search) !== null) return true;
-  const text = [
-    title,
-    row.recap,
-    ...Object.values(JSON.parse(row.field_values) as Record<string, string>),
-    row.pending_proposal ? (JSON.parse(row.pending_proposal) as { body: string }).body : '',
-  ].join('\n');
-  return text.toLowerCase().includes(search.toLowerCase());
-}
 function summary_records(
   sql: ReadSql,
   search: string | null,
@@ -369,7 +358,20 @@ export function list_ticket_summaries_by_flags(
       filters.excluded_stages.includes(String(v.stage))
     )
       continue;
-    if (!matches_search(row, v.title, filters.search)) continue;
+    if (filters.search) {
+      // Text of a stage that the workflow no longer declares does not count here, but the text index
+      // holds it. So each found Ticket is read, as before.
+      const ticket = data.read_ticket(sql, row.id);
+      const text = [
+        v.title,
+        ticket.recap,
+        ...ticket.workflow.fields
+          .filter((field) => Object.hasOwn(ticket.field_values, field.id))
+          .map((field) => ticket.field_values[field.id]),
+        ticket.pending_proposal?.body ?? '',
+      ].join('\n');
+      if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
+    }
     // The iPhone orders loaded rows by activity_at, then by title.
     matches.push({
       ...summary_row(row, v),
@@ -459,7 +461,17 @@ export function list_ticket_summaries(
     const in_scope = filters.scope === 'all' || filters.scope === (settled_need ?? 'live');
     if (!in_scope && !not_shown) continue;
     if (settled_need !== null && !wanted(settled_need)) continue;
-    if (!matches_search(row, v.title, filters.search)) continue;
+    // The text index already answered a search that it can match.
+    if (filters.search && text_index_match(filters.search) === null) {
+      // The stored columns hold the whole text, so no row needs a full Ticket read.
+      const text = [
+        v.title,
+        row.recap,
+        ...Object.values(JSON.parse(row.field_values) as Record<string, string>),
+        row.pending_proposal ? (JSON.parse(row.pending_proposal) as { body: string }).body : '',
+      ].join('\n');
+      if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
+    }
     if (not_shown && settled_need !== null) {
       not_shown[settled_need]++;
       continue;

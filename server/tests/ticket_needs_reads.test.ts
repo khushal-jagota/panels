@@ -297,8 +297,21 @@ test('the live list orders by need, pages after need filtering, and counts what 
       const set = (name: string, column: string, value: string) =>
         tx.run(`UPDATE tickets SET ${column}=? WHERE id=?`, [value, f.ids[name]!]);
       set('approve', 'recap', 'Fähre "nine" 40% \\ row');
-      set('working', 'pending_proposal', JSON.stringify({ body: 'Zinnia\nplan' }));
-      set('ready_old', 'field_values', JSON.stringify({ brief: 'Larch', plan: 'Ash' }));
+      set(
+        'working',
+        'pending_proposal',
+        JSON.stringify({
+          field: 'what_changes',
+          body: 'Zinnia\nplan',
+          proposed_by: 'x',
+          created_at: 1,
+        }),
+      );
+      set(
+        'ready_old',
+        'field_values',
+        JSON.stringify({ brief: 'Larch', what_changes: 'Ash', old_stage: 'Firethorn' }),
+      );
       set('ready_new', 'title', 'Zinnia bed');
       tx.run(
         "UPDATE navigation_records SET value=json_set(value,'$.title','Zinnia bed') WHERE id=?",
@@ -319,22 +332,29 @@ test('the live list orders by need, pages after need filtering, and counts what 
     const stored = f.database.read((sql) =>
       sql.all<Stored>('SELECT * FROM tickets WHERE integrity_error_reason IS NULL'),
     );
-    const texts = new Map(
-      stored.map((row) => [
-        row.id,
-        [
-          row.title,
-          row.recap,
-          ...Object.values(JSON.parse(row.field_values)),
-          JSON.parse(row.pending_proposal ?? '{"body":""}').body,
-        ].join('\n'),
-      ]),
-    );
+    const text = (row: Stored, undeclared: boolean) =>
+      [
+        row.title,
+        row.recap,
+        ...Object.entries(JSON.parse(row.field_values))
+          .filter(([field]) => undeclared || field !== 'old_stage')
+          .map(([, value]) => value),
+        JSON.parse(row.pending_proposal ?? '{"body":""}').body,
+      ].join('\n');
     const stale = 'false,done,false,false';
     // The index cannot answer a search that is short or that holds a line break.
-    const searches = ['FÄHRE "Nine" 40% \\', 'zinnia', 'innia\nPlan', 'agreed brief', 'integrity'];
+    const searches = [
+      'FÄHRE "Nine" 40% \\',
+      'zinnia',
+      'innia\nPlan',
+      'agreed brief',
+      'integrity',
+      'firethorn',
+    ];
     for (const search of [...searches, '"brief"', stale, 'ag', 'Z', 'larch\nash'])
       for (const list of ['&scope=all', '&include_terminal=true']) {
+        // Older callers do not search the text of a stage that the workflow no longer declares.
+        const texts = new Map(stored.map((row) => [row.id, text(row, list === '&scope=all')]));
         const query = `/tickets?detail=summary&limit=100${list}`;
         const all: Placed[] = (await f.get(query)).tickets;
         const found: Placed[] = (await f.get(`${query}&search=${encodeURIComponent(search)}`))
@@ -344,7 +364,9 @@ test('the live list orders by need, pages after need filtering, and counts what 
             (texts.get(row.id) ?? JSON.stringify(row)).toLowerCase().includes(search.toLowerCase()),
           ),
         );
-        expect(found.length > 0, search + list).toBe(!['"brief"', stale].includes(search));
+        expect(found.length > 0, search + list).toBe(
+          !['"brief"', stale, ...(list === '&scope=all' ? [] : ['firethorn'])].includes(search),
+        );
       }
   } finally {
     await f.app.close();
