@@ -163,8 +163,10 @@ enum FileOpening: Equatable, Sendable {
         }
     }
 
+    var isPicture: Bool { self == .image || self == .systemImage }
+
     var offersQuickLook: Bool {
-        self == .file || self == .systemImage || self == .image || self == .markdown
+        self == .file || isPicture || self == .markdown
     }
 
     var symbol: String {

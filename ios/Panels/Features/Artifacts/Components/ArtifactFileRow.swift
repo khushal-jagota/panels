@@ -36,7 +36,7 @@ struct ArtifactFileRow: View {
     var body: some View {
         Button { if let target { open(target) } } label: {
             HStack(spacing: 12) {
-                if let target, target.kind == .image, let url = try? store.client.artifactURL(target) {
+                if let target, target.kind.isPicture, let url = try? store.client.artifactURL(target) {
                     AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Image(systemName: "photo").foregroundStyle(PanelsTheme.faint) }
                         .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 6))
                 } else { Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(PanelsTheme.faint).frame(width: 36) }
@@ -49,7 +49,7 @@ struct ArtifactFileRow: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if downloading { RingSpinner().accessibilityHidden(true) }
                 else if !typeSize.isAccessibilitySize { Text((entry.path as NSString).pathExtension.lowercased()).font(.caption).foregroundStyle(PanelsTheme.faint) }
-            }.frame(minHeight: target?.kind == .image ? 56 : 48).contentShape(Rectangle())
+            }.frame(minHeight: target?.kind.isPicture == true ? 56 : 48).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(target == nil)
         .systemCopyText(InlineMarkdown.label(entry.label))
