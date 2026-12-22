@@ -2728,11 +2728,10 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     f.database.write((tx) =>
       apply(tx, 'worker_restarted', ticket.id, { killed_conversation_id: null, now: 100 }),
     );
-    expect(
-      f.database.read((sql) =>
-        decision_notes(sql, read(f.database, ticket.id).step_attempt!.attempt_id),
-      ),
-    ).toMatchObject([{ text: 'cut off, with note three' }]);
+    const next_step = read(f.database, ticket.id).step_attempt!;
+    expect(f.database.read((sql) => decision_notes(sql, next_step.attempt_id))).toMatchObject([
+      { text: resumed_step },
+    ]);
 
     // No step resumes a Ticket that waits for a review. Only a possibly unread message starts it.
     propose(f.database, read(f.database, ticket.id), 'Done.');

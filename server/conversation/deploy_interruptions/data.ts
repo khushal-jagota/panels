@@ -18,8 +18,7 @@ import {
   read_open_attempt,
   read_resume_attempt,
 } from '../../tickets/data/step_attempts.ts';
-import { ticket_turn_refusal } from '../../tickets/data/index.ts';
-import { TURN_REFUSAL_TEXT } from '../../tickets/logic/rules/turns.ts';
+import { may_start_turn } from '../../tickets/data/index.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
 import { combine_capture_states, matches_occurrence } from './logic/rules.ts';
 import { quote_messages } from './logic/quote.ts';
@@ -524,8 +523,8 @@ function owner_blocker(sql: ReadSql, row: InterruptionRow, automatic: boolean): 
     );
     if (ticket_id === null || ticket?.conversation_id !== conversation_id)
       return 'the owner conversation link changed';
-    const refusal = ticket_turn_refusal(sql, ticket_id, null);
-    if (refusal !== null) return `the Ticket ${TURN_REFUSAL_TEXT[refusal]}`;
+    if (may_start_turn(sql, conversation_id, null, 'message') !== null)
+      return 'the Ticket takes no turn now';
     const step = read_open_attempt(sql, ticket_id);
     return row.resume_attempt_id !== null ||
       (step !== null && step.state !== 'waiting') ||
