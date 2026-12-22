@@ -6,9 +6,9 @@ import Observation
 @MainActor @Observable final class WorkerTypeEditor {
     /// How a record is read and saved. The home refuses a save with 409 if it holds another record.
     struct Home {
-        var read: () async throws -> WorkerTypeRecord
-        var save: (_ next: WorkerTypeRecord, _ editedFrom: WorkerTypeRecord) async throws -> WorkerTypeRecord
-        var saved: (WorkerTypeRecord) -> Void = { _ in }
+        var read: @MainActor () async throws -> WorkerTypeRecord
+        var save: @MainActor (_ next: WorkerTypeRecord, _ editedFrom: WorkerTypeRecord) async throws -> WorkerTypeRecord
+        var saved: @MainActor (WorkerTypeRecord) -> Void = { _ in }
     }
     enum Problem: Equatable {
         case failed(String)
