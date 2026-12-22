@@ -712,6 +712,11 @@ import XCTest
         XCTAssertEqual(chat.attachments.first?.data, "YWJj")
         let sent = await reopened.sendAnswer(api: api)
         XCTAssertTrue(sent)
+        // The card names the wait only when the server does not take the answer at once.
+        XCTAssertTrue(reopened.saved)
+        XCTAssertNil(reopened.feedback)
+        let quiet = ContinuousClock.now + .seconds(5)
+        while reopened.feedback == nil, ContinuousClock.now < quiet { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(reopened.feedback, "Answer saved on this iPhone. Waiting for delivery.")
         let duplicate = await decision.sendAnswer(api: api)
         XCTAssertFalse(duplicate)

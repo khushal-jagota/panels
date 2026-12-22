@@ -358,9 +358,11 @@ private struct ConversationSurface: View {
     var body: some View {
         Group {
             if isPage {
-                GeometryReader { viewport in conversation(height: viewport.size.height) }
+                GeometryReader { viewport in conversation(in: viewport.size) }
             } else {
-                conversation(height: 0)
+                conversation(in: .zero)
+                    // The chat page then has its messages from the first frame of its slide.
+                    .background { if active { PreparesFocusReplies(model: model) } }
             }
         }
         .task(id: "\(store.baseURL)|\(conversationID ?? "new")") {
@@ -469,7 +471,7 @@ private struct ConversationSurface: View {
 
     private var showsMachineLines: Bool { isPage && TicketMachine.isExternal(model.machineLocale) }
 
-    private func conversation(height: CGFloat) -> some View {
+    private func conversation(in page: CGSize) -> some View {
         VStack(spacing: 0) {
             if !isPage { PanelsTheme.border.frame(height: 1) }
             header
@@ -488,7 +490,7 @@ private struct ConversationSurface: View {
                 // Messages fade into the page at the thread's top: under the bar, or under the
                 // machine label when a Ticket runs on another machine.
                 ConversationThread(model: model, owner: owner, readOnly: readOnly || archivedAt != nil, active: active && scenePhase == .active && !store.contentCovered,
-                                   scrolledFromTop: $threadScrolledFromTop)
+                                   pageWidth: page.width, scrolledFromTop: $threadScrolledFromTop)
                     .overlay(alignment: .top) {
                         ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale), scrolledFromTop: threadScrolledFromTop)
                     }
@@ -501,7 +503,7 @@ private struct ConversationSurface: View {
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
-                                     keyboardUp: keyboardUp, viewportHeight: height - (showsMachineLines ? machineLinesHeight : 0))
+                                     keyboardUp: keyboardUp, viewportHeight: page.height - (showsMachineLines ? machineLinesHeight : 0))
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
@@ -619,10 +621,10 @@ private struct ConversationControls: View {
 
     private var decision: ReviewAskDecision? { model.askDecision }
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
-    /// While the request loads, the box says nothing new.
+    /// While the request loads, or its answer has just left, the box says nothing new.
     private var requestLoads: Bool { isPage && decision?.loaded != true && decision?.error == nil }
     private var messageLabel: String? {
-        guard let request, !requestLoads else { return nil }
+        guard let request, !requestLoads, decision?.settling != true else { return nil }
         if isPage, request.kind == "user_input", decision?.loaded != true {
             return "Message only · Question unavailable"
         }
@@ -881,14 +883,37 @@ private struct ThreadEntry: Identifiable, Equatable {
     let content: Content
 }
 
+/// Measures the saved replies on the page before the chat, at the width that the chat will have.
+private struct PreparesFocusReplies: View {
+    let model: ConversationModel
+    @Environment(AppStore.self) private var store
+    @State private var width: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    var body: some View {
+        let current = model.threadLayout
+        let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
+                                                conversationID: model.conversationID, width: width, scale: scale)
+        Color.clear
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .task(id: request) {
+                guard model.lens == .focus, !model.focusReplies.ready(for: request) else { return }
+                if let result = await model.focusReplies.prepare(request, layout: current), !Task.isCancelled {
+                    model.focusReplies = result
+                }
+            }
+    }
+}
+
 struct ConversationThread: View {
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
     var readOnly = false
     var active = false
+    /// The width before the thread measures its own.
+    var pageWidth: CGFloat = 0
     /// How far the thread is scrolled from its top, up to the top fade's depth.
     @Binding var scrolledFromTop: CGFloat
-    @State private var replies = FocusReplyLayouts()
     @State private var threadWidth: CGFloat = 0
     @ScaledMetric(relativeTo: .body) private var replyScale: CGFloat = 1
     @State private var clockSize = FocusClockSize()
@@ -928,7 +953,9 @@ struct ConversationThread: View {
         let current = model.threadLayout
         let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
                                                 conversationID: model.conversationID,
-                                                width: threadWidth, scale: replyScale)
+                                                width: threadWidth > 0 ? threadWidth : pageWidth, scale: replyScale)
+        // The model keeps them, so a chat that opens again has them at once.
+        let replies = model.focusReplies
         let layout = replies.display(current, for: request)
         // The rows and Earlier messages arrive together: until the replies are measured the
         // list is empty, and then it opens at the newest line.
@@ -936,12 +963,12 @@ struct ConversationThread: View {
         .environment(\.focusDocuments, replies.documents)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { threadWidth = $0 }
         .onChange(of: model.projectionBuildCount) { _, _ in
-            if model.lens == .focus, replies.ready(for: request) { replies.previous = current }
+            if model.lens == .focus, model.focusReplies.ready(for: request) { model.focusReplies.previous = current }
         }
         .task(id: request) {
-            guard model.lens == .focus else { replies = FocusReplyLayouts(); return }
-            if let result = await replies.prepare(request, layout: current), !Task.isCancelled {
-                replies = result
+            guard model.lens == .focus else { model.focusReplies = FocusReplyLayouts(); return }
+            if let result = await model.focusReplies.prepare(request, layout: current), !Task.isCancelled {
+                model.focusReplies = result
             }
         }
         .modifier(ProseLinkNavigation(dock: .conversation(owner)))
@@ -1052,7 +1079,7 @@ struct ConversationThread: View {
             dragStarted: { model.dragStarted() },
             scrolledFromTop: { scrolledFromTop = $0 },
             endEditing: { textEntry?.endEditing() },
-            drawing: [AnyHashable(model.lens), AnyHashable(replies.measuredFor)],
+            drawing: [AnyHashable(model.lens), AnyHashable(model.focusReplies.measuredFor)],
             cell: cell)
             // Messages scroll under the bar and fade into the page there.
             .ignoresSafeArea(.container, edges: .top)
