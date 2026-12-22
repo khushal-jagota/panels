@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FIRST_COPY } from "../lib/conversation/dockPresentation";
   import { linkLabels } from "../lib/markdownLinks";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
   import type { AvatarOwner } from "../lib/avatars/avatars.svelte";
@@ -65,7 +66,7 @@
   const runningCommand = $derived(!holdsWork && previewSignal?.running_command === true);
   const showWorkClock = $derived(preview.activity === "Working");
   let activity = $derived(!recapTarget ? null : showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
-    : runningCommand ? "Running command" : workerSetup ? "Setting up" : preview.activity);
+    : runningCommand ? "Running command" : workerSetup ? (workerSetup.first_copy ? FIRST_COPY : "Setting up") : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id ?? ""),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));

@@ -103,7 +103,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     this.options = options;
     this.write_admission = options.write_admission ?? new WriteAdmission(null);
     this.agent_notices = new AgentNotices(this);
-    this.start_admission = new AutomaticStartAdmission({ clock: () => this.monotonic_now() });
+    this.start_admission = new AutomaticStartAdmission({
+      clock: () => this.monotonic_now(),
+      turn_is_over: (turn) => queries.turn_is_over(this, turn),
+    });
     const adopted = remote.initialize_retained_runs(this);
     this.background_tasks_left_by_previous_process = new Map(
       [...options.store.read_live_background_task_ids()].filter(([id]) => !adopted.has(id)),
@@ -745,6 +748,9 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   sender_message_ids_awaiting_outcome(conversation_id: string): Promise<ReadonlySet<string>> {
     return queries.sender_message_ids_awaiting_outcome(this, conversation_id);
+  }
+  agent_program_runs(conversation_id: string): Promise<boolean> {
+    return queries.agent_program_runs(this, conversation_id);
   }
   is_running(conversation_id: string): Promise<boolean> {
     return queries.is_running(this, conversation_id);
