@@ -1,4 +1,3 @@
-/** The stage order of a Ticket's workflow and the facts of each stage. */
 import { PlannerError } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
 export function stage_definition(definition: WorkflowDefinition, stage: string) {

@@ -1,6 +1,6 @@
 /**
- * The notice-keys step on live shapes. The risk is the deploy: a review notice already sent for a
- * parked proposal must keep its state under the new key, or every parked review goes again.
+ * Deploy risk: a sent review notice for a parked proposal must keep its state under the new key,
+ * or every parked review goes again.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -42,7 +42,6 @@ it('keys the notice of each parked proposal by its field and keeps its state', (
   const need = db.prepare(
     "INSERT INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,created_at,updated_at) VALUES (?,'review_notice','t','manager','mg','s',?,1,1)",
   );
-  // The parked proposal's notice went. An older proposal's notice is still settling.
   need.run('review_notice:t:3:manager:mg', 'done');
   need.run('review_notice:t:2:manager:mg', 'stopping');
   db.close();

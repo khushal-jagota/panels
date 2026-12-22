@@ -1,5 +1,4 @@
 import { testModeFromEnvironment } from './config.ts';
-/** Test processes must never open ambient application data. */
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, parse, relative, resolve, join, sep } from 'node:path';
@@ -7,7 +6,6 @@ import { path_is_within } from './path_containment.ts';
 
 const testRoots = new Set<string>();
 
-/** Register a synthetic fixture root when a host cannot use the OS temp folder. */
 export function register_test_root(root: string): () => void {
   const path = realpathSync(resolve(root));
   testRoots.add(path);
@@ -16,7 +14,6 @@ export function register_test_root(root: string): () => void {
   };
 }
 
-/** Return the exact permitted path to open, without following outside symlinks. */
 export function assert_test_database_path(
   path: string,
   environment: Readonly<NodeJS.ProcessEnv> = process.env,
@@ -31,7 +28,6 @@ export function assert_test_database_path(
   return assert_temporary_path(path);
 }
 
-/** The same physical constraint, even when only an explicit invocation is in test mode. */
 export function assert_temporary_path(path: string): string {
   const roots = [resolve(tmpdir()), ...testRoots];
   const refuse = (): never => {

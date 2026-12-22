@@ -14,7 +14,7 @@ enum ConnectLink {
               components.path == page.path, components.query == nil,
               let host = components.fragment, !host.isEmpty,
               !host.contains("/"), !host.contains("@") else { return nil }
-        return SettingsServerAddress.validated("https://" + host)
+        return SettingsServerAddress.typed(host)
     }
 
     static func homeAddress(fromScanned text: String) -> URL? {

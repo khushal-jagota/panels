@@ -1,4 +1,3 @@
-/** Existing isolated browser fixture controls, backed by the real conversation core. */
 import type { Area } from '../../core/authority/register.ts';
 import type { TestCompositionContext } from '../../core/start.ts';
 import { OWNER } from '../../core/contracts.ts';
@@ -110,7 +109,6 @@ export function browserConversationControls(
                 [id, conversation_id],
               );
             } else {
-              // No intent jumps a stage, so this test host marks the rail itself.
               tx.run("UPDATE tickets SET stage='needs_feedback',pending_proposal=NULL WHERE id=?", [
                 id,
               ]);

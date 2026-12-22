@@ -54,6 +54,20 @@ export const codex_manifest: DriverManifest = {
       },
     ],
   },
+  account_install: { kind: 'npm', package: '@openai/codex' },
+  read_only_prompt_arguments: [
+    'exec',
+    // The operating system sandbox refuses every write, whatever the model runs.
+    '--sandbox',
+    'read-only',
+    // No user configuration or rules: no MCP server, and no command allowed past the sandbox.
+    '--ignore-user-config',
+    '--ignore-rules',
+    '--ephemeral',
+    '--color',
+    'never',
+    '-',
+  ],
   status_recipe: {
     executable_name: 'codex',
     missing_binary_diagnosis: '`codex` is not installed or not on PATH.',

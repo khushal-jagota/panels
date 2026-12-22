@@ -146,6 +146,8 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
           });
         } else {
           layer.style.removeProperty('--conversation-dock-line');
+          // The move cancelled above never reaches its own end.
+          if (host.hasAttribute('data-conversation-dock-transition')) endTransition();
           if (nextState !== 'opened') releaseReader();
         }
       }

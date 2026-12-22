@@ -1,6 +1,5 @@
 import { elapsedSecondsSince, millisecondsUntilNextSecond } from './transcript';
 
-/** The turn head, dock, and preview count from the same delivered prompt instant. */
 export function elapsedTurnTime(startedAt: () => number | null) {
   let seconds = $state<number | null>(null);
   $effect(() => {

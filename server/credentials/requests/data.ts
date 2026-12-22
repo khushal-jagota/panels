@@ -1,4 +1,3 @@
-/** Metadata persistence and delivery receipts share the conversation transaction. */
 import type { Principal } from '../../core/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';

@@ -1,4 +1,3 @@
-/** One Claude instance: its launch and child factory, card, allowance usage and transcripts. */
 import { conversation_settings } from '../../core/environment.ts';
 import { homedir } from 'node:os';
 import type { DriverCreateInput, DriverInstance } from '../../core/driver.ts';
@@ -48,7 +47,6 @@ export async function create_claude_instance(
       worker_supervision: host.worker_supervision,
     }),
   };
-  // A test instance reads no catalog or account. Its card says Claude did not answer.
   if (host.test_mode || backend_io_is_test())
     return { ...base, status: create_claude_status({ catalog: null }), dispose: async () => {} };
   const catalog = create_claude_catalog_source(host.one_shot_children, host.environment);

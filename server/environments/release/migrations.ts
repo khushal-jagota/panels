@@ -1,4 +1,3 @@
-/** Python migrations reach the frozen baseline. TypeScript schema steps carry it to the head. */
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { AppValidationError } from './contracts.ts';
 import type { MigrationGraph } from './contracts.ts';
@@ -37,7 +36,6 @@ export const BASELINE_MIGRATION_GRAPH_PATH =
 export const BASELINE_SEED_PATH = 'server/core/database/python_baseline/application_schema.json';
 export const SEED_PATH = 'server/core/database/application_schema.json';
 
-/** Format and topology checks for one graph file. Missing files stay ENOENT. */
 export async function read_migration_graph_file(
   root: string,
   relative_path: string,
@@ -77,15 +75,12 @@ export async function read_migration_graph_file(
   return graph as MigrationGraph;
 }
 
-/** The release's own migration graph. */
 export async function read_migration_graph(root: string): Promise<MigrationGraph> {
   return read_migration_graph_file(root, MIGRATION_GRAPH_PATH);
 }
 
-/** The revisions a TypeScript release accepts: its head, and the chain that leads to it. */
 export interface NodeSchemaFrontier {
   readonly head: string;
-  /** The baseline head and every TypeScript step revision before the head. */
   readonly step_ancestors: ReadonlySet<string>;
 }
 
@@ -94,10 +89,6 @@ function single_head(graph: MigrationGraph): string {
   return head!;
 }
 
-/**
- * The live graph is the frozen Python baseline plus one line of TypeScript steps.
- * Without a baseline file the chain is empty, and only the head is accepted.
- */
 export async function read_node_schema_frontier(root: string): Promise<NodeSchemaFrontier> {
   const live = await read_migration_graph(root);
   const head = single_head(live);
@@ -125,7 +116,6 @@ export async function read_node_schema_frontier(root: string): Promise<NodeSchem
   const steps = new Set(
     Object.keys(live.revisions).filter((revision) => !Object.hasOwn(baseline.revisions, revision)),
   );
-  // Walk back from the head. Every step has one parent, and the walk ends at the baseline head.
   const visited = new Set<string>(),
     ancestors = new Set<string>();
   let revision = head;
@@ -140,7 +130,6 @@ export async function read_node_schema_frontier(root: string): Promise<NodeSchem
   return { head, step_ancestors: ancestors };
 }
 
-/** The release build and the Mac payload: the seed revision is the graph's single head. */
 export async function require_generated_schema_frontier(root: string): Promise<void> {
   const { head } = await read_node_schema_frontier(root);
   let seed: unknown;
@@ -177,7 +166,6 @@ function database_revisions(sql: ReadSql): Set<string> {
       .map(({ version_num }) => String(version_num)),
   );
 }
-/** Admit a TypeScript release's database, and say whether its steps still need to run. */
 export function node_schema_steps_pending(sql: ReadSql, frontier: NodeSchemaFrontier): boolean {
   const revisions = [...database_revisions(sql)];
   const revision = revisions[0];

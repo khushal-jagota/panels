@@ -113,7 +113,6 @@ async function run_report(job: SummaryJob) {
 }
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
-  // Retain one history in memory at a time, as the synchronous route did.
   let ready = Promise.resolve();
   app.get('/attention/summary', async (request, reply) => {
     const q = scalarQueries(request.query as Record<string, string | undefined>);

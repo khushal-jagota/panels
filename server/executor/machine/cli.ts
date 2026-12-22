@@ -1,4 +1,3 @@
-/** Socket commands reuse the canonical CLI parser and transport result renderer. */
 import { MachineServerLink } from '../../server_link/machine.ts';
 import { HttpSessions, read_server_location_probe } from './transport/sessions.ts';
 import { CONNECTORS } from './transport/http.ts';

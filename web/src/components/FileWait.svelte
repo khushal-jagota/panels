@@ -9,7 +9,7 @@
   import { leave } from "../lib/motion/presence";
   import { token } from "../lib/pageBody.svelte";
 
-  let { name, load, waiting, failed = false, reason, onAgain, cover = true, around = false, inButton = false, row = false, children }: {
+  let { name, load, waiting, failed = false, reason, onAgain, cover = true, fades = true, around = false, inButton = false, row = false, children }: {
     name: string;
     /** Which load this is: the file's address and the attempt. A new one starts the wait again. */
     load: string;
@@ -20,6 +20,8 @@
     onAgain: () => void;
     /** Hide what is under it until the file is ready. */
     cover?: boolean;
+    /** Fade out over the file once it is there. Without it, the file shows at once. */
+    fades?: boolean;
     /** Turn the ring around a play button in the middle. */
     around?: boolean;
     /** It stands inside a button, which cannot hold another one. */
@@ -53,7 +55,7 @@
   }
   /** A file that comes on screen as a whole brings its own fade (ArtifactPreview). */
   function leaveWait(node: Element): TransitionConfig | (() => TransitionConfig) {
-    return node.closest("[data-artifact-file-coming]") ? { duration: 0 } : leave(node, { to: { opacity: 0 }, timing: "move" });
+    return !fades || node.closest("[data-artifact-file-coming]") ? { duration: 0 } : leave(node, { to: { opacity: 0 }, timing: "move" });
   }
 </script>
 

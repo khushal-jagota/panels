@@ -1,6 +1,3 @@
-// Gap: lower workspace and wire tests do not prove Project repository storage, home conversation
-// workspace preparation from Project records, or remote MachineRuns StartRun repository propagation.
-// Reuses ticket_fixture and a temporary bare Git remote without launching a provider process.
 import { dirname } from 'node:path';
 import { expect, test } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
@@ -48,7 +45,6 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   expect(cleared.repository_url).toBeNull();
   expect(cleared.default_branch).toBeNull();
 
-  // The project revision must catch a rename in the same second as the previous edit.
   expect(cleared).not.toHaveProperty('colour');
   const before = database.read(projectsRevision);
   database.write((tx) => updateProject(tx, created.id, { name: 'Renamed' }, now + 1));
@@ -111,7 +107,6 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
   };
   await presence.accept_lease(lease);
   try {
-    // A mirror hint only wakes a local poll. It must leave the real start command untouched.
     const identity = presence.current_identity()!;
     const local = mailbox.poll(identity, 0, 2, { local: true });
     const joined = mailbox.poll(identity, 0, 0.05);
@@ -119,7 +114,6 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
     mailbox.warm_repository(project.repository_url!);
     expect(await local).toEqual({ commands: [], warm_repository: project.repository_url });
     expect(await joined).toEqual({ commands: [] });
-    // A replacement while a local poll is held must fence even an empty cache hint.
     const retired = mailbox.poll(identity, 0, 2, { local: true });
     await new Promise<void>((resolve) => setImmediate(resolve));
     await presence.accept_lease({

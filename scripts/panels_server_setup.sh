@@ -44,8 +44,8 @@ PACKAGES_SECONDS=900
 STOP_SECONDS=1200
 JOB_SECONDS=7200
 
-# The whole script is one function, so that the shell reads all of it before it starts.
-# A command below then cannot read the rest of a piped script as its input.
+# The whole script is one function, so the shell reads all of it before any command can consume
+# the piped script.
 main() {
   exec </dev/null
   mode=terminal
@@ -114,7 +114,6 @@ main() {
   [ -d /run/systemd/system ] || fail unsupported "This server does not run systemd."
   command -v curl >/dev/null || fail unsupported "This server has no curl. Install it first."
   command -v python3 >/dev/null || fail unsupported "This server has no python3. Install it first."
-  # Debian 13 and Ubuntu 24.04 ship a Python that the installer accepts.
   python=$(command -v python3)
 
   home_dir=$(getent passwd "$HOME_USER" | cut -d: -f6)
@@ -401,7 +400,7 @@ with socket.socket() as listener:
   # Give the person the address in a log, once. The address must not reach the job's own log.
   show_address() {
     # Tailscale puts the address on the line after "To authenticate, visit:" or "To enable,
-    # visit:". Other addresses in its output, such as Serve's own, are not for the person.
+    # visit:"; other addresses are not for the person.
     address=$(awk '/visit:/ { seen = 1; next }
       seen && match($0, /https?:\/\/[^[:space:]]+/) { print substr($0, RSTART, RLENGTH); exit }' "$2")
     if [ -z "$address" ] || [ "$address" = "$shown_address" ]; then return; fi
@@ -445,7 +444,7 @@ with socket.socket() as listener:
   }
 
   cd /
-  # The account that runs the home. Lingering keeps its services up without a login.
+  # Lingering keeps the home account's services up without a login.
   if ! id "$HOME_USER" >/dev/null 2>&1; then
     echo "Make the $HOME_USER user."
     useradd --create-home --home-dir "$home_dir" --shell /bin/bash "$HOME_USER"
@@ -462,8 +461,8 @@ with socket.socket() as listener:
       PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="/run/user/$home_uid" \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$home_uid/bus" "$@"
   }
-  # Work on disk, in the home account. Debian 13 keeps /tmp in memory, at half the RAM, and the
-  # release download alone needs about 2 GB.
+  # Debian 13 keeps /tmp in memory, at half the RAM, and the release download alone needs about 2
+  # GB.
   work=$(as_home mktemp -d "$home_dir/.panels-setup.XXXXXX")
 
   report step installing
@@ -611,8 +610,6 @@ sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
   fi
   require_right_account
   require_free_serve
-  # The login that approved this server becomes the home's owner, and the server's name is
-  # its address. From now on only that Tailscale login is the owner, also on loopback.
   # The status arrives on stdin, so root writes nothing into the panels user's folders.
   settings_program=$(cat <<'EOF'
 import hashlib, json, os, sys

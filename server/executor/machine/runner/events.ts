@@ -1,4 +1,3 @@
-/** Native events share the command owner's asks and one durable publication door. */
 import {
   AgentTurnStarted,
   ToolCallStarted,
@@ -49,7 +48,7 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
   event_sink(reference: ChildReference): BackendEventSink {
     return {
       start_agent_turn: async (reason, signal, options) => {
-        // Older homes cannot decode this event. Keep their native reader unblocked.
+        // Older homes cannot decode this event, so their native reader must stay unblocked.
         if (this.dependencies.supports_agent_turns?.() !== true) return null;
         const confirm = this.dependencies.confirm_agent_turn;
         if (confirm === undefined)
@@ -115,7 +114,7 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
         this.dependencies.supports_agent_turns?.() === true &&
         this.dependencies.supports_native_timers?.() === true,
       report: async (turn, input) => {
-        // An older home cannot decode it, and keeps its previous idle policy.
+        // An older home cannot decode this event and keeps its previous idle policy.
         if (
           input instanceof NativeTimersReported &&
           this.dependencies.supports_native_timers?.() !== true

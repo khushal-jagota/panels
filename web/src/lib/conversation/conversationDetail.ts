@@ -1,8 +1,3 @@
-/** A backend detail as something a person can read.
- *
- * Structured payloads are laid out rather than shown as minified JSON. Everything else
- * is already prose and is left exactly as it was written.
- */
 export function readableConversationDetail(
   detail: string | null | undefined
 ): string | null {

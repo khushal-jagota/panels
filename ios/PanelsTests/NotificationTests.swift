@@ -234,6 +234,51 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(sent("DELETE", "fern-home.invalid"), 2, "The home in use is never asked to stop")
     }
 
+    /// Risk: an iPhone that is off gets notifications again after a new start of the app or a change
+    /// of home, or its home never hears of it because it was off at that moment.
+    @MainActor func testTurnOffHoldsAfterARestartAndAChangeOfHome() async throws {
+        HomesStub.reset()
+        let session = HomesStub.session()
+        let suite = "turned-off-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { HomesStub.reset(); UserDefaults().removePersistentDomain(forName: suite) }
+        func start() -> NotificationController {
+            let controller = NotificationController(registrationEnabled: true, defaults: defaults,
+                notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+            controller.receivedDeviceToken(Data([1]))
+            return controller
+        }
+        func sent(_ method: String, _ host: String) -> Int {
+            HomesStub.requests.filter { $0.httpMethod == method && $0.url?.host == host && $0.url?.path == "/api/notifications/apns/devices" }.count
+        }
+        let fern = APIClient(baseURL: URL(string: "https://fern-off.invalid")!, session: session)
+        let oak = APIClient(baseURL: URL(string: "https://oak-off.invalid")!, session: session)
+        let answer = #"{"registered":true,"applied":true,"generation":0,"registration_version":1}"#
+        HomesStub.answer { $0.httpMethod == "DELETE" ? .fails(.timedOut) : .json(answer) }
+
+        let first = start()
+        await first.refresh(using: fern)
+        XCTAssertEqual(sent("PUT", "fern-off.invalid"), 1)
+        await first.turnOff()
+        XCTAssertEqual(sent("DELETE", "fern-off.invalid"), 1)
+        XCTAssertTrue(first.homeStillNotifies, "The home did not answer, so the page says so")
+        XCTAssertNil(first.leftHomeStillNotifies, "The home in use is not a home that the person left")
+
+        // The next start asks the home again, and registers nowhere.
+        HomesStub.answer { _ in .json(answer) }
+        let next = start()
+        XCTAssertTrue(next.turnedOff)
+        await next.refresh(using: fern)
+        try await waitFor { sent("DELETE", "fern-off.invalid") == 2 && !next.homeStillNotifies }
+        await next.refresh(using: oak)
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(sent("PUT", "fern-off.invalid") + sent("PUT", "oak-off.invalid"), 1)
+
+        await next.turnOn()
+        XCTAssertEqual(sent("PUT", "oak-off.invalid"), 1)
+        XCTAssertFalse(start().turnedOff)
+    }
+
     /// Risk: the home gets a new address, and the stop at the old address deletes the one token
     /// that the home keeps for both. Notifications are then off until the next start.
     @MainActor func testTheSameHomeAtANewAddressKeepsItsNotifications() async throws {
@@ -431,6 +476,26 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(try outbox.store.outgoing.allSummaries(server: LocalStore.server(selected)).isEmpty)
         XCTAssertTrue(try outbox.store.outgoing.allSummaries(server: LocalStore.server(reply.serverURL)).isEmpty)
         XCTAssertNotNil(controller.routingError)
+    }
+
+    /// Risk: the app registers without a press, so a passing loss leaves a raw system error in Settings.
+    @MainActor func testAFailedRegistrationUsesTheSharedWordsForALoss() async throws {
+        defer { HomesStub.reset() }
+        let suite = "registration-words-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let api = APIClient(baseURL: URL(string: "https://fern-home.invalid")!, session: HomesStub.session())
+        for (answer, words) in [(HomesStub.Answer.fails(.notConnectedToInternet), ServerActionFailure.notDone),
+                                (.status(502), ServerActionFailure.notConfirmed),
+                                (.status(500), "Could not register this device: Server returned HTTP 500.")] {
+            HomesStub.reset()
+            HomesStub.answer { _ in answer }
+            let controller = NotificationController(registrationEnabled: true, defaults: defaults,
+                notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+            controller.receivedDeviceToken(Data([1]))
+            await controller.refresh(using: api)
+            XCTAssertEqual(controller.registrationMessage, words)
+        }
     }
 
     @MainActor func testNotificationReplySaveFailurePostsLocalFailureWithoutDispatchableWork() async throws {

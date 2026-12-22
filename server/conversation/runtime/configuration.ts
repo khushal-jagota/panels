@@ -1,4 +1,3 @@
-/** Existing Python core timings and prompt composition constants. */
 export const MODEL_THINKING_PULSE_INTERVAL_SECONDS = 0.25;
 export const ROLE_TEXT_PROMPT_SEPARATOR = '\n\n';
 export const AUTOMATIC_COMPACTION_AFTER_SECONDS = 50 * 60;
@@ -13,10 +12,8 @@ export const PANELS_NOTICE_SENDER_LABEL = 'Panels';
 export const BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN = new Set(['completed', 'failed', 'ambient']);
 export const STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS = 2048;
 
-/** Python CONVERSATION_WRITE_LOCK_RETRY_SECONDS, in the Node timer unit. */
 export const WRITE_LOCK_RETRY_MILLISECONDS = 50;
 
-/** Startup recovery retries release workspace admission during every pause. */
 export const DEPLOY_RECOVERY_FIRST_RETRY_SECONDS = 1;
 export const DEPLOY_RECOVERY_MAX_RETRY_SECONDS = 60;
 

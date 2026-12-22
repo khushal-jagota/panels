@@ -2,7 +2,6 @@ import type { BackendChild } from './contracts.ts';
 import { SessionContinuityFailed } from './contracts.ts';
 import { normalized_failure_summary } from './failure_summary.ts';
 
-/** Drivers check saved state before launch, or inside start when the agent supplies evidence. */
 export async function check_session_continuity(check: () => Promise<void>): Promise<void> {
   try {
     await check();

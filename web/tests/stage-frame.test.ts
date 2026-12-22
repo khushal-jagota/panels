@@ -12,8 +12,8 @@ function insideTheDesktopWindow(): void {
 describe("the Stage's top card", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  // Distinct risk: the card is the same in a browser and in the app. Only the app gets the
-  // window's drag region, which in a browser would be a dead strip over the page.
+  // Risk: only the app gets the window's drag region, which in a browser is a dead strip over the
+  // page.
   it("draws the sidebar button everywhere, and the window's drag region only in the desktop window", () => {
     const browser = render(StageTopCard, { props: { reviewCount: 2 } }).body;
     expect(browser).toContain(`aria-label="Hide sidebar"`);
@@ -38,7 +38,6 @@ describe("the top line", () => {
 });
 
 describe("a narrow top line", () => {
-  // A place 300 wide, three actions 100 wide, the "•••" button 30 wide, 12 between parts.
   const line = (rowWidth: number) => foldedActionCount({
     rowWidth, contextWidth: 300, contextMinWidth: 140, actionWidths: [100, 100, 100], rowGap: 12, moreWidth: 30
   });

@@ -116,6 +116,59 @@ import XCTest
         XCTAssertEqual(store.saveError, "An earlier durable save failed.")
     }
 
+    /// Risk: the next key press in another chat removes the warning, and words that are only in
+    /// memory look saved.
+    func testAFailedSaveWarnsUntilItWorksOrItsRecordLeaves() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("phone.store")
+        var refuses = false
+        let store = LocalStore(url: url, beforeSave: { if refuses { throw CocoaError(.fileWriteUnknown) } })
+        func failDraft(_ id: String) {
+            refuses = true; defer { refuses = false }
+            store.saveDraft("Words", server: "a", id: id)
+        }
+        failDraft("one")
+        XCTAssertNotNil(store.saveError)
+        store.saveDraft("Other words", server: "a", id: "other")
+        XCTAssertEqual(store.draft(server: "a", id: "other"), "Other words")
+        XCTAssertNotNil(store.saveError, "Another draft does not save the first one")
+        try store.outgoing.enqueue(pending("sent", conversation: "c"), server: "a")
+        XCTAssertNotNil(store.saveError, "A message with other words does not save it either")
+        XCTAssertNil(LocalStore(url: url).saveError, "A restart brings back no old warning")
+        store.saveDraft("Words", server: "a", id: "one")
+        XCTAssertNil(store.saveError)
+
+        failDraft("one")
+        XCTAssertNotNil(store.saveError)
+        try store.remove(server: "a", kind: "draft", id: "one")
+        XCTAssertNil(store.saveError, "Nothing is left to save")
+    }
+
+    /// Risk: Send or a decision saves the words in the outbox, and the warning stays with nothing left to save.
+    func testAnOutboxSaveThatTakesTheWordsEndsTheirWarning() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var refuses = false
+        let store = LocalStore(url: directory.appendingPathComponent("phone.store"),
+                               beforeSave: { if refuses { throw CocoaError(.fileWriteUnknown) } })
+        func fail(_ id: String) {
+            refuses = true; defer { refuses = false }
+            store.saveDraft("Words", server: "a", id: id)
+            try? store.put(server: "a", kind: "attachments", id: id, data: Data("[]".utf8))
+            XCTAssertNotNil(store.saveError)
+        }
+        fail("chat")
+        try store.outgoing.enqueue(pending("sent", conversation: "c"), server: "a",
+                                   capturedDraft: store.outgoing.captureDraft(server: "a", id: "chat"))
+        XCTAssertNil(store.saveError)
+
+        fail("note")
+        let approval = PendingWork(id: "approval", created: .now, kind: .approval, ticketID: "ticket", draftID: "note")
+        try await store.writeOutgoing(server: "a") { try $0.enqueue(approval, server: "a") }
+        XCTAssertNil(store.saveError)
+    }
+
     func testRestoredResourceEnvelopeIsStaleAndFailedLookupCannotReturnOldContent() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = LocalStore(url: directory.appendingPathComponent("phone.store"))
@@ -554,6 +607,8 @@ import XCTest
             XCTAssertNil(try inspected.outgoing.summary(server: "a", id: work.id))
         }
         failSave = false
+        store.saveDraft("Other words", server: "a", id: "other")
+        XCTAssertNotNil(store.outgoingError, "Another draft does not save the message")
         try outgoing.enqueue(work, server: "a", capturedDraft: capture)
         XCTAssertNil(store.outgoingError)
         let reopened = LocalStore(url: url)
@@ -739,6 +794,27 @@ import XCTest
         XCTAssertEqual(bodies.count, 2); XCTAssertEqual(try json(bodies[0]), try json(bodies[1]), "A resend is the exact body that went out")
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"], "The server keeps one of each")
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
+    }
+    /// Risk: the User types the saved server in another spelling, and the unsent message stays
+    /// behind with the old one or goes out a second time.
+    func testATypedSpellingOfTheSavedServerKeepsTheUnsentMessageAndSendsItOnce() async throws {
+        let suite = "typed-server-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let saved = try XCTUnwrap(URL(string: "https://Offline-Test.example/"))
+        SettingsServerAddress.save(saved, in: defaults)
+        try store.outgoing.enqueue(message("unsent"), server: LocalStore.server(saved))
+        let outbox = relaunch()
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), saved, "The update leaves the saved spelling")
+        let typed = try XCTUnwrap(SettingsServerAddress.typed("offline-test.example", in: defaults))
+        XCTAssertEqual(typed, saved)
+        SettingsServerAddress.save(typed, in: defaults)
+        let api = APIClient(baseURL: typed, session: self.api.session)
+        XCTAssertEqual(outbox.entries(LocalStore.server(typed)).map(\.id), ["unsent"])
+        await outbox.drain(api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["unsent"])
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["unsent"])
     }
     /// File-backed uploads are not covered by the embedded-photo cases: a lost PUT
     /// needs a new reservation, while a lost send reply must retain its ready token.
@@ -1910,7 +1986,7 @@ private final class OfflineState: @unchecked Sendable {
 }
 private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
     static let state = OfflineState()
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("offline-test") == true }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.lowercased().hasPrefix("offline-test") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         if request.url?.path.hasSuffix("voice-transcriptions") == true { _ = Self.state.voiceGate?.wait(timeout: .now() + 10) }

@@ -18,6 +18,7 @@ export const cline_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_CLINE_EXECUTABLE'],
     reserved_environment_prefixes: ['CLINE_'],
+    account_install: { kind: 'npm', package: 'cline' },
     status_recipe: {
       executable_name: 'cline',
       missing_binary_diagnosis:

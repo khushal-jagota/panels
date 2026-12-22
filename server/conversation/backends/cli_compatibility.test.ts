@@ -1,4 +1,3 @@
-/** The version probe owns and reaps exactly the executable it starts. */
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +20,6 @@ afterEach(() => {
   vi.useRealTimers();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true });
 });
-// Each test keys the module verdict cache by its own executable file.
 function executable(): string {
   const directory = mkdtempSync(join(tmpdir(), 'cli-compatibility-'));
   directories.push(directory);
@@ -113,7 +111,6 @@ it('answers from the probe-kept verdict without a spawn until the file changes',
   (await cli_version_recorder('kimi_code', path))('2.9.0\n', 0);
   await ensure_cli_compatible('kimi_code', path);
   expect(spawn).not.toHaveBeenCalled();
-  // An update replaces the file, so its identity no longer matches the kept verdict.
   utimesSync(path, new Date(0), new Date(0));
   const started = child();
   vi.mocked(spawn).mockReturnValue(started as never);

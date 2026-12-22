@@ -26,8 +26,7 @@ const page = {
   ],
 } as unknown as ReadingSubject['page'];
 
-// A chart that no part holds never draws, and a range held twice is read twice. The parts
-// must hold each chart, in each range it has, exactly once, whatever range a viewer chose.
+// A chart that no part holds never draws, and a range held twice is read twice.
 test('the parts of a page hold each chart and range once', () => {
   for (const ranges of [{}, { top: 'week', a1: 'all' }] as Record<string, string>[]) {
     const { parts } = part_selection(page, { part: 0, ranges, range_choices: false });
@@ -38,7 +37,6 @@ test('the parts of a page hold each chart and range once', () => {
     const bound = ['top', 'a1', 'b1', 'b2'].flatMap((id) =>
       ['week', 'month', 'all'].map((r) => id + ':' + r),
     );
-    // A chart without a binding has no ranges on the server. It comes whole, once.
     const whole = held.filter((item) => item.startsWith('plain:') || item.startsWith('c1:'));
     expect(new Set(whole.map((item) => item.split(':')[0]))).toEqual(new Set(['plain', 'c1']));
     expect(held.filter((item) => !whole.includes(item)).sort()).toEqual(bound.sort());
@@ -53,8 +51,6 @@ test('the parts of a page hold each chart and range once', () => {
   expect([...first.get('top')!]).toEqual(['week']);
 });
 
-// A current client names its choices with chart_ranges. Each chart offers its own: a weekly
-// dataset's stacked bars offer Weekly and Monthly, and open on Weekly.
 test('parts in range choices hold each chart once in each of its own ranges', () => {
   const stacked = (id: string, dataset: string) => ({
     ...chart(id),

@@ -1,4 +1,3 @@
-/** Export-only comparison. The fixture owns every path and actual child. */
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -169,7 +168,7 @@ async function interrupted_status(root: string): Promise<unknown> {
       (error: unknown) => {
         assert(error instanceof OperatorInterrupted);
         assert.equal(error.signal, 'SIGINT');
-        assert.equal(error.stderr_prefix, ''); // Interrupted URL forwarding remains source-only.
+        assert.equal(error.stderr_prefix, '');
         assert(error.cause instanceof AggregateError);
         assert(error.cause.errors.includes(cleanup_failure));
         assert(error.cause.errors.includes(signal?.reason));

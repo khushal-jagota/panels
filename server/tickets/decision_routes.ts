@@ -1,4 +1,3 @@
-/** Numeric intake is scoped to the durable Review command contract. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { install_numeric_json_parser } from '../core/http/numeric_intake.ts';
@@ -37,8 +36,6 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
           services.clock.nowUnix(),
           new AttachmentUploadService(services.database, services.config.db_path),
         );
-      // The chat of the agent that decided keeps an "Approved" or "Sent back" row. A replayed
-      // or refused decision made nothing new, so it adds no row.
       return write_with_chat_rows(
         services.conversationSystem,
         conversationId,

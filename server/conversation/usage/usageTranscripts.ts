@@ -1,12 +1,6 @@
 /** Adapted from T3 Code 75e4ceb96489a2fe92c710c79dbea59778cccfd1.
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: ./T3-LICENSE.
  */
-/**
- * The usage record every transcript parser produces, and the helpers the
- * parsers share. Each source's own line or file format lives with its parser.
- *
- * @module usageTranscripts
- */
 import type { UsageProviderKind, UsageTokenTotals } from './contracts.ts';
 import { parseIsoDatetime } from '../../core/clock.ts';
 import { numeric_value } from '../../core/http/numeric_json.ts';
@@ -15,7 +9,6 @@ export interface UsageRecord {
   readonly provider: UsageProviderKind;
   readonly timestampMs: number;
   readonly model: string;
-  /** The rate-table name when it differs from the model the transcript reports. */
   readonly pricing_model?: string;
   readonly sessionId: string;
   readonly totals: UsageTokenTotals;
@@ -23,10 +16,6 @@ export interface UsageRecord {
   readonly cacheCreation1hTokens?: number;
   readonly serviceTier?: string | null;
   readonly compactionCovered?: boolean;
-  /**
-   * Key for cross-file de-duplication, or `null` when the record is inherently
-   * unique and needs no dedup.
-   */
   readonly dedupeKey: string | null;
 }
 
@@ -38,7 +27,6 @@ const EMPTY_TOTALS: UsageTokenTotals = {
   reasoningTokens: 0,
 };
 
-/** A positive token count, truncated to an integer. Anything else counts as zero. */
 export function tokenCount(value: unknown): number {
   const number = numeric_value(value);
   return number !== undefined && Number.isFinite(number) && number > 0 ? Math.trunc(number) : 0;
@@ -51,6 +39,8 @@ export function finiteNumber(value: unknown): value is number {
 export function parseTimestampMs(value: unknown): number | null {
   if (typeof value !== 'string') return null;
   try {
+    // JavaScript's Date.parse normalizes invalid calendar values, so transcript timestamps go
+    // through the shared ISO parser, which rejects them.
     const micros = parseIsoDatetime(value.replaceAll('Z', '+00:00')).epochMicroseconds;
     return Number(micros >= 0n ? micros / 1000n : (micros - 999n) / 1000n);
   } catch {
@@ -78,7 +68,6 @@ export function totalTokens(totals: UsageTokenTotals): number {
   );
 }
 
-/** A line that yields no record. Shared, so a skipped line allocates nothing. */
 export const NO_RECORDS: readonly UsageRecord[] = Object.freeze([]);
 
 export { EMPTY_TOTALS };

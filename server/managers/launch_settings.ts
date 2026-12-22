@@ -1,5 +1,4 @@
 import { require_usable_model } from '../conversation/backend_state.ts';
-/** Exact Manager launch choices used by the shared message dispatcher. */
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { validate_launch_defaults } from '../worker_settings/service.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -9,9 +8,8 @@ import type { RunChoice } from '../conversation/logic/run_choice.ts';
 import { read_conversation_run_choice } from '../conversation/record/data/run_choice.ts';
 import { read_manager } from './data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import type { ManagerLaunchConfiguration } from './contracts.ts';
-/** A Manager's choice is checked on the machine of its next conversation; defaults on the home. */
 export function validate_launch_configuration(
   sql: ReadSql,
   value: ManagerLaunchConfiguration,
@@ -22,14 +20,10 @@ export function validate_launch_configuration(
     value.employee_backend,
     value.employee_launch_model,
     manager_id === null
-      ? HOME_MACHINE_ID
+      ? home_machine_id(sql)
       : agent_machine_id(sql, { kind: 'manager', id: manager_id }),
   );
 }
-/**
- * A Manager's saved choice, changed since its conversation started, rides the next message the
- * owner did not pick for. A steer into the running turn carries no change.
- */
 export function manager_reuse_pick(
   sql: ReadSql,
   manager_id: string,

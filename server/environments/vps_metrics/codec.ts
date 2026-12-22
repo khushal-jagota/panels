@@ -36,6 +36,8 @@ export function decode<T>(value: string): T {
   return parse_numeric_json(value) as T;
 }
 export function pack(value: unknown): Buffer {
+  // Keep Pako with legacyHash for stable stored compressed bytes; Node's built-in zlib produces
+  // different bytes on the retained payload corpus.
   return Buffer.from(deflate(Buffer.from(encode(value)), { level: 1, legacyHash: true }));
 }
 export function unpack<T>(value: Buffer): T {

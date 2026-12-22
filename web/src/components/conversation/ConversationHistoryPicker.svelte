@@ -7,8 +7,6 @@
   import ListboxPicker, { type ListboxPickerController, type ListboxPickerItem } from './ListboxPicker.svelte';
   let { owner, selected = $bindable(null), label, conversationExists, hideTrigger = false, anchor = null, controller = $bindable() }: {
     owner:{kind:HistoryOwnerKind;id:string}; selected?:string|null; label:string; conversationExists:boolean;
-    /** Opened from elsewhere (the page's ••• menu) through the controller: no trigger of its
-     *  own, and the panel stands under the anchor, at its right edge. */
     hideTrigger?:boolean; anchor?:HTMLElement|null; controller?:ListboxPickerController;
   }=$props();
   const CURRENT='__current__';

@@ -1,4 +1,3 @@
-/** Close failure must retain both the native capability and the worker's actual join. */
 import { expect, test, vi } from 'vitest';
 import { closeSync, openSync, mkdtempSync, rmSync, constants, fstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';

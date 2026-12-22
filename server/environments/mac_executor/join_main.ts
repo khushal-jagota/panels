@@ -1,4 +1,3 @@
-/** Private stdin entry waits through join rollback before it closes process ownership. */
 import { readFileSync, writeSync } from 'node:fs';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import type { ReleaseExecution } from '../release/contracts.ts';

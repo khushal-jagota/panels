@@ -11,14 +11,14 @@ struct ServerReadFailure: LocalizedError, Sendable {
     /// A read that a lost connection failed emits no local note. The shared connection
     /// owner decides when a loss shows its banner.
     var note: String? { cannotReach ? nil : message }
-    /// The host lookups are here too: the server is reached over Tailscale, and when
-    /// Tailscale drops, its MagicDNS name stops resolving. That is the same as offline.
-    static let passingCodes: Set<URLError.Code> = [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff,
-        .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .cancelled]
+    /// A network fault or a cancel. An answer from the proxy is not in here: the outbox counts it
+    /// toward its five tries.
     static func isPassing(_ error: any Error) -> Bool {
-        if error is CancellationError { return true }
-        let error = error as NSError
-        return error.domain == NSURLErrorDomain && passingCodes.contains(URLError.Code(rawValue: error.code))
+        if error is APIError { return false }
+        return isCancel(error) || ServerConnectionFailure(error) != nil
+    }
+    static func isCancel(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
     /// The live socket reports a drop below the web request layer: the system's own socket
     /// errors, a close by the home, for example at its restart, or a skipped frame. These
@@ -39,12 +39,10 @@ struct ServerReadFailure: LocalizedError, Sendable {
 
     init(_ error: any Error) {
         if let failure = error as? ServerReadFailure { self = failure; return }
-        if let error = error as? URLError {
-            isServerUnreachable = [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet].contains(error.code)
-        } else {
-            isServerUnreachable = false
-        }
-        cannotReach = Self.isPassing(error) || Self.isLiveSocketLoss(error) || (error as? APIError)?.homeDidNotAnswer == true
+        let fault = ServerConnectionFailure(error)
+        // Only a network fault. The open chat follows this, and a home that restarts must not restart it.
+        isServerUnreachable = fault == .unreachable && !(error is APIError)
+        cannotReach = fault != nil || Self.isCancel(error) || Self.isLiveSocketLoss(error)
         message = error.localizedDescription
     }
 }
@@ -58,8 +56,7 @@ enum ServerActionFailure {
     /// The change left the phone and the home's answer never came.
     static func mayBeDone(_ error: any Error) -> Bool {
         if error is UnconfirmedAction || (error as? APIError)?.homeDidNotAnswer == true { return true }
-        guard let error = error as? URLError else { return false }
-        return error.code == .timedOut || error.code == .networkConnectionLost
+        return ServerConnectionFailure(error) == .uncertain
     }
     static func message(_ error: any Error) -> String {
         mayBeDone(error) ? notConfirmed : readMessage(error)
@@ -67,8 +64,7 @@ enum ServerActionFailure {
     /// For an action that only reads, such as Share: a lost answer changed nothing.
     static func readMessage(_ error: any Error) -> String {
         let failure = ServerReadFailure(error)
-        let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
-        return failure.cannotReach && !cancelled ? notDone : failure.message
+        return failure.cannotReach && !ServerReadFailure.isCancel(error) ? notDone : failure.message
     }
 }
 

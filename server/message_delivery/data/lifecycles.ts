@@ -1,4 +1,3 @@
-/** Persistent target generations separate admission from slow lifecycle work. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';

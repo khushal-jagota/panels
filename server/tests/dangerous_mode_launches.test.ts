@@ -17,10 +17,8 @@ import { uncontained_worker_supervision } from '../drivers/testing/uncontained_s
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 
-// Risk: Dangerous mode reaches Letta Code and MastraCode only through their launch arguments.
-// For MastraCode it also reaches the yolo state and the policy handed to runMC. No test launched
-// either backend before. A scripted peer stands in for each CLI, so neither backend runs here.
-// It starts four processes, about a second when the machine is quiet, so it allows 30 seconds.
+// Dangerous mode reaches Letta Code and MastraCode through launch arguments; MastraCode also gets
+// the yolo state and runMC policy.
 const PEER = `
 import { appendFileSync } from 'node:fs';
 const args = process.argv.slice(2);
@@ -207,7 +205,6 @@ test('Letta Code and MastraCode start in full-access mode only while Dangerous m
       { tool: 'deny', access: { abort: true }, question: { abort: true } },
       { initial_yolo: true },
       { yolo: true },
-      // A question is not a permission. It still aborts, as it does with Dangerous mode off.
       { tool: 'approve', access: { resumeData: 'Yes' }, question: { abort: true } },
     ]);
   } finally {

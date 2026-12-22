@@ -14,8 +14,6 @@ const usage = { input_tokens: 100, cached_input_tokens: 20, output_tokens: 5 };
 const response = (id = 'compact') => line('token_usage_record', { response_id: id, usage });
 const marker = (id = 'compact') => line('compacted', { compaction_response_id: id });
 
-// A response can straddle a persisted scan boundary. A matching cumulative
-// usage event must suppress it, even when the marker precedes the response.
 test.each(['response-first', 'marker-first'])(
   'compaction overlap survives cached state: %s',
   (order) => {
@@ -67,7 +65,6 @@ test.each(['response-first', 'marker-first'])(
     if (order === 'response-first')
       corrupt.files.file.cs.compactions.compact.usage.input_tokens = -1;
     else corrupt.files.file.cs.compactionMarkers.compact[0].previous = 'invalid';
-    // The cache keeps the state as written. The parser refuses to resume from a corrupt one.
     expect(reviveCodexScanState(decodeScanCache(corrupt).get('file')?.position.state)).toBe(
       undefined,
     );

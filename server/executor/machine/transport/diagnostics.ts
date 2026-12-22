@@ -1,4 +1,3 @@
-/** Process-wide rate limit for connection failures. The key is payload-free; the line carries redacted detail. */
 import { CONNECTION_FAILURE_LOG_INTERVAL_SECONDS } from '../configuration.ts';
 import { ExecutorHttpError, HttpTimeout, failure_name } from './errors.ts';
 import { failure_detail } from '../failure_detail.ts';

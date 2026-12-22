@@ -1,4 +1,3 @@
-/** Exercise the new installer's own command from the sealed package on this native host. */
 import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { create_installer_operations } from '../../updates/installation.ts';

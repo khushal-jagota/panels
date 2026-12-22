@@ -1,4 +1,3 @@
-/** Truncate the retained launchd log inode without following replacement links. */
 import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { close_native_descriptor, open_relative } from '../../executor/machine/platform.ts';

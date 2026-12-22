@@ -1,12 +1,5 @@
 import { hold, isMoving, move, release } from "../motion/engine";
 
-/** The sidebar going away and coming back. The page's left margin and the top card's width move
- *  on the engine's move timing, so a sidebar turned around halfway goes back from where it stands,
- *  with no held frame. The sidebar itself stays whole and still under the page.
- *
- *  `before` runs before the DOM takes the new state and `after` once it has: the first notes where
- *  the page and the card stand, the second moves them to where CSS now puts them. While they move,
- *  the shell wears `data-sidebar-moving`, which takes the card's own width transition away. */
 export function createSidebarMotion(shell: () => HTMLElement | null, page: () => HTMLElement | null) {
   let from: { margin: number; width: number } | null = null;
   let turn = 0;
@@ -33,7 +26,6 @@ export function createSidebarMotion(shell: () => HTMLElement | null, page: () =>
         shellNode.removeAttribute("data-sidebar-moving");
         return;
       }
-      // Measure where CSS now puts them without the moves in flight, which keep their place.
       hold(pageNode);
       hold(cardNode);
       const margin = parseFloat(getComputedStyle(pageNode).marginLeft) || 0;

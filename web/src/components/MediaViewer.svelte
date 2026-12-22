@@ -1,6 +1,4 @@
 <script lang="ts">
-  /* The expanded view of one embedded picture or video. There is no counter and no
-   * stepping: the reader opens one thing, looks at it, and comes back to the sentence. */
   import { closeMediaViewer, mediaViewer } from "../lib/mediaViewer.svelte";
   import FileWait from "./FileWait.svelte";
   import { arrive, leave } from "../lib/motion/presence";
@@ -28,7 +26,6 @@
     };
   });
 
-  /** Only a press on the backdrop itself closes; the media and the bar keep theirs. */
   function backdrop(event: MouseEvent) {
     if (event.target === event.currentTarget) closeMediaViewer();
   }

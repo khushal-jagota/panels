@@ -1,13 +1,11 @@
 import { desktopBridge } from "../desktop/bridge";
 import { TICKET_ID_PATTERN } from "./ticketId";
 
-/** A published app stays at its server address, even in the desktop app. */
 export type AppPreview = { kind: "app-preview"; href: string };
 
 let desktopOrigin: string | null = null;
 
-/** Resolve the same address for clicks and restored workspace links. Desktop
- * screens without a release SHA do not carry the server address in their HTML. */
+/** Desktop screens without a release SHA do not carry the server address in their HTML. */
 export async function readPreviewOrigin(): Promise<void> {
   if (location.protocol === "panels:") desktopOrigin = await desktopBridge().storedServerAddress();
 }

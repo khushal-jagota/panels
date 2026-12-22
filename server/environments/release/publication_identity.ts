@@ -1,4 +1,3 @@
-/** Actual GitHub intake shared by the build and final receipt entries. */
 import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { is_record as is_object } from '../../core/records.ts';
@@ -10,7 +9,6 @@ import type { PublicationSourceRun } from './publication_contracts.ts';
 
 export const TYPESCRIPT_PUBLICATION_WORKFLOW = '.github/workflows/publish-typescript-release.yml';
 
-/** Source reads retain the caller's owner, signal, and original deadline. */
 export async function publication_git(
   root: string,
   args: readonly string[],
@@ -101,8 +99,8 @@ export async function source_run(
       throw new Error('Publication pull request does not match the selected merge ref');
     const base = validate_app_sha(publication_text(pull.base.sha, 'pull request base SHA')),
       head = validate_app_sha(publication_text(pull.head.sha, 'pull request head SHA'));
-    // The opened event can precede GitHub's merge creation. Read the selected commit's
-    // raw header: shallow Actions checkouts need not contain the parent objects.
+    // The opened event can precede GitHub's merge creation, and shallow Actions checkouts need
+    // not contain parent objects.
     const commit = await publication_git(source_root, ['cat-file', 'commit', sha], execution);
     const parents = commit
       .split('\n\n', 1)[0]!
