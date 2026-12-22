@@ -66,7 +66,10 @@ struct FormattedTextEditor: UIViewRepresentable {
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             switch document.willChange(range, to: text, in: view.textStorage) {
-            case .allow: return true
+            case .allow:
+                let pieces = document.paragraphs(in: range, of: view.textStorage)
+                if pieces.count > 1 { restore(pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }) }
+                return true
             case .refuse: return false
             case .leaveList: toggleList(); return false
             case .replace(let other):
@@ -98,6 +101,24 @@ struct FormattedTextEditor: UIViewRepresentable {
             let next = document.source(of: view.textStorage)
             if next != source { source = next; editor.source = next }
             showState()
+        }
+
+        /// The system's undo puts back the letters of paragraphs that became one, in the form of the
+        /// first. This runs after it, in the same step, and gives each paragraph its own form again.
+        private func restore(_ range: NSRange, _ old: NSAttributedString? = nil, _ last: FormattedBlock? = nil) {
+            guard let view else { return }
+            let old = old ?? view.textStorage.attributedSubstring(from: range), last = last ?? document.lastBlock
+            view.undoManager?.registerUndo(withTarget: self) { target in
+                MainActor.assumeIsolated {
+                    target.restore(range, old, last)
+                    guard let text = target.view?.textStorage, NSMaxRange(range) <= text.length,
+                          (text.string as NSString).substring(with: range) == old.string else { return }
+                    text.replaceCharacters(in: range, with: old)
+                    target.document.lastBlock = last
+                    target.styleAll()
+                    target.changed()
+                }
+            }
         }
 
         // MARK: Bold and List
@@ -204,6 +225,9 @@ final class FormattedTextView: UITextView {
         textContainer.lineFragmentPadding = 0
         backgroundColor = .clear
         isScrollEnabled = false
+        // A person types "--flag" and quotes for a command. They stay as typed.
+        smartDashesType = .no
+        smartQuotesType = .no
         textContainerInset = .init(top: 14, left: PanelsTheme.Space.lg, bottom: 14, right: PanelsTheme.Space.lg)
         tintColor = UIColor(PanelsTheme.accent)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

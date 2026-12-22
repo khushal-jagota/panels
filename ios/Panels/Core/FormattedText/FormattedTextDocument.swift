@@ -22,6 +22,7 @@ extension NSAttributedString.Key {
 
     func shown() -> NSMutableAttributedString {
         let out = NSMutableAttributedString()
+        if let last = text.blocks.last, last.runs.isEmpty { lastBlock = last }
         for (index, block) in text.blocks.enumerated() {
             for run in block.runs { out.append(.init(string: run.text, attributes: attributes(run.marks, block))) }
             if index + 1 < text.blocks.count { out.append(.init(string: "\n", attributes: attributes(.init(), block))) }
@@ -57,8 +58,9 @@ extension NSAttributedString.Key {
             if range.length > 0, new.isEmpty, NSMaxRange(range) == item.location, range.location == first.location { continue }
             return .refuse
         }
-        if firstBlock?.kind == .code, new.contains(where: \.isNewline), new != FormattedTextSource.lineBreak {
-            return .replace(new.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: FormattedTextSource.lineBreak))
+        if firstBlock?.kind == .code {
+            let lines = new.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: FormattedTextSource.lineBreak)
+            if lines != new { return .replace(lines) }
         }
         if new == "\n", range.length == 0, firstBlock?.isRow == true, contents(first, shown).length == 0 { return .leaveList }
         arrival = .init(marks: marks(at: range, in: shown), block: next, end: range.location + (new as NSString).length)
@@ -150,7 +152,10 @@ extension NSAttributedString.Key {
     // MARK: Parts
 
     func block(of paragraph: NSRange, in shown: NSAttributedString) -> FormattedBlock? {
-        paragraph.length == 0 ? lastBlock : shown.attribute(.formattedBlock, at: paragraph.location, effectiveRange: nil) as? FormattedBlock
+        guard paragraph.length > 0 else { return lastBlock }
+        // The first letter is bare while an input method writes it, such as Japanese or an accent.
+        if shown.attribute(.formattedMarks, at: paragraph.location, effectiveRange: nil) == nil { return neighborBlock(of: paragraph, in: shown) }
+        return shown.attribute(.formattedBlock, at: paragraph.location, effectiveRange: nil) as? FormattedBlock
     }
 
     /// Whole paragraphs, with their line ends. The empty one at the end counts too.

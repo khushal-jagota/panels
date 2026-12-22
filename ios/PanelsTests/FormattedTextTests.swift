@@ -49,6 +49,35 @@ import XCTest
         }
     }
 
+    /// Each of these changed a text that nobody edited, or lost the form of the edited one.
+    func testHardTextsKeepTheirFormAfterAnEdit() {
+        for (text, find, new, expected) in [
+            ("Intro\n\n> a\n>\n> b\n\n-\n- c\n\n#\n\n```\n```\n", "Intro", "New", "New\n\n> a\n>\n> b\n\n-\n- c\n\n#\n\n```\n```\n"),
+            ("a\n\n-", "a", "b", "b\n\n-"),
+            ("**Goal:**  \nDo this.", "this", "that", "**Goal:**\\\nDo that."),
+            ("See x", "x", "https://x.test/my_page and https://y.test/*a_, my_name", "See https://x.test/my_page and https://y.test/*a_, my_name"),
+            ("---\nname: x\n---", "", "New", "---\nname: x\n---\nNew"),
+            ("> see [a\n> b](/c)\n>\n> ```\n> d_*\n> ```\n\nend", "end", "f", "> see [a\n> b](/c)\n>\n> ```\n> d_*\n> ```\n\nf"),
+            ("9. a\n   - b\n\n     c\n", "a", "a\nn", "9. a\n10. n\n    - b\n\n      c\n"),
+            ("```\r\na\r\nb\r\n```\r\n", "b", "c\nd", "```\r\na\r\nc\r\nd\r\n```\r\n"),
+        ] {
+            let page = Page(text)
+            page.type(new, at: find.isEmpty ? page.caret : page.range(find))
+            XCTAssertEqual(page.source, expected)
+        }
+        XCTAssertEqual(FormattedTextSource.read("> see [a\n> b](/c)").blocks.map(\.kind), [.fixed, .fixed])
+
+        // An input method writes bare letters first and says at the end that they are final.
+        let page = Page("- one\n- two")
+        for (old, new) in [("", "k"), ("k", "か"), ("か", "可")] {
+            let range = NSRange(location: 0, length: (old as NSString).length)
+            XCTAssertEqual(page.document.willChange(range, to: new, in: page.shown), .allow)
+            page.shown.replaceCharacters(in: range, with: NSAttributedString(string: new))
+        }
+        _ = page.document.didChange(page.shown)
+        XCTAssertEqual(page.source, "- 可one\n- two")
+    }
+
     func testTypedSignsStayTheSignsThatAPersonTyped() {
         for typed in ["# a", "- a", "1. a", "> a", "| a", "a_b_c * d * `e`", "[a](b)", "<b>x</b> 2 < 3", "&lt; & R&D", "~~a~~ ~5", "---", "=", "\\", "    a"] {
             let page = Page("x\n\ny\n")
