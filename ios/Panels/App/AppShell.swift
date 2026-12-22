@@ -83,6 +83,11 @@ struct AppShell: View {
                     }
             }
         }
+        .task(id: store.updateActions.startingUntil) {
+            await store.updateActions.refreshAtDeadline {
+                await store.updateResource.refreshNow()
+            }
+        }
         .onChange(of: store.updateStatus?.answerKey, initial: true) { _, _ in
             store.updateActions.observe(store.updateStatus)
         }

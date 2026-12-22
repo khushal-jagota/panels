@@ -75,7 +75,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
     private(set) var error: String?
     private var generation = UUID()
     private var startingKey: String?
-    private var startingUntil: Date?
+    private(set) var startingUntil: Date?
     private var accepted: PanelsUpdateStatus.Attempt?
     private(set) var observedAttempt: String?
     private var continuedAttempt: String?
@@ -106,6 +106,16 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
             startingUntil = nil
             accepted = nil
         }
+    }
+
+    /// One deadline read after a lost reply. The usual foreground reads continue on failure.
+    func refreshAtDeadline(wait: (Date) async throws -> Void = { deadline in
+        try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+    }, refresh: () async -> Void) async {
+        guard let deadline = startingUntil else { return }
+        do { try await wait(deadline) } catch { return }
+        guard !Task.isCancelled, startingUntil == deadline else { return }
+        await refresh()
     }
 
     func proceed(_ status: PanelsUpdateStatus?) {
