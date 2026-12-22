@@ -23,7 +23,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return add_package(services, request.params.package_id, request.body.content_hash);
   });
   app.get<OfManager>('/managers/:item_id/package', (request) =>
-    database.read((sql) => read_manager_package(sql, request.params.item_id)),
+    database.read((sql) => read_manager_package(sql, request.params.item_id, services.config)),
   );
   app.put<OfManager>('/managers/:item_id/package', (request) => {
     const draft = parse_package_text(request.body);
@@ -33,7 +33,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       save_draft(tx, manager_id, draft);
       // A write from a chat is silent, and an open page must read the new draft.
       announce_change_after_commit(tx);
-      return read_manager_package(tx, manager_id);
+      return read_manager_package(tx, manager_id, services.config);
     };
     return write_with_chat_rows(
       services.conversationSystem,
@@ -54,6 +54,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       throw new PlannerError('agent_forbidden', 'Only the User can publish a package.');
     if (!dictionaryBody(request.body, reply)) return;
     await publish_package(services, request.params.item_id, request.body.draft_revision);
-    return database.read((sql) => read_manager_package(sql, request.params.item_id));
+    return database.read((sql) =>
+      read_manager_package(sql, request.params.item_id, services.config),
+    );
   });
 };
