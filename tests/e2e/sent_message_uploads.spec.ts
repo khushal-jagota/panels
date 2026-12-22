@@ -11,7 +11,7 @@ import { bindConversation, expect, openPage, test, WAIT_MS, type ServerHandle } 
 import { getJson, openConversationLayer, post } from './support/conversation.ts';
 import { keepHttpRequests } from './support/live_socket.ts';
 
-const BYTES = '**/api/conversation/video-uploads/*/bytes';
+const BYTES = '**/api/conversation/attachment-uploads/*/bytes';
 const ARRIVAL_MS = 30_000;
 
 /** A gate the test opens itself. Requests held on it wait until then, however slow the runner. */
@@ -223,7 +223,7 @@ test('a file attached while the pane loads is accepted', async ({ signalServer, 
   page.setDefaultTimeout(WAIT_MS);
   const sends = watchSends(page);
   const read = '**/api/conversation/conversations/loading';
-  const reservation = page.waitForResponse('**/api/conversation/video-uploads');
+  const reservation = page.waitForResponse('**/api/conversation/attachment-uploads');
   // Hold the pane's first read until the server reserves the file without a conversation.
   await page.route(read, async route => {
     await reservation;
