@@ -4797,8 +4797,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * `:is(#popover, …)` matches no element by that id. The id gives this section more weight than any
  * component's style. "The key" below comes after it and raises the row under the pointer. */
 @media (hover:hover) and (pointer:fine) and (min-width:721px) {
-  :is(#popover, .popover-panel) { animation:none; border:0; border-radius:var(--popover-radius); background:var(--popover-fill); box-shadow:var(--popover-shadow); -webkit-app-region:no-drag;
+  :is(#popover, .popover-panel) { animation:none; border:0; border-radius:var(--popover-radius); background:var(--popover-fill); box-shadow:var(--popover-shadow);
     --rail-preview-well:var(--popover-well); --cv-well:var(--popover-well); }
+  /* In the desktop app these take their own clicks over the strip that drags the window. They exist only
+     while they are open. A hover preview stays open while it is hidden, and a chart pop-up stays in its
+     page, so neither has this: a hidden one would stop the whole strip from dragging. */
+  :is(#popover, .popover-panel):is([role="menu"], [role="dialog"], .listbox-picker-panel) { -webkit-app-region:no-drag; }
   :is(#popover, .popover-panel):is([role="menu"], .compact) { padding:var(--popover-pad); }
   :is(#popover, .popover-panel).rail :is(.listbox-picker-list, .picker-rail) { padding:var(--popover-pad); }
   :is(#popover, .popover-panel).compact .listbox-picker-list { padding:0; }
