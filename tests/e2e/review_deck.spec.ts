@@ -383,7 +383,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
       document.querySelector<HTMLButtonElement>('[data-stage-top-line] [data-skip]')!.click();
     };
     const tick = () => {
-      for (const node of document.querySelectorAll('[data-deck-item]:not(.deck-item--final)')) {
+      for (const node of document.querySelectorAll('[data-deck-item]:not(:has([data-review-empty]))')) {
         const samples = cards.get(node) ?? [];
         if (!cards.has(node)) window.readAtMoveEnd(node, () => samples.push(read(node)));
         cards.set(node, samples);
